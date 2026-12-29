@@ -522,12 +522,17 @@ export class CommandRouter {
         return { error: "properties must be an object" };
       }
       const target = this.deps.jobs.resolveJobControl(jobId);
-      const applied =
-        target?.hooks.updateNodeProperties(
-          nodeId,
-          properties as Record<string, unknown>
-        ) ?? false;
-      return { applied };
+      const outcome = target?.hooks.updateNodeProperties(
+        nodeId,
+        properties as Record<string, unknown>
+      );
+      if (typeof outcome === "object" && outcome !== null) {
+        return {
+          applied: outcome.applied,
+          ...(outcome.queued !== undefined && { queued: outcome.queued })
+        };
+      }
+      return { applied: outcome ?? false };
     },
 
     get_status: async ({ jobId }) => this.deps.jobs.getStatus(jobId),

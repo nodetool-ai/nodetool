@@ -75,6 +75,10 @@ interface JobRunDeliveryTarget {
  * `stop` / `stream_input` / `update_node_properties` back to the runner that
  * actually owns the `ExecutionSession`.
  */
+export type UpdateNodePropertiesResult =
+  | boolean
+  | { readonly applied: boolean; readonly queued?: boolean };
+
 export interface JobRunExecutionHooks {
   cancel(): void;
   pushInput(input: string, value: unknown, handle?: string): Promise<void>;
@@ -82,7 +86,7 @@ export interface JobRunExecutionHooks {
   updateNodeProperties(
     nodeId: string,
     properties: Record<string, unknown>
-  ): boolean;
+  ): UpdateNodePropertiesResult;
 }
 
 interface JobRunAttachResult {

@@ -37,6 +37,9 @@ struct ServeOptions {
     bool disableTriggers = false;
     std::filesystem::path schedulerPath;
     std::filesystem::path graphRunner;
+    std::string pythonWorkerUrl;
+    std::string pythonWorkerToken;
+    std::string pythonWorkerCmd;
     std::chrono::milliseconds triggerSweepInterval{5000};
     // Runtime table descriptors & expected migrations (T1). Empty: locate in modules/descriptors.json.
     std::filesystem::path descriptorsPath;

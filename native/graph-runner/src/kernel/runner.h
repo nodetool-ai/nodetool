@@ -180,6 +180,9 @@ private:
   CorrelationResult correlation_;
   std::map<std::string, std::unique_ptr<Inbox>> inboxes_;
   std::map<std::string, std::unique_ptr<Executor>> executors_;
+  bool executorsInitialized_ = false;
+  // Live updates received before `initializeGraph()` creates executors (ASTRA-F-CPP-4).
+  std::map<std::string, std::vector<Json>> pendingPropertyUpdates_;
   std::map<std::string, std::set<std::string>> multiEdgeListInputs_;
   std::vector<std::unique_ptr<Actor>> actors_;
   std::vector<std::pair<std::string, std::string>> nodeErrors_;  // ordered

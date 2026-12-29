@@ -2,7 +2,12 @@ import { drainMergedStreamFrames } from "../lib/stream-frame-coalesce.js";
 import { ROOT_CONTEXT, propagation, trace, isSpanContextValid } from "@opentelemetry/api";
 import { collapseComfyGraph, exposeComfyInterface, missingPackDetailsOf, type JobUpdate } from "@nodetool-ai/protocol";
 import { getRegisteredRunTrace } from "@nodetool-ai/models";
-import { ensureRunTraceTelemetry, openAppRunTrace, registerWorkflowRunTrace } from "@nodetool-ai/execution";
+import {
+  ensureRunTraceTelemetry,
+  openAppRunTrace,
+  registerWorkflowRunTrace,
+  settleRegisteredRunTrace
+} from "@nodetool-ai/execution";
 import {
   trackExecutionFinished,
   trackExecutionStarted
@@ -59,9 +64,11 @@ import {
   AppRunError,
   claimAppRun,
   ensureDefaultAppInstance,
+  executeRawWrite,
   findAppRunByInvocation,
   getAppInstance,
   getAppRun,
+  getDbType,
   Asset,
   Job,
   listApplicationVersions,
@@ -75,6 +82,7 @@ import {
   settleAppRun,
   updateAppRunEstimate,
   settleInvocation,
+  withTransaction,
   Workflow
 } from "@nodetool-ai/models";
 import { getInstanceId } from "../lib/instance-id.js";
@@ -101,6 +109,12 @@ import { releaseBlockedReason } from "../lib/app-deployment-service.js";
 import { autoSaveAssets, primaryTextOutputName } from "./asset-autosave.js";
 import { createRuntimeContext } from "./model-interfaces.js";
 import { createAppRunFold } from "./app-run-fold.js";
+import {
+  runExecutionPreflight,
+  tryCreateNativeGraphSession,
+  type ActiveJobRunResult,
+  type ActiveJobSession
+} from "./native-graph-session.js";
 import { formatSanitizedError, sanitizeLargeText } from "./sanitize.js";
 import { createLogger } from "@nodetool-ai/config";
 import type { ClientSession } from "./client-session.js";
@@ -108,6 +122,30 @@ import type { ClientSession } from "./client-session.js";
 const log = createLogger("nodetool.websocket.runner");
 
 const TERMINAL_JOB_STATUSES = ["completed", "failed", "cancelled", "error"];
+
+/**
+ * Latest in-process execution ownership token per `(userId, jobId)`. When a
+ * replacement execution reopens an existing `jobId`, updating this map
+ * immediately supersedes the previous execution so its asynchronous teardown
+ * cannot overwrite the replacement's DB row or active-job entry.
+ */
+const currentExecutionTokenByJobKey = new Map<string, string>();
+
+function executionOwnerKey(userId: string, jobId: string): string {
+  return `${userId}\u0000${jobId}`;
+}
+
+async function updateCancelledJobCostOnly(
+  jobId: string,
+  measuredCost: number
+): Promise<void> {
+  const now = new Date().toISOString();
+  const isPostgres = getDbType() === "postgres";
+  const sql = isPostgres
+    ? "UPDATE nodetool_jobs SET cost = $1, updated_at = $2 WHERE id = $3 AND status = 'cancelled'"
+    : "UPDATE nodetool_jobs SET cost = ?, updated_at = ? WHERE id = ? AND status = 'cancelled'";
+  await executeRawWrite(sql, [measuredCost, now, jobId]);
+}
 
 export interface RunJobRequest {
   job_id?: string;
@@ -205,8 +243,10 @@ export function resolveRunJobExecutionOptions(
 export interface ActiveJob {
   jobId: string;
   workflowId: string | null;
+  /** Unique per-execution ownership token guarding DB persistence and active-map cleanup. */
+  runToken?: string;
   context: ProcessingContext;
-  session: ExecutionSession;
+  session: ActiveJobSession;
   graph: HydratedGraphData;
   finished: boolean;
   status: "running" | "completed" | "failed" | "cancelled";
@@ -439,14 +479,20 @@ export class JobExecutionManager {
   }
 
   /** Drop a run without draining the queue — the caller's `finally` does that. */
-  dropJob(jobId: string): void {
+  dropJob(jobId: string, expectedActive?: ActiveJob): void {
+    if (
+      expectedActive !== undefined &&
+      this.activeJobs.get(jobId) !== expectedActive
+    ) {
+      return;
+    }
     this.activeJobs.delete(jobId);
     this.updateUserJobManagers();
   }
 
   /** Drop a run and start whatever was queued behind it. */
-  releaseJob(jobId: string): void {
-    this.dropJob(jobId);
+  releaseJob(jobId: string, expectedActive?: ActiveJob): void {
+    this.dropJob(jobId, expectedActive);
     this.drainQueue();
   }
 
@@ -2055,11 +2101,17 @@ export class JobExecutionManager {
     phaseStartedAt = performance.now();
     // Which machine holds this run's session, for owner-aware reconnects and
     // cross-instance cancel. Null on a single-machine deployment.
+    const runToken = randomUUID();
+    const ownerKey = executionOwnerKey(userId, jobId);
+    currentExecutionTokenByJobKey.set(ownerKey, runToken);
     const instanceId = getInstanceId();
     if (executionOptions.persistence === "job") {
       try {
         const existing = await Job.get(jobId);
         if (existing && existing.user_id !== userId) {
+          if (currentExecutionTokenByJobKey.get(ownerKey) === runToken) {
+            currentExecutionTokenByJobKey.delete(ownerKey);
+          }
           // The client chose this job_id. Another user's row under it must
           // not be flipped to running or written with this run's results.
           this.session.sendDetached({
@@ -2074,6 +2126,9 @@ export class JobExecutionManager {
         }
         if (existing) {
           if (existing.status === "cancelled") {
+            if (currentExecutionTokenByJobKey.get(ownerKey) === runToken) {
+              currentExecutionTokenByJobKey.delete(ownerKey);
+            }
             if (appRun) {
               await settleAppRun(userId, appRun.id, { status: "cancelled" });
             }
@@ -2089,17 +2144,16 @@ export class JobExecutionManager {
           // Was persisted as "queued" while waiting for a slot — flip it to
           // running now that it's actually starting. The stamp goes on here
           // too: the queued row may have been written by another instance.
-          if (
-            existing.status !== "running" ||
-            existing.runner_instance !== instanceId
-          ) {
-            if (existing.status === "queued") {
-              existing.project_id = projectId ?? "default";
-            }
-            existing.markRunning();
-            existing.runner_instance = instanceId;
-            await existing.save();
+          if (existing.status === "queued") {
+            existing.project_id = projectId ?? "default";
           }
+          existing.markRunning();
+          existing.runner_instance = instanceId;
+          existing.metadata_json = {
+            ...(existing.metadata_json ?? {}),
+            run_token: runToken
+          };
+          await existing.save();
         } else {
           await Job.create({
             id: jobId,
@@ -2113,6 +2167,7 @@ export class JobExecutionManager {
             // editor-only nodes (groups, comments), and "Open as it was when
             // made" reopens this graph in the editor.
             graph: rawGraph,
+            metadata_json: { run_token: runToken },
             project_id: projectId ?? "default",
             runner_instance: instanceId
           });
@@ -2162,7 +2217,9 @@ export class JobExecutionManager {
       params: req.params ?? {},
       projectId,
       triggerEvent: req.trigger_event ?? null,
-      validateNode: this.session.validateNode
+      validateNode: this.session.validateNode,
+      // Preflight runs once below before either native or TS execution starts.
+      preflight: false
     };
     if (supervisor) {
       sessionOptions.supervisor = supervisor;
@@ -2174,6 +2231,34 @@ export class JobExecutionManager {
     // the UI never associates with the job, so the run appears to spin
     // forever instead of failing with the reason.
     let finishAppTrace: ActiveJob["finishAppTrace"];
+    let workflowTraceRegistered = false;
+    let workflowTraceOwnershipTransferred = false;
+    const settleStartupWorkflowTrace = async (
+      status: "failed" | "cancelled",
+      error?: string | null
+    ): Promise<void> => {
+      if (!workflowTraceRegistered || workflowTraceOwnershipTransferred) {
+        return;
+      }
+      workflowTraceOwnershipTransferred = true;
+      try {
+        await settleRegisteredRunTrace(context, status, error, undefined, {
+          kind: "workflow",
+          sourceId: jobId
+        });
+      } catch (traceErr) {
+        log.warn("settleRegisteredRunTrace threw during startup cleanup", {
+          jobId,
+          error: traceErr instanceof Error ? traceErr.message : String(traceErr)
+        });
+      }
+    };
+    const clearStartupOwnerToken = (): void => {
+      if (currentExecutionTokenByJobKey.get(ownerKey) === runToken) {
+        currentExecutionTokenByJobKey.delete(ownerKey);
+      }
+    };
+
     try {
       await ensureRunTraceTelemetry();
       const incomingParent = req.traceparent ? trace.getSpanContext(propagation.extract(ROOT_CONTEXT, { traceparent: req.traceparent })) : undefined;
@@ -2181,33 +2266,80 @@ export class JobExecutionManager {
       finishAppTrace = appRun ? await openAppRunTrace(context, appRun, acceptedParent) : undefined;
       if (executionOptions.persistence === "job") {
         await registerWorkflowRunTrace(context, { jobId, workflowId: workflowId ?? null, inlineGraph: Boolean(req.graph), origin: this.session.appSession ? "public" : "ui" });
+        workflowTraceRegistered = true;
       }
     } catch (error) {
-      await finishAppTrace?.("failed", error instanceof Error ? error.message : String(error));
+      const errorMessage = error instanceof Error ? error.message : String(error);
+      await settleStartupWorkflowTrace("failed", errorMessage);
+      await finishAppTrace?.("failed", errorMessage);
+      clearStartupOwnerToken();
       await this.emitBeforeRunFailure(jobId, workflowId, error, executionOptions.persistence === "job");
       return;
     }
     if (starting.cancelled) {
+      await settleStartupWorkflowTrace("cancelled", null);
       await finishAppTrace?.("cancelled");
+      clearStartupOwnerToken();
       await this.emitStartingCancellation(starting, appRun?.id);
       return;
     }
-    let session: ExecutionSession;
+    let session: ActiveJobSession;
     try {
-      session = await JobExecutionManager.raceStartupWithSignal(
-        ExecutionSession.create(sessionOptions),
+      // Shared provider & model-selection preflight runs before either backend
+      // (native graph-runner or TypeScript ExecutionSession) can execute.
+      await JobExecutionManager.raceStartupWithSignal(
+        runExecutionPreflight(sessionOptions.graph, {
+          context,
+          params: req.params ?? {},
+          signal: starting.controller.signal
+        }),
+        starting.controller.signal
+      );
+
+      const nativeSession = await JobExecutionManager.raceStartupWithSignal(
+        tryCreateNativeGraphSession({
+          graph,
+          context,
+          workspace,
+          userId,
+          jobId,
+          workflowId,
+          projectId,
+          params: req.params ?? {},
+          triggerEvent: req.trigger_event ?? null,
+          supervise: req.supervise,
+          appSession: this.session.appSession,
+          signal: starting.controller.signal
+        }),
         starting.controller.signal,
         (lateSession) => {
-          lateSession.cancel();
+          lateSession?.cancel();
         }
       );
+      if (nativeSession) {
+        session = nativeSession;
+      } else {
+        session = await JobExecutionManager.raceStartupWithSignal(
+          ExecutionSession.create(sessionOptions),
+          starting.controller.signal,
+          (lateSession) => {
+            lateSession.cancel();
+          }
+        );
+      }
+      workflowTraceOwnershipTransferred = true;
     } catch (err) {
       if (starting.cancelled) {
+        await settleStartupWorkflowTrace("cancelled", null);
         await finishAppTrace?.("cancelled");
+        clearStartupOwnerToken();
         await this.emitStartingCancellation(starting, appRun?.id);
         return;
       }
-      await finishAppTrace?.("failed", err instanceof Error ? err.message : String(err));
+      const errorMessage = err instanceof Error ? err.message : String(err);
+      await settleStartupWorkflowTrace("failed", errorMessage);
+      await finishAppTrace?.("failed", errorMessage);
+      clearStartupOwnerToken();
       if (!isExecutionPreflightError(err)) throw err;
       await this.emitBeforeRunFailure(
         jobId,
@@ -2221,6 +2353,7 @@ export class JobExecutionManager {
     const active: ActiveJob = {
       jobId,
       workflowId,
+      runToken,
       context,
       session,
       graph,
@@ -2340,11 +2473,7 @@ export class JobExecutionManager {
 
   async streamJobMessages(
     active: ActiveJob,
-    executePromise: Promise<{
-      status: "completed" | "failed" | "cancelled";
-      error?: string;
-      outputs?: Record<string, unknown[]>;
-    }>
+    executePromise: Promise<ActiveJobRunResult>
   ): Promise<void> {
     // The drain loop has awaited operations (Asset.paginate, normalizeOutputValue,
     // sendMessage) that can throw. Guarantee the job slot is released and the
@@ -2394,8 +2523,57 @@ export class JobExecutionManager {
           active.error
         );
       }
-      this.releaseJob(active.jobId);
+      const ownerUserId = active.runSession?.userId ?? this.session.userId;
+      if (ownerUserId !== null && active.runToken !== undefined) {
+        const ownerKey = executionOwnerKey(ownerUserId, active.jobId);
+        if (currentExecutionTokenByJobKey.get(ownerKey) === active.runToken) {
+          currentExecutionTokenByJobKey.delete(ownerKey);
+        }
+      }
+      this.releaseJob(active.jobId, active);
     }
+  }
+
+  private isExecutionSuperseded(active: ActiveJob): boolean {
+    const ownerUserId = active.runSession?.userId ?? this.session.userId;
+    if (ownerUserId !== null && active.runToken !== undefined) {
+      const currentToken = currentExecutionTokenByJobKey.get(
+        executionOwnerKey(ownerUserId, active.jobId)
+      );
+      if (currentToken !== undefined && currentToken !== active.runToken) {
+        return true;
+      }
+    }
+    const currentActive = this.activeJobs.get(active.jobId);
+    if (currentActive !== undefined && currentActive !== active) {
+      return true;
+    }
+    if (active.runSession) {
+      const registered = jobRunRegistry.get(
+        active.runSession.userId,
+        active.jobId
+      );
+      if (registered !== null && registered !== active.runSession) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private ownsPersistedJobRow(active: ActiveJob, job: Job): boolean {
+    if (this.isExecutionSuperseded(active)) {
+      return false;
+    }
+    if (active.runToken !== undefined) {
+      const persistedToken =
+        isRecord(job.metadata_json) && isString(job.metadata_json.run_token)
+          ? job.metadata_json.run_token
+          : null;
+      if (persistedToken !== null && persistedToken !== active.runToken) {
+        return false;
+      }
+    }
+    return true;
   }
 
   /**
@@ -2413,39 +2591,80 @@ export class JobExecutionManager {
     ) {
       return;
     }
+    if (this.isExecutionSuperseded(active)) {
+      log.info("Skipping terminal DB persistence for superseded execution", {
+        jobId: active.jobId
+      });
+      return;
+    }
     try {
-      const job = (await Job.get(active.jobId)) as Job | null;
-      // A DB-only cancel (tRPC `jobs.cancel`) can finalize the row as cancelled
-      // while the job is still executing in memory. Don't overwrite that with a
-      // completed/failed status when the in-flight run finishes.
-      if (job) {
+      const measuredCost = this.runMeasuredCost(active);
+      let shouldCaptureFailure = false;
+      let failureUserId = "";
+      await withTransaction(async () => {
+        const job = (await Job.get(active.jobId)) as Job | null;
+        if (!job) return;
+        if (!this.ownsPersistedJobRow(active, job)) {
+          log.info(
+            "Skipping terminal DB persistence: job row owned by newer execution",
+            { jobId: active.jobId }
+          );
+          return;
+        }
+        // A DB-only cancel (tRPC `jobs.cancel`) can finalize the row as cancelled
+        // while the job is still executing in memory. Don't overwrite that with a
+        // completed/failed status when the in-flight run finishes.
         if (job.status !== "cancelled") {
           if (active.status === "completed") {
             job.markCompleted();
             if (outputs !== undefined) {
               job.metadata_json = {
                 ...(job.metadata_json ?? {}),
+                ...(active.runToken !== undefined && {
+                  run_token: active.runToken
+                }),
                 outputs: persistableOutputs(withoutInlineAssetBytes(outputs))
               };
             }
           } else if (active.status === "failed") {
             job.markFailed(active.error ?? "Unknown error");
-            // The run's error is a string by now. A stack built here would
-            // point at this method, not at the failure, so none is sent.
-            captureError(active.error ?? "Unknown error", {
-              source: "job",
-              userId: job.user_id,
-              context: {
-                job_id: active.jobId,
-                workflow_id: active.workflowId ?? ""
-              }
-            });
+            shouldCaptureFailure = true;
+            failureUserId = job.user_id;
           } else if (active.status === "cancelled") {
             job.markCancelled();
           }
+          job.cost = measuredCost;
+          if (typeof job.saveIfActive === "function") {
+            const saved = await job.saveIfActive();
+            if (!saved) {
+              shouldCaptureFailure = false;
+              const reloadedStatus = (job as Job).status;
+              if (
+                reloadedStatus === "cancelled" &&
+                measuredCost !== null &&
+                this.ownsPersistedJobRow(active, job)
+              ) {
+                await updateCancelledJobCostOnly(active.jobId, measuredCost);
+              }
+            }
+          } else {
+            await job.save();
+          }
+        } else if (measuredCost !== null) {
+          await updateCancelledJobCostOnly(active.jobId, measuredCost);
         }
-        job.cost = this.runMeasuredCost(active);
-        await job.save();
+      });
+      if (shouldCaptureFailure) {
+        // The run's error is a string by now. A stack built here would
+        // point at this method, not at the failure, so none is sent.
+        captureError(active.error ?? "Unknown error", {
+          source: "job",
+          userId: failureUserId,
+          context: {
+            job_id: active.jobId,
+            workflow_id: active.workflowId ?? ""
+          }
+        });
       }
     } catch (error) {
       this.session.logError("job persistence (final status) failed", error);
@@ -2513,16 +2732,15 @@ export class JobExecutionManager {
 
   private async _streamJobMessagesInner(
     active: ActiveJob,
-    executePromise: Promise<{
-      status: "completed" | "failed" | "cancelled";
-      error?: string;
-      outputs?: Record<string, unknown[]>;
-    }>
+    executePromise: Promise<ActiveJobRunResult>
   ): Promise<void> {
     let terminalSeen = false;
     let terminalWithResultSeen = false;
     let outputUpdateSeen = false;
     let finalOutputs: Record<string, unknown[]> = {};
+    let terminalErrorCode: string | undefined;
+    let terminalValidationIssues: ActiveJobRunResult["validationIssues"];
+    let terminalMissingPack: Record<string, unknown> | undefined;
     // Per-node arrival counter for `generation_complete.index` within this job.
     // The function is scoped to one job, so keying by node_id alone yields a
     // per-(job_id, node_id) monotonic index. DB-ordering reconciliation is a
@@ -2573,6 +2791,9 @@ export class JobExecutionManager {
         active.status = result.status;
         active.error = result.error;
         finalOutputs = result.outputs ?? {};
+        terminalErrorCode = result.errorCode;
+        terminalValidationIssues = result.validationIssues;
+        terminalMissingPack = result.missingPack;
       })
       .catch((err) => {
         this.session.logError("job execution failed", err);
@@ -2608,6 +2829,7 @@ export class JobExecutionManager {
           { ...msg },
           active.context
         );
+        active.session?.onMessageDrained?.(1);
         outbound.job_id ??= active.jobId;
         outbound.workflow_id ??= active.workflowId;
         // Leave a nullish error untouched (the kernel stamps `error: null` on
@@ -2899,14 +3121,24 @@ export class JobExecutionManager {
       (!terminalWithResultSeen && Object.keys(finalOutputs).length > 0)
     ) {
       await ensureRunningFrame();
-      await this.session.send({
+      const terminalUpdate: Record<string, unknown> = {
         type: "job_update",
         status: active.status,
         job_id: active.jobId,
         workflow_id: active.workflowId,
         error: active.error,
         result: { outputs: finalOutputs }
-      });
+      };
+      if (terminalValidationIssues && terminalValidationIssues.length > 0) {
+        terminalUpdate.validation_issues = terminalValidationIssues;
+      }
+      if (terminalErrorCode) {
+        terminalUpdate.error_code = terminalErrorCode;
+      }
+      if (terminalMissingPack) {
+        terminalUpdate.missing_pack = terminalMissingPack;
+      }
+      await this.session.send(terminalUpdate);
     }
 
     const terminalDeliveredAt = performance.now();

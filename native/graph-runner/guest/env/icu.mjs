@@ -1,4 +1,4 @@
-// ICU owns collation data, locale tailoring and comparison on the host.
+// ICU owns collation data, locale tailoring, segmentation, plural rules and formatting on the host.
 import { IntlUnsupportedError } from "./intl.mjs";
 const installed = new WeakSet();
 export function installIcu(target = globalThis) {
@@ -6,46 +6,178 @@ export function installIcu(target = globalThis) {
   const LegacyNumberFormat = target.Intl?.NumberFormat;
   const host = target.__host?.intl;
   if (!host) throw new Error("Intl requires the native ICU capability");
-  const localeOf = (locales) => (typeof locales === "string" ? locales : Array.from(locales ?? ["en-US"])[0]) ?? "en-US";
+  const canonicalizeLocaleList = (locales) => {
+    if (locales === undefined) return [];
+    if (locales === null) throw new TypeError("Cannot convert undefined or null to object");
+    const rawList = typeof locales === "string" ? [locales] : Array.from(locales);
+    const seen = new Set();
+    const out = [];
+    for (const item of rawList) {
+      if (item === null || (typeof item !== "string" && typeof item !== "object")) {
+        throw new TypeError("Language ID should be string or object");
+      }
+      const tag = String(item);
+      let canonical;
+      try {
+        canonical = host.canonicalizeLocale(tag);
+      } catch (error) {
+        throw new RangeError(error.message);
+      }
+      if (!seen.has(canonical)) {
+        seen.add(canonical);
+        out.push(canonical);
+      }
+    }
+    return out;
+  };
+  const localeOf = (locales) => {
+    const requested = canonicalizeLocaleList(locales);
+    for (const tag of requested) {
+      if (host.isLocaleSupported(tag)) return tag;
+    }
+    return "en-US";
+  };
+  const supportedLocalesOf = (locales, options = {}) => {
+    if (options === null) throw new TypeError("Cannot convert undefined or null to object");
+    const matcher = options.localeMatcher ?? "best fit";
+    if (matcher !== "lookup" && matcher !== "best fit") {
+      throw new RangeError(`Value ${matcher} out of range for localeMatcher`);
+    }
+    return canonicalizeLocaleList(locales).filter((tag) => host.isLocaleSupported(tag));
+  };
+  const toDecimalString = (value) => {
+    if (typeof value === "string") {
+      const decimal = value.trim();
+      if (!decimal || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(decimal)) return String(Number(value));
+      return decimal;
+    }
+    return Object.is(value, -0) ? "-0" : String(typeof value === "bigint" ? value : Number(value));
+  };
+  const DIGIT_KEYS = [
+    "minimumIntegerDigits",
+    "minimumFractionDigits",
+    "maximumFractionDigits",
+    "minimumSignificantDigits",
+    "maximumSignificantDigits"
+  ];
+  const NUMBER_ALLOWED = new Set([
+    "localeMatcher",
+    "style",
+    "currency",
+    "currencyDisplay",
+    "currencySign",
+    "unit",
+    "unitDisplay",
+    "notation",
+    "compactDisplay",
+    "minimumIntegerDigits",
+    "minimumFractionDigits",
+    "maximumFractionDigits",
+    "minimumSignificantDigits",
+    "maximumSignificantDigits",
+    "useGrouping",
+    "signDisplay",
+    "roundingMode"
+  ]);
   function NumberFormat(locales, options = {}) {
     if (!new.target) return new NumberFormat(locales, options);
+    if (options === null) throw new TypeError("Cannot convert undefined or null to object");
     const locale = localeOf(locales);
-    const allowed = new Set(["localeMatcher", "style", "currency", "minimumIntegerDigits", "minimumFractionDigits", "maximumFractionDigits", "useGrouping"]);
     for (const key of Object.keys(options)) {
-      if (!allowed.has(key)) throw new IntlUnsupportedError(`Intl.NumberFormat option ${key}`);
+      if (!NUMBER_ALLOWED.has(key)) throw new IntlUnsupportedError(`Intl.NumberFormat option ${key}`);
     }
-    if (options.style === "unit") throw new IntlUnsupportedError("Intl.NumberFormat unit style");
-    const opts = { ...options };
-    for (const key of ["minimumIntegerDigits", "minimumFractionDigits", "maximumFractionDigits"]) {
-      if (opts[key] !== undefined) opts[key] = Math.floor(Number(opts[key]));
+    const opts = {};
+    for (const [key, value] of Object.entries(options)) {
+      if (value !== undefined) opts[key] = value;
     }
-    if (opts.currency !== undefined && !/^[a-z]{3}$/i.test(String(opts.currency))) throw new RangeError("Invalid currency code");
+    for (const key of DIGIT_KEYS) {
+      if (opts[key] !== undefined) {
+        const n = Number(opts[key]);
+        if (!Number.isFinite(n)) throw new RangeError(`Invalid ${key}`);
+        opts[key] = Math.floor(n);
+      }
+    }
+    if (opts.currency !== undefined && !/^[a-z]{3}$/i.test(String(opts.currency))) {
+      throw new RangeError("Invalid currency code");
+    }
+    if (opts.style === "currency" && opts.currency === undefined) {
+      throw new TypeError("Currency code is required with currency style.");
+    }
+    if (opts.style === "unit" && opts.unit === undefined) {
+      throw new TypeError("Unit is required with unit style.");
+    }
+    const optsJson = JSON.stringify(opts);
+    let resolvedMeta;
+    try {
+      const m = JSON.parse(host.numberResolved(locale, optsJson));
+      // Preserve ECMA-402 property insertion order in resolvedOptions().
+      resolvedMeta = {
+        locale: m.locale,
+        numberingSystem: m.numberingSystem,
+        style: m.style,
+        ...(m.style === "currency"
+          ? {
+              currency: m.currency,
+              currencyDisplay: m.currencyDisplay,
+              currencySign: m.currencySign
+            }
+          : {}),
+        ...(m.style === "unit"
+          ? {
+              unit: m.unit,
+              unitDisplay: m.unitDisplay
+            }
+          : {}),
+        minimumIntegerDigits: m.minimumIntegerDigits,
+        ...(m.minimumFractionDigits !== undefined
+          ? {
+              minimumFractionDigits: m.minimumFractionDigits,
+              maximumFractionDigits: m.maximumFractionDigits
+            }
+          : {}),
+        ...(m.minimumSignificantDigits !== undefined
+          ? {
+              minimumSignificantDigits: m.minimumSignificantDigits,
+              maximumSignificantDigits: m.maximumSignificantDigits
+            }
+          : {}),
+        useGrouping: m.useGrouping,
+        notation: m.notation,
+        ...(m.notation === "compact" ? { compactDisplay: m.compactDisplay } : {}),
+        signDisplay: m.signDisplay,
+        roundingIncrement: m.roundingIncrement,
+        roundingMode: m.roundingMode,
+        roundingPriority: m.roundingPriority,
+        trailingZeroDisplay: m.trailingZeroDisplay
+      };
+    } catch (error) {
+      throw new RangeError(error.message);
+    }
     const render = (value) => {
-      let decimal;
-      if (typeof value === "string") {
-        decimal = value.trim();
-        if (!decimal || !/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i.test(decimal)) decimal = String(Number(value));
-      } else decimal = Object.is(value,-0) ? "-0" : String(typeof value === "bigint" ? value : Number(value));
-      try { return host.number(locale, JSON.stringify(opts), decimal); }
-      catch (error) { throw new RangeError(error.message); }
+      const decimal = toDecimalString(value);
+      try {
+        return host.number(locale, optsJson, decimal);
+      } catch (error) {
+        throw new RangeError(error.message);
+      }
     };
     render(0);
     this.format = render;
     this.formatToParts = (value) => {
-      if (!LegacyNumberFormat) throw new Error("Intl.NumberFormat.formatToParts is unavailable");
-      return new LegacyNumberFormat(locales,options).formatToParts(value);
+      const decimal = toDecimalString(value);
+      try {
+        return host.numberParts(locale, optsJson, decimal);
+      } catch (error) {
+        throw new RangeError(error.message);
+      }
     };
-    this.formatRange = () => { throw new IntlUnsupportedError("Intl.NumberFormat.formatRange"); };
-    this.resolvedOptions = () => {
-      if (!LegacyNumberFormat) throw new Error("Intl.NumberFormat.resolvedOptions is unavailable");
-      return new LegacyNumberFormat(locales,options).resolvedOptions();
+    this.formatRange = () => {
+      throw new IntlUnsupportedError("Intl.NumberFormat.formatRange");
     };
+    this.resolvedOptions = () => ({ ...resolvedMeta });
   }
   Object.defineProperty(NumberFormat.prototype, Symbol.toStringTag, { value: "Intl.NumberFormat" });
-  NumberFormat.supportedLocalesOf = (locales, options) => {
-    if (LegacyNumberFormat) return LegacyNumberFormat.supportedLocalesOf(locales,options);
-    throw new Error("Intl.NumberFormat.supportedLocalesOf is unavailable");
-  };
+  NumberFormat.supportedLocalesOf = (locales, options) => supportedLocalesOf(locales, options);
   class DateTimeFormat {
     constructor(locales, options = {}) {
       const locale = localeOf(locales);
@@ -68,7 +200,155 @@ export function installIcu(target = globalThis) {
       };
     }
   }
-  for (const [name, value] of Object.entries({ NumberFormat, DateTimeFormat, RelativeTimeFormat, ListFormat })) {
+  class Segmenter {
+    #locale;
+    #granularity;
+    constructor(locales, options = {}) {
+      if (options === null) throw new TypeError("Cannot convert undefined or null to object");
+      const locale = localeOf(locales);
+      const matcher = options.localeMatcher ?? "best fit";
+      if (matcher !== "lookup" && matcher !== "best fit") {
+        throw new RangeError(`Value ${matcher} out of range for Intl.Segmenter options property localeMatcher`);
+      }
+      const granularity = options.granularity === undefined ? "grapheme" : String(options.granularity);
+      if (granularity !== "grapheme" && granularity !== "word" && granularity !== "sentence") {
+        throw new RangeError(`Value ${granularity} out of range for Intl.Segmenter options property granularity`);
+      }
+      try {
+        host.segment(locale, granularity, "");
+      } catch (error) {
+        throw new RangeError(error.message);
+      }
+      this.#locale = locale;
+      this.#granularity = granularity;
+    }
+    segment(input) {
+      const str = String(input);
+      const granularity = this.#granularity;
+      const isWord = granularity === "word";
+      const raw = host.segment(this.#locale, granularity, str);
+      const makeEntry = (i) => {
+        const start = raw[i];
+        const end = raw[i + 1];
+        const entry = { segment: str.slice(start, end), index: start, input: str };
+        if (isWord) entry.isWordLike = Boolean(raw[i + 2]);
+        return entry;
+      };
+      return {
+        containing(codeUnitIndex) {
+          let idx = codeUnitIndex === undefined ? 0 : Math.trunc(Number(codeUnitIndex));
+          if (Number.isNaN(idx)) idx = 0;
+          if (idx < 0 || idx >= str.length || raw.length === 0) return undefined;
+          let lo = 0;
+          let hi = raw.length / 3 - 1;
+          while (lo <= hi) {
+            const mid = (lo + hi) >> 1;
+            const base = mid * 3;
+            if (idx < raw[base]) hi = mid - 1;
+            else if (idx >= raw[base + 1]) lo = mid + 1;
+            else return makeEntry(base);
+          }
+          return undefined;
+        },
+        *[Symbol.iterator]() {
+          for (let i = 0; i < raw.length; i += 3) yield makeEntry(i);
+        }
+      };
+    }
+    resolvedOptions() {
+      return { locale: this.#locale, granularity: this.#granularity };
+    }
+    static supportedLocalesOf(locales, options) {
+      return supportedLocalesOf(locales, options);
+    }
+  }
+  Object.defineProperty(Segmenter.prototype, Symbol.toStringTag, { value: "Intl.Segmenter" });
+  class PluralRules {
+    #locale;
+    #type;
+    #opts;
+    #optsJson;
+    #categories;
+    constructor(locales, options = {}) {
+      if (options === null) throw new TypeError("Cannot convert undefined or null to object");
+      const locale = localeOf(locales);
+      const matcher = options.localeMatcher ?? "best fit";
+      if (matcher !== "lookup" && matcher !== "best fit") {
+        throw new RangeError(`Value ${matcher} out of range for Intl.PluralRules options property localeMatcher`);
+      }
+      const type = options.type === undefined ? "cardinal" : String(options.type);
+      if (type !== "cardinal" && type !== "ordinal") {
+        throw new RangeError(`Value ${type} out of range for Intl.PluralRules options property type`);
+      }
+      const opts = { type };
+      for (const key of DIGIT_KEYS) {
+        if (options[key] !== undefined) {
+          const n = Number(options[key]);
+          if (!Number.isFinite(n)) throw new RangeError(`Invalid ${key}`);
+          opts[key] = Math.floor(n);
+        }
+      }
+      if (options.roundingMode !== undefined) opts.roundingMode = String(options.roundingMode);
+      const optsJson = JSON.stringify(opts);
+      let categories;
+      try {
+        host.plural(locale, optsJson, "0");
+        categories = host.pluralCategories(locale, type);
+      } catch (error) {
+        throw new RangeError(error.message);
+      }
+      this.#locale = locale;
+      this.#type = type;
+      this.#opts = opts;
+      this.#optsJson = optsJson;
+      this.#categories = categories;
+    }
+    select(value) {
+      const n = Number(value);
+      const decimal = Object.is(n, -0) ? "-0" : String(n);
+      try {
+        return host.plural(this.#locale, this.#optsJson, decimal);
+      } catch (error) {
+        throw new RangeError(error.message);
+      }
+    }
+    resolvedOptions() {
+      const resolved = {
+        locale: this.#locale,
+        type: this.#type,
+        minimumIntegerDigits: this.#opts.minimumIntegerDigits ?? 1
+      };
+      if (
+        this.#opts.minimumSignificantDigits !== undefined ||
+        this.#opts.maximumSignificantDigits !== undefined
+      ) {
+        resolved.minimumSignificantDigits = this.#opts.minimumSignificantDigits ?? 1;
+        resolved.maximumSignificantDigits = this.#opts.maximumSignificantDigits ?? 21;
+      } else {
+        const minFrac = this.#opts.minimumFractionDigits ?? 0;
+        resolved.minimumFractionDigits = minFrac;
+        resolved.maximumFractionDigits = this.#opts.maximumFractionDigits ?? Math.max(3, minFrac);
+      }
+      resolved.pluralCategories = [...this.#categories];
+      resolved.roundingIncrement = 1;
+      resolved.roundingMode = this.#opts.roundingMode ?? "halfExpand";
+      resolved.roundingPriority = "auto";
+      resolved.trailingZeroDisplay = "auto";
+      return resolved;
+    }
+    static supportedLocalesOf(locales, options) {
+      return supportedLocalesOf(locales, options);
+    }
+  }
+  Object.defineProperty(PluralRules.prototype, Symbol.toStringTag, { value: "Intl.PluralRules" });
+  for (const [name, value] of Object.entries({
+    NumberFormat,
+    DateTimeFormat,
+    RelativeTimeFormat,
+    ListFormat,
+    Segmenter,
+    PluralRules
+  })) {
     Object.defineProperty(target.Intl, name, { value, configurable: true, writable: true });
   }
   for (const prototype of [Number.prototype, BigInt.prototype]) {
@@ -93,8 +373,7 @@ export function installIcu(target = globalThis) {
   }
   class Collator {
     constructor(locales = "en-US", options = {}) {
-      const requested = typeof locales === "string" ? [locales] : Array.from(locales);
-      const locale = requested[0] ?? "en-US";
+      const locale = localeOf(locales);
       this.compare = host.collator(locale, JSON.stringify(options));
     }
   }

@@ -9,6 +9,7 @@
 #include <functional>
 #include <optional>
 #include <string>
+#include <string_view>
 
 namespace gr {
 
@@ -20,6 +21,11 @@ using TypeResolver = std::function<std::optional<Json>(const std::string&)>;
 // Editor-only base nodes (Comment, Group, and the legacy base_node Reroute)
 // have no executable class. Mirrors node-sdk isEditorOnlyType.
 bool isEditorOnlyType(const std::string& type);
+
+// True when `type` belongs to a Python-only node namespace (`mlx`,
+// `huggingface`, with or without a `nodetool.nodes.` prefix) admitted by
+// GraphRunner::unsupportedReason when `python:connect` is granted.
+bool isPythonNodeType(std::string_view type);
 
 // Editor-only nodes are pruned with the edges that touch them, as
 // packages/execution normalizeGraph does. A Group's children keep running:

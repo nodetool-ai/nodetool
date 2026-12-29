@@ -73,6 +73,9 @@ struct TriggerJobSpec {
     nlohmann::json triggerEvent = nlohmann::json::object();
     std::filesystem::path dataDir;
     std::filesystem::path graphRunner;
+    std::string pythonWorkerUrl;
+    std::string pythonWorkerToken;
+    std::string pythonWorkerCmd;
 };
 
 // Value result returned from a job thread to SchedulerService::Impl::workerThread.
@@ -107,6 +110,9 @@ public:
         std::function<std::shared_ptr<Client>(const std::string& userId)> clientForUser;
         std::filesystem::path dataDir;
         std::filesystem::path graphRunner;
+        std::string pythonWorkerUrl;
+        std::string pythonWorkerToken;
+        std::string pythonWorkerCmd;
         std::chrono::milliseconds sweepInterval{5000};
         // Coalescing window for rapid notify() pokes (SCH-PERF-1).
         std::chrono::milliseconds notifyCoalesceDelay{100};

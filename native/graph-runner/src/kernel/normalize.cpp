@@ -152,6 +152,16 @@ bool isEditorOnlyType(const std::string& type) {
   return name == "Comment" || name == "Group" || name == "Reroute";
 }
 
+bool isPythonNodeType(std::string_view type) {
+  const std::string_view stripped =
+      type.starts_with("nodetool.nodes.") ? type.substr(15) : type;
+  const auto matches = [stripped](std::string_view ns) {
+    return stripped == ns ||
+           (stripped.size() > ns.size() && stripped.starts_with(ns) && stripped[ns.size()] == '.');
+  };
+  return matches("mlx") || matches("huggingface");
+}
+
 Json normalizeGraph(const Json& graph, const TypeResolver& resolve) {
   if (!graph.is_object()) throw GraphValidationError("Graph data must be an object");
   if (!graph.contains("nodes") || !graph.contains("edges")) {
@@ -162,6 +172,8 @@ Json normalizeGraph(const Json& graph, const TypeResolver& resolve) {
 
   Json nodes = Json::array();
   std::set<std::string> ids;
+  std::vector<ValidationIssue> missingPythonIssues;
+  std::vector<std::string> missingPythonSummary;
   for (const auto& raw : graph["nodes"]) {
     auto node = fromDictNode(raw);
     if (!node) continue;
@@ -169,6 +181,17 @@ Json normalizeGraph(const Json& graph, const TypeResolver& resolve) {
     if (isEditorOnlyType(type)) continue;
     auto resolved = resolve(type);
     if (!resolved) {
+      // ASTRA-F-CPP-1: Python nodes admitted under the python:connect exception
+      // must resolve after worker discovery; never silently omit them.
+      if (isPythonNodeType(type)) {
+        const std::string nodeId = (*node)["id"].get<std::string>();
+        const std::string detail =
+            "Python node type \"" + type + "\" (node \"" + nodeId +
+            "\") was not provided by the connected Python worker";
+        missingPythonIssues.push_back({nodeId, type, "", detail});
+        missingPythonSummary.push_back(type);
+        continue;
+      }
       logLine("WARN", kLog,
               "Dropping node \"" + (*node)["id"].get<std::string>() +
                   "\" of unknown type " + type);
@@ -177,6 +200,14 @@ Json normalizeGraph(const Json& graph, const TypeResolver& resolve) {
     Json hydrated = hydrateNode(*node, *resolved);
     ids.insert(hydrated["id"].get<std::string>());
     nodes.push_back(std::move(hydrated));
+  }
+  if (!missingPythonIssues.empty()) {
+    std::string message = "Required Python node type(s) unavailable from Python worker: ";
+    for (size_t i = 0; i < missingPythonSummary.size(); ++i) {
+      if (i > 0) message += ", ";
+      message += missingPythonSummary[i];
+    }
+    throw GraphValidationError(message, std::move(missingPythonIssues));
   }
 
   Json edges = Json::array();

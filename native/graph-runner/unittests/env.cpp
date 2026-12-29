@@ -349,6 +349,11 @@ void intlRefusesWhatItCannotFormat(LoadedGuest& g) {
     {"new Intl.NumberFormat(['fr', 'en']).format(1)", "1"},
     {"new Intl.NumberFormat('en-GB').format(1)", "1"},
     {"new Intl.NumberFormat('en', { style: 'currency', currency: 'USD' }).format(1)", "$1.00"},
+    {"new Intl.NumberFormat('en', { style: 'unit', unit: 'meter' }).format(1)", "1 m"},
+    {"new Intl.NumberFormat('en', { notation: 'compact' }).format(1234)", "1.2K"},
+    {"new Intl.NumberFormat('en', { maximumSignificantDigits: 3 }).format(1234)", "1,230"},
+    {"new Intl.NumberFormat('en', { signDisplay: 'always' }).format(1)", "+1"},
+    {"new Intl.NumberFormat('en', { roundingMode: 'floor' }).format(1.5)", "1.5"},
     {"(1234.5).toLocaleString('de')", "1.234,5"},
     {"new Date(0).toLocaleString('en-US', { timeZone: 'UTC' })", "1/1/1970, 12:00:00 AM"},
     {"new Date(0).toLocaleDateString('ja')", "1970/1/1"}
@@ -358,8 +363,66 @@ void intlRefusesWhatItCannotFormat(LoadedGuest& g) {
     if (it != nowSupported.end()) CHECK_EQ(g.eval(expr),it->second);
     else CHECK_EQ(g.errorName(expr), "IntlUnsupportedError");
   }
-  CHECK_EQ(g.eval("typeof Intl.Segmenter + typeof Intl.DateTimeFormat + typeof Intl.Collator"),
-           "undefinedfunctionfunction");
+  CHECK_EQ(g.eval("typeof Intl.Segmenter + typeof Intl.PluralRules + typeof Intl.DateTimeFormat + typeof Intl.Collator"),
+           "functionfunctionfunctionfunction");
+  CHECK_EQ(g.eval("new Intl.NumberFormat('en', { roundingMode: 'floor', maximumFractionDigits: 0 }).format(1.9)"), "1");
+  CHECK_EQ(g.eval("Array.from(new Intl.Segmenter('en', { granularity: 'word' }).segment('Hello, world!'))"
+                  ".filter((s) => s.isWordLike).map((s) => s.segment).join('|')"),
+           "Hello|world");
+  CHECK_EQ(g.eval("new Intl.Segmenter('en', { granularity: 'word' }).segment('Hello world').containing(7).segment"),
+           "world");
+  CHECK_EQ(g.eval("[0, 1, 2].map((n) => new Intl.PluralRules('en').select(n)).join(',')"), "other,one,other");
+  CHECK_EQ(g.eval("[1, 2, 3, 4].map((n) => new Intl.PluralRules('en', { type: 'ordinal' }).select(n)).join(',')"),
+           "one,two,few,other");
+}
+
+void webApiGlobalsWork(LoadedGuest& g) {
+  CHECK_EQ(g.eval("[typeof AbortController, typeof AbortSignal, typeof ReadableStream, typeof WritableStream, "
+                  "typeof TransformStream, typeof Headers, typeof Request, typeof Response, typeof fetch].join(',')"),
+           "function,function,function,function,function,function,function,function,function");
+  // AbortController / AbortSignal
+  CHECK_EQ(g.eval("(() => { const ac = new AbortController(); let fired = 0; "
+                  "ac.signal.addEventListener('abort', () => { fired++; }); "
+                  "const combined = AbortSignal.any([ac.signal]); "
+                  "ac.abort('stop'); "
+                  "let threw = ''; try { combined.throwIfAborted(); } catch (e) { threw = String(e); } "
+                  "return [ac.signal.aborted, ac.signal.reason, combined.aborted, fired, threw].join(':'); })()"),
+           "true:stop:true:1:stop");
+  // Streams (ReadableStream + TransformStream + WritableStream)
+  g.eval(R"(
+    globalThis.__streamOut = "";
+    (async () => {
+      const src = new ReadableStream({
+        start(c) { c.enqueue("a"); c.enqueue("b"); c.close(); }
+      });
+      const upper = new TransformStream({
+        transform(chunk, c) { c.enqueue(chunk.toUpperCase()); }
+      });
+      const chunks = [];
+      const dst = new WritableStream({ write(chunk) { chunks.push(chunk); } });
+      await src.pipeThrough(upper).pipeTo(dst);
+      globalThis.__streamOut = chunks.join(",");
+    })();
+  )");
+  g.settle();
+  CHECK_EQ(g.eval("globalThis.__streamOut"), "A,B");
+  // Headers / Request / Response / fetch (without HTTP grant, fetch rejects cleanly)
+  CHECK_EQ(g.eval("(() => { const h = new Headers({ 'X-Test': 'ok' }); "
+                  "const req = new Request('https://example.com', { method: 'POST', headers: h }); "
+                  "return req.method + ':' + req.headers.get('x-test'); })()"),
+           "POST:ok");
+  g.eval(R"(
+    globalThis.__fetchCheck = "";
+    (async () => {
+      const resp = new Response(JSON.stringify({ ok: 1 }), { status: 201, headers: { 'content-type': 'application/json' } });
+      const data = await resp.json();
+      let fetchDenied = false;
+      try { await fetch('https://example.com'); } catch { fetchDenied = true; }
+      globalThis.__fetchCheck = `${resp.status}:${data.ok}:${fetchDenied}`;
+    })();
+  )");
+  g.settle();
+  CHECK_EQ(g.eval("globalThis.__fetchCheck"), "201:1:true");
 }
 
 void structuredCloneMatchesNode(LoadedGuest& g) {
@@ -901,6 +964,7 @@ int main(int argc, char** argv) {
   tests.push_back({"guestTextEncodingPreservesNativeAndLegacy", withGuest(guestTextEncodingPreservesNativeAndLegacy)});
   tests.push_back({"intlMatchesNode", withGuest(intlMatchesNode)});
   tests.push_back({"intlRefusesWhatItCannotFormat", withGuest(intlRefusesWhatItCannotFormat)});
+  tests.push_back({"webApiGlobalsWork", withGuest(webApiGlobalsWork)});
   tests.push_back({"structuredCloneMatchesNode", withGuest(structuredCloneMatchesNode)});
   tests.push_back({"timersOrderAfterMicrotasks", withGuest(timersOrderAfterMicrotasks)});
   tests.push_back({"timersFollowNodeApi", withGuest(timersFollowNodeApi)});

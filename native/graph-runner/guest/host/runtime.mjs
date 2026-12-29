@@ -110,7 +110,12 @@ export {
   isProviderSessionUpdate
 } from "guest-real:@nodetool-ai/runtime/providers/types.js";
 export { ACTIVE_MODEL_CONTEXT_KEY, mediaResolverFor } from "guest-real:@nodetool-ai/runtime/active-model.js";
-export { countTokens } from "guest-real:@nodetool-ai/runtime/token-counter.js";
+export { countTokens, estimatePromptTokens } from "guest-real:@nodetool-ai/runtime/token-counter.js";
+export { RECOMMENDED_MODELS } from "guest-real:@nodetool-ai/runtime/recommended-models.js";
+export { isProviderGenerationsUnsupported } from "guest-real:@nodetool-ai/runtime/providers/provider-generations.js";
+export { objectTrackingRequestSchema, parseObjectTrackingResult } from "guest-real:@nodetool-ai/runtime/providers/object-tracking.js";
+export { withSpan, withAgentSpanGen } from "guest-real:@nodetool-ai/runtime/tracing-helpers.js";
+export { calculateChatCost } from "guest-real:@nodetool-ai/runtime/providers/cost-calculator.js";
 export { generateStructured } from "guest-real:@nodetool-ai/runtime/providers/structured-output.js";
 export { runNativeWebSearch } from "guest-real:@nodetool-ai/runtime/providers/native-web-search.js";
 export function openNodeWebSocket() {
@@ -119,7 +124,7 @@ export function openNodeWebSocket() {
 export { imageModelSupportsTask, imageModelTasks } from "guest-real:@nodetool-ai/runtime/image-model-tasks.js";
 export { downloadWithRetry, fetchWithRetry, sleep } from "guest-real:@nodetool-ai/runtime/providers/http-transport.js";
 export { parseWithTypeCoercion } from "@nodetool-ai/protocol/zod-schema";
-export { budgetFromContext, createRunBudget } from "guest-real:@nodetool-ai/runtime/turn-budget.js";
+export { budgetFromContext, createRunBudget, createSemaphore, isRunBudget } from "guest-real:@nodetool-ai/runtime/turn-budget.js";
 export { BaseProvider } from "guest-real:@nodetool-ai/runtime/providers/base-provider.js";
 export { creditBlockReason } from "guest-real:@nodetool-ai/runtime/providers/provider-credits.js";
 export {
@@ -156,6 +161,7 @@ export {
   APPROVAL_DECISIONS,
   decidePermission,
   grantsStandingApproval,
+  headlessDenialReason,
   headlessGate,
   isApprovingDecision,
   isPreapproved,
@@ -163,6 +169,15 @@ export {
 } from "guest-real:@nodetool-ai/runtime/permission-gate.js";
 
 export * from "./media-native.mjs";
+export {
+  ClipEditInputError,
+  MAX_CLIP_EDIT_DURATION_SECONDS,
+  MAX_CLIP_EDIT_FPS,
+  MAX_CLIP_EDIT_FRAMES,
+  MAX_CLIP_EDIT_RETIME_FACTOR,
+  composeClipEdits,
+  fitClipEditResult
+} from "./compose-clip-edits.mjs";
 
 export { isBlockedIpLiteral, isSafePublicHttpsUrl } from "guest-real:@nodetool-ai/runtime/providers/safe-url.js";
 

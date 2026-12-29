@@ -9,7 +9,9 @@ import { cleanupTempDir } from "../src/graph-runner.js";
 import {
   benchGraphRunnerLoad,
   buildGraphRunnerRunArgs,
+  checkCanRunGraph,
   compileGuestBundle,
+  deserializeGraphRunnerValue,
   GraphRunnerError,
   isGraphRunnerAvailable,
   parseGraphRunnerLine,
@@ -18,6 +20,7 @@ import {
   resolveGraphRunnerSidecarNode,
   resolveGraphRunnerSidecarNodeEnv,
   runGraph,
+  serializeGraphRunnerValue,
   startGraphRun,
   type GraphRunnerMessage
 } from "../src/index.js";
@@ -168,6 +171,32 @@ describe("graph-runner argument builder and parsers", () => {
     expect(() =>
       buildGraphRunnerRunArgs({ graphPath: "/g.json", repeat: 0 })
     ).toThrow(/repeat/);
+    expect(() =>
+      buildGraphRunnerRunArgs({ graphPath: "/g.json", pythonWorkerUrl: "   " })
+    ).toThrow(/pythonWorkerUrl/);
+    expect(() =>
+      buildGraphRunnerRunArgs({ graphPath: "/g.json", pythonWorkerToken: "" })
+    ).toThrow(/pythonWorkerToken/);
+    expect(() =>
+      buildGraphRunnerRunArgs({ graphPath: "/g.json", pythonWorkerCmd: "\t\n" })
+    ).toThrow(/pythonWorkerCmd/);
+  });
+
+  it("forwards trimmed Python worker URL/cmd in buildGraphRunnerRunArgs and keeps pythonWorkerToken out of argv", () => {
+    const args = buildGraphRunnerRunArgs({
+      graphPath: "/work/graph.json",
+      pythonWorkerUrl: "  wss://worker.example.test/ws  ",
+      pythonWorkerToken: "  secret-py-tok-123  ",
+      pythonWorkerCmd: "  /opt/venv/bin/python -m nodetool.worker --stdio  "
+    });
+    expect(args).toContain("--python-worker-url");
+    expect(args[args.indexOf("--python-worker-url") + 1]).toBe("wss://worker.example.test/ws");
+    expect(args).not.toContain("--python-worker-token");
+    expect(args).not.toContain("secret-py-tok-123");
+    expect(args).toContain("--python-worker-cmd");
+    expect(args[args.indexOf("--python-worker-cmd") + 1]).toBe(
+      "/opt/venv/bin/python -m nodetool.worker --stdio"
+    );
   });
 
   it("parses NDJSON processing messages and extracts summary outputs and errors", () => {
@@ -1383,6 +1412,762 @@ describe.skipIf(process.platform === "win32")("graph-runner subprocess execution
       runnerPath: "/explicit/env-runner",
       guestBundle: "/explicit/env-guest.js"
     });
+  });
+
+  it("F2/ASTRA-F-TS-8: delivers pythonWorkerToken via env (never argv) and redacts tokens in stderr, messages, and errors", async () => {
+    const captureDir = await makeTempDir("native-runtime-py-worker-");
+    const captureFile = join(captureDir, "captured.json");
+    const secretToken = "py-worker-top-secret-token-987654";
+
+    const okStub = await createNodeStubRunner(`
+      const fs = require("node:fs");
+      const args = process.argv.slice(2);
+      const flag = (name) => {
+        const idx = args.indexOf(name);
+        return idx >= 0 ? args[idx + 1] : null;
+      };
+      fs.writeFileSync(${JSON.stringify(captureFile)}, JSON.stringify({
+        url: flag("--python-worker-url"),
+        argvToken: flag("--python-worker-token"),
+        envToken: process.env.NODETOOL_PYTHON_WORKER_TOKEN ?? null,
+        cmd: flag("--python-worker-cmd")
+      }));
+      process.stderr.write("diag leak " + (process.env.NODETOOL_PYTHON_WORKER_TOKEN ?? "") + "\\n");
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "completed" }) + "\\n");
+    `);
+
+    const stderrLines: string[] = [];
+    const handle = await startGraphRun({
+      binary: okStub.runner,
+      graph: { nodes: [], edges: [] },
+      pythonWorkerUrl: "wss://py.example.test/ws",
+      pythonWorkerToken: secretToken,
+      pythonWorkerCmd: "/usr/bin/python3",
+      noDaemon: true,
+      env: { PATH: process.env.PATH },
+      onStderrLine: (line) => stderrLines.push(line)
+    });
+
+    expect(handle.args).toContain("--python-worker-url");
+    expect(handle.args).toContain("--python-worker-cmd");
+    expect(handle.args).not.toContain("--python-worker-token");
+    expect(handle.args).not.toContain(secretToken);
+
+    const okResult = await handle.result;
+    expect(okResult.status).toBe("completed");
+    expect(okResult.stderr).toContain("[REDACTED]");
+    expect(okResult.stderr).not.toContain(secretToken);
+    expect(stderrLines).toEqual(["diag leak [REDACTED]"]);
+
+    expect(JSON.parse(await readFile(captureFile, "utf8"))).toEqual({
+      url: "wss://py.example.test/ws",
+      argvToken: null,
+      envToken: secretToken,
+      cmd: "/usr/bin/python3"
+    });
+
+    const failStub = await createNodeStubRunner(`
+      const tok = process.env.NODETOOL_PYTHON_WORKER_TOKEN ?? "";
+      process.stderr.write("auth failed for token=" + tok + "\\n");
+      process.stdout.write(JSON.stringify({
+        type: "job_update",
+        status: "failed",
+        error: "worker rejected token=" + tok
+      }) + "\\n");
+      process.exit(1);
+    `);
+
+    const failResult = await runGraph({
+      binary: failStub.runner,
+      graph: { nodes: [], edges: [] },
+      pythonWorkerUrl: "wss://py.example.test/ws",
+      pythonWorkerToken: secretToken,
+      noDaemon: true,
+      env: { PATH: process.env.PATH }
+    });
+    expect(failResult.status).toBe("failed");
+    expect(failResult.error).toContain("[REDACTED]");
+    expect(failResult.error).not.toContain(secretToken);
+    expect(failResult.stderr).not.toContain(secretToken);
+    expect(JSON.stringify(failResult.messages)).not.toContain(secretToken);
+
+    const usageStub = await createNodeStubRunner(`
+      const tok = process.env.NODETOOL_PYTHON_WORKER_TOKEN ?? "";
+      process.stderr.write("bad arg value " + tok + "\\n");
+      process.exit(2);
+    `);
+
+    let caughtUsage: unknown = null;
+    try {
+      await runGraph({
+        binary: usageStub.runner,
+        graph: { nodes: [], edges: [] },
+        pythonWorkerToken: secretToken,
+        noDaemon: true,
+        env: { PATH: process.env.PATH }
+      });
+    } catch (error) {
+      caughtUsage = error;
+    }
+    expect(caughtUsage).toBeInstanceOf(GraphRunnerError);
+    const usageErr = caughtUsage as GraphRunnerError;
+    expect(usageErr.code).toBe("usage_error");
+    expect(usageErr.message).toContain("[REDACTED]");
+    expect(usageErr.message).not.toContain(secretToken);
+    expect(usageErr.stderr).not.toContain(secretToken);
+  });
+
+  it("emits --control-stdin and --exit-on-stdin-close when requested", () => {
+    const args = buildGraphRunnerRunArgs({
+      graphPath: "/work/graph.json",
+      controlStdin: true,
+      exitOnStdinClose: true
+    });
+    expect(args).toContain("--control-stdin");
+    expect(args).toContain("--exit-on-stdin-close");
+
+    const plain = buildGraphRunnerRunArgs({ graphPath: "/work/graph.json" });
+    expect(plain).not.toContain("--control-stdin");
+    expect(plain).not.toContain("--exit-on-stdin-close");
+  });
+
+  it("supports controlStdin updateNodeProperties, sendCancel, and cooperative cancel before SIGTERM", async () => {
+    const captureDir = await makeTempDir("native-runtime-control-stdin-");
+    const captureFile = join(captureDir, "commands.json");
+    const controlStub = await createNodeStubRunner(`
+      const fs = require("node:fs");
+      const readline = require("node:readline");
+      const received = [];
+      let gotSigterm = false;
+      process.on("SIGTERM", () => {
+        gotSigterm = true;
+        fs.writeFileSync(${JSON.stringify(captureFile)}, JSON.stringify({ received, gotSigterm }));
+        process.exit(1);
+      });
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "running", job_id: "j-ctrl" }) + "\\n");
+      const rl = readline.createInterface({ input: process.stdin });
+      rl.on("line", (line) => {
+        const cmd = JSON.parse(line);
+        received.push(cmd);
+        if (cmd.type === "update_node_properties") {
+          process.stdout.write(JSON.stringify({
+            type: "node_update",
+            node_id: cmd.node_id,
+            status: "running",
+            properties: cmd.properties
+          }) + "\\n");
+        } else if (cmd.type === "cancel") {
+          fs.writeFileSync(${JSON.stringify(captureFile)}, JSON.stringify({ received, gotSigterm }));
+          process.stdout.write(JSON.stringify({ type: "job_update", status: "cancelled", job_id: "j-ctrl" }) + "\\n");
+          process.exit(1);
+        }
+      });
+    `);
+
+    const messages: GraphRunnerMessage[] = [];
+    let onRunningResolve: (() => void) | undefined;
+    const runningSeen = new Promise<void>((resolve) => {
+      onRunningResolve = resolve;
+    });
+    let onUpdateResolve: (() => void) | undefined;
+    const updateSeen = new Promise<void>((resolve) => {
+      onUpdateResolve = resolve;
+    });
+
+    const handle = await startGraphRun({
+      binary: controlStub.runner,
+      graph: { nodes: [{ id: "synth-1", type: "nodetool.audio.Oscillator" }], edges: [] },
+      controlStdin: true,
+      exitOnStdinClose: true,
+      noDaemon: true,
+      env: { PATH: process.env.PATH },
+      onMessage: (msg) => {
+        messages.push(msg);
+        if (msg.type === "job_update" && msg.status === "running") {
+          onRunningResolve?.();
+        }
+        if (msg.type === "node_update" && msg.node_id === "synth-1") {
+          onUpdateResolve?.();
+        }
+      }
+    });
+
+    expect(handle.args).toContain("--control-stdin");
+    expect(handle.args).toContain("--exit-on-stdin-close");
+
+    await runningSeen;
+    expect(handle.updateNodeProperties("synth-1", { frequency: 880, gain: 0.5 })).toBe(true);
+    await updateSeen;
+
+    // Cooperative cancel writes {"type":"cancel"} before SIGTERM fallback.
+    await handle.cancel(1_000);
+    const result = await handle.result;
+    expect(result.status).toBe("cancelled");
+
+    // Once exited, control writes return false safely.
+    expect(handle.updateNodeProperties("synth-1", { frequency: 440 })).toBe(false);
+    expect(handle.sendCancel()).toBe(false);
+
+    const captured = JSON.parse(await readFile(captureFile, "utf8")) as {
+      received: Array<Record<string, unknown>>;
+      gotSigterm: boolean;
+    };
+    expect(captured.gotSigterm).toBe(false);
+    expect(captured.received).toEqual([
+      {
+        type: "update_node_properties",
+        node_id: "synth-1",
+        properties: { frequency: 880, gain: 0.5 }
+      },
+      { type: "cancel" }
+    ]);
+
+    // When controlStdin is false, updateNodeProperties and sendCancel return false.
+    const plainStub = await createNodeStubRunner(`
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "completed" }) + "\\n");
+    `);
+    const plainHandle = await startGraphRun({
+      binary: plainStub.runner,
+      graph: { nodes: [], edges: [] },
+      noDaemon: true,
+      env: { PATH: process.env.PATH }
+    });
+    expect(plainHandle.updateNodeProperties("n1", { a: 1 })).toBe(false);
+    expect(plainHandle.sendCancel()).toBe(false);
+    await plainHandle.result;
+
+    // Explicit sendCancel() stops a cooperative child directly.
+    const cancelOnlyCapture = join(captureDir, "send-cancel.json");
+    const cancelOnlyStub = await createNodeStubRunner(`
+      const fs = require("node:fs");
+      const readline = require("node:readline");
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "running" }) + "\\n");
+      const rl = readline.createInterface({ input: process.stdin });
+      rl.on("line", (line) => {
+        const cmd = JSON.parse(line);
+        if (cmd.type === "cancel") {
+          fs.writeFileSync(${JSON.stringify(cancelOnlyCapture)}, JSON.stringify(cmd));
+          process.stdout.write(JSON.stringify({ type: "job_update", status: "cancelled" }) + "\\n");
+          process.exit(1);
+        }
+      });
+    `);
+    let onCancelStubReady: (() => void) | undefined;
+    const cancelStubReady = new Promise<void>((resolve) => {
+      onCancelStubReady = resolve;
+    });
+    const cancelHandle = await startGraphRun({
+      binary: cancelOnlyStub.runner,
+      graph: { nodes: [], edges: [] },
+      controlStdin: true,
+      noDaemon: true,
+      env: { PATH: process.env.PATH },
+      onMessage: () => onCancelStubReady?.()
+    });
+    await cancelStubReady;
+    expect(cancelHandle.sendCancel()).toBe(true);
+    const sendCancelRes = await cancelHandle.result;
+    expect(sendCancelRes.status).toBe("cancelled");
+    expect(JSON.parse(await readFile(cancelOnlyCapture, "utf8"))).toEqual({ type: "cancel" });
+
+    // If a child ignores stdin cancel, handle.cancel() falls back to SIGTERM.
+    const ignoringStub = await createNodeStubRunner(`
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "running" }) + "\\n");
+      setInterval(() => {}, 1000);
+    `);
+    let onIgnoreReady: (() => void) | undefined;
+    const ignoreReady = new Promise<void>((resolve) => {
+      onIgnoreReady = resolve;
+    });
+    const ignoreHandle = await startGraphRun({
+      binary: ignoringStub.runner,
+      graph: { nodes: [], edges: [] },
+      controlStdin: true,
+      noDaemon: true,
+      env: { PATH: process.env.PATH },
+      onMessage: () => onIgnoreReady?.()
+    });
+    await ignoreReady;
+    await ignoreHandle.cancel(80);
+    const ignoreRes = await ignoreHandle.result;
+    expect(ignoreRes.status).toBe("cancelled");
+  });
+
+  it("checks graph eligibility via checkCanRunGraph with grants, 0o600 temp cleanup, and redaction", async () => {
+    const captureDir = await makeTempDir("native-runtime-check-can-run-");
+    const captureFile = join(captureDir, "check-captured.json");
+    const secretToken = "py-check-token-xyz987";
+    const apiSecret = "sk-check-secret-abc321";
+
+    const stub = await createNodeStubRunner(`
+      const fs = require("node:fs");
+      const args = process.argv.slice(2);
+      const flag = (name) => {
+        const idx = args.indexOf(name);
+        return idx >= 0 ? args[idx + 1] : null;
+      };
+      const graphPath = flag("--graph");
+      const secretsPath = flag("--secrets");
+      const graphMode = graphPath ? (fs.statSync(graphPath).mode & 0o777) : null;
+      const secretsMode = secretsPath ? (fs.statSync(secretsPath).mode & 0o777) : null;
+      const graph = JSON.parse(fs.readFileSync(graphPath, "utf8"));
+      fs.writeFileSync(${JSON.stringify(captureFile)}, JSON.stringify({
+        args,
+        envPyToken: process.env.NODETOOL_PYTHON_WORKER_TOKEN ?? null,
+        graphPath,
+        secretsPath,
+        graphMode,
+        secretsMode
+      }));
+      const unsupported = graph.nodes.find((n) => n.type === "server.OnlyNode");
+      if (unsupported) {
+        process.stdout.write(JSON.stringify({
+          can_run: false,
+          reason: "Node type server.OnlyNode does not run locally"
+        }) + "\\n");
+        process.exit(0);
+      }
+      if (graph.nodes.some((n) => n.type === "crash.Node")) {
+        process.stderr.write("bundle failed with token=" + (process.env.NODETOOL_PYTHON_WORKER_TOKEN ?? "") + " secret=${apiSecret}\\n");
+        process.exit(1);
+      }
+      process.stdout.write(JSON.stringify({ can_run: true, reason: "" }) + "\\n");
+      process.exit(0);
+    `);
+
+    const ok = await checkCanRunGraph({
+      binary: stub.runner,
+      graph: { nodes: [{ id: "n1", type: "nodetool.text.Concat" }], edges: [] },
+      userId: "1",
+      noDaemon: true,
+      sqliteDir: "/tmp/sqlite",
+      workspaceDir: "/tmp/ws",
+      assetDir: "/tmp/assets",
+      allowHttp: true,
+      media: true,
+      pythonWorkerUrl: "wss://py.local/ws",
+      pythonWorkerToken: secretToken,
+      pythonWorkerCmd: "/usr/bin/python3",
+      secrets: { API_KEY: apiSecret },
+      env: { PATH: process.env.PATH }
+    });
+    expect(ok).toEqual({ canRun: true, reason: "" });
+
+    const captured = JSON.parse(await readFile(captureFile, "utf8")) as {
+      args: string[];
+      envPyToken: string | null;
+      graphPath: string;
+      secretsPath: string;
+      graphMode: number;
+      secretsMode: number;
+    };
+    expect(captured.args.slice(0, 2)).toEqual(["run", "--check-only"]);
+    expect(captured.args).toContain("--bundle");
+    expect(captured.args).toContain("--graph");
+    expect(captured.args).toContain("--user");
+    expect(captured.args).toContain("--no-daemon");
+    expect(captured.args).toContain("--sqlite-dir");
+    expect(captured.args).toContain("--workspace");
+    expect(captured.args).toContain("--asset-dir");
+    expect(captured.args).toContain("--allow-http");
+    expect(captured.args).toContain("--allow-media");
+    expect(captured.args).toContain("--python-worker-url");
+    expect(captured.args).not.toContain("--python-worker-token");
+    expect(captured.args).not.toContain(secretToken);
+    expect(captured.envPyToken).toBe(secretToken);
+    expect(captured.args).toContain("--python-worker-cmd");
+    expect(captured.args).not.toContain("--job-summary");
+    expect(captured.args).not.toContain("--control-stdin");
+    expect(captured.graphMode).toBe(0o600);
+    expect(captured.secretsMode).toBe(0o600);
+    expect(existsSync(captured.graphPath)).toBe(false);
+    expect(existsSync(captured.secretsPath)).toBe(false);
+
+    const ineligible = await checkCanRunGraph({
+      binary: stub.runner,
+      graph: { nodes: [{ id: "n1", type: "server.OnlyNode" }], edges: [] },
+      noDaemon: true,
+      env: { PATH: process.env.PATH }
+    });
+    expect(ineligible).toEqual({
+      canRun: false,
+      reason: "Node type server.OnlyNode does not run locally"
+    });
+
+    let caughtCrash: unknown = null;
+    try {
+      await checkCanRunGraph({
+        binary: stub.runner,
+        graph: { nodes: [{ id: "n1", type: "crash.Node" }], edges: [] },
+        pythonWorkerToken: secretToken,
+        secrets: { API_KEY: apiSecret },
+        noDaemon: true,
+        env: { PATH: process.env.PATH }
+      });
+    } catch (error) {
+      caughtCrash = error;
+    }
+    expect(caughtCrash).toBeInstanceOf(GraphRunnerError);
+    const crashErr = caughtCrash as GraphRunnerError;
+    expect(crashErr.code).toBe("protocol_error");
+    expect(crashErr.message).toContain("[REDACTED]");
+    expect(crashErr.message).not.toContain(secretToken);
+    expect(crashErr.message).not.toContain(apiSecret);
+    expect(crashErr.stderr).not.toContain(secretToken);
+    expect(crashErr.stderr).not.toContain(apiSecret);
+  });
+
+  it("ASTRA-F-TS-2: encodes and decodes tagged binary values across params, graph, control-stdin, and NDJSON outputs", async () => {
+    const rawBytes = new Uint8Array([1, 2, 3, 254, 255]);
+    const rawBuf = Buffer.from([10, 20, 30]);
+    const f32 = new Float32Array([1.5, -2.25]);
+    const ab = new Uint8Array([7, 8, 9, 10]).buffer;
+
+    const encoded = serializeGraphRunnerValue({
+      bytes: rawBytes,
+      buf: rawBuf,
+      floats: f32,
+      ab
+    });
+    expect(encoded).toContain('"__bytes__"');
+    expect(encoded).toContain('"__buffer__":true');
+    expect(encoded).toContain('"__typed__":"Float32Array"');
+    expect(encoded).toContain('"__typed__":"ArrayBuffer"');
+
+    const decoded = deserializeGraphRunnerValue<{
+      bytes: Uint8Array;
+      buf: Buffer;
+      floats: Float32Array;
+      ab: ArrayBuffer;
+    }>(encoded);
+    expect(decoded.bytes).toBeInstanceOf(Uint8Array);
+    expect(Array.from(decoded.bytes)).toEqual([1, 2, 3, 254, 255]);
+    expect(Buffer.isBuffer(decoded.buf)).toBe(true);
+    expect(Array.from(decoded.buf)).toEqual([10, 20, 30]);
+    expect(decoded.floats).toBeInstanceOf(Float32Array);
+    expect(Array.from(decoded.floats)).toEqual([1.5, -2.25]);
+    expect(decoded.ab).toBeInstanceOf(ArrayBuffer);
+    expect(Array.from(new Uint8Array(decoded.ab))).toEqual([7, 8, 9, 10]);
+
+    const captureDir = await makeTempDir("native-runtime-binary-wire-");
+    const captureFile = join(captureDir, "wire.json");
+    const stub = await createNodeStubRunner(`
+      const fs = require("node:fs");
+      const readline = require("node:readline");
+      const args = process.argv.slice(2);
+      const flag = (name) => {
+        const idx = args.indexOf(name);
+        return idx >= 0 ? args[idx + 1] : null;
+      };
+      const params = JSON.parse(flag("--params"));
+      const graph = JSON.parse(fs.readFileSync(flag("--graph"), "utf8"));
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "running" }) + "\\n");
+      const rl = readline.createInterface({ input: process.stdin });
+      rl.on("line", (line) => {
+        const cmd = JSON.parse(line);
+        if (cmd.type === "update_node_properties") {
+          fs.writeFileSync(${JSON.stringify(captureFile)}, JSON.stringify({ params, graph, cmd }));
+          const imgB64 = Buffer.from([0x89, 0x50, 0x4e, 0x47]).toString("base64");
+          process.stdout.write(JSON.stringify({
+            type: "output_update",
+            node_id: "o1",
+            output_name: "image",
+            value: { type: "image", data: { __bytes__: imgB64 } }
+          }) + "\\n");
+          process.stdout.write(JSON.stringify({
+            type: "job_update",
+            status: "completed",
+            result: { outputs: { image: [{ type: "image", data: { __bytes__: imgB64 } }] } }
+          }) + "\\n");
+          process.exit(0);
+        }
+      });
+    `);
+
+    const streamed: GraphRunnerMessage[] = [];
+    let readyResolve: (() => void) | undefined;
+    const ready = new Promise<void>((resolve) => {
+      readyResolve = resolve;
+    });
+    const handle = await startGraphRun({
+      binary: stub.runner,
+      graph: { nodes: [{ id: "n1", properties: { seed: rawBytes } }], edges: [] },
+      params: { blob: rawBuf },
+      controlStdin: true,
+      strictProtocol: true,
+      noDaemon: true,
+      env: { PATH: process.env.PATH },
+      onMessage: (msg) => {
+        streamed.push(msg);
+        if (msg.type === "job_update" && msg.status === "running") {
+          readyResolve?.();
+        }
+      }
+    });
+    await ready;
+    expect(handle.updateNodeProperties("n1", { patch: rawBytes })).toBe(true);
+    const res = await handle.result;
+    expect(res.status).toBe("completed");
+
+    const captured = JSON.parse(await readFile(captureFile, "utf8")) as {
+      params: { blob: { __bytes__: string; __buffer__: boolean } };
+      graph: { nodes: Array<{ properties: { seed: { __bytes__: string } } }> };
+      cmd: { properties: { patch: { __bytes__: string } } };
+    };
+    expect(captured.params.blob).toEqual({
+      __bytes__: rawBuf.toString("base64"),
+      __buffer__: true
+    });
+    expect(captured.graph.nodes[0].properties.seed).toEqual({
+      __bytes__: Buffer.from(rawBytes).toString("base64")
+    });
+    expect(captured.cmd.properties.patch).toEqual({
+      __bytes__: Buffer.from(rawBytes).toString("base64")
+    });
+
+    const outMsg = streamed.find((m) => m.type === "output_update");
+    const outAsset = (outMsg as { value?: { data?: unknown } } | undefined)?.value;
+    expect(outAsset?.data).toBeInstanceOf(Uint8Array);
+    expect(Array.from(outAsset?.data as Uint8Array)).toEqual([0x89, 0x50, 0x4e, 0x47]);
+
+    const finalImg = (res.outputs["image"]?.[0] as { data?: unknown } | undefined)?.data;
+    expect(finalImg).toBeInstanceOf(Uint8Array);
+    expect(Array.from(finalImg as Uint8Array)).toEqual([0x89, 0x50, 0x4e, 0x47]);
+  });
+
+  it("ASTRA-F-TS-6: rejects malformed JSON, abnormal exit after completion, status=error, and missing terminal frame", async () => {
+    // Pure parser checks for the three reproduced cases
+    const malformedOnly = parseGraphRunnerOutput("{not valid json\n", "", 0, null);
+    expect(malformedOnly.status).toBe("failed");
+    expect(malformedOnly.error).toMatch(/Malformed JSON/i);
+
+    const exitAfterCompleted = parseGraphRunnerOutput(
+      '{"type":"job_update","status":"completed"}\n{truncated\n',
+      "",
+      1,
+      null
+    );
+    expect(exitAfterCompleted.status).toBe("failed");
+    expect(exitAfterCompleted.error).toMatch(/status 1/i);
+
+    const errorStatus = parseGraphRunnerOutput(
+      '{"type":"job_update","status":"error","error":"boom"}\n',
+      "",
+      0,
+      null
+    );
+    expect(errorStatus.status).toBe("failed");
+    expect(errorStatus.error).toBe("boom");
+
+    // Conflicting terminal statuses never downgrade failure to completed
+    const conflict = parseGraphRunnerOutput(
+      [
+        '{"type":"job_update","status":"failed","error":"first failure"}',
+        '{"type":"job_update","status":"completed"}'
+      ].join("\n"),
+      "",
+      0,
+      null
+    );
+    expect(conflict.status).toBe("failed");
+    expect(conflict.error).toBe("first failure");
+
+    // Strict interactive execution: malformed JSON rejects with protocol_error
+    const malformedStub = await createNodeStubRunner(`
+      process.stdout.write("{broken json\\n");
+      process.exit(0);
+    `);
+    await expect(
+      runGraph({
+        binary: malformedStub.runner,
+        graph: { nodes: [], edges: [] },
+        strictProtocol: true,
+        noDaemon: true,
+        env: { PATH: process.env.PATH }
+      })
+    ).rejects.toMatchObject({ code: "protocol_error" });
+
+    // Strict interactive execution: exit 0 without terminal job_update rejects with protocol_error
+    const noTerminalStub = await createNodeStubRunner(`
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "running" }) + "\\n");
+      process.exit(0);
+    `);
+    await expect(
+      runGraph({
+        binary: noTerminalStub.runner,
+        graph: { nodes: [], edges: [] },
+        strictProtocol: true,
+        noDaemon: true,
+        env: { PATH: process.env.PATH }
+      })
+    ).rejects.toMatchObject({ code: "protocol_error" });
+
+    // Valid completed job with no outputs still succeeds under strictProtocol
+    const emptyOkStub = await createNodeStubRunner(`
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "completed" }) + "\\n");
+      process.exit(0);
+    `);
+    const okRes = await runGraph({
+      binary: emptyOkStub.runner,
+      graph: { nodes: [], edges: [] },
+      strictProtocol: true,
+      noDaemon: true,
+      env: { PATH: process.env.PATH }
+    });
+    expect(okRes.status).toBe("completed");
+    expect(okRes.outputs).toEqual({});
+  });
+
+  it("ASTRA-F-TS-8: redacts env sidecar token, nested diagnostics in onMessage/result.messages, and secrets crossing stderr truncation", async () => {
+    const envSidecarTok = "sidecar-env-secret-token-ABCDEF123456";
+    const apiKey = "sk-boundary-secret-XYZ987654321";
+
+    const stub = await createNodeStubRunner(`
+      const sidecar = process.env.NODETOOL_SIDECAR_TOKEN ?? "";
+      // Write a stderr line where the secret straddles a 64-byte tail boundary
+      const prefix = "x".repeat(45);
+      const suffix = "y".repeat(20);
+      process.stderr.write(prefix + "${apiKey}" + suffix + " " + sidecar + "\\n");
+      process.stdout.write(JSON.stringify({
+        type: "node_update",
+        node_id: "n1",
+        status: "error",
+        error: "err with " + sidecar,
+        error_detail: {
+          code: "provider_auth",
+          nested: { detail: "bad key " + "${apiKey}" }
+        }
+      }) + "\\n");
+      process.stdout.write(JSON.stringify({
+        type: "output_update",
+        node_id: "o1",
+        output_name: "text",
+        value: "legitimate-output-value"
+      }) + "\\n");
+      process.stdout.write(JSON.stringify({
+        type: "job_update",
+        status: "failed",
+        error: "failed " + sidecar,
+        validation_issues: [
+          { node_id: "n1", property: "api", message: "rejected " + "${apiKey}" }
+        ],
+        error_code: "validation_error"
+      }) + "\\n");
+      process.exit(1);
+    `);
+
+    const receivedMessages: GraphRunnerMessage[] = [];
+    const stderrLines: string[] = [];
+    const res = await runGraph({
+      binary: stub.runner,
+      graph: { nodes: [], edges: [] },
+      sidecarToken: envSidecarTok,
+      secrets: { API_KEY: apiKey },
+      maxStderrBytes: 64,
+      noDaemon: true,
+      env: {
+        PATH: process.env.PATH,
+        NODETOOL_SIDECAR_TOKEN: envSidecarTok
+      },
+      onMessage: (m) => receivedMessages.push(m),
+      onStderrLine: (l) => stderrLines.push(l)
+    });
+
+    expect(res.status).toBe("failed");
+    expect(res.error).toContain("[REDACTED]");
+    expect(res.error).not.toContain(envSidecarTok);
+    expect(res.errorCode).toBe("validation_error");
+    expect(res.validationIssues).toEqual([
+      { node_id: "n1", property: "api", message: "rejected [REDACTED]" }
+    ]);
+
+    // Neither onMessage nor retained result.messages may contain any raw secret.
+    const serializedOnMessage = JSON.stringify(receivedMessages);
+    const serializedRetained = JSON.stringify(res.messages);
+    for (const serialized of [serializedOnMessage, serializedRetained]) {
+      expect(serialized).not.toContain(envSidecarTok);
+      expect(serialized).not.toContain(apiKey);
+      expect(serialized).toContain("legitimate-output-value");
+      expect(serialized).toContain("[REDACTED]");
+    }
+
+    // Even with 64-byte tail truncation, no partial fragment of apiKey or envSidecarTok may survive.
+    expect(res.stderr).not.toContain("sk-boundary-secret");
+    expect(res.stderr).not.toContain("XYZ987654321");
+    expect(res.stderr).not.toContain("sidecar-env-secret");
+    expect(res.stderr).toContain("[REDACTED]");
+    expect(stderrLines.join("\n")).not.toContain(apiKey);
+    expect(stderrLines.join("\n")).not.toContain(envSidecarTok);
+  });
+
+  it("ASTRA-F-TS-9: rejects startGraphRun on asynchronous spawn ENOENT instead of returning an undefined-PID handle", async () => {
+    const dir = await makeTempDir("native-runtime-enoent-");
+    const guest = join(dir, "guest.js");
+    await writeFile(guest, "// stub\n", "utf8");
+    const missingBinary = join(dir, "does-not-exist-runner");
+
+    await expect(
+      startGraphRun({
+        binary: missingBinary,
+        guestBundle: guest,
+        graph: { nodes: [], edges: [] },
+        noDaemon: true,
+        env: { PATH: process.env.PATH }
+      })
+    ).rejects.toMatchObject({ code: "binary_not_found" });
+  });
+
+  it("ASTRA-F-TS-12 & ASTRA-F-TS-15: rejects oversized control payloads, enforces stdout line and probe limits, and supports pause/resume", async () => {
+    // Oversized control payload (> 4 MiB) is rejected before writing
+    const controlStub = await createNodeStubRunner(`
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "running" }) + "\\n");
+      setTimeout(() => {
+        process.stdout.write(JSON.stringify({ type: "job_update", status: "completed" }) + "\\n");
+        process.exit(0);
+      }, 150);
+    `);
+    const handle = await startGraphRun({
+      binary: controlStub.runner,
+      graph: { nodes: [], edges: [] },
+      controlStdin: true,
+      noDaemon: true,
+      env: { PATH: process.env.PATH }
+    });
+    const oversized = "a".repeat(4 * 1024 * 1024 + 1024);
+    expect(handle.updateNodeProperties("n1", { huge: oversized })).toBe(false);
+    handle.pauseOutput();
+    handle.resumeOutput();
+    const controlRes = await handle.result;
+    expect(controlRes.status).toBe("completed");
+
+    // Oversized stdout line fails deterministically with protocol_error
+    const hugeLineStub = await createNodeStubRunner(`
+      process.stdout.write('{"type":"output_update","value":"' + "z".repeat(4096) + '"}\\n');
+      process.stdout.write(JSON.stringify({ type: "job_update", status: "completed" }) + "\\n");
+    `);
+    await expect(
+      runGraph({
+        binary: hugeLineStub.runner,
+        graph: { nodes: [], edges: [] },
+        maxStdoutLineBytes: 512,
+        noDaemon: true,
+        env: { PATH: process.env.PATH }
+      })
+    ).rejects.toMatchObject({ code: "protocol_error" });
+
+    // Oversized check-only probe stdout fails deterministically with protocol_error
+    const hugeProbeStub = await createNodeStubRunner(`
+      process.stdout.write(" ".repeat(4096) + JSON.stringify({ can_run: true, reason: "" }) + "\\n");
+    `);
+    await expect(
+      checkCanRunGraph({
+        binary: hugeProbeStub.runner,
+        graph: { nodes: [], edges: [] },
+        maxStdoutBytes: 512,
+        noDaemon: true,
+        env: { PATH: process.env.PATH }
+      })
+    ).rejects.toMatchObject({ code: "protocol_error" });
   });
 
   it("OP-ARCH-16: clamps oversized finite timeoutMs to 2^31-1 ms and preserves disabled timeouts", async () => {

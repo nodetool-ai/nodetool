@@ -124,7 +124,7 @@ function errors() {
   expect(err instanceof SqliteError && err instanceof Error && err.name === "SqliteError" && err.code === "SQLITE_ERROR",
          "SqliteError");
   expect(caught(() => new Database(":memory:", { readonly: true })) instanceof TypeError, "readonly memory");
-  expect(caught(() => new Database(":memory:").function("f", () => 1))?.message.includes("is unavailable in the native runner"),
+  expect(caught(() => new Database(":memory:").table("t", {}))?.message.includes("is unavailable in the native runner"),
          "unsupported method names itself");
   const outside = caught(() => new Database("../outside.db"));
   expect(outside instanceof SqliteError && outside.code === "SQLITE_CANTOPEN", "outside the grant");
@@ -208,12 +208,133 @@ function nodeSqliteTimeoutOption() {
   expect(caught(() => new DatabaseSync(":memory:", { timeout: 0x80000000 })) instanceof RangeError, "overflow timeout rejected");
 }
 
-for (const test of [crud, blobsAndBigInts, transactions, pragmas, errors, files, vectors, specialColumnNames, schemaReprepare, nodeSqliteTimeoutOption]) {
+function serializeAndUserFunctions() {
+  const db = new Database(":memory:");
+  db.exec("CREATE TABLE items (id INTEGER PRIMARY KEY, grp TEXT, val INTEGER, label TEXT)");
+  const ins = db.prepare("INSERT INTO items (grp, val, label) VALUES (?, ?, ?)");
+  ins.run("a", 10, "x");
+  ins.run("a", 20, "y");
+  ins.run("b", 5, "z");
+  ins.run("b", 15, "w");
+
+  // db.serialize()
+  const bytes = db.serialize();
+  expect(bytes instanceof Uint8Array && bytes.length >= 4096, "serialize returns SQLite page bytes");
+  const header = Array.from(bytes.subarray(0, 15), (b) => String.fromCharCode(b)).join("");
+  expect(header === "SQLite format 3" && bytes[15] === 0, "SQLite format 3 header");
+  expect(db.serialize({ attached: "main" }).length === bytes.length, "serialize attached main");
+  expect(caught(() => db.serialize({ attached: "missing" }))?.code === "SQLITE_ERROR", "serialize unknown schema");
+  expect(caught(() => db.serialize({ attached: "" })) instanceof TypeError, "serialize empty attached");
+  // ASTRA-F-CPP-9: serialize() pins a read snapshot without disturbing caller transaction state.
+  expect(!db.inTransaction, "autocommit before serialize");
+  expect(db.serialize().length === bytes.length, "serialize in autocommit");
+  expect(!db.inTransaction, "autocommit preserved after serialize");
+  db.exec("BEGIN");
+  db.prepare("INSERT INTO items (grp, val, label) VALUES (?, ?, ?)").run("c", 99, "tx");
+  expect(db.inTransaction, "in transaction before serialize");
+  const txBytes = db.serialize();
+  expect(db.inTransaction, "caller transaction preserved after serialize");
+  expect(txBytes instanceof Uint8Array && txBytes.length >= 4096, "serialize inside transaction");
+  db.exec("ROLLBACK");
+  expect(!db.inTransaction, "rolled back after serialize");
+
+  // db.function()
+  expect(db.function("add2", (a, b) => a + b) === db, "function returns db for chaining");
+  expect(db.prepare("SELECT add2(3, 4)").pluck().get() === 7, "scalar function 2 args");
+  db.function("sumAll", { varargs: true, deterministic: true }, (...xs) => xs.reduce((a, b) => a + b, 0));
+  expect(db.prepare("SELECT sumAll(1, 2, 3, 4)").pluck().get() === 10, "varargs scalar function");
+  db.function("echoBlob", (b) => new Uint8Array([...b, 99]));
+  const blobOut = db.prepare("SELECT echoBlob(?)").pluck().get(new Uint8Array([1, 2]));
+  expect(blobOut instanceof Uint8Array && blobOut.join(",") === "1,2,99", "blob arg and return");
+  db.function("incBig", { safeIntegers: true }, (x) => x + 1n);
+  const bigVal = 9007199254740993n;
+  expect(db.prepare("SELECT incBig(?)").safeIntegers().pluck().get(bigVal) === bigVal + 1n, "safeIntegers BigInt function");
+  db.function("nullOrStr", (x) => (x === null ? "was-null" : null));
+  expect(db.prepare("SELECT nullOrStr(NULL), nullOrStr('hi')").raw().get().join("|") === "was-null|", "null handling");
+
+  // Overriding an existing function replaces it cleanly.
+  db.function("add2", (a, b) => a * b);
+  expect(db.prepare("SELECT add2(3, 4)").pluck().get() === 12, "function override");
+
+  // JS errors thrown inside a function propagate directly.
+  class CustomUdfError extends Error {}
+  db.function("boom", () => {
+    throw new CustomUdfError("udf failed");
+  });
+  const udfErr = caught(() => db.prepare("SELECT boom()").get());
+  expect(udfErr instanceof CustomUdfError && udfErr.message === "udf failed", "UDF JS error propagation");
+  db.function("badRet", () => ({ nope: true }));
+  expect(caught(() => db.prepare("SELECT badRet()").get()) instanceof TypeError, "invalid return type rejected");
+  // DB remains usable after UDF errors.
+  expect(db.prepare("SELECT add2(2, 5)").pluck().get() === 10, "usable after UDF error");
+
+  // db.aggregate()
+  expect(
+    db.aggregate("doubleSum", {
+      start: 0,
+      step: (acc, v) => acc + v,
+      result: (acc) => acc * 2
+    }) === db,
+    "aggregate returns db"
+  );
+  const grouped = db.prepare("SELECT grp, doubleSum(val) AS s FROM items GROUP BY grp ORDER BY grp").all();
+  expect(JSON.stringify(grouped) === '[{"grp":"a","s":60},{"grp":"b","s":40}]', "grouped aggregate " + JSON.stringify(grouped));
+
+  // Mutable accumulator with function `start` and `step` returning undefined.
+  db.aggregate("joinLabels", {
+    start: () => [],
+    step: (arr, label) => {
+      arr.push(label);
+    },
+    result: (arr) => arr.join("-")
+  });
+  const joined = db.prepare("SELECT grp, joinLabels(label) AS j FROM items GROUP BY grp ORDER BY grp").all();
+  expect(JSON.stringify(joined) === '[{"grp":"a","j":"x-y"},{"grp":"b","j":"z-w"}]', "mutating aggregate");
+
+  // Empty table aggregate (0 rows).
+  db.exec("CREATE TABLE empty_t (x INTEGER)");
+  expect(db.prepare("SELECT doubleSum(x) FROM empty_t").pluck().get() === 0, "empty table aggregate with start+result");
+  db.aggregate("noStartAgg", { step: (acc, x) => (acc ?? 0) + x });
+  expect(db.prepare("SELECT noStartAgg(x) FROM empty_t").pluck().get() === null, "empty table aggregate without start");
+
+  // Window aggregate with `inverse`.
+  db.aggregate("winSum", {
+    start: 0,
+    step: (acc, v) => acc + v,
+    inverse: (acc, v) => acc - v,
+    result: (acc) => acc
+  });
+  const winRows = db
+    .prepare("SELECT id, winSum(val) OVER (ORDER BY id ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS s FROM items ORDER BY id")
+    .all();
+  expect(
+    JSON.stringify(winRows) === '[{"id":1,"s":10},{"id":2,"s":30},{"id":3,"s":25},{"id":4,"s":20}]',
+    "window aggregate with inverse " + JSON.stringify(winRows)
+  );
+
+  // Error inside aggregate step propagates cleanly.
+  db.aggregate("failAgg", {
+    start: 0,
+    step: (_acc, _v) => {
+      throw new CustomUdfError("agg step failed");
+    }
+  });
+  const aggErr = caught(() => db.prepare("SELECT failAgg(val) FROM items").get());
+  expect(aggErr instanceof CustomUdfError && aggErr.message === "agg step failed", "aggregate error propagation");
+
+  db.close();
+  expect(caught(() => db.serialize()) instanceof TypeError, "serialize after close");
+  expect(caught(() => db.function("f", () => 1)) instanceof TypeError, "function after close");
+  expect(caught(() => db.aggregate("a", { step: () => 0 })) instanceof TypeError, "aggregate after close");
+}
+
+for (const test of [crud, blobsAndBigInts, transactions, pragmas, errors, files, vectors, specialColumnNames, schemaReprepare, nodeSqliteTimeoutOption, serializeAndUserFunctions]) {
   try {
     test();
   } catch (err) {
     problems.push(`${test.name} threw ${err?.name}: ${err?.message}`);
   }
 }
+globalThis.__Database = Database;
 globalThis.__DatabaseSync = DatabaseSync;
 globalThis.wrapperResult = problems.length === 0 ? "ok" : problems.join("; ");

@@ -34,6 +34,9 @@ public:
         std::filesystem::path database;
         std::filesystem::path schedulerPath;
         std::filesystem::path graphRunner;
+        std::string pythonWorkerUrl;
+        std::string pythonWorkerToken;
+        std::string pythonWorkerCmd;
         std::chrono::milliseconds sweepInterval{5000};
         std::chrono::milliseconds idleExitGrace{300};
         bool backgroundSweeps = true;

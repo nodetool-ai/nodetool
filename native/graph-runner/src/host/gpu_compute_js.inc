@@ -40,9 +40,21 @@ R"JS((acquire => {
       };
       const copy = value => {
         keys(value,['texture','origin','mipLevel','aspect']);
-        if((value.mipLevel!==undefined && value.mipLevel!==0) ||
-           (value.aspect!==undefined && value.aspect!=='all')) unsupported();
-        return {texture:handle(value.texture),origin:origin(value.origin)};
+        if(value.aspect!==undefined && value.aspect!=='all') unsupported();
+        return {texture:handle(value.texture),origin:origin(value.origin),mipLevel:value.mipLevel??0};
+      };
+      const dynamicOffsets = (offsets, start, length) => {
+        if(offsets===undefined) return undefined;
+        if(offsets instanceof Uint32Array) {
+          const s = start ?? 0;
+          const len = length ?? (offsets.length - s);
+          if(!Number.isInteger(s) || !Number.isInteger(len) || s < 0 || len < 0 || s + len > offsets.length) {
+            throw new Error('WebGPU invalid dynamic offset range');
+          }
+          return Array.from(offsets.subarray(s, s + len));
+        }
+        if(Array.isArray(offsets)) return offsets;
+        unsupported();
       };
       const color = value => {
         if(Array.isArray(value)) {
@@ -119,7 +131,7 @@ R"JS((acquire => {
                 setPipeline(v) {call('renderSetPipeline',p,handle(v));},
                 setBlendConstant(value) {call('blendConstant',p,color(value));},
                 setScissorRect(x,y,w,h) {call('scissor',p,x,y,w,h);},
-                setBindGroup(i,v,offsets) {if(offsets?.length) unsupported(); call('renderSetGroup',p,i,handle(v));},
+                setBindGroup(i,v,offsets,start,length) {call('renderSetGroup',p,i,handle(v),dynamicOffsets(offsets,start,length));},
                 draw(n,instances=1,first=0,firstInstance=0) {call('draw',p,n,instances,first,firstInstance);},
                 end() {call('renderEnd',p);}
               });
@@ -127,18 +139,18 @@ R"JS((acquire => {
             copyTextureToBuffer(src,dst,size) {
               const from=copy(src);
               keys(dst,['buffer','offset','bytesPerRow','rowsPerImage']);
-              call('copyTexture',h,from.texture,handle(dst.buffer),dst,extent(size),from.origin);
+              call('copyTexture',h,from.texture,handle(dst.buffer),dst,extent(size),from.origin,from.mipLevel);
             },
             copyTextureToTexture(src,dst,size) {
               const from=copy(src), to=copy(dst);
-              call('copyTextureToTexture',h,from.texture,from.origin,to.texture,to.origin,extent(size));
+              call('copyTextureToTexture',h,from.texture,from.origin,to.texture,to.origin,extent(size),from.mipLevel,to.mipLevel);
             },
             beginComputePass(desc={}) {
               keys(desc,['label']);
               const p=call('begin',h);
               return wrap(p,{
                 setPipeline(v) {call('setPipeline',p,handle(v));},
-                setBindGroup(i,v,offsets) {if(offsets?.length) unsupported(); call('setGroup',p,i,handle(v));},
+                setBindGroup(i,v,offsets,start,length) {call('setGroup',p,i,handle(v),dynamicOffsets(offsets,start,length));},
                 dispatchWorkgroups(x,y=1,z=1) {call('dispatch',p,x,y,z);},
                 end() {call('end',p);}
               });
@@ -150,12 +162,18 @@ R"JS((acquire => {
         features:new Set(),
         createTexture(desc) {
           keys(desc,['label','size','format','usage','dimension','mipLevelCount','sampleCount']);
-          desc={...desc,size:extent(desc.size)};
+          const ext=extent(desc.size);
+          desc={...desc,size:ext};
           const h=call('texture',desc); let destroyed=false;
           return wrap(h,{
-            width:desc.size.width,height:desc.size.height,depthOrArrayLayers:1,
-            format:desc.format,usage:desc.usage,mipLevelCount:1,sampleCount:1,dimension:'2d',
-            createView(desc={}) {if(Object.keys(desc).some(k=>k!=='label')) unsupported(); return wrap(call('view',h),{},'view');},
+            width:ext.width,height:ext.height??1,depthOrArrayLayers:ext.depthOrArrayLayers??1,
+            format:desc.format,usage:desc.usage,mipLevelCount:desc.mipLevelCount??1,sampleCount:desc.sampleCount??1,dimension:desc.dimension??'2d',
+            createView(viewDesc) {
+              if(viewDesc!==undefined) {
+                keys(viewDesc,['label','format','dimension','aspect','baseMipLevel','mipLevelCount','baseArrayLayer','arrayLayerCount']);
+              }
+              return wrap(call('view',h,viewDesc),{},'view');
+            },
             destroy() {if(!destroyed) {call('destroyTexture',h);destroyed=true;}}
           },'texture');
         },
@@ -168,7 +186,7 @@ R"JS((acquire => {
           if(desc.primitive) keys(desc.primitive,['topology']);
           if(desc.multisample) keys(desc.multisample,['count']);
           for(const t of desc.fragment.targets) keys(t,['format','blend']);
-          if(desc.vertex.module!==desc.fragment?.module || desc.vertex.buffers?.length || desc.depthStencil || desc.multisample?.count>1 || desc.fragment.targets.length!==1 || !['rgba8unorm','rgba16float'].includes(desc.fragment.targets[0].format)) unsupported();
+          if(desc.vertex.module!==desc.fragment?.module || desc.vertex.buffers?.length || desc.depthStencil || desc.multisample?.count>1 || desc.fragment.targets.length!==1 || !['rgba8unorm','bgra8unorm','rgba16float','r32float','rgba32float'].includes(desc.fragment.targets[0].format)) unsupported();
           const target=desc.fragment.targets[0];
           if(target.blend) {
             keys(target.blend,['color','alpha']);
@@ -184,7 +202,7 @@ R"JS((acquire => {
           writeTexture(dst,data,layout,size) {
             const to=copy(dst);
             keys(layout,['offset','bytesPerRow','rowsPerImage']);
-            call('writeTexture',to.texture,data,layout,extent(size),to.origin);
+            call('writeTexture',to.texture,data,layout,extent(size),to.origin,to.mipLevel);
           },
           writeBuffer(b,off,data,dataOffset=0,size) {
             const unit=ArrayBuffer.isView(data)?data.BYTES_PER_ELEMENT:1;

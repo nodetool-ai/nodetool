@@ -81,6 +81,8 @@ public:
   // it, then hands the request to stop the callback's token to the relay,
   // with a reference that keeps the state alive until the request ran.
   static void linkRunStop(const std::shared_ptr<ContextCompletionState>& state);
+  // Registers an optional per-call cancellation token (e.g. from JS AbortSignal).
+  static void linkExtraStop(const std::shared_ptr<ContextCompletionState>& state, std::stop_token extraStop);
 
   const ContextOptions::BinaryAsyncCallback& callback() const { return *owner_; }
   // The submitting run. Immutable.
@@ -139,9 +141,10 @@ private:
   bool dropped_ = false;             // guarded by mutex_
   std::optional<nodetool::jobs::JobDelivery> delivery_;  // guarded by mutex_
 
-  // Set once by linkRunStop() before any other thread sees the state, and
-  // destroyed with it. Declared last so it is deregistered first.
+  // Set once by linkRunStop()/linkExtraStop() before any other thread sees the
+  // state, and destroyed with it. Declared last so they are deregistered first.
   std::optional<std::stop_callback<RunStopLink>> runLink_;
+  std::optional<std::stop_callback<RunStopLink>> extraLink_;
 };
 
 // The job callAsync submits to the I/O lane.
@@ -151,6 +154,7 @@ private:
 std::unique_ptr<nodetool::jobs::NativeJob> makeContextJob(std::string operation, ContextPayload request,
                                                           std::shared_ptr<const ContextOptions::BinaryAsyncCallback> callback,
                                                           std::shared_ptr<nodetool::jobs::StopRelay> relay,
-                                                          RunIdentity run, uint64_t responseCap);
+                                                          RunIdentity run, uint64_t responseCap,
+                                                          std::stop_token extraStop = {});
 
 }  // namespace gr::host

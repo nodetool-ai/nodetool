@@ -34,17 +34,27 @@ function localeList(locales) {
   return list;
 }
 
-/** The locale to format with: the first requested one, which must be supported. */
-function resolveLocale(locales, what) {
+const LOCALE_TAG_RE = /^[a-z]{2,8}(-[a-z0-9]{1,8})*$/i;
+
+function validateLocaleList(locales) {
   const list = localeList(locales);
-  if (list.length === 0) return DEFAULT_LOCALE;
-  const tag = list[0];
-  const supported = supportedLocale(tag);
-  if (supported) return supported;
-  if (!/^[a-z]{2,8}(-[a-z0-9]{1,8})*$/i.test(tag)) {
-    throw new RangeError("Incorrect locale information provided");
+  for (const tag of list) {
+    if (!LOCALE_TAG_RE.test(tag)) {
+      throw new RangeError(`Incorrect locale information provided: ${tag}`);
+    }
   }
-  throw new IntlUnsupportedError(`${what} for locale "${tag}"`);
+  return list;
+}
+
+/** The locale to format with: validates all requested tags, picks first supported. */
+function resolveLocale(locales, what) {
+  const list = validateLocaleList(locales);
+  if (list.length === 0) return DEFAULT_LOCALE;
+  for (const tag of list) {
+    const supported = supportedLocale(tag);
+    if (supported) return supported;
+  }
+  throw new IntlUnsupportedError(`${what} for locale "${list[0]}"`);
 }
 
 // ------------------------------------------------------------------ options
@@ -370,7 +380,16 @@ Object.defineProperty(NumberFormat, "supportedLocalesOf", {
   writable: true,
   value: function supportedLocalesOf(locales, options) {
     optionsObject(options);
-    return localeList(locales).map(supportedLocale).filter((l) => l !== undefined);
+    const seen = new Set();
+    const out = [];
+    for (const tag of validateLocaleList(locales)) {
+      const supported = supportedLocale(tag);
+      if (supported && !seen.has(supported)) {
+        seen.add(supported);
+        out.push(supported);
+      }
+    }
+    return out;
   }
 });
 

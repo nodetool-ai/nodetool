@@ -113,6 +113,12 @@ struct InterruptedJobRow {
     std::string status;
 };
 
+struct PythonWorkerSettings {
+    std::string url;
+    std::string token;
+    std::string cmd;
+};
+
 enum class DeliverInputStatus : std::uint8_t {
     Inserted,
     Duplicate,
@@ -195,6 +201,7 @@ public:
 
     Result<std::optional<TriggerWorkflowRow>> loadWorkflowResult(const std::string& userId, const std::string& workflowId);
     std::optional<TriggerWorkflowRow> loadWorkflow(const std::string& userId, const std::string& workflowId);
+    Result<PythonWorkerSettings> loadPythonWorkerSettings(const std::string& userId);
 
     bool createJobRow(const std::string& jobId, const std::string& userId, const std::string& workflowId, const std::string& projectId,
                       const std::string& name, const std::string& graphJson, const nlohmann::json& params, const std::string& nowIso,

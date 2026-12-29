@@ -25,8 +25,9 @@ struct Resource : js::NativePayload {
   Kind kind;
   // native-rules #6: type-erased raw WGPU handle freed by a switch in release()
   void* handle = nullptr;
-  uint32_t width=0,height=0,texelBytes=0;
-  WGPUTextureFormat format=WGPUTextureFormat_Undefined;
+  uint32_t width = 0, height = 0, depth = 1, mipLevelCount = 1, texelBytes = 0;
+  WGPUTextureDimension dimension = WGPUTextureDimension_2D;
+  WGPUTextureFormat format = WGPUTextureFormat_Undefined;
   uint64_t size = 0, usage = 0, offset = 0, length = 0;
   bool dead = false, pending = false, mapped = false, active = false, used = false;
   // native-rules #1: Resource tree shared with JS payloads, no justification
@@ -173,22 +174,55 @@ void complete(const std::shared_ptr<Completion>& c, bool ok, WGPUStringView mess
   }
   c->done.store(true, std::memory_order_release);
 }
+constexpr uint64_t kGpuByteBudget = 67108864;
+
 struct TextureFormat {
   WGPUTextureFormat native;
   uint32_t bytes;
 };
 TextureFormat textureFormat(const std::string& name) {
-  if(name=="rgba8unorm") return {WGPUTextureFormat_RGBA8Unorm,4};
-  if(name=="rgba16float") return {WGPUTextureFormat_RGBA16Float,8};
-  throw std::runtime_error("WebGPU texture format unsupported: "+name);
+  if (name == "rgba8unorm") return {WGPUTextureFormat_RGBA8Unorm, 4};
+  if (name == "bgra8unorm") return {WGPUTextureFormat_BGRA8Unorm, 4};
+  if (name == "rgba16float") return {WGPUTextureFormat_RGBA16Float, 8};
+  if (name == "r32float") return {WGPUTextureFormat_R32Float, 4};
+  if (name == "rgba32float") return {WGPUTextureFormat_RGBA32Float, 16};
+  throw std::runtime_error("WebGPU texture format unsupported: " + name);
+}
+WGPUTextureViewDimension textureViewDimension(const std::string& name) {
+  if (name == "2d") return WGPUTextureViewDimension_2D;
+  if (name == "2d-array") return WGPUTextureViewDimension_2DArray;
+  if (name == "3d") return WGPUTextureViewDimension_3D;
+  throw std::runtime_error("WebGPU texture view dimension unsupported: " + name);
+}
+std::vector<uint32_t> readDynamicOffsets(E& e, Args a, size_t index) {
+  std::vector<uint32_t> out;
+  if (index >= a.size() || e.isUndefined(a[index]) || e.isNull(a[index])) return out;
+  const V& arr = a[index];
+  const uint64_t count = field(e, arr, "length");
+  if (count > 32) throw std::runtime_error("WebGPU dynamic offset budget exceeded");
+  out.reserve(static_cast<size_t>(count));
+  for (size_t i = 0; i < count; ++i) {
+    out.push_back(static_cast<uint32_t>(num(e, e.getIndex(arr, i), UINT32_MAX)));
+  }
+  return out;
 }
 WGPUTexelCopyTextureInfo textureCopy(E& e, const V& origin, const std::shared_ptr<Resource>& texture,
-                                     uint64_t width, uint64_t height, uint64_t depth) {
-  const auto x=field(e,origin,"x"), y=field(e,origin,"y"), z=field(e,origin,"z");
-  if(!width||!height||depth!=1||z||x>texture->width||width>texture->width-x||
-     y>texture->height||height>texture->height-y) throw std::runtime_error("WebGPU texture copy bounds invalid");
-  WGPUTexelCopyTextureInfo info=WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
-  info.texture=(WGPUTexture)texture->handle; info.origin={(uint32_t)x,(uint32_t)y,0};
+                                     uint64_t width, uint64_t height, uint64_t depth, uint64_t mipLevel = 0) {
+  if (mipLevel >= texture->mipLevelCount) throw std::runtime_error("WebGPU texture copy mipLevel invalid");
+  const uint32_t mipW = std::max<uint32_t>(1, texture->width >> mipLevel);
+  const uint32_t mipH = std::max<uint32_t>(1, texture->height >> mipLevel);
+  const uint32_t mipD = (texture->dimension == WGPUTextureDimension_3D)
+                            ? std::max<uint32_t>(1, texture->depth >> mipLevel)
+                            : texture->depth;
+  const auto x = field(e, origin, "x"), y = field(e, origin, "y"), z = field(e, origin, "z");
+  if (!width || !height || !depth || x > mipW || width > mipW - x ||
+      y > mipH || height > mipH - y || z > mipD || depth > mipD - z) {
+    throw std::runtime_error("WebGPU texture copy bounds invalid");
+  }
+  WGPUTexelCopyTextureInfo info = WGPU_TEXEL_COPY_TEXTURE_INFO_INIT;
+  info.texture = (WGPUTexture)texture->handle;
+  info.mipLevel = static_cast<uint32_t>(mipLevel);
+  info.origin = {static_cast<uint32_t>(x), static_cast<uint32_t>(y), static_cast<uint32_t>(z)};
   return info;
 }
 V invoke(E& e, Args a, const std::shared_ptr<State>& s) {
@@ -208,16 +242,154 @@ V invoke(E& e, Args a, const std::shared_ptr<State>& s) {
   std::shared_ptr<Pending> pending;
   s->device->compute([&](void*, void* device, void* queue) {
     auto d = (WGPUDevice)device; auto q = (WGPUQueue)queue;
-    if(op=="texture") {
-      auto desc=arg(1), dims=e.get(desc,"size"); auto w=field(e,dims,"width"), h=field(e,dims,"height",1);
-      auto format=e.toString(e.get(desc,"format")); auto usage=field(e,desc,"usage");
-      const auto fmt=textureFormat(format);
-      if(!w || !h || w>8192 || h>8192 || w*h*fmt.bytes>67108864-s->bytes || !usage || (usage&~31ull) || field(e,dims,"depthOrArrayLayers",1)!=1 || field(e,desc,"mipLevelCount",1)!=1 || field(e,desc,"sampleCount",1)!=1) throw std::runtime_error("WebGPU texture descriptor unsupported or over budget");
-      auto dim=e.get(desc,"dimension"); if(!e.isUndefined(dim)&&e.toString(dim)!="2d") throw std::runtime_error("WebGPU only 2d textures supported");
-      WGPUTextureDescriptor td=WGPU_TEXTURE_DESCRIPTOR_INIT; td.size={(uint32_t)w,(uint32_t)h,1}; td.format=fmt.native; td.usage=usage;
-      auto r=make(Texture); r->handle=wgpuDeviceCreateTexture(d,&td); r->width=w; r->height=h; r->format=fmt.native; r->texelBytes=fmt.bytes; r->usage=usage; r->size=w*h*fmt.bytes; s->bytes+=r->size; out=e.nativeObject(r);
-    } else if(op=="view") {
-      auto t=get(1,Texture); auto r=make(View); r->parent=t; r->handle=wgpuTextureCreateView((WGPUTexture)t->handle,nullptr); out=e.nativeObject(r);
+    if (op == "texture") {
+      auto desc = arg(1), dims = e.get(desc, "size");
+      const auto w = field(e, dims, "width");
+      const auto h = field(e, dims, "height", 1);
+      const auto depth = field(e, dims, "depthOrArrayLayers", 1);
+      const auto mipCount = field(e, desc, "mipLevelCount", 1);
+      const auto sampleCount = field(e, desc, "sampleCount", 1);
+      auto format = e.toString(e.get(desc, "format"));
+      auto usage = field(e, desc, "usage");
+      const auto fmt = textureFormat(format);
+      auto dimVal = e.get(desc, "dimension");
+      const std::string dimName = e.isUndefined(dimVal) ? "2d" : e.toString(dimVal);
+      WGPUTextureDimension dimension = WGPUTextureDimension_2D;
+      if (dimName == "2d") {
+        dimension = WGPUTextureDimension_2D;
+      } else if (dimName == "3d") {
+        dimension = WGPUTextureDimension_3D;
+      } else {
+        throw std::runtime_error("WebGPU texture dimension unsupported: " + dimName);
+      }
+      const bool dimsOk = (dimension == WGPUTextureDimension_3D)
+                              ? (w >= 1 && h >= 1 && depth >= 1 && w <= 2048 && h <= 2048 && depth <= 2048)
+                              : (w >= 1 && h >= 1 && depth >= 1 && w <= 8192 && h <= 8192 && depth <= 256);
+      if (!dimsOk || !usage || (usage & ~31ull) || !mipCount || sampleCount != 1) {
+        throw std::runtime_error("WebGPU texture descriptor unsupported or over budget");
+      }
+      uint64_t maxExtent = std::max(w, h);
+      if (dimension == WGPUTextureDimension_3D) maxExtent = std::max(maxExtent, depth);
+      uint32_t maxMips = 1;
+      while (maxExtent > 1) {
+        maxExtent >>= 1;
+        ++maxMips;
+      }
+      if (mipCount > maxMips) {
+        throw std::runtime_error("WebGPU texture mipLevelCount exceeds dimensions");
+      }
+      uint64_t totalBytes = 0;
+      const uint64_t maxTexels = kGpuByteBudget / fmt.bytes;
+      for (uint32_t level = 0; level < mipCount; ++level) {
+        const uint64_t lw = std::max<uint64_t>(1, w >> level);
+        const uint64_t lh = std::max<uint64_t>(1, h >> level);
+        const uint64_t ld = (dimension == WGPUTextureDimension_3D) ? std::max<uint64_t>(1, depth >> level) : depth;
+        if (lw > maxTexels || lh > maxTexels / lw || ld > (maxTexels / lw) / lh) {
+          throw std::runtime_error("WebGPU texture descriptor unsupported or over budget");
+        }
+        const uint64_t levelBytes = lw * lh * ld * fmt.bytes;
+        if (levelBytes > kGpuByteBudget - totalBytes) {
+          throw std::runtime_error("WebGPU texture descriptor unsupported or over budget");
+        }
+        totalBytes += levelBytes;
+      }
+      if (totalBytes > kGpuByteBudget - s->bytes) {
+        throw std::runtime_error("WebGPU texture descriptor unsupported or over budget");
+      }
+      WGPUTextureDescriptor td = WGPU_TEXTURE_DESCRIPTOR_INIT;
+      td.dimension = dimension;
+      td.size = {static_cast<uint32_t>(w), static_cast<uint32_t>(h), static_cast<uint32_t>(depth)};
+      td.mipLevelCount = static_cast<uint32_t>(mipCount);
+      td.sampleCount = 1;
+      td.format = fmt.native;
+      td.usage = usage;
+      auto r = make(Texture);
+      r->handle = wgpuDeviceCreateTexture(d, &td);
+      r->width = static_cast<uint32_t>(w);
+      r->height = static_cast<uint32_t>(h);
+      r->depth = static_cast<uint32_t>(depth);
+      r->mipLevelCount = static_cast<uint32_t>(mipCount);
+      r->dimension = dimension;
+      r->format = fmt.native;
+      r->texelBytes = fmt.bytes;
+      r->usage = usage;
+      r->size = totalBytes;
+      s->bytes += r->size;
+      out = e.nativeObject(r);
+    } else if (op == "view") {
+      auto t = get(1, Texture);
+      auto r = make(View);
+      r->parent = t;
+      const bool hasDesc = a.size() > 2 && !e.isUndefined(a[2]) && !e.isNull(a[2]);
+      if (!hasDesc) {
+        r->handle = wgpuTextureCreateView((WGPUTexture)t->handle, nullptr);
+      } else {
+        const V& desc = a[2];
+        const auto fmtVal = e.get(desc, "format");
+        const auto dimVal = e.get(desc, "dimension");
+        const auto aspectVal = e.get(desc, "aspect");
+        const auto baseMipVal = e.get(desc, "baseMipLevel");
+        const auto mipCountVal = e.get(desc, "mipLevelCount");
+        const auto baseLayerVal = e.get(desc, "baseArrayLayer");
+        const auto layerCountVal = e.get(desc, "arrayLayerCount");
+        if (e.isUndefined(fmtVal) && e.isUndefined(dimVal) && e.isUndefined(aspectVal) &&
+            e.isUndefined(baseMipVal) && e.isUndefined(mipCountVal) &&
+            e.isUndefined(baseLayerVal) && e.isUndefined(layerCountVal)) {
+          r->handle = wgpuTextureCreateView((WGPUTexture)t->handle, nullptr);
+        } else {
+          WGPUTextureViewDescriptor vd = WGPU_TEXTURE_VIEW_DESCRIPTOR_INIT;
+          vd.format = e.isUndefined(fmtVal) ? t->format : textureFormat(e.toString(fmtVal)).native;
+          if (vd.format != t->format) throw std::runtime_error("WebGPU texture view format mismatch");
+          if (!e.isUndefined(aspectVal) && e.toString(aspectVal) != "all") {
+            throw std::runtime_error("WebGPU texture view aspect unsupported");
+          }
+          vd.aspect = WGPUTextureAspect_All;
+          const uint64_t baseMip = e.isUndefined(baseMipVal) ? 0 : num(e, baseMipVal);
+          if (baseMip >= t->mipLevelCount) throw std::runtime_error("WebGPU texture view baseMipLevel invalid");
+          const uint64_t mipCount = e.isUndefined(mipCountVal) ? (t->mipLevelCount - baseMip) : num(e, mipCountVal);
+          if (!mipCount || mipCount > t->mipLevelCount - baseMip) {
+            throw std::runtime_error("WebGPU texture view mipLevelCount invalid");
+          }
+          const uint64_t maxLayers = (t->dimension == WGPUTextureDimension_3D) ? 1 : t->depth;
+          const uint64_t baseLayer = e.isUndefined(baseLayerVal) ? 0 : num(e, baseLayerVal);
+          if (baseLayer >= maxLayers) throw std::runtime_error("WebGPU texture view baseArrayLayer invalid");
+          WGPUTextureViewDimension viewDim = WGPUTextureViewDimension_Undefined;
+          if (!e.isUndefined(dimVal)) {
+            viewDim = textureViewDimension(e.toString(dimVal));
+            if (viewDim == WGPUTextureViewDimension_3D && t->dimension != WGPUTextureDimension_3D) {
+              throw std::runtime_error("WebGPU 3d view requires 3d texture");
+            }
+            if ((viewDim == WGPUTextureViewDimension_2D || viewDim == WGPUTextureViewDimension_2DArray) &&
+                t->dimension != WGPUTextureDimension_2D) {
+              throw std::runtime_error("WebGPU 2d view requires 2d texture");
+            }
+          } else if (t->dimension == WGPUTextureDimension_3D) {
+            viewDim = WGPUTextureViewDimension_3D;
+          } else {
+            // Per WebGPU GPUTexture.createView defaults, a 2D texture with depthOrArrayLayers > 1
+            // defaults to "2d-array" even when a single array layer is requested.
+            viewDim = (t->depth > 1) ? WGPUTextureViewDimension_2DArray : WGPUTextureViewDimension_2D;
+          }
+          const uint64_t defaultLayers =
+              (viewDim == WGPUTextureViewDimension_2D || viewDim == WGPUTextureViewDimension_3D)
+                  ? 1
+                  : (maxLayers - baseLayer);
+          const uint64_t layerCount = e.isUndefined(layerCountVal) ? defaultLayers : num(e, layerCountVal);
+          if (!layerCount || layerCount > maxLayers - baseLayer) {
+            throw std::runtime_error("WebGPU texture view arrayLayerCount invalid");
+          }
+          if ((viewDim == WGPUTextureViewDimension_2D || viewDim == WGPUTextureViewDimension_3D) && layerCount != 1) {
+            throw std::runtime_error("WebGPU texture view arrayLayerCount must be 1 for 2d/3d view");
+          }
+          vd.dimension = viewDim;
+          vd.baseMipLevel = static_cast<uint32_t>(baseMip);
+          vd.mipLevelCount = static_cast<uint32_t>(mipCount);
+          vd.baseArrayLayer = static_cast<uint32_t>(baseLayer);
+          vd.arrayLayerCount = static_cast<uint32_t>(layerCount);
+          r->handle = wgpuTextureCreateView((WGPUTexture)t->handle, &vd);
+        }
+      }
+      out = e.nativeObject(r);
     } else if(op=="sampler") {
       auto desc=arg(1); WGPUSamplerDescriptor sd=WGPU_SAMPLER_DESCRIPTOR_INIT;
       auto filter=[&](const char* key) { auto v=e.get(desc,key); if(e.isUndefined(v)||e.toString(v)=="nearest") return WGPUFilterMode_Nearest; if(e.toString(v)=="linear") return WGPUFilterMode_Linear; throw std::runtime_error("WebGPU unsupported filter"); };
@@ -234,16 +406,30 @@ V invoke(E& e, Args a, const std::shared_ptr<State>& s) {
         if(!e.isUndefined(b)) {
           auto type=e.get(b,"type"); auto name=e.isUndefined(type)?"uniform":e.toString(type);
           en.buffer.type=name=="uniform"?WGPUBufferBindingType_Uniform:name=="storage"?WGPUBufferBindingType_Storage:name=="read-only-storage"?WGPUBufferBindingType_ReadOnlyStorage:WGPUBufferBindingType_Undefined;
-          en.buffer.minBindingSize=field(e,b,"minBindingSize"); if(e.toBoolean(e.get(b,"hasDynamicOffset"))) throw std::runtime_error("WebGPU dynamic offsets unsupported");
+          if (en.buffer.type == WGPUBufferBindingType_Undefined) throw std::runtime_error("WebGPU buffer binding type unsupported");
+          en.buffer.minBindingSize=field(e,b,"minBindingSize");
+          en.buffer.hasDynamicOffset = e.toBoolean(e.get(b, "hasDynamicOffset")) ? 1 : 0;
         } else if(!e.isUndefined(t)) {
           auto sample=e.get(t,"sampleType"), dim=e.get(t,"viewDimension");
-          if((!e.isUndefined(sample)&&e.toString(sample)!="float")||(!e.isUndefined(dim)&&e.toString(dim)!="2d")||e.toBoolean(e.get(t,"multisampled"))) throw std::runtime_error("WebGPU texture layout unsupported");
-          en.texture.sampleType=WGPUTextureSampleType_Float; en.texture.viewDimension=WGPUTextureViewDimension_2D; }
-        else if(!e.isUndefined(st)) {
-          if(e.toString(e.get(st,"format"))!="rgba8unorm") throw std::runtime_error("WebGPU storage texture format unsupported");
+          if (e.toBoolean(e.get(t, "multisampled"))) throw std::runtime_error("WebGPU multisampled texture layout unsupported");
+          const std::string sampleName = e.isUndefined(sample) ? "float" : e.toString(sample);
+          if (sampleName == "float") en.texture.sampleType = WGPUTextureSampleType_Float;
+          else if (sampleName == "unfilterable-float") en.texture.sampleType = WGPUTextureSampleType_UnfilterableFloat;
+          else if (sampleName == "sint") en.texture.sampleType = WGPUTextureSampleType_Sint;
+          else if (sampleName == "uint") en.texture.sampleType = WGPUTextureSampleType_Uint;
+          else if (sampleName == "depth") en.texture.sampleType = WGPUTextureSampleType_Depth;
+          else throw std::runtime_error("WebGPU texture sampleType unsupported: " + sampleName);
+          en.texture.viewDimension = e.isUndefined(dim) ? WGPUTextureViewDimension_2D : textureViewDimension(e.toString(dim));
+        } else if(!e.isUndefined(st)) {
+          const auto fmt = textureFormat(e.toString(e.get(st, "format")));
           auto access=e.get(st,"access"), dim=e.get(st,"viewDimension");
-          if((!e.isUndefined(access)&&e.toString(access)!="write-only")||(!e.isUndefined(dim)&&e.toString(dim)!="2d")) throw std::runtime_error("WebGPU storage texture layout unsupported");
-          en.storageTexture.format=WGPUTextureFormat_RGBA8Unorm; en.storageTexture.viewDimension=WGPUTextureViewDimension_2D; en.storageTexture.access=WGPUStorageTextureAccess_WriteOnly;
+          const std::string accessName = e.isUndefined(access) ? "write-only" : e.toString(access);
+          if (accessName == "write-only") en.storageTexture.access = WGPUStorageTextureAccess_WriteOnly;
+          else if (accessName == "read-only") en.storageTexture.access = WGPUStorageTextureAccess_ReadOnly;
+          else if (accessName == "read-write") en.storageTexture.access = WGPUStorageTextureAccess_ReadWrite;
+          else throw std::runtime_error("WebGPU storage texture access unsupported: " + accessName);
+          en.storageTexture.format = fmt.native;
+          en.storageTexture.viewDimension = e.isUndefined(dim) ? WGPUTextureViewDimension_2D : textureViewDimension(e.toString(dim));
         } else if(!e.isUndefined(sa)) {
           auto type=e.get(sa,"type"); auto name=e.isUndefined(type)?"filtering":e.toString(type);
           if(name!="filtering"&&name!="non-filtering") throw std::runtime_error("WebGPU sampler layout unsupported");
@@ -283,7 +469,13 @@ V invoke(E& e, Args a, const std::shared_ptr<State>& s) {
     } else if(op=="renderSetPipeline"||op=="renderSetGroup"||op=="draw"||op=="blendConstant"||op=="scissor"||op=="renderEnd") {
       auto pass=get(1,RenderPass); if(pass->used) throw std::runtime_error("WebGPU render pass ended"); auto h=(WGPURenderPassEncoder)pass->handle;
       if(op=="renderSetPipeline") { auto p=get(2,RenderPipeline); pass->parent->dependencies.push_back(p); wgpuRenderPassEncoderSetPipeline(h,(WGPURenderPipeline)p->handle); }
-      else if(op=="renderSetGroup") { auto g=get(3,Group); pass->parent->dependencies.push_back(g); wgpuRenderPassEncoderSetBindGroup(h,num(e,arg(2),3),(WGPUBindGroup)g->handle,0,nullptr); }
+      else if(op=="renderSetGroup") {
+        auto g=get(3,Group);
+        auto dynOffsets = readDynamicOffsets(e, a, 4);
+        pass->parent->dependencies.push_back(g);
+        wgpuRenderPassEncoderSetBindGroup(h, num(e, arg(2), 3), (WGPUBindGroup)g->handle,
+                                          dynOffsets.size(), dynOffsets.empty() ? nullptr : dynOffsets.data());
+      }
       else if(op=="scissor") {
         const auto x=num(e,arg(2)), y=num(e,arg(3)), w=num(e,arg(4)), height=num(e,arg(5));
         if(x>pass->width||w>pass->width-x||y>pass->height||height>pass->height-y) throw std::runtime_error("WebGPU scissor bounds invalid");
@@ -300,22 +492,43 @@ V invoke(E& e, Args a, const std::shared_ptr<State>& s) {
     } else if(op=="copyTextureToTexture") {
       auto enc=get(1,Encoder), src=get(2,Texture), dst=get(4,Texture); auto extent=arg(6);
       const auto w=field(e,extent,"width"), h=field(e,extent,"height",1), depth=field(e,extent,"depthOrArrayLayers",1);
-      if(enc->active||enc->used||src==dst||src->format!=dst->format||!(src->usage&WGPUTextureUsage_CopySrc)||!(dst->usage&WGPUTextureUsage_CopyDst)) throw std::runtime_error("WebGPU texture copy state/format/usage invalid");
-      auto from=textureCopy(e,arg(3),src,w,h,depth), to=textureCopy(e,arg(5),dst,w,h,depth);
-      WGPUExtent3D size={(uint32_t)w,(uint32_t)h,1};
+      const auto srcMip = a.size() > 7 ? num(e, arg(7)) : 0;
+      const auto dstMip = a.size() > 8 ? num(e, arg(8)) : 0;
+      if(enc->active||enc->used||src->format!=dst->format||!(src->usage&WGPUTextureUsage_CopySrc)||!(dst->usage&WGPUTextureUsage_CopyDst)) throw std::runtime_error("WebGPU texture copy state/format/usage invalid");
+      auto from=textureCopy(e,arg(3),src,w,h,depth,srcMip), to=textureCopy(e,arg(5),dst,w,h,depth,dstMip);
+      if (src == dst && srcMip == dstMip) {
+        const bool subresourcesOverlap =
+            (src->dimension == WGPUTextureDimension_3D) ||
+            (static_cast<uint64_t>(from.origin.z) < static_cast<uint64_t>(to.origin.z) + depth &&
+             static_cast<uint64_t>(to.origin.z) < static_cast<uint64_t>(from.origin.z) + depth);
+        if (subresourcesOverlap) {
+          throw std::runtime_error("WebGPU texture copy source and destination subresources overlap");
+        }
+      }
+      WGPUExtent3D size={(uint32_t)w,(uint32_t)h,(uint32_t)depth};
       enc->dependencies.push_back(src); enc->dependencies.push_back(dst);
       wgpuCommandEncoderCopyTextureToTexture((WGPUCommandEncoder)enc->handle,&from,&to,&size);
     } else if(op=="writeTexture"||op=="copyTexture") {
       size_t base=op=="writeTexture"?1:2; auto tex=get(base,Texture); auto layout=arg(base+2), extent=arg(base+3);
       auto w=field(e,extent,"width"), h=field(e,extent,"height",1), depth=field(e,extent,"depthOrArrayLayers",1);
       auto row=field(e,layout,"bytesPerRow",w*tex->texelBytes), rows=field(e,layout,"rowsPerImage",h), off=field(e,layout,"offset");
-      auto ti=textureCopy(e,arg(base+4),tex,w,h,depth);
+      const auto mipLevel = a.size() > base + 5 ? num(e, arg(base + 5)) : 0;
+      auto ti=textureCopy(e,arg(base+4),tex,w,h,depth,mipLevel);
       if(row<w*tex->texelBytes||rows<h||off%tex->texelBytes) throw std::runtime_error("WebGPU texture copy layout invalid");
-      WGPUExtent3D size={(uint32_t)w,(uint32_t)h,1};
+      WGPUExtent3D size={(uint32_t)w,(uint32_t)h,(uint32_t)depth};
       WGPUTexelCopyBufferLayout bl=WGPU_TEXEL_COPY_BUFFER_LAYOUT_INIT; bl.offset=off; bl.bytesPerRow=row; bl.rowsPerImage=rows;
-      const uint64_t required=off+row*(h-1)+w*tex->texelBytes;
+      uint64_t required = 0;
+      if (depth == 1) {
+        if (h > 1 && row > kGpuByteBudget / (h - 1)) throw std::runtime_error("WebGPU texture copy layout invalid");
+        required = off + row * (h - 1) + w * tex->texelBytes;
+      } else {
+        if (rows > kGpuByteBudget / std::max<uint64_t>(1, row)) throw std::runtime_error("WebGPU texture copy layout invalid");
+        const uint64_t sliceBytes = row * rows;
+        if ((depth - 1) > kGpuByteBudget / std::max<uint64_t>(1, sliceBytes)) throw std::runtime_error("WebGPU texture copy layout invalid");
+        required = off + sliceBytes * (depth - 1) + row * (h - 1) + w * tex->texelBytes;
+      }
       if(op=="writeTexture") {
-        if(!(tex->usage&WGPUTextureUsage_CopyDst)||!e.isBytes(arg(base+1))||e.byteLength(arg(base+1))>67108864) throw std::runtime_error("WebGPU texture upload usage/byte budget invalid");
+        if(!(tex->usage&WGPUTextureUsage_CopyDst)||!e.isBytes(arg(base+1))||e.byteLength(arg(base+1))>kGpuByteBudget) throw std::runtime_error("WebGPU texture upload usage/byte budget invalid");
         if(required>e.byteLength(arg(base+1))) throw std::runtime_error("WebGPU texture data too short");
         auto data=e.viewBytes(arg(base+1)); wgpuQueueWriteTexture(q,&ti,data.data(),data.size(),&bl,&size);
       } else {
@@ -369,7 +582,13 @@ V invoke(E& e, Args a, const std::shared_ptr<State>& s) {
     } else if(op=="setPipeline" || op=="setGroup" || op=="dispatch" || op=="end") {
       auto pass=get(1,Pass); if(pass->used) throw std::runtime_error("WebGPU pass ended"); auto h=(WGPUComputePassEncoder)pass->handle;
       if(op=="setPipeline") { auto p=get(2,Pipeline); pass->parent->dependencies.push_back(p); wgpuComputePassEncoderSetPipeline(h,(WGPUComputePipeline)p->handle); }
-      else if(op=="setGroup") { auto g=get(3,Group); pass->parent->dependencies.push_back(g); wgpuComputePassEncoderSetBindGroup(h,num(e,arg(2),3),(WGPUBindGroup)g->handle,0,nullptr); }
+      else if(op=="setGroup") {
+        auto g=get(3,Group);
+        auto dynOffsets = readDynamicOffsets(e, a, 4);
+        pass->parent->dependencies.push_back(g);
+        wgpuComputePassEncoderSetBindGroup(h, num(e, arg(2), 3), (WGPUBindGroup)g->handle,
+                                           dynOffsets.size(), dynOffsets.empty() ? nullptr : dynOffsets.data());
+      }
       else if(op=="dispatch") {
         auto x=num(e,arg(2),65535), y=num(e,arg(3),65535), z=num(e,arg(4),65535);
         if(x*y*z>1048576) throw std::runtime_error("WebGPU dispatch budget exceeded");

@@ -1950,4 +1950,48 @@ bool SchedulerStore::finishJobRow(const std::string& jobId, const std::string& s
     return false;
 }
 
+Result<PythonWorkerSettings> SchedulerStore::loadPythonWorkerSettings(const std::string& userId) {
+    // ASTRA-F-CPP-7: distinguish failed settings lookup from an empty settings set.
+    const auto rows = sqlQueryRowsResult(
+        "SELECT key, value FROM nodetool_settings "
+        "WHERE user_id = ? AND key IN ("
+        "'NODETOOL_PYTHON_WORKER_URL', 'python_worker_url', 'NODETOOL_WORKER_URL', "
+        "'NODETOOL_PYTHON_WORKER_TOKEN', 'python_worker_token', 'NODETOOL_WORKER_TOKEN', "
+        "'NODETOOL_PYTHON_BRIDGE_CMD', 'python_worker_cmd')",
+        Json::array({userId}));
+    if (!rows) return rows.error();
+    if (!rows.value().is_array()) {
+        return Error{Errc::Internal, "malformed Python worker settings response", {}};
+    }
+
+    auto trimAscii = [](std::string_view input) -> std::string {
+        const std::size_t first = input.find_first_not_of(" \t\r\n");
+        if (first == std::string_view::npos) return {};
+        const std::size_t last = input.find_last_not_of(" \t\r\n");
+        return std::string(input.substr(first, last - first + 1));
+    };
+
+    std::unordered_map<std::string, std::string> byKey;
+    for (const auto& row : rows.value()) {
+        const std::string k = colStr(row, 0);
+        const std::string v = trimAscii(colStr(row, 1));
+        if (!k.empty() && !v.empty()) {
+            byKey.emplace(k, v);
+        }
+    }
+    auto pick = [&](std::initializer_list<const char*> keys) -> std::string {
+        for (const char* k : keys) {
+            if (const auto it = byKey.find(k); it != byKey.end() && !it->second.empty()) {
+                return it->second;
+            }
+        }
+        return {};
+    };
+    PythonWorkerSettings out;
+    out.url = pick({"NODETOOL_PYTHON_WORKER_URL", "python_worker_url", "NODETOOL_WORKER_URL"});
+    out.token = pick({"NODETOOL_PYTHON_WORKER_TOKEN", "python_worker_token", "NODETOOL_WORKER_TOKEN"});
+    out.cmd = pick({"NODETOOL_PYTHON_BRIDGE_CMD", "python_worker_cmd"});
+    return out;
+}
+
 } // namespace nodetool::daemon::scheduler

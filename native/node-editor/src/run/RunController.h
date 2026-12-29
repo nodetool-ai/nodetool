@@ -95,6 +95,9 @@ public:
   // does, the caller ends the process with std::quick_exit.
   static std::size_t finishLocalRunJobs(std::chrono::steady_clock::time_point deadline);
   static bool isPersonalProject(const QString &projectId);
+  // Whether `nodeType` belongs to a known Python node pack (matching
+  // packages/protocol/src/python-packs.ts).
+  static bool isPythonNodeType(const QString &nodeType);
   bool localReady() const;
   // Whether `workflowJson` (a snapshot with "graph", or {nodes, edges}) of
   // `project` runs in process: the runner admits every node, its assets are

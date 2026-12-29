@@ -251,6 +251,63 @@ private slots:
     QTRY_COMPARE(retries.count(), 1);
     QCOMPARE(retries.first().at(1).toInt(), base.delayMs(0, 0.5));
   }
+
+  void recognizesPythonNodeTypes() {
+    QVERIFY(RunController::isPythonNodeType(QStringLiteral("huggingface.text.Generate")));
+    QVERIFY(RunController::isPythonNodeType(QStringLiteral("nodetool.nodes.huggingface.vision.Upscale")));
+    QVERIFY(RunController::isPythonNodeType(QStringLiteral("mlx.Generate")));
+    QVERIFY(RunController::isPythonNodeType(QStringLiteral("nodetool.nodes.mlx.Video")));
+    QVERIFY(!RunController::isPythonNodeType(QStringLiteral("nodetool.input.StringInput")));
+    QVERIFY(!RunController::isPythonNodeType(QStringLiteral("comfy.LoadCheckpoint")));
+    QVERIFY(!RunController::isPythonNodeType(QStringLiteral("huggingface_extra.Fake")));
+    QVERIFY(!RunController::isPythonNodeType(QStringLiteral("x.Node")));
+    QVERIFY(!RunController::isPythonNodeType(QString()));
+  }
+
+  void admitsLocalGraphsWithPythonNodesWhenBridgeInstalled() {
+    if (!QFileInfo::exists(GUEST_BUNDLE)) {
+      QSKIP("Guest bundle not built");
+    }
+    QTemporaryDir workspaces, assets;
+    QVERIFY(workspaces.isValid() && assets.isValid());
+    qputenv("NODETOOL_WORKSPACES_DIR", QFile::encodeName(workspaces.path()));
+    qputenv("ASSET_FOLDER", QFile::encodeName(assets.path()));
+    qputenv("NODETOOL_LOCAL_RUNNER", "1");
+    RunController::setGuestBundlePath(GUEST_BUNDLE);
+    {
+      RunController controller;
+      QTRY_VERIFY_WITH_TIMEOUT(controller.localReady(), 60000);
+
+      const QByteArray pythonWorkflow = R"({
+        "id": "wf-py-1",
+        "name": "Python Local Workflow",
+        "graph": {
+          "nodes": [
+            {"id": "py1", "type": "huggingface.text.Generate", "data": {}}
+          ],
+          "edges": []
+        }
+      })";
+      QVERIFY(controller.runnerSupports(pythonWorkflow));
+      QVERIFY(controller.admitsLocally(pythonWorkflow, {}));
+
+      const QByteArray unknownWorkflow = R"({
+        "id": "wf-unknown-1",
+        "name": "Unsupported Workflow",
+        "graph": {
+          "nodes": [
+            {"id": "py1", "type": "huggingface.text.Generate", "data": {}},
+            {"id": "bad1", "type": "x.UnsupportedServerNode", "data": {}}
+          ],
+          "edges": []
+        }
+      })";
+      QVERIFY(!controller.runnerSupports(unknownWorkflow));
+      QVERIFY(!controller.admitsLocally(unknownWorkflow, {}));
+    }
+    QCOMPARE(RunController::finishLocalRunJobs(std::chrono::steady_clock::now() + std::chrono::seconds(2)), std::size_t(0));
+    qputenv("NODETOOL_LOCAL_RUNNER", "0");
+  }
 };
 QTEST_GUILESS_MAIN(RunControllerTest)
 #include "RunControllerTest.moc"

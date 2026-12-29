@@ -7,6 +7,7 @@
  * bucket directly — the /api/storage route only reads local disk.
  */
 
+import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import type { StorageAdapter } from "@nodetool-ai/storage";
 import { buildAssetUrl } from "@nodetool-ai/config";
@@ -87,9 +88,19 @@ export function createTempUrlResolver(
       return buildAssetUrl(cloudKey);
     }
     // File: convert file:///path/to/storage/uuid.png → /api/storage/uuid.png
-    const prefix = pathToFileURL(storagePath).toString();
-    if (uri.startsWith(prefix)) {
+    const prefix = pathToFileURL(storagePath).toString().replace(/\/+$/, "");
+    if (uri.startsWith(`${prefix}/`)) {
       return buildAssetUrl(uri.slice(prefix.length + 1));
+    }
+    try {
+      const realPrefix = pathToFileURL(realpathSync(storagePath))
+        .toString()
+        .replace(/\/+$/, "");
+      if (realPrefix !== prefix && uri.startsWith(`${realPrefix}/`)) {
+        return buildAssetUrl(uri.slice(realPrefix.length + 1));
+      }
+    } catch {
+      // storagePath may not exist on disk in synthetic tests.
     }
     return uri;
   };

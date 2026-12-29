@@ -62,6 +62,9 @@ using Json = nlohmann::json;
 struct Args {
     fs::path database;
     fs::path graphRunner;
+    std::string pythonWorkerUrl;
+    std::string pythonWorkerToken;
+    std::string pythonWorkerCmd;
     std::string userId = "1";
     std::chrono::milliseconds sweepInterval{5000};
     std::chrono::milliseconds idleExitGrace{300};
@@ -70,7 +73,8 @@ struct Args {
 
 int usage() {
     std::cerr << "usage: nodetool-scheduler --database <path> [--user <id>] [--sweep-ms <ms>] "
-                 "[--graph-runner <path>] [--idle-exit-ms <ms>] [--no-background-sweeps]\n";
+                 "[--graph-runner <path>] [--python-worker-url <url>] [--python-worker-token <token>] "
+                 "[--python-worker-cmd <cmd>] [--idle-exit-ms <ms>] [--no-background-sweeps]\n";
     return 2;
 }
 
@@ -760,6 +764,12 @@ int main(int argc, char** argv) {
             const std::string value = wideToUtf8(rawVal);
             if (flag == "--user") {
                 args.userId = value;
+            } else if (flag == "--python-worker-url") {
+                args.pythonWorkerUrl = value;
+            } else if (flag == "--python-worker-token") {
+                args.pythonWorkerToken = value;
+            } else if (flag == "--python-worker-cmd") {
+                args.pythonWorkerCmd = value;
             } else if (flag == "--sweep-ms") {
                 const auto n = parseNumber(value);
                 if (!n) return usage();
@@ -794,6 +804,12 @@ int main(int argc, char** argv) {
             args.userId = value;
         } else if (flag == "--graph-runner") {
             args.graphRunner = wire::pathFromUtf8(value);
+        } else if (flag == "--python-worker-url") {
+            args.pythonWorkerUrl = value;
+        } else if (flag == "--python-worker-token") {
+            args.pythonWorkerToken = value;
+        } else if (flag == "--python-worker-cmd") {
+            args.pythonWorkerCmd = value;
         } else if (flag == "--sweep-ms") {
             const auto n = parseNumber(value);
             if (!n) return usage();
@@ -883,6 +899,9 @@ int main(int argc, char** argv) {
     svcOpts.clientForUser = [clientPool](const std::string& uid) { return clientPool->get(uid); };
     svcOpts.dataDir = dataDir;
     svcOpts.graphRunner = args.graphRunner;
+    svcOpts.pythonWorkerUrl = args.pythonWorkerUrl;
+    svcOpts.pythonWorkerToken = args.pythonWorkerToken;
+    svcOpts.pythonWorkerCmd = args.pythonWorkerCmd;
     svcOpts.sweepInterval = args.sweepInterval;
     svcOpts.backgroundSweeps = args.backgroundSweeps;
     svcOpts.ownsExclusiveLock = true;

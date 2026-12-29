@@ -83,7 +83,7 @@ export const MODULES = {
       PERMISSION_GATE_CONTEXT_KEY: realRuntime("permission-gate.js"),
       RESERVED_WORKSPACE_DIR: realWorkspace,
       ProcessingContext: impl("host/context.mjs", "GuestContext"),
-      RECOMMENDED_MODELS: pure("the runtime's recommended model list"),
+      RECOMMENDED_MODELS: realRuntime("recommended-models.js"),
       RecoverableNodeError: realRuntime("recoverable-node-error.js"),
       SVG_MIME: realRuntime("providers/image-mime.js"),
       WEB_SEARCH_TOOL_NAME: realRuntime("providers/types.js"),
@@ -101,7 +101,7 @@ export const MODULES = {
       connectPythonBridgeForGraph: impl("host/python.mjs"),
       createLocalWorkspace: impl("host/runtime.mjs"),
       createRunBudget: realRuntime("turn-budget.js"),
-      createSemaphore: pure("a pure helper of the runtime's turn budget"),
+      createSemaphore: realRuntime("turn-budget.js"),
       createWorkspace: unavailable("server-only", "creates a server workspace instead of using context.workspace"),
       creditBlockReason: realRuntime("providers/provider-credits.js"),
       ensureRunFile: impl("host/runtime.mjs"),
@@ -118,7 +118,7 @@ export const MODULES = {
       driveReadFile: google,
       driveSearchFiles: google,
       encodeRawRgbaToPng: impl("host/runtime.mjs"),
-      estimatePromptTokens: pure("a pure helper of the runtime's provider loop"),
+      estimatePromptTokens: realRuntime("token-counter.js"),
       expandAssetReferences: realRuntime("prompt-asset-refs"),
       extForImageMime: realRuntime("providers/image-mime.js"),
       externalMcpAccessFor: unavailable("server-only", "resolves external MCP server access policy on the server"),
@@ -141,7 +141,7 @@ export const MODULES = {
       gmailSearchMessages: google,
       gmailSendMessage: google,
       grantsStandingApproval: realRuntime("permission-gate.js"),
-      headlessDenialReason: pure("a pure helper of the runtime's permission gate"),
+      headlessDenialReason: realRuntime("permission-gate.js"),
       headlessGate: realRuntime("permission-gate.js"),
       imageModelSupportsTask: realRuntime("image-model-tasks.js"),
       inAppRunCostAccount: unavailable("server-only", "part of the server's app run billing"),
@@ -151,10 +151,10 @@ export const MODULES = {
       isHostError: guest("@nodetool-ai/runtime-core/host"),
       isPreapproved: realRuntime("permission-gate.js"),
       isProviderConfigured: providerRegistry,
-      isProviderGenerationsUnsupported: pure("a pure helper of the runtime's provider generations"),
+      isProviderGenerationsUnsupported: realRuntime("providers/provider-generations.js"),
       isProviderStop: realRuntime("providers/types.js"),
       isRecoverableNodeError: realRuntime("recoverable-node-error.js"),
-      isRunBudget: pure("a pure helper of the runtime's turn budget"),
+      isRunBudget: realRuntime("turn-budget.js"),
       isSafePublicHttpsUrl: realRuntime("providers/safe-url.js"),
       isSvgBytes: realRuntime("providers/image-mime.js"),
       isToolCall: realRuntime("providers/types.js"),
@@ -174,9 +174,9 @@ export const MODULES = {
       mimeFromFilename: hostBinaries,
       minimaxImageData: { ...realRuntime("providers/minimax-image.js"), externalPack: true },
       mp4DurationSeconds: unavailable("server-only", "part of the ComfyUI Cloud provider module"),
-      objectTrackingRequestSchema: pure("a schema of the runtime's object tracking provider"),
+      objectTrackingRequestSchema: realRuntime("providers/object-tracking.js"),
       observeWorkspace: unavailable("server-only", "watches a server workspace"),
-      parseObjectTrackingResult: pure("a parser of the runtime's object tracking provider"),
+      parseObjectTrackingResult: realRuntime("providers/object-tracking.js"),
       parseWithTypeCoercion: guest("@nodetool-ai/protocol/zod-schema"),
       probeVideoDurationSeconds: impl("host/runtime.mjs"),
       rasterizeSvgInput: impl("host/runtime.mjs"),
@@ -210,9 +210,9 @@ export const MODULES = {
       splitYtDlpFormat: realRuntime("yt-dlp-format.js"),
       stringifyTraceContent: realRuntime("run-trace-serialization.js"),
       suppressRunTraceContent: realRuntime("run-trace-context.js"),
-      withAgentSpanGen: pure("a helper of the runtime's tracing"),
+      withAgentSpanGen: realRuntime("tracing-helpers.js"),
       withRunTrace: realRuntime("run-trace-context.js"),
-      withSpan: pure("a helper of the runtime's tracing"),
+      withSpan: realRuntime("tracing-helpers.js"),
       withTimelineRenderSlot: impl("host/runtime.mjs"),
       zodToJsonSchema: guest("@nodetool-ai/protocol/zod-schema")
     }
@@ -226,7 +226,7 @@ export const MODULES = {
   [`${RT}/cost-calculator`]: {
     provider: "host/runtime.mjs",
     exports: {
-      calculateChatCost: pure("a pure helper of the runtime's cost calculator")
+      calculateChatCost: realRuntime("providers/cost-calculator.js")
     }
   },
   [`${RT}/entities`]: {
@@ -291,7 +291,9 @@ export const MODULES = {
       probeHasAudio: host("media.probe"),
       probeMedia: host("media.probe"),
       probeVideoStream: host("media.probe"),
-      transcodeVideo: nodeMedia(),
+      transcodeVideo: host("media.abort", "media.close", "media.encodeAudio", "media.finish", "media.hasEncoder",
+        "media.muxAudio", "media.muxStreamCopy", "media.next", "media.openEncoder", "media.openFilter", "media.probe",
+        "media.runPipeline", "media.write"),
       transformMedia: host("media.abort", "media.close", "media.encodeAudio", "media.finish", "media.hasEncoder",
         "media.muxAudio", "media.muxStreamCopy", "media.next", "media.openEncoder", "media.openFilter", "media.probe",
         "media.runPipeline", "media.write")
@@ -327,13 +329,13 @@ export const MODULES = {
   [`${RT}/compose-clip-edits`]: {
     provider: "host/runtime.mjs",
     exports: {
-      composeClipEdits: nodeMedia(),
-      fitClipEditResult: nodeMedia()
+      composeClipEdits: impl("host/compose-clip-edits.mjs"),
+      fitClipEditResult: impl("host/compose-clip-edits.mjs")
     }
   },
   [`${RT}/trim-video-window`]: {
     provider: "host/runtime.mjs",
-    exports: { trimVideoWindow: pure("a pure helper of the runtime's video trimming") }
+    exports: { trimVideoWindow: impl("host/media-native.mjs") }
   },
 
   "@nodetool-ai/storage": {
@@ -357,49 +359,49 @@ export const MODULES = {
   },
 
   "@nodetool-ai/config": {
-    provider: "shims/config.cjs",
+    provider: "host/config.mjs",
     exports: {
-      IS_NODE: impl("shims/config.cjs"),
+      IS_NODE: impl("host/config.mjs"),
       SHIPPED_SANDBOX_PACKS_BUNDLE_DIR: unavailable("server-only", "an install directory of the server"),
       SHIPPED_SANDBOX_PACKS_SOURCE_DIR: unavailable("server-only", "an install directory of the server"),
       SHIPPED_SYSTEM_SKILLS_BUNDLE_DIR: unavailable("server-only", "an install directory of the server"),
       SHIPPED_SYSTEM_SKILLS_SOURCE_DIR: unavailable("server-only", "an install directory of the server"),
-      createLogger: impl("shims/config.cjs"),
-      createTraceTextRedactor: pure("a helper of the config package's trace redaction"),
+      createLogger: impl("host/config.mjs"),
+      createTraceTextRedactor: guest("@nodetool-ai/config"),
       esmExportPath: unavailable("server-only", "resolves package files on the server's disk"),
       getDefaultAssetsPath: unavailable("server-only", "a data directory of the server"),
-      getDefaultVectorstoreDbPath: impl("shims/config.cjs"),
-      getEnv: impl("shims/config.cjs"),
+      getDefaultVectorstoreDbPath: impl("host/config.mjs"),
+      getEnv: impl("host/config.mjs"),
       getHfHubCacheDir: unavailable("server-only", "the server's Hugging Face cache directory"),
       getManagedWorkspaceDir: unavailable("server-only", "a data directory of the server"),
-      getNodeBuiltinSync: impl("shims/config.cjs"),
+      getNodeBuiltinSync: impl("host/config.mjs"),
       getNodetoolCacheDir: unavailable("server-only", "a data directory of the server"),
       getNodetoolDataDir: unavailable("server-only", "a data directory of the server"),
       getProjectsDir: unavailable("server-only", "the server's directory of project folders"),
-      importHidden: impl("shims/config.cjs"),
-      importNodeBuiltin: impl("shims/config.cjs"),
-      importOptionalModule: impl("shims/config.cjs"),
+      importHidden: impl("host/config.mjs"),
+      importNodeBuiltin: impl("host/config.mjs"),
+      importOptionalModule: impl("host/config.mjs"),
       isAuthEnforced: unavailable("server-only", "reads the server's auth settings"),
-      isAutomaticStorageCleanupEnabled: impl("shims/config.cjs"),
+      isAutomaticStorageCleanupEnabled: impl("host/config.mjs"),
       isCloudProfileEnv: unavailable("server-only", "reads the server's deployment profile"),
       isCreditModelAllowed: unavailable("server-only", "reads the server's credit settings"),
       isServerEnvOnlySetting: unavailable("server-only", "reads the server's auth settings"),
-      isSharedServer: impl("shims/config.cjs"),
+      isSharedServer: impl("host/config.mjs"),
       loadPackageAssetBytes: unavailable("server-only", "reads package files from the server's disk instead of the packageAssets capability"),
-      loadPackageAssetJson: impl("shims/config.cjs"),
+      loadPackageAssetJson: impl("host/config.mjs"),
       managedWorkspaceKey: unavailable("server-only", "names a server workspace"),
-      mayUseServerCredential: impl("shims/config.cjs"),
+      mayUseServerCredential: impl("host/config.mjs"),
       oauthGrantMaxAgeMs: unavailable("server-only", "reads the server's OAuth grant settings"),
-      packageManifestSchema: pure("a schema of the config package"),
-      redactPrivateKeys: pure("a helper of the config package's trace redaction"),
-      redactTraceText: pure("a helper of the config package's trace redaction"),
-      registerUserCredentialKey: impl("shims/config.cjs"),
+      packageManifestSchema: guest("@nodetool-ai/config"),
+      redactPrivateKeys: guest("@nodetool-ai/config"),
+      redactTraceText: guest("@nodetool-ai/config"),
+      registerUserCredentialKey: impl("host/config.mjs"),
       resolvePackageAssetPath: unavailable("server-only", "resolves package files on the server's disk instead of the packageAssets capability"),
       runtimeLocations: unavailable("server-only", "the server's runtime install directories"),
-      safeProcessEnv: impl("shims/config.cjs"),
-      setLogHook: pure("a hook of the config package's logger"),
-      settingCatalog: pure("the config package's settings catalog"),
-      settingDefinition: pure("a lookup in the config package's settings catalog"),
+      safeProcessEnv: impl("host/config.mjs"),
+      setLogHook: impl("host/config.mjs"),
+      settingCatalog: guest("@nodetool-ai/config"),
+      settingDefinition: guest("@nodetool-ai/config"),
       signupGrantCredits: unavailable("server-only", "reads the server's credit settings"),
       workspaceStorageKind: unavailable("server-only", "reads the server's workspace settings")
     }
@@ -501,16 +503,16 @@ export const MODULES = {
     provider: "shims/crypto.cjs",
     wrap: true,
     exports: {
-      createCipheriv: pure("ciphers are not part of guest/host/crypto.mjs"),
-      createDecipheriv: pure("ciphers are not part of guest/host/crypto.mjs"),
+      createCipheriv: impl("host/crypto.mjs"),
+      createDecipheriv: impl("host/crypto.mjs"),
       createHash: impl("host/crypto.mjs"),
       createHmac: impl("host/crypto.mjs"),
       default: impl("host/crypto.mjs"),
-      pbkdf2Sync: pure("key derivation is not part of guest/host/crypto.mjs"),
+      pbkdf2Sync: impl("host/crypto.mjs"),
       randomBytes: impl("host/crypto.mjs"),
-      randomInt: pure("not part of guest/host/crypto.mjs"),
+      randomInt: impl("host/crypto.mjs"),
       randomUUID: impl("host/crypto.mjs"),
-      timingSafeEqual: pure("not part of guest/host/crypto.mjs")
+      timingSafeEqual: impl("host/crypto.mjs")
     }
   },
   "node:async_hooks": {
@@ -527,7 +529,14 @@ export const MODULES = {
   "node:cluster": { whole: unavailable("server-only", "forks server processes") },
   "node:dns": { whole: unavailable("server-only", "performs direct DNS lookups") },
   "node:diagnostics_channel": { whole: pure("Node's diagnostics channels") },
-  "node:events": { whole: pure("Node's EventEmitter") },
+  "node:events": {
+    provider: "shims/events.cjs",
+    wrap: true,
+    exports: {
+      EventEmitter: impl("host/events.mjs"),
+      default: impl("host/events.mjs")
+    }
+  },
   "node:http": { whole: unavailable("server-only", "opens network servers and sockets") },
   "node:https": { whole: unavailable("server-only", "opens network servers and sockets") },
   "node:module": { whole: unavailable("server-only", "Node's module loader") },
@@ -541,17 +550,57 @@ export const MODULES = {
       DatabaseSync: impl("host/node-sqlite.mjs")
     }
   },
-  "node:stream": { whole: pure("Node streams") },
-  "node:stream/promises": { whole: pure("Node streams") },
-  "node:stream/web": { whole: pure("web streams") },
+  "node:stream": {
+    provider: "shims/stream.cjs",
+    wrap: true,
+    exports: {
+      Duplex: impl("host/stream.mjs"),
+      PassThrough: impl("host/stream.mjs"),
+      Readable: impl("host/stream.mjs"),
+      Stream: impl("host/stream.mjs"),
+      Transform: impl("host/stream.mjs"),
+      Writable: impl("host/stream.mjs"),
+      default: impl("host/stream.mjs"),
+      finished: impl("host/stream.mjs"),
+      pipeline: impl("host/stream.mjs")
+    }
+  },
+  "node:stream/promises": {
+    provider: "host/stream-promises.mjs",
+    wrap: true,
+    exports: {}
+  },
+  "node:stream/web": {
+    provider: "env/streams.mjs",
+    wrap: true,
+    exports: {
+      ReadableStream: impl("env/streams.mjs")
+    }
+  },
   "node:string_decoder": { whole: pure("Node's StringDecoder") },
-  "node:timers/promises": { whole: pure("promise timers, not the timer globals the guest has") },
+  "node:timers/promises": {
+    provider: "host/timers-promises.mjs",
+    wrap: true,
+    exports: {
+      setImmediate: impl("host/timers-promises.mjs"),
+      setTimeout: impl("host/timers-promises.mjs")
+    }
+  },
   "node:tls": { whole: unavailable("server-only", "opens network servers and sockets") },
   "node:tty": { whole: pure("terminal queries") },
   "node:util": { whole: pure("Node's util module") },
   "node:v8": { whole: pure("V8 serialization") },
   "node:worker_threads": { whole: unavailable("server-only", "starts worker threads") },
-  "node:zlib": { whole: pure("zlib compression") },
+  "node:zlib": {
+    provider: "host/zlib.mjs",
+    wrap: true,
+    exports: {
+      crc32: impl("host/zlib.mjs"),
+      default: impl("host/zlib.mjs"),
+      deflateSync: impl("host/zlib.mjs"),
+      gunzipSync: impl("host/zlib.mjs")
+    }
+  },
 
   // Packages a host capability provides.
   "@nodetool-ai/agents": {
@@ -658,7 +707,6 @@ export const NODE_EXCEPTIONS = {
       "@nodetool-ai/config.loadPackageAssetBytes",
       "@nodetool-ai/config.runtimeLocations",
       "@nodetool-ai/config/app-binary-runtime.installedAppBinary",
-      "@nodetool-ai/runtime/media.transcodeVideo",
       "node:child_process.execFileSync",
       "node:child_process.spawn",
       "node:fs.chmodSync",
@@ -666,10 +714,8 @@ export const NODE_EXCEPTIONS = {
       "node:fs.createWriteStream",
       "node:http.createServer",
       "node:os.arch",
-      "node:timers/promises.setImmediate",
       "node:tty.isatty",
-      "node:worker_threads.*",
-      "node:zlib.crc32"
+      "node:worker_threads.*"
     ],
     note: "reached on optional paths: the browser renderer and its Chrome launcher, PNG-sequence output and Google Fonts downloads. " +
       "The native runner renders through host media (NODETOOL_TIMELINE_RENDERER=node), which the media tests run"

@@ -77,6 +77,26 @@ function fail(message) {
 // Every child process runs without network (its own empty network namespace),
 // with only these environment variables, from an empty working directory, so
 // no .env file, keychain, provider key or local server is reachable.
+function resolveHostFfmpeg() {
+  const configured = process.env.NODETOOL_FFMPEG_PATH?.trim();
+  if (configured && configured !== "none" && configured !== "0" && existsSync(configured)) {
+    return configured;
+  }
+  const bin = process.platform === "win32" ? "ffmpeg.exe" : "ffmpeg";
+  const dirs = [
+    ...(process.env.PATH ? process.env.PATH.split(process.platform === "win32" ? ";" : ":") : []),
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+    "/usr/bin"
+  ];
+  for (const dir of dirs) {
+    if (!dir) continue;
+    const candidate = join(dir, bin);
+    if (existsSync(candidate)) return candidate;
+  }
+  return null;
+}
+
 function sandbox(work) {
   const home = join(work, "sandbox", "home");
   const cwd = join(work, "sandbox", "cwd");
@@ -84,11 +104,13 @@ function sandbox(work) {
   rmSync(join(work, "sandbox"), { recursive: true, force: true });
   for (const d of [home, cwd, tmp]) mkdirSync(d, { recursive: true });
   const lavapipe = "/usr/share/vulkan/icd.d/lvp_icd.json";
+  const ffmpegPath = resolveHostFfmpeg();
   const env = {
     PATH: `${dirname(process.execPath)}:/usr/bin:/bin`,
     HOME: home,
     TMPDIR: tmp,
     NODE_ENV: "test",
+    ...(ffmpegPath ? { NODETOOL_FFMPEG_PATH: ffmpegPath } : {}),
     // Dawn sees only the software Vulkan driver, never the real GPU.
     ...(existsSync(lavapipe) ? { VK_ICD_FILENAMES: lavapipe, VK_DRIVER_FILES: lavapipe } : {})
   };
@@ -194,17 +216,31 @@ function caseWorkspace(work, c, side) {
  * Buffer's {"type": "Buffer", "data": [...]}. QuickJS's wording of a
  * property read on null or undefined takes V8's, since the error is the same.
  */
-function comparable(messages, workspace) {
+const BACKEND_DENIAL_RE = /is not granted on backend "(?:server-context|native)"/g;
+
+export function comparable(messages, workspace) {
   let text = JSON.stringify(messages);
   if (workspace) text = text.replaceAll(JSON.stringify(workspace).slice(1, -1), "$WORKSPACE");
   text = text.replace(/\b\d{4}-\d{2}-\d{2}-\d{2}-\d{2}-\d{2}\b/g, "$TIME");
   text = text.replace(/cannot read property '([^'\\]+)' of (null|undefined)/g, "Cannot read properties of $2 (reading '$1')");
-  return JSON.parse(text, function (_key, value) {
+  const parsed = JSON.parse(text, function (_key, value) {
     if (value === null || typeof value !== "object" || typeof value.__bytes__ !== "string") return value;
     if (this.mimeType === "image/x-raw-rgba") return { __rgba__: value.__bytes__ };
     const bytes = Buffer.from(value.__bytes__, "base64");
     return value.__buffer__ ? { type: "Buffer", data: [...bytes] } : { __bytes__: bytes.length };
   });
+  if (Array.isArray(parsed)) {
+    for (const msg of parsed) {
+      if (!msg || typeof msg !== "object" || typeof msg.error !== "string") continue;
+      if (
+        (msg.type === "job_update" && msg.status === "failed") ||
+        (msg.type === "node_update" && msg.status === "error")
+      ) {
+        msg.error = msg.error.replace(BACKEND_DENIAL_RE, 'is not granted on backend "$BACKEND"');
+      }
+    }
+  }
+  return parsed;
 }
 
 // ------------------------------------------------------------------ guest
@@ -389,7 +425,55 @@ function clip(text, n = 300) {
   return s.length > n ? `${s.slice(0, n)}...` : s;
 }
 
-function classifyCase(c, refRaw, nat, lib) {
+export function compareWorkspaceFiles(c, lib = conformance) {
+  const expected = c.expected_workspace_files;
+  if (!Array.isArray(expected) || expected.length === 0) return null;
+  const refDir = c.workspaces?.reference;
+  const natDir = c.workspaces?.native;
+  if (!refDir || !natDir) {
+    return "expected_workspace_files specified without case workspaces";
+  }
+  const refRoot = resolve(refDir);
+  const natRoot = resolve(natDir);
+  for (const rel of expected) {
+    if (typeof rel !== "string" || rel.length === 0) {
+      return `invalid expected_workspace_files entry: ${JSON.stringify(rel)}`;
+    }
+    const refFile = resolve(refRoot, rel);
+    const natFile = resolve(natRoot, rel);
+    if (!refFile.startsWith(`${refRoot}/`) || !natFile.startsWith(`${natRoot}/`)) {
+      return `expected workspace path escapes workspace: ${rel}`;
+    }
+    if (!existsSync(refFile)) {
+      return `expected workspace file missing in reference: ${rel}`;
+    }
+    if (!existsSync(natFile)) {
+      return `expected workspace file missing in native: ${rel}`;
+    }
+    const refBytes = readFileSync(refFile);
+    const natBytes = readFileSync(natFile);
+    if (refBytes.length === 0) {
+      return `expected workspace file is empty in reference: ${rel}`;
+    }
+    if (natBytes.length === 0) {
+      return `expected workspace file is empty in native: ${rel}`;
+    }
+    if (Buffer.compare(refBytes, natBytes) === 0) continue;
+    if (rel.toLowerCase().endsWith(".png")) {
+      try {
+        const diff = lib.pixelDifference(lib.decodePng(refBytes), lib.decodePng(natBytes));
+        if (diff.max <= lib.PIXEL_TOLERANCE) continue;
+        return `workspace PNG ${rel} differs (max premultiplied diff ${diff.sizeMismatch ?? diff.max})`;
+      } catch {
+        // Fall through to byte mismatch report.
+      }
+    }
+    return `workspace file ${rel} content mismatch (reference ${refBytes.length} bytes vs native ${natBytes.length} bytes)`;
+  }
+  return null;
+}
+
+export function classifyCase(c, refRaw, nat, lib) {
   if (refRaw.crashed) return { status: "reference-unavailable", reason: refRaw.crashed };
   const ref = { ...refRaw, messages: comparable(refRaw.messages, c.workspaces?.reference) };
   if (ref.timed_out) return { status: "reference-unavailable", reason: "reference run timed out" };
@@ -416,9 +500,14 @@ function classifyCase(c, refRaw, nat, lib) {
       ? { compared: stats.images.length, max_difference: Math.max(...stats.images.map((i) => i.max)) }
       : undefined;
   if (diffs.length === 0) {
-    return refStatus === "completed"
-      ? { status: "parity", reason: "streams match, job completed", images }
-      : { status: "parity", reason: `streams match, both jobs failed: ${clip(refErrors[0] ?? "no error message")}`, error_path: true, images };
+    if (refStatus === "completed") {
+      const workspaceDiff = compareWorkspaceFiles(c, lib);
+      if (workspaceDiff) {
+        return { status: "mismatch", reason: workspaceDiff, divergence: workspaceDiff, images };
+      }
+      return { status: "parity", reason: "streams match, job completed", images };
+    }
+    return { status: "parity", reason: `streams match, both jobs failed: ${clip(refErrors[0] ?? "no error message")}`, error_path: true, images };
   }
 
   const natStatus = lib.finalStatus(parsed.messages);
@@ -739,7 +828,9 @@ async function main() {
   process.exit(0);
 }
 
-main().catch((err) => {
-  console.error(err instanceof Error ? err.stack : err);
-  process.exit(2);
-});
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((err) => {
+    console.error(err instanceof Error ? err.stack : err);
+    process.exit(2);
+  });
+}

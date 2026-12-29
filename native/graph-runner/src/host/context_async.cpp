@@ -85,6 +85,12 @@ void ContextCompletionState::linkRunStop(const std::shared_ptr<ContextCompletion
   state->runLink_.emplace(runStop, RunStopLink{state});
 }
 
+void ContextCompletionState::linkExtraStop(const std::shared_ptr<ContextCompletionState>& state,
+                                           std::stop_token extraStop) {
+  if (!extraStop.stop_possible()) return;
+  state->extraLink_.emplace(std::move(extraStop), RunStopLink{state});
+}
+
 void ContextCompletionState::RunStopLink::operator()() const {
   // The state may be going away on another thread, whose destructor then
   // waits for this callback to return.
@@ -187,9 +193,11 @@ class ContextJob final : public nodetool::jobs::NativeJob {
 public:
   ContextJob(std::string operation, ContextPayload request,
              std::shared_ptr<const ContextOptions::BinaryAsyncCallback> callback,
-             std::shared_ptr<StopRelay> relay, RunIdentity run, uint64_t responseCap)
+             std::shared_ptr<StopRelay> relay, RunIdentity run, uint64_t responseCap,
+             std::stop_token extraStop)
       : operation_(std::move(operation)), request_(std::move(request)), callback_(std::move(callback)),
-        relay_(std::move(relay)), run_(std::move(run)), responseCap_(responseCap) {}
+        relay_(std::move(relay)), run_(std::move(run)), responseCap_(responseCap),
+        extraStop_(std::move(extraStop)) {}
 
   // The request it holds and the most response bytes it may retain.
   nodetool::jobs::JobCost cost() const override { return {request_.totalBytes(), responseCap_, 0}; }
@@ -209,6 +217,9 @@ public:
                                                           std::move(retention), std::move(run_), responseCap_,
                                                           std::move(reservation));
     ContextCompletionState::linkRunStop(state);
+    if (extraStop_.stop_possible()) {
+      ContextCompletionState::linkExtraStop(state, extraStop_);
+    }
     // A lane shutdown during the call stops the callback's token. Scoped to
     // the call: the lane forgets the job once start() returns.
     std::weak_ptr<ContextCompletionState> weak = state;
@@ -235,6 +246,7 @@ private:
   std::shared_ptr<StopRelay> relay_;
   RunIdentity run_;
   uint64_t responseCap_;
+  std::stop_token extraStop_;
 };
 
 }  // namespace
@@ -242,9 +254,9 @@ private:
 std::unique_ptr<nodetool::jobs::NativeJob> makeContextJob(std::string operation, ContextPayload request,
                                                           std::shared_ptr<const ContextOptions::BinaryAsyncCallback> callback,
                                                           std::shared_ptr<StopRelay> relay, RunIdentity run,
-                                                          uint64_t responseCap) {
+                                                          uint64_t responseCap, std::stop_token extraStop) {
   return std::make_unique<ContextJob>(std::move(operation), std::move(request), std::move(callback),
-                                      std::move(relay), std::move(run), responseCap);
+                                      std::move(relay), std::move(run), responseCap, std::move(extraStop));
 }
 
 }  // namespace gr::host
