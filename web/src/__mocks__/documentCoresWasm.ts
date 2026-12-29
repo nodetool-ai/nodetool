@@ -24,7 +24,7 @@ import type {
   TimelineDocumentHandle,
   WorkflowCoreModule,
   WorkflowDocumentHandle
-} from "../../../packages/document-cores-wasm/src/index";
+} from "@nodetool-ai/document-cores-wasm";
 
 export const NT_DOC_STATUS = {
   OK: 0,
@@ -55,7 +55,7 @@ export type {
   TimelineDocumentHandle,
   WorkflowCoreModule,
   WorkflowDocumentHandle
-} from "../../../packages/document-cores-wasm/src/index";
+} from "@nodetool-ai/document-cores-wasm";
 
 interface EmscriptenMemoryRuntime {
   UTF8ToString(ptr: number, maxBytesToRead?: number): string;

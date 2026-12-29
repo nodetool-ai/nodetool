@@ -48,9 +48,9 @@ interface ExampleBundle {
 
 /** Example timelines made only of shapes, text and effects: no media to fetch. */
 const EMBED_FILMS: Record<string, () => Promise<{ default: unknown }>> = {
-  kite: () => import("../../../../../packages/base-nodes/nodetool/examples/timelines/kite.timeline.json"),
-  serein: () => import("../../../../../packages/base-nodes/nodetool/examples/timelines/serein.timeline.json"),
-  cadence: () => import("../../../../../packages/base-nodes/nodetool/examples/timelines/cadence.timeline.json")
+  kite: () => import("@nodetool-ai/base-nodes/examples/timelines/kite.timeline.json"),
+  serein: () => import("@nodetool-ai/base-nodes/examples/timelines/serein.timeline.json"),
+  cadence: () => import("@nodetool-ai/base-nodes/examples/timelines/cadence.timeline.json")
 };
 
 /** Where the playhead starts: a full frame, not the fade in from black. */
