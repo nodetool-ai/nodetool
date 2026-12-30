@@ -18,6 +18,7 @@ interface ProviderCredential {
 export const KEYED_PROVIDERS: readonly ProviderCredential[] = [
   { id: "openai", name: "OpenAI", credentials: ["OPENAI_API_KEY"] },
   { id: "codex", name: "OpenAI Codex (ChatGPT login)", credentials: ["CODEX_ACCESS_TOKEN"] },
+  { id: "suno", name: "Suno", credentials: ["SUNO_ACCESS_TOKEN"] },
   { id: "anthropic", name: "Anthropic", credentials: ["ANTHROPIC_API_KEY"] },
   { id: "gemini", name: "Google Gemini", credentials: ["GEMINI_API_KEY"] },
   { id: "groq", name: "Groq", credentials: ["GROQ_API_KEY"] },
