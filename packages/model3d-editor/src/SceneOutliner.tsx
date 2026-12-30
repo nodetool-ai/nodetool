@@ -1,6 +1,5 @@
 import { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@nodetool-ai/ui/legacy";
 import { VisibilityIcon, VisibilityOffIcon, ViewInArIcon, LightModeIcon, LightbulbIcon, FlashlightOnIcon, CameraAltIcon, AccessibilityNewIcon, FolderOutlinedIcon, AccountTreeOutlinedIcon, ChevronRightIcon, DriveFileRenameOutlineIcon, ContentCopyIcon, CenterFocusStrongIcon, DeleteOutlineIcon, VerticalAlignTopIcon } from "@nodetool-ai/ui/icons";
 
 import {
@@ -14,10 +13,8 @@ import {
   ScrollArea,
   SearchInput,
   TreeRow,
-  BORDER_RADIUS,
-  MOTION,
-  SPACING,
-  EmptyState
+  EmptyState,
+  cn
 } from "@nodetool-ai/ui";
 import type { SceneTreeNode } from "./sceneTree.js";
 import { shortcutKeys } from "./editorShortcuts.js";
@@ -30,8 +27,6 @@ export type OutlinerAction =
   | "unparent"
   | "delete";
 
-const ICON_SX = { fontSize: "var(--fontSizeNormal)", flexShrink: 0 } as const;
-
 const TypeIcon = ({
   type,
   hasChildren
@@ -40,34 +35,48 @@ const TypeIcon = ({
   hasChildren: boolean;
 }) => {
   if (type === "DirectionalLight") {
-    return <LightModeIcon sx={{ ...ICON_SX, color: "warning.main" }} />;
+    return (
+      <LightModeIcon className="nt-model3d-outliner-icon nt-model3d-outliner-icon--warning" />
+    );
   }
   if (type === "SpotLight") {
-    return <FlashlightOnIcon sx={{ ...ICON_SX, color: "warning.main" }} />;
+    return (
+      <FlashlightOnIcon className="nt-model3d-outliner-icon nt-model3d-outliner-icon--warning" />
+    );
   }
   if (type.includes("Light")) {
-    return <LightbulbIcon sx={{ ...ICON_SX, color: "warning.main" }} />;
+    return (
+      <LightbulbIcon className="nt-model3d-outliner-icon nt-model3d-outliner-icon--warning" />
+    );
   }
   if (type.includes("Camera")) {
-    return <CameraAltIcon sx={{ ...ICON_SX, color: "secondary.main" }} />;
+    return (
+      <CameraAltIcon className="nt-model3d-outliner-icon nt-model3d-outliner-icon--secondary" />
+    );
   }
   if (type === "Figure") {
-    return <AccessibilityNewIcon sx={{ ...ICON_SX, color: "info.main" }} />;
+    return (
+      <AccessibilityNewIcon className="nt-model3d-outliner-icon nt-model3d-outliner-icon--info" />
+    );
   }
   if (type === "Mesh" || type === "SkinnedMesh") {
-    return <ViewInArIcon sx={{ ...ICON_SX, color: "info.main" }} />;
+    return (
+      <ViewInArIcon className="nt-model3d-outliner-icon nt-model3d-outliner-icon--info" />
+    );
   }
   if (type === "Bone") {
     return (
-      <AccountTreeOutlinedIcon sx={{ ...ICON_SX, color: "text.secondary" }} />
+      <AccountTreeOutlinedIcon className="nt-model3d-outliner-icon nt-model3d-outliner-icon--muted" />
     );
   }
   return (
     <FolderOutlinedIcon
-      sx={{
-        ...ICON_SX,
-        color: hasChildren ? "text.primary" : "text.secondary"
-      }}
+      className={cn(
+        "nt-model3d-outliner-icon",
+        hasChildren
+          ? "nt-model3d-outliner-icon--primary"
+          : "nt-model3d-outliner-icon--muted"
+      )}
     />
   );
 };
@@ -214,20 +223,12 @@ const OutlinerRow = memo(
             onDropOn(dragged, node.uuid);
           }
         }}
-        sx={{
-          minHeight: 26,
-          opacity: dimmed ? 0.5 : 1,
-          outline: dropTarget ? "1px dashed" : "none",
-          outlineColor: "primary.main",
-          outlineOffset: "-1px",
-          "& .outliner-eye": {
-            opacity: node.visible ? 0 : 0.8,
-            transition: MOTION.opacity
-          },
-          "&:hover .outliner-eye, &:focus-within .outliner-eye": {
-            opacity: 0.8
-          }
-        }}
+        className={cn(
+          "nt-model3d-outliner-row",
+          dimmed && "nt-model3d-outliner-row--dimmed",
+          dropTarget && "nt-model3d-outliner-row--drop-target",
+          !node.visible && "nt-model3d-outliner-row--hidden"
+        )}
       >
         <Box
           component="span"
@@ -238,28 +239,20 @@ const OutlinerRow = memo(
               onToggleExpanded(node.uuid);
             }
           }}
-          sx={{
-            display: "inline-grid",
-            placeItems: "center",
-            flexShrink: 0,
-            width: 16,
-            visibility: hasChildren ? "visible" : "hidden",
-            color: "text.secondary",
-            cursor: "pointer",
-            borderRadius: BORDER_RADIUS.xs,
-            "&:hover": { color: "text.primary" }
-          }}
+          className={cn(
+            "nt-model3d-outliner-toggle",
+            !hasChildren && "nt-model3d-outliner-toggle--empty"
+          )}
         >
           <ChevronRightIcon
-            sx={{
-              ...ICON_SX,
-              transition: MOTION.transform,
-              transform: expanded ? "rotate(90deg)" : "none"
-            }}
+            className={cn(
+              "nt-model3d-outliner-icon nt-model3d-outliner-chevron",
+              expanded && "nt-model3d-outliner-chevron--expanded"
+            )}
           />
         </Box>
         <TypeIcon type={node.type} hasChildren={hasChildren} />
-        <FlexRow sx={{ flex: 1, minWidth: 0 }}>
+        <FlexRow className="nt-model3d-outliner-name-wrap">
           <InlineEditableText
             value={node.name}
             editing={editing}
@@ -274,17 +267,14 @@ const OutlinerRow = memo(
               name: node.name,
               type: node.type
             })}
-            displaySx={{
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-              fontSize: "var(--fontSizeSmall)",
-              color: selected ? "text.primary" : "inherit"
-            }}
+            displayClassName={cn(
+              "nt-model3d-outliner-name",
+              selected && "nt-model3d-outliner-name--selected"
+            )}
           />
         </FlexRow>
         <ToolbarIconButton
-          className="outliner-eye"
+          className="nt-model3d-outliner-eye outliner-eye"
           icon={node.visible ? <VisibilityIcon /> : <VisibilityOffIcon />}
           // One tab stop per tree, not one per row: H toggles the selection.
           tabIndex={-1}
@@ -342,7 +332,6 @@ const SceneOutliner = ({
   onAction
 }: SceneOutlinerProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const [query, setQuery] = useState("");
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
   const [editingUuid, setEditingUuid] = useState<string | null>(null);
@@ -458,12 +447,11 @@ const SceneOutliner = ({
 
   return (
     <FlexColumn
-      className="scene-outliner"
+      className="nt-model3d-outliner scene-outliner"
       fullHeight
-      sx={{ width: "100%", minHeight: 0 }}
     >
       {hasNodes && (
-        <Box sx={{ px: SPACING.md, py: SPACING.sm, flexShrink: 0 }}>
+        <Box className="nt-model3d-outliner-search">
           <SearchInput
             value={query}
             onChange={setQuery}
@@ -500,16 +488,10 @@ const SceneOutliner = ({
               onSelect(null);
             }
           }}
-          sx={{
-            minHeight: "100%",
-            px: SPACING.xs,
-            pb: SPACING.xl,
-            boxSizing: "border-box",
-            background:
-              rootDropActive && !dragTarget
-                ? theme.vars.palette.action.hover
-                : "transparent"
-          }}
+          className={cn(
+            "nt-model3d-outliner-tree",
+            rootDropActive && !dragTarget && "nt-model3d-outliner-tree--drop-active"
+          )}
         >
           {!hasNodes ? (
             <EmptyState

@@ -3,11 +3,6 @@ import { useSketchTranslation as useTranslation } from "../../i18n.js";
 
 import { SketchModeToggle, SketchModeOption } from "./SketchModeToggle.js";
 import { AutoAwesomeOutlinedIcon, CropIcon, GestureOutlinedIcon, PentagonOutlinedIcon, RadioButtonUncheckedIcon, RectangleOutlinedIcon, TuneIcon, OpacityIcon, BorderStyleIcon } from "@nodetool-ai/ui/icons";
-import {
-  iconButtonCompactSx,
-  sketchButtonSmallSx,
-  SKETCH_COLORS
-} from "../sketchStyles.js";
 import { SelectSettings, SelectToolMode } from "../types/index.js";
 import {
   EditorButton,
@@ -17,7 +12,6 @@ import {
   ToolbarIconButton,
   Tooltip,
   Box,
-  BORDER_RADIUS,
   Slider
 } from "@nodetool-ai/ui";
 import { RefineSelectionPopover } from "./refine-selection/index.js";
@@ -130,7 +124,7 @@ export const SelectSettingsPanel = memo(function SelectSettingsPanel({
                 sampleAllLayers: vals.includes("allLayers")
               });
             }}
-            sx={{ flexWrap: "wrap" }}
+            className="nt-sketch-mode-toggle--wrap"
           >
             <SketchModeOption value="contiguous">{t("i18n-cont-sketch-tools-08.selection.contiguous")}</SketchModeOption>
             <SketchModeOption value="allLayers">{t("i18n-cont-sketch-tools-08.selection.allLayers")}</SketchModeOption>
@@ -143,29 +137,19 @@ export const SelectSettingsPanel = memo(function SelectSettingsPanel({
         wrap
         gap={0.5}
         fullWidth
-        sx={{
-          rowGap: 1
-        }}
+        className="nt-sketch-select-actions-row"
       >
         <FlexRow
           align="center"
           wrap
           gap={1}
-          sx={{
-            flex: 1,
-            minWidth: 0
-          }}
+          className="nt-sketch-select-actions-main"
         >
           <EditorButton
             variant="text"
             color="inherit"
             onClick={onInvertSelection}
-            sx={{
-              ...sketchButtonSmallSx,
-              minWidth: "60px",
-              height: 24,
-              lineHeight: 1
-            }}
+            className="nt-sketch-action-btn nt-sketch-select-invert-btn"
           >
             {t("i18n-cont-sketch-tools-08.selection.invert")}
           </EditorButton>
@@ -178,13 +162,7 @@ export const SelectSettingsPanel = memo(function SelectSettingsPanel({
                 disabled={!hasActiveSelection}
                 onClick={() => setRefineOpen(true)}
                 startIcon={<TuneIcon />}
-                sx={{
-                  ...sketchButtonSmallSx,
-                  minWidth: "76px",
-                  height: 24,
-                  lineHeight: 1,
-                  "& .MuiButton-startIcon": { mr: 0.5 }
-                }}
+                className="nt-sketch-action-btn nt-sketch-select-refine-btn"
               >
                 {t("i18n-cont-sketch-tools-08.selection.refine")}
               </EditorButton>
@@ -207,15 +185,11 @@ export const SelectSettingsPanel = memo(function SelectSettingsPanel({
                     ? t("i18n-cont-sketch-tools-08.selection.switchToMarchingAnts")
                     : t("i18n-cont-sketch-tools-08.selection.switchToMaskOverlay")
                 }
-                sx={{
-                  ...iconButtonCompactSx,
-                  borderRadius: BORDER_RADIUS.xs,
-                  height: 24,
-                  width: 24,
-                  color: showAsMask
-                    ? "error.light"
-                    : SKETCH_COLORS.textSecondary
-                }}
+                className={
+                  showAsMask
+                    ? "nt-sketch-select-preview-btn nt-sketch-select-preview-btn--mask"
+                    : "nt-sketch-select-preview-btn"
+                }
               >
                 {showAsMask ? (
                   <OpacityIcon size="sm" />
@@ -230,10 +204,7 @@ export const SelectSettingsPanel = memo(function SelectSettingsPanel({
           <FlexRow
             align="center"
             gap={1}
-            sx={{
-              flexShrink: 0,
-              ml: "auto"
-            }}
+            className="nt-sketch-select-crop-group"
           >
             <ToolbarDivider />
             <Tooltip title={t("i18n-cont-sketch-tools-08.selection.cropCanvasToSelection")}>
@@ -242,11 +213,7 @@ export const SelectSettingsPanel = memo(function SelectSettingsPanel({
                   disabled={!hasActiveSelection}
                   onClick={onCropCanvasToSelection}
                   aria-label={t("i18n-cont-sketch-tools-08.selection.cropCanvasToSelection")}
-                  sx={{
-                    ...iconButtonCompactSx,
-                    borderRadius: BORDER_RADIUS.xs,
-                    color: SKETCH_COLORS.textSecondary
-                  }}
+                  className="nt-sketch-select-crop-btn"
                 >
                   <CropIcon size="md" />
                 </ToolbarIconButton>

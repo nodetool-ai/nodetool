@@ -9,30 +9,22 @@
 
 import React, { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { SxProps, Theme } from "@nodetool-ai/ui/legacy";
 
 import { useTimelineStore } from "../stores/TimelineStore.js";
 import { useTimelinePlaybackStoreApi } from "../stores/TimelinePlaybackStore.js";
-import { Caption, InlineEditableText } from "@nodetool-ai/ui";
+import { Caption, cn, InlineEditableText } from "@nodetool-ai/ui";
 import { formatTimecode } from "./Inspector/InspectorPrimitives.helpers.js";
 import { parseTimecodeEntry } from "./timecodeEntry.js";
 
 interface EditableTimecodeProps {
-  /** Applied to the resting text and to the input. */
-  sx?: SxProps<Theme>;
   className?: string;
   ariaLabel?: string;
   /** The frame rate to count in. Defaults to the sequence's. */
   fps?: number;
 }
 
-const restingSx: SxProps<Theme> = {
-  cursor: "text",
-  fontVariantNumeric: "tabular-nums"
-};
-
 export const EditableTimecode: React.FC<EditableTimecodeProps> = memo(
-  ({ sx, className, ariaLabel, fps: fpsProp }) => {
+  ({ className, ariaLabel, fps: fpsProp }) => {
     const { t } = useTranslation();
     const effectiveAriaLabel = ariaLabel ?? t("timeline.timecode.currentTime");
     const sequenceFps = useTimelineStore((s) => s.fps);
@@ -67,6 +59,8 @@ export const EditableTimecode: React.FC<EditableTimecodeProps> = memo(
       [playbackApi, fps]
     );
 
+    const combinedClassName = cn("nt-timeline-editable-timecode", className);
+
     return (
       <InlineEditableText
         value={value}
@@ -74,8 +68,7 @@ export const EditableTimecode: React.FC<EditableTimecodeProps> = memo(
         onEditingChange={setEditing}
         onCommit={commit}
         ariaLabel={effectiveAriaLabel}
-        sx={[restingSx, ...(Array.isArray(sx) ? sx : [sx])]}
-        className={className}
+        className={combinedClassName}
       >
         <Caption
           component="span"
@@ -91,8 +84,7 @@ export const EditableTimecode: React.FC<EditableTimecodeProps> = memo(
               startEditing();
             }
           }}
-          sx={[restingSx, ...(Array.isArray(sx) ? sx : [sx])]}
-          className={className}
+          className={combinedClassName}
         >
           {value}
         </Caption>

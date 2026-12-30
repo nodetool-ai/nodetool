@@ -24,11 +24,11 @@ import {
   FormSection,
   TextArea,
   TextInput,
-  EYEBROW,
   SPACING,
   Tooltip,
   type TextAreaProps
 } from "@nodetool-ai/ui";
+import "./styles.css";
 import type { Catalog } from "@nodetool-ai/presets";
 import {
   ANGLE_OPTIONS,
@@ -72,26 +72,11 @@ export interface ShotEditTableProps {
   onMentionEntity?: (entity: Entity) => void;
 }
 
-/** Two fields to a row, as the specs read in pairs. */
-const pairGridSx = {
-  display: "grid",
-  gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-  gap: SPACING.lg,
-  alignItems: "start"
-} as const;
-
 const RENDER_MODE_OPTIONS = [
   { value: "keyframe" },
   { value: "direct" },
   { value: "reference" }
 ];
-
-const chipSx = { alignSelf: "flex-start" } as const;
-
-const foldTitleSx = {
-  ...EYEBROW,
-  color: "text.secondary"
-} as const;
 
 /** A prompt field: `@` picks an entity when the editor can attach one. */
 const ShotPromptField: React.FC<
@@ -219,7 +204,7 @@ const ShotEditTableInner: React.FC<ShotEditTableProps> = ({
         <CollapsibleSection
           key={`direction-${shotId ?? "shot"}-${hasMoreDirection ? "open" : "closed"}`}
           title={
-            <Caption sx={foldTitleSx}>
+            <Caption className="nt-storyboard-fold-title">
               {t("screens4_16.shotEditTable.moreDirection", {
                 defaultValue: "+ More direction"
               })}
@@ -228,7 +213,7 @@ const ShotEditTableInner: React.FC<ShotEditTableProps> = ({
           compact
           defaultOpen={hasMoreDirection}
         >
-          <FlexColumn gap={SPACING.md} sx={{ pt: SPACING.sm }}>
+          <FlexColumn gap={SPACING.md} className="nt-storyboard-fold-body">
             <ShotPromptField entityField={entityField}
               onMentionEntity={onMentionEntity}
               compact
@@ -257,7 +242,7 @@ const ShotEditTableInner: React.FC<ShotEditTableProps> = ({
       {entities}
 
       <FormSection label={t("screens4_16.shotEditTable.details")}>
-        <Box sx={pairGridSx}>
+        <Box className="nt-storyboard-pair-grid">
           <SelectField
             size="small"
             label={t("screens4_16.shotEditTable.size")}
@@ -296,11 +281,9 @@ const ShotEditTableInner: React.FC<ShotEditTableProps> = ({
                   ? t("screens4_16.shotEditTable.duration.error")
                   : undefined
               }
-              inputProps={{
-                min: 1,
-                step: 1,
-                "aria-label": t("screens4_16.shotEditTable.duration.ariaLabel")
-              }}
+              min={1}
+              step={1}
+              inputAriaLabel={t("screens4_16.shotEditTable.duration.ariaLabel")}
             />
             {linksLines && (
               <Tooltip
@@ -315,7 +298,7 @@ const ShotEditTableInner: React.FC<ShotEditTableProps> = ({
                   compact
                   variant="outlined"
                   label={pinned ? t("screens4_16.shotEditTable.duration.manual") : t("screens4_16.shotEditTable.duration.fromVoiceTakes")}
-                  sx={chipSx}
+                  className="nt-storyboard-duration-chip"
                   onClick={readOnly ? undefined : handleToggleDurationSource}
                 />
               </Tooltip>
@@ -326,7 +309,7 @@ const ShotEditTableInner: React.FC<ShotEditTableProps> = ({
         <CollapsibleSection
           key={`camera-${shotId ?? "shot"}-${hasCameraDetails ? "open" : "closed"}`}
           title={
-            <Caption sx={foldTitleSx}>
+            <Caption className="nt-storyboard-fold-title">
               {t("screens4_16.shotEditTable.cameraDetails", {
                 defaultValue: "Camera details"
               })}
@@ -335,7 +318,7 @@ const ShotEditTableInner: React.FC<ShotEditTableProps> = ({
           compact
           defaultOpen={hasCameraDetails}
         >
-          <Box sx={{ ...pairGridSx, pt: SPACING.sm }}>
+          <Box className="nt-storyboard-pair-grid nt-storyboard-fold-body">
             <SelectField
               size="small"
               label={t("screens4_16.shotEditTable.focalLength")}
@@ -383,7 +366,7 @@ const ShotAdvancedFieldsInner: React.FC<{
 }> = ({ draft, onChange, readOnly }) => {
   const { t } = useTranslation();
   return (
-    <Box sx={pairGridSx}>
+    <Box className="nt-storyboard-pair-grid">
       <TextInput
         compact
         size="small"

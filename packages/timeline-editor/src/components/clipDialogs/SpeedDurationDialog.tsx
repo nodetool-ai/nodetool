@@ -129,7 +129,7 @@ export const SpeedDurationDialog: React.FC<SpeedDurationDialogProps> = memo(
                   ? undefined
                   : t("batch2_25.speedDuration.rangeError", { min: MIN_SPEED_PERCENT, max: MAX_SPEED_PERCENT })
               }
-              sx={{ flex: 1 }}
+              className="nt-timeline-speed-field"
             />
             <TextInput
               label={t("batch2_25.speedDuration.duration")}
@@ -138,7 +138,7 @@ export const SpeedDurationDialog: React.FC<SpeedDurationDialogProps> = memo(
               value={durationText}
               onChange={(e) => handleDuration(e.target.value)}
               disabled={clipIds.length !== 1}
-              sx={{ flex: 1 }}
+              className="nt-timeline-speed-field"
             />
           </FlexRow>
           <Checkbox

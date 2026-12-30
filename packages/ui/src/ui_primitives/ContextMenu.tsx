@@ -17,10 +17,46 @@ import { MENU_MIN_WIDTH } from "./menuStyles.js";
 import { useOverlayRegistration } from "../OverlayStack.js";
 import { usePortalContainerTarget } from "../PortalContainerContext.js";
 import { OverlayLayerProvider, useOverlayLayer } from "./OverlayLayer.js";
+import type { PopoverPlacement } from "./Popover.js";
+
+const MENU_PLACEMENT_MAP: Record<
+  PopoverPlacement,
+  {
+    anchorOrigin: MuiMenuProps["anchorOrigin"];
+    transformOrigin: MuiMenuProps["transformOrigin"];
+  }
+> = {
+  "bottom-left": {
+    anchorOrigin: { vertical: "bottom", horizontal: "left" },
+    transformOrigin: { vertical: "top", horizontal: "left" }
+  },
+  "bottom-right": {
+    anchorOrigin: { vertical: "bottom", horizontal: "right" },
+    transformOrigin: { vertical: "top", horizontal: "right" }
+  },
+  "bottom-center": {
+    anchorOrigin: { vertical: "bottom", horizontal: "center" },
+    transformOrigin: { vertical: "top", horizontal: "center" }
+  },
+  "top-left": {
+    anchorOrigin: { vertical: "top", horizontal: "left" },
+    transformOrigin: { vertical: "bottom", horizontal: "left" }
+  },
+  "top-right": {
+    anchorOrigin: { vertical: "top", horizontal: "right" },
+    transformOrigin: { vertical: "bottom", horizontal: "right" }
+  },
+  "top-center": {
+    anchorOrigin: { vertical: "top", horizontal: "center" },
+    transformOrigin: { vertical: "bottom", horizontal: "center" }
+  }
+};
 
 export interface ContextMenuProps extends Omit<MuiMenuProps, "anchorPosition"> {
   /** Position for right-click context menus */
   position?: { x: number; y: number } | null;
+  /** Simplified anchor placement; explicit `anchorOrigin`/`transformOrigin` win when passed. */
+  placement?: PopoverPlacement;
   /** Max height of the menu */
   maxHeight?: number | string;
   /** Min width of the menu. Defaults to `MENU_MIN_WIDTH` (180px) */
@@ -58,15 +94,19 @@ export interface ContextMenuProps extends Omit<MuiMenuProps, "anchorPosition"> {
  */
 const ContextMenuInternal: React.FC<ContextMenuProps> = ({
   position,
+  placement,
   maxHeight,
   minWidth = MENU_MIN_WIDTH,
   paperSx,
   slotProps,
+  anchorOrigin,
+  transformOrigin,
   onKeyDown,
   style,
   children,
   ...props
 }) => {
+  const placed = placement ? MENU_PLACEMENT_MAP[placement] : undefined;
   const anchorPosition = position
     ? { top: position.y, left: position.x }
     : undefined;
@@ -106,6 +146,8 @@ const ContextMenuInternal: React.FC<ContextMenuProps> = ({
   return (
     <OverlayLayerProvider value={zIndex}>
       <MuiMenu
+        anchorOrigin={anchorOrigin ?? placed?.anchorOrigin}
+        transformOrigin={transformOrigin ?? placed?.transformOrigin}
         anchorPosition={anchorPosition}
         anchorReference={anchorReference}
         slotProps={{

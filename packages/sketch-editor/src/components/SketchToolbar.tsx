@@ -14,11 +14,8 @@ import {
   Divider,
   FlexColumn,
   Tooltip,
-  ToggleButtonGroup,
-  ToggleButton,
-  SPACING,
-  getSpacingPx,
-  ICON_SIZE
+  ToggleGroup,
+  ToggleOption
 } from "@nodetool-ai/ui";
 import "../styles.css";
 import type { SelectToolMode, SketchTool } from "./types/index.js";
@@ -46,14 +43,11 @@ function renderToolButton(
       : tooltipText;
 
   return (
-    <ToggleButton key={tool} value={tool} aria-label={translatedLabel}>
-      <Tooltip
-        title={tooltip}
-        placement="right"
-      >
-        <Icon sx={{ fontSize: ICON_SIZE.md }} />
+    <ToggleOption key={tool} value={tool} aria-label={translatedLabel}>
+      <Tooltip title={tooltip} placement="right">
+        <Icon size="md" />
       </Tooltip>
-    </ToggleButton>
+    </ToggleOption>
   );
 }
 
@@ -102,7 +96,7 @@ const SketchToolbar: React.FC<SketchToolbarProps> = ({
             key={group.map((def) => def.tool).join("-")}
             className="tool-section"
           >
-            <ToggleButtonGroup
+            <ToggleGroup
               value={activeTool}
               exclusive
               onChange={handleToolChange}
@@ -112,15 +106,15 @@ const SketchToolbar: React.FC<SketchToolbarProps> = ({
               {group.map((definition) =>
                 renderToolButton(definition, selectMode, t)
               )}
-            </ToggleButtonGroup>
+            </ToggleGroup>
           </FlexColumn>
         ))}
       </FlexColumn>
 
-      <Divider flexItem />
+      <Divider flexItem className="nt-sketch-toolbar__divider" />
 
       {/* ── Colors ── */}
-      <FlexColumn sx={{ px: getSpacingPx(SPACING.micro) }}>
+      <FlexColumn className="nt-sketch-toolbar__colors">
         <ColorSwatchPair
           foregroundColor={foregroundColor}
           backgroundColor={backgroundColor}

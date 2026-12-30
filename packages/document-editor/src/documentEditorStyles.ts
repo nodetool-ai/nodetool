@@ -2,8 +2,6 @@
  * The page look of the document editor: a readable column, headings, lists,
  * task boxes, tables, quotes and code, all from theme tokens.
  */
-import type { Theme } from "@nodetool-ai/ui/legacy";
-
 import { codeHighlightTheme } from "./textEditor/codeHighlightTheme.js";
 import { codeHighlightTokenStyles } from "./textEditor/codeHighlightStyles.js";
 import {
@@ -16,8 +14,7 @@ import {
   TYPOGRAPHY,
   Z_INDEX,
   getSpacingPx,
-  reducedMotion,
-  scrollbarStyles
+  reducedMotion
 } from "@nodetool-ai/ui";
 
 /** Lexical class names; the styles below give each one its look. */
@@ -57,26 +54,27 @@ export const DOCUMENT_THEME = {
 
 const sp = getSpacingPx;
 
-export const documentEditorStyles = (theme: Theme) => ({
+export const documentEditorStyles = (_theme?: unknown) => ({
     width: "100%",
     height: "100%",
     display: "flex",
     flexDirection: "column",
-    backgroundColor: theme.vars.palette.background.default,
+    backgroundColor: "var(--nt-color-bg)",
     ".doc-scroll": {
       flex: 1,
       minHeight: 0,
       overflowY: "auto",
       position: "relative",
-      ...scrollbarStyles(theme)
+      scrollbarWidth: "thin",
+      scrollbarColor: "var(--nt-color-scroll-thumb) var(--nt-color-scroll-bg)"
     },
     ".doc-title-header": {
       flexShrink: 0,
       width: "100%",
       boxSizing: "border-box",
       padding: `${sp(SPACING.md)} ${sp(SPACING.xl)} ${sp(SPACING.sm)}`,
-      borderBottom: `1px solid ${theme.vars.palette.divider}`,
-      backgroundColor: theme.vars.palette.background.paper,
+      borderBottom: "1px solid var(--nt-color-divider)",
+      backgroundColor: "var(--nt-color-surface)",
       // The title sits on the page column, so its first letter lines up with
       // the body text below. The rename button's own inline padding (sm) is
       // taken off the page padding (xxl).
@@ -93,10 +91,10 @@ export const documentEditorStyles = (theme: Theme) => ({
       fontWeight: FONT_WEIGHT.semibold,
       lineHeight: 1.2,
       letterSpacing: "-0.02em",
-      color: theme.vars.palette.text.primary
+      color: "var(--nt-color-text)"
     },
     ".doc-change-modified, .doc-change-inserted": {
-      boxShadow: `inset 3px 0 0 ${theme.vars.palette.primary.main}`,
+      boxShadow: "inset 3px 0 0 var(--nt-color-primary)",
       paddingLeft: sp(SPACING.md),
       marginLeft: `-${sp(SPACING.md)}`,
       borderRadius: BORDER_RADIUS.xs,
@@ -104,14 +102,14 @@ export const documentEditorStyles = (theme: Theme) => ({
       ...reducedMotion({ transition: MOTION.none })
     },
     ".doc-change-inserted": {
-      backgroundColor: theme.vars.palette.action.hover
+      backgroundColor: "var(--nt-color-action-hover)"
     },
     ".doc-persistent-selection": {
       position: "absolute",
       pointerEvents: "none",
       userSelect: "none",
       borderRadius: BORDER_RADIUS.xs,
-      backgroundColor: `rgba(${theme.vars.palette.primary.mainChannel} / 0.24)`,
+      backgroundColor: "color-mix(in srgb, var(--nt-color-primary) 24%, transparent)",
       zIndex: Z_INDEX.raised
     },
     ".doc-page": {
@@ -123,18 +121,18 @@ export const documentEditorStyles = (theme: Theme) => ({
     ".doc-input": {
       outline: "none",
       minHeight: "50vh",
-      color: theme.vars.palette.text.primary,
+      color: "var(--nt-color-text)",
       ...TYPOGRAPHY.sans.body,
       fontSize: `calc(${FONT_SIZE_SANS.body} * var(--doc-zoom, 1))`,
       lineHeight: 1.65,
-      caretColor: theme.vars.palette.primary.main,
+      caretColor: "var(--nt-color-primary)",
       userSelect: "text"
     },
     ".doc-placeholder": {
       position: "absolute",
       top: sp(SPACING.xxl),
       left: sp(SPACING.xxl),
-      color: theme.vars.palette.text.disabled,
+      color: "var(--nt-color-text-disabled)",
       pointerEvents: "none",
       userSelect: "none",
       ...TYPOGRAPHY.sans.body,
@@ -162,8 +160,8 @@ export const documentEditorStyles = (theme: Theme) => ({
     ".doc-quote": {
       margin: `0 0 ${sp(SPACING.lg)}`,
       paddingLeft: sp(SPACING.lg),
-      borderLeft: `${sp(SPACING.micro)} solid ${theme.vars.palette.divider}`,
-      color: theme.vars.palette.text.secondary
+      borderLeft: `${sp(SPACING.micro)} solid var(--nt-color-divider)`,
+      color: "var(--nt-color-text-secondary)"
     },
     ".doc-ul, .doc-ol": {
       margin: `0 0 ${sp(SPACING.lg)}`,
@@ -186,16 +184,16 @@ export const documentEditorStyles = (theme: Theme) => ({
         height: "1em",
         cursor: "pointer",
         borderRadius: BORDER_RADIUS.xs,
-        border: `1px solid ${theme.vars.palette.text.secondary}`,
+        border: "1px solid var(--nt-color-text-secondary)",
         transition: MOTION.background
       }
     },
     ".doc-li-checked": {
-      color: theme.vars.palette.text.secondary,
+      color: "var(--nt-color-text-secondary)",
       textDecoration: "line-through",
       "&::before": {
-        backgroundColor: theme.vars.palette.primary.main,
-        borderColor: theme.vars.palette.primary.main
+        backgroundColor: "var(--nt-color-primary)",
+        borderColor: "var(--nt-color-primary)"
       },
       "&::after": {
         content: '""',
@@ -205,13 +203,13 @@ export const documentEditorStyles = (theme: Theme) => ({
         width: "0.3em",
         height: "0.55em",
         cursor: "pointer",
-        borderRight: `2px solid ${theme.vars.palette.primary.contrastText}`,
-        borderBottom: `2px solid ${theme.vars.palette.primary.contrastText}`,
+        borderRight: "2px solid var(--nt-color-primary-contrast)",
+        borderBottom: "2px solid var(--nt-color-primary-contrast)",
         transform: "rotate(45deg)"
       }
     },
     ".doc-link": {
-      color: theme.vars.palette.c_link,
+      color: "var(--palette-c_link, var(--nt-color-primary))",
       textDecoration: "underline",
       cursor: "pointer"
     },
@@ -222,7 +220,7 @@ export const documentEditorStyles = (theme: Theme) => ({
     ".doc-inline-code": {
       ...TYPOGRAPHY.mono.code,
       fontSize: `calc(${FONT_SIZE_MONO.code} * var(--doc-zoom, 1))`,
-      backgroundColor: theme.vars.palette.action.selected,
+      backgroundColor: "var(--nt-color-action-selected)",
       padding: `${sp(SPACING.micro)} ${sp(SPACING.xs)}`,
       borderRadius: BORDER_RADIUS.sm
     },
@@ -233,7 +231,7 @@ export const documentEditorStyles = (theme: Theme) => ({
       tableLayout: "fixed"
     },
     ".doc-td, .doc-th": {
-      border: `1px solid ${theme.vars.palette.divider}`,
+      border: "1px solid var(--nt-color-divider)",
       padding: `${sp(SPACING.xs)} ${sp(SPACING.md)}`,
       verticalAlign: "top",
       textAlign: "left",
@@ -241,51 +239,51 @@ export const documentEditorStyles = (theme: Theme) => ({
     },
     ".doc-th": {
       fontWeight: FONT_WEIGHT.semibold,
-      backgroundColor: theme.vars.palette.action.hover
+      backgroundColor: "var(--nt-color-action-hover)"
     },
-    ...codeHighlightTokenStyles(theme),
+    ...codeHighlightTokenStyles(),
     ".editor-code": {
-      ...codeHighlightTokenStyles(theme)[".editor-code"],
+      ...codeHighlightTokenStyles()[".editor-code"],
       fontSize: `calc(${FONT_SIZE_MONO.code} * var(--doc-zoom, 1))`,
       borderRadius: BORDER_RADIUS.md,
       margin: `0 0 ${sp(SPACING.lg)}`
     },
     ".doc-paper-white": {
-      backgroundColor: theme.vars.palette.common.white,
-      color: theme.vars.palette.common.black
+      backgroundColor: "var(--palette-common-white)",
+      color: "var(--palette-common-black)"
     },
     ".doc-paper-gray": {
-      backgroundColor: `color-mix(in srgb, ${theme.vars.palette.common.white} 90%, ${theme.vars.palette.common.black})`,
-      color: theme.vars.palette.common.black
+      backgroundColor: "color-mix(in srgb, var(--palette-common-white) 90%, var(--palette-common-black))",
+      color: "var(--palette-common-black)"
     },
     ".doc-paper-white, .doc-paper-gray": {
       ".doc-input": {
-        color: theme.vars.palette.common.black
+        color: "var(--palette-common-black)"
       },
       ".doc-placeholder": {
-        color: `color-mix(in srgb, ${theme.vars.palette.common.black} 42%, transparent)`
+        color: "color-mix(in srgb, var(--palette-common-black) 42%, transparent)"
       },
       ".doc-quote": {
-        color: `color-mix(in srgb, ${theme.vars.palette.common.black} 65%, transparent)`,
-        borderLeftColor: `color-mix(in srgb, ${theme.vars.palette.common.black} 20%, transparent)`
+        color: "color-mix(in srgb, var(--palette-common-black) 65%, transparent)",
+        borderLeftColor: "color-mix(in srgb, var(--palette-common-black) 20%, transparent)"
       },
       ".doc-li-checked": {
-        color: `color-mix(in srgb, ${theme.vars.palette.common.black} 55%, transparent)`
+        color: "color-mix(in srgb, var(--palette-common-black) 55%, transparent)"
       },
       ".doc-li-unchecked::before": {
-        borderColor: `color-mix(in srgb, ${theme.vars.palette.common.black} 55%, transparent)`
+        borderColor: "color-mix(in srgb, var(--palette-common-black) 55%, transparent)"
       },
       ".doc-inline-code": {
-        backgroundColor: `color-mix(in srgb, ${theme.vars.palette.common.black} 8%, transparent)`
+        backgroundColor: "color-mix(in srgb, var(--palette-common-black) 8%, transparent)"
       },
       ".doc-td, .doc-th": {
-        borderColor: `color-mix(in srgb, ${theme.vars.palette.common.black} 18%, transparent)`
+        borderColor: "color-mix(in srgb, var(--palette-common-black) 18%, transparent)"
       },
       ".doc-th": {
-        backgroundColor: `color-mix(in srgb, ${theme.vars.palette.common.black} 6%, transparent)`
+        backgroundColor: "color-mix(in srgb, var(--palette-common-black) 6%, transparent)"
       },
       ".doc-link": {
-        color: theme.vars.palette.primary.dark
+        color: "var(--palette-primary-dark, var(--nt-color-primary))"
       }
     }
   } as const);

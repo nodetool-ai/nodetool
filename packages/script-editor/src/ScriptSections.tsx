@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { AddOutlinedIcon as AddIcon, CloseOutlinedIcon as CloseIcon } from "@nodetool-ai/ui/icons";
 import {
   FlexColumn, FlexRow, Box, TextInput, EditorButton, ToolbarIconButton,
-  SPACING, BORDER_RADIUS, SPACING_PX, EYEBROW, CONTROL, MOTION, Z_INDEX
+  SPACING, cn
 } from "@nodetool-ai/ui";
 import { useScript, useScriptCast, useScriptInstance, useScriptStore,
   type ScriptLine, type ScriptSection, type ScriptSpeaker
@@ -55,51 +55,22 @@ const InsertLineGap = ({
     align="center"
     onDragOver={onDragOver}
     onDrop={onDrop}
-    sx={{
-      position: "absolute",
-      left: `${inset}px`,
-      right: 0,
-      ...(edge === "bottom" ? { bottom: 0 } : { top: 0 }),
-      transform: edge === "top" ? "translateY(-50%)" : undefined,
-      height: SPACING_PX.lg,
-      zIndex: Z_INDEX.raised,
-      cursor: "pointer",
-      "& .insert-line-rule": {
-        opacity: active ? 1 : 0,
-        transition: MOTION.opacity
-      },
-      "&:hover .insert-line-rule, &:focus-within .insert-line-rule": {
-        opacity: 1
-      }
-    }}
+    className={cn(
+      "nt-script-insert-gap",
+      `nt-script-insert-gap--${edge}`,
+      active && "nt-script-insert-gap--active"
+    )}
+    style={{ left: inset }}
   >
     <Box
       component="button"
       type="button"
       onClick={onInsert}
       aria-label={t("i18n-next25.script.document.insertLineHere")}
-      className="insert-line-rule"
-      sx={{
-        display: "flex",
-        alignItems: "center",
-        gap: SPACING.xs,
-        width: "100%",
-        padding: SPACING.none,
-        border: "none",
-        background: "none",
-        cursor: "pointer",
-        color: "primary.main"
-      }}
+      className="nt-script-insert-rule insert-line-rule"
     >
       <AddIcon size="xs" />
-      <Box
-        sx={{
-          flex: 1,
-          height: 2,
-          borderRadius: BORDER_RADIUS.sm,
-          backgroundColor: "primary.main"
-        }}
-      />
+      <Box className="nt-script-insert-bar" />
     </Box>
   </FlexRow>
   );
@@ -198,11 +169,10 @@ const SectionLine = memo(function SectionLine({
   return (
     <Box
       data-focus-id={`script-line-${line.id}`}
-      sx={{
-        position: "relative",
-        borderTop: index === 0 ? "none" : "1px solid",
-        borderColor: "divider"
-      }}
+      className={cn(
+        "nt-script-section-line",
+        index === 0 && "nt-script-section-line--first"
+      )}
     >
       {!readOnly && (
         <InsertLineGap
@@ -295,12 +265,7 @@ const SectionBlockInner = ({
     <FlexColumn
       gap={SPACING.xs}
       fullWidth
-      sx={{
-        "& .section-remove": { opacity: 0, transition: MOTION.opacity },
-        "&:hover .section-remove, &:focus-within .section-remove": {
-          opacity: 1
-        }
-      }}
+      className="nt-script-section"
     >
       <FlexRow align="center" gap={SPACING.sm} fullWidth>
         <TextInput
@@ -312,25 +277,13 @@ const SectionBlockInner = ({
           hideLabel
           label={t("i18n-next25.script.document.sectionTitle")}
           compact
+          appearance="borderless"
+          className="nt-script-section-title"
           fullWidth
           disabled={readOnly}
-          sx={{
-            "& .MuiOutlinedInput-root.MuiInputBase-root": {
-              backgroundColor: "transparent"
-            },
-            "& .MuiOutlinedInput-notchedOutline": { border: "none" },
-            "& .MuiOutlinedInput-input": {
-              paddingLeft: SPACING.none,
-              ...EYEBROW,
-              color: "text.secondary"
-            },
-            "& .MuiOutlinedInput-input.Mui-disabled": {
-              WebkitTextFillColor: "inherit"
-            }
-          }}
         />
         {!readOnly && (
-          <Box className="section-remove">
+          <Box className="nt-script-section-remove section-remove">
             <ToolbarIconButton
               tooltip={t("i18n-next25.script.document.deleteSection")}
               onClick={() => removeSection(scriptId, section.id)}
@@ -347,28 +300,16 @@ const SectionBlockInner = ({
           data-empty-section-drop={section.id}
           onDragOver={onGapDragOver(null)}
           onDrop={onGapDrop}
-          sx={{
-            marginLeft: `${inset}px`,
-            height: CONTROL.height.md,
-            borderRadius: BORDER_RADIUS.lg,
-            border: "1px dashed",
-            borderColor: isTarget(null) ? "primary.main" : "divider",
-            transition: MOTION.border
-          }}
+          className={cn(
+            "nt-script-empty-drop",
+            isTarget(null) && "nt-script-empty-drop--active"
+          )}
+          style={{ marginLeft: inset }}
         />
       )}
       {/* The section's lines read as one sheet, a hairline between rows. */}
       {section.lines.length > 0 && (
-      <Box
-        sx={{
-          position: "relative",
-          borderRadius: BORDER_RADIUS.lg,
-          border: "1px solid",
-          borderColor: "divider",
-          backgroundColor: "background.paper",
-          overflow: "hidden"
-        }}
-      >
+      <Box className="nt-script-sheet">
         {section.lines.map((line, index) => (
           <SectionLine
             key={line.id}
@@ -407,7 +348,7 @@ const SectionBlockInner = ({
       </Box>
       )}
       {!readOnly && (
-        <FlexRow sx={{ marginLeft: `${inset}px` }}>
+        <FlexRow style={{ marginLeft: inset }}>
           <EditorButton
             size="small"
             variant="text"
@@ -522,7 +463,7 @@ export function ScriptSections({scriptId, readOnly, mobile = false, highlightedL
   );
 
 
-  return <FlexColumn ref={container} fullWidth gap={SPACING.lg} sx={{ containerName:"script-lines", containerType: "inline-size" }}>
+  return <FlexColumn ref={container} fullWidth gap={SPACING.lg} className="nt-script-sections">
     {sections.map((section) => (
       <SectionBlock key={section.id} scriptId={scriptId} section={section} highlightedLineId={highlightedLineId}
         readOnly={readOnly} mobile={mobile} dnd={dnd} onKeyNav={onLineKeyNav} />

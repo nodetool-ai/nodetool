@@ -630,6 +630,44 @@
     bottom: 0;
   }
 
+  /* StepPatternBrowser */
+  .nt-timeline-step-browser {
+    width: 240px;
+    flex-shrink: 0;
+    min-height: 0;
+    border-right: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-timeline-step-browser-search {
+    padding: var(--nt-space-sm);
+  }
+
+  .nt-timeline-step-browser-scroll {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .nt-timeline-step-browser-empty {
+    padding: var(--nt-space-xs) var(--nt-space-md);
+  }
+
+  .nt-timeline-step-browser-folder-icon {
+    font-size: var(--nt-icon-size-sm);
+    flex-shrink: 0;
+  }
+
+  .nt-timeline-step-browser-user {
+    min-height: calc(var(--nt-space-xxxl) * 2);
+  }
+
+  .nt-timeline-step-browser-user[data-drop-target="true"] {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-timeline-step-browser-entry-nested {
+    padding-left: calc(var(--nt-space-md) * var(--nt-timeline-depth, 1));
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .nt-timeline-midi-panel-handle,
     .nt-timeline-lane-resize-handle,

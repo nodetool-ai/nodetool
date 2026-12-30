@@ -797,7 +797,155 @@
     padding: var(--nt-space-xs);
   }
 
+  /* ChordClipStrip */
+  .nt-timeline-chord-strip {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .nt-timeline-chord-strip-cell {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    padding-inline: var(--nt-space-xs);
+    overflow: hidden;
+    color: var(--nt-color-text);
+  }
+
+  /* ChordGlobalRows & ChordLaneBody */
+  .nt-timeline-chord-global-rows {
+    flex-shrink: 0;
+  }
+
+  .nt-timeline-chord-global-row {
+    flex-shrink: 0;
+    border-bottom: 1px solid var(--nt-color-divider);
+    background-color: var(--nt-color-surface);
+  }
+
+  .nt-timeline-chord-global-header {
+    flex-shrink: 0;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--nt-space-sm);
+    padding-inline: var(--nt-space-lg);
+    color: var(--nt-color-text-secondary);
+    border-right: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-timeline-chord-global-viewport {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 100%;
+    overflow: hidden;
+  }
+
+  .nt-timeline-chord-global-viewport--sig {
+    display: flex;
+    align-items: center;
+    padding-inline: var(--nt-space-md);
+  }
+
+  .nt-timeline-chord-global-track {
+    position: absolute;
+    top: 0;
+    left: 0;
+    height: 100%;
+  }
+
+  .nt-timeline-chord-global-cell {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    padding-inline: var(--nt-space-sm);
+    overflow: hidden;
+    white-space: nowrap;
+    cursor: pointer;
+    border-radius: var(--nt-radius-xs);
+    background-color: var(--nt-timeline-chord-fill, var(--nt-color-surface));
+    box-shadow: inset 0 0 0 1px var(--nt-color-divider);
+    color: var(--nt-color-text);
+    transition: background-color var(--nt-motion-medium) ease;
+  }
+
+  .nt-timeline-chord-global-cell[data-locked="true"] {
+    cursor: default;
+  }
+
+  .nt-timeline-chord-global-cell[data-open="true"] {
+    box-shadow: inset 0 0 0 1px var(--nt-color-text);
+  }
+
+  .nt-timeline-chord-global-cell:hover {
+    background-image: linear-gradient(var(--nt-color-overlay-strong), var(--nt-color-overlay-strong));
+  }
+
+  .nt-timeline-chord-global-cell:focus-visible {
+    outline: 1px solid var(--nt-color-primary);
+    outline-offset: -1px;
+  }
+
+  .nt-timeline-chord-global-line {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: 0;
+    cursor: col-resize;
+    border-left: 1px solid var(--nt-color-text-disabled);
+  }
+
+  .nt-timeline-chord-global-line[data-locked="true"] {
+    cursor: default;
+  }
+
+  .nt-timeline-chord-global-line:not([data-locked="true"]):hover {
+    border-left-color: var(--nt-color-text);
+  }
+
+  .nt-timeline-chord-global-empty {
+    position: absolute;
+    inset: 0;
+    padding-inline: var(--nt-space-md);
+    z-index: var(--nt-z-base);
+  }
+
+  .nt-timeline-chord-picker-body {
+    padding: var(--nt-space-md);
+    min-width: 240px;
+  }
+
+  .nt-timeline-chord-transpose-body {
+    padding: var(--nt-space-md);
+    min-width: 200px;
+  }
+
+  .nt-timeline-chord-lane-tools {
+    left: 0;
+  }
+
+  /* FableSynth panel grid areas */
+  .nt-timeline-fs-area-eq { grid-area: eq; }
+  .nt-timeline-fs-area-filter { grid-area: filter; }
+  .nt-timeline-fs-area-lab { grid-area: lab; }
+  .nt-timeline-fs-area-lfos { grid-area: lfos; }
+  .nt-timeline-fs-area-matrix { grid-area: matrix; }
+  .nt-timeline-fs-area-reverb { grid-area: reverb; }
+  .nt-timeline-fs-area-echo { grid-area: echo; }
+  .nt-timeline-fs-area-util { grid-area: util; }
+
   @media (prefers-reduced-motion: reduce) {
+    .nt-timeline-chord-global-cell,
     .nt-timeline-device-card,
     .nt-timeline-device-card .device-card__body,
     .nt-timeline-device-chain .device-chain__add,

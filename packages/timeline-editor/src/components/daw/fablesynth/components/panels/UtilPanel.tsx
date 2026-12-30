@@ -6,7 +6,7 @@ import { PowerButton } from "../PowerButton.js";
 export function UtilPanel() {
   const { t } = useTranslation();
   return (
-    <section className="panel panel-util" style={{ gridArea: 'util' }}>
+    <section className="panel panel-util nt-timeline-fs-area-util">
       <div className="util-block">
         <div className="panel-head">
           <span className="ph-power"><PowerButton paramId="sub.on" /></span>

@@ -1443,9 +1443,8 @@ export const PreviewArea: React.FC<PreviewAreaProps> = memo(
             anchorEl={volumeAnchor}
             onClose={() => setVolumeAnchor(null)}
             placement="top-right"
-            paperSx={{ px: SPACING.md, py: SPACING.sm, minWidth: 180 }}
           >
-            <FlexRow align="center" gap={SPACING.sm}>
+            <FlexRow align="center" gap={SPACING.sm} className="nt-timeline-popover-slider">
               <ToolbarIconButton
                 icon={volumeIcon}
                 tooltip={isSilent ? t("i18n-next6.preview.unmute") : t("i18n-next6.preview.mute")}
@@ -1463,9 +1462,9 @@ export const PreviewArea: React.FC<PreviewAreaProps> = memo(
                 onChange={handleVolumeChange}
                 getAriaValueText={(v) => `${Math.round(v * 100)}%`}
                 density="compact"
-                sx={{ flex: 1, minWidth: 88 }}
+                className="nt-timeline-volume-slider"
               />
-              <Caption sx={{ minWidth: 32, textAlign: "right" }}>
+              <Caption className="nt-timeline-volume-value">
                 {volumePercent}%
               </Caption>
             </FlexRow>

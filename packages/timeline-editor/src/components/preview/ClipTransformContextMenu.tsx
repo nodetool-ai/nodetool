@@ -7,13 +7,13 @@
  */
 
 import React, { memo, useEffect } from "react";
+import "../../styles/transportPreview.css";
 import { useTranslation } from "react-i18next";
 import { RestartAltIcon, RotateLeftIcon, RotateRightIcon, Rotate90DegreesCwIcon, FlipIcon } from "@nodetool-ai/ui/icons";
 
 import {
   ContextMenu,
   Divider,
-  ListSubheader,
   MenuItemPrimitive
 } from "@nodetool-ai/ui";
 
@@ -71,12 +71,14 @@ const ClipTransformContextMenu: React.FC<ClipTransformContextMenuProps> = ({
       onClose={onClose}
       position={position}
       transitionDuration={{ enter: 60, exit: 40 }}
-      transformOrigin={{ vertical: "top", horizontal: "left" }}
+      placement="bottom-left"
       disableRestoreFocus
       minWidth={200}
-      paperSx={{ maxWidth: 280 }}
+      className="nt-timeline-transform-menu"
     >
-      <ListSubheader>{t("i18n-next79.clipTransform.transform")}</ListSubheader>
+      <div className="nt-timeline-menu-subheader" role="presentation">
+        {t("i18n-next79.clipTransform.transform")}
+      </div>
 
       <MenuItemPrimitive
         label={t("i18n-next79.clipTransform.reset")}
@@ -112,7 +114,7 @@ const ClipTransformContextMenu: React.FC<ClipTransformContextMenuProps> = ({
       />
       <MenuItemPrimitive
         label={t("i18n-next79.clipTransform.flipVertical")}
-        icon={<FlipIcon sx={{ transform: "rotate(90deg)" }} />}
+        icon={<FlipIcon className="nt-timeline-flip-vertical-icon" />}
         onClick={run(onFlipVertical)}
       />
     </ContextMenu>

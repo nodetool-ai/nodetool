@@ -10,8 +10,7 @@
 
 import { useCallback, useEffect, useRef } from "react";
 import { withAlpha as alpha } from "@nodetool-ai/ui/tokens";
-import { useTheme } from "@nodetool-ai/ui/legacy";
-import type { Theme } from "@nodetool-ai/ui/legacy";
+import { useDrawPalette, type DrawPalette } from "@nodetool-ai/ui";
 import type {
   SketchDocument,
   SketchTool,
@@ -58,7 +57,7 @@ function liveSelectionPreviewAntsPhase(): number {
 /** Soft ring at actual pointer — readable on light/dark canvas behind pixel-snapped pencil dab. */
 function drawPencilRawPointerHint(
   ctx: CanvasRenderingContext2D,
-  theme: Theme,
+  palette: DrawPalette,
   rawLocalX: number,
   rawLocalY: number,
   zoom: number
@@ -67,12 +66,12 @@ function drawPencilRawPointerHint(
   ctx.save();
   ctx.beginPath();
   ctx.arc(rawLocalX, rawLocalY, hintR, 0, Math.PI * 2);
-  ctx.strokeStyle = alpha(theme.palette.grey[900], 0.42);
+  ctx.strokeStyle = alpha(palette.grey[900], 0.42);
   ctx.lineWidth = 2.5;
   ctx.stroke();
   ctx.beginPath();
   ctx.arc(rawLocalX, rawLocalY, hintR, 0, Math.PI * 2);
-  ctx.strokeStyle = alpha(theme.palette.grey[200], 0.88);
+  ctx.strokeStyle = alpha(palette.grey[200], 0.88);
   ctx.lineWidth = 1.25;
   ctx.stroke();
   ctx.restore();
@@ -158,7 +157,7 @@ export function useOverlayRenderer({
   onScreenCanvasMetricsChange
 }: UseOverlayRendererParams): UseOverlayRendererResult {
   const { getToolHandler, leash } = useSketchInstance();
-  const theme = useTheme();
+  const palette = useDrawPalette();
 
   // ─── Screen-resolution canvas sizing (cursor + selection + gizmo) ───
 
@@ -766,14 +765,14 @@ export function useOverlayRenderer({
           const rectScreenSize = zoom * n;
 
           ctx.save();
-          ctx.fillStyle = alpha(theme.palette.grey[500], 0.28);
+          ctx.fillStyle = alpha(palette.grey[500], 0.28);
           ctx.fillRect(
             rectScreenX,
             rectScreenY,
             rectScreenSize,
             rectScreenSize
           );
-          ctx.strokeStyle = alpha(theme.palette.grey[900], 0.55);
+          ctx.strokeStyle = alpha(palette.grey[900], 0.55);
           ctx.lineWidth = 2;
           ctx.strokeRect(
             rectScreenX + 1,
@@ -781,7 +780,7 @@ export function useOverlayRenderer({
             rectScreenSize - 2,
             rectScreenSize - 2
           );
-          ctx.strokeStyle = alpha(theme.palette.grey[200], 0.92);
+          ctx.strokeStyle = alpha(palette.grey[200], 0.92);
           ctx.lineWidth = 1;
           ctx.strokeRect(
             rectScreenX + 0.5,
@@ -792,7 +791,7 @@ export function useOverlayRenderer({
           ctx.restore();
 
           if (interactionTool === "pencil") {
-            drawPencilRawPointerHint(ctx, theme, rawLocalX, rawLocalY, zoom);
+            drawPencilRawPointerHint(ctx, palette, rawLocalX, rawLocalY, zoom);
           }
         }
         return;
@@ -820,10 +819,10 @@ export function useOverlayRenderer({
           const pixelSize = zoom;
 
           ctx.save();
-          const crispOutline = alpha(theme.palette.grey[400], 0.82);
-          const crispCross = alpha(theme.palette.grey[600], 0.88);
+          const crispOutline = alpha(palette.grey[400], 0.82);
+          const crispCross = alpha(palette.grey[600], 0.88);
           // Muted gray fill + outline (high-zoom 1px dab preview)
-          ctx.fillStyle = alpha(theme.palette.grey[500], 0.32);
+          ctx.fillStyle = alpha(palette.grey[500], 0.32);
           ctx.fillRect(pixelScreenX, pixelScreenY, pixelSize, pixelSize);
           // Outline
           ctx.strokeStyle = crispOutline;
@@ -848,7 +847,7 @@ export function useOverlayRenderer({
 
           // Raw-pointer hint (dab stays pixel-snapped above).
           if (interactionTool === "pencil") {
-            drawPencilRawPointerHint(ctx, theme, rawLocalX, rawLocalY, zoom);
+            drawPencilRawPointerHint(ctx, palette, rawLocalX, rawLocalY, zoom);
           }
         }
         return;
@@ -871,19 +870,19 @@ export function useOverlayRenderer({
       // Faint primary halo → light gray outline → dark gray dashed inner (avoids pure white)
       ctx.beginPath();
       ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
-      ctx.strokeStyle = alpha(theme.palette.primary.main, 0.14);
+      ctx.strokeStyle = alpha(palette.primary, 0.14);
       ctx.lineWidth = 3;
       ctx.stroke();
 
       ctx.beginPath();
       ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
-      ctx.strokeStyle = alpha(theme.palette.grey[400], 0.96);
+      ctx.strokeStyle = alpha(palette.grey[400], 0.96);
       ctx.lineWidth = 2;
       ctx.stroke();
 
       ctx.beginPath();
       ctx.ellipse(0, 0, rx, ry, 0, 0, Math.PI * 2);
-      ctx.strokeStyle = alpha(theme.palette.grey[900], 0.42);
+      ctx.strokeStyle = alpha(palette.grey[900], 0.42);
       ctx.lineWidth = 1;
       ctx.setLineDash([2, 2]);
       ctx.stroke();
@@ -894,12 +893,12 @@ export function useOverlayRenderer({
       // Center dot (unrotated)
       ctx.beginPath();
       ctx.arc(localX, localY, 1.5, 0, Math.PI * 2);
-      ctx.fillStyle = alpha(theme.palette.grey[700], 0.92);
+      ctx.fillStyle = alpha(palette.grey[700], 0.92);
       ctx.fill();
 
       // Pencil (non-lazy): raw-pointer hint — ellipse dab preview stays snapped.
       if (interactionTool === "pencil" && !lazyActive) {
-        drawPencilRawPointerHint(ctx, theme, rawLocalX, rawLocalY, zoom);
+        drawPencilRawPointerHint(ctx, palette, rawLocalX, rawLocalY, zoom);
       }
 
       // ── Lazy-brush leash overlay ─────────────────────────────────
@@ -916,25 +915,25 @@ export function useOverlayRenderer({
           ctx.moveTo(localX, localY);
           ctx.lineTo(rawLocalX, rawLocalY);
           ctx.lineWidth = 3;
-          ctx.strokeStyle = alpha(theme.palette.grey[900], 0.32);
+          ctx.strokeStyle = alpha(palette.grey[900], 0.32);
           ctx.stroke();
           ctx.beginPath();
           ctx.moveTo(localX, localY);
           ctx.lineTo(rawLocalX, rawLocalY);
           ctx.lineWidth = 1;
           ctx.setLineDash([3, 3]);
-          ctx.strokeStyle = alpha(theme.palette.grey[200], 0.95);
+          ctx.strokeStyle = alpha(palette.grey[200], 0.95);
           ctx.stroke();
           ctx.setLineDash([]);
           // Small ring at the raw cursor position
           ctx.beginPath();
           ctx.arc(rawLocalX, rawLocalY, 4, 0, Math.PI * 2);
           ctx.lineWidth = 1.5;
-          ctx.strokeStyle = alpha(theme.palette.grey[200], 0.95);
+          ctx.strokeStyle = alpha(palette.grey[200], 0.95);
           ctx.stroke();
           ctx.beginPath();
           ctx.arc(rawLocalX, rawLocalY, 1.25, 0, Math.PI * 2);
-          ctx.fillStyle = alpha(theme.palette.grey[900], 0.85);
+          ctx.fillStyle = alpha(palette.grey[900], 0.85);
           ctx.fill();
           ctx.restore();
         }
@@ -1004,7 +1003,7 @@ export function useOverlayRenderer({
       cursorCanvasRef,
       containerRef,
       displayCanvasRef,
-      theme
+      palette
     ]
   );
 

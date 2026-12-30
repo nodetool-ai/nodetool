@@ -6,8 +6,6 @@
 
 import React, { memo, useCallback, useMemo } from "react";
 import "../../../styles/automation.css";
-import { useTheme } from "@nodetool-ai/ui/legacy";
-import type { Theme } from "@nodetool-ai/ui/legacy";
 import { useTranslation } from "react-i18next";
 import { ChevronRightIcon, ExpandMoreIcon } from "@nodetool-ai/ui/icons";
 import {
@@ -37,19 +35,18 @@ export const AUTOMATION_MODES: readonly AutomationMode[] = ["off", "read", "touc
  * The mode select: a neutral button with a small dot in the mode color
  * (spec 5). Off is gray, the others carry a status color.
  */
-export function automationModeTone(mode: AutomationMode, theme: Theme): AutomationMenuTone {
-  const p = theme.vars.palette;
+export function automationModeTone(mode: AutomationMode): AutomationMenuTone {
   switch (mode) {
     case "off":
-      return { kind: "indicator", color: p.text.disabled };
+      return { kind: "indicator", color: "var(--nt-color-text-disabled)" };
     case "read":
-      return { kind: "indicator", color: p.success.main };
+      return { kind: "indicator", color: "var(--nt-color-success)" };
     case "touch":
-      return { kind: "indicator", color: p.warning.main };
+      return { kind: "indicator", color: "var(--nt-color-warning)" };
     case "latch":
-      return { kind: "indicator", color: p.secondary.main };
+      return { kind: "indicator", color: "var(--nt-color-secondary)" };
     case "write":
-      return { kind: "indicator", color: p.error.main };
+      return { kind: "indicator", color: "var(--nt-color-error)" };
   }
 }
 
@@ -58,7 +55,6 @@ interface Props {
 }
 
 export const AutomationHeaderRow: React.FC<Props> = memo(({ track }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
   const open = useTimelineUIStore((s) => s.automationOpenTrackIds.includes(track.id));
   const toggleOpen = useTimelineUIStore((s) => s.toggleAutomationSubLanes);
@@ -91,7 +87,7 @@ export const AutomationHeaderRow: React.FC<Props> = memo(({ track }) => {
   );
 
   const role = spec ? automationRoleOf(specs, spec.target) : "primary";
-  const color = theme.vars.palette[role].main;
+  const color = `var(--nt-color-${role})`;
   const toggle = useCallback(() => toggleOpen(track.id), [toggleOpen, track.id]);
   const selectParam = useCallback((key: string) => setShownParam(track.id, key), [setShownParam, track.id]);
   const selectMode = useCallback(
@@ -121,7 +117,7 @@ export const AutomationHeaderRow: React.FC<Props> = memo(({ track }) => {
         value={mode}
         entries={modeEntries}
         onSelect={selectMode}
-        tone={automationModeTone(mode, theme)}
+        tone={automationModeTone(mode)}
         ariaLabel={t("timelineAutomation.mode")}
         testId={`automation-mode-${track.id}`}
         disabled={track.locked}

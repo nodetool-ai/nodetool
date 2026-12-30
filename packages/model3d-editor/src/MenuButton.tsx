@@ -38,8 +38,7 @@ export const MenuButton = ({
         open={anchorEl !== null}
         anchorEl={anchorEl}
         onClose={close}
-        anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
-        transformOrigin={{ vertical: "top", horizontal: "left" }}
+        placement="bottom-left"
       >
         {children(close)}
       </ContextMenu>

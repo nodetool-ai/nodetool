@@ -20,9 +20,7 @@ import React, {
   useState
 } from "react";
 import { useTranslation } from "react-i18next";
-import { useColorScheme, Tooltip } from "@nodetool-ai/ui";
-import { useTheme } from "@nodetool-ai/ui/legacy";
-import type { Theme } from "@nodetool-ai/ui/legacy";
+import { useDrawPalette, Tooltip, type DrawPalette } from "@nodetool-ai/ui";
 
 import { barDurationMs, resolveTempo } from "@nodetool-ai/timeline";
 import type { TimelineMarker } from "@nodetool-ai/timeline";
@@ -42,24 +40,20 @@ interface RulerColors {
 }
 
 /**
- * Pick concrete color strings for the ruler from the active color scheme.
- * Canvas 2D won't parse `var(--…)`, and `theme.palette.X` returns CSS-var
- * strings under nodetool's `cssVariables` theme — so we go through
- * `theme.colorSchemes` which exposes the plain palette values for each mode.
+ * Pick concrete color strings for the ruler from the active draw palette.
+ * Canvas 2D won't parse `var(--…)`, so we read concrete literals from
+ * `useDrawPalette()`.
  */
-function pickRulerColors(theme: Theme, mode: "light" | "dark"): RulerColors {
-  const scheme = theme.colorSchemes?.[mode];
-  const palette = scheme?.palette;
+function pickRulerColors(palette: DrawPalette): RulerColors {
+  const dark = palette.mode !== "light";
   return {
-    bg: palette?.background?.paper ?? (mode === "dark" ? "#101113" : "#ffffff"),
-    text:
-      palette?.text?.secondary ?? (mode === "dark" ? "#a0a0a0" : "#5a5550"),
+    bg: palette.surface || (dark ? "#101113" : "#ffffff"),
+    text: palette.textSecondary || (dark ? "#a0a0a0" : "#5a5550"),
     tick:
-      palette?.divider ??
-      (mode === "dark" ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.12)"),
-    marker:
-      palette?.primary?.main ?? (mode === "dark" ? "#5b9bd5" : "#1976d2"),
-    range: palette?.c_timeline_range ?? (mode === "dark" ? "#2d8ceb" : "#1a6fc4")
+      palette.divider ||
+      (dark ? "rgba(255,255,255,0.12)" : "rgba(0,0,0,0.12)"),
+    marker: palette.primary || (dark ? "#5b9bd5" : "#1976d2"),
+    range: palette.timelineRange || (dark ? "#2d8ceb" : "#1a6fc4")
   };
 }
 
@@ -228,10 +222,8 @@ interface TimeRulerProps {
 
 export const TimeRuler: React.FC<TimeRulerProps> = memo(
   ({ totalWidthPx, headerWidthPx = 0 }) => {
-    const theme = useTheme();
+    const palette = useDrawPalette();
     const { t } = useTranslation();
-    const { mode, systemMode } = useColorScheme();
-    const activeMode = mode === "system" ? systemMode : mode;
     const canvasRef = useRef<HTMLCanvasElement>(null);
     const ownsGestureRef = useRef(false);
     // Shift+drag picks a range across all tracks (CE4, D48).
@@ -285,8 +277,7 @@ export const TimeRuler: React.FC<TimeRulerProps> = memo(
     const drawInputsRef = useRef({
       msPerPx,
       scrollLeftPx,
-      theme,
-      activeMode,
+      palette,
       markers,
       fps,
       rangeInMs,
@@ -297,8 +288,7 @@ export const TimeRuler: React.FC<TimeRulerProps> = memo(
     drawInputsRef.current = {
       msPerPx,
       scrollLeftPx,
-      theme,
-      activeMode,
+      palette,
       markers,
       fps,
       rangeInMs,
@@ -318,8 +308,7 @@ export const TimeRuler: React.FC<TimeRulerProps> = memo(
       const {
         msPerPx: mpp,
         scrollLeftPx: scrollLeft,
-        theme: th,
-        activeMode: mode,
+        palette: drawPalette,
         markers: marks,
         fps: frameRate,
         rangeInMs: rangeIn,
@@ -347,7 +336,7 @@ export const TimeRuler: React.FC<TimeRulerProps> = memo(
       ctx.scale(dpr, dpr);
       ctx.clearRect(0, 0, w, h);
 
-      const colors = pickRulerColors(th, mode === "light" ? "light" : "dark");
+      const colors = pickRulerColors(drawPalette);
       ctx.fillStyle = colors.bg;
       ctx.fillRect(0, 0, w, h);
 
@@ -469,9 +458,8 @@ export const TimeRuler: React.FC<TimeRulerProps> = memo(
       msPerPx,
       scrollLeftPx,
       totalWidthPx,
-      theme,
+      palette,
       headerWidthPx,
-      activeMode,
       markers,
       fps,
       rangeInMs,
@@ -614,7 +602,6 @@ export const TimeRuler: React.FC<TimeRulerProps> = memo(
         <canvas
           ref={canvasRef}
           className="nt-timeline-ruler-canvas"
-          style={{ width: "100%", height: "100%" }}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerEnd}
@@ -634,8 +621,8 @@ export const TimeRuler: React.FC<TimeRulerProps> = memo(
             style={{
               left: headerWidthPx + sectionRange.fromMs / msPerPx - scrollLeftPx,
               width: (sectionRange.toMs - sectionRange.fromMs) / msPerPx,
-              "--nt-timeline-range": theme.vars.palette.c_timeline_range,
-              "--nt-timeline-range-fill": theme.vars.palette.c_timeline_range_fill
+              "--nt-timeline-range": palette.timelineRange,
+              "--nt-timeline-range-fill": palette.timelineRangeFill
             } as React.CSSProperties}
           >
             {(["start", "end"] as const).map((edge) => (

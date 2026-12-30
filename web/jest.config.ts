@@ -76,6 +76,8 @@ export default {
       "<rootDir>/../packages/jsscript-editor/src/jsScriptLiveSession.ts",
     "^@nodetool-ai/editor-kit$":
       "<rootDir>/../packages/editor-kit/src/index.ts",
+    "^@nodetool-ai/editor-kit/styles\\.css$":
+      "<rootDir>/src/__mocks__/styleMock.ts",
     "^@nodetool-ai/editor-kit/(.*)$":
       "<rootDir>/../packages/editor-kit/src/$1",
     "^@nodetool-ai/ui$":
@@ -92,30 +94,44 @@ export default {
       "<rootDir>/../packages/document-client/src/$1",
     "^@nodetool-ai/audio-editor$":
       "<rootDir>/../packages/audio-editor/src/index.ts",
+    "^@nodetool-ai/audio-editor/styles\\.css$":
+      "<rootDir>/src/__mocks__/styleMock.ts",
     "^@nodetool-ai/audio-editor/(.*)$":
       "<rootDir>/../packages/audio-editor/src/$1",
     "^@nodetool-ai/jsscript-editor$":
       "<rootDir>/../packages/jsscript-editor/src/index.ts",
+    "^@nodetool-ai/jsscript-editor/styles\\.css$":
+      "<rootDir>/src/__mocks__/styleMock.ts",
     "^@nodetool-ai/jsscript-editor/(.*)$":
       "<rootDir>/../packages/jsscript-editor/src/$1",
     "^@nodetool-ai/script-editor$":
       "<rootDir>/../packages/script-editor/src/index.ts",
+    "^@nodetool-ai/script-editor/styles\\.css$":
+      "<rootDir>/src/__mocks__/styleMock.ts",
     "^@nodetool-ai/script-editor/(.*)$":
       "<rootDir>/../packages/script-editor/src/$1",
     "^@nodetool-ai/storyboard-editor$":
       "<rootDir>/../packages/storyboard-editor/src/index.ts",
+    "^@nodetool-ai/storyboard-editor/styles\\.css$":
+      "<rootDir>/src/__mocks__/styleMock.ts",
     "^@nodetool-ai/storyboard-editor/(.*)$":
       "<rootDir>/../packages/storyboard-editor/src/$1",
     "^@nodetool-ai/sketch-editor$":
       "<rootDir>/../packages/sketch-editor/src/index.ts",
+    "^@nodetool-ai/sketch-editor/styles\\.css$":
+      "<rootDir>/src/__mocks__/styleMock.ts",
     "^@nodetool-ai/sketch-editor/(.*)$":
       "<rootDir>/../packages/sketch-editor/src/$1",
     "^@nodetool-ai/document-editor$":
       "<rootDir>/../packages/document-editor/src/index.ts",
+    "^@nodetool-ai/document-editor/styles\\.css$":
+      "<rootDir>/src/__mocks__/styleMock.ts",
     "^@nodetool-ai/document-editor/(.*)$":
       "<rootDir>/../packages/document-editor/src/$1",
     "^@nodetool-ai/model3d-editor$":
       "<rootDir>/../packages/model3d-editor/src/index.ts",
+    "^@nodetool-ai/model3d-editor/styles\\.css$":
+      "<rootDir>/src/__mocks__/styleMock.ts",
     "^@nodetool-ai/model3d-editor/(.*)$":
       "<rootDir>/../packages/model3d-editor/src/$1",
     "^@nodetool-ai/timeline-editor$":

@@ -11,6 +11,7 @@
  */
 
 import React, { memo, useCallback, useEffect, useMemo, useState } from "react";
+import "../../styles/midiStep.css";
 import { useTranslation } from "react-i18next";
 import { MoreHorizOutlinedIcon as MoreHorizIcon, FolderOutlinedIcon as FolderIcon } from "@nodetool-ai/ui/icons";
 
@@ -22,7 +23,6 @@ import {
   ContextMenu,
   FlexColumn,
   FlexRow,
-  ICON_SIZE,
   InlineEditableText,
   MenuItemPrimitive,
   ScrollArea,
@@ -216,7 +216,8 @@ export const StepPatternBrowser: React.FC<Props> = memo(({ clipId, patternName, 
       }}
       onClick={() => load(e)}
       data-testid={`browser-entry-${e.id}`}
-      sx={depth > 0 ? { pl: SPACING.md * (depth + 1) } : undefined}
+      className={depth > 0 ? "nt-timeline-step-browser-entry-nested" : undefined}
+      style={depth > 0 ? ({ "--nt-timeline-depth": depth + 1 } as React.CSSProperties) : undefined}
     >
       <FlexRow justify="space-between" fullWidth gap={SPACING.xs}>
         <Caption component="span">{e.name}</Caption>
@@ -228,7 +229,7 @@ export const StepPatternBrowser: React.FC<Props> = memo(({ clipId, patternName, 
   );
 
   const empty = (
-    <Caption color="muted" sx={{ px: SPACING.md, py: SPACING.xs }}>
+    <Caption color="muted" className="nt-timeline-step-browser-empty">
       {t("stepSequencer.browser.empty")}
     </Caption>
   );
@@ -258,7 +259,7 @@ export const StepPatternBrowser: React.FC<Props> = memo(({ clipId, patternName, 
               setFolderMenu({ folder: f, x: ev.clientX, y: ev.clientY });
             }}
           >
-            <FolderIcon sx={{ fontSize: ICON_SIZE.sm, flexShrink: 0 }} />
+            <FolderIcon className="nt-timeline-step-browser-folder-icon" />
             <InlineEditableText
               value={f.name}
               editing={renaming === f.folder}
@@ -281,7 +282,8 @@ export const StepPatternBrowser: React.FC<Props> = memo(({ clipId, patternName, 
     return (
       <FlexColumn
         data-testid={`browser-user-${kind}`}
-        sx={{ minHeight: SPACING.xl * 4, bgcolor: dropTarget === ROOT_FOLDER[kind] ? "action.hover" : undefined }}
+        className="nt-timeline-step-browser-user"
+        data-drop-target={dropTarget === ROOT_FOLDER[kind] ? "true" : undefined}
         {...dropProps(ROOT_FOLDER[kind], kind)}
       >
         {items.length === 0 ? empty : items}
@@ -292,8 +294,8 @@ export const StepPatternBrowser: React.FC<Props> = memo(({ clipId, patternName, 
   const selected = folderOf(selectedFolder);
 
   return (
-    <FlexColumn data-testid="step-pattern-browser" sx={{ width: 240, flexShrink: 0, minHeight: 0, borderRight: 1, borderColor: "divider" }}>
-      <FlexRow gap={SPACING.xs} align="center" sx={{ p: SPACING.sm }}>
+    <FlexColumn data-testid="step-pattern-browser" className="nt-timeline-step-browser">
+      <FlexRow gap={SPACING.xs} align="center" className="nt-timeline-step-browser-search">
         <SearchInput
           value={query}
           onChange={setQuery}
@@ -308,7 +310,7 @@ export const StepPatternBrowser: React.FC<Props> = memo(({ clipId, patternName, 
           <MoreHorizIcon fontSize="small" />
         </ToolbarIconButton>
       </FlexRow>
-      <ScrollArea sx={{ flex: 1, minHeight: 0 }}>
+      <ScrollArea className="nt-timeline-step-browser-scroll">
         {(["pattern", "template"] as const).map((kind) => (
           <CollapsibleSection key={kind} title={t(`stepSequencer.browser.${kind}s`)} defaultOpen>
             <CollapsibleSection title={t("stepSequencer.browser.factory")} defaultOpen>

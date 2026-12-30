@@ -15,7 +15,6 @@ import React, {
   useState
 } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@nodetool-ai/ui/legacy";
 import { useShallow } from "zustand/react/shallow";
 
 import type { ClipEffect, ClipModel3DCamera, TimelineClip } from "@nodetool-ai/timeline";
@@ -39,7 +38,6 @@ import {
   isVideoProxyPending
 } from "@nodetool-ai/editor-kit/assetMedia";
 import {
-  FONT_SIZE_SANS,
   Z_INDEX,
   MagicGenerationFill
 } from "@nodetool-ai/ui";
@@ -344,7 +342,6 @@ export const PreviewCompositor: React.FC<{ quality?: PreviewQuality }> = ({
 
 const PreviewSurface = memo((props: PreviewSurfaceProps) => {
   const { onFailure: reportFailure, onReady, quality } = props;
-  const theme = useTheme();
   const { i18n, t } = useTranslation();
   const alive = useRef(false);
   useEffect(() => {
@@ -2554,20 +2551,14 @@ const PreviewSurface = memo((props: PreviewSurfaceProps) => {
         <canvas ref={canvasRef} className="nt-timeline-compositor-canvas" aria-hidden />
         <canvas
           ref={blurCanvasRef}
-          className="nt-timeline-compositor-canvas"
-          style={{ position: "absolute", inset: 0, display: previewBlur.samplesPerFrame > 1 ? "block" : "none", pointerEvents: "none" }}
+          className="nt-timeline-compositor-canvas nt-timeline-compositor-blur-canvas"
+          data-active={previewBlur.samplesPerFrame > 1 ? "true" : undefined}
           aria-hidden
         />
 
         <div
           ref={poolContainerRef}
-          style={{
-            position: "absolute",
-            width: 0,
-            height: 0,
-            overflow: "hidden",
-            pointerEvents: "none"
-          }}
+          className="nt-timeline-compositor-pool"
         />
 
         {selectedGizmo && !selectedReframe && (
@@ -2676,17 +2667,14 @@ const PreviewSurface = memo((props: PreviewSurfaceProps) => {
         {placeholderLayers.map((layer) => (
           <div
             key={layer.clipId}
-            style={{
-              position: "absolute",
-              inset: 0,
-              zIndex: trackZ(layer.trackIndex)
-            }}
+            className="nt-timeline-compositor-placeholder-layer"
+            style={{ zIndex: trackZ(layer.trackIndex) }}
           >
             <div className="nt-timeline-compositor-placeholder">
-              <span style={{ fontSize: FONT_SIZE_SANS.title, opacity: 0.4 }}>
+              <span className="nt-timeline-compositor-placeholder-icon">
                 ▭
               </span>
-              <span style={{ fontSize: theme.fontSizeSmaller, opacity: 0.5 }}>
+              <span className="nt-timeline-compositor-placeholder-name">
                 {layer.name}
               </span>
             </div>
@@ -2730,13 +2718,10 @@ const PreviewSurface = memo((props: PreviewSurfaceProps) => {
 
         {gpuFailed && (
           <div
-            className="nt-timeline-compositor-placeholder"
-            style={{
-              zIndex: Z_INDEX.raised,
-              color: theme.vars.palette.warning.dark
-            }}
+            className="nt-timeline-compositor-placeholder nt-timeline-compositor-error"
+            style={{ zIndex: Z_INDEX.raised }}
           >
-            <span style={{ fontSize: theme.fontSizeSmall }}>
+            <span className="nt-timeline-compositor-placeholder-text">
               {t("i18n-next112-timeline.preview.renderingUnavailable")}
             </span>
           </div>
@@ -2749,10 +2734,10 @@ const PreviewSurface = memo((props: PreviewSurfaceProps) => {
           >
             {/* text.disabled is already the quiet tone. Fading it further
                 left the caption unreadable on the stage. */}
-            <span style={{ fontSize: FONT_SIZE_SANS.title, opacity: 0.6 }}>
+            <span className="nt-timeline-compositor-play-icon">
               ▶
             </span>
-            <span style={{ fontSize: theme.fontSizeSmall }}>
+            <span className="nt-timeline-compositor-placeholder-text">
               {t("i18n-next112-timeline.preview.noMediaAt", {
                 seconds: new Intl.NumberFormat(i18n.resolvedLanguage ?? i18n.language).format(
                   Math.round(currentTimeMs / 1000)

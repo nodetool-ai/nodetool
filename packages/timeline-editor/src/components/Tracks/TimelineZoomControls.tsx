@@ -1,8 +1,6 @@
 import React, { memo, useState } from "react";
 import "../../styles/tracksOverlays.css";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@nodetool-ai/ui/legacy";
-import type { Theme } from "@nodetool-ai/ui/legacy";
 import { AddOutlinedIcon as AddIcon, RemoveIcon, FitScreenIcon, UnfoldMoreIcon } from "@nodetool-ai/ui/icons";
 
 import {
@@ -24,14 +22,6 @@ import {
 
 const TIME_ZOOM_RANGE = Math.log(MAX_MS_PER_PX / MIN_MS_PER_PX);
 
-/** Layout only: the slider fills the step-button row height. The look is Slider's. */
-const sliderLayoutSx = (theme: Theme) => ({
-  height: theme.spacing(6),
-  padding: 0,
-  margin: 0,
-  boxSizing: "border-box"
-});
-
 interface TimelineZoomControlsProps {
   /** Narrow toolbar: keep the step buttons, drop the slider. */
   compact: boolean;
@@ -44,7 +34,6 @@ interface TimelineZoomControlsProps {
 /** Horizontal zoom and optional track-height popover, inline in the timeline toolbar. */
 export const TimelineZoomControls: React.FC<TimelineZoomControlsProps> = memo(
   ({ compact, onZoomToFit, showTrackHeight = false }) => {
-    const theme = useTheme();
     const { t } = useTranslation();
     const msPerPx = useTimelineUIStore((state) => state.msPerPx);
     const setZoom = useTimelineUIStore((state) => state.setZoom);
@@ -72,7 +61,7 @@ export const TimelineZoomControls: React.FC<TimelineZoomControlsProps> = memo(
           <Tooltip title={`${zoomPercent}%`} placement="bottom">
             <Slider
               density="compact"
-              sx={{ ...sliderLayoutSx(theme), width: theme.spacing(24) }}
+              className="nt-timeline-zoom-slider"
               min={0}
               max={100}
               step={1}
@@ -140,16 +129,19 @@ export const TimelineZoomControls: React.FC<TimelineZoomControlsProps> = memo(
               anchorEl={heightAnchor}
               onClose={() => setHeightAnchor(null)}
               placement="top-right"
-              paperSx={{ px: SPACING.md, py: SPACING.sm, minWidth: 180 }}
             >
-              <FlexRow align="center" gap={SPACING.sm}>
-                <Caption sx={{ whiteSpace: "nowrap" }}>
+              <FlexRow
+                align="center"
+                gap={SPACING.sm}
+                className="nt-timeline-popover-slider"
+              >
+                <Caption className="nt-timeline-popover-label">
                   {t("timelineRedesign.toolbar.trackHeight", {
                     defaultValue: "Track height"
                   })}
                 </Caption>
                 <TrackHeightSlider />
-                <Caption sx={{ minWidth: 34, textAlign: "right" }}>
+                <Caption className="nt-timeline-popover-value">
                   {heightPercent}
                 </Caption>
               </FlexRow>
@@ -168,7 +160,6 @@ TimelineZoomControls.displayName = "TimelineZoomControls";
  * a narrow column keeps the label and the add button.
  */
 export const TrackHeightSlider: React.FC = memo(() => {
-  const theme = useTheme();
   const { t } = useTranslation();
   const verticalZoom = useTimelineUIStore((state) => state.verticalZoom);
   const setVerticalZoom = useTimelineUIStore((state) => state.setVerticalZoom);
@@ -181,12 +172,7 @@ export const TrackHeightSlider: React.FC = memo(() => {
     >
       <Slider
         density="compact"
-        sx={{
-          ...sliderLayoutSx(theme),
-          flex: `0 1 ${theme.spacing(24)}`,
-          minWidth: 0,
-          marginLeft: "auto"
-        }}
+        className="nt-timeline-track-height-slider"
         min={MIN_VERTICAL_ZOOM}
         max={MAX_VERTICAL_ZOOM}
         step={0.05}

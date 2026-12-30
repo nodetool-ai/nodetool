@@ -8,16 +8,11 @@
 
 import React, { memo } from "react";
 import { useSketchTranslation as useTranslation } from "../i18n.js";
-import { useTheme } from "@nodetool-ai/ui/legacy";
-import type { Theme } from "@nodetool-ai/ui/legacy";
 import { ExpandMoreIcon, ExpandLessIcon } from "@nodetool-ai/ui/icons";
 import {
   FlexRow,
   Text,
   Toolbar,
-  SPACING,
-  TYPOGRAPHY,
-  getSpacingPx,
   ToolbarIconButton
 } from "@nodetool-ai/ui";
 import {
@@ -37,49 +32,6 @@ import {
 } from "./types/index.js";
 import type { SamModelInfo } from "./sam/index.js";
 import { ToolSettingsPanel } from "./ToolSettingsPanels.js";
-import { settingRowChildrenSx } from "./sketchStyles.js";
-
-const styles = (theme: Theme) =>
-  ({
-    display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr) auto",
-    alignItems: "flex-start",
-    columnGap: getSpacingPx(SPACING.lg),
-    padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.lg)}`,
-    rowGap: getSpacingPx(SPACING.xs),
-    // The bar is chrome: a drag that starts on a label must not start a
-    // text selection that then sweeps across the whole page.
-    userSelect: "none",
-    // Actions share the header; settings use the full canvas width below it.
-    "& .tool-top-bar__settings": {
-      gridColumn: "1 / -1",
-      minWidth: 0,
-      display: "flex",
-      flexDirection: "row",
-      alignItems: "center",
-      flexWrap: "wrap",
-      // Between groups, not between controls: the group's own gap is
-      // tighter, so a wrapped bar still reads as clusters rather than one
-      // long queue.
-      columnGap: getSpacingPx(SPACING.lg),
-      rowGap: getSpacingPx(SPACING.xs),
-      // Wrapped rows anchor to the top of the bar instead of being
-      // re-centered when the row count changes. Without this, toggling
-      // the Advanced disclosure (which adds a wrapped row below) made
-      // the first row shift by 1px because `alignContent: center` had
-      // free space inside `minHeight` only when there was one row.
-      alignContent: "flex-start"
-    },
-    "& .tool-top-bar__global-actions": {
-      flexWrap: "wrap",
-      maxWidth: "100%"
-    },
-    "@container sketch-workspace (max-width: 400px)": {
-      gridTemplateColumns: "minmax(0, 1fr)",
-      "& .tool-top-bar__global-actions": { marginLeft: 0 }
-    },
-    ...settingRowChildrenSx(theme)
-  });
 
 interface SketchToolTopBarProps {
   activeTool: SketchTool;
@@ -213,18 +165,16 @@ const SketchToolTopBar: React.FC<SketchToolTopBarProps> = ({
   settingsCollapsed = false,
   onToggleSettingsCollapsed
 }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
 
   return (
-    <Toolbar className="sketch-tool-top-bar" sx={styles(theme)}>
+    <Toolbar className="sketch-tool-top-bar nt-sketch-tool-top-bar">
       <FlexRow
         align="center"
         gap={0.5}
         className="tool-top-bar__tool-label"
-        sx={{ flexShrink: 0 }}
       >
-        <Text sx={{ ...TYPOGRAPHY.sans.label }}>
+        <Text className="tool-top-bar__tool-title">
           {t(`i18n-next52.sketch.tools.${activeTool}`)}
         </Text>
         {onToggleSettingsCollapsed && (

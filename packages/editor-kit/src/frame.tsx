@@ -11,6 +11,7 @@ import {
 import type { DocumentCheckpointOutcome } from "@nodetool-ai/protocol";
 import { DocumentBar, FlexColumn } from "@nodetool-ai/ui";
 import { getErrorMessage } from "./saveErrors.js";
+import "./styles.css";
 
 export interface EditorShortcuts {
   readonly undo?: () => void;
@@ -120,7 +121,7 @@ export function EditorFrame({
     <FlexColumn
       fullHeight
       onKeyDown={onKeyDown}
-      sx={{ minWidth: 0, minHeight: 0 }}
+      className="nt-editor-kit-frame"
     >
       {bar && <DocumentBar {...bar} />}
       {children}

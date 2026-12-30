@@ -49,7 +49,7 @@ export function FilterPanel() {
   const activeOn = filters[activeFilter].on;
 
   return (
-    <section className="panel panel-filter" data-accent="f" style={{ gridArea: 'filter' }}>
+    <section className="panel panel-filter nt-timeline-fs-area-filter" data-accent="f">
       <div className="panel-head">
         <h2>{t('i18n-next45-fablesynth-effects.filter.title')}</h2>
         <div className="filter-tabs" role="tablist" aria-label={t('i18n-next45-fablesynth-effects.filter.controls')}>

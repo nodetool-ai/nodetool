@@ -50,6 +50,7 @@ import type { JsScriptSyncOptions } from "./jsScriptLiveSession.js";
 import JsScriptEditorPane from "./JsScriptEditorPane.js";
 import JsScriptSettingsPanel from "./JsScriptSettingsPanel.js";
 import { english, loadJsScriptLocale } from "./locales.js";
+import "./styles.css";
 
 export interface JsScriptViewProps {
   readonly instance: JsScriptInstance;
@@ -191,14 +192,8 @@ function DefaultLayout({
           }
         />
       ) : null}
-      <FlexRow
-        sx={{
-          flex: 1,
-          minHeight: 0,
-          flexDirection: { xs: "column", md: "row" }
-        }}
-      >
-        <FlexColumn fullHeight sx={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+      <FlexRow className="nt-jsscript-workspace">
+        <FlexColumn fullHeight className="nt-jsscript-main">
           <JsScriptEditorPane scriptId={id} readOnly={readOnly} />
           {Run && <Run {...props} />}
         </FlexColumn>
@@ -211,7 +206,7 @@ function DefaultLayout({
           >
             <FlexColumn
               fullWidth
-              sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}
+              className="nt-jsscript-dock-body"
             >
               {active === "settings" ? (
                 <JsScriptSettingsPanel scriptId={id} readOnly={readOnly} />

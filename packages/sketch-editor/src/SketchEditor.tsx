@@ -139,7 +139,7 @@ function AttachedCanvas({
       <>
         {!instance.session.getState().hydratedDocumentId &&
           surface.documentBar?.({})}
-        <FlexColumn align="center" justify="center" sx={{ flex: 1 }}>
+        <FlexColumn align="center" justify="center" className="nt-sketch-editor__loading">
           {load === "loading" ? (
             <LoadingSpinner />
           ) : (

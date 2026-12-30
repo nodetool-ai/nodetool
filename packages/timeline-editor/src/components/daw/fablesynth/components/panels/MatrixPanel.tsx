@@ -125,7 +125,7 @@ export function MatrixPanel() {
   }, [params]);
 
   return (
-    <section className="panel panel-matrix" style={{ gridArea: 'matrix' }}>
+    <section className="panel panel-matrix nt-timeline-fs-area-matrix">
       <div className="mx-rail">
         <div className="panel-head"><h2>{t('i18n-next45-fablesynth-effects.matrix.title')}</h2></div>
         <div className="mx-sources" aria-label={t('i18n-next45-fablesynth-effects.matrix.sources')}>

@@ -38,6 +38,7 @@ import { useHarmonyUIStore, type ChordSnap } from "./harmonyUIStore.js";
 import { ProgressionBrowser } from "./ProgressionBrowser.js";
 import { fillProgression } from "./progressionFill.js";
 import "./harmony.css";
+import "../../../styles/dawWorkspace.css";
 
 type Drag =
   | { mode: "draw"; fromTick: number; startX: number; moved: boolean }
@@ -271,7 +272,7 @@ export function ChordLaneBody({ track, msPerPx }: ChordLaneBodyProps): React.JSX
         );
       })}
       {!chords.length && <span className="hl-empty">{t("i18n-next77.harmony.chordLane.empty")}</span>}
-      <div className="hl-tools" style={{ left: 0, transform: `translateX(${scrollLeftPx}px)` }} onPointerDown={(e) => e.stopPropagation()}>
+      <div className="hl-tools nt-timeline-chord-lane-tools" style={{ transform: `translateX(${scrollLeftPx}px)` }} onPointerDown={(e) => e.stopPropagation()}>
         <button type="button" className="ns-btn" disabled={track.locked} onClick={() => setBrowsing(true)}>
           {t("i18n-next77.harmony.chordLane.progression")}
         </button>

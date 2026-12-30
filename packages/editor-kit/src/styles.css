@@ -1,0 +1,189 @@
+@layer nt.editors {
+  .nt-editor-kit-frame {
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .nt-editor-kit-adopted-slot {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    min-width: 0;
+  }
+
+  .nt-editor-kit-stable-panel {
+    height: 100%;
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .nt-editor-kit-dock-canvas {
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    position: relative;
+    background-color: var(--nt-color-bg);
+  }
+
+  .nt-editor-kit-dock-canvas[data-dragging="true"] {
+    cursor: grabbing;
+  }
+
+  .nt-editor-kit-dock-canvas[data-dragging="true"] * {
+    cursor: grabbing !important;
+  }
+
+  .nt-editor-kit-dock-fill {
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+  }
+
+  .nt-editor-kit-dock-switcher {
+    flex-shrink: 0;
+    border-bottom: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-editor-kit-dock-side {
+    min-width: 0;
+    flex-shrink: 0;
+  }
+
+  .nt-editor-kit-dock-bottom {
+    min-height: 0;
+    flex-shrink: 0;
+  }
+
+  .nt-editor-kit-dock-region {
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .nt-editor-kit-dock-group-slot {
+    flex: 1 1 0;
+    min-height: 0;
+    min-width: 0;
+  }
+
+  .nt-editor-kit-dock-edge {
+    flex-shrink: 0;
+    align-self: stretch;
+    background-color: var(--nt-color-action-hover);
+    border: 1px dashed var(--nt-color-divider);
+    border-radius: var(--nt-radius-sm);
+    margin: var(--nt-space-micro);
+    width: var(--nt-space-xxxl);
+  }
+
+  .nt-editor-kit-dock-edge[data-dock-edge="bottom"] {
+    width: auto;
+    height: var(--nt-space-xxxl);
+  }
+
+  .nt-editor-kit-dock-edge[data-active="true"] {
+    background-color: var(--nt-color-action-selected);
+    border-color: var(--nt-color-primary);
+  }
+
+  .nt-editor-kit-dock-ghost {
+    position: fixed;
+    pointer-events: none;
+    z-index: var(--nt-z-tooltip);
+    padding: var(--nt-space-xs) var(--nt-space-md);
+    border-radius: var(--nt-radius-sm);
+    background-color: var(--nt-color-surface);
+    border: 1px solid var(--nt-color-primary);
+    box-shadow: var(--nt-shadow-md);
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    line-height: 1.35;
+    color: var(--nt-color-text);
+    white-space: nowrap;
+  }
+
+  .nt-editor-kit-dock-group {
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    overflow: hidden;
+    background-color: var(--nt-color-surface);
+  }
+
+  .nt-editor-kit-dock-body {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+  }
+
+  .nt-editor-kit-dock-slot {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+  }
+
+  .nt-editor-kit-layout-trigger {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-editor-kit-layout-trigger:hover {
+    color: var(--nt-color-text);
+  }
+
+  .nt-editor-kit-menu-subheader {
+    list-style: none;
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-semibold);
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--nt-color-text-secondary);
+    background-color: var(--nt-color-surface-overlay);
+    line-height: var(--nt-control-height-xs);
+    padding: 0 var(--nt-space-lg);
+  }
+
+  .nt-editor-kit-panel-header {
+    flex-shrink: 0;
+    min-height: var(--nt-control-height-md);
+    box-sizing: border-box;
+    padding-inline: var(--nt-space-sm);
+    border-bottom: 1px solid var(--nt-color-divider);
+    color: var(--nt-color-text-secondary);
+    user-select: none;
+  }
+
+  .nt-editor-kit-panel-header-label {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    line-height: 1.35;
+    flex-shrink: 0;
+    white-space: nowrap;
+    padding-left: var(--nt-space-xs);
+  }
+
+  .nt-editor-kit-panel-header-label svg {
+    flex-shrink: 0;
+  }
+
+  .nt-editor-kit-panel-header-controls--fill {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-editor-kit-panel-header-controls {
+    margin-left: auto;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .nt-editor-kit-panel-header-controls > * {
+    flex-shrink: 0;
+  }
+}

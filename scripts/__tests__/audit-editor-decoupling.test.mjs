@@ -106,12 +106,24 @@ describe("auditEditorDecoupling", () => {
     });
   });
 
-  it("hard-bans F1-only UI/icon/positioning libraries in F2 and F3", () => {
+  it("hard-bans F1-only UI/icon/positioning libraries (including @mui/* and @emotion/* in manifests) in F2 and F3", () => {
+    write("packages/editor-kit/package.json", {
+      name: "@nodetool-ai/editor-kit",
+      nodetool: { layer: "F2" },
+      peerDependencies: { "@mui/material": "^7.3.11" }
+    });
+    write("packages/storyboard-editor/package.json", {
+      name: "@nodetool-ai/storyboard-editor",
+      nodetool: { layer: "F3" },
+      dependencies: { "@emotion/react": "^11.14.0" }
+    });
     write("packages/editor-kit/src/bad.ts", 'import { Dialog } from "@base-ui/react"; export { Dialog };');
     write("packages/storyboard-editor/src/badIcon.ts", 'import { Plus } from "lucide-react"; export { Plus };');
     const report = auditEditorDecoupling(root);
     expect(report.violations).toEqual([
+      "packages/editor-kit/package.json: F1-only UI/icon/positioning library declared in F2 (@mui/material)",
       "packages/editor-kit/src/bad.ts: F1-only UI/icon/positioning library imported in F2 (1)",
+      "packages/storyboard-editor/package.json: F1-only UI/icon/positioning library declared in F3 (@emotion/react)",
       "packages/storyboard-editor/src/badIcon.ts: F1-only UI/icon/positioning library imported in F3 (1)"
     ]);
   });

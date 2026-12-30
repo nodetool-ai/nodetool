@@ -149,7 +149,7 @@ describe("packed browser audit", () => {
     expect(() => inspectEditorInstall(root, selection)).toThrow(/wasm\/.*\.wasm/);
   });
 
-  it("only omits allowlisted legacy timeline dev aliases from the installed export inventory (W0-18)", () => {
+  it("rejects dev-only wildcard exports from the installed export inventory on all F3 packages (W0-18)", () => {
     const timeline = scope + "timeline-editor";
     const selected = new Map([workspace(timeline, "F3"), workspace(editor, "F3"), workspace(client, "F0")]);
     put(timeline + "/dist/index.d.ts", "export {};");
@@ -158,19 +158,19 @@ describe("packed browser audit", () => {
     put(editor + "/dist/index.js", "export {};");
     put(editor + "/package.json", JSON.stringify(selected.get(editor).manifest));
 
-    // Documented Wave 3 legacy Timeline wildcard alias is permitted.
+    // Legacy Timeline wildcard allowlist is empty: dev-only wildcards fail closed on Timeline too.
     const tlManifest = selected.get(timeline).manifest;
     tlManifest.exports["./views/*"] = { "nodetool-dev": "./src/views/*.tsx" };
     put(timeline + "/package.json", JSON.stringify(tlManifest));
-    expect(() => inspectEditorInstall(root, selected)).not.toThrow();
+    expect(() => inspectEditorInstall(root, selected)).toThrow(/Missing browser export/);
 
-    // Adding types without import/default fails closed even on Timeline.
+    // Adding types without import/default also fails closed.
     tlManifest.exports["./views/*"] = { "nodetool-dev": "./src/views/*.tsx", types: "./src/views/*.tsx" };
     put(timeline + "/package.json", JSON.stringify(tlManifest));
     expect(() => inspectEditorInstall(root, selected)).toThrow(/Missing browser export/);
 
-    // Restore Timeline, then test non-Timeline F3 package declaring a dev-only wildcard -> fails closed.
-    tlManifest.exports["./views/*"] = { "nodetool-dev": "./src/views/*.tsx" };
+    // Restore Timeline, then test another F3 package declaring a dev-only wildcard -> fails closed.
+    delete tlManifest.exports["./views/*"];
     put(timeline + "/package.json", JSON.stringify(tlManifest));
     const edManifest = selected.get(editor).manifest;
     edManifest.exports["./views/*"] = { "nodetool-dev": "./src/views/*.tsx" };

@@ -489,14 +489,15 @@ describe("editor package layers", () => {
     ]);
   });
 
-  it("bans F1-reserved deps in F2/F3 manifests and enforces F3 export parity (W0-18)", () => {
+  it("bans F1-reserved deps (including @mui/* and @emotion/*) in F2/F3 manifests and enforces F3 export parity (W0-18)", () => {
     workspace("editor-kit", "F2", {
-      dependencies: { "lucide-react": "^0.500.0" },
-      peerDependencies: { "@base-ui/react": "^1.0.0" },
+      dependencies: { "lucide-react": "^0.500.0", "@emotion/react": "^11.14.0" },
+      peerDependencies: { "@base-ui/react": "^1.0.0", "@mui/material": "^7.3.11" },
       peerDependenciesMeta: { "@base-ui/react": { optional: true } }
     });
     workspace("script-editor", "F3", {
       dependencies: { "@floating-ui/dom": "^1.0.0" },
+      peerDependencies: { "@emotion/styled": "^11.14.1", "@mui/icons-material": "^7.3.11" },
       exports: {
         ".": { "nodetool-dev": "./src/index.ts", import: "./dist/index.js" },
         "./components/*": { "nodetool-dev": "./src/components/*.ts", types: "./src/components/*.ts" },
@@ -506,8 +507,12 @@ describe("editor package layers", () => {
     });
     const violations = auditEditorBoundaries(root).violations;
     expect(violations).toContain("packages/editor-kit/package.json: F2 cannot depend on lucide-react");
+    expect(violations).toContain("packages/editor-kit/package.json: F2 cannot depend on @emotion/react");
     expect(violations).toContain("packages/editor-kit/package.json: F2 cannot depend on @base-ui/react");
+    expect(violations).toContain("packages/editor-kit/package.json: F2 cannot depend on @mui/material");
     expect(violations).toContain("packages/script-editor/package.json: F3 cannot depend on @floating-ui/dom");
+    expect(violations).toContain("packages/script-editor/package.json: F3 cannot depend on @emotion/styled");
+    expect(violations).toContain("packages/script-editor/package.json: F3 cannot depend on @mui/icons-material");
     expect(violations).toContain('packages/script-editor/package.json: dev-only wildcard export "./components/*" is forbidden on F3 package @nodetool-ai/script-editor');
     expect(violations).toContain('packages/script-editor/package.json: export "./mismatch" nodetool-dev (./src/a.ts) does not match installed target (./dist/b.js)');
     expect(violations).toContain('packages/script-editor/package.json: export "./devOnly" defines nodetool-dev (./src/devOnly.ts) without installed import/default target');

@@ -14,16 +14,10 @@ import {
   TextInput,
   Box,
   Text,
-  TYPOGRAPHY,
-  FormControlLabel,
   Slider,
-  Switch
+  NodeSwitch
 } from "@nodetool-ai/ui";
 import { EditorButton } from "@nodetool-ai/ui/editor";
-import {
-  sketchButtonSmallSx,
-  SKETCH_COLORS
-} from "../sketchStyles.js";
 import { useSketchSlots } from "../../slots.js";
 import type { SegmentModelSelection as ImageModelValue } from "../types/index.js";
 import { useSketchStore } from "../state/index.js";
@@ -146,7 +140,7 @@ export const SegmentSettingsPanel = memo(function SegmentSettingsPanel({
           <Text className="setting-label">{t("i18n-cont-sketch-tools-08.segment.model")}</Text>
           {/* The picker's button is `width: 100%`, so it needs a box to fill
               — left free it stretched to a third of the bar. */}
-          <Box sx={{ width: 192, flexShrink: 0 }}>
+          <Box className="nt-sketch-segment-model-box">
             {ImageModelSelect && <ImageModelSelect
               task="segment"
               // With nothing picked the run uses the shipped default, so name
@@ -158,15 +152,12 @@ export const SegmentSettingsPanel = memo(function SegmentSettingsPanel({
           </Box>
           {showModelStatus && (
             <Text
-              sx={{
-                ...TYPOGRAPHY.sans.caption,
-                whiteSpace: "nowrap",
-                color:
-                  modelInfo.status === "error" ||
-                  modelInfo.status === "not-installed"
-                    ? "warning.main"
-                    : SKETCH_COLORS.textFaint
-              }}
+              className={
+                modelInfo.status === "error" ||
+                modelInfo.status === "not-installed"
+                  ? "nt-sketch-segment-status nt-sketch-segment-status--warning"
+                  : "nt-sketch-segment-status"
+              }
             >
               {modelInfo.status === "not-installed" &&
                 (modelInfo.errorMessage ?? t("i18n-cont-sketch-tools-08.segment.modelNotAvailable"))}
@@ -265,23 +256,17 @@ export const SegmentSettingsPanel = memo(function SegmentSettingsPanel({
           </SketchModeToggle>
         </Box>
 
-        <FormControlLabel
-          control={
-            <Switch
-              size="small"
-              checked={settings.outputCutouts}
-              onChange={(e) => onChange({ outputCutouts: e.target.checked })}
-            />
-          }
-          label={
-            <Text sx={{ ...TYPOGRAPHY.sans.label }}>
-              {settings.outputCutouts
-                ? t("i18n-cont-sketch-tools-08.segment.cutoutLayers")
-                : t("i18n-cont-sketch-tools-08.segment.maskLayers")}
-            </Text>
-          }
-          sx={{ ml: 0, mr: 0 }}
-        />
+        <label className="nt-sketch-switch-label">
+          <NodeSwitch
+            checked={settings.outputCutouts}
+            onChange={(e) => onChange({ outputCutouts: e.target.checked })}
+          />
+          <span>
+            {settings.outputCutouts
+              ? t("i18n-cont-sketch-tools-08.segment.cutoutLayers")
+              : t("i18n-cont-sketch-tools-08.segment.maskLayers")}
+          </span>
+        </label>
       </Box>
 
       <Box className="setting-group">
@@ -294,15 +279,13 @@ export const SegmentSettingsPanel = memo(function SegmentSettingsPanel({
               onChange({ conceptPrompt: event.target.value })
             }
             placeholder={t("i18n-cont-sketch-tools-08.segment.describeObject")}
-            inputProps={{ "aria-label": t("i18n-cont-sketch-tools-08.segment.conceptPrompt") }}
-            // Wide enough for the placeholder to read in full, and it keeps
-            // the bar from being dominated by one text field.
-            sx={{ width: 200 }}
+            inputAriaLabel={t("i18n-cont-sketch-tools-08.segment.conceptPrompt")}
+            className="nt-sketch-segment-concept-input"
           />
         </Box>
       </Box>
 
-      <FlexRow className="setting-group" gap={0.5} sx={{ flexShrink: 0 }}>
+      <FlexRow className="setting-group nt-sketch-segment-actions" gap={0.5}>
         {!isRunning && !isPreviewing && (
           <>
             <EditorButton
@@ -310,7 +293,7 @@ export const SegmentSettingsPanel = memo(function SegmentSettingsPanel({
               variant="contained"
               onClick={onRunSegmentation}
               disabled={!canRunSegmentation}
-              sx={{ ...sketchButtonSmallSx, minWidth: "56px" }}
+              className="nt-sketch-action-btn"
             >
               {segmentActionLabel}
             </EditorButton>
@@ -319,7 +302,7 @@ export const SegmentSettingsPanel = memo(function SegmentSettingsPanel({
                 size="small"
                 variant="text"
                 onClick={onClearPrompts}
-                sx={{ ...sketchButtonSmallSx, minWidth: "56px" }}
+                className="nt-sketch-action-btn"
               >
                 {t("i18n-cont-sketch-tools-08.segment.clear")}
               </EditorButton>
@@ -328,12 +311,7 @@ export const SegmentSettingsPanel = memo(function SegmentSettingsPanel({
         )}
         {isRunning && (
           <>
-            <Text
-              sx={{
-                ...TYPOGRAPHY.sans.label,
-                color: "info.main"
-              }}
-            >
+            <Text className="nt-sketch-segment-running">
               {t(`i18n-cont-sketch-tools-08.segment.${segmentationStatusMessageKey(segmentationStatus)}`)}
             </Text>
             <EditorButton
@@ -341,7 +319,7 @@ export const SegmentSettingsPanel = memo(function SegmentSettingsPanel({
               variant="text"
               color="inherit"
               onClick={onCancelSegmentation}
-              sx={{ ...sketchButtonSmallSx, minWidth: "56px" }}
+              className="nt-sketch-action-btn"
             >
               {t("i18n-cont-sketch-tools-08.segment.cancel")}
             </EditorButton>
@@ -354,7 +332,7 @@ export const SegmentSettingsPanel = memo(function SegmentSettingsPanel({
               variant="contained"
               color="success"
               onClick={onApplyResult}
-              sx={{ ...sketchButtonSmallSx, minWidth: "56px" }}
+              className="nt-sketch-action-btn"
             >
               {t("i18n-cont-sketch-tools-08.segment.apply")}
             </EditorButton>
@@ -362,7 +340,7 @@ export const SegmentSettingsPanel = memo(function SegmentSettingsPanel({
               size="small"
               variant="text"
               onClick={onDiscardResult}
-              sx={{ ...sketchButtonSmallSx, minWidth: "56px" }}
+              className="nt-sketch-action-btn"
             >
               {t("i18n-cont-sketch-tools-08.segment.discard")}
             </EditorButton>
@@ -372,13 +350,7 @@ export const SegmentSettingsPanel = memo(function SegmentSettingsPanel({
             its own at the far end of a wrapped bar. A run in flight says what
             it is doing instead. */}
         {!isRunning && !isPreviewing && (
-          <Text
-            sx={{
-              ...TYPOGRAPHY.sans.caption,
-              color: SKETCH_COLORS.textFaint,
-              maxWidth: 320
-            }}
-          >
+          <Text className="nt-sketch-segment-help">
             {settings.promptMode === "auto" && !canSplitSelectedLayer
               ? t("i18n-cont-sketch-tools-08.segment.selectOneRasterLayer")
               : t(`i18n-cont-sketch-tools-08.segment.${promptModeHelpKey(settings.promptMode)}`)}
@@ -388,19 +360,11 @@ export const SegmentSettingsPanel = memo(function SegmentSettingsPanel({
 
       {segmentationError !== null && (
         <Text
-          className="setting-group"
-          sx={{
-            ...TYPOGRAPHY.sans.caption,
-            // A run that found nothing is a result, not a failure.
-            color:
-              segmentationStatus === "error"
-                ? "error.main"
-                : SKETCH_COLORS.textFaint,
-            maxWidth: 520,
-            // The provider's own message names the model, the credential or
-            // the argument it refused — worth every character.
-            wordBreak: "break-word"
-          }}
+          className={
+            segmentationStatus === "error"
+              ? "setting-group nt-sketch-segment-error nt-sketch-segment-error--failed"
+              : "setting-group nt-sketch-segment-error"
+          }
         >
           {segmentationError ?? t("i18n-cont-sketch-tools-08.segment.segmentationFailed")}
         </Text>

@@ -1,8 +1,8 @@
 import React, { useEffect, useId, useRef, useState } from "react";
+import "../../styles/transportPreview.css";
 import { useTranslation } from "react-i18next";
 import type { ClipCrop, ClipTransform } from "@nodetool-ai/timeline";
 import { PREVIEW_OVERLAY_Z } from "@nodetool-ai/timeline/render";
-import { Box, SPACING } from "@nodetool-ai/ui";
 import {
   reframeViewportPointToSource,
   sourcePointToReframeViewport
@@ -143,19 +143,9 @@ export function TrackingOverlay(
     );
   };
   return (
-    <Box
-      sx={{
-        position: "absolute",
-        inset: 0,
-        pointerEvents: "none",
-        zIndex: PREVIEW_OVERLAY_Z.gizmo,
-        color: "primary.main",
-        "& svg:focus-visible": {
-          outline: "solid",
-          outlineColor: "primary.main",
-          outlineWidth: SPACING.micro
-        }
-      }}
+    <div
+      className="nt-timeline-tracking-overlay"
+      style={{ zIndex: PREVIEW_OVERLAY_Z.gizmo }}
     >
       <svg
         ref={svgRef}
@@ -170,11 +160,8 @@ export function TrackingOverlay(
         }
         aria-describedby={descriptionId}
         tabIndex={onChange ? 0 : undefined}
-        style={{
-          pointerEvents: onChange ? "auto" : "none",
-          touchAction: "none",
-          cursor: onChange ? "crosshair" : undefined
-        }}
+        className="nt-timeline-tracking-svg"
+        data-interactive={onChange ? "true" : undefined}
         onKeyDown={nudge}
         onPointerDown={(event) => {
           if (!onChange || event.button !== 0 || drag.current) {
@@ -220,6 +207,6 @@ export function TrackingOverlay(
           />
         )}
       </svg>
-    </Box>
+    </div>
   );
 }

@@ -15,6 +15,7 @@ import {
   ToolbarGroup,
   ToolbarIconButton
 } from "@nodetool-ai/ui";
+import "./styles.css";
 
 import {
   $readSelectionState,
@@ -90,20 +91,7 @@ const DocumentToolbar = ({ onLink, onEmbed }: DocumentToolbarProps) => {
   };
 
   return (
-    <Toolbar
-      className="doc-toolbar"
-      sx={(theme) => ({
-        flexWrap: "wrap",
-        // Phones get one row that scrolls sideways. Wrapped, the formatting
-        // buttons filled four rows and pushed the text to mid-screen.
-        [theme.breakpoints.down("sm")]: {
-          flexWrap: "nowrap",
-          overflowX: "auto",
-          scrollbarWidth: "none",
-          "& > *": { flexShrink: 0 }
-        }
-      })}
-    >
+    <Toolbar className="nt-document-toolbar doc-toolbar">
       <ToolbarGroup>
         {heading(1, <LooksOneIcon fontSize="small" />)}
         {heading(2, <LooksTwoIcon fontSize="small" />)}

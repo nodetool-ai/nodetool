@@ -1,7 +1,7 @@
 import { useLayoutEffect, useState, type ReactNode, type RefObject } from "react";
-import { createPortal } from "react-dom";
 
-import { FlexColumn } from "@nodetool-ai/ui";
+import { FlexColumn, Portal } from "@nodetool-ai/ui";
+import "../styles.css";
 
 export interface PanelFocusSnapshot {
   readonly panelId: string;
@@ -59,7 +59,11 @@ export function StablePanelHost({ id, slot, resolveSlot, active, keyboardScope, 
     }
   }, [active, container, fallbackFocus, focusSnapshot, id, keyboardScope, resolveSlot, slot]);
   useLayoutEffect(() => () => { container.remove(); }, [container]);
-  return createPortal(<FlexColumn sx={{ height: "100%", minHeight: 0, minWidth: 0, overflow: "hidden" }}>
-    {children}
-  </FlexColumn>, container, id);
+  return (
+    <Portal container={container}>
+      <FlexColumn className="nt-editor-kit-stable-panel">
+        {children}
+      </FlexColumn>
+    </Portal>
+  );
 }

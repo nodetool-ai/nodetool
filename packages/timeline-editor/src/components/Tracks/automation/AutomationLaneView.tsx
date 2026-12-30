@@ -17,7 +17,6 @@ import "../../../styles/automation.css";
  */
 
 import React, { memo, useCallback, useMemo, useRef, useState } from "react";
-import { useTheme } from "@nodetool-ai/ui/legacy";
 import { useTranslation } from "react-i18next";
 import {
   addAutomationPoint,
@@ -150,7 +149,6 @@ export const AutomationLaneView: React.FC<AutomationLaneViewProps> = memo(
     colorRole = "primary",
     clips = []
   }) => {
-    const theme = useTheme();
     const { t } = useTranslation();
     const msPerPx = useTimelineUIStore((s) => s.msPerPx);
     // Only the main lane's label follows the scroll. A sub-lane never re-renders for it.
@@ -470,7 +468,7 @@ export const AutomationLaneView: React.FC<AutomationLaneViewProps> = memo(
       return { line: line.join(" "), steps: steps.join(" ") };
     }, [points, msPerPx, widthPx, spec, yOf, heightPx]);
 
-    const color = on ? theme.vars.palette[colorRole].main : theme.vars.palette.text.disabled;
+    const color = on ? `var(--nt-color-${colorRole})` : "var(--nt-color-text-disabled)";
     const readoutIndex = grabbed;
     const readoutPoint = readoutIndex !== null ? points[readoutIndex] : undefined;
 
@@ -554,7 +552,7 @@ export const AutomationLaneView: React.FC<AutomationLaneViewProps> = memo(
                 y={CLIP_NAME_BAR_BOTTOM_PX}
                 width={clip.durationMs / msPerPx}
                 height={Math.max(0, heightPx - CLIP_NAME_BAR_BOTTOM_PX)}
-                fill={theme.vars.palette.background.default}
+                fill="var(--nt-color-bg)"
                 fillOpacity={CLIP_DIM_OPACITY}
               />
             ))}
@@ -569,7 +567,7 @@ export const AutomationLaneView: React.FC<AutomationLaneViewProps> = memo(
             <path
               d={`${curve.line} ${curve.steps}`}
               fill="none"
-              stroke={theme.vars.palette.background.default}
+              stroke="var(--nt-color-bg)"
               strokeOpacity={HALO_OPACITY}
               strokeWidth={HALO_PX}
               strokeLinejoin="round"

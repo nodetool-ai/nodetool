@@ -5,10 +5,8 @@ import {
   FlexRow,
   Box,
   Text,
-  SPACING,
-  getSpacingPx,
   Slider,
-  Switch
+  NodeSwitch
 } from "@nodetool-ai/ui";
 import { SketchModeToggle, SketchModeOption } from "./SketchModeToggle.js";
 import {
@@ -119,17 +117,14 @@ export const PenPressureSettingsPanel = memo(function PenPressureSettingsPanel({
         <FlexRow
           align="center"
           wrap
-          sx={{
-            columnGap: 8,
-            rowGap: 4
-          }}
+          className="nt-sketch-pressure-inline"
         >
           {affectsGroup}
           {lightEndRow}
           {curveRow}
         </FlexRow>
       ) : (
-        <Box sx={{ mb: getSpacingPx(SPACING.xs) }}>
+        <Box className="nt-sketch-pressure-stack">
           {affectsGroup}
           {lightEndRow}
           {curveRow}
@@ -140,10 +135,9 @@ export const PenPressureSettingsPanel = memo(function PenPressureSettingsPanel({
   return (
     <>
       {!omitSensitivitySwitch ? (
-        <Box className="setting-row" sx={{ alignItems: "center" }}>
+        <Box className="setting-row nt-sketch-pressure-row">
           <Text className="setting-label">{t("i18n-next52.sketch.pressure.pressure")}</Text>
-          <Switch
-            size="small"
+          <NodeSwitch
             checked={settings.pressureSensitivity ?? true}
             onChange={(_, checked) =>
               onChange({ pressureSensitivity: checked })

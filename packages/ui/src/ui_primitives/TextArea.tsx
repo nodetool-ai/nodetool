@@ -84,7 +84,8 @@ export const TextArea = memo(
     const htmlInputSlot = slotProps?.htmlInput;
     // Callers mark a field read-only through any of MUI's input prop paths.
     const readOnly = Boolean(
-      props.InputProps?.readOnly ||
+      props.readOnly ||
+        props.InputProps?.readOnly ||
         props.inputProps?.readOnly ||
         slotValue(inputSlot, "readOnly") ||
         slotValue(htmlInputSlot, "readOnly")

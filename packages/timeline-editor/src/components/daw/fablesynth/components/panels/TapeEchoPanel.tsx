@@ -103,7 +103,7 @@ export function TapeEchoPanel({ adapter }: { adapter: FxPanelAdapter }) {
   useEffect(() => { redraw.current(); }, [params]);
 
   const controls = !tape ? ['time', 'fb', 'mix'] : ['time', 'fb', 'mix', 'tone', 'sat', 'wow', 'flutter', 'width'];
-  return <section className={`panel panel-echo${tape ? '' : ' panel-delay'}${on ? '' : ' echo-bypassed'}`} style={{ gridArea: 'echo' }} aria-label={t('i18n-next45-fablesynth-effects.echo.visualizerAriaLabel', { name: adapter.title ?? t('i18n-next45-fablesynth-effects.echo.stereoTapeEcho') })}>
+  return <section className={`panel panel-echo nt-timeline-fs-area-echo${tape ? '' : ' panel-delay'}${on ? '' : ' echo-bypassed'}`} aria-label={t('i18n-next45-fablesynth-effects.echo.visualizerAriaLabel', { name: adapter.title ?? t('i18n-next45-fablesynth-effects.echo.stereoTapeEcho') })}>
     <div className="panel-head">
       {power(id('on'))}<h2>{adapter.title ?? 'TAPE ECHO'}</h2>
       {tape && <select aria-label={t('i18n-next45-fablesynth-effects.echo.routing')} value={params[id('mode')]} onChange={e => setParam(id('mode'), Number(e.target.value))}>

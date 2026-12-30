@@ -2,7 +2,6 @@ import { memo } from "react";
 import { useTranslation } from "react-i18next";
 
 import {
-  SPACING,
   StatusBar,
   StatusBarItem,
   ToolbarDivider
@@ -37,24 +36,15 @@ const EditorStatusBar = ({ selection, hint, stats }: EditorStatusBarProps) => {
   const { t, i18n } = useTranslation();
   const locale = i18n.resolvedLanguage ?? i18n.language;
   return (
-    <StatusBar className="editor-status-bar" sx={{ gap: SPACING.md }}>
-      <StatusBarItem
-        sx={{
-          color: "text.primary",
-          overflow: "hidden",
-          textOverflow: "ellipsis"
-        }}
-      >
+    <StatusBar className="nt-model3d-status-bar editor-status-bar">
+      <StatusBarItem className="nt-model3d-status-selection">
         {selection
           ? `${selection.name} · ${selection.type}`
           : t("i18n-next38.statusBar.noSelection")}
       </StatusBarItem>
       <ToolbarDivider />
       {/* The hint names mouse and key gestures, which a touch screen has none of. */}
-      <StatusBarItem
-        grow
-        sx={{ "@media (pointer: coarse)": { visibility: "hidden" } }}
-      >
+      <StatusBarItem grow className="nt-model3d-status-hint">
         {hint}
       </StatusBarItem>
       <StatusBarItem aria-label={t("i18n-next38.statusBar.sceneStatistics")}>

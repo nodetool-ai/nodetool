@@ -18,7 +18,6 @@ import { useTimelineStore } from "../../stores/TimelineStore.js";
 import { useTimelineHistoryBatch } from "../../stores/useTimelineHistoryBatch.js";
 import { findClipById } from "../../stores/clipLookup.js";
 import { LoopIcon } from "@nodetool-ai/ui/icons";
-import { ICON_SIZE } from "@nodetool-ai/ui";
 import {
   clearGestureFeedback,
   collectSnapCandidates,
@@ -193,7 +192,7 @@ export const ClipLoopHandle: React.FC<ClipLoopHandleProps> = memo(
         title={t("i18n-next73.clip.loopHandle")}
         data-testid={`clip-loop-handle-${clipId}`}
       >
-        <LoopIcon aria-hidden sx={{ fontSize: ICON_SIZE.xs - 4 }} />
+        <LoopIcon aria-hidden />
       </div>
     );
   }

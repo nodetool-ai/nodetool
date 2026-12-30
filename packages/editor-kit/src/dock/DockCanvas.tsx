@@ -5,7 +5,8 @@ import type { TFunction } from "i18next";
 
 import type { DockLayoutState } from "./DockLayoutStore.js";
 import { DOCK_REGIONS, capitalizeLabel, type DockLayoutGroup, type DockRegion } from "./DockLayout.js";
-import { Box, dockZoneAt, FlexColumn, FlexRow, ResizeHandle, SPACING, TabGroup, TYPOGRAPHY, Z_INDEX, BORDER_RADIUS, SHADOW } from "@nodetool-ai/ui";
+import { Box, dockZoneAt, FlexColumn, FlexRow, ResizeHandle, SPACING, TabGroup } from "@nodetool-ai/ui";
+import "../styles.css";
 import { StablePanelHost } from "./StablePanelHost.js";
 import { DockGroup } from "./DockGroup.js";
 import type { DockPresentation } from "./useDockPresentation.js";
@@ -221,12 +222,7 @@ export function DockCanvas({ presentation, store, maximizeRef, eagerPanels, extr
   }
   const dragTitle = drag ? metadata.registry.find((entry) => entry.id === drag.panelId)?.title ?? drag.panelId : "";
   const edgeTarget = (region: DockRegion): ReactNode => drag && !regionShown(region) && region !== "viewport"
-    ? <Box data-dock-edge={region} aria-hidden sx={{
-      flexShrink: 0, alignSelf: "stretch", bgcolor: drag.target?.kind === "region" && drag.target.region === region ? "action.selected" : "action.hover",
-      border: 1, borderStyle: "dashed", borderColor: drag.target?.kind === "region" && drag.target.region === region ? "primary.main" : "divider",
-      borderRadius: BORDER_RADIUS.sm, m: SPACING.micro,
-      ...(region === "bottom" ? { height: SPACING.xxxl * 4 } : { width: SPACING.xxxl * 4 })
-    }} /> : null;
+    ? <Box data-dock-edge={region} data-active={drag.target?.kind === "region" && drag.target.region === region ? "true" : undefined} aria-hidden className="nt-editor-kit-dock-edge" /> : null;
 
   return <FlexColumn ref={root} tabIndex={-1} data-dock-canvas data-dragging={drag ? "true" : undefined}
     onKeyDown={(event) => {
@@ -237,47 +233,44 @@ export function DockCanvas({ presentation, store, maximizeRef, eagerPanels, extr
       event.preventDefault();
       maximize.current?.toggle(groupId);
     }}
-    sx={{ flex: 1, minHeight: 0, minWidth: 0, position: "relative", bgcolor: "background.default", cursor: drag ? "grabbing" : undefined,
-      "&[data-dragging='true'] *": { cursor: "grabbing !important" } }}>
+    className="nt-editor-kit-dock-canvas">
     {compactEntry
-      ? <FlexColumn sx={{ flex: 1, minHeight: 0, minWidth: 0 }}>
+      ? <FlexColumn className="nt-editor-kit-dock-fill">
         {compactGroups.length > 1 && <TabGroup size="small" variant="scrollable" scrollButtons={false}
           aria-label={t("batch2_2.dock.regionPanels", { editor: capitalizeLabel(label), region: t("batch2_2.dock.regions.viewport") })}
           value={compactEntry.group.id} onChange={setCompactGroupId}
           tabs={compactGroups.map(({ group }) => ({ value: group.id, label: group.panels.filter(visible).map(panelTitle).join(" · ") }))}
-          sx={{ flexShrink: 0, borderBottom: 1, borderColor: "divider" }} />}
+          className="nt-editor-kit-dock-switcher" />}
         {/* The switcher already names a lone panel, so its group drops the tab strip. */}
         {renderGroup(compactEntry.group, compactEntry.region, compactGroups.length > 1 && compactEntry.group.panels.filter(visible).length === 1)}
       </FlexColumn>
       : maximizedGroup
-      ? <FlexColumn sx={{ flex: 1, minHeight: 0, minWidth: 0 }}>
+      ? <FlexColumn className="nt-editor-kit-dock-fill">
         {renderGroup(maximizedGroup, DOCK_REGIONS.find((region) => metadata.layout.regions[region].includes(maximizedGroup)) ?? "viewport")}
       </FlexColumn>
-      : <FlexRow sx={{ flex: 1, minHeight: 0, minWidth: 0 }}>
+      : <FlexRow className="nt-editor-kit-dock-fill">
         {edgeTarget("left")}
-        {regionShown("left") && <><FlexColumn sx={{ width: left, minWidth: 0, flexShrink: 0 }}>
+        {regionShown("left") && <><FlexColumn className="nt-editor-kit-dock-side" style={{ width: left }}>
           <DockRegionView region="left" label={label} groups={metadata.layout.regions.left.filter(groupShown)} store={store} renderGroup={renderGroup} />
         </FlexColumn>
         <ResizeHandle orientation="vertical" ariaLabel={t("batch2_2.dock.resizePanels", { editor: capitalizeLabel(label), region: t("batch2_2.dock.regions.left") })} value={left} min={100} max={widthMaximum} onResize={(delta) => resize("left", left, delta)} /></>}
-        <FlexColumn sx={{ flex: 1, minHeight: 0, minWidth: 0 }}>
+        <FlexColumn className="nt-editor-kit-dock-fill">
           <DockRegionView region="viewport" label={label} groups={metadata.layout.regions.viewport.filter(groupShown)} store={store} renderGroup={renderGroup} />
           {regionShown("bottom") && <><ResizeHandle orientation="horizontal" invert ariaLabel={t("batch2_2.dock.resizePanels", { editor: capitalizeLabel(label), region: t("batch2_2.dock.regions.bottom") })} value={bottom} min={80} max={bottomMaximum} onResize={(delta) => resize("bottom", bottom - extraBottom, delta)} />
-            <FlexColumn sx={{ height: bottom, minHeight: 0, flexShrink: 0 }}>
+            <FlexColumn className="nt-editor-kit-dock-bottom" style={{ height: bottom }}>
               <DockRegionView region="bottom" label={label} groups={metadata.layout.regions.bottom.filter(groupShown)} store={store} renderGroup={renderGroup} />
             </FlexColumn></>}
           {edgeTarget("bottom")}
         </FlexColumn>
         {regionShown("right") && <><ResizeHandle orientation="vertical" invert ariaLabel={t("batch2_2.dock.resizePanels", { editor: capitalizeLabel(label), region: t("batch2_2.dock.regions.right") })} value={right} min={100} max={widthMaximum} onResize={(delta) => resize("right", right, delta)} />
-          <FlexColumn sx={{ width: right, minWidth: 0, flexShrink: 0 }}>
+          <FlexColumn className="nt-editor-kit-dock-side" style={{ width: right }}>
             <DockRegionView region="right" label={label} groups={metadata.layout.regions.right.filter(groupShown)} store={store} renderGroup={renderGroup} />
           </FlexColumn></>}
         {edgeTarget("right")}
       </FlexRow>}
-    {drag && <Box aria-hidden data-dock-ghost sx={(theme) => ({
-      position: "fixed", left: drag.x + SPACING.xl * 4, top: drag.y + SPACING.xl * 4, pointerEvents: "none", zIndex: Z_INDEX.tooltip,
-      px: SPACING.md, py: SPACING.xs, borderRadius: BORDER_RADIUS.sm, bgcolor: "background.paper", border: 1, borderColor: "primary.main",
-      boxShadow: SHADOW(theme).md, ...TYPOGRAPHY.sans.label, color: "text.primary", whiteSpace: "nowrap"
-    })}>{dragTitle}{drag.target ? t("batch2_2.dock.dragDestination", { target: describeTarget(drag.target, t) }) : ""}</Box>}
+    {drag && <Box aria-hidden data-dock-ghost className="nt-editor-kit-dock-ghost" style={{
+      left: drag.x + SPACING.xl * 4, top: drag.y + SPACING.xl * 4
+    }}>{dragTitle}{drag.target ? t("batch2_2.dock.dragDestination", { target: describeTarget(drag.target, t) }) : ""}</Box>}
     {presentation.views.map((view) => {
       const group = DOCK_REGIONS.flatMap((region) => metadata.layout.regions[region]).find((entry) => entry.panels.includes(view.id));
       const eligible = group?.panels.filter(visible) ?? [];
@@ -317,7 +310,7 @@ function DockRegionView({ region, label, groups, store, renderGroup }: DockRegio
   const weights = groups.map((group) => group.weight ?? 1);
   const total = weights.reduce((sum, weight) => sum + weight, 0) || 1;
   return <Layout ref={measure} component="section" role="region" aria-label={t("batch2_2.dock.regionPanels", { editor: capitalizeLabel(label), region: t(`batch2_2.dock.regions.${region}`) })} data-dock-region={region}
-    sx={{ flex: 1, minHeight: 0, minWidth: 0, overflow: "hidden" }}>
+    className="nt-editor-kit-dock-region">
     {groups.map((group, index) => {
       const next = groups[index + 1];
       const weight = weights[index] ?? 1;
@@ -325,7 +318,7 @@ function DockRegionView({ region, label, groups, store, renderGroup }: DockRegio
       const pairLength = length * pairWeight / total;
       const value = length * weight / total;
       return <Fragment key={group.id}>
-        <FlexColumn sx={{ flex: `${weight} 1 0`, minHeight: 0, minWidth: 0 }}>{renderGroup(group, region)}</FlexColumn>
+        <FlexColumn className="nt-editor-kit-dock-group-slot" style={{ flexGrow: weight }}>{renderGroup(group, region)}</FlexColumn>
         {next && <ResizeHandle orientation={axis === "row" ? "vertical" : "horizontal"} ariaLabel={t("batch2_2.dock.resizeGroup", { group: group.activePanelId })}
           value={value} min={Math.min(MIN_GROUP_LENGTH, pairLength / 2)} max={Math.max(pairLength - MIN_GROUP_LENGTH, pairLength / 2)}
           onResize={(delta) => {

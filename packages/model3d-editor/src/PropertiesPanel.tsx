@@ -22,7 +22,7 @@ import {
   ToolbarIconButton,
   CONTROL,
   SPACING,
-  TYPOGRAPHY,
+  cn,
   type InspectorValueGesture
 } from "@nodetool-ai/ui";
 import { BatchedColorInput } from "@nodetool-ai/ui";
@@ -105,13 +105,13 @@ export const NumberRow = memo(
       <InspectorFieldRow label={label}>
         {isSlider && (
           <NodeSlider
+            className="nt-model3d-prop-grow"
             aria-label={label}
             value={value}
             min={min}
             max={max}
             step={integer ? 1 : step}
             onChange={(_e, v) => onCommit(Array.isArray(v) ? v[0] : v)}
-            sx={{ flex: 1, minWidth: 0 }}
           />
         )}
         <InspectorValueInput
@@ -244,11 +244,6 @@ export const FigureTextField = ({
 };
 
 const AXES: readonly Axis[] = ["x", "y", "z"];
-const AXIS_COLORS: Record<Axis, string> = {
-  x: "error.main",
-  y: "success.main",
-  z: "info.main"
-};
 
 interface AxisFieldProps {
   axis: Axis;
@@ -265,15 +260,11 @@ interface AxisFieldProps {
 const AxisField = ({ axis, label, value, step, onCommit }: AxisFieldProps) => {
   const { commit, gesture } = useNumberCommit(onCommit);
   return (
-    <FlexRow align="center" gap={SPACING.xs} sx={{ flex: 1, minWidth: 0 }}>
+    <FlexRow align="center" gap={SPACING.xs} className="nt-model3d-prop-grow">
       <Box
         component="span"
         aria-hidden
-        sx={{
-          ...TYPOGRAPHY.mono.caption,
-          color: AXIS_COLORS[axis],
-          flexShrink: 0
-        }}
+        className={cn("nt-model3d-axis-label", `nt-model3d-axis-label--${axis}`)}
       >
         {axis.toUpperCase()}
       </Box>
@@ -329,13 +320,13 @@ const Vector3Row = ({
     });
   const isDefault = AXES.every((a) => Math.abs(vector[a] - resetValue) < 1e-9);
   return (
-    <FlexColumn fullWidth gap={SPACING.micro} sx={{ minWidth: 0 }}>
+    <FlexColumn fullWidth gap={SPACING.micro} className="nt-model3d-prop-min0">
       <FlexRow
         align="center"
         justify="space-between"
-        sx={{ minHeight: CONTROL.height.xs }}
+        className="nt-model3d-vector-header"
       >
-        <Label component="span" sx={{ mb: 0 }}>
+        <Label component="span" className="nt-model3d-vector-label">
           {label}
         </Label>
         <ToolbarIconButton
@@ -363,7 +354,7 @@ const Vector3Row = ({
           }
         />
       </FlexRow>
-      <FlexRow gap={SPACING.xs} sx={{ minWidth: 0 }}>
+      <FlexRow gap={SPACING.xs} className="nt-model3d-prop-min0">
         {AXES.map((axis) => (
           <AxisField
             key={axis}
@@ -693,9 +684,8 @@ const PropertiesPanel = ({
   if (!object) {
     return (
       <FlexColumn
-        className="properties-panel"
+        className="nt-model3d-properties-panel properties-panel"
         fullHeight
-        sx={{ width: "100%", minHeight: 0 }}
       >
         <EmptyState
           variant="empty"
@@ -834,9 +824,8 @@ const PropertiesPanel = ({
 
   return (
     <FlexColumn
-      className="properties-panel"
+      className="nt-model3d-properties-panel properties-panel"
       fullHeight
-      sx={{ width: "100%", minHeight: 0 }}
     >
       <FlexColumn
         className="nt-model3d-properties-header"
@@ -866,7 +855,7 @@ const PropertiesPanel = ({
       <ScrollArea>
         {/* Remount fields only when the selected object changes; live value
             updates from gizmo drags are handled by InspectorValueInput's value sync. */}
-        <FlexColumn key={uuid} fullWidth sx={{ px: SPACING.lg }}>
+        <FlexColumn key={uuid} fullWidth className="nt-model3d-properties-body">
           <InspectorSection
             title={t("i18n-cont-model-editor-11.properties.transform")}
             divider={false}

@@ -6,7 +6,6 @@
 
 import React, { memo, useCallback, useMemo } from "react";
 import "../../../styles/automation.css";
-import { useTheme } from "@nodetool-ai/ui/legacy";
 import { useTranslation } from "react-i18next";
 import { AddOutlinedIcon as AddIcon, CloseOutlinedIcon as CloseIcon, PowerSettingsNewIcon } from "@nodetool-ai/ui/icons";
 import {
@@ -44,7 +43,6 @@ interface LaneHeaderProps {
  * has no mode select and no disclosure.
  */
 export const AutomationLaneHeader: React.FC<LaneHeaderProps> = memo(({ track, lane }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
   const setTrackAutomation = useTimelineStore((s) => s.setTrackAutomation);
   const specs = useMemo(() => automationTargetSpecs(track, t), [track, t]);
@@ -78,7 +76,7 @@ export const AutomationLaneHeader: React.FC<LaneHeaderProps> = memo(({ track, la
     [specs, taken, withPoints, key]
   );
   const role = spec ? automationRoleOf(specs, spec.target) : "primary";
-  const color = on ? theme.vars.palette[role].main : theme.vars.palette.text.disabled;
+  const color = on ? `var(--nt-color-${role})` : "var(--nt-color-text-disabled)";
 
   const retarget = useCallback(
     (nextKey: string) => {

@@ -36,12 +36,12 @@ export const PaintedLayerPanel: React.FC<PaintedLayerPanelProps> = memo(
       <Panel
         background="default"
         bordered={false}
-        sx={{ width: "100%", overflow: "auto" }}
+        className="nt-sketch-painted-panel"
       >
         <FlexColumn gap={0}>
-          <FlexColumn gap={0.5} sx={{ px: 1, pt: 0.5, pb: 0.5 }}>
+          <FlexColumn gap={0.5} className="nt-sketch-painted-panel__header">
             <FlexRow align="center" gap={1}>
-              <Label noWrap sx={{ flex: 1 }}>
+              <Label noWrap className="nt-sketch-painted-panel__name">
                 {layer.name}
               </Label>
             </FlexRow>

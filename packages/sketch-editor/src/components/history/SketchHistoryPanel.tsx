@@ -76,7 +76,7 @@ export const SketchHistoryPanel = memo(function SketchHistoryPanel({
 
   if (rows.length === 0) {
     return (
-      <Caption sx={{ px: 1.5, py: 1 }} data-testid="sketch-history-empty">
+      <Caption className="nt-sketch-history-empty" data-testid="sketch-history-empty">
         {t("i18n-next52.sketch.history.empty")}
       </Caption>
     );
@@ -98,12 +98,15 @@ export const SketchHistoryPanel = memo(function SketchHistoryPanel({
             data-current={row.current ? "true" : undefined}
             data-undone={row.undone ? "true" : undefined}
             paddingY={0.25}
-            sx={{
-              opacity: row.undone ? 0.45 : 1,
-              cursor: row.current ? "default" : "pointer"
-            }}
+            className={[
+              "nt-sketch-history-row",
+              row.current ? "nt-sketch-history-row--current" : "",
+              row.undone ? "nt-sketch-history-row--undone" : ""
+            ]
+              .filter(Boolean)
+              .join(" ")}
           >
-            <Caption sx={{ minWidth: 18, opacity: 0.6, fontVariantNumeric: "tabular-nums" }}>
+            <Caption className="nt-sketch-history-row__index">
               {i + 1}
             </Caption>
             <TruncatedText variant="body2">{row.label}</TruncatedText>

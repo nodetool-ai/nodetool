@@ -8,19 +8,10 @@ import {
   Tooltip,
   EditorButton,
   ToolbarIconButton,
-  SPACING,
-  getSpacingPx,
   Checkbox,
-  FormControlLabel,
-  Slider,
-  TYPOGRAPHY
+  Slider
 } from "@nodetool-ai/ui";
 import { CheckIcon, CloseOutlinedIcon as CloseIcon, RestartAltIcon } from "@nodetool-ai/ui/icons";
-import {
-  sketchButtonSmallSx,
-  sketchHintTextSx,
-  SKETCH_COLORS
-} from "../sketchStyles.js";
 import { SketchModeToggle, SketchModeOption } from "./SketchModeToggle.js";
 import { TransformMode } from "../types/index.js";
 import { getToolbarTransformModes } from "../transform/modes/index.js";
@@ -90,7 +81,7 @@ export const AdjustmentsSettingsPanel = memo(function AdjustmentsSettingsPanel({
           color="primary"
           disabled={!hasChanges}
           onClick={onApply}
-          sx={{ ...sketchButtonSmallSx, flex: 1 }}
+          className="nt-sketch-action-btn nt-sketch-action-btn--grow"
         >
           {t("i18n-next13.sketch.actions.apply")}
         </EditorButton>
@@ -100,7 +91,7 @@ export const AdjustmentsSettingsPanel = memo(function AdjustmentsSettingsPanel({
           color="inherit"
           disabled={!hasChanges}
           onClick={onCancel}
-          sx={{ ...sketchButtonSmallSx, flex: 1 }}
+          className="nt-sketch-action-btn nt-sketch-action-btn--grow"
         >
           {t("i18n-next13.sketch.actions.cancel")}
         </EditorButton>
@@ -120,23 +111,13 @@ export const MoveSettingsPanel = memo(function MoveSettingsPanel({
 }: MoveSettingsPanelProps) {
   const { t } = useTranslation();
   return (
-    <FormControlLabel
-      control={
-        <Checkbox
-          checked={autoSelect}
-          onChange={(e) => onAutoSelectChange(e.target.checked)}
-          size="small"
-          sx={{ padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.xs)}` }}
-        />
-      }
-      label={
-        <Text
-          sx={{ ...TYPOGRAPHY.sans.label, userSelect: "none" }}
-        >
-          {t("i18n-next13.sketch.transform.autoSelect")}
-        </Text>
-      }
-      sx={{ mr: 2, ml: 0 }}
+    <Checkbox
+      checked={autoSelect}
+      onChange={(e) => onAutoSelectChange(e.target.checked)}
+      size="small"
+      compact
+      label={t("i18n-next13.sketch.transform.autoSelect")}
+      labelProps={{ className: "nt-sketch-checkbox" }}
     />
   );
 });
@@ -170,23 +151,13 @@ export const TransformSettingsPanel = memo(function TransformSettingsPanel({
   const rotDeg = Math.round(((rotation * 180) / Math.PI) * 10) / 10;
   return (
     <>
-      <FormControlLabel
-        control={
-          <Checkbox
-            checked={autoSelect}
-            onChange={(e) => onAutoSelectChange(e.target.checked)}
-            size="small"
-            sx={{ padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.xs)}` }}
-          />
-        }
-        label={
-          <Text
-            sx={{ ...TYPOGRAPHY.sans.label, userSelect: "none" }}
-          >
-            {t("i18n-next13.sketch.transform.autoSelect")}
-          </Text>
-        }
-        sx={{ mr: 2, ml: 0 }}
+      <Checkbox
+        checked={autoSelect}
+        onChange={(e) => onAutoSelectChange(e.target.checked)}
+        size="small"
+        compact
+        label={t("i18n-next13.sketch.transform.autoSelect")}
+        labelProps={{ className: "nt-sketch-checkbox" }}
       />
       <Box className="setting-row">
         <Text className="setting-label">{t("i18n-next13.sketch.transform.mode")}</Text>
@@ -236,14 +207,14 @@ export const TransformSettingsPanel = memo(function TransformSettingsPanel({
         <Text className="setting-label">{t("i18n-next13.sketch.transform.rotation")}</Text>
         <Text className="setting-value">{rotDeg}°</Text>
       </Box>
-      <FlexRow sx={{ gap: getSpacingPx(SPACING.micro), ml: 1 }}>
+      <FlexRow className="nt-sketch-transform-actions">
         <ToolbarIconButton
           icon={<CheckIcon size="md" />}
           tooltip={t("i18n-next13.sketch.actions.commit")}
           shortcut={["Enter"]}
           tooltipPlacement="bottom"
           onClick={onCommit}
-          sx={{ padding: 1, color: "success.main" }}
+          className="nt-sketch-transform-btn nt-sketch-transform-btn--commit"
         />
         <ToolbarIconButton
           icon={<CloseIcon size="md" />}
@@ -251,14 +222,14 @@ export const TransformSettingsPanel = memo(function TransformSettingsPanel({
           shortcut={["Esc"]}
           tooltipPlacement="bottom"
           onClick={onCancel}
-          sx={{ padding: 1, color: "error.main" }}
+          className="nt-sketch-transform-btn nt-sketch-transform-btn--cancel"
         />
         <ToolbarIconButton
           icon={<RestartAltIcon size="md" />}
           tooltip={t("i18n-next13.sketch.actions.reset")}
           tooltipPlacement="bottom"
           onClick={onReset}
-          sx={{ padding: 1, color: SKETCH_COLORS.textSecondary }}
+          className="nt-sketch-transform-btn nt-sketch-transform-btn--reset"
         />
       </FlexRow>
     </>
@@ -268,7 +239,7 @@ export const TransformSettingsPanel = memo(function TransformSettingsPanel({
 export const NoSettingsMessage = memo(function NoSettingsMessage() {
   const { t } = useTranslation();
   return (
-    <Text sx={{ ...sketchHintTextSx }}>
+    <Text className="nt-sketch-hint-text">
       {t("i18n-next102.sketch.toolSettings.noSettings")}
     </Text>
   );
@@ -286,10 +257,10 @@ export const CropSettingsPanel = memo(function CropSettingsPanel({
   const { t } = useTranslation();
   return (
     <>
-      <Text sx={{ ...sketchHintTextSx }}>
+      <Text className="nt-sketch-hint-text">
         {t("i18n-next102.sketch.toolSettings.cropInstructions")}
       </Text>
-      <FlexRow sx={{ gap: getSpacingPx(SPACING.micro), ml: 1 }}>
+      <FlexRow className="nt-sketch-transform-actions">
         <ToolbarIconButton
           icon={<CheckIcon size="md" />}
           tooltip={t("i18n-next102.sketch.toolSettings.applyCrop")}
@@ -297,7 +268,7 @@ export const CropSettingsPanel = memo(function CropSettingsPanel({
           tooltipPlacement="bottom"
           disabled={!hasPendingCrop}
           onClick={onApply}
-          sx={{ padding: 1, color: "success.main" }}
+          className="nt-sketch-transform-btn nt-sketch-transform-btn--commit"
         />
         <ToolbarIconButton
           icon={<CloseIcon size="md" />}
@@ -306,7 +277,7 @@ export const CropSettingsPanel = memo(function CropSettingsPanel({
           tooltipPlacement="bottom"
           disabled={!hasPendingCrop}
           onClick={onCancel}
-          sx={{ padding: 1, color: "error.main" }}
+          className="nt-sketch-transform-btn nt-sketch-transform-btn--cancel"
         />
       </FlexRow>
     </>

@@ -6,6 +6,8 @@
     overflow-x: auto;
     overflow-y: hidden;
     background-color: var(--nt-color-bg);
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
   }
 
   .nt-audio-waveform .waveform-inner {
@@ -50,5 +52,97 @@
     border-left: 4px solid transparent;
     border-right: 4px solid transparent;
     border-top: 8px solid var(--nt-color-secondary);
+  }
+
+  .nt-audio-editor-root {
+    overflow: hidden;
+  }
+
+  .nt-audio-wave-area {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+  }
+
+  .nt-audio-toolbar {
+    flex-wrap: wrap;
+    padding-block: var(--nt-space-xs);
+  }
+
+  .nt-audio-effects-group {
+    padding: var(--nt-space-xs) var(--nt-space-lg) var(--nt-space-micro);
+  }
+
+  .nt-audio-spacer {
+    flex-grow: 1;
+  }
+
+  .nt-audio-status-row {
+    min-width: 0;
+  }
+
+  .nt-audio-status-error {
+    color: var(--nt-color-error);
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.4;
+  }
+
+  .nt-audio-status-text {
+    color: var(--nt-color-text-secondary);
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.4;
+  }
+
+  .nt-audio-transport-bar {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    column-gap: var(--nt-space-lg);
+    padding-block: var(--nt-space-xs);
+  }
+
+  .nt-audio-transport-group {
+    padding: var(--nt-space-micro);
+    border-radius: var(--nt-radius-control);
+    background-color: var(--nt-color-action-hover);
+    border: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-audio-play-button {
+    background-color: var(--nt-color-primary);
+    color: var(--nt-color-primary-contrast);
+  }
+
+  .nt-audio-play-button:hover {
+    background-color: color-mix(in srgb, var(--nt-color-primary) 85%, black);
+    color: var(--nt-color-primary-contrast);
+  }
+
+  .nt-audio-clock {
+    white-space: nowrap;
+  }
+
+  .nt-audio-clock-duration {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.4;
+  }
+
+  .nt-audio-zoom-slider {
+    width: calc(var(--nt-control-height-md) * 3);
+    margin-inline: var(--nt-space-xs);
+  }
+
+  .nt-audio-zoom-readout {
+    min-width: var(--nt-control-height-xl);
+    text-align: right;
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.4;
   }
 }

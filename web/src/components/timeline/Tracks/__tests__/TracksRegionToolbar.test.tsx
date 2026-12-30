@@ -6,6 +6,8 @@
  * Store state is seeded AFTER render so `getState()` routes to the mounted
  * provider's instance.
  */
+import fs from "node:fs";
+import path from "node:path";
 import { describe, it, expect, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
@@ -62,7 +64,17 @@ describe("TracksRegion empty-sequence hint", () => {
     expect(hint).toHaveTextContent(
       "Drag media here from the Library, or add a track to start."
     );
-    expect(getComputedStyle(hint).pointerEvents).toBe("none");
+    expect(hint).toHaveClass("nt-timeline-tracks-empty-hint");
+    const css = fs.readFileSync(
+      path.resolve(
+        __dirname,
+        "../../../../../../packages/timeline-editor/src/styles/tracksCore.css"
+      ),
+      "utf8"
+    );
+    expect(css).toMatch(
+      /\.nt-timeline-tracks-empty-hint\s*\{[^}]*pointer-events:\s*none;/
+    );
 
     act(() => {
       useTimelineStore

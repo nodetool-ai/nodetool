@@ -5,15 +5,13 @@
  * rename and color (CE8, D55). One component, one mode per item.
  */
 
-import { memo, useCallback, useState } from "react";
+import { memo, useCallback, useState, type CSSProperties } from "react";
+import "../../styles/tracksOverlays.css";
 import { useTranslation } from "react-i18next";
 import {
-  Box,
   ColorSwatch,
   Dialog,
-  FlexRow,
   ICON_SIZE,
-  SPACING,
   NumberField,
   TextInput
 } from "@nodetool-ai/ui";
@@ -71,22 +69,19 @@ export const ClipMenuDialog = memo(function ClipMenuDialog({
         confirmText={t("i18n-next59.clipMenu.noColor")}
         actionButtonsProps={{ confirmButtonProps: { variant: "outlined" } }}
       >
-        <FlexRow
+        <div
           role="group"
           aria-label={t("i18n-next59.clipMenu.colorTitle")}
-          sx={{
-            display: "grid",
-            gridTemplateColumns: `repeat(${CLIP_LABEL_COLUMNS}, max-content)`,
-            gap: SPACING.xs
-          }}
+          className="nt-timeline-clip-color-grid"
+          style={{ "--nt-timeline-color-cols": CLIP_LABEL_COLUMNS } as CSSProperties}
         >
           {CLIP_LABEL_COLORS.map((color) => {
             const selected =
               color.toLowerCase() === currentColor?.toLowerCase();
             return (
-              <FlexRow
+              <div
                 key={color}
-                sx={{ position: "relative" }}
+                className="nt-timeline-clip-color-cell"
                 aria-current={selected || undefined}
               >
                 <ColorSwatch
@@ -97,28 +92,17 @@ export const ClipMenuDialog = memo(function ClipMenuDialog({
                   onClick={(c) => onApply({ labelColor: c })}
                 />
                 {selected && (
-                  <Box
-                    component="span"
+                  <span
                     aria-hidden
-                    sx={{
-                      position: "absolute",
-                      inset: 0,
-                      display: "flex",
-                      alignItems: "center",
-                      justifyContent: "center",
-                      color: "common.white",
-                      pointerEvents: "none",
-                      filter: (theme) =>
-                        `drop-shadow(0 0 1px ${theme.vars.palette.c_scrim})`
-                    }}
+                    className="nt-timeline-clip-color-check"
                   >
                     <CheckIcon aria-hidden size="sm" />
-                  </Box>
+                  </span>
                 )}
-              </FlexRow>
+              </div>
             );
           })}
-        </FlexRow>
+        </div>
       </Dialog>
     );
   }

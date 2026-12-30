@@ -1,6 +1,7 @@
 import { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type {
+  CSSProperties,
   ChangeEvent,
   DragEvent,
   KeyboardEvent,
@@ -23,14 +24,9 @@ import {
   MenuItemPrimitive,
   StatusPill,
   EditorButton,
-  CONTROL,
-  SHADOW,
-  Z_INDEX,
   SPACING,
   SPACING_PX,
-  BORDER_RADIUS,
-  TYPOGRAPHY,
-  MOTION
+  cn
 } from "@nodetool-ai/ui";
 import {
   useScriptStore,
@@ -104,20 +100,8 @@ const GUTTER = SPEAKER_GUTTER;
 /** Width of the hover-revealed drag handle rail left of the gutter. */
 const DRAG_RAIL = 20;
 
-/** Width of the take column: status, voice button and waveform. */
-const TAKE_COLUMN = 264;
-
 /** Column gap of the row grid, in px. */
 const COLUMN_GAP = SPACING_PX.xl;
-
-/**
- * Below this row width the take column drops under the dialogue, so the text
- * keeps a readable measure beside two docks.
- */
-const STACK_BELOW = 800;
-
-/** Below this row width the speaker sits above the dialogue as well. */
-const NARROW_BELOW = 560;
 
 /**
  * Left offset (px) of the line's text column: drag rail + gutter and the
@@ -126,34 +110,7 @@ const NARROW_BELOW = 560;
  */
 export const TEXT_INSET = DRAG_RAIL + COLUMN_GAP + GUTTER + COLUMN_GAP;
 
-/**
- * Below this column width an inline take strip leaves the waveform too little
- * room beside the status and the voice button, so it wraps under them.
- */
-const WAVE_ROW_BELOW = 360;
-
 const PAUSE_AFTER_MS = [0, 500, 1000, 2000] as const;
-
-/**
- * Borderless field styling: the script reads as a document, so the input
- * chrome only materializes on hover/focus.
- */
-const quietField = {
-  // Doubled class: TextInput's own field background sits on the same
-  // selector one level down, so a single class would lose to it.
-  "& .MuiOutlinedInput-root.MuiInputBase-root": {
-    backgroundColor: "transparent",
-    transition: MOTION.background,
-    "& .MuiOutlinedInput-notchedOutline": {
-      borderColor: "transparent",
-      transition: MOTION.border
-    },
-    "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: "divider" },
-    "&.Mui-focused .MuiOutlinedInput-notchedOutline": {
-      borderColor: "primary.main"
-    }
-  }
-} as const;
 
 const ScriptLineRow = ({
   scriptId,
@@ -333,14 +290,10 @@ const patchLine = useScriptStore((s) => s.patchLine);
       <FlexRow
         align="center"
         gap={SPACING.xs}
-        sx={{
-          flexShrink: 0,
-          width: mobile ? "auto" : GUTTER,
-          // Under the name, past the avatar.
-          paddingLeft: mobile
-            ? SPACING.none
-            : `${CONTROL.height.md + SPACING_PX.md}px`
-        }}
+        className={cn(
+          "nt-script-shot-gutter",
+          mobile && "nt-script-shot-gutter--mobile"
+        )}
       >
         {shotLink && (
           <ScriptShotChip shot={shotLink.shot} onOpen={shotLink.open} />
@@ -359,7 +312,7 @@ const patchLine = useScriptStore((s) => s.patchLine);
     <FlexColumn
       gap={SPACING.xs}
       align="flex-start"
-      sx={{ flexShrink: 0, width: mobile ? "auto" : GUTTER }}
+      className={cn("nt-script-gutter", mobile && "nt-script-gutter--mobile")}
     >
       {speakerButton}
       {shotGutter}
@@ -377,21 +330,15 @@ const patchLine = useScriptStore((s) => s.patchLine);
       hideLabel
       label={t("i18n-next25.script.line.directionLabel")}
       compact
+      appearance="quiet"
+      className="nt-script-direction-input"
       fullWidth
       disabled={readOnly}
-      sx={{
-        ...quietField,
-        "& .MuiOutlinedInput-input": {
-          ...TYPOGRAPHY.sans.label,
-          fontStyle: "italic",
-          color: "text.secondary"
-        }
-      }}
     />
   );
 
   const textColumn = (
-    <FlexColumn gap={SPACING.none} style={{ flex: 1, minWidth: 0 }}>
+    <FlexColumn gap={SPACING.none} className="nt-script-text-col">
       {directionField}
       <TextArea
         value={line.text}
@@ -401,24 +348,14 @@ const patchLine = useScriptStore((s) => s.patchLine);
         hideLabel
         label={t("i18n-next25.script.line.textLabel")}
         compact
+        appearance="quiet"
+        className="nt-script-dialogue-input"
         fullWidth
         disabled={readOnly}
-        inputProps={{ "data-script-line": line.id }}
-        sx={{
-          ...quietField,
-          "& .MuiOutlinedInput-input": {
-            ...TYPOGRAPHY.sans.body,
-            color: "text.primary",
-            letterSpacing: "-0.005em"
-          },
-          // A read-only script still reads as a script, not as greyed fields.
-          "& .MuiOutlinedInput-input.Mui-disabled": {
-            WebkitTextFillColor: "inherit"
-          }
-        }}
+        inputDataAttributes={{ "data-script-line": line.id }}
       />
       {pauseLabel && (
-        <Caption color="secondary" sx={{ paddingLeft: SPACING.sm }}>
+        <Caption color="secondary" className="nt-script-pause-caption">
           {t("i18n-next25.script.line.pauseCaption", { pause: pauseLabel })}
         </Caption>
       )}
@@ -435,37 +372,30 @@ const patchLine = useScriptStore((s) => s.patchLine);
   const statusIndicator =
     status === "stale" ? (
       <Tooltip title={t("i18n-next25.script.line.staleTakeTooltip")}>
-        <StatusPill tone="warning" sx={pillSx}>
+        <StatusPill tone="warning" className="nt-script-status-pill">
           <RefreshIcon fontSize="inherit" />
           {t("i18n-next25.script.line.stale")}
         </StatusPill>
       </Tooltip>
     ) : status === "voiced" ? (
-      <StatusPill tone="done" sx={pillSx}>
+      <StatusPill tone="done" className="nt-script-status-pill">
         <CheckIcon fontSize="inherit" />
           {t("i18n-next25.script.line.takeNumber", { count: takeNumber })}
       </StatusPill>
     ) : (
-      <StatusPill tone="neutral" sx={pillSx}>
+      <StatusPill tone="neutral" className="nt-script-status-pill">
         {t("i18n-next25.script.line.draft")}
       </StatusPill>
     );
 
   const duration = currentTake ? (
-    <Box
-      component="span"
-      sx={{
-        ...TYPOGRAPHY.mono.caption,
-        color: "text.secondary",
-        whiteSpace: "nowrap"
-      }}
-    >
+    <Box component="span" className="nt-script-duration">
       {(currentTake.durationMs / 1000).toFixed(1)} s
     </Box>
   ) : null;
 
   const voiceButton = voicing ? (
-    <FlexRow align="center" sx={{ paddingX: SPACING.md }}>
+    <FlexRow align="center" className="nt-script-voice-spinner">
       <LoadingSpinner size="small" />
     </FlexRow>
   ) : (
@@ -493,19 +423,10 @@ const patchLine = useScriptStore((s) => s.patchLine);
             disabled={!voice || !hasText}
             onClick={() => void onVoice()}
             startIcon={<MicNoneIcon />}
-            sx={{
-              borderRadius: BORDER_RADIUS.pill,
-              whiteSpace: "nowrap",
-              ...(status === "stale"
-                ? {
-                    color: "warning.main",
-                    borderColor:
-                      "rgba(var(--palette-warning-mainChannel) / 0.5)",
-                    backgroundColor:
-                      "rgba(var(--palette-warning-mainChannel) / 0.12)"
-                  }
-                : { color: "text.secondary", borderColor: "divider" })
-            }}
+            className={cn(
+              "nt-script-voice-btn",
+              status === "stale" && "nt-script-voice-btn--stale"
+            )}
           >
             {t("i18n-next25.script.line.voice")}
           </EditorButton>
@@ -526,8 +447,7 @@ const patchLine = useScriptStore((s) => s.patchLine);
         anchorEl={moreAnchor}
         open={!!moreAnchor}
         onClose={closeMore}
-        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-        transformOrigin={{ vertical: "top", horizontal: "right" }}
+        placement="bottom-right"
       >
         {PAUSE_AFTER_MS.map((ms) => (
           <MenuItemPrimitive
@@ -573,7 +493,7 @@ const patchLine = useScriptStore((s) => s.patchLine);
           tooltip={showDirection ? t("i18n-next25.script.line.deleteDirection") : t("i18n-next25.script.line.addDirection")}
           onClick={toggleDirection}
           icon={<TheaterComedyIcon fontSize="small" />}
-          sx={showDirection ? { color: "primary.main" } : undefined}
+          className={showDirection ? "nt-script-dir-btn--active" : undefined}
         />
       )}
       <ToolbarIconButton
@@ -598,14 +518,14 @@ const patchLine = useScriptStore((s) => s.patchLine);
     </FlexRow>
   );
 
-  const speakerColor = speaker?.color ?? "var(--palette-text-secondary)";
+  const speakerColor = speaker?.color ?? "var(--nt-color-text-secondary)";
 
   // The take strip: status, length, the waveform once a take exists, and the
   // voice button. A line with no take shows no strip at all, so a freshly
   // written script reads as tight as the page it came from. When the column
   // drops under the dialogue, the strip shares one row with the status.
   const waveform = currentTake ? (
-    <Box className="script-line-take-wave" sx={{ minWidth: 0 }}>
+    <Box className="nt-script-take-wave script-line-take-wave">
       <ScriptTakeWaveform
         take={currentTake}
         color={speakerColor}
@@ -617,20 +537,19 @@ const patchLine = useScriptStore((s) => s.patchLine);
 
   const takeColumn = (
     <FlexColumn
-      className="script-line-take"
+      className="nt-script-take script-line-take"
       gap={SPACING.sm}
-      sx={{ minWidth: 0 }}
     >
       <FlexRow
-        className="script-line-take-head"
+        className="nt-script-take-head script-line-take-head"
         align="center"
         gap={SPACING.md}
         fullWidth
       >
         {statusIndicator}
         {duration}
-        <Box className="script-line-take-spacer" sx={{ flex: 1 }} />
-        <Box className="script-line-take-voice">{voiceButton}</Box>
+        <Box className="nt-script-take-spacer script-line-take-spacer" />
+        <Box className="nt-script-take-voice script-line-take-voice">{voiceButton}</Box>
       </FlexRow>
       {waveform}
     </FlexColumn>
@@ -641,26 +560,22 @@ const patchLine = useScriptStore((s) => s.patchLine);
       open={!!galleryAnchor}
       anchorEl={galleryAnchor}
       onClose={() => setGalleryAnchor(null)}
-      anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-      transformOrigin={{ vertical: "top", horizontal: "right" }}
+      placement="bottom-right"
     >
       <ScriptTakeGallery
         scriptId={scriptId}
         lineId={line.id}
         takes={line.takes}
         currentTakeId={line.currentTakeId ?? null}
- readOnly={readOnly}
+        readOnly={readOnly}
       />
     </Popover>
   );
 
   // The active line (playing, or jumped to) is marked by a bar in the
   // speaker's colour down its left edge, over a faint lift.
-  const activeSx = highlighted
-    ? {
-        backgroundColor: "action.selected",
-        boxShadow: `inset 3px 0 0 ${speakerColor}`
-      }
+  const accentStyle = highlighted
+    ? ({ "--nt-script-row-accent": speakerColor } as CSSProperties)
     : undefined;
 
   if (mobile) {
@@ -672,18 +587,16 @@ const patchLine = useScriptStore((s) => s.patchLine);
         gap={SPACING.sm}
         fullWidth
         data-line-id={line.id}
-        sx={{
-          position: "relative",
-          paddingX: SPACING.md,
-          paddingY: SPACING.lg,
-          transition: MOTION.background,
-          ...inlineTakeSx(hasCurrentTake),
-          ...activeSx
-        }}
+        className={cn(
+          "nt-script-line-mobile",
+          hasCurrentTake && "nt-script-line--has-take",
+          highlighted && "nt-script-line--highlighted"
+        )}
+        style={accentStyle}
       >
         <FlexRow align="center" gap={SPACING.sm} fullWidth>
           {gutter}
-          <Box sx={{ flex: 1 }} />
+          <Box className="nt-script-flex-spacer" />
           {actions}
         </FlexRow>
         {textColumn}
@@ -698,64 +611,23 @@ const patchLine = useScriptStore((s) => s.patchLine);
       data-line-id={line.id}
       onDragOver={onDragOver}
       onDrop={onDrop}
-      sx={{
-        position: "relative",
-        display: "grid",
-        gridTemplateColumns: `${DRAG_RAIL}px ${GUTTER}px minmax(0, 1fr) ${TAKE_COLUMN}px`,
-        alignItems: "center",
-        columnGap: `${COLUMN_GAP}px`,
-        rowGap: SPACING.md,
-        paddingY: SPACING.xl,
-        paddingRight: SPACING.xl,
-        opacity: isDragging ? 0.4 : 1,
-        transition: `${MOTION.background}, ${MOTION.shadow}`,
-        [`@container script-lines (max-width: ${STACK_BELOW}px)`]: {
-          gridTemplateColumns: `${DRAG_RAIL}px ${GUTTER}px minmax(0, 1fr)`,
-          alignItems: "start",
-          "& .script-line-toolbar": { right: `${SPACING_PX.xl}px` },
-          ...inlineTakeSx(hasCurrentTake),
-          "& .script-line-take": { ...INLINE_TAKE, gridColumn: "3 / 4" }
-        },
-        [`@container script-lines (max-width: ${NARROW_BELOW}px)`]: {
-          gridTemplateColumns: `${DRAG_RAIL}px minmax(0, 1fr)`,
-          "& > :not(:first-of-type)": { gridColumn: "2 / 3" },
-          "& .script-line-take": { gridColumn: "2 / 3" }
-        },
-        ...activeSx,
-        "&:hover": {
-          backgroundColor: highlighted ? "action.selected" : "action.hover"
-        },
-        // Hidden until the row is hovered or focused; a pointer can only
-        // reach it through the hovered row, so it never catches a stray click.
-        "& .script-line-toolbar": {
-          opacity: 0,
-          transition: MOTION.opacity
-        },
-        "&:hover .script-line-toolbar, &:focus-within .script-line-toolbar": {
-          opacity: 1
-        },
-        "& .script-line-drag": {
-          opacity: 0,
-          transition: MOTION.opacity
-        },
-        "&:hover .script-line-drag": { opacity: 1 }
-      }}
+      className={cn(
+        "nt-script-line",
+        isDragging && "nt-script-line--dragging",
+        hasCurrentTake && "nt-script-line--has-take",
+        highlighted && "nt-script-line--highlighted"
+      )}
+      style={accentStyle}
     >
       {draggable ? (
         <Tooltip title={t("i18n-next25.script.line.dragToReorder")}>
           <FlexRow
-            className="script-line-drag"
+            className="nt-script-line-drag script-line-drag"
             draggable
             onDragStart={handleDragStart}
             onDragEnd={onDragEnd}
             aria-label={t("i18n-next25.script.line.dragToReorderLine")}
             justify="center"
-            sx={{
-              color: "text.disabled",
-              cursor: "grab",
-              "&:active": { cursor: "grabbing" },
-              "&:hover": { color: "text.secondary" }
-            }}
           >
             <DragIndicatorIcon fontSize="small" />
           </FlexRow>
@@ -771,21 +643,7 @@ const patchLine = useScriptStore((s) => s.patchLine);
       {takeColumn}
 
       {/* Secondary actions float over the dialogue's top-right corner. */}
-      <Box
-        className="script-line-toolbar"
-        sx={{
-          position: "absolute",
-          top: SPACING.xs,
-          right: `${TAKE_COLUMN + COLUMN_GAP + SPACING_PX.xl}px`,
-          zIndex: Z_INDEX.raised,
-          paddingX: SPACING.micro,
-          borderRadius: BORDER_RADIUS.md,
-          border: "1px solid",
-          borderColor: "divider",
-          backgroundColor: "background.paper",
-          boxShadow: (theme) => SHADOW(theme).sm
-        }}
-      >
+      <Box className="nt-script-line-toolbar script-line-toolbar">
         {actions}
       </Box>
 
@@ -793,40 +651,6 @@ const patchLine = useScriptStore((s) => s.patchLine);
     </Box>
   );
 };
-
-/**
- * Lays the take strip out as one row (status, length, waveform, voice button)
- * for a row whose take column sits under the dialogue. The head row dissolves
- * into the strip so the waveform can sit between the length and the button.
- */
-const INLINE_TAKE = {
-  flexDirection: "row",
-  flexWrap: "wrap",
-  alignItems: "center",
-  columnGap: SPACING.md,
-  rowGap: SPACING.sm
-} as const;
-
-const inlineTakeSx = (hasTake: boolean) =>
-  ({
-    "& .script-line-take": INLINE_TAKE,
-    "& .script-line-take-head": { display: "contents" },
-    "& .script-line-take-spacer": hasTake ? { display: "none" } : {},
-    "& .script-line-take-wave": { flex: 1, order: 1 },
-    "& .script-line-take-wave > *": { height: CONTROL.height.sm },
-    "& .script-line-take-voice": { order: 2 },
-    // Too narrow to fit the strip beside the status: it takes its own row.
-    [`@container script-lines (max-width: ${WAVE_ROW_BELOW}px)`]: {
-      "& .script-line-take-spacer": { display: "block" },
-      "& .script-line-take-wave": { order: 3, flexBasis: "100%" }
-    }
-  }) as const;
-
-/** Take status pills read in the row's sans label type, icon first. */
-const pillSx = {
-  ...TYPOGRAPHY.sans.label,
-  gap: SPACING.xs
-} as const;
 
 /** Only the edited line's `line` changes identity (see `mapLine` in
  *  ScriptStore), so the rest of the document skips the row body entirely. */

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 
 import { Box } from "@nodetool-ai/ui";
+import "../styles.css";
 
 interface AdoptedNodeSlotProps {
   /** A container that a portal renders into. It moves into this slot while the slot is mounted. */
@@ -20,5 +21,5 @@ export function AdoptedNodeSlot({ node }: AdoptedNodeSlotProps): ReactNode {
     target.appendChild(node);
     return () => { if (node.parentElement === target) { node.remove(); } };
   }, [node]);
-  return <Box ref={slot} sx={{ width: "100%", height: "100%", minHeight: 0, minWidth: 0 }} />;
+  return <Box ref={slot} className="nt-editor-kit-adopted-slot" />;
 }

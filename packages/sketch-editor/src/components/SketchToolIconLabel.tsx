@@ -3,21 +3,10 @@
  */
 
 import React, { memo } from "react";
-import type { SxProps, Theme } from "@nodetool-ai/ui/legacy";
-import { useTheme } from "@nodetool-ai/ui/legacy";
-import {
-  FlexRow,
-  Text,
-  Box,
-  MOTION,
-  BORDER_RADIUS,
-  Z_INDEX,
-  FONT_SIZE_SANS,
-  EYEBROW
-} from "@nodetool-ai/ui";
+import { FlexRow, Text, Box } from "@nodetool-ai/ui";
 
 export interface SketchToolIconLabelProps {
-  /** Rendered icon (e.g. Mui SvgIcon with sx fontSize). */
+  /** Rendered icon. */
   icon: React.ReactNode;
   /** Tool name; displayed uppercase. */
   label: string;
@@ -30,7 +19,6 @@ export interface SketchToolIconLabelProps {
   /** Highlight well border (selected tool tile). */
   selected?: boolean;
   className?: string;
-  sx?: SxProps<Theme>;
 }
 
 function SketchToolIconLabel({
@@ -40,102 +28,61 @@ function SketchToolIconLabel({
   compact = false,
   shortcut,
   selected = false,
-  className,
-  sx: sxProp
+  className
 }: SketchToolIconLabelProps) {
-  const theme = useTheme();
-  const shortcutBg = theme.vars.palette.grey[900];
   const row = direction === "row";
-  const shortcutChip = shortcut ? (
-    <Box
-      component="span"
-      className="sketch-tool-icon-label__shortcut"
-      sx={{
-        position: "absolute",
-        top: compact ? 2 : 4,
-        right: compact ? 2 : 4,
-        zIndex: Z_INDEX.raised,
-        px: compact ? 0.35 : 0.5,
-        py: compact ? 0.12 : 0.1,
-        borderRadius: BORDER_RADIUS.xs,
-        backgroundColor: shortcutBg,
-        fontSize: compact ? FONT_SIZE_SANS.caption : FONT_SIZE_SANS.label,
-        fontWeight: 600,
-        lineHeight: 1.2,
-        color: "text.secondary",
-        opacity: selected ? 1 : 0,
-        pointerEvents: "none",
-        transition: `opacity ${MOTION.fast}`
-      }}
-    >
-      {shortcut}
-    </Box>
-  ) : null;
 
-  const iconWell = (
-    <FlexRow
-      className="sketch-tool-icon-label__well"
-      align="center"
-      justify="center"
-      sx={{
-        flex: row ? "0 0 auto" : undefined,
-        width: row ? 34 : "100%",
-        height: row ? 34 : undefined,
-        minHeight: row ? undefined : compact ? 30 : 38,
-        borderRadius: BORDER_RADIUS.xs,
-        backgroundColor: `rgb(${theme.vars.palette.common.blackChannel} / 0.22)`,
-        boxSizing: "border-box",
-        color: "primary.light",
-        lineHeight: 0
-      }}
-    >
-      {icon}
-    </FlexRow>
-  );
+  const shortcutClass = [
+    "sketch-tool-icon-label__shortcut",
+    "nt-sketch-tool-icon-label__shortcut",
+    compact ? "nt-sketch-tool-icon-label__shortcut--compact" : "",
+    selected ? "nt-sketch-tool-icon-label__shortcut--selected" : ""
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  const wellClass = [
+    "sketch-tool-icon-label__well",
+    "nt-sketch-tool-icon-label__well",
+    row
+      ? "nt-sketch-tool-icon-label__well--row"
+      : compact
+        ? "nt-sketch-tool-icon-label__well--compact"
+        : ""
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  const labelClass = [
+    "sketch-tool-icon-label__label",
+    "nt-sketch-tool-icon-label__label",
+    row ? "nt-sketch-tool-icon-label__label--row" : "",
+    compact && !row ? "nt-sketch-tool-icon-label__label--compact" : ""
+  ]
+    .filter(Boolean)
+    .join(" ");
+
+  const rootClass = [
+    "sketch-tool-icon-label",
+    "nt-sketch-tool-icon-label",
+    row ? "nt-sketch-tool-icon-label--row" : "",
+    compact && !row ? "nt-sketch-tool-icon-label--compact" : "",
+    className
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
-    <Box
-      className={
-        ["sketch-tool-icon-label", className].filter(Boolean).join(" ") ||
-        undefined
-      }
-      sx={[
-        {
-          position: "relative",
-          display: "flex",
-          flexDirection: row ? "row" : "column",
-          alignItems: row ? "center" : "stretch",
-          gap: row ? 1 : compact ? 0.65 : 0.85,
-          width: "100%",
-          minWidth: 0
-        },
-        ...(sxProp ? (Array.isArray(sxProp) ? sxProp : [sxProp]) : [])
-      ]}
-    >
-      {shortcutChip}
-      {iconWell}
-      <Text
-        component="span"
-        className="sketch-tool-icon-label__label"
-        sx={{
-          ...EYEBROW,
-          color: row ? "text.primary" : "text.secondary",
-          textAlign: row ? "left" : "center",
-          width: row ? undefined : "100%",
-          minWidth: 0,
-          flex: row ? "1 1 auto" : undefined,
-          ...(compact && !row
-            ? {
-                display: "-webkit-box",
-                WebkitBoxOrient: "vertical",
-                WebkitLineClamp: 2,
-                overflow: "hidden",
-                wordBreak: "break-word",
-                px: 0.5
-              }
-            : null)
-        }}
-      >
+    <Box className={rootClass}>
+      {shortcut ? (
+        <Box component="span" className={shortcutClass}>
+          {shortcut}
+        </Box>
+      ) : null}
+      <FlexRow className={wellClass} align="center" justify="center">
+        {icon}
+      </FlexRow>
+      <Text component="span" className={labelClass}>
         {label}
       </Text>
     </Box>

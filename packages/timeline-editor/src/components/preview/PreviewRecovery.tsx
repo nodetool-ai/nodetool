@@ -8,15 +8,14 @@ import {
   type ReactNode
 } from "react";
 import type { PreviewIssue } from "../../services.js";
+import "../../styles/transportPreview.css";
 import { useTimelineInstance } from "../../stores/TimelineInstance.js";
 import { useTranslation } from "react-i18next";
 import {
   AlertBanner,
-  Box,
   EditorButton,
   FlexRow,
-  SPACING,
-  Z_INDEX
+  SPACING
 } from "@nodetool-ai/ui";
 import {
   logPreviewFailure,
@@ -156,17 +155,10 @@ export function PreviewRecovery({
         </PreviewErrorBoundary>
       )}
       {issue && (
-        <Box
-          sx={{
-            position: "absolute",
-            inset: SPACING.xs,
-            zIndex: Z_INDEX.modal,
-            pointerEvents: "none"
-          }}
-        >
+        <div className="nt-timeline-preview-recovery">
           <AlertBanner
             severity={issue.terminal ? "error" : "warning"}
-            sx={{ pointerEvents: "auto" }}
+            className="nt-timeline-preview-recovery-banner"
             action={
               <FlexRow gap={SPACING.xs}>
                 {issue.terminal && (
@@ -183,7 +175,7 @@ export function PreviewRecovery({
               ? t("i18n-next112-timeline.preview.automaticRecoveryFailed")
               : t("i18n-next112-timeline.preview.restarting")}
           </AlertBanner>
-        </Box>
+        </div>
       )}
     </>
   );

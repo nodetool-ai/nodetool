@@ -6,15 +6,14 @@ import { PlayArrowIcon, PauseIcon, StopIcon, RepeatIcon, ZoomInIcon, ZoomOutIcon
 import {
   Box,
   Caption,
-  CONTROL,
   FlexRow,
   SPACING,
   Slider,
   Text,
   Toolbar,
-  ToolbarIconButton,
-  TYPOGRAPHY
+  ToolbarIconButton
 } from "@nodetool-ai/ui";
+import "./styles.css";
 import { isNumber } from "@nodetool-ai/protocol";
 import type { PlayheadStore } from "./playheadStore.js";
 import { formatEditorTime } from "./formatEditorTime.js";
@@ -79,12 +78,12 @@ const PlaybackClock = memo(function PlaybackClock({
       align="baseline"
       gap={SPACING.xs}
       aria-label={t("transport.playbackPosition")}
-      sx={{ whiteSpace: "nowrap" }}
+      className="nt-audio-clock"
     >
       <Text size="small" family="secondary" weight={500}>
         {formatEditorTime(seconds)}
       </Text>
-      <Caption color="secondary" sx={TYPOGRAPHY.mono.caption}>
+      <Caption color="secondary" className="nt-audio-clock-duration">
         / {formatEditorTime(duration)}
       </Caption>
     </FlexRow>
@@ -125,12 +124,7 @@ const AudioTransportBar = memo(function AudioTransportBar({
   return (
     <Toolbar
       position="bottom"
-      sx={{
-        display: "grid",
-        gridTemplateColumns: "auto minmax(0, 1fr) auto",
-        columnGap: SPACING.lg,
-        py: SPACING.xs
-      }}
+      className="nt-audio-transport-bar"
     >
       <FlexRow align="center" gap={SPACING.md}>
         <FlexRow
@@ -138,13 +132,7 @@ const AudioTransportBar = memo(function AudioTransportBar({
           aria-label={t("transport.transport")}
           align="center"
           gap={SPACING.micro}
-          sx={{
-            p: SPACING.micro,
-            borderRadius: CONTROL.radius,
-            bgcolor: "action.hover",
-            border: 1,
-            borderColor: "divider"
-          }}
+          className="nt-audio-transport-group"
         >
           <ToolbarIconButton
             icon={<StopIcon />}
@@ -157,14 +145,7 @@ const AudioTransportBar = memo(function AudioTransportBar({
             tooltip={isPlaying ? t("transport.pause") : t("transport.play")}
             tooltipPlacement="top"
             onClick={onTogglePlay}
-            sx={{
-              bgcolor: "primary.main",
-              color: "primary.contrastText",
-              "&:hover": {
-                bgcolor: "primary.dark",
-                color: "primary.contrastText"
-              }
-            }}
+            className="nt-audio-play-button"
           />
           <ToolbarIconButton
             icon={<RepeatIcon />}
@@ -179,7 +160,7 @@ const AudioTransportBar = memo(function AudioTransportBar({
         <PlaybackClock playhead={playhead} duration={duration} />
       </FlexRow>
 
-      <FlexRow align="center" justify="center" sx={{ minWidth: 0 }}>
+      <FlexRow align="center" justify="center" className="nt-audio-status-row">
         {status}
       </FlexRow>
 
@@ -196,7 +177,7 @@ const AudioTransportBar = memo(function AudioTransportBar({
           onClick={onZoomOut}
           disabled={zoom <= minZoom}
         />
-        <Box sx={{ width: CONTROL.height.md * 3, mx: SPACING.xs }}>
+        <Box className="nt-audio-zoom-slider">
           <Slider
             aria-label={t("transport.waveformZoom")}
             density="compact"
@@ -223,11 +204,7 @@ const AudioTransportBar = memo(function AudioTransportBar({
         />
         <Caption
           color="secondary"
-          sx={{
-            minWidth: CONTROL.height.xl,
-            textAlign: "right",
-            ...TYPOGRAPHY.mono.caption
-          }}
+          className="nt-audio-zoom-readout"
         >
           {Math.round(zoom * 100)}%
         </Caption>

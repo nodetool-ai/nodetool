@@ -4,9 +4,7 @@ import { useSketchTranslation as useTranslation } from "../../i18n.js";
 import {
   Box,
   Text,
-  Slider,
-  SPACING,
-  getSpacingPx
+  Slider
 } from "@nodetool-ai/ui";
 import { EditorButton } from "@nodetool-ai/ui/editor";
 import { ExpandMoreIcon, ExpandLessIcon } from "@nodetool-ai/ui/icons";
@@ -35,17 +33,9 @@ import { isNumber } from "@nodetool-ai/ui/utils";
  * its own internal flex-wrap and never splits across the top bar's
  * wrap boundary except as a complete unit.
  */
-const SETTING_GROUP_SX = {
-  display: "flex",
-  alignItems: "center",
-  flexWrap: "wrap" as const,
-  columnGap: getSpacingPx(SPACING.md),
-  rowGap: getSpacingPx(SPACING.xs)
-};
-
 const SettingGroup: React.FC<{ children: React.ReactNode }> = ({
   children
-}) => <Box sx={SETTING_GROUP_SX}>{children}</Box>;
+}) => <Box className="nt-sketch-setting-group">{children}</Box>;
 
 /**
  * Inside a `flex-wrap: wrap` parent, an element with `flexBasis: 100%`
@@ -56,7 +46,7 @@ const SettingGroup: React.FC<{ children: React.ReactNode }> = ({
  * Air/Spray (which removes the Round + Angle sliders).
  */
 const RowBreak = () => (
-  <Box aria-hidden sx={{ flexBasis: "100%", height: 0, m: 0, p: 0 }} />
+  <Box aria-hidden className="nt-sketch-row-break" />
 );
 
 const AdvancedToggleButton: React.FC<{
@@ -70,15 +60,7 @@ const AdvancedToggleButton: React.FC<{
     onClick={onToggle}
     aria-pressed={open}
     aria-label={t("i18n-cont-sketch-tools-08.paint.toggleAdvancedStrokeOptions")}
-    sx={{
-      minWidth: 0,
-      padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.xs)}`,
-      // Force the button to ride at the end of row 1 (after the paint-
-      // params group) so it stays anchored beside the controls it
-      // governs. Without this it could be pushed onto row 2 by the
-      // wrap, which would defeat the purpose.
-      whiteSpace: "nowrap"
-    }}
+    className="nt-sketch-advanced-btn"
     startIcon={open ? <ExpandLessIcon /> : <ExpandMoreIcon />}
   >
     {t("i18n-cont-sketch-tools-08.paint.advanced")}
@@ -235,7 +217,7 @@ function StrokeAssistSettingsPanel<T extends StrokeAssistToolSettings>({
             handlePresetChange(v as AssistUiPreset);
           }
         }}
-        sx={{ flexWrap: "wrap" }}
+        className="nt-sketch-mode-toggle--wrap"
       >
         <SketchModeOption
           value="off"
@@ -307,7 +289,7 @@ function StrokeAssistSettingsPanel<T extends StrokeAssistToolSettings>({
             updateAssist({ snapMode: "angle", angleIncrement: v });
           }
         }}
-        sx={{ flexWrap: "wrap" }}
+        className="nt-sketch-mode-toggle--wrap"
       >
         <SketchModeOption value="off" title={t("i18n-cont-sketch-tools-08.paint.noAngleSnapTooltip")}>
           {t("i18n-cont-sketch-tools-08.paint.free")}

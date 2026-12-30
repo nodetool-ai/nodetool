@@ -207,13 +207,7 @@ export const useEditorActionParts = ({
             }}
             startIcon={<AutoAwesomeIcon />}
             aria-label={t("i18n-next13.sketch.editorActions.generateImage")}
-            sx={{
-              "@container sketch-workspace (max-width: 400px)": {
-                minWidth: 44,
-                "& .sketch-generate-label": { display: "none" },
-                "& .MuiButton-startIcon": { margin: 0 }
-              }
-            }}
+            className="nt-sketch-generate-btn"
             data-testid="sketch-open-generate"
           >
             <span className="sketch-generate-label">
@@ -255,9 +249,8 @@ export const useEditorActionParts = ({
         anchorEl={menuAnchor}
         open={!!menuAnchor}
         onClose={closeMenu}
-        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-        transformOrigin={{ vertical: "top", horizontal: "right" }}
-        paperSx={{ minWidth: 220 }}
+        placement="bottom-right"
+        className="nt-sketch-editor-menu"
       >
         {editorMode && onSetEditorMode
           ? (["simple", "expert"] as const).map((mode) => (
@@ -370,8 +363,7 @@ export const ConnectedEditorActions = memo(function ConnectedEditorActions(
     <FlexRow
       align="center"
       gap={0.5}
-      className="tool-top-bar__global-actions"
-      sx={{ ml: "auto", flexShrink: 0 }}
+      className="tool-top-bar__global-actions nt-sketch-editor-actions"
     >
       {parts.inline}
       {parts.generate}

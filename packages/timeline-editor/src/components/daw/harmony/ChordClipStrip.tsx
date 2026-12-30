@@ -5,12 +5,13 @@
  */
 
 import React, { memo, useMemo } from "react";
+import "../../../styles/dawWorkspace.css";
 import { chordName, chordTrackFor, resolveTempo, type TimelineClip } from "@nodetool-ai/timeline";
 
 import { useTimelineLayoutStore } from "../../../stores/TimelineLayoutStore.js";
 import { useTimelineStore } from "../../../stores/TimelineStore.js";
 import { useTimelineUIStore } from "../../../stores/TimelineUIStore.js";
-import { Box, SPACING, Text, getSpacingPx } from "@nodetool-ai/ui";
+import { Text } from "@nodetool-ai/ui";
 import { chordColor } from "./chordGrid.js";
 import { chordStripCells, followsChordTrack } from "./chordRows.js";
 
@@ -39,33 +40,25 @@ export const ChordClipStrip = memo(function ChordClipStrip({ clip }: ChordClipSt
     return null;
   }
   return (
-    <Box
+    <div
       aria-hidden
       data-testid="chord-clip-strip"
-      sx={{ position: "absolute", left: 0, right: 0, bottom: 0, height: CHORD_STRIP_PX, overflow: "hidden", pointerEvents: "none" }}
+      className="nt-timeline-chord-strip"
+      style={{ height: CHORD_STRIP_PX }}
     >
       {cells.map((cell) => (
-        <Box
+        <div
           key={cell.id}
+          className="nt-timeline-chord-strip-cell"
           style={{ left: cell.leftPx, width: Math.max(1, cell.widthPx - 1), backgroundColor: chordColor(cell.chord.root, "strip") }}
-          sx={{
-            position: "absolute",
-            top: 0,
-            bottom: 0,
-            display: "flex",
-            alignItems: "center",
-            paddingInline: getSpacingPx(SPACING.xs),
-            overflow: "hidden",
-            color: "text.primary"
-          }}
         >
           {cell.widthPx > 18 && (
             <Text size="smaller" color="inherit" truncate>
               {chordName(cell.chord)}
             </Text>
           )}
-        </Box>
+        </div>
       ))}
-    </Box>
+    </div>
   );
 });

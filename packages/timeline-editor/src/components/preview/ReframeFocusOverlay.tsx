@@ -1,6 +1,6 @@
 import React, { useRef } from "react";
+import "../../styles/transportPreview.css";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@nodetool-ai/ui/legacy";
 
 import type { ClipCrop, ClipTransform } from "@nodetool-ai/timeline";
 import {
@@ -110,7 +110,6 @@ export function ReframeFocusOverlay({
   onDragEnd
 }: ReframeFocusOverlayProps): React.ReactElement | null {
   const { t } = useTranslation();
-  const theme = useTheme();
   const dragging = useRef(false);
   if (
     frameWidth <= 0 ||
@@ -186,7 +185,6 @@ export function ReframeFocusOverlay({
   const cx = displayed.x;
   const cy = displayed.y;
   const radius = Math.max(8, Math.min(frameWidth, frameHeight) * 0.025);
-  const stroke = theme.vars.palette.primary.main;
 
   return (
     <svg
@@ -202,13 +200,10 @@ export function ReframeFocusOverlay({
       onPointerUp={end}
       onPointerCancel={end}
       onKeyDown={nudge}
+      className="nt-timeline-reframe-overlay"
       style={{
-        position: "absolute",
-        inset: 0,
         zIndex: PREVIEW_OVERLAY_Z.gizmo,
-        cursor: dragging.current ? "grabbing" : "crosshair",
-        touchAction: "none",
-        color: stroke
+        cursor: dragging.current ? "grabbing" : "crosshair"
       }}
     >
       <circle

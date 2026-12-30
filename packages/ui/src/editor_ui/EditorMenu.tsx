@@ -14,7 +14,41 @@ import { editorUiClasses } from "../editorUiClasses.js";
 import { useOverlayRegistration } from "../OverlayStack.js";
 import { usePortalContainerTarget } from "../PortalContainerContext.js";
 import { OverlayLayerProvider, useOverlayLayer } from "../ui_primitives/OverlayLayer.js";
+import type { PopoverPlacement } from "../ui_primitives/Popover.js";
 import { cn } from "./editorUtils.js";
+
+const MENU_PLACEMENT_MAP: Record<
+  PopoverPlacement,
+  {
+    anchorOrigin: MenuProps["anchorOrigin"];
+    transformOrigin: MenuProps["transformOrigin"];
+  }
+> = {
+  "bottom-left": {
+    anchorOrigin: { vertical: "bottom", horizontal: "left" },
+    transformOrigin: { vertical: "top", horizontal: "left" }
+  },
+  "bottom-right": {
+    anchorOrigin: { vertical: "bottom", horizontal: "right" },
+    transformOrigin: { vertical: "top", horizontal: "right" }
+  },
+  "bottom-center": {
+    anchorOrigin: { vertical: "bottom", horizontal: "center" },
+    transformOrigin: { vertical: "top", horizontal: "center" }
+  },
+  "top-left": {
+    anchorOrigin: { vertical: "top", horizontal: "left" },
+    transformOrigin: { vertical: "bottom", horizontal: "left" }
+  },
+  "top-right": {
+    anchorOrigin: { vertical: "top", horizontal: "right" },
+    transformOrigin: { vertical: "bottom", horizontal: "right" }
+  },
+  "top-center": {
+    anchorOrigin: { vertical: "top", horizontal: "center" },
+    transformOrigin: { vertical: "bottom", horizontal: "center" }
+  }
+};
 
 /** The subset of a MUI slot's props this menu reads back before merging. */
 interface SlotPropsWithSx {
@@ -23,6 +57,8 @@ interface SlotPropsWithSx {
 }
 
 export interface EditorMenuProps extends Omit<MenuProps, "slotProps"> {
+  /** Simplified anchor placement; explicit `anchorOrigin`/`transformOrigin` win when passed. */
+  placement?: PopoverPlacement;
   /**
    * Optional sx for the Paper slot.
    * Prefer this over global CSS for portal-safe styling.
@@ -39,14 +75,18 @@ export interface EditorMenuProps extends Omit<MenuProps, "slotProps"> {
 }
 
 export const EditorMenu = memo(function EditorMenu({
+  placement,
   paperSx,
   listSx,
   slotProps,
+  anchorOrigin,
+  transformOrigin,
   onKeyDown,
   style,
   children,
   ...props
 }: EditorMenuProps) {
+  const placed = placement ? MENU_PLACEMENT_MAP[placement] : undefined;
   const { t } = useTranslation();
   const paperSlot = (slotProps?.paper ?? {}) as SlotPropsWithSx;
   const listSlot = (slotProps?.list ?? {}) as SlotPropsWithSx;
@@ -83,6 +123,8 @@ export const EditorMenu = memo(function EditorMenu({
   return (
     <OverlayLayerProvider value={zIndex}>
       <Menu
+        anchorOrigin={anchorOrigin ?? placed?.anchorOrigin}
+        transformOrigin={transformOrigin ?? placed?.transformOrigin}
         {...props}
         container={props.container ?? portalContainer}
         disableEscapeKeyDown={props.disableEscapeKeyDown || overlay.managed}

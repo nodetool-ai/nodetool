@@ -27,23 +27,18 @@ import { timelineOpFromToolArgs, type TimelineOp } from "@nodetool-ai/timeline/o
 import { useTimelineStore, useTimelineStoreApi } from "../../../stores/TimelineStore.js";
 import { useTimelineUIStore } from "../../../stores/TimelineUIStore.js";
 import {
-  Box,
-  BORDER_RADIUS,
   ContextMenu,
   EditorButton,
   FlexColumn,
   FlexRow,
   MenuItemPrimitive,
-  MOTION,
   Popover,
-  SPACING,
   Text,
   TextInput,
   ToggleGroup,
   ToggleOption,
   ToolbarIconButton,
-  Z_INDEX,
-  getSpacingPx
+  useDrawPalette
 } from "@nodetool-ai/ui";
 import { beatTicks, docTickToMs, msToDocTick } from "./chordGrid.js";
 import { previewChord } from "./chordPreview.js";
@@ -58,6 +53,7 @@ import {
 } from "./chordRows.js";
 import { ProgressionBrowser } from "./ProgressionBrowser.js";
 import "./harmony.css";
+import "../../../styles/dawWorkspace.css";
 
 export const SIGNATURE_ROW_PX = 22;
 export const CHORD_ROW_PX = 24;
@@ -84,6 +80,7 @@ interface LineDrag {
 
 export const ChordGlobalRows: React.FC<ChordGlobalRowsProps> = ({ headerWidth, totalWidthPx }) => {
   const { t } = useTranslation();
+  const drawPalette = useDrawPalette();
   const timelineInstance = useTimelineInstance();
   const storeApi = useTimelineStoreApi();
   const tempoState = useTimelineStore((s) => s.tempo);
@@ -255,38 +252,34 @@ export const ChordGlobalRows: React.FC<ChordGlobalRowsProps> = ({ headerWidth, t
     action();
   };
 
-  const rowSx = (height: number) => ({
-    height,
-    flexShrink: 0,
-    borderBottom: (theme: { vars: { palette: { divider: string } } }) => `1px solid ${theme.vars.palette.divider}`,
-    backgroundColor: "background.paper"
-  });
-  const headerSx = {
-    width: headerWidth,
-    flexShrink: 0,
-    height: "100%",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: getSpacingPx(SPACING.sm),
-    paddingInline: getSpacingPx(SPACING.lg),
-    color: "text.secondary",
-    borderRight: (theme: { vars: { palette: { divider: string } } }) => `1px solid ${theme.vars.palette.divider}`
-  };
-  const viewportSx = { position: "relative", flex: "1 1 auto", minWidth: 0, height: "100%", overflow: "hidden" } as const;
-
   return (
-    <FlexColumn data-testid="chord-global-rows" sx={{ flexShrink: 0 }}>
-      <FlexRow align="stretch" fullWidth sx={rowSx(SIGNATURE_ROW_PX)} data-testid="signature-row">
-        <Box sx={headerSx}>
+    <FlexColumn
+      data-testid="chord-global-rows"
+      className="nt-timeline-chord-global-rows"
+      style={{ "--nt-timeline-chord-fill": drawPalette.timelineChordFill } as React.CSSProperties}
+    >
+      <FlexRow
+        align="stretch"
+        fullWidth
+        className="nt-timeline-chord-global-row"
+        style={{ height: SIGNATURE_ROW_PX }}
+        data-testid="signature-row"
+      >
+        <div className="nt-timeline-chord-global-header" style={{ width: headerWidth }}>
           <Text size="smaller" color="secondary">{t("i18n-next77.harmony.chordRows.signature")}</Text>
-        </Box>
-        <Box sx={{ ...viewportSx, display: "flex", alignItems: "center", paddingInline: getSpacingPx(SPACING.md) }}>
+        </div>
+        <div className="nt-timeline-chord-global-viewport nt-timeline-chord-global-viewport--sig">
           <Text size="smaller" family="secondary" data-testid="signature-label">{label}</Text>
-        </Box>
+        </div>
       </FlexRow>
-      <FlexRow align="stretch" fullWidth sx={rowSx(CHORD_ROW_PX)} data-testid="chord-row">
-        <Box sx={headerSx}>
+      <FlexRow
+        align="stretch"
+        fullWidth
+        className="nt-timeline-chord-global-row"
+        style={{ height: CHORD_ROW_PX }}
+        data-testid="chord-row"
+      >
+        <div className="nt-timeline-chord-global-header" style={{ width: headerWidth }}>
           <Text size="smaller" color="secondary">{t("i18n-next77.harmony.chordRows.chord")}</Text>
           <ToolbarIconButton
             icon={<AddIcon />}
@@ -295,15 +288,18 @@ export const ChordGlobalRows: React.FC<ChordGlobalRowsProps> = ({ headerWidth, t
             data-testid="chord-row-menu"
             onClick={(event) => setMenu({ anchor: event.currentTarget })}
           />
-        </Box>
-        <Box ref={laneRef} sx={viewportSx} onContextMenu={openMenuAt} data-testid="chord-row-lane">
-          <Box sx={{ position: "absolute", top: 0, left: 0, height: "100%", width: totalWidthPx, transform: `translateX(${-scrollLeftPx}px)` }}>
+        </div>
+        <div ref={laneRef} className="nt-timeline-chord-global-viewport" onContextMenu={openMenuAt} data-testid="chord-row-lane">
+          <div
+            className="nt-timeline-chord-global-track"
+            style={{ width: totalWidthPx, transform: `translateX(${-scrollLeftPx}px)` }}
+          >
             {chords.map((chord, index) => {
               const left = tickToX(chord.startTick);
               const width = tickToX(chord.startTick + chord.durationTick) - left;
               const isOpen = picker?.chordId === chord.id;
               return (
-                <Box
+                <div
                   key={chord.id}
                   role="button"
                   tabIndex={0}
@@ -317,26 +313,9 @@ export const ChordGlobalRows: React.FC<ChordGlobalRowsProps> = ({ headerWidth, t
                     }
                   }}
                   data-open={isOpen || undefined}
+                  data-locked={locked ? "true" : undefined}
+                  className="nt-timeline-chord-global-cell"
                   style={{ left, width: Math.max(2, width - 1) }}
-                  sx={{
-                    position: "absolute",
-                    top: 0,
-                    bottom: 0,
-                    display: "flex",
-                    alignItems: "center",
-                    paddingInline: getSpacingPx(SPACING.sm),
-                    overflow: "hidden",
-                    whiteSpace: "nowrap",
-                    cursor: locked ? "default" : "pointer",
-                    borderRadius: BORDER_RADIUS.xs,
-                    // One chord color for every chord, as in Logic. The name carries the root.
-                    backgroundColor: "c_timeline_chord_fill",
-                    boxShadow: (theme) => `inset 0 0 0 1px ${isOpen ? theme.vars.palette.text.primary : theme.vars.palette.divider}`,
-                    color: "text.primary",
-                    transition: MOTION.background,
-                    "&:hover": { backgroundImage: (theme) => `linear-gradient(${theme.vars.palette.c_overlay_strong}, ${theme.vars.palette.c_overlay_strong})` },
-                    "&:focus-visible": { outline: (theme) => `1px solid ${theme.vars.palette.primary.main}`, outlineOffset: -1 }
-                  }}
                 >
                   {width > 18 && (
                     <Text size="smaller" weight={600} color="inherit" truncate>
@@ -344,9 +323,12 @@ export const ChordGlobalRows: React.FC<ChordGlobalRowsProps> = ({ headerWidth, t
                     </Text>
                   )}
                   {index > 0 && (
-                    <Box
+                    <div
                       aria-hidden
                       data-chord-line={chord.id}
+                      data-locked={locked ? "true" : undefined}
+                      className="nt-timeline-chord-global-line"
+                      style={{ width: LINE_HIT_PX }}
                       onClick={(event: React.MouseEvent) => event.stopPropagation()}
                       onPointerDown={(event: React.PointerEvent<HTMLElement>) => onLinePointerDown(event, chord.id)}
                       onPointerMove={onLinePointerMove}
@@ -355,27 +337,17 @@ export const ChordGlobalRows: React.FC<ChordGlobalRowsProps> = ({ headerWidth, t
                         dragRef.current = null;
                         setDraft(null);
                       }}
-                      sx={{
-                        position: "absolute",
-                        top: 0,
-                        bottom: 0,
-                        left: 0,
-                        width: LINE_HIT_PX,
-                        cursor: locked ? "default" : "col-resize",
-                        borderLeft: (theme) => `1px solid ${theme.vars.palette.text.disabled}`,
-                        "&:hover": { borderLeftColor: locked ? undefined : "text.primary" }
-                      }}
                     />
                   )}
-                </Box>
+                </div>
               );
             })}
-          </Box>
+          </div>
           {chords.length === 0 && (
             <FlexRow
               align="center"
               gap={1}
-              sx={{ position: "absolute", inset: 0, paddingInline: getSpacingPx(SPACING.md), zIndex: Z_INDEX.base }}
+              className="nt-timeline-chord-global-empty"
               data-testid="chord-row-empty"
             >
               <Text size="smaller" color="secondary" truncate>{t("i18n-next77.harmony.chordRows.empty")}</Text>
@@ -384,7 +356,7 @@ export const ChordGlobalRows: React.FC<ChordGlobalRowsProps> = ({ headerWidth, t
               </EditorButton>
             </FlexRow>
           )}
-        </Box>
+        </div>
       </FlexRow>
 
       <ContextMenu
@@ -435,7 +407,7 @@ export const ChordGlobalRows: React.FC<ChordGlobalRowsProps> = ({ headerWidth, t
         placement="bottom-left"
       >
         {pickerChord && (
-          <FlexColumn gap={2} sx={{ padding: getSpacingPx(SPACING.md), minWidth: 240 }} data-testid="chord-picker">
+          <FlexColumn gap={2} className="nt-timeline-chord-picker-body" data-testid="chord-picker">
             <ToggleGroup
               size="small"
               segmented
@@ -503,7 +475,7 @@ export const ChordGlobalRows: React.FC<ChordGlobalRowsProps> = ({ headerWidth, t
         onClose={() => setTransposeAt(null)}
         placement="bottom-left"
       >
-        <FlexColumn gap={2} sx={{ padding: getSpacingPx(SPACING.md), minWidth: 200 }} data-testid="chord-transpose">
+        <FlexColumn gap={2} className="nt-timeline-chord-transpose-body" data-testid="chord-transpose">
           <TextInput
             size="small"
             compact

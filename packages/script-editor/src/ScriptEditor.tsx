@@ -7,6 +7,7 @@ import {
   type ReactElement,
   type ReactNode
 } from "react";
+import "./styles.css";
 import { UndoIcon, RedoIcon, SaveOutlinedIcon as SaveIcon } from "@nodetool-ai/ui/icons";
 import { useTranslation } from "react-i18next";
 import {
@@ -162,18 +163,12 @@ function DefaultLayout({
       ) : null}
       <FlexRow
         gap={SPACING.lg}
-        sx={{
-          flex: 1,
-          minWidth: 0,
-          minHeight: 0,
-          alignItems: "stretch",
-          flexDirection: { xs: "column", md: "row" }
-        }}
+        className="nt-script-editor-body"
       >
         {Cast && <Cast {...props} />}
         <FlexColumn
           gap={SPACING.lg}
-          sx={{ flex: 1, overflow: "auto", minWidth: 0, padding: SPACING.lg }}
+          className="nt-script-editor-main"
         >
           <ScriptSections scriptId={id} readOnly={readOnly} />
           {!readOnly && (

@@ -4,8 +4,6 @@
  * keystroke lands in the store and autosaves.
  */
 import { memo, useCallback, useEffect, useMemo } from "react";
-import { useBreakpointDown } from "@nodetool-ai/ui";
-import { useTheme } from "@nodetool-ai/ui/legacy";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -13,10 +11,10 @@ import {
   Box,
   FlexColumn,
   LoadingSpinner,
-  BORDER_RADIUS,
-  SPACING,
-  TYPOGRAPHY
+  useBreakpointDown,
+  useDrawPalette
 } from "@nodetool-ai/ui";
+import "./styles.css";
 import { useMonacoEditor } from "./useMonacoEditor.js";
 import {
   useJsScriptCode,
@@ -37,7 +35,7 @@ const JsScriptEditorPane = ({
   deterministicReadOnly = false
 }: JsScriptEditorPaneProps) => {
   const { t } = useTranslation("translation", { keyPrefix: "screen_scripts_js" });
-  const theme = useTheme();
+  const palette = useDrawPalette();
   const isMobile = useBreakpointDown("sm");
   const code = useJsScriptCode(scriptId);
   const setCode = useJsScriptStore((state) => state.setCode);
@@ -79,16 +77,8 @@ const JsScriptEditorPane = ({
   );
 
   return (
-    <FlexColumn fullHeight sx={{ flex: 1, minHeight: 0, minWidth: 0 }}>
-      <Box
-        sx={{
-          flex: 1,
-          minHeight: 0,
-          border: "1px solid var(--palette-grey-500)",
-          borderRadius: BORDER_RADIUS.sm,
-          overflow: "hidden"
-        }}
-      >
+    <FlexColumn fullHeight className="nt-jsscript-pane">
+      <Box className="nt-jsscript-editor-frame">
         {!deterministicReadOnly && MonacoEditor ? (
           <MonacoEditor
             value={code}
@@ -99,7 +89,7 @@ const JsScriptEditorPane = ({
               }
             }}
             language="javascript"
-            theme={theme.palette.mode === "dark" ? "vs-dark" : "vs"}
+            theme={palette.mode === "dark" ? "vs-dark" : "vs"}
             width="100%"
             height="100%"
             options={editorOptions}
@@ -112,13 +102,7 @@ const JsScriptEditorPane = ({
           <Box
             component="pre"
             aria-label={t("editor.bodyLabel")}
-            sx={{
-              ...TYPOGRAPHY.mono.code,
-              margin: 0,
-              padding: SPACING.md,
-              overflow: "auto",
-              height: "100%"
-            }}
+            className="nt-jsscript-code-fallback"
           >
             <code data-focus-id="jsscript-code-content">{code}</code>
           </Box>

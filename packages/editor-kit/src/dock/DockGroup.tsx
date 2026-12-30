@@ -6,6 +6,7 @@ import { MoreVertIcon, CloseOutlinedIcon as CloseIcon, OpenInFullIcon, CloseFull
 import type { DockLayoutState } from "./DockLayoutStore.js";
 import { DOCK_REGIONS, type DockLayoutGroup, type DockRegion } from "./DockLayout.js";
 import { Box, ContextMenu, DockDropOverlay, DockTabStrip, FlexColumn, MenuItemPrimitive, ToolbarIconButton, dockTabElementId } from "@nodetool-ai/ui";
+import "../styles.css";
 import type { DockPresentation } from "./useDockPresentation.js";
 import type { DockDrag } from "./DockCanvas.js";
 import { DOCK_REGION_AXIS, dockDropAction, dockMoveToRegion } from "./dockTargets.js";
@@ -65,7 +66,7 @@ export function DockGroup({ group, region, presentation, store, setSlot, drag = 
   return <FlexColumn data-dock-region={region} data-dock-group={group.id}
     onFocusCapture={() => setFocused(true)}
     onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) { setFocused(false); } }}
-    sx={{ flex: 1, minHeight: 0, minWidth: 0, overflow: "hidden", bgcolor: "background.paper" }}>
+    className="nt-editor-kit-dock-group">
     {!tabless && <DockTabStrip ariaLabel={t("batch2_2.dock.panelTabs", { region: t(`batch2_2.dock.regions.${region}`), editor: model.editorLabel })} panelIdPrefix={idPrefix} focused={focused}
       tabs={eligible.map((id) => ({ id, label: title(id), icon: icon(id), closable: !required.has(id) }))}
       activeId={active} dropIndex={dropIndex}
@@ -79,10 +80,10 @@ export function DockGroup({ group, region, presentation, store, setSlot, drag = 
           const rect = event.currentTarget.getBoundingClientRect();
           setMenu({ panelId: active, position: { x: rect.left, y: rect.bottom } });
         }} />} />}
-    <Box data-dock-body sx={{ position: "relative", flex: 1, minHeight: 0, minWidth: 0 }}>
+    <Box data-dock-body className="nt-editor-kit-dock-body">
       <Box ref={slotRef} data-dock-slot={group.id} role={tabless ? undefined : "tabpanel"} id={`${idPrefix}-panel`}
         aria-labelledby={tabless ? undefined : dockTabElementId(idPrefix, active)}
-        sx={{ position: "absolute", inset: 0, overflow: "hidden" }} />
+        className="nt-editor-kit-dock-slot" />
       <DockDropOverlay zone={target?.kind === "zone" ? target.zone : null} />
     </Box>
     <ContextMenu open={menu !== null} position={menu?.position ?? null} onClose={closeMenu}>

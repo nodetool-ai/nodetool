@@ -18,6 +18,7 @@ import {
   TextInput,
   SPACING
 } from "@nodetool-ai/ui";
+import "./styles.css";
 
 interface JsScriptSecretsEditorProps {
   secrets: readonly string[];
@@ -77,7 +78,7 @@ const JsScriptSecretsEditor = ({
               placeholder="OPENAI_API_KEY"
               disabled={readOnly}
               onChange={(event) => patch(index, event.target.value)}
-              sx={{ flex: 1, minWidth: 0 }}
+              className="nt-jsscript-field-grow"
             />
             {!readOnly && (
               <DeleteButton

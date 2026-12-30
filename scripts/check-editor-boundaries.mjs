@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 import ts from "typescript";
 import {
-  BROWSER_LAYERS, NODE_ENTRIES, SHARED_PEERS, UI_FONTS, WEB_BASELINE, WEB_EDITORS,
+  BROWSER_LAYERS, EDITOR_SHARED_PEERS, NODE_ENTRIES, SHARED_PEERS, UI_FONTS, WEB_BASELINE, WEB_EDITORS,
   checkF3ExportParity, isReservedF1Library, matchingExport, runtimeDependencies, webAliasPattern, workspaces
 } from "./lib/editor-packages.mjs";
 
@@ -1206,12 +1206,12 @@ function scanPackage(root, packages, pkg, report) {
     }
   }
   if (["F1", "F2", "F3"].includes(layer)) {
-    const peers = layer === "F1" ? [...SHARED_PEERS, ...UI_FONTS] : SHARED_PEERS;
+    const peers = layer === "F1" ? [...SHARED_PEERS, ...UI_FONTS] : EDITOR_SHARED_PEERS;
     for (const name of peers) {
       const peer = manifest.peerDependencies?.[name];
       const webRange = packages.get("nodetool")?.manifest.dependencies?.[name];
       if (!webRange && !dependencies.has(name) && !peer) { continue; }
-      const required = name === "react" || name === "react-dom" || name === "@mui/icons-material";
+      const required = name === "react" || name === "react-dom" || (layer === "F1" && name === "@mui/icons-material");
       const optional = manifest.peerDependenciesMeta?.[name]?.optional;
       if (!peer || (required && optional) || (UI_FONTS.has(name) && !optional) ||
           manifest.dependencies?.[name] || manifest.optionalDependencies?.[name] ||

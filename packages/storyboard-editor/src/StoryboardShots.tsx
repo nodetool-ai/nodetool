@@ -11,6 +11,7 @@ import { isShotNavigationKey, navigateShots } from "./shotOrder.js";
 import { ShotEditTable } from "./ShotEditTable.js";
 
 import { useStoryboardPreview } from "./previewSequence.js";
+import "./styles.css";
 
 type Props = StoryboardViewProps & { readonly slots?: StoryboardEditorSlots };
 
@@ -107,14 +108,14 @@ export function StoryboardShots({ slots, ...props }: Props): ReactElement {
   const Preview = slots?.preview;
   const scene = useStoryboardPreview(props.instance.store, documentId, !!Preview);
   return <>
-    <FlexColumn gap={SPACING.lg} sx={{ flex: 1, minWidth: 0, overflow: "auto", padding: SPACING.lg }}>
+    <FlexColumn gap={SPACING.lg} className="nt-storyboard-pane">
       <TextArea label={t("screens4_20.storyboardBoard.briefLabel")}
         placeholder={t("screens4_20.storyboardBoard.briefPlaceholder")}
         disabled={readOnly} value={brief} onChange={(value) => setBrief(documentId, value)} />
       {Preview && <Preview {...props} scene={scene} activeShotId={selected?.id ?? null} shots={shots} />}
       <Box role="group" aria-label={t("screens4_20.storyboardBoard.shotsGroupLabel")} onKeyDown={navigate}>
         {shots.map((shot, index) => (
-          <FlexRow key={shot.id} gap={SPACING.sm} sx={{ paddingY: SPACING.xs }}>
+          <FlexRow key={shot.id} gap={SPACING.sm} className="nt-storyboard-shot-row">
             <EditorButton
               aria-pressed={selected?.id === shot.id}
               variant={selected?.id === shot.id ? "contained" : "text"}
@@ -136,7 +137,7 @@ export function StoryboardShots({ slots, ...props }: Props): ReactElement {
       </Box>
       {!readOnly && <EditorButton onClick={() => addShot(documentId)}>{t("screens4_20.storyboardBoard.addShot")}</EditorButton>}
     </FlexColumn>
-    <FlexColumn sx={{ flex: 1, minWidth: 0, overflow: "auto", padding: SPACING.lg }}>
+    <FlexColumn className="nt-storyboard-pane">
       {selected ? <ShotInspector key={selected.id} {...props} slots={slots} shot={selected} /> :
         <Text>{t("screens4_20.storyboardBoard.noShotsTitle")}</Text>}
     </FlexColumn>

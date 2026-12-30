@@ -18,9 +18,9 @@ import {
   FlexRow,
   LoadingSpinner,
   SPACING,
-  TruncatedText,
-  TYPOGRAPHY
+  TruncatedText
 } from "@nodetool-ai/ui";
+import "./styles.css";
 import { EditorLocaleProvider } from "@nodetool-ai/editor-kit/locale";
 import { audioLocale, useAudioTranslation } from "./i18n.js";
 import type { AudioEditorProps } from "./types.js";
@@ -873,12 +873,11 @@ function AudioSampleEditor({
       : t("audio.dragHint");
   const status =
     saveFailure || effectError ? (
-      <FlexRow align="center" gap={SPACING.xs} sx={{ minWidth: 0 }}>
+      <FlexRow align="center" gap={SPACING.xs} className="nt-audio-status-row">
         <TruncatedText
           role="alert"
           showTooltip
-          color="error.main"
-          sx={TYPOGRAPHY.sans.caption}
+          className="nt-audio-status-error"
         >
           {saveFailure ?? effectError}
         </TruncatedText>
@@ -887,7 +886,7 @@ function AudioSampleEditor({
           report?.(t("audio.effectFailed"), effectError)}
       </FlexRow>
     ) : (
-      <TruncatedText color="text.secondary" sx={TYPOGRAPHY.sans.caption}>
+      <TruncatedText className="nt-audio-status-text">
         {statusText}
       </TruncatedText>
     );
@@ -898,7 +897,7 @@ function AudioSampleEditor({
       tabIndex={0}
       fullWidth
       fullHeight
-      sx={{ overflow: "hidden" }}
+      className="nt-audio-editor-root"
     >
       {bar}
       {!readOnly && (
@@ -928,7 +927,7 @@ function AudioSampleEditor({
 
       <Box
         ref={setWaveArea}
-        sx={{ flex: 1, minHeight: 0, position: "relative" }}
+        className="nt-audio-wave-area"
       >
         <WaveformView
           sample={sample}

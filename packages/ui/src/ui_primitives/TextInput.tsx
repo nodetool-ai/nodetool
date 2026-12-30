@@ -73,6 +73,18 @@ export interface TextInputProps
   hideLabel?: boolean;
   /** Render the value in the mono code style, for source text such as SVG or JSON */
   monospace?: boolean;
+  /** Prevent editing while keeping the value selectable and focusable */
+  readOnly?: boolean;
+  /** Native minimum value attribute forwarded to the underlying input element */
+  min?: number | string;
+  /** Native maximum value attribute forwarded to the underlying input element */
+  max?: number | string;
+  /** Native step attribute forwarded to the underlying input element */
+  step?: number | string;
+  /** Explicit aria-label forwarded to the underlying input element */
+  inputAriaLabel?: string;
+  /** Data attributes (e.g. `data-*`) forwarded to the underlying input/textarea element */
+  inputDataAttributes?: Record<string, string | undefined>;
 }
 
 /**
@@ -114,6 +126,12 @@ export const TextInput = memo(
         id,
         hideLabel = false,
         monospace = false,
+        readOnly,
+        min,
+        max,
+        step,
+        inputAriaLabel,
+        inputDataAttributes,
         className,
         style,
         inputProps,
@@ -177,17 +195,29 @@ export const TextInput = memo(
             })()
           : inputProps;
 
+      const effectiveAriaLabel = inputAriaLabel ?? ariaLabel;
+
       const mergedSlotProps: TextFieldSlotProps = {
         ...slotProps,
         input: mergeTextFieldSlot(
-          { "data-nt-part": "field" },
+          {
+            "data-nt-part": "field",
+            ...(readOnly !== undefined ? { readOnly } : undefined)
+          },
           InputProps as Record<string, unknown> | undefined,
           slotProps?.input
         ),
         htmlInput: mergeTextFieldSlot(
-          ariaLabel !== undefined
-            ? { "data-nt-part": "input", "aria-label": ariaLabel }
-            : { "data-nt-part": "input" },
+          {
+            "data-nt-part": "input",
+            ...(effectiveAriaLabel !== undefined
+              ? { "aria-label": effectiveAriaLabel }
+              : undefined),
+            ...(min !== undefined ? { min } : undefined),
+            ...(max !== undefined ? { max } : undefined),
+            ...(step !== undefined ? { step } : undefined),
+            ...inputDataAttributes
+          },
           sanitizedInputProps as Record<string, unknown> | undefined,
           slotProps?.htmlInput
         ),

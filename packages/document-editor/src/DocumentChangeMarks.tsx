@@ -11,15 +11,14 @@ import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext
 import { $getNodeByKey } from "lexical";
 
 import {
-  BORDER_RADIUS,
   Caption,
   EditorButton,
   FlexColumn,
   FlexRow,
   GAP,
-  PADDING,
   Text
 } from "@nodetool-ai/ui";
+import "./styles.css";
 import type { BlockChange } from "./documentChanges.js";
 import {
   DOCUMENT_LOAD_TAG,
@@ -127,17 +126,9 @@ export function DocumentChangesBar({
     return null;
   }
   return (
-    <FlexColumn
-      sx={{
-        flexShrink: 0,
-        borderBottom: 1,
-        borderColor: "divider",
-        paddingX: PADDING.normal,
-        paddingY: PADDING.compact
-      }}
-    >
+    <FlexColumn className="nt-document-changes-bar">
       <FlexRow gap={GAP.normal} align="center">
-        <Text size="small" sx={{ flex: 1 }}>
+        <Text size="small" className="nt-document-changes-title">
           {t("changes.title", { count: changes.length })}
         </Text>
         <EditorButton
@@ -157,7 +148,7 @@ export function DocumentChangesBar({
         </EditorButton>
       </FlexRow>
       {open && (
-        <FlexColumn gap={GAP.tight} sx={{ paddingTop: PADDING.compact }}>
+        <FlexColumn gap={GAP.tight} className="nt-document-changes-list">
           {changes.map((change) => {
             const text =
               change.kind === "deleted"
@@ -168,23 +159,18 @@ export function DocumentChangesBar({
                 key={change.blockId}
                 gap={GAP.normal}
                 align="center"
-                sx={{
-                  padding: PADDING.compact,
-                  borderRadius: BORDER_RADIUS.sm,
-                  backgroundColor: "action.hover"
-                }}
+                className="nt-document-changes-row"
               >
-                <Caption color="secondary" sx={{ flexShrink: 0 }}>
+                <Caption color="secondary" className="nt-document-changes-kind">
                   {t(`changes.kinds.${change.kind}`)}
                 </Caption>
                 <Text
                   size="small"
-                  sx={{
-                    flex: 1,
-                    minWidth: 0,
-                    textDecoration:
-                      change.kind === "deleted" ? "line-through" : "none"
-                  }}
+                  className={
+                    change.kind === "deleted"
+                      ? "nt-document-changes-excerpt nt-document-changes-excerpt--deleted"
+                      : "nt-document-changes-excerpt"
+                  }
                   lineClamp={1}
                 >
                   {excerpt(text)}
@@ -200,7 +186,7 @@ export function DocumentChangesBar({
                   variant="text"
                   density="compact"
                   onClick={() => onDismiss([change.blockId])}
-                  sx={{ color: "text.secondary" }}
+                  className="nt-document-changes-dismiss"
                 >
                   {t("changes.dismiss")}
                 </EditorButton>

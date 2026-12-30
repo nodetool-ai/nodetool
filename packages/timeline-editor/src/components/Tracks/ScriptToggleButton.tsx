@@ -43,6 +43,7 @@ export const ScriptToggleButton: React.FC<ScriptToggleButtonProps> = memo(({ com
         type="button"
         className="nt-timeline-toolbar-label-btn"
         data-compact={compact ? "true" : undefined}
+        data-active={compact && hasScript ? "true" : undefined}
         onClick={handleClick}
         aria-label={label}
         data-testid="script-toggle-button"
@@ -50,9 +51,7 @@ export const ScriptToggleButton: React.FC<ScriptToggleButtonProps> = memo(({ com
         {/* Without its label a bare "+" reads as a second Add-track button, so
             the icon-only variant names the feature instead of the action. */}
         {compact ? (
-          <SubtitlesOutlinedIcon
-            sx={{ color: hasScript ? "primary.main" : undefined }}
-          />
+          <SubtitlesOutlinedIcon />
         ) : (
           <>
             {hasScript ? <GraphicEqIcon /> : <AddIcon />}

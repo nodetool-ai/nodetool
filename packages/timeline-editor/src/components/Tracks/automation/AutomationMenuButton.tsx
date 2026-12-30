@@ -7,7 +7,6 @@
 
 import React, { memo, useCallback, useRef, useState } from "react";
 import "../../../styles/automation.css";
-import { useTheme } from "@nodetool-ai/ui/legacy";
 import { UnfoldMoreIcon } from "@nodetool-ai/ui/icons";
 
 import {
@@ -56,7 +55,6 @@ interface Props {
 
 export const AutomationMenuButton: React.FC<Props> = memo(
   ({ label, value, entries, onSelect, tone, ariaLabel, testId, disabled, dot, grow = false }) => {
-    const theme = useTheme();
     const buttonRef = useRef<HTMLButtonElement>(null);
     const [position, setPosition] = useState<{ x: number; y: number } | null>(null);
 
@@ -70,8 +68,8 @@ export const AutomationMenuButton: React.FC<Props> = memo(
     const buttonStyle: React.CSSProperties | undefined =
       tone.kind === "fill"
         ? ({
-            "--nt-timeline-auto-bg": theme.vars.palette[tone.role].main,
-            "--nt-timeline-auto-fg": theme.vars.palette[tone.role].contrastText
+            "--nt-timeline-auto-bg": `var(--nt-color-${tone.role})`,
+            "--nt-timeline-auto-fg": `var(--palette-${tone.role}-contrastText, var(--nt-color-primary-contrast))`
           } as React.CSSProperties)
         : tone.kind === "text"
           ? ({ "--nt-timeline-auto-color": tone.color } as React.CSSProperties)

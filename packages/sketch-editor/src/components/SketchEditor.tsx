@@ -44,7 +44,6 @@ import { createDockLayoutStore } from "@nodetool-ai/editor-kit/dock";
 import { sketchDockLayoutModel } from "../stores/SketchDockLayout.js";
 import { useSketchTranslation as useTranslation } from "../i18n.js";
 import { useStore } from "zustand";
-import { useTheme } from "@nodetool-ai/ui/legacy";
 import "../styles.css";
 import { LayersOutlinedIcon, TuneOutlinedIcon, ViewSidebarOutlinedIcon } from "@nodetool-ai/ui/icons";
 import {
@@ -52,19 +51,16 @@ import {
   ColorSwatch,
   Container,
   EmptyState,
-  Fab,
   FlexColumn,
   FlexRow,
   InspectorSectionTitle,
   MobileBottomSheet,
   ResizableDock,
   SPACING,
-  Tooltip,
-  Z_INDEX
+  Tooltip
 } from "@nodetool-ai/ui";
 import type { DocumentBarRender } from "@nodetool-ai/ui";
 import TransformContextMenu from "./TransformContextMenu.js";
-import { sketchSectionSx } from "./Inspector/sketchSectionSx.js";
 import type { SketchDocument } from "./types/index.js";
 import type { SketchPersistenceSnapshot } from "../stores/persistence.js";
 import {
@@ -123,12 +119,12 @@ const ConnectedColorPanel = memo(function ConnectedColorPanel() {
   const currentHex = colorToHex6(foregroundColor);
 
   return (
-    <FlexColumn gap={SPACING.xs} sx={{ p: SPACING.xs }}>
+    <FlexColumn gap={SPACING.xs} className="nt-sketch-color-panel">
       <ColorFieldPicker
         color={foregroundColor}
         onColorChange={handleFgColorChange}
       />
-      <FlexRow gap={SPACING.micro} sx={{ flexWrap: "wrap" }}>
+      <FlexRow gap={SPACING.micro} className="nt-sketch-color-panel__presets">
         {SKETCH_PRESET_SWATCHES.map((c) => (
           <ColorSwatch
             key={c}
@@ -154,9 +150,8 @@ const EAGER_DOCK_PANELS: readonly SketchPanelId[] = ["canvas"];
 function SketchDockPanel({ children }: { children: React.ReactNode }) {
   return (
     <FlexColumn
-      className="sketch-editor__dock-panel"
+      className="sketch-editor__dock-panel nt-sketch-editor__dock-panel"
       gap={0}
-      sx={{ flex: 1, minHeight: 0, overflowY: "auto", userSelect: "none" }}
     >
       {children}
     </FlexColumn>
@@ -219,7 +214,6 @@ function SketchEditor({
   ref
 }: SketchSurfaceProps) {
   const { t } = useTranslation();
-  const theme = useTheme();
   // Tab toggles a fully chrome-less canvas view: hide the left tools
   // column AND the entire right panel column (color / layers / canvas).
   // The right column is gated here at the wrapper instead of inside
@@ -572,45 +566,40 @@ function SketchEditor({
     />
   );
 
-  const sectionSx = sketchSectionSx(theme);
   const mobilePanelSections = (
     <>
       <CollapsibleSection
-        className="sketch-editor__color-section"
+        className="sketch-editor__color-section nt-sketch-section"
         title={<ColorSectionHeader />}
         defaultOpen={false}
         compact
-        sx={sectionSx}
       >
         <ConnectedColorPanel />
       </CollapsibleSection>
 
       <CollapsibleSection
-        className="sketch-editor__layers-section"
+        className="sketch-editor__layers-section nt-sketch-section nt-sketch-section--grow"
         title={<InspectorSectionTitle title={t("i18n-next4.sketch.layers")} />}
         defaultOpen
         compact
-        sx={{ ...sectionSx, minHeight: 0 }}
       >
         {layersPanel}
       </CollapsibleSection>
 
       <CollapsibleSection
-        className="sketch-editor__history-section"
+        className="sketch-editor__history-section nt-sketch-section"
         title={<InspectorSectionTitle title={t("i18n-next4.sketch.history")} />}
         defaultOpen={false}
         compact
-        sx={sectionSx}
       >
         {historyPanel}
       </CollapsibleSection>
 
       <CollapsibleSection
-        className="sketch-editor__canvas-section"
+        className="sketch-editor__canvas-section nt-sketch-section"
         title={<InspectorSectionTitle title={t("i18n-next4.sketch.canvas")} />}
         defaultOpen={false}
         compact
-        sx={sectionSx}
       >
         {canvasSizePanel}
       </CollapsibleSection>
@@ -620,28 +609,10 @@ function SketchEditor({
   );
 
   const canvasPane = (
-    <FlexColumn
-      className="sketch-editor__workspace"
-      sx={{
-        flex: 1,
-        overflow: "hidden",
-        minHeight: 0,
-        minWidth: 0,
-        containerType: "inline-size",
-        containerName: "sketch-workspace",
-        position: "relative"
-      }}
-    >
+    <FlexColumn className="sketch-editor__workspace nt-sketch-editor__workspace">
       <Container
-        className="sketch-editor__canvas-region"
+        className="sketch-editor__canvas-region nt-sketch-editor__canvas-region"
         padding="none"
-        sx={{
-          flex: 1,
-          minHeight: 0,
-          position: "relative",
-          zIndex: Z_INDEX.raised,
-          overflow: "hidden"
-        }}
       >
         <SketchCanvasPane
           canvasReady={session.canvasReady}
@@ -689,15 +660,7 @@ function SketchEditor({
     */}
       <Container
         padding="none"
-        sx={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          right: 0,
-          zIndex: Z_INDEX.raised + 1,
-          pointerEvents: "none",
-          "& > *": { pointerEvents: "auto" }
-        }}
+        className="nt-sketch-editor__top-bar-overlay"
       >
         <ConnectedToolTopBar
           compactLayout={isMobile || simpleMode}
@@ -732,20 +695,14 @@ function SketchEditor({
           canvas. */}
       {panelsHidden && (
         <Tooltip title={t("i18n-next4.sketch.showPanels")}>
-          <Fab
-            className="sketch-editor__show-panels-fab"
-            size="small"
+          <button
+            type="button"
+            className="sketch-editor__show-panels-fab nt-sketch-fab nt-sketch-fab--show-panels"
             aria-label={t("i18n-next4.sketch.showPanels")}
             onClick={togglePanelsHidden}
-            sx={{
-              position: "absolute",
-              top: (t) => t.spacing(SPACING.xs),
-              right: (t) => t.spacing(SPACING.xs),
-              zIndex: Z_INDEX.raised + 2
-            }}
           >
             <ViewSidebarOutlinedIcon fontSize="small" />
-          </Fab>
+          </button>
         </Tooltip>
       )}
     </FlexColumn>
@@ -792,9 +749,8 @@ function SketchEditor({
       id: "assistant",
       node: (
         <FlexColumn
-          className="sketch-editor__assistant-panel"
+          className="sketch-editor__assistant-panel nt-sketch-editor__assistant-panel"
           gap={0}
-          sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}
         >
           {SketchAgentPanel && <SketchAgentPanel />}
         </FlexColumn>
@@ -826,17 +782,13 @@ function SketchEditor({
           onSetEditorMode={setEditorMode}
         />
       )}
-      <FlexRow
-        className="sketch-editor__body"
-        sx={{ flex: 1, minHeight: 0, width: "100%", overflow: "hidden" }}
-      >
+      <FlexRow className="sketch-editor__body nt-sketch-editor__body">
         {/* ConnectedToolbar subscribes to its own state — no prop drilling */}
         <ConnectedToolbar simple={simpleMode} />
 
         <FlexColumn
           ref={dockRoot}
-          className="sketch-editor__dock"
-          sx={{ flex: 1, minHeight: 0, minWidth: 0, overflow: "hidden" }}
+          className="sketch-editor__dock nt-sketch-editor__dock"
         >
           <DockCanvas
             presentation={dockPresentation}
@@ -862,10 +814,9 @@ function SketchEditor({
             ariaLabel={t("i18n-next4.sketch.resizeAssistant")}
           >
             <FlexColumn
-              className="sketch-editor__assistant-panel"
+              className="sketch-editor__assistant-panel nt-sketch-editor__assistant-panel"
               gap={0}
               fullWidth
-              sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}
             >
               {SketchAgentPanel && <SketchAgentPanel />}
             </FlexColumn>
@@ -880,25 +831,18 @@ function SketchEditor({
       {isMobile && !panelsHidden && (
         <>
           <Tooltip title={t("i18n-next4.sketch.layersAndColor")}>
-            <Fab
-              className="sketch-editor__mobile-panels-fab"
-              size="medium"
-              color="primary"
+            <button
+              type="button"
+              className="sketch-editor__mobile-panels-fab nt-sketch-fab nt-sketch-fab--mobile-panels"
               aria-label={t("i18n-next4.sketch.openLayersAndColorPanel")}
               onClick={() => {
                 // Last action wins — never stack the two mobile sheets.
                 setAssistantPanelOpen(false);
                 setMobilePanelsOpen(true);
               }}
-              sx={{
-                position: "absolute",
-                bottom: (t) => t.spacing(SPACING.md),
-                right: (t) => t.spacing(SPACING.md),
-                zIndex: Z_INDEX.raised + 2
-              }}
             >
               <LayersOutlinedIcon />
-            </Fab>
+            </button>
           </Tooltip>
 
           {mobilePanelsOpen && (
@@ -909,8 +853,7 @@ function SketchEditor({
               ariaLabel={t("i18n-next4.sketch.layersAndColorPanel")}
             >
               <FlexColumn
-                className="sketch-editor__panel-right sketch-editor__panel-right--mobile"
-                sx={{ minHeight: 0, overflow: "auto" }}
+                className="sketch-editor__panel-right sketch-editor__panel-right--mobile nt-sketch-editor__panel-right--mobile"
                 gap={0}
               >
                 {simpleMode ? (
@@ -936,8 +879,7 @@ function SketchEditor({
               maxHeight="85vh"
             >
               <FlexColumn
-                className="sketch-editor__assistant-panel sketch-editor__assistant-panel--mobile"
-                sx={{ height: "70vh", minHeight: 0, overflow: "hidden" }}
+                className="sketch-editor__assistant-panel sketch-editor__assistant-panel--mobile nt-sketch-editor__assistant-panel--mobile"
                 gap={0}
               >
                 {SketchAgentPanel && <SketchAgentPanel />}

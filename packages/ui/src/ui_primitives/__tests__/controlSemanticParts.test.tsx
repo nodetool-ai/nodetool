@@ -284,6 +284,32 @@ describe("TextInput semantic props and data-nt-part hooks", () => {
     expect(screen.getByTestId("fn-input").getAttribute("data-nt-part")).toBe("input");
     expect(screen.getByTestId("fn-input").getAttribute("aria-label")).toBe("Code");
   });
+
+  it("forwards semantic readOnly, min, max, step, inputAriaLabel, and inputDataAttributes props to the underlying input", () => {
+    const { container } = renderThemed(
+      <TextInput
+        type="number"
+        label="Duration"
+        value="5"
+        readOnly
+        min={1}
+        max={60}
+        step={0.5}
+        inputAriaLabel="Shot duration in seconds"
+        inputDataAttributes={{ "data-script-line": "line-7" }}
+        onChange={() => {}}
+      />
+    );
+
+    const input = container.querySelector('[data-nt-part="input"]') as HTMLInputElement;
+    expect(input).not.toBeNull();
+    expect(input.readOnly).toBe(true);
+    expect(input.getAttribute("min")).toBe("1");
+    expect(input.getAttribute("max")).toBe("60");
+    expect(input.getAttribute("step")).toBe("0.5");
+    expect(input.getAttribute("aria-label")).toBe("Shot duration in seconds");
+    expect(input.getAttribute("data-script-line")).toBe("line-7");
+  });
 });
 
 describe("ToggleGroup and ToggleOption semantic props and data-nt-part hooks", () => {

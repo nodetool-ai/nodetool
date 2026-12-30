@@ -1,7 +1,5 @@
-import { useCallback, useState } from "react";
-import type { MouseEvent } from "react";
+import { useCallback, useState, type CSSProperties, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@nodetool-ai/ui/legacy";
 import { PersonAddAltIcon as PersonAddIcon } from "@nodetool-ai/ui/icons";
 import {
   Box,
@@ -10,12 +8,8 @@ import {
   TruncatedText,
   Tooltip,
   CONTROL,
-  SPACING,
-  BORDER_RADIUS,
-  TYPOGRAPHY,
-  MOTION,
   StatusDot,
-  EYEBROW
+  cn
 } from "@nodetool-ai/ui";
 import {
   useScriptStore,
@@ -28,8 +22,25 @@ import DefaultAvatar from "./ScriptSpeakerAvatar.js";
 /** Width of the screenplay speaker gutter: avatar plus the speaker's name. */
 export const SPEAKER_GUTTER = 148;
 
+const SPEAKER_PALETTE = [
+  "var(--nt-color-primary)",
+  "var(--nt-color-secondary)",
+  "var(--nt-color-success)",
+  "var(--nt-color-warning)",
+  "var(--nt-color-info)",
+  "var(--nt-color-error)"
+] as const;
+
 const SpeakerDot = ({ color }: { color: string | undefined }) => (
-  <StatusDot size="medium" sx={{ bgcolor: color ?? "action.disabled" }} />
+  <StatusDot
+    size="medium"
+    className="nt-script-speaker-dot"
+    style={
+      color
+        ? ({ "--nt-script-speaker-dot-color": color } as CSSProperties)
+        : undefined
+    }
+  />
 );
 
 export interface ScriptSpeakerPickerProps {
@@ -69,7 +80,6 @@ export const ScriptSpeakerPicker = ({
   quiet = false
 }: ScriptSpeakerPickerProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const { defaultVoice, speakerAvatar: ScriptSpeakerAvatar = DefaultAvatar } = useScriptTools();
   const patchLine = useScriptStore((s) => s.patchLine);
   const addSpeaker = useScriptStore((s) => s.addSpeaker);
@@ -91,20 +101,12 @@ export const ScriptSpeakerPicker = ({
 
   const addAndAssign = useCallback(() => {
     const id = createEditingInstance();
-    const palette = [
-      theme.vars.palette.primary.main,
-      theme.vars.palette.secondary.main,
-      theme.vars.palette.success.main,
-      theme.vars.palette.warning.main,
-      theme.vars.palette.info.main,
-      theme.vars.palette.error.main
-    ];
     addSpeaker(scriptId, {
       id,
       name: t("i18n-next62.scriptSpeakerPicker.speakerDefaultName", {
         count: cast.length + 1
       }),
-      color: palette[cast.length % palette.length],
+      color: SPEAKER_PALETTE[cast.length % SPEAKER_PALETTE.length],
       voice: defaultVoice ?? null
     });
     if (onAssign) {
@@ -120,7 +122,6 @@ export const ScriptSpeakerPicker = ({
     scriptId,
     lineId,
     cast.length,
-    theme,
     defaultVoice,
     t,
     close
@@ -158,40 +159,20 @@ export const ScriptSpeakerPicker = ({
               ? (e: MouseEvent<HTMLElement>) => setAnchor(e.currentTarget)
               : undefined
           }
-          sx={{
-            flexShrink: 0,
-            display: "inline-flex",
-            alignItems: "center",
-            gap: quiet ? SPACING.sm : SPACING.md,
-            width: mobile || quiet ? "auto" : SPEAKER_GUTTER,
-            maxWidth: "100%",
-            minWidth: 0,
-            padding: SPACING.none,
-            border: "none",
-            background: "none",
-            textAlign: "left",
-            cursor: canOpen ? "pointer" : "default",
-            ...TYPOGRAPHY.sans.label,
-            ...(quiet
-              ? {
-                  color: speaker ? "text.secondary" : "text.disabled",
-                  "&:hover:not(:disabled)": { color: "text.primary" }
-                }
-              : {
-                  ...EYEBROW,
-                  color: speaker
-                    ? speaker.color ?? "text.primary"
-                    : "text.disabled",
-                  "&:hover:not(:disabled)": { filter: "brightness(1.2)" }
-                }),
-            transition: MOTION.fast,
-            "&:focus-visible": {
-              outline: "2px solid",
-              outlineColor: "primary.main",
-              outlineOffset: "2px",
-              borderRadius: BORDER_RADIUS.sm
-            }
-          }}
+          className={cn(
+            "nt-script-speaker-button",
+            quiet
+              ? "nt-script-speaker-button--quiet"
+              : "nt-script-speaker-button--screenplay",
+            (mobile || quiet) && "nt-script-speaker-button--auto-width",
+            canOpen && "nt-script-speaker-button--interactive",
+            !speaker && "nt-script-speaker-button--empty"
+          )}
+          style={
+            !quiet && speaker?.color
+              ? ({ "--nt-script-speaker-color": speaker.color } as CSSProperties)
+              : undefined
+          }
         >
           {quiet ? (
             <SpeakerDot color={speaker?.color} />
@@ -203,16 +184,7 @@ export const ScriptSpeakerPicker = ({
           )}
           <TruncatedText
             component="span"
-            sx={{
-              display: "block",
-              flex: 1,
-              minWidth: 0,
-              margin: SPACING.none,
-              font: "inherit",
-              letterSpacing: "inherit",
-              textTransform: "inherit",
-              color: "inherit"
-            }}
+            className="nt-script-speaker-label"
           >
             {label}
           </TruncatedText>
@@ -222,8 +194,7 @@ export const ScriptSpeakerPicker = ({
         anchorEl={anchor}
         open={!!anchor}
         onClose={close}
-        anchorOrigin={{ vertical: "bottom", horizontal: mobile ? "left" : "right" }}
-        transformOrigin={{ vertical: "top", horizontal: mobile ? "left" : "right" }}
+        placement={mobile ? "bottom-left" : "bottom-right"}
       >
         <MenuItemPrimitive
           label={t("i18n-next62.scriptSpeakerPicker.noSpeaker")}

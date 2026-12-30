@@ -4,7 +4,6 @@ import { CheckIcon, CloseOutlinedIcon as CloseIcon, RestartAltIcon, RotateLeftIc
 import {
   ContextMenu,
   Divider,
-  ListSubheader,
   MenuItemPrimitive
 } from "@nodetool-ai/ui";
 
@@ -63,20 +62,14 @@ const TransformContextMenu: React.FC<TransformContextMenuProps> = ({
       onClose={onClose}
       position={position}
       transitionDuration={{ enter: 60, exit: 40 }}
-      transformOrigin={{
-        vertical: "top",
-        horizontal: "left"
-      }}
+      placement="bottom-left"
       disableRestoreFocus
       minWidth={200}
-      paperSx={{ maxWidth: 280 }}
-      slotProps={{
-        paper: {
-          className: "sketch-transform-context-menu"
-        }
-      }}
+      className="sketch-transform-context-menu nt-sketch-transform-context-menu"
     >
-      <ListSubheader>{t("i18n-next13.sketch.transform.freeTransform")}</ListSubheader>
+      <div className="nt-sketch-menu-subheader" role="presentation">
+        {t("i18n-next13.sketch.transform.freeTransform")}
+      </div>
 
       <MenuItemPrimitive
         label={t("i18n-next13.sketch.actions.commit")}
@@ -144,7 +137,7 @@ const TransformContextMenu: React.FC<TransformContextMenuProps> = ({
       />
       <MenuItemPrimitive
         label={t("i18n-next13.sketch.transform.flipVertical")}
-        icon={<FlipIcon sx={{ transform: "rotate(90deg)" }} />}
+        icon={<FlipIcon className="nt-sketch-icon-rotate-90" />}
         onClick={() => {
           onFlipVertical?.();
           onClose();

@@ -4,7 +4,7 @@
  * environment. None of these are children of the editor root, so they are
  * never saved, and `captureView` hides them before rendering a screenshot.
  */
-import { memo, useEffect, useMemo, useRef, type MutableRefObject } from "react";
+import { memo, useEffect, useMemo, useRef, type CSSProperties, type MutableRefObject } from "react";
 import { useTranslation } from "react-i18next";
 import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
@@ -13,7 +13,7 @@ import { Lightformer } from "@react-three/drei/core/Lightformer.js";
 import { Html } from "@react-three/drei/web/Html.js";
 import { LightModeIcon, LightbulbIcon, FlashlightOnIcon, VideocamIcon } from "@nodetool-ai/ui/icons";
 
-import { BORDER_RADIUS, SPACING, Z_INDEX, getSpacingPx } from "@nodetool-ai/ui";
+import { Z_INDEX, cn } from "@nodetool-ai/ui";
 import {
   cameraFovForLens,
   depthRange,
@@ -305,16 +305,6 @@ export interface GizmoPalette {
   border: string;
 }
 
-const LIGHT_ICON_STYLE = {
-  display: "grid",
-  placeItems: "center",
-  padding: getSpacingPx(SPACING.xs),
-  borderRadius: BORDER_RADIUS.circle,
-  cursor: "pointer",
-  userSelect: "none",
-  transform: "translate3d(-50%, -50%, 0)"
-} as const;
-
 interface LightIconProps {
   light: THREE.Light;
   selected: boolean;
@@ -411,7 +401,7 @@ const LightIcon = memo(
         {aims && <primitive object={line} />}
         <Html
           zIndexRange={[Z_INDEX.raised, Z_INDEX.base]}
-          style={{ pointerEvents: "none" }}
+          className="nt-model3d-gizmo-html"
         >
           <div
             ref={icon}
@@ -425,13 +415,19 @@ const LightIcon = memo(
               e.stopPropagation();
               onSelect(light.uuid);
             }}
-            style={{
-              ...LIGHT_ICON_STYLE,
-              pointerEvents: "auto",
-              color,
-              background: palette.surface,
-              boxShadow: `0 0 0 ${selected ? 2 : 1}px ${selected ? palette.accent : palette.border}`
-            }}
+            className={cn(
+              "nt-model3d-gizmo-icon",
+              selected && "nt-model3d-gizmo-icon--selected"
+            )}
+            style={
+              {
+                "--nt-model3d-gizmo-color": color,
+                "--nt-model3d-gizmo-bg": palette.surface,
+                "--nt-model3d-gizmo-ring": selected
+                  ? palette.accent
+                  : palette.border
+              } as CSSProperties
+            }
           >
             <Icon fontSize="small" />
           </div>
@@ -581,7 +577,7 @@ const CameraIcon = memo(
         <primitive object={lines} />
         <Html
           zIndexRange={[Z_INDEX.raised, Z_INDEX.base]}
-          style={{ pointerEvents: "none" }}
+          className="nt-model3d-gizmo-html"
         >
           <div
             ref={icon}
@@ -595,13 +591,19 @@ const CameraIcon = memo(
               e.stopPropagation();
               onSelect(camera.uuid);
             }}
-            style={{
-              ...LIGHT_ICON_STYLE,
-              pointerEvents: "auto",
-              color: palette.accent,
-              background: palette.surface,
-              boxShadow: `0 0 0 ${selected ? 2 : 1}px ${selected ? palette.accent : palette.border}`
-            }}
+            className={cn(
+              "nt-model3d-gizmo-icon",
+              selected && "nt-model3d-gizmo-icon--selected"
+            )}
+            style={
+              {
+                "--nt-model3d-gizmo-color": palette.accent,
+                "--nt-model3d-gizmo-bg": palette.surface,
+                "--nt-model3d-gizmo-ring": selected
+                  ? palette.accent
+                  : palette.border
+              } as CSSProperties
+            }
           >
             <VideocamIcon fontSize="small" />
           </div>

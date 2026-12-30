@@ -1,3 +1,4 @@
+import "./styles.css";
 export * from "./ScriptStore.js";
 export * from "./scriptLiveSession.js";
 export * from "./merge.js";

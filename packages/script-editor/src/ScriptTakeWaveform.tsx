@@ -1,12 +1,6 @@
-import { memo, useMemo } from "react";
+import { memo, useMemo, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  Box,
-  BORDER_RADIUS,
-  CONTROL,
-  MOTION,
-  SPACING
-} from "@nodetool-ai/ui";
+import { Box, cn } from "@nodetool-ai/ui";
 import { samplePeaksWindow } from "@nodetool-ai/timeline-core";
 import type { ScriptTake } from "./ScriptStore.js";
 
@@ -97,44 +91,22 @@ const ScriptTakeWaveform = ({
         interactive ? t("i18n-next62.scriptTakeWaveform.playTake") : undefined
       }
       data-testid="script-take-waveform"
-      sx={{
-        display: "flex",
-        alignItems: "center",
-        gap: SPACING.micro,
-        width: "100%",
-        height: CONTROL.height.xl,
-        paddingX: SPACING.lg,
-        paddingY: SPACING.none,
-        font: "inherit",
-        borderRadius: BORDER_RADIUS.sm,
-        border: "1px solid",
-        borderColor: stale
-          ? "rgba(var(--palette-warning-mainChannel) / 0.45)"
-          : `color-mix(in srgb, ${color} 28%, transparent)`,
-        backgroundColor: `color-mix(in srgb, ${color} 9%, transparent)`,
-        cursor: interactive ? "pointer" : "default",
-        transition: MOTION.background,
-        "&:hover": interactive
-          ? { backgroundColor: `color-mix(in srgb, ${color} 16%, transparent)` }
-          : undefined,
-        "&:focus-visible": {
-          outline: "2px solid",
-          outlineColor: "primary.main",
-          outlineOffset: "2px"
-        }
-      }}
+      className={cn(
+        "nt-script-waveform",
+        interactive && "nt-script-waveform--interactive",
+        stale && "nt-script-waveform--stale"
+      )}
+      style={{ "--nt-script-wave-color": color } as CSSProperties}
     >
       {bars.map((v, i) => (
         <Box
           key={i}
           component="span"
-          sx={{
-            flex: 1,
-            height: `${Math.round(v * 70)}%`,
-            borderRadius: BORDER_RADIUS.xs,
-            backgroundColor: color,
-            opacity: stale ? 0.3 : 0.75
-          }}
+          className={cn(
+            "nt-script-waveform-bar",
+            stale && "nt-script-waveform-bar--stale"
+          )}
+          style={{ height: `${Math.round(v * 70)}%` }}
         />
       ))}
     </Box>

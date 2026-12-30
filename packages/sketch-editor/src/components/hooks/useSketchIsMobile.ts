@@ -1,12 +1,10 @@
 import { useEffect, useState, type RefObject } from "react";
-import { useBreakpointDown } from "@nodetool-ai/ui";
-import { useTheme } from "@nodetool-ai/ui/legacy";
+import { TOKEN_BREAKPOINTS, useBreakpointDown } from "@nodetool-ai/ui";
 
 /** Move side panels into sheets when the editor cannot fit both docks and a canvas. */
 export function useSketchIsMobile(
   containerRef?: RefObject<HTMLElement | null>
 ): boolean {
-  const theme = useTheme();
   const narrowViewport = useBreakpointDown("md");
   const [narrowContainer, setNarrowContainer] = useState<boolean | null>(null);
 
@@ -16,14 +14,12 @@ export function useSketchIsMobile(
     const observer = new ResizeObserver(([entry]) => {
       // Hidden workspace tabs report zero. Keep their last layout until shown.
       if (entry.contentRect.width > 0) {
-        setNarrowContainer(
-          entry.contentRect.width < theme.breakpoints.values.md
-        );
+        setNarrowContainer(entry.contentRect.width < TOKEN_BREAKPOINTS.md);
       }
     });
     observer.observe(container);
     return () => observer.disconnect();
-  }, [containerRef, theme.breakpoints.values.md]);
+  }, [containerRef]);
 
   return narrowContainer ?? narrowViewport;
 }

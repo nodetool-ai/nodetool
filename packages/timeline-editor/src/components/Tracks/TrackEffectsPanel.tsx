@@ -19,7 +19,6 @@ import React, {
 } from "react";
 import "../../styles/tracksCore.css";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@nodetool-ai/ui/legacy";
 import { AddOutlinedIcon as AddIcon, DeleteOutlineIcon, DragIndicatorIcon } from "@nodetool-ai/ui/icons";
 
 import type {
@@ -113,7 +112,7 @@ const ParamRow: React.FC<ParamRowProps> = memo(
           disabled={disabled}
           onChange={handleChange}
           onChangeCommitted={handleChangeCommitted}
-          sx={{ flex: 1 }}
+          className="nt-timeline-fx-param-slider"
         />
         <span className="nt-timeline-fx-param-value">
           {display}
@@ -293,7 +292,6 @@ interface Eq3CurveProps {
 
 const Eq3Curve: React.FC<Eq3CurveProps> = ({ effect, onPatch, disabled }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [width, setWidth] = useState(600);
   const [dragBand, setDragBand] = useState<Band | null>(null);
@@ -465,8 +463,8 @@ const Eq3Curve: React.FC<Eq3CurveProps> = ({ effect, onPatch, disabled }) => {
   const gridFreqs = [50, 100, 200, 500, 1000, 2000, 5000, 10000];
   const gridDbs = [-12, -6, 0, 6, 12];
 
-  const gridColor = theme.vars.palette.divider;
-  const labelColor = theme.vars.palette.text.disabled;
+  const gridColor = "var(--nt-color-divider)";
+  const labelColor = "var(--nt-color-text-disabled)";
 
   const handles: { band: Band; freq: number; gainDb: number }[] = [
     { band: "low", freq: effect.lowFreq, gainDb: effect.lowGainDb },
@@ -544,7 +542,7 @@ const Eq3Curve: React.FC<Eq3CurveProps> = ({ effect, onPatch, disabled }) => {
       {/* Response fill + curve */}
       <path
         d={fillPath}
-        fill={theme.vars.palette.primary.main}
+        fill="var(--nt-color-primary)"
         opacity={disabled ? 0.08 : 0.18}
       />
       <path
@@ -552,8 +550,8 @@ const Eq3Curve: React.FC<Eq3CurveProps> = ({ effect, onPatch, disabled }) => {
         fill="none"
         stroke={
           disabled
-            ? theme.vars.palette.text.disabled
-            : theme.vars.palette.primary.light
+            ? "var(--nt-color-text-disabled)"
+            : "var(--palette-primary-light, var(--nt-color-primary))"
         }
         strokeWidth={1.75}
         strokeLinejoin="round"
@@ -579,7 +577,7 @@ const Eq3Curve: React.FC<Eq3CurveProps> = ({ effect, onPatch, disabled }) => {
               cx={x}
               cy={y}
               r={6.5}
-              fill={theme.vars.palette.background.paper}
+              fill="var(--nt-color-surface)"
               stroke={color}
               strokeWidth={2}
               style={{ cursor: disabled ? "default" : "grab" }}
@@ -759,7 +757,6 @@ const CompressorCurve: React.FC<CompressorCurveProps> = ({
   onPatch,
   disabled
 }) => {
-  const theme = useTheme();
   const svgRef = useRef<SVGSVGElement | null>(null);
   const [drag, setDrag] = useState<CompDrag>(null);
   const size = COMP_GRAPH_SIZE;
@@ -897,8 +894,8 @@ const CompressorCurve: React.FC<CompressorCurveProps> = ({
   useWheelBatch(threshHandleRef, onKneeTick, disabled);
 
   const gridDbs = [-48, -36, -24, -12];
-  const gridColor = theme.vars.palette.divider;
-  const labelColor = theme.vars.palette.text.disabled;
+  const gridColor = "var(--nt-color-divider)";
+  const labelColor = "var(--nt-color-text-disabled)";
 
   return (
     <svg
@@ -955,7 +952,7 @@ const CompressorCurve: React.FC<CompressorCurveProps> = ({
         y1={size}
         x2={size}
         y2={0}
-        stroke={theme.vars.palette.text.disabled}
+        stroke="var(--nt-color-text-disabled)"
         strokeWidth={0.75}
         strokeDasharray="3 3"
         opacity={0.6}
@@ -972,7 +969,7 @@ const CompressorCurve: React.FC<CompressorCurveProps> = ({
       <path
         d={curvePath}
         fill="none"
-        stroke={disabled ? theme.vars.palette.text.disabled : COMP_ACCENT}
+        stroke={disabled ? "var(--nt-color-text-disabled)" : COMP_ACCENT}
         strokeWidth={1.75}
         strokeLinejoin="round"
       />
@@ -1003,7 +1000,7 @@ const CompressorCurve: React.FC<CompressorCurveProps> = ({
         cx={thrX}
         cy={thrY}
         r={6.5}
-        fill={theme.vars.palette.background.paper}
+        fill="var(--nt-color-surface)"
         stroke={COMP_THRESH_COLOR}
         strokeWidth={2}
         style={{ cursor: disabled ? "default" : "ew-resize" }}
@@ -1035,7 +1032,7 @@ const CompressorCurve: React.FC<CompressorCurveProps> = ({
         cx={ratioX}
         cy={ratioY}
         r={6.5}
-        fill={theme.vars.palette.background.paper}
+        fill="var(--nt-color-surface)"
         stroke={COMP_ACCENT}
         strokeWidth={2}
         style={{ cursor: disabled ? "default" : "ns-resize" }}
@@ -1384,7 +1381,7 @@ const EffectCard: React.FC<EffectCardProps> = memo(
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
       >
-        <FlexRow align="center" justify="space-between" sx={{ mb: 0.5 }}>
+        <FlexRow align="center" justify="space-between" className="nt-timeline-fx-card-header">
           <FlexRow gap={0.5} align="center">
             <Tooltip title={t("i18n-cont-music-09.effects.reorderHelp")}>
               <div
@@ -1492,7 +1489,7 @@ export const TrackEffectsPanel: React.FC<TrackEffectsPanelProps> = memo(
         <FlexRow
           align="center"
           justify="space-between"
-          sx={{ mb: 1 }}
+          className="nt-timeline-fx-panel-header"
         >
           <Text size="small" weight={500}>
             {chainLabel} - {track.name}
@@ -1505,8 +1502,7 @@ export const TrackEffectsPanel: React.FC<TrackEffectsPanelProps> = memo(
             anchorEl={addAnchor}
             open={!!addAnchor}
             onClose={handleCloseAdd}
-            anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-            transformOrigin={{ vertical: "top", horizontal: "right" }}
+            placement="bottom-right"
           >
             {availableTypes.map((effectType) => (
               <MenuItemPrimitive

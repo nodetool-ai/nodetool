@@ -178,7 +178,7 @@ function LabCard({ card, adapter }: { card: (typeof CARDS)[number]; adapter: FxP
 export function LabPanel({ adapter }: { adapter: FxPanelAdapter }) {
   const { t } = useTranslation();
   return (
-    <section className="panel panel-lab" style={{ gridArea: 'lab' }} aria-label={t('i18n-next45-fablesynth-effects.lab.ariaLabel')}>
+    <section className="panel panel-lab nt-timeline-fs-area-lab" aria-label={t('i18n-next45-fablesynth-effects.lab.ariaLabel')}>
       {CARDS.map(card => <LabCard key={card.kind} card={card} adapter={adapter} />)}
     </section>
   );

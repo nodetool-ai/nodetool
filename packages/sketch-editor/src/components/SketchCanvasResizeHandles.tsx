@@ -451,14 +451,9 @@ const SketchCanvasResizeHandles: React.FC<SketchCanvasResizeHandlesProps> = ({
   ];
 
   const wrapperStyle: React.CSSProperties = {
-    position: "absolute",
-    top: "50%",
-    left: "50%",
     width: canvasWidth,
     height: canvasHeight,
-    transform: `translate(-50%, -50%) translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-    transformOrigin: "center center",
-    pointerEvents: "none"
+    transform: `translate(-50%, -50%) translate(${pan.x}px, ${pan.y}px) scale(${zoom})`
   };
 
   return (

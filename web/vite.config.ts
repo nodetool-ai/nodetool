@@ -256,6 +256,28 @@ function suppressBenignDevProxyErrorsPlugin(): Plugin {
   };
 }
 
+// Scope Emotion's automatic JSX import source off F2/F3 editor packages so
+// dev Vite builds (which resolve `nodetool-dev` directly to `src/*.tsx`) use
+// standard `react/jsx-runtime` just like packed `tsc` builds.
+const F2_F3_EDITOR_JSX_RE =
+  /[\\/]packages[\\/](?:editor-kit|[^\\/]+-editor)[\\/]src[\\/].*\.[jt]sx(?:$|\?)/;
+
+function scopeEmotionJsxOffEditorsPlugin(): Plugin {
+  return {
+    name: "scope-emotion-jsx-off-editors",
+    enforce: "pre",
+    transform(code, id) {
+      if (!F2_F3_EDITOR_JSX_RE.test(id)) {
+        return null;
+      }
+      return {
+        code: `/** @jsxImportSource react */ ${code}`,
+        map: null
+      };
+    }
+  };
+}
+
 function perfPageIsolationPlugin(): Plugin {
   return {
     name: "perf-page-isolation",
@@ -405,6 +427,7 @@ export default defineConfig(async ({ mode }) => {
       stubRuntimeMediaPlugin(),
       stubNodeProtocolPlugin(),
       stripExternalCssImportsPlugin(),
+      scopeEmotionJsxOffEditorsPlugin(),
       react({
         jsxImportSource: "@emotion/react",
         babel: {

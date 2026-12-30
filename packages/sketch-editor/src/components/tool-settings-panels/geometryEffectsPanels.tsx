@@ -1,16 +1,12 @@
-import { memo, useState } from "react";
+import React, { memo, useState } from "react";
 import { useSketchTranslation as useTranslation } from "../../i18n.js";
 
 import {
   Box,
   Text,
-  SPACING,
-  getSpacingPx,
   Checkbox,
-  FormControlLabel,
   Slider,
-  activateOnKey,
-  FONT_SIZE_SANS
+  activateOnKey
 } from "@nodetool-ai/ui";
 import {
   BlurSettings,
@@ -23,7 +19,6 @@ import {
   ShapeSettings,
   ShapeToolType
 } from "../types/index.js";
-import { colorSwatchSx, sketchHintTextSx } from "../sketchStyles.js";
 import ColorPickerPopover from "../ColorPickerPopover.js";
 import { SketchModeToggle, SketchModeOption } from "./SketchModeToggle.js";
 
@@ -75,7 +70,7 @@ export const ShapeSettingsPanel = memo(function ShapeSettingsPanel({
             onChange({ shapeType: v as ShapeToolType });
           }
         }}
-        sx={{ mb: getSpacingPx(SPACING.xs) }}
+        className="nt-sketch-mode-toggle--spaced"
       >
         {SHAPE_TYPES.map(({ value, labelKey }) => (
           <SketchModeOption key={value} value={value}>
@@ -115,17 +110,12 @@ export const ShapeSettingsPanel = memo(function ShapeSettingsPanel({
       </Box>
       {canFill && (
         <>
-          <FormControlLabel
-            control={
-              <Checkbox
-                size="small"
-                checked={settings.filled}
-                onChange={(e) => onChange({ filled: e.target.checked })}
-              />
-            }
-            label={
-              <Text sx={{ fontSize: FONT_SIZE_SANS.label }}>{t("i18n-cont-sketch-tools-08.geometry.fill")}</Text>
-            }
+          <Checkbox
+            size="small"
+            compact
+            checked={settings.filled}
+            onChange={(e) => onChange({ filled: e.target.checked })}
+            label={t("i18n-cont-sketch-tools-08.geometry.fill")}
           />
           {settings.filled && (
             <Box className="setting-row">
@@ -220,7 +210,7 @@ export const GradientSettingsPanel = memo(function GradientSettingsPanel({
       <Box className="setting-row">
         <Text className="setting-label">{t("i18n-cont-sketch-tools-08.geometry.start")}</Text>
         <Box
-          sx={{ ...colorSwatchSx }}
+          className="nt-sketch-color-swatch"
           role="button"
           tabIndex={0}
           aria-label={t("i18n-cont-sketch-tools-08.geometry.gradientStartColor")}
@@ -235,18 +225,15 @@ export const GradientSettingsPanel = memo(function GradientSettingsPanel({
           })}
         >
           <Box
-            sx={{
-              position: "absolute",
-              inset: 0,
-              backgroundColor: settings.startColor
-            }}
+            className="nt-sketch-color-swatch__fill"
+            style={{ "--nt-sketch-swatch-color": settings.startColor } as React.CSSProperties}
           />
         </Box>
       </Box>
       <Box className="setting-row">
         <Text className="setting-label">{t("i18n-cont-sketch-tools-08.geometry.end")}</Text>
         <Box
-          sx={{ ...colorSwatchSx }}
+          className="nt-sketch-color-swatch"
           role="button"
           tabIndex={0}
           aria-label={t("i18n-cont-sketch-tools-08.geometry.gradientEndColor")}
@@ -261,11 +248,8 @@ export const GradientSettingsPanel = memo(function GradientSettingsPanel({
           })}
         >
           <Box
-            sx={{
-              position: "absolute",
-              inset: 0,
-              backgroundColor: settings.endColor
-            }}
+            className="nt-sketch-color-swatch__fill"
+            style={{ "--nt-sketch-swatch-color": settings.endColor } as React.CSSProperties}
           />
         </Box>
       </Box>
@@ -356,7 +340,7 @@ export const CloneStampSettingsPanel = memo(function CloneStampSettingsPanel({
         <SketchModeOption value="active_layer">{t("i18n-cont-sketch-tools-08.geometry.activeLayer")}</SketchModeOption>
         <SketchModeOption value="composited">{t("i18n-cont-sketch-tools-08.geometry.allLayers")}</SketchModeOption>
       </SketchModeToggle>
-      <Text sx={{ ...sketchHintTextSx, mt: 1 }}>
+      <Text className="nt-sketch-hint-text nt-sketch-hint-text--spaced">
         {t("i18n-cont-sketch-tools-08.geometry.setSourcePointHint")}
       </Text>
     </>

@@ -18,7 +18,7 @@ import React, {
   useState
 } from "react";
 import { useSketchTranslation as useTranslation } from "../i18n.js";
-import { FlexColumn, FlexRow, Box, SPACING, getSpacingPx } from "@nodetool-ai/ui";
+import { FlexColumn, FlexRow, Box } from "@nodetool-ai/ui";
 import {
   parseColorToRgba,
   rgbToHsv,
@@ -40,8 +40,6 @@ const PREVIEW_OLD_SWATCH_HEIGHT = Math.round(17 * 0.6);
 const PREVIEW_GAP = 12;
 const PREVIEW_TOTAL_HEIGHT =
   PREVIEW_SWATCH_HEIGHT + PREVIEW_OLD_SWATCH_HEIGHT;
-/** Subtle corners on the floating preview (theme spacing units). */
-const PREVIEW_BORDER_RADIUS = 0.4;
 const RING_WIDTH = 16;
 const OUTER_R = WIDGET_SIZE / 2;
 const INNER_R = OUTER_R - RING_WIDTH;
@@ -568,39 +566,23 @@ const HueTriangleColorPicker: React.FC<HueTriangleColorPickerProps> = ({
       {trianglePreviewScreen ? (
         <FlexColumn
           aria-hidden
-          sx={{
-            position: "fixed",
+          className="nt-sketch-hue-triangle__preview"
+          style={{
             left: trianglePreviewScreen.left,
-            top: trianglePreviewScreen.top,
-            width: PREVIEW_SWATCH_WIDTH,
-            zIndex: (theme) => theme.zIndex.tooltip,
-            pointerEvents: "none",
-            boxSizing: "border-box",
-            borderRadius: PREVIEW_BORDER_RADIUS,
-            border: 1,
-            borderColor: "divider",
-            boxShadow: 2,
-            overflow: "hidden"
+            top: trianglePreviewScreen.top
           }}
         >
           <Box
-            sx={{
-              width: PREVIEW_SWATCH_WIDTH,
-              height: PREVIEW_SWATCH_HEIGHT,
-              flexShrink: 0,
-              backgroundColor: trianglePreviewScreen.newCss
-            }}
+            className="nt-sketch-hue-triangle__preview-new"
+            style={{
+              "--nt-sketch-preview-new": trianglePreviewScreen.newCss
+            } as React.CSSProperties}
           />
           <Box
-            sx={{
-              width: PREVIEW_SWATCH_WIDTH,
-              height: PREVIEW_OLD_SWATCH_HEIGHT,
-              flexShrink: 0,
-              backgroundColor: trianglePreviewScreen.previousCss,
-              borderTop: 1,
-              borderTopColor: "divider",
-              boxSizing: "border-box"
-            }}
+            className="nt-sketch-hue-triangle__preview-old"
+            style={{
+              "--nt-sketch-preview-old": trianglePreviewScreen.previousCss
+            } as React.CSSProperties}
           />
         </FlexColumn>
       ) : null}
@@ -608,10 +590,7 @@ const HueTriangleColorPicker: React.FC<HueTriangleColorPickerProps> = ({
         align="center"
         justify="center"
         fullWidth
-        sx={{
-          py: getSpacingPx(SPACING.xs),
-          position: "relative"
-        }}
+        className="nt-sketch-hue-triangle"
       >
         <canvas
           ref={canvasRef}
@@ -619,12 +598,7 @@ const HueTriangleColorPicker: React.FC<HueTriangleColorPickerProps> = ({
           height={WIDGET_SIZE}
           aria-label={t("screens4_25.sketch.huePicker.label")}
           role="img"
-          style={{
-            width: `${WIDGET_SIZE}px`,
-            height: `${WIDGET_SIZE}px`,
-            cursor: "crosshair",
-            touchAction: "none"
-          }}
+          className="nt-sketch-hue-triangle__canvas"
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}

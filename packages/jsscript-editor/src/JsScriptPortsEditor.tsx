@@ -22,6 +22,7 @@ import {
   SPACING
 } from "@nodetool-ai/ui";
 import type { JsScriptPort } from "./JsScriptStore.js";
+import "./styles.css";
 
 /** The types a script port can carry, as the type system names them. */
 const PORT_TYPES = [
@@ -106,9 +107,9 @@ const JsScriptPortsEditor = ({
               placeholder={t("ports.namePlaceholder")}
               disabled={readOnly}
               onChange={(event) => patch(index, { name: event.target.value })}
-              sx={{ flex: 1, minWidth: 0 }}
+              className="nt-jsscript-field-grow"
             />
-            <Box sx={{ width: 110, flexShrink: 0 }}>
+            <Box className="nt-jsscript-port-type">
               <SelectField
                 label={t("ports.fieldType", { label, number: index + 1 })}
                 hideLabel

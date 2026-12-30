@@ -7,7 +7,6 @@
 import { ResponsiveImage } from "@nodetool-ai/editor-kit/media";
 import React, { memo, useCallback, useMemo } from "react";
 import { useSketchTranslation as useTranslation } from "../../i18n.js";
-import { useTheme } from "@nodetool-ai/ui/legacy";
 import { AddOutlinedIcon as AddIcon, AutoAwesomeIcon, DragIndicatorIcon, RefreshIcon, VisibilityOutlinedIcon as VisibilityIcon, VisibilityOffOutlinedIcon as VisibilityOffIcon } from "@nodetool-ai/ui/icons";
 import type { LayerWorkflowBinding } from "@nodetool-ai/image-editor";
 
@@ -15,19 +14,16 @@ import {
   BORDER_RADIUS,
   Box,
   Caption,
-  EYEBROW,
   EditorButton,
   FlexColumn,
   FlexRow,
-  ICON_SIZE,
   MagicGenerationFill,
   SPACING,
   ScrollArea,
   SelectableListItem,
   Text,
   TextArea,
-  ToolbarIconButton,
-  getSpacingPx
+  ToolbarIconButton
 } from "@nodetool-ai/ui";
 import { useSketchStore } from "../state/useSketchStore.js";
 import { useSketchSessionStore } from "../../stores/SketchSessionStore.js";
@@ -39,9 +35,6 @@ import type { Layer } from "../types/index.js";
 
 /** Width of the column beside the canvas, in px. */
 export const SIMPLE_SIDEBAR_WIDTH = 300;
-
-const THUMBNAIL_WIDTH = 56;
-const THUMBNAIL_HEIGHT = 40;
 
 const isRunning = (binding: LayerWorkflowBinding | undefined): boolean =>
   binding?.status === "queued" || binding?.status === "generating";
@@ -76,16 +69,25 @@ const SimpleLayerRow = memo(function SimpleLayerRow({
   onTouchDrag
 }: SimpleLayerRowProps) {
   const { t } = useTranslation();
-  const theme = useTheme();
   const image = getLayerThumbnailLocator(layer);
   const hidden = layer.visible === false;
   const visibilityLabel = hidden
     ? t("i18n-next4.sketch.simple.showLayer", { name: layer.name })
     : t("i18n-next4.sketch.simple.hideLayer", { name: layer.name });
 
+  const rowClass = [
+    "sketch-simple__layer",
+    "nt-sketch-simple-layer",
+    active ? "nt-sketch-simple-layer--active" : "",
+    dropPosition === "before" ? "nt-sketch-simple-layer--drop-before" : "",
+    dropPosition === "after" ? "nt-sketch-simple-layer--drop-after" : ""
+  ]
+    .filter(Boolean)
+    .join(" ");
+
   return (
     <SelectableListItem
-      className="sketch-simple__layer"
+      className={rowClass}
       data-testid="sketch-simple-layer"
       data-sketch-layer-id={layer.id}
       selected={active}
@@ -99,44 +101,24 @@ const SimpleLayerRow = memo(function SimpleLayerRow({
       paddingX={SPACING.sm}
       paddingY={SPACING.sm}
       gap={SPACING.md}
-      sx={{
-        border: `1px solid ${active ? theme.vars.palette.primary.main : theme.vars.palette.divider}`,
-        borderRadius: BORDER_RADIUS.lg,
-        cursor: "grab",
-        boxShadow: dropPosition === "before" || dropPosition === "after"
-          ? `inset 0 ${dropPosition === "before" ? "" : "-"}${getSpacingPx(SPACING.micro)} 0 ${theme.vars.palette.primary.main}`
-          : undefined,
-        backgroundColor: active
-          ? `rgba(${theme.vars.palette.primary.mainChannel} / 0.12)`
-          : theme.vars.palette.background.paper
-      }}
     >
       <Box
         component="span"
+        className="nt-sketch-simple-layer__grip"
         onPointerDown={(event) => onTouchDrag(event, layer.id)}
         onPointerMove={(event) => onTouchDrag(event, layer.id)}
         onPointerUp={(event) => onTouchDrag(event, layer.id)}
         onPointerCancel={(event) => onTouchDrag(event, layer.id)}
         onLostPointerCapture={(event) => onTouchDrag(event, layer.id)}
-        sx={{
-          display: "inline-flex",
-          flexShrink: 0,
-          touchAction: "none"
-        }}
       >
         <DragIndicatorIcon size="sm" tone="muted" />
       </Box>
       <Box
-        sx={{
-          position: "relative",
-          flexShrink: 0,
-          width: THUMBNAIL_WIDTH,
-          height: THUMBNAIL_HEIGHT,
-          borderRadius: BORDER_RADIUS.md,
-          overflow: "hidden",
-          backgroundColor: theme.vars.palette.action.hover,
-          opacity: hidden ? 0.4 : 1
-        }}
+        className={
+          hidden
+            ? "nt-sketch-simple-layer__thumb nt-sketch-simple-layer__thumb--hidden"
+            : "nt-sketch-simple-layer__thumb"
+        }
       >
         {image && (
           <ResponsiveImage
@@ -145,7 +127,7 @@ const SimpleLayerRow = memo(function SimpleLayerRow({
             alt=""
             fit="contain"
             draggable={false}
-            sx={{ width: "100%", height: "100%" }}
+            className="nt-sketch-simple-layer__thumb-img"
           />
         )}
         {generating && <MagicGenerationFill borderRadius={BORDER_RADIUS.md} />}
@@ -155,14 +137,15 @@ const SimpleLayerRow = memo(function SimpleLayerRow({
         weight={500}
         truncate
         color={hidden ? "secondary" : undefined}
-        sx={{ flex: 1, minWidth: 0 }}
+        className="nt-sketch-simple-layer__name"
       >
         {layer.name}
       </Text>
       {generated && (
         <AutoAwesomeIcon
           aria-label={t("i18n-next4.sketch.simple.generatedLayer")}
-          sx={{ fontSize: ICON_SIZE.sm, color: "primary.main", flexShrink: 0 }}
+          size="sm"
+          className="nt-sketch-simple-layer__gen-icon"
         />
       )}
       <ToolbarIconButton
@@ -193,7 +176,6 @@ const LayerPromptCard = memo(function LayerPromptCard({
   onOpenExpert
 }: LayerPromptCardProps) {
   const { t } = useTranslation();
-  const theme = useTheme();
   const patchBinding = useSketchSessionStore((s) => s.patchBinding);
   const { directGeneration } = useSketchSlots();
   const workflowBound = !binding.kind || binding.kind === "workflow";
@@ -204,17 +186,11 @@ const LayerPromptCard = memo(function LayerPromptCard({
 
   return (
     <FlexColumn
-      className="sketch-simple__prompt"
+      className="sketch-simple__prompt nt-sketch-simple-prompt"
       data-testid="sketch-simple-prompt"
       gap={SPACING.md}
-      sx={{
-        p: SPACING.lg,
-        border: `1px solid ${theme.vars.palette.divider}`,
-        borderRadius: BORDER_RADIUS.lg,
-        backgroundColor: theme.vars.palette.background.paper
-      }}
     >
-      <FlexRow align="center" gap={SPACING.xs} sx={{ color: "primary.main" }}>
+      <FlexRow align="center" gap={SPACING.xs} className="nt-sketch-simple-prompt__header">
         <AutoAwesomeIcon size="sm" />
         <Text size="small" weight={600} color="inherit">
           {t("i18n-next4.sketch.simple.layerPrompt")}
@@ -294,7 +270,6 @@ export const SimpleSketchSidebar = memo(function SimpleSketchSidebar({
   sheet = false
 }: SimpleSketchSidebarProps) {
   const { t } = useTranslation();
-  const theme = useTheme();
   const layers = useSketchStore((s) => s.document.layers);
   const activeLayerId = useSketchStore((s) => s.document.activeLayerId);
   const setActiveLayer = useSketchStore((s) => s.setActiveLayer);
@@ -321,25 +296,18 @@ export const SimpleSketchSidebar = memo(function SimpleSketchSidebar({
 
   return (
     <FlexColumn
-      className="sketch-simple__sidebar"
+      className={
+        sheet
+          ? "sketch-simple__sidebar nt-sketch-simple-sidebar nt-sketch-simple-sidebar--sheet"
+          : "sketch-simple__sidebar nt-sketch-simple-sidebar"
+      }
       data-testid="sketch-simple-sidebar"
       gap={0}
-      sx={
-        sheet
-          ? { minHeight: 0 }
-          : {
-              width: SIMPLE_SIDEBAR_WIDTH,
-              flexShrink: 0,
-              minHeight: 0,
-              borderLeft: `1px solid ${theme.vars.palette.divider}`,
-              backgroundColor: theme.vars.palette.background.default
-            }
-      }
     >
-      <ScrollArea sx={{ flex: 1, minHeight: 0 }}>
-        <FlexColumn gap={SPACING.lg} sx={{ p: SPACING.lg }}>
+      <ScrollArea className="nt-sketch-simple-sidebar__scroll">
+        <FlexColumn gap={SPACING.lg} className="nt-sketch-simple-sidebar__content">
           <FlexRow align="center" justify="space-between">
-            <Text size="small" weight={600} color="secondary" sx={EYEBROW}>
+            <Text size="small" weight={600} color="secondary" className="nt-sketch-simple-sidebar__eyebrow">
               {t("i18n-next4.sketch.layers")}
             </Text>
             <ToolbarIconButton

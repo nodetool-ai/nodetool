@@ -5,7 +5,8 @@ import { DashboardOutlinedIcon, ArrowDropDownIcon, CheckIcon, RestartAltIcon, Sa
 
 import type { DockLayoutState } from "./DockLayoutStore.js";
 import type { DockPanelRegistration } from "./DockLayout.js";
-import { AlertBanner, ContextMenu, Dialog, EditorButton, FlexColumn, ListSubheader, MenuItemPrimitive, SPACING, TextInput } from "@nodetool-ai/ui";
+import { AlertBanner, ContextMenu, Dialog, EditorButton, FlexColumn, MenuItemPrimitive, SPACING, TextInput } from "@nodetool-ai/ui";
+import "../styles.css";
 import { useOptionalHost } from "../host.js";
 
 /** A way of working the editor offers above its layouts, e.g. video or DAW. */
@@ -82,15 +83,15 @@ export function DockLayoutMenu({ store, panels, workspaces, onError, renderError
     {!dialog && banner}
     <EditorButton ref={button} size="small" data-dock-layout-menu aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(true)}
       startIcon={<DashboardOutlinedIcon />} endIcon={<ArrowDropDownIcon />}
-      sx={{ color: "text.secondary", "&:hover": { color: "text.primary" } }}>
+      className="nt-editor-kit-layout-trigger">
       {workspaces?.find((entry) => entry.selected)?.label ?? current ?? t("batch2_2.layout.layout")}
     </EditorButton>
     <ContextMenu open={open} anchorEl={button.current} onClose={close} aria-label={t("batch2_2.layout.layout")}>
-      {workspaces && workspaces.length > 0 && <ListSubheader>{t("i18n-next6.topBar.workspace")}</ListSubheader>}
+      {workspaces && workspaces.length > 0 && <li role="presentation" className="nt-editor-kit-menu-subheader">{t("i18n-next6.topBar.workspace")}</li>}
       {workspaces?.map((entry) => <MenuItemPrimitive key={entry.id} label={entry.label} selected={entry.selected}
         icon={entry.selected ? <CheckIcon /> : <span />} shortcut={entry.shortcut}
         onClick={() => { close(); entry.onSelect(); }} />)}
-      <ListSubheader>{t("batch2_2.layout.layouts")}</ListSubheader>
+      <li role="presentation" className="nt-editor-kit-menu-subheader">{t("batch2_2.layout.layouts")}</li>
       {[...model.presets, ...customLayouts.map((entry) => entry.name)].map((layoutName) => <MenuItemPrimitive key={layoutName}
         label={layoutName} selected={layoutName === current} icon={layoutName === current ? <CheckIcon /> : <span />}
         onClick={() => { close(); act(() => store.getState().selectLayout(layoutName)); }} />)}
@@ -103,7 +104,7 @@ export function DockLayoutMenu({ store, panels, workspaces, onError, renderError
       <MenuItemPrimitive label={t("batch2_2.layout.delete")} icon={<DeleteOutlineIcon />} color="error" disabled={!custom}
         tooltip={custom ? undefined : t("batch2_2.layout.builtInDeleteError")}
         onClick={() => { close(); act(() => store.getState().deleteLayout(current ?? "")); }} />
-      {panels.length > 0 && <ListSubheader>{t("batch2_2.layout.panels")}</ListSubheader>}
+      {panels.length > 0 && <li role="presentation" className="nt-editor-kit-menu-subheader">{t("batch2_2.layout.panels")}</li>}
       {panels.map((panel) => {
         const shown = !hidden.includes(panel.id);
         return <MenuItemPrimitive key={panel.id} label={panel.title}

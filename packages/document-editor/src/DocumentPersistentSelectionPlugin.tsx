@@ -12,7 +12,7 @@ import {
   useState,
   type RefObject
 } from "react";
-import { createPortal } from "react-dom";
+import { Portal } from "@nodetool-ai/ui";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { mergeRegister } from "@lexical/utils";
 import {
@@ -313,8 +313,8 @@ export function DocumentPersistentSelectionPlugin({
     return null;
   }
 
-  return createPortal(
-    <>
+  return (
+    <Portal container={container}>
       {rects.map((rect, index) => (
         <div
           key={`${index}-${rect.top}-${rect.left}-${rect.width}-${rect.height}`}
@@ -328,8 +328,7 @@ export function DocumentPersistentSelectionPlugin({
           }}
         />
       ))}
-    </>,
-    container
+    </Portal>
   );
 }
 

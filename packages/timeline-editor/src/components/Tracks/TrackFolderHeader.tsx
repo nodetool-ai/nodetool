@@ -1,4 +1,5 @@
 import React, { useState } from "react";
+import "../../styles/tracksCore.css";
 import { useTranslation } from "react-i18next";
 import { FolderOutlinedIcon, KeyboardArrowDownIcon, KeyboardArrowRightIcon, MoreVertIcon } from "@nodetool-ai/ui/icons";
 import type { TimelineTrackFolder } from "@nodetool-ai/timeline";
@@ -10,7 +11,6 @@ import {
   FlexRow,
   InlineEditableText,
   MenuItemPrimitive,
-  SPACING,
   ToolbarIconButton
 } from "@nodetool-ai/ui";
 import { TRACK_FOLDER_HEIGHT_PX } from "./trackWindow.js";
@@ -39,14 +39,8 @@ export const TrackFolderHeader: React.FC<TrackFolderHeaderProps> = ({
       <FlexRow
         align="center"
         fullWidth
-        sx={{
-          height: TRACK_FOLDER_HEIGHT_PX,
-          px: SPACING.sm,
-          gap: SPACING.xs,
-          bgcolor: "action.hover",
-          borderBottom: 1,
-          borderColor: "divider"
-        }}
+        className="nt-timeline-track-folder-header"
+        style={{ height: TRACK_FOLDER_HEIGHT_PX }}
         data-testid={`track-folder-${folder.id}`}
       >
         <ToolbarIconButton
@@ -61,7 +55,7 @@ export const TrackFolderHeader: React.FC<TrackFolderHeaderProps> = ({
           aria-label={t(collapsed ? "i18n-next59.folder.expand" : "i18n-next59.folder.collapse", { name: folder.name })}
           aria-expanded={!collapsed}
           size="small"
-          sx={{ p: SPACING.none }}
+          className="nt-timeline-track-folder-btn"
         />
         <FolderOutlinedIcon fontSize="small" aria-hidden />
         <InlineEditableText
@@ -72,7 +66,7 @@ export const TrackFolderHeader: React.FC<TrackFolderHeaderProps> = ({
           ariaLabel={t("i18n-next59.folder.name", { name: folder.name })}
           title={t("i18n-next59.folder.renameHint")}
           displayAsInput
-          sx={{ flex: "1 1 auto", minWidth: 0 }}
+          className="nt-timeline-track-folder-name"
         />
         <Caption aria-label={t("i18n-next59.folder.trackCount", { count })}>({count})</Caption>
         <ToolbarIconButton
@@ -80,15 +74,14 @@ export const TrackFolderHeader: React.FC<TrackFolderHeaderProps> = ({
           onClick={(event) => setMenuAnchor(event.currentTarget)}
           aria-label={t("i18n-next59.folder.options", { name: folder.name })}
           size="small"
-          sx={{ p: SPACING.none }}
+          className="nt-timeline-track-folder-btn"
         />
       </FlexRow>
       <ContextMenu
         open={menuAnchor !== null}
         anchorEl={menuAnchor}
         onClose={() => setMenuAnchor(null)}
-        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-        transformOrigin={{ vertical: "top", horizontal: "left" }}
+        placement="bottom-right"
       >
         <MenuItemPrimitive
           label={t("i18n-next59.folder.rename")}

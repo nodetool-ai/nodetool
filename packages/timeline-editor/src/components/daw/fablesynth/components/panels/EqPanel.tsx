@@ -81,7 +81,7 @@ export function EqPanel({ adapter }: { adapter: FxPanelAdapter }) {
   };
 
   return (
-    <section className={`panel panel-eq${on ? '' : ' eq-bypassed'}`} style={{ gridArea: 'eq' }} aria-label={t("i18n-next15.wavetable.eqLabel")}>
+    <section className={`panel panel-eq nt-timeline-fs-area-eq${on ? '' : ' eq-bypassed'}`} aria-label={t("i18n-next15.wavetable.eqLabel")}>
       <div className="panel-head">
         {adapter.renderPower(prefix + "fx.eq.on")}
         <h2>EQ</h2>

@@ -26,12 +26,11 @@ import React, {
   useState
 } from "react";
 import { useSketchTranslation as useTranslation } from "../../i18n.js";
-import { useTheme } from "@nodetool-ai/ui/legacy";
 
 import { useSketchStore } from "../state/useSketchStore.js";
-import { Box, FONT_SIZE_SANS, TYPOGRAPHY, BORDER_RADIUS } from "@nodetool-ai/ui";
+import { Box, useColorScheme } from "@nodetool-ai/ui";
 import type { SketchGuide, SketchGuideOrientation } from "../types/index.js";
-import { SKETCH_RULER_SIZE_PX, SKETCH_Z_INDEX } from "../sketchStyles.js";
+import { SKETCH_RULER_SIZE_PX } from "../sketchStyles.js";
 import { SNAP_THRESHOLD_SCREEN_PX, snapValue } from "../snapping/moveSnap.js";
 import { docToViewport, rulerTickSpacing, viewportToDoc } from "./rulerMath.js";
 
@@ -164,7 +163,8 @@ function drawRuler(
 export const SketchRulersAndGuides = memo(function SketchRulersAndGuides() {
   const sketchInstance = useSketchInstance();
   const { t } = useTranslation();
-  const theme = useTheme();
+  const { mode, systemMode } = useColorScheme();
+  const colorSchemeKey = mode === "system" ? systemMode : mode;
   const rulersVisible = useSketchStore((s) => s.rulersVisible);
   const guidesVisible = useSketchStore((s) => s.guidesVisible);
   const guides = useSketchStore((s) => s.document.guides ?? EMPTY_GUIDES);
@@ -252,7 +252,7 @@ export const SketchRulersAndGuides = memo(function SketchRulersAndGuides() {
         cursorMarkY
       );
     }
-  }, [rulersVisible, size, topInset, docW, docH, zoom, pan, cursorMarkX, cursorMarkY, theme]);
+  }, [rulersVisible, size, topInset, docW, docH, zoom, pan, cursorMarkX, cursorMarkY, colorSchemeKey]);
 
   /** Document position under the pointer for a guide of `orientation`, or null when it would be discarded. */
   const resolveDragPosition = useCallback(
@@ -385,8 +385,6 @@ export const SketchRulersAndGuides = memo(function SketchRulersAndGuides() {
     onPointerCancel: handleDragCancel
   };
 
-  const guideColor = theme.vars.palette.info.main;
-  const snapColor = theme.vars.palette.secondary.main;
   const viewportX = (docX: number) => docToViewport(docX, docW, size.width, zoom, pan.x);
   const viewportY = (docY: number) => docToViewport(docY, docH, size.height, zoom, pan.y);
 
@@ -408,9 +406,19 @@ export const SketchRulersAndGuides = memo(function SketchRulersAndGuides() {
       return null;
     }
     const guideId = options.guideId;
+    const guideClass = [
+      "nt-sketch-guide",
+      isHorizontal ? "nt-sketch-guide--horizontal" : "nt-sketch-guide--vertical",
+      options.grabbable ? "nt-sketch-guide--grabbable" : "",
+      options.preview ? "nt-sketch-guide--preview" : "",
+      options.hidden ? "nt-sketch-guide--hidden" : ""
+    ]
+      .filter(Boolean)
+      .join(" ");
     return (
       <Box
         key={key}
+        className={guideClass}
         data-testid={options.preview ? "sketch-guide-preview" : "sketch-guide"}
         data-orientation={orientation}
         data-position={position}
@@ -433,28 +441,11 @@ export const SketchRulersAndGuides = memo(function SketchRulersAndGuides() {
             : undefined
         }
         {...(options.grabbable ? dragHandlers : {})}
-        sx={{
-          position: "absolute",
-          pointerEvents: options.grabbable ? "auto" : "none",
-          cursor: options.grabbable
-            ? isHorizontal
-              ? "row-resize"
-              : "col-resize"
-            : undefined,
-          touchAction: "none",
-          ...(isHorizontal
-            ? { left: 0, right: 0, top: at - GUIDE_GRAB_PX / 2, height: GUIDE_GRAB_PX }
-            : { top: 0, bottom: 0, left: at - GUIDE_GRAB_PX / 2, width: GUIDE_GRAB_PX }),
-          "&::after": {
-            content: '""',
-            position: "absolute",
-            backgroundColor: guideColor,
-            opacity: options.hidden ? 0 : options.preview ? 0.7 : 1,
-            ...(isHorizontal
-              ? { left: 0, right: 0, top: Math.floor(GUIDE_GRAB_PX / 2), height: "1px" }
-              : { top: 0, bottom: 0, left: Math.floor(GUIDE_GRAB_PX / 2), width: "1px" })
-          }
-        }}
+        style={
+          isHorizontal
+            ? { top: at - GUIDE_GRAB_PX / 2 }
+            : { left: at - GUIDE_GRAB_PX / 2 }
+        }
       />
     );
   };
@@ -462,31 +453,11 @@ export const SketchRulersAndGuides = memo(function SketchRulersAndGuides() {
   const draggingId = drag?.kind === "move" ? drag.id : null;
   const showGuides = guidesVisible || drag !== null;
 
-  const rulerSx = {
-    position: "absolute" as const,
-    display: "block",
-    backgroundColor: theme.vars.palette.background.default,
-    color: theme.vars.palette.text.secondary,
-    fontFamily: TYPOGRAPHY.mono.code.fontFamily,
-    fontSize: FONT_SIZE_SANS.caption,
-    lineHeight: 1,
-    pointerEvents: "auto" as const,
-    touchAction: "none",
-    userSelect: "none" as const
-  };
-
   return (
     <Box
       ref={rootRef}
-      className="sketch-rulers-and-guides"
+      className="sketch-rulers-and-guides nt-sketch-rulers-and-guides"
       data-testid="sketch-rulers-and-guides"
-      sx={{
-        position: "absolute",
-        inset: 0,
-        overflow: "hidden",
-        pointerEvents: "none",
-        zIndex: SKETCH_Z_INDEX.rulers
-      }}
     >
       {showGuides &&
         guides.map((g) =>
@@ -511,19 +482,10 @@ export const SketchRulersAndGuides = memo(function SketchRulersAndGuides() {
         })}
       {drag && drag.position !== null && (
         <Box
-          sx={{
-            position: "absolute",
+          className="nt-sketch-guide-readout"
+          style={{
             left: drag.pointer.x + 12,
-            top: drag.pointer.y + 12,
-            px: 0.5,
-            borderRadius: BORDER_RADIUS.xs,
-            backgroundColor: theme.vars.palette.background.default,
-            border: `1px solid ${theme.vars.palette.divider}`,
-            color: theme.vars.palette.text.primary,
-            fontFamily: TYPOGRAPHY.mono.code.fontFamily,
-            fontSize: FONT_SIZE_SANS.caption,
-            whiteSpace: "nowrap",
-            pointerEvents: "none"
+            top: drag.pointer.y + 12
           }}
         >
           {drag.orientation === "horizontal" ? "Y" : "X"}: {drag.position} px
@@ -532,40 +494,26 @@ export const SketchRulersAndGuides = memo(function SketchRulersAndGuides() {
 
       {snapLines?.x != null && (
         <Box
+          className="nt-sketch-snap-line nt-sketch-snap-line--vertical"
           data-testid="sketch-snap-line"
           data-orientation="vertical"
-          sx={{
-            position: "absolute",
-            top: 0,
-            bottom: 0,
-            left: Math.round(viewportX(snapLines.x)),
-            width: "1px",
-            backgroundColor: snapColor,
-            pointerEvents: "none"
-          }}
+          style={{ left: Math.round(viewportX(snapLines.x)) }}
         />
       )}
       {snapLines?.y != null && (
         <Box
+          className="nt-sketch-snap-line nt-sketch-snap-line--horizontal"
           data-testid="sketch-snap-line"
           data-orientation="horizontal"
-          sx={{
-            position: "absolute",
-            left: 0,
-            right: 0,
-            top: Math.round(viewportY(snapLines.y)),
-            height: "1px",
-            backgroundColor: snapColor,
-            pointerEvents: "none"
-          }}
+          style={{ top: Math.round(viewportY(snapLines.y)) }}
         />
       )}
 
       {rulersVisible && (
         <>
-          <Box
-            component="canvas"
+          <canvas
             ref={topRef}
+            className="nt-sketch-ruler nt-sketch-ruler--top"
             data-testid="sketch-ruler-top"
             aria-label={t("i18n-next52.sketch.guides.horizontal")}
             onPointerDown={(e: React.PointerEvent<HTMLElement>) =>
@@ -577,19 +525,11 @@ export const SketchRulersAndGuides = memo(function SketchRulersAndGuides() {
               })
             }
             {...dragHandlers}
-            sx={{
-              ...rulerSx,
-              top: topInset,
-              left: RULER,
-              width: `calc(100% - ${RULER}px)`,
-              height: RULER,
-              borderBottom: `1px solid ${theme.vars.palette.divider}`,
-              cursor: "row-resize"
-            }}
+            style={{ top: topInset }}
           />
-          <Box
-            component="canvas"
+          <canvas
             ref={leftRef}
+            className="nt-sketch-ruler nt-sketch-ruler--left"
             data-testid="sketch-ruler-left"
             aria-label={t("i18n-next52.sketch.guides.vertical")}
             onPointerDown={(e: React.PointerEvent<HTMLElement>) =>
@@ -601,26 +541,14 @@ export const SketchRulersAndGuides = memo(function SketchRulersAndGuides() {
               })
             }
             {...dragHandlers}
-            sx={{
-              ...rulerSx,
+            style={{
               top: topInset + RULER,
-              left: 0,
-              width: RULER,
-              height: `calc(100% - ${topInset + RULER}px)`,
-              borderRight: `1px solid ${theme.vars.palette.divider}`,
-              cursor: "col-resize"
+              height: `calc(100% - ${topInset + RULER}px)`
             }}
           />
           <Box
-            sx={{
-              ...rulerSx,
-              top: topInset,
-              left: 0,
-              width: RULER,
-              height: RULER,
-              borderRight: `1px solid ${theme.vars.palette.divider}`,
-              borderBottom: `1px solid ${theme.vars.palette.divider}`
-            }}
+            className="nt-sketch-ruler nt-sketch-ruler--corner"
+            style={{ top: topInset }}
           />
         </>
       )}

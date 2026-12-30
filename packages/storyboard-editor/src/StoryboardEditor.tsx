@@ -50,6 +50,7 @@ import {
 } from "./StoryboardStore.js";
 import { connectStoryboard } from "./sync.js";
 import { storyboardLocale } from "./locales.js";
+import "./styles.css";
 
 export interface StoryboardViewProps {
   readonly instance: StoryboardInstance;
@@ -182,16 +183,7 @@ function DefaultLayout({
           }
         />
       ) : null}
-      <FlexRow
-        gap={SPACING.lg}
-        sx={{
-          flex: 1,
-          minWidth: 0,
-          minHeight: 0,
-          alignItems: "stretch",
-          flexDirection: { xs: "column", md: "row" }
-        }}
-      >
+      <FlexRow gap={SPACING.lg} className="nt-storyboard-layout">
         <StoryboardShots {...props} slots={slots} />
         {Assistant && <Assistant {...props} />}
       </FlexRow>

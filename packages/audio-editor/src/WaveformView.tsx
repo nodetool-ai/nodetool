@@ -1,4 +1,8 @@
-import { useTheme } from "@nodetool-ai/ui/legacy";
+import {
+  TOKEN_FONT_FAMILIES,
+  TOKEN_ICON_SIZE,
+  useDrawPalette
+} from "@nodetool-ai/ui";
 import "./styles.css";
 import {
   memo,
@@ -109,7 +113,7 @@ const WaveformView = memo(function WaveformView({
   onSelectionChange,
   onSeek
 }: WaveformViewProps) {
-  const theme = useTheme();
+  const palette = useDrawPalette();
   const containerRef = useRef<HTMLDivElement>(null);
   const innerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -123,8 +127,11 @@ const WaveformView = memo(function WaveformView({
     [sample]
   );
 
-  const waveColor = theme.palette.grey[300];
-  const midColor = theme.palette.grey[700];
+  const waveColor = palette.grey[300];
+  const midColor = palette.grey[700];
+  const rulerColor = palette.textSecondary;
+  const rulerLineColor = palette.divider;
+  const rulerBackground = palette.surface;
 
   const draw = useCallback(() => {
     const canvas = canvasRef.current;
@@ -172,14 +179,11 @@ const WaveformView = memo(function WaveformView({
     );
     const waveformHeight = Math.max(1, height - RULER_HEIGHT);
 
-    // Canvas cannot read CSS variables, so resolve the active color scheme's
-    // palette from the container.
     const computed = getComputedStyle(container);
-    const rulerColor = computed.getPropertyValue("--palette-text-secondary");
-    const rulerLineColor = computed.getPropertyValue("--palette-divider");
-    const rulerBackground = computed.getPropertyValue(
-      "--palette-background-paper"
-    );
+    const rulerFont =
+      computed.fontSize && computed.fontFamily
+        ? `${computed.fontSize} ${computed.fontFamily}`
+        : `${TOKEN_ICON_SIZE.xs - 3}px ${TOKEN_FONT_FAMILIES.mono}`;
 
     ctx.fillStyle = rulerBackground;
     ctx.fillRect(0, 0, viewportWidth, RULER_HEIGHT);
@@ -187,7 +191,7 @@ const WaveformView = memo(function WaveformView({
     const tickInterval = chooseTickInterval(pixelsPerSecond);
     ctx.strokeStyle = rulerLineColor;
     ctx.fillStyle = rulerColor;
-    ctx.font = `${theme.fontSizeSmaller} ${theme.fontFamily2}`;
+    ctx.font = rulerFont;
     ctx.textBaseline = "top";
     ctx.beginPath();
     ctx.moveTo(0, RULER_HEIGHT - 0.5);
@@ -264,8 +268,9 @@ const WaveformView = memo(function WaveformView({
     pixelsPerSecond,
     waveColor,
     midColor,
-    theme.fontSizeSmaller,
-    theme.fontFamily2
+    rulerColor,
+    rulerLineColor,
+    rulerBackground
   ]);
 
   const drawRef = useRef(draw);

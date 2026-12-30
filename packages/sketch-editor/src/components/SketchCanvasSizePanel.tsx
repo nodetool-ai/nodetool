@@ -13,20 +13,16 @@ import { useSketchTranslation as useTranslation } from "../i18n.js";
 
 import { CheckIcon, CropOriginalIcon as AspectRatioIcon, TvIcon as ResolutionIcon } from "@nodetool-ai/ui/icons";
 import { CANVAS_PRESETS } from "./types/index.js";
-import { sketchFieldSx, SKETCH_COLORS } from "./sketchStyles.js";
 import {
   FlexColumn,
   FlexRow,
+  LabeledSwitch,
   StateIconButton,
   Text,
   Tooltip,
   SelectField,
   Box,
-  Switch,
-  NumberField,
-  FONT_SIZE_SANS,
-  SPACING,
-  getSpacingPx
+  NumberField
 } from "@nodetool-ai/ui";
 import { MediaControlChip, MediaAspectRatioMenu, MediaOptionMenu, type MediaOption } from "@nodetool-ai/ui";
 import {
@@ -63,20 +59,6 @@ function quickCycleDirectionForArrowKey(key: string): -1 | 1 | null {
   }
   return null;
 }
-
-const dimensionFieldSx = {
-  flex: 1,
-  minWidth: 0,
-  "& .MuiInputBase-root": {
-    ...sketchFieldSx,
-    fontSize: FONT_SIZE_SANS.label,
-    height: "28px"
-  },
-  "& .MuiInputBase-input": {
-    padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.md)}`
-  },
-  "& .MuiInputLabel-root": { fontSize: FONT_SIZE_SANS.label }
-} as const;
 
 interface SketchCanvasSizePanelProps {
   canvasWidth: number;
@@ -201,31 +183,26 @@ const SketchCanvasSizePanel: React.FC<SketchCanvasSizePanelProps> = ({
 
   return (
     <FlexColumn className="sketch-canvas-size-panel" padding={1} gap={1}>
-      <FlexRow align="center" justify="space-between" sx={{ minHeight: 32 }}>
-        <Text sx={{ fontSize: FONT_SIZE_SANS.label, color: SKETCH_COLORS.textMuted }}>
-          {t("i18n-next52.sketch.canvas.resizeHandles")}
-        </Text>
-        <Tooltip
-          title={
-            canvasResizeHandlesEnabled
-              ? t("i18n-next52.sketch.canvas.hideResizeHandles")
-              : t("i18n-next52.sketch.canvas.showResizeHandles")
-          }
-          placement="left"
-        >
-          <Switch
+      <Tooltip
+        title={
+          canvasResizeHandlesEnabled
+            ? t("i18n-next52.sketch.canvas.hideResizeHandles")
+            : t("i18n-next52.sketch.canvas.showResizeHandles")
+        }
+        placement="left"
+      >
+        <div className="nt-sketch-canvas-size__toggle-row">
+          <LabeledSwitch
             size="small"
+            label={t("i18n-next52.sketch.canvas.resizeHandles")}
             checked={canvasResizeHandlesEnabled}
-            onChange={(_, checked) => onCanvasResizeHandlesEnabledChange(checked)}
-            inputProps={{
-              "aria-label": t("i18n-next52.sketch.canvas.toggleResizeHandles")
-            }}
+            onChange={onCanvasResizeHandlesEnabledChange}
           />
-        </Tooltip>
-      </FlexRow>
+        </div>
+      </Tooltip>
 
       <Box
-        sx={{ width: "100%", mt: 0.5 }}
+        className="nt-sketch-canvas-size__preset-wrap"
         onKeyDownCapture={handleCanvasPresetQuickCycleKeyDownCapture}
         onWheelCapture={handleCanvasPresetQuickCycleWheelCapture}
       >
@@ -254,8 +231,8 @@ const SketchCanvasSizePanel: React.FC<SketchCanvasSizePanelProps> = ({
         />
       </Box>
 
-      <FlexColumn gap={0.5} sx={{ mt: 2 }}>
-        <Text sx={{ fontSize: FONT_SIZE_SANS.label, color: SKETCH_COLORS.textMuted }}>
+      <FlexColumn gap={0.5} className="nt-sketch-canvas-size__section">
+        <Text className="nt-sketch-canvas-size__label">
           {t("i18n-next52.sketch.canvas.aspectResolution")}
         </Text>
         <FlexRow align="center" gap={0.5}>
@@ -293,29 +270,31 @@ const SketchCanvasSizePanel: React.FC<SketchCanvasSizePanelProps> = ({
         />
       </FlexColumn>
 
-      <FlexRow align="center" gap={1} sx={{ mt: 2 }}>
+      <FlexRow align="center" gap={1} className="nt-sketch-canvas-size__section">
         <NumberField
-          size="small"
+          density="compact"
+          appearance="subtle"
           label={t("i18n-next52.sketch.canvas.width")}
           value={customWidth}
           onChange={(e) => setCustomWidth(e.target.value)}
           min={1}
           max={4096}
           step={1}
-          sx={dimensionFieldSx}
+          className="nt-sketch-canvas-size__dimension-field"
         />
-        <Text sx={{ fontSize: FONT_SIZE_SANS.label, color: SKETCH_COLORS.textFaint }}>
+        <Text className="nt-sketch-canvas-size__label">
           ×
         </Text>
         <NumberField
-          size="small"
+          density="compact"
+          appearance="subtle"
           label={t("i18n-next52.sketch.canvas.height")}
           value={customHeight}
           onChange={(e) => setCustomHeight(e.target.value)}
           min={1}
           max={4096}
           step={1}
-          sx={dimensionFieldSx}
+          className="nt-sketch-canvas-size__dimension-field"
         />
         <StateIconButton
           icon={<CheckIcon size="md" />}
@@ -326,7 +305,7 @@ const SketchCanvasSizePanel: React.FC<SketchCanvasSizePanelProps> = ({
           color="primary"
           disabled={!canvasCustomSizeApply.dirty}
           size="small"
-          sx={{ flexShrink: 0 }}
+          className="nt-sketch-canvas-size__apply-btn"
         />
       </FlexRow>
     </FlexColumn>

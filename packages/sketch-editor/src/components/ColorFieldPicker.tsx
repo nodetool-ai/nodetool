@@ -15,7 +15,7 @@
 import React, { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useSketchTranslation as useTranslation } from "../i18n.js";
 
-import { Box, FlexColumn, BORDER_RADIUS } from "@nodetool-ai/ui";
+import { Box, FlexColumn } from "@nodetool-ai/ui";
 import { parseColorToRgba, rgbaToCss, rgbToHsv, hsvToRgb } from "./types/index.js";
 
 /** Below this saturation/value, hue is ambiguous — don't resync from color. */
@@ -106,11 +106,11 @@ const ColorFieldPickerInner: React.FC<ColorFieldPickerProps> = ({
   const hueLeftPct = (localHue / 360) * 100;
 
   return (
-    <FlexColumn gap={1} sx={{ width: "100%", userSelect: "none" }}>
+    <FlexColumn gap={1} className="nt-sketch-color-field">
       {/* Saturation (x) × value (y) square */}
       <Box
         ref={svRef}
-        className="color-field__sv"
+        className="color-field__sv nt-sketch-color-field__sv"
         role="group"
         aria-label={t("screens4_24.sketch.colorPicker.saturationBrightness")}
         tabIndex={0}
@@ -138,45 +138,18 @@ const ColorFieldPickerInner: React.FC<ColorFieldPickerProps> = ({
           draggingSv.current = true;
           svFromXY(e.clientX, e.clientY);
         }}
-        sx={{
-          position: "relative",
-          width: "100%",
-          height: 140,
-          borderRadius: BORDER_RADIUS.sm,
-          overflow: "hidden",
-          cursor: "crosshair",
-          flexShrink: 0
-        }}
       >
         <Box
-          sx={{ position: "absolute", inset: 0, backgroundColor: huePureCss }}
+          className="nt-sketch-color-field__layer nt-sketch-color-field__layer--base"
+          style={{ "--nt-sketch-hue-pure": huePureCss } as React.CSSProperties}
         />
+        <Box className="nt-sketch-color-field__layer nt-sketch-color-field__layer--white" />
+        <Box className="nt-sketch-color-field__layer nt-sketch-color-field__layer--black" />
         <Box
-          sx={{
-            position: "absolute",
-            inset: 0,
-            background: "linear-gradient(to right, #fff 0%, transparent 100%)"
-          }}
-        />
-        <Box
-          sx={{
-            position: "absolute",
-            inset: 0,
-            background: "linear-gradient(to top, #000 0%, transparent 100%)"
-          }}
-        />
-        <Box
-          sx={{
-            position: "absolute",
+          className="nt-sketch-color-field__sv-cursor"
+          style={{
             left: `${cursorLeftPct}%`,
-            top: `${cursorTopPct}%`,
-            width: 12,
-            height: 12,
-            borderRadius: BORDER_RADIUS.circle,
-            border: "2px solid #fff",
-            boxShadow: "0 0 0 1px rgba(0,0,0,0.5)",
-            transform: "translate(-50%, -50%)",
-            pointerEvents: "none"
+            top: `${cursorTopPct}%`
           }}
         />
       </Box>
@@ -184,7 +157,7 @@ const ColorFieldPickerInner: React.FC<ColorFieldPickerProps> = ({
       {/* Linear hue strip */}
       <Box
         ref={hueRef}
-        className="color-field__hue"
+        className="color-field__hue nt-sketch-color-field__hue"
         role="slider"
         aria-label={t("screens4_24.sketch.colorPicker.hue")}
         aria-valuemin={0}
@@ -214,31 +187,13 @@ const ColorFieldPickerInner: React.FC<ColorFieldPickerProps> = ({
           draggingHue.current = true;
           hueFromX(e.clientX);
         }}
-        sx={{
-          position: "relative",
-          width: "100%",
-          height: 12,
-          borderRadius: BORDER_RADIUS.sm,
-          cursor: "pointer",
-          flexShrink: 0,
-          background:
-            "linear-gradient(to right, #f00 0%, #ff0 17%, #0f0 33%, #0ff 50%, #00f 67%, #f0f 83%, #f00 100%)"
-        }}
       >
         <Box
-          sx={{
-            position: "absolute",
-            top: "50%",
+          className="nt-sketch-color-field__hue-thumb"
+          style={{
             left: `${hueLeftPct}%`,
-            width: 14,
-            height: 14,
-            borderRadius: BORDER_RADIUS.circle,
-            backgroundColor: huePureCss,
-            border: "2px solid #fff",
-            boxShadow: "0 0 0 1px rgba(0,0,0,0.5)",
-            transform: "translate(-50%, -50%)",
-            pointerEvents: "none"
-          }}
+            "--nt-sketch-hue-pure": huePureCss
+          } as React.CSSProperties}
         />
       </Box>
     </FlexColumn>

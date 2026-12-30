@@ -10,7 +10,7 @@ import {
   ToolbarIconButton,
   EmptyState,
   SPACING,
-  selectableRowStyles
+  cn
 } from "@nodetool-ai/ui";
 import {
   useScriptStore,
@@ -73,10 +73,10 @@ const TakeRow = ({
       gap={SPACING.sm}
       fullWidth
       aria-current={isCurrent ? "true" : undefined}
-      sx={(theme) => ({
-        ...selectableRowStyles(theme, { selected: isCurrent }),
-        px: SPACING.xs
-      })}
+      className={cn(
+        "nt-script-take-row",
+        isCurrent && "nt-script-take-row--current"
+      )}
     >
       <ToolbarIconButton
         tooltip={t(
@@ -93,12 +93,12 @@ const TakeRow = ({
           />
         }
       />
-      <FlexColumn gap={SPACING.none} style={{ flex: 1, minWidth: 0 }}>
+      <FlexColumn gap={SPACING.none} className="nt-script-take-meta">
         <Text
           size="small"
           truncate
           title={take.textSnapshot}
-          sx={{ fontStyle: "italic" }}
+          className="nt-script-take-quote"
         >
           {take.textSnapshot || t("i18n-next62.scriptTakeGallery.empty")}
         </Text>
@@ -159,7 +159,7 @@ const ScriptTakeGallery = ({
   const { t } = useTranslation();
   if (takes.length === 0) {
     return (
-      <Box sx={{ minWidth: 260, padding: SPACING.md }}>
+      <Box className="nt-script-take-gallery-empty">
         <EmptyState
           title={t("i18n-next62.scriptTakeGallery.noTakes")}
           description={t("i18n-next62.scriptTakeGallery.noTakesDescription")}
@@ -170,7 +170,7 @@ const ScriptTakeGallery = ({
   return (
     <FlexColumn
       gap={SPACING.xs}
-      sx={{ minWidth: 320, padding: SPACING.md }}
+      className="nt-script-take-gallery"
     >
       <Text size="smaller" color="secondary">
         {t("i18n-next62.scriptTakeGallery.takeCount", { count: takes.length })}

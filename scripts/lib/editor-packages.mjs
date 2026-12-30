@@ -15,9 +15,17 @@ export const WEB_EDITORS = {
   workflow: ["components/node_editor", "components/node", "components/node_types", "hooks/workflow"]
 };
 
+export const EDITOR_SHARED_PEERS = new Set([
+  "react", "react-dom", "zustand", "@tanstack/react-query", "i18next", "react-i18next"
+]);
+
+export const F1_ONLY_UI_PEERS = new Set([
+  "@mui/material", "@mui/system", "@mui/icons-material", "@emotion/react", "@emotion/styled"
+]);
+
 export const SHARED_PEERS = new Set([
-  "react", "react-dom", "@mui/material", "@mui/system", "@mui/icons-material", "@emotion/react", "@emotion/styled",
-  "zustand", "@tanstack/react-query", "i18next", "react-i18next"
+  ...EDITOR_SHARED_PEERS,
+  ...F1_ONLY_UI_PEERS
 ]);
 
 export const UI_FONTS = new Set(["@fontsource/inter", "@fontsource/jetbrains-mono"]);
@@ -46,7 +54,7 @@ export const BROWSER_LAYERS = {
   F4: ["F0"]
 };
 
-export const RESERVED_F1_PATTERN = /^(?:@base-ui\/|lucide-react(?:\/|$)|@radix-ui\/|@floating-ui\/)/;
+export const RESERVED_F1_PATTERN = /^(?:@mui\/|@emotion\/|@base-ui\/|lucide-react(?:\/|$)|@radix-ui\/|@floating-ui\/)/;
 
 export function isReservedF1Library(specifier) {
   return RESERVED_F1_PATTERN.test(specifier);

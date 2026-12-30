@@ -4,16 +4,13 @@
  * Dims the part of the viewport that falls outside the chosen aspect ratio,
  * so what is inside the frame is exactly what the render receives.
  */
-import { memo, useEffect, useRef, useState } from "react";
-import { useTheme } from "@nodetool-ai/ui/legacy";
+import { memo, useEffect, useRef, useState, type CSSProperties } from "react";
 
 import {
   Box,
   Caption,
-  BORDER_RADIUS,
-  SPACING,
-  Z_INDEX,
-  getSpacingPx
+  cn,
+  useDrawPalette
 } from "@nodetool-ai/ui";
 import { frameRect, type ShotSettings } from "./aiRender.js";
 
@@ -24,7 +21,7 @@ interface ShotFrameOverlayProps {
 }
 
 const ShotFrameOverlay = ({ shot, label }: ShotFrameOverlayProps) => {
-  const theme = useTheme();
+  const palette = useDrawPalette();
   const ref = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
 
@@ -49,41 +46,26 @@ const ShotFrameOverlay = ({ shot, label }: ShotFrameOverlayProps) => {
       ref={ref}
       aria-hidden
       data-testid="shot-frame-overlay"
-      sx={{
-        position: "absolute",
-        inset: 0,
-        overflow: "hidden",
-        pointerEvents: "none",
-        zIndex: Z_INDEX.base
-      }}
+      className="nt-model3d-shot-frame-overlay"
     >
       {size.width > 0 && (
         <Box
+          className={cn(
+            "nt-model3d-shot-frame",
+            cropped && "nt-model3d-shot-frame--cropped"
+          )}
           style={{
             left: frame.x,
             top: frame.y,
             width: frame.width,
             height: frame.height
           }}
-          sx={{
-            position: "absolute",
-            border: `1px solid ${theme.vars.palette.primary.main}`,
-            // One spread shadow dims everything outside the frame.
-            boxShadow: cropped
-              ? `0 0 0 100vmax ${theme.vars.palette.c_scrim}`
-              : "none"
-          }}
         >
           <Caption
-            sx={{
-              position: "absolute",
-              left: getSpacingPx(SPACING.xs),
-              bottom: getSpacingPx(SPACING.xs),
-              paddingInline: getSpacingPx(SPACING.xs),
-              borderRadius: BORDER_RADIUS.sm,
-              backgroundColor: theme.vars.palette.c_scrim,
-              color: theme.vars.palette.common.white
-            }}
+            className="nt-model3d-shot-frame-label"
+            style={
+              { "--nt-model3d-frame-label-color": palette.white } as CSSProperties
+            }
           >
             {label}
           </Caption>

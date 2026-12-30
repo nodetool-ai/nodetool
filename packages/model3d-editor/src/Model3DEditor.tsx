@@ -23,7 +23,6 @@ import type {
   ShotCamera,
   ViewportCapture
 } from "./slots.js";
-import { useTheme } from "@nodetool-ai/ui/legacy";
 import { useTranslation } from "react-i18next";
 import * as THREE from "three";
 import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
@@ -60,7 +59,8 @@ import {
   SaveStatus,
   SPACING,
   StatusDot,
-  AssistantToggle
+  AssistantToggle,
+  useDrawPalette
 } from "@nodetool-ai/ui";
 import type { DocumentBarRender } from "@nodetool-ai/ui";
 import {
@@ -389,7 +389,7 @@ const Model3DEditor = ({
     registerShortcut = registerLocalShortcut,
     download = downloadModel
   } = slots ?? {};
-  const theme = useTheme();
+  const drawPalette = useDrawPalette();
   const containerRef = useRef<HTMLDivElement>(null);
 
   // Persistent group that owns all editable content and is exported on save.
@@ -677,11 +677,11 @@ const Model3DEditor = ({
       return captureModelOnly(
         capture,
         root,
-        new THREE.Color(theme.palette.grey[900]),
+        new THREE.Color(drawPalette.grey[900]),
         pass
       );
     },
-    [root, theme, t]
+    [root, drawPalette, t]
   );
   const captureForAi = useCallback(
     (pass: CapturePass): ViewportCapture => {
@@ -696,13 +696,13 @@ const Model3DEditor = ({
       const image = captureModelOnly(
         capture,
         root,
-        new THREE.Color(theme.palette.grey[900]),
+        new THREE.Color(drawPalette.grey[900]),
         pass,
         crop
       );
       return { image, width: crop.width, height: crop.height };
     },
-    [root, theme, t, shot.aspect]
+    [root, drawPalette, t, shot.aspect]
   );
   const viewAspect = useCallback((): number => {
     const canvas = captureRef.current?.gl.domElement;
@@ -1662,26 +1662,26 @@ const Model3DEditor = ({
 
   const palette = useMemo(
     () => ({
-      accent: theme.palette.primary.main,
-      x: theme.palette.error.main,
-      y: theme.palette.success.main,
-      z: theme.palette.info.main,
-      gridCell: theme.palette.grey[800],
-      gridSection: theme.palette.grey[600],
-      wire: theme.palette.grey[100]
+      accent: drawPalette.primary,
+      x: drawPalette.error,
+      y: drawPalette.success,
+      z: drawPalette.info,
+      gridCell: drawPalette.grey[800],
+      gridSection: drawPalette.grey[600],
+      wire: drawPalette.grey[100]
     }),
-    [theme]
+    [drawPalette]
   );
 
   const gizmoPalette = useMemo(
     // The light icons are DOM elements, so they can use the theme's CSS
     // variables and follow the active color scheme.
     () => ({
-      accent: theme.vars.palette.primary.main,
-      surface: theme.vars.palette.background.paper,
-      border: theme.vars.palette.divider
+      accent: "var(--nt-color-primary)",
+      surface: "var(--nt-color-surface)",
+      border: "var(--nt-color-divider)"
     }),
-    [theme]
+    []
   );
 
   const selectLight = useCallback((uuid: string) => setSelectedUuid(uuid), []);
@@ -1889,10 +1889,10 @@ const Model3DEditor = ({
         exporting={isExporting}
         onExport={handleExport}
       />
-      <Toolbar className="editor-toolbar" sx={{ flexWrap: "wrap" }}>
+      <Toolbar className="nt-model3d-toolbar editor-toolbar">
         {!documentBar && (
           <>
-            <FlexRow align="center" gap={SPACING.xs} sx={{ minWidth: 0 }}>
+            <FlexRow align="center" gap={SPACING.xs} className="nt-model3d-toolbar-title">
               <Text
                 size="small"
                 weight={600}
@@ -2090,7 +2090,7 @@ const Model3DEditor = ({
           size="small"
         />
         {!documentBar && (
-          <FlexRow sx={{ marginLeft: "auto" }} gap={SPACING.xs} align="center">
+          <FlexRow className="nt-model3d-toolbar-end" gap={SPACING.xs} align="center">
             <ToolbarIconButton
               icon={<KeyboardIcon fontSize="small" />}
               tooltip={t(
@@ -2429,7 +2429,7 @@ const Model3DEditor = ({
                   <GizmoHelper alignment="bottom-right" margin={[72, 72]}>
                     <GizmoViewport
                       axisColors={[palette.x, palette.y, palette.z]}
-                      labelColor={theme.palette.common.black}
+                      labelColor={drawPalette.black}
                     />
                   </GizmoHelper>
                 </>

@@ -16,35 +16,22 @@ import React, {
 } from "react";
 import { useSketchTranslation as useTranslation } from "../i18n.js";
 import { AddOutlinedIcon as AddIcon, AddPhotoAlternateIcon, ExpandMoreIcon, UploadFileIcon, AutoAwesomeIcon, AutoFixHighIcon, ContentCopyIcon, LockIcon, CreateNewFolderIcon } from "@nodetool-ai/ui/icons";
-import {
-  SKETCH_CHECKERBOARD,
-  SKETCH_COLORS
-} from "./sketchStyles.js";
 import "../styles.css";
 
 import {
   FlexColumn,
   FlexRow,
   Box,
+  EditorButton,
   InspectorSelect,
   Tooltip,
   Divider,
   Text,
-  MOTION,
-  reducedMotion,
-  TYPOGRAPHY,
-  FONT_SIZE_SANS,
-  BORDER_RADIUS,
   ICON_SIZE,
   SPACING,
-  getSpacingPx,
-  Button,
   ContextMenu,
   MenuItemPrimitive,
-  ListItemIcon,
-  ListItemText,
   Slider,
-  MenuItem,
   DeleteButton,
   ToolbarIconButton
 } from "@nodetool-ai/ui";
@@ -156,53 +143,6 @@ function quickCycleDirectionForArrowKey(key: string): -1 | 1 | null {
   }
   return null;
 }
-
-/** Labeled layer-creation actions share a quiet row above the layer list. */
-const GENERATE_ACTION_SX = {
-  flex: 1,
-  minWidth: 0,
-  height: 32,
-  paddingInline: getSpacingPx(SPACING.sm),
-  borderRadius: BORDER_RADIUS.md,
-  border: "none",
-  backgroundColor: "transparent",
-  color: "text.primary",
-  ...TYPOGRAPHY.sans.label,
-  letterSpacing: "0.01em",
-  textTransform: "none",
-  whiteSpace: "nowrap",
-  transition: `${MOTION.background}, ${MOTION.border}`,
-  ...reducedMotion({ transition: MOTION.none }),
-  "& .MuiButton-startIcon": {
-    marginRight: getSpacingPx(SPACING.xs),
-    marginLeft: 0,
-    color: "text.secondary"
-  },
-  "&:hover": {
-    borderColor: "grey.500",
-    backgroundColor: "grey.700"
-  },
-  "&:active": {
-    backgroundColor: "grey.600"
-  }
-};
-
-/** Primary "New layer" action: one labeled button instead of a swatch row. */
-const NEW_LAYER_ACTION_SX = {
-  ...GENERATE_ACTION_SX,
-  justifyContent: "flex-start",
-  backgroundColor: "grey.800",
-  "&:hover": { backgroundColor: "grey.700" }
-};
-
-const ADD_MENU_SWATCH_SX = {
-  width: 16,
-  height: 16,
-  flexShrink: 0,
-  borderRadius: BORDER_RADIUS.xs,
-  border: "1px solid",
-  borderColor: "grey.600"
-};
 
 interface SketchLayersPanelProps {
   foregroundColor: string;
@@ -685,32 +625,28 @@ const SketchLayersPanel: React.FC<SketchLayersPanelProps> = ({
           align="center"
           gap={SPACING.md}
         >
-          <Tooltip title={t("i18n-cont-sketch-03.layers.textGenerationTooltip")}>
-            <Button
-              aria-label={t("i18n-cont-sketch-03.layers.addTextToImage")}
-              onClick={() => addDirectGenLayer("text-to-image")}
-              data-testid="layers-panel-add-text-to-image"
-              startIcon={
-                <AutoAwesomeIcon />
-              }
-              sx={GENERATE_ACTION_SX}
-            >
-              {t("i18n-cont-sketch-03.layers.fromText")}
-            </Button>
-          </Tooltip>
-          <Tooltip title={t("i18n-cont-sketch-03.layers.imageGenerationTooltip")}>
-            <Button
-              aria-label={t("i18n-cont-sketch-03.layers.addImageToImage")}
-              onClick={() => addDirectGenLayer("image-to-image")}
-              data-testid="layers-panel-add-image-to-image"
-              startIcon={
-                <AutoFixHighIcon />
-              }
-              sx={GENERATE_ACTION_SX}
-            >
-              {t("i18n-cont-sketch-03.layers.fromImage")}
-            </Button>
-          </Tooltip>
+          <EditorButton
+            variant="text"
+            tooltip={t("i18n-cont-sketch-03.layers.textGenerationTooltip")}
+            aria-label={t("i18n-cont-sketch-03.layers.addTextToImage")}
+            onClick={() => addDirectGenLayer("text-to-image")}
+            data-testid="layers-panel-add-text-to-image"
+            startIcon={<AutoAwesomeIcon />}
+            className="nt-sketch-layers-action-btn"
+          >
+            {t("i18n-cont-sketch-03.layers.fromText")}
+          </EditorButton>
+          <EditorButton
+            variant="text"
+            tooltip={t("i18n-cont-sketch-03.layers.imageGenerationTooltip")}
+            aria-label={t("i18n-cont-sketch-03.layers.addImageToImage")}
+            onClick={() => addDirectGenLayer("image-to-image")}
+            data-testid="layers-panel-add-image-to-image"
+            startIcon={<AutoFixHighIcon />}
+            className="nt-sketch-layers-action-btn"
+          >
+            {t("i18n-cont-sketch-03.layers.fromImage")}
+          </EditorButton>
         </FlexRow>}
         <FlexRow
           className="sketch-layers-panel__add-layers-row"
@@ -718,15 +654,16 @@ const SketchLayersPanel: React.FC<SketchLayersPanelProps> = ({
           gap={SPACING.xs}
         >
           <Tooltip title={t("i18n-cont-sketch-03.layers.addTransparentTooltip")}>
-            <Button
+            <EditorButton
+              variant="text"
               aria-label={t("i18n-cont-sketch-03.layers.newLayer")}
               onClick={() => onAddLayer(null)}
               data-testid="layers-panel-new-layer"
               startIcon={<AddIcon />}
-              sx={NEW_LAYER_ACTION_SX}
+              className="nt-sketch-layers-action-btn nt-sketch-layers-action-btn--new"
             >
               {t("i18n-cont-sketch-03.layers.newLayer")}
-            </Button>
+            </EditorButton>
           </Tooltip>
           <ToolbarIconButton
             icon={<ExpandMoreIcon />}
@@ -743,8 +680,7 @@ const SketchLayersPanel: React.FC<SketchLayersPanelProps> = ({
           anchorEl={addMenuAnchor}
           open={addMenuAnchor !== null}
           onClose={closeAddMenu}
-          anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-          transformOrigin={{ vertical: "top", horizontal: "right" }}
+          placement="bottom-right"
           minWidth={200}
         >
           {[
@@ -757,13 +693,18 @@ const SketchLayersPanel: React.FC<SketchLayersPanelProps> = ({
               key={key}
               label={t(`i18n-cont-sketch-03.layers.${key}`)}
               icon={
-                <Box
-                  component="span"
+                <span
                   aria-hidden
-                  sx={{
-                    ...ADD_MENU_SWATCH_SX,
-                    ...(fill ? { backgroundColor: fill } : SKETCH_CHECKERBOARD)
-                  }}
+                  className={
+                    fill
+                      ? "nt-sketch-add-menu-swatch"
+                      : "nt-sketch-add-menu-swatch nt-sketch-add-menu-swatch--checker"
+                  }
+                  style={
+                    fill
+                      ? ({ "--nt-sketch-swatch-color": fill } as React.CSSProperties)
+                      : undefined
+                  }
                 />
               }
               onClick={() => runAddMenuAction(() => onAddLayer(fill))}
@@ -787,31 +728,18 @@ const SketchLayersPanel: React.FC<SketchLayersPanelProps> = ({
             icon={<AutoAwesomeIcon />}
             onClick={() => runAddMenuAction(() => setSvgDialogOpen(true))}
           />}
-          {CreateGeneratedLayerDialog && <MenuItem
+          {CreateGeneratedLayerDialog && <MenuItemPrimitive
             data-testid="layers-panel-generate-layer"
+            icon={<AddPhotoAlternateIcon />}
+            label={t("i18n-cont-sketch-03.layers.layerFromWorkflow")}
             onClick={() => runAddMenuAction(() => setGenerateDialogOpen(true))}
-          >
-            <ListItemIcon>
-              <AddPhotoAlternateIcon />
-            </ListItemIcon>
-            <ListItemText
-              primary={t("i18n-cont-sketch-03.layers.layerFromWorkflow")}
-            />
-          </MenuItem>}
+          />}
         </ContextMenu>
         {SvgLayerImport && <SvgLayerImport inputRef={svgImportInputRef} />}
       </Box>
 
       {/* Layer list: cap height (~half viewport) so many layers scroll without stretching the panel */}
-      <FlexColumn
-        className="sketch-layers-panel__layer-list-scroll"
-        sx={{
-          gap: getSpacingPx(SPACING.xs),
-          minHeight: 0,
-          maxHeight: "50vh",
-          overflowY: "auto"
-        }}
-      >
+      <FlexColumn className="sketch-layers-panel__layer-list-scroll nt-sketch-layers-list">
         {layerRows.map(({ layer, depth }) => {
           const isPaintTarget = layer.id === activeLayerId;
           const isRowSelected = hasMultiLayerSelection
@@ -861,11 +789,10 @@ const SketchLayersPanel: React.FC<SketchLayersPanelProps> = ({
           (duplicate · delete) is pushed to the right edge. Every action here
           is also available in the layer right-click menu. */}
       <FlexRow
-        className="sketch-layers-panel__layer-ops"
+        className="sketch-layers-panel__layer-ops nt-sketch-layers-ops"
         align="center"
         wrap
         gap={0.5}
-        sx={{ rowGap: 0.5, minHeight: 30, py: 0.5 }}
       >
         <ToolbarIconButton
           icon={<MaskIcon width={ICON_SIZE.md} height={ICON_SIZE.md} />}
@@ -904,7 +831,7 @@ const SketchLayersPanel: React.FC<SketchLayersPanelProps> = ({
         />
 
         {/* Lifecycle, right-aligned: Duplicate · Delete */}
-        <FlexRow align="center" gap={0.5} sx={{ ml: "auto" }}>
+        <FlexRow align="center" gap={0.5} className="nt-sketch-layers-ops-trailing">
           <ToolbarIconButton
             icon={<ContentCopyIcon />}
             tooltip={t("i18n-cont-sketch-03.layers.duplicateLayer")}
@@ -938,9 +865,7 @@ const SketchLayersPanel: React.FC<SketchLayersPanelProps> = ({
             data-focus-id="sketch-layer-opacity"
             className="opacity-row sketch-layers-panel__opacity-row"
           >
-            <Text
-              sx={{ fontSize: FONT_SIZE_SANS.label, color: SKETCH_COLORS.textMuted }}
-            >
+            <Text className="nt-sketch-layers-opacity-label">
               {t("i18n-cont-sketch-03.layers.opacity")}
             </Text>
             <Slider
@@ -957,15 +882,7 @@ const SketchLayersPanel: React.FC<SketchLayersPanelProps> = ({
                 onLayerOpacityChange(activeLayerId, v as number, true)
               }
             />
-            <Text
-              sx={{
-                fontSize: FONT_SIZE_SANS.label,
-                width: getSpacingPx(SPACING.xxxl + SPACING.md),
-                flexShrink: 0,
-                fontVariantNumeric: "tabular-nums",
-                textAlign: "right"
-              }}
-            >
+            <Text className="nt-sketch-layers-opacity-value">
               {new Intl.NumberFormat(i18n.resolvedLanguage || i18n.language, {
                 style: "percent",
                 maximumFractionDigits: 0
@@ -991,22 +908,8 @@ const SketchLayersPanel: React.FC<SketchLayersPanelProps> = ({
             />
           </Box>
           {activeLayer.imageReference ? (
-            <Box
-              className="sketch-layers-panel__active-layer-ref"
-              sx={{
-                px: getSpacingPx(SPACING.sm),
-                pt: getSpacingPx(SPACING.xs)
-              }}
-            >
-              <Text
-                sx={{
-                  fontSize: FONT_SIZE_SANS.caption,
-                  color: SKETCH_COLORS.textFaint,
-                  lineHeight: 1.35,
-                  wordBreak: "break-all",
-                  fontFamily: "var(--fontFamily2)"
-                }}
-              >
+            <Box className="sketch-layers-panel__active-layer-ref nt-sketch-layers-ref">
+              <Text className="nt-sketch-layers-ref-text">
                 {/* The storage path means nothing to a person, so the line
                     names the image by its layer and keeps the size and fit.
                     The tooltip on the layer's link icon still carries the

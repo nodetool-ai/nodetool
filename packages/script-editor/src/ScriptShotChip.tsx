@@ -13,10 +13,7 @@ import type { Shot } from "@nodetool-ai/protocol";
 
 import {
   Box,
-  Tooltip,
-  BORDER_RADIUS,
-  SPACING,
-  TYPOGRAPHY
+  Tooltip
 } from "@nodetool-ai/ui";
 import { ResponsiveImage, useResolvedMediaUri } from "@nodetool-ai/editor-kit/media";
 
@@ -43,32 +40,14 @@ const ScriptShotChipInner = ({ shot, onOpen }: ScriptShotChipProps) => {
         type="button"
         onClick={onOpen}
         aria-label={t("script.shot.openAria", { label })}
-        sx={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          flexShrink: 0,
-          width: 44,
-          height: 26,
-          padding: SPACING.none,
-          overflow: "hidden",
-          border: "1px solid",
-          borderColor: "divider",
-          borderRadius: BORDER_RADIUS.sm,
-          background: "none",
-          color: "text.secondary",
-          cursor: "pointer",
-          ...TYPOGRAPHY.sans.caption,
-          "&:hover": { borderColor: "primary.main" },
-          "& img": { width: "100%", height: "100%", objectFit: "cover" }
-        }}
+        className="nt-script-shot-chip"
       >
         {uri ? (
           <ResponsiveImage
             src={uri}
             alt=""
             fit="cover"
-            sx={{ width: "100%", height: "100%" }}
+            className="nt-script-shot-chip-img"
           />
         ) : (
           `#${number}`

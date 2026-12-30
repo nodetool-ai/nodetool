@@ -9,19 +9,11 @@
  */
 
 import React, { memo } from "react";
-import {
-  FlexRow,
-  BORDER_RADIUS,
-  SPACING,
-  getSpacingPx,
-  FONT_SIZE_SANS,
-  TYPOGRAPHY
-} from "@nodetool-ai/ui";
+import { FlexRow } from "@nodetool-ai/ui";
 import "../styles.css";
 import { useSketchStore } from "./state/index.js";
 import type { Point, SketchTool } from "./types/index.js";
 import SketchCanvasResizeHandles from "./SketchCanvasResizeHandles.js";
-import { SKETCH_Z_INDEX } from "./sketchStyles.js";
 import { selectionAntCanvasMarginCssPx } from "./sketchCanvasHooks/index.js";
 import { TransformGizmo } from "./transform/gizmo/TransformGizmo.js";
 import { useSketchSlots } from "../slots.js";
@@ -103,7 +95,7 @@ const CursorPosReadout = memo(function CursorPosReadout() {
     return null;
   }
   return (
-    <span style={{ fontSize: FONT_SIZE_SANS.label, minWidth: 65 }}>
+    <span className="nt-sketch-canvas__cursor-pos">
       {cursorDocPos.x}, {cursorDocPos.y}
     </span>
   );
@@ -150,29 +142,13 @@ const SketchCanvasPresentation = memo<SketchCanvasPresentationProps>(
 
     const canvasStyle = canvasTransformStyle(pan, zoom);
     const selectionAntMarginPx = selectionAntCanvasMarginCssPx(zoom);
-
-    // The bootstrap canvas shows only during the bootstrap phase; the display
-    // canvas is faded out for exactly that phase, and they swap over.
-    const bootstrapCanvasStyle: React.CSSProperties = {
-      ...canvasStyle,
-      pointerEvents: "none"
-    };
-    if (!bootstrapPhaseActive) bootstrapCanvasStyle.visibility = "hidden";
-    const displayCanvasStyle: React.CSSProperties = {
-      ...canvasStyle,
-      pointerEvents: "none"
-    };
-    if (bootstrapPhaseActive) displayCanvasStyle.opacity = 0;
-
-    const selectionGpuStyle: React.CSSProperties = {
+    const selectionAntStyle: React.CSSProperties = {
       top: -selectionAntMarginPx,
       left: -selectionAntMarginPx,
       width: `calc(100% + ${2 * selectionAntMarginPx}px)`,
       height: `calc(100% + ${2 * selectionAntMarginPx}px)`
     };
-    if (backend !== "webgpu" || bootstrapPhaseActive) {
-      selectionGpuStyle.visibility = "hidden";
-    }
+    const selectionGpuHidden = backend !== "webgpu" || bootstrapPhaseActive;
 
     return (
       <div
@@ -197,17 +173,25 @@ const SketchCanvasPresentation = memo<SketchCanvasPresentationProps>(
         <div className="sketch-canvas__doc-stack">
           <canvas
             ref={bootstrapDisplayRef}
-            className="sketch-canvas__bootstrap"
+            className={
+              bootstrapPhaseActive
+                ? "sketch-canvas__bootstrap"
+                : "sketch-canvas__bootstrap nt-sketch-canvas__hidden"
+            }
             width={canvasWidth}
             height={canvasHeight}
-            style={bootstrapCanvasStyle}
+            style={canvasStyle}
           />
           <canvas
             ref={displayCanvasRef}
-            className="sketch-canvas__display"
+            className={
+              bootstrapPhaseActive
+                ? "sketch-canvas__display nt-sketch-canvas__transparent"
+                : "sketch-canvas__display"
+            }
             width={canvasWidth}
             height={canvasHeight}
-            style={displayCanvasStyle}
+            style={canvasStyle}
           />
           {/* Overlay canvas for shape/gradient/crop preview (document space). */}
           <canvas
@@ -215,11 +199,7 @@ const SketchCanvasPresentation = memo<SketchCanvasPresentationProps>(
             className="sketch-canvas__overlay"
             width={canvasWidth}
             height={canvasHeight}
-            style={{
-              ...canvasStyle,
-              pointerEvents: "none",
-              imageRendering: "auto"
-            }}
+            style={canvasStyle}
           />
           {/* Document-space DOM overlay (e.g. generation effects). Shares the
               canvas transform so its children position in document pixels. */}
@@ -227,14 +207,9 @@ const SketchCanvasPresentation = memo<SketchCanvasPresentationProps>(
             <div
               className="sketch-canvas__doc-overlay"
               style={{
-                position: "absolute",
-                top: "50%",
-                left: "50%",
                 width: canvasWidth,
                 height: canvasHeight,
-                transform: canvasStyle.transform,
-                transformOrigin: "center center",
-                pointerEvents: "none"
+                transform: canvasStyle.transform
               }}
             >
               {docOverlay}
@@ -244,18 +219,17 @@ const SketchCanvasPresentation = memo<SketchCanvasPresentationProps>(
         {/* Screen-resolution canvas for selection marching ants. */}
         <canvas
           ref={selectionGpuCanvasRef}
-          className="sketch-canvas__selection-gpu cursor-overlay"
-          style={selectionGpuStyle}
+          className={
+            selectionGpuHidden
+              ? "sketch-canvas__selection-gpu cursor-overlay nt-sketch-canvas__hidden"
+              : "sketch-canvas__selection-gpu cursor-overlay"
+          }
+          style={selectionAntStyle}
         />
         <canvas
           ref={selectionCanvasRef}
           className="sketch-canvas__selection cursor-overlay"
-          style={{
-            top: -selectionAntMarginPx,
-            left: -selectionAntMarginPx,
-            width: `calc(100% + ${2 * selectionAntMarginPx}px)`,
-            height: `calc(100% + ${2 * selectionAntMarginPx}px)`
-          }}
+          style={selectionAntStyle}
         />
         {/* Cursor canvas for brush size preview */}
         <canvas
@@ -285,24 +259,7 @@ const SketchCanvasPresentation = memo<SketchCanvasPresentationProps>(
         {/* Canvas info bar — hidden in the standalone editor, which uses the
             full-width status bar instead. */}
         {showInfoBar && (
-          <FlexRow
-            className="sketch-canvas__info-bar"
-            sx={{
-              position: "absolute",
-              bottom: 8,
-              left: "50%",
-              transform: "translateX(-50%)",
-              backgroundColor: "var(--palette-c_scrim)",
-              color: "var(--palette-grey-200)",
-              padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.lg)}`,
-              borderRadius: BORDER_RADIUS.sm,
-              fontSize: FONT_SIZE_SANS.label,
-              fontFamily: TYPOGRAPHY.mono.code.fontFamily,
-              pointerEvents: "none",
-              zIndex: SKETCH_Z_INDEX.readout,
-              gap: getSpacingPx(SPACING.lg)
-            }}
-          >
+          <FlexRow className="sketch-canvas__info-bar">
             <span>
               {canvasWidth} × {canvasHeight}
             </span>

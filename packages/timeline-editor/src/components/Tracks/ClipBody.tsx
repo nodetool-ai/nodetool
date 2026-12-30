@@ -13,8 +13,7 @@ import { useTimelineInstance } from "../../stores/TimelineInstance.js";
 
 import React, { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { useColorScheme } from "@nodetool-ai/ui";
-import { useTheme } from "@nodetool-ai/ui/legacy";
+import { useDrawPalette } from "@nodetool-ai/ui";
 import { LockOutlinedIcon, LoopOutlinedIcon, TuneOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import {
@@ -32,8 +31,7 @@ import { useTimelineStore } from "../../stores/TimelineStore.js";
 import {
   StatusIndicator,
   MagicGenerationFill,
-  Z_INDEX,
-  ICON_SIZE
+  Z_INDEX
 } from "@nodetool-ai/ui";
 import { GENERATION_STATUS } from "@nodetool-ai/ui";
 import { useClipThumbnails } from "./useClipThumbnails.js";
@@ -118,14 +116,8 @@ const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
   outPointMs,
   widthPx
 }) => {
-  const theme = useTheme();
-  // Canvas 2D ignores a `var(--…)` fillStyle, which is what
-  // `theme.vars.palette` holds, so read the active scheme's plain value.
-  const { mode, systemMode } = useColorScheme();
-  const activeMode = (mode === "system" ? systemMode : mode) ?? "dark";
-  const successColor =
-    theme.colorSchemes?.[activeMode]?.palette?.success?.main ??
-    theme.palette.success.main;
+  const drawPalette = useDrawPalette();
+  const successColor = drawPalette.success;
   const { peaks, durationMs } = useAudioPeaks(assetId, url);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 
@@ -237,12 +229,6 @@ const WaveformCanvas: React.FC<WaveformCanvasProps> = ({
 };
 WaveformCanvas.displayName = "WaveformCanvas";
 
-/** Applied to both grips when the clip is too narrow to host them. */
-const HIDDEN_TRIM_HANDLE_STYLE: React.CSSProperties = {
-  display: "none",
-  pointerEvents: "none"
-};
-
 export const clipTrimHandleMetrics = (
   clipWidthPx: number
 ): { visible: boolean; touchHitWidthPx: number } => ({
@@ -329,10 +315,7 @@ export const ClipBody: React.FC<ClipBodyProps> = memo(
     interactionLocked,
     trackIndex
   }) => {
-    const theme = useTheme();
-    const { mode: schemeMode, systemMode: schemeSystemMode } = useColorScheme();
-    const activeScheme =
-      (schemeMode === "system" ? schemeSystemMode : schemeMode) ?? "dark";
+    const drawPalette = useDrawPalette();
     const { t } = useTranslation();
     const clipId = clip.id;
 
@@ -412,22 +395,22 @@ export const ClipBody: React.FC<ClipBodyProps> = memo(
     const accent = (() => {
       switch (clip.mediaType) {
         case "audio":
-          return theme.vars.palette.success.main;
+          return "var(--nt-color-success)";
         case "overlay":
         case "text":
         case "shape":
         case "group":
-          return theme.vars.palette.secondary.main;
+          return "var(--nt-color-secondary)";
         case "midi":
-          return theme.vars.palette.primary.main;
+          return "var(--nt-color-primary)";
         // Distinct from every other kind: it draws nothing of its own, it
         // treats what is under it.
         case "adjustment":
-          return theme.vars.palette.warning.main;
+          return "var(--nt-color-warning)";
         case "image":
         case "video":
         default:
-          return theme.vars.palette.info.main;
+          return "var(--nt-color-info)";
       }
     })();
 
@@ -473,10 +456,6 @@ export const ClipBody: React.FC<ClipBodyProps> = memo(
       };
     });
     const trimMetrics = clipTrimHandleMetrics(widthPx);
-    const trimHandleStyle =
-      !trimMetrics.visible
-        ? HIDDEN_TRIM_HANDLE_STYLE
-        : undefined;
     const handleAnimationMarkerClick = (event: React.MouseEvent) => {
       event.stopPropagation();
       const ui = timelineInstance.ui.getState();
@@ -501,12 +480,7 @@ export const ClipBody: React.FC<ClipBodyProps> = memo(
     const imageStyle = useMemo(
       () =>
         imageUrl
-          ? {
-              backgroundImage: `url(${imageUrl})`,
-              backgroundSize: "cover" as const,
-              backgroundPosition: "center" as const,
-              opacity: 0.78
-            }
+          ? { backgroundImage: `url(${imageUrl})` }
           : undefined,
       [imageUrl]
     );
@@ -517,31 +491,30 @@ export const ClipBody: React.FC<ClipBodyProps> = memo(
     const mediaType = clip.mediaType;
     const labelColor = clip.labelColor;
     const region = useMemo(() => {
-      const scheme = theme.colorSchemes?.[activeScheme]?.palette;
-      const fallback = trackRegionColor(theme, activeScheme, trackIndex);
+      const fallback = trackRegionColor(drawPalette, trackIndex);
       const base = resolveRegionBaseColor(labelColor, fallback);
       return regionColors(
         base,
-        activeScheme,
-        scheme?.background?.paper ?? theme.palette.background.paper,
-        scheme?.common ?? theme.palette.common
+        drawPalette.mode,
+        drawPalette.surface,
+        { black: drawPalette.black, white: drawPalette.white }
       );
-    }, [theme, activeScheme, labelColor, trackIndex]);
+    }, [drawPalette, labelColor, trackIndex]);
     const bandInk = useMemo(() => {
       const tone = contrastInkTone(region.band);
       if (tone === "light") {
-        return theme.vars.palette.common.white;
+        return "white";
       }
       if (tone === "dark") {
-        return theme.vars.palette.common.black;
+        return "black";
       }
-      return theme.vars.palette.text.primary;
-    }, [theme, region.band]);
+      return "var(--nt-color-text)";
+    }, [region.band]);
     const transitionTint = useMemo(
-      () => clipBorderTint(theme, mediaType),
-      [theme, mediaType]
+      () => clipBorderTint(mediaType),
+      [mediaType]
     );
-    const fadeColor = theme.vars.palette.text.primary;
+    const fadeColor = "var(--nt-color-text)";
     const rootStyle = useMemo(
       () =>
         ({
@@ -599,7 +572,8 @@ export const ClipBody: React.FC<ClipBodyProps> = memo(
         {showFades && fadeMarkers.fadeIn && (
           <svg
             className="nt-timeline-clip-fade-overlay"
-            style={{ left: 0, width: fadeMarkers.fadeIn.widthPx }}
+            data-edge="in"
+            style={{ width: fadeMarkers.fadeIn.widthPx }}
             viewBox="0 0 1 1"
             preserveAspectRatio="none"
             aria-hidden
@@ -624,7 +598,8 @@ export const ClipBody: React.FC<ClipBodyProps> = memo(
         {showFades && fadeMarkers.fadeOut && (
           <svg
             className="nt-timeline-clip-fade-overlay"
-            style={{ right: 0, width: fadeMarkers.fadeOut.widthPx }}
+            data-edge="out"
+            style={{ width: fadeMarkers.fadeOut.widthPx }}
             viewBox="0 0 1 1"
             preserveAspectRatio="none"
             aria-hidden
@@ -695,7 +670,7 @@ export const ClipBody: React.FC<ClipBodyProps> = memo(
           </div>
         )}
 
-        {imageUrl && <div className="nt-timeline-clip-filmstrip" style={imageStyle} />}
+        {imageUrl && <div className="nt-timeline-clip-filmstrip nt-timeline-clip-image-bg" style={imageStyle} />}
 
         <ClipKeyframeDiamonds
           clipId={clipId}
@@ -739,13 +714,10 @@ export const ClipBody: React.FC<ClipBodyProps> = memo(
               return (
                 <div
                   key={offset}
+                  className="nt-timeline-clip-loop-repeat"
                   style={{
-                    position: "absolute",
-                    top: 0,
-                    bottom: 0,
                     left: offset / msPerPx,
-                    width: repeatMs / msPerPx,
-                    overflow: "hidden"
+                    width: repeatMs / msPerPx
                   }}
                 >
                   <WaveformCanvas
@@ -844,7 +816,7 @@ export const ClipBody: React.FC<ClipBodyProps> = memo(
           {disabled && <span className="nt-timeline-clip-dot" aria-hidden />}
           {clip.mediaType === "adjustment" && (
             <TuneOutlinedIcon
-              sx={{ fontSize: ICON_SIZE.xs, flexShrink: 0, color: accent }}
+              className="nt-timeline-clip-adjust-icon"
               aria-hidden
             />
           )}
@@ -860,7 +832,7 @@ export const ClipBody: React.FC<ClipBodyProps> = memo(
           data-locked={interactionLocked ? "true" : undefined}
           data-visible={isSelected || selectedEdge === "start" ? "true" : undefined}
           data-edit-selected={selectedEdge === "start" ? "true" : undefined}
-          style={trimHandleStyle}
+          data-hidden={!trimMetrics.visible ? "true" : undefined}
           data-clip-trim-handle
           onPointerDown={handleTrimStartPointerDown}
           onPointerMove={handleTrimStartPointerMove}
@@ -876,7 +848,7 @@ export const ClipBody: React.FC<ClipBodyProps> = memo(
           data-locked={interactionLocked ? "true" : undefined}
           data-visible={isSelected || selectedEdge === "end" ? "true" : undefined}
           data-edit-selected={selectedEdge === "end" ? "true" : undefined}
-          style={trimHandleStyle}
+          data-hidden={!trimMetrics.visible ? "true" : undefined}
           data-clip-trim-handle
           onPointerDown={handleTrimEndPointerDown}
           onPointerMove={handleTrimEndPointerMove}

@@ -25,6 +25,7 @@ import type { AudioSample } from "@nodetool-ai/editor-kit/audioSample";
 import type { Selection } from "./WaveformView.js";
 import { useEffectPreview } from "./useEffectPreview.js";
 import type { AudioEditorSlots } from "./types.js";
+import "./styles.css";
 
 interface AudioEffectDialogProps {
   report?: AudioEditorSlots["report"];
@@ -220,7 +221,7 @@ const AudioEffectDialog = ({
           >
             {t("effectDialog.reset")}
           </EditorButton>
-          <FlexRow sx={{ flexGrow: 1 }} />
+          <FlexRow className="nt-audio-spacer" />
           <EditorButton
             size="small"
             variant="text"

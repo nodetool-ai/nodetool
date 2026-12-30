@@ -10,10 +10,10 @@ import {
   FlexColumn,
   FlexRow,
   GAP,
-  PADDING,
   Popover,
   TextInput
 } from "@nodetool-ai/ui";
+import "./styles.css";
 
 export type DocumentInsertKind = "link";
 
@@ -50,7 +50,7 @@ const InsertForm = ({
     <form onSubmit={submit}>
       <FlexColumn
         gap={GAP.normal}
-        sx={{ p: PADDING.comfortable, width: "20rem" }}
+        className="nt-document-insert-form"
       >
         <TextInput
           autoFocus
@@ -60,7 +60,7 @@ const InsertForm = ({
           value={url}
           onChange={(event) => setUrl(event.target.value)}
         />
-        <FlexRow gap={GAP.tight} sx={{ justifyContent: "flex-end" }}>
+        <FlexRow gap={GAP.tight} justify="flex-end">
           {request.initialUrl && (
             <EditorButton
               variant="text"

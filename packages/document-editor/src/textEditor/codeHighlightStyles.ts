@@ -1,4 +1,3 @@
-import type { Theme } from "@nodetool-ai/ui/legacy";
 import {
   BORDER_RADIUS,
   TYPOGRAPHY,
@@ -6,10 +5,10 @@ import {
   SPACING
 } from "@nodetool-ai/ui";
 
-// Returns CSS styles for Lexical code highlighting tokens using the provided theme.
-export const codeHighlightTokenStyles = (theme: Theme) => ({
+// Returns CSS styles for Lexical code highlighting tokens using design tokens.
+export const codeHighlightTokenStyles = (_theme?: unknown) => ({
   ".editor-code": {
-    backgroundColor: theme.vars.palette.background.default,
+    backgroundColor: "var(--nt-color-bg)",
     ...TYPOGRAPHY.mono.code,
     display: "block",
     padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.lg)}`,
@@ -20,24 +19,24 @@ export const codeHighlightTokenStyles = (theme: Theme) => ({
   },
 
   ".token.comment, .token.prolog, .token.doctype, .token.cdata": {
-    color: theme.vars.palette.text.secondary
+    color: "var(--nt-color-text-secondary)"
   },
-  ".token.punctuation": { color: theme.vars.palette.text.primary },
+  ".token.punctuation": { color: "var(--nt-color-text)" },
   ".token.property, .token.tag, .token.constant, .token.symbol": {
-    color: theme.vars.palette.primary.main
+    color: "var(--nt-color-primary)"
   },
-  ".token.boolean, .token.number": { color: theme.vars.palette.success.main },
+  ".token.boolean, .token.number": { color: "var(--nt-color-success)" },
   ".token.string, .token.char, .token.attr-value": {
-    color: theme.vars.palette.warning.main
+    color: "var(--nt-color-warning)"
   },
   ".token.operator, .token.entity, .token.url": {
-    color: theme.vars.palette.text.primary
+    color: "var(--nt-color-text)"
   },
-  ".token.keyword": { color: theme.vars.palette.primary.main },
-  ".token.function, .token.class-name": { color: theme.vars.palette.info.main },
-  ".token.regex": { color: theme.vars.palette.error.main },
-  ".token.important": { color: theme.vars.palette.warning.light },
+  ".token.keyword": { color: "var(--nt-color-primary)" },
+  ".token.function, .token.class-name": { color: "var(--nt-color-info)" },
+  ".token.regex": { color: "var(--nt-color-error)" },
+  ".token.important": { color: "var(--nt-color-warning)" },
   ".token.atrule, .token.attr-name, .token.selector": {
-    color: theme.vars.palette.secondary.main
+    color: "var(--nt-color-secondary)"
   }
 });

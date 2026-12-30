@@ -777,9 +777,184 @@
 
   .nt-timeline-lanes-container {
     position: relative;
+    width: 100%;
+  }
+
+  .nt-timeline-clip-fade-overlay[data-edge="in"] {
+    left: 0;
+  }
+
+  .nt-timeline-clip-fade-overlay[data-edge="out"] {
+    right: 0;
+  }
+
+  .nt-timeline-clip-image-bg {
+    background-size: cover;
+    background-position: center;
+    opacity: 0.78;
+  }
+
+  .nt-timeline-clip-loop-repeat {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    overflow: hidden;
+  }
+
+  .nt-timeline-clip-adjust-icon {
+    font-size: var(--nt-icon-size-xs);
+    flex-shrink: 0;
+    color: var(--nt-timeline-clip-accent, var(--nt-color-warning));
+  }
+
+  .nt-timeline-clip-trim-handle[data-hidden="true"] {
+    display: none;
+    pointer-events: none;
+  }
+
+  .nt-timeline-track-more-btn {
+    margin-left: auto;
+  }
+
+  .nt-timeline-add-clip-anchor {
+    position: fixed;
+    width: 1px;
+    height: 1px;
+    pointer-events: none;
+  }
+
+  .nt-timeline-lane-warning {
+    position: absolute;
+    bottom: var(--nt-space-xs);
+    left: var(--nt-space-xs);
+    right: var(--nt-space-xs);
+    z-index: calc(var(--nt-z-sticky) + 10);
+    pointer-events: none;
+  }
+
+  /* TrackFolderHeader */
+  .nt-timeline-track-folder-header {
+    padding-inline: var(--nt-space-sm);
+    gap: var(--nt-space-xs);
+    background-color: var(--nt-color-action-hover);
+    border-bottom: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-timeline-track-folder-btn {
+    padding: 0;
+  }
+
+  .nt-timeline-track-folder-name {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .nt-timeline-folder-lane-spacer {
+    display: flex;
+    background-color: var(--nt-color-action-hover);
+    border-bottom: 1px solid var(--nt-color-divider);
+  }
+
+  /* TracksRegion layout & chrome */
+  .nt-timeline-tracks-toolbar {
+    height: var(--nt-control-height-lg);
+    gap: var(--nt-space-micro);
+    padding-left: var(--nt-space-md);
+    padding-right: var(--nt-space-lg);
+    white-space: nowrap;
+  }
+
+  .nt-timeline-tracks-toolbar > * {
+    flex-shrink: 0;
+  }
+
+  .nt-timeline-tracks-toolbar[data-compact="true"] {
+    height: var(--nt-control-height-xl);
+    padding-left: var(--nt-space-sm);
+    padding-right: var(--nt-space-sm);
+    white-space: normal;
+  }
+
+  .nt-timeline-tracks-toolbar[data-compact="true"] > * {
+    flex-shrink: initial;
+  }
+
+  .nt-timeline-toolbar-spacer {
+    flex: 1 1 auto;
+  }
+
+  .nt-timeline-generate-btn {
+    margin-left: var(--nt-space-xs);
+    flex-shrink: 0;
+  }
+
+  .nt-timeline-generate-btn[data-compact="true"] {
+    min-width: 0;
+  }
+
+  .nt-timeline-ruler-wrap {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .nt-timeline-header-resize-handle {
+    position: absolute;
+    top: var(--nt-control-height-lg);
+    bottom: 14px;
+    left: var(--nt-timeline-header-width, 192px);
+    width: var(--nt-space-md);
+    transform: translateX(-50%);
+    z-index: var(--nt-z-overlay);
+  }
+
+  .nt-timeline-header-resize-handle::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    height: 32px;
+    border-left: 2px solid var(--nt-color-text-secondary);
+    transform: translate(-50%, -50%);
+  }
+
+  .nt-timeline-tracks-body {
+    overflow: hidden;
+    align-items: flex-start;
+  }
+
+  .nt-timeline-fx-sticky {
+    position: sticky;
+    left: 0;
+    z-index: calc(var(--nt-z-base) + 2);
+  }
+
+  .nt-timeline-tracks-empty-hint {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    text-align: center;
+  }
+
+  .nt-timeline-playhead-overlay {
+    position: absolute;
+    bottom: 0;
+    right: 0;
+    pointer-events: none;
+    overflow: hidden;
   }
 
   /* TrackEffectsPanel */
+  .nt-timeline-fx-param-slider {
+    flex: 1;
+  }
+
+  .nt-timeline-fx-card-header {
+    margin-bottom: var(--nt-space-micro);
+  }
+
+  .nt-timeline-fx-panel-header {
+    margin-bottom: var(--nt-space-xs);
+  }
   .nt-timeline-fx-panel {
     width: 100%;
     padding: var(--nt-space-xs) var(--nt-space-sm) var(--nt-space-sm);

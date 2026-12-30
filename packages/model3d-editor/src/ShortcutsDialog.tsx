@@ -40,7 +40,7 @@ const ShortcutsDialog = ({ open, onClose }: ShortcutsDialogProps) => {
           <FlexColumn
             key={group}
             gap={SPACING.xs}
-            sx={{ flex: "1 1 220px", minWidth: 0 }}
+            className="nt-model3d-shortcuts-group"
           >
             <SectionHeader
               title={t(`i18n-next38.shortcuts.groups.${group}`)}

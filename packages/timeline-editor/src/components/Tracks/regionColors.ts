@@ -6,7 +6,7 @@
  * Canvas 2D cannot resolve `var(--…)` or `color-mix()`, so these helpers
  * return plain hex colors from the active color scheme.
  */
-import type { Theme } from "@nodetool-ai/ui/legacy";
+import type { DrawPalette } from "@nodetool-ai/ui";
 
 /** The default track colors, in track order, from the theme palette. */
 const TRACK_PALETTE_KEYS = [
@@ -20,19 +20,44 @@ const TRACK_PALETTE_KEYS = [
 
 type SchemeMode = "light" | "dark";
 
+interface ThemeLikePalette {
+  readonly colorSchemes?: Partial<
+    Record<
+      SchemeMode,
+      { readonly palette?: Partial<Record<(typeof TRACK_PALETTE_KEYS)[number], { readonly main?: string }>> }
+    >
+  >;
+  readonly palette?: Partial<Record<(typeof TRACK_PALETTE_KEYS)[number], { readonly main?: string }>>;
+}
+
 /** The plain hex color of the track at `trackIndex` in the active scheme. */
+export function trackRegionColor(palette: DrawPalette, trackIndex: number): string;
 export function trackRegionColor(
-  theme: Theme,
+  theme: ThemeLikePalette,
   mode: SchemeMode,
   trackIndex: number
+): string;
+export function trackRegionColor(
+  paletteOrTheme: DrawPalette | ThemeLikePalette,
+  modeOrIndex: SchemeMode | number,
+  maybeTrackIndex?: number
 ): string {
+  if (typeof modeOrIndex === "number" && "trackColors" in paletteOrTheme) {
+    const colors = paletteOrTheme.trackColors;
+    return colors[((modeOrIndex % colors.length) + colors.length) % colors.length];
+  }
+  const mode = modeOrIndex as SchemeMode;
+  const trackIndex = maybeTrackIndex ?? 0;
+  const theme = paletteOrTheme as ThemeLikePalette;
   const key =
     TRACK_PALETTE_KEYS[
       ((trackIndex % TRACK_PALETTE_KEYS.length) + TRACK_PALETTE_KEYS.length) %
         TRACK_PALETTE_KEYS.length
     ];
   return (
-    theme.colorSchemes?.[mode]?.palette?.[key]?.main ?? theme.palette[key].main
+    theme.colorSchemes?.[mode]?.palette?.[key]?.main ??
+    theme.palette?.[key]?.main ??
+    ""
   );
 }
 

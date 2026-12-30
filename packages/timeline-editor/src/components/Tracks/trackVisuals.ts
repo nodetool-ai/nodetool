@@ -6,7 +6,6 @@
  * file means the header dot, the chip prefix, and the clip tint can't drift
  * out of sync.
  */
-import type { Theme } from "@nodetool-ai/ui/legacy";
 import type { TimelineTrack, TimelineClip } from "@nodetool-ai/timeline";
 
 import { VideocamOutlinedIcon, AudiotrackOutlinedIcon, LayersOutlinedIcon, SubtitlesOutlinedIcon, PianoOutlinedIcon, QueueMusicOutlinedIcon, type IconComponent as SvgIconComponent } from "@nodetool-ai/ui/icons";
@@ -36,28 +35,40 @@ export function trackTypeMeta(type: TrackTypeKey): TrackTypeMeta {
 }
 
 /** The dot/border/text accent for a track row. */
-export function trackTypeAccent(theme: Theme, type: TrackTypeKey): string {
+export function trackTypeAccent(type: TrackTypeKey): string;
+export function trackTypeAccent(theme: unknown, type: TrackTypeKey): string;
+export function trackTypeAccent(
+  themeOrType: unknown,
+  maybeType?: TrackTypeKey
+): string {
+  const type = (maybeType ?? themeOrType) as TrackTypeKey;
   switch (type) {
     case "video":
-      return theme.vars.palette.info.main; // cyan — visible on dark canvas
+      return "var(--nt-color-info)"; // cyan — visible on dark canvas
     case "audio":
-      return theme.vars.palette.success.main; // green — distinguishes waveform tracks
+      return "var(--nt-color-success)"; // green — distinguishes waveform tracks
     case "overlay":
-      return theme.vars.palette.secondary.main; // magenta — overlays read as "on top"
+      return "var(--nt-color-secondary)"; // magenta — overlays read as "on top"
     case "subtitle":
-      return theme.vars.palette.warning.main; // amber — type/captions
+      return "var(--nt-color-warning)"; // amber — type/captions
     case "midi":
-      return theme.vars.palette.primary.main; // the synth lane reads apart from audio
+      return "var(--nt-color-primary)"; // the synth lane reads apart from audio
     case "chord":
-      return theme.vars.palette.warning.light; // harmony, read with the midi lanes
+      return "var(--palette-warning-light, var(--nt-color-warning))"; // harmony, read with the midi lanes
     default:
-      return theme.vars.palette.info.main;
+      return "var(--nt-color-info)";
   }
 }
 
 
 /** Subtle border tint for an unselected clip; resolves over the lane. */
-export function clipBorderTint(theme: Theme, type: ClipMediaKey): string {
+export function clipBorderTint(type: ClipMediaKey): string;
+export function clipBorderTint(theme: unknown, type: ClipMediaKey): string;
+export function clipBorderTint(
+  themeOrType: unknown,
+  maybeType?: ClipMediaKey
+): string {
+  const type = (maybeType ?? themeOrType) as ClipMediaKey;
   switch (type) {
     case "video":
     case "image":
@@ -69,7 +80,7 @@ export function clipBorderTint(theme: Theme, type: ClipMediaKey): string {
     case "midi":
       return "rgba(167, 139, 250, 0.40)";
     default:
-      return theme.vars.palette.divider;
+      return "var(--nt-color-divider)";
   }
 }
 

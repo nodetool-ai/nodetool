@@ -19,6 +19,7 @@ import {
 } from "lexical";
 import { useHost } from "@nodetool-ai/editor-kit/host";
 import { FlexColumn } from "@nodetool-ai/ui";
+import "./styles.css";
 import { insertEmbeds, setLink } from "./documentCommands.js";
 import DocumentToolbar from "./DocumentToolbar.js";
 import DocumentInsertPopover, {
@@ -117,14 +118,12 @@ export function DocumentPage({
     });
   };
 
+  const visible = view === "formatted" && sync.loadState === "ready";
+
   return (
     <FlexColumn
-      sx={{
-        flex: 1,
-        minHeight: 0,
-        display:
-          view === "formatted" && sync.loadState === "ready" ? "flex" : "none"
-      }}
+      hidden={!visible}
+      className="nt-document-page-shell"
     >
       {!readOnly && (
         <DocumentToolbar

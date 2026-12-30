@@ -31,10 +31,6 @@ import { useSketchStore } from "../../state/index.js";
 const MAX_BORDER_WIDTH = 64;
 const MAX_MODIFY_PX = 64;
 
-const LABEL_WIDTH = 56;
-const VALUE_WIDTH = 28;
-const APPLY_WIDTH = 60;
-
 export interface RefineSelectionPopoverProps {
   open: boolean;
   anchorEl: HTMLElement | null;
@@ -66,14 +62,8 @@ const RefineRow = memo(function RefineRow({
   action
 }: RefineRowProps) {
   return (
-    <FlexRow gap={2} align="center" sx={{ width: "100%", px: 0.5 }}>
-      <Text
-        sx={(theme) => ({
-          fontSize: theme.fontSizeSmaller,
-          color: theme.vars.palette.grey[200],
-          minWidth: LABEL_WIDTH
-        })}
-      >
+    <FlexRow gap={2} align="center" className="nt-sketch-refine-popover__row">
+      <Text className="nt-sketch-refine-popover__label">
         {label}
       </Text>
       {value !== null && min !== undefined && max !== undefined && onChange ? (
@@ -85,19 +75,12 @@ const RefineRow = memo(function RefineRow({
             value={value}
             onChange={(_, v) => onChange(v as number)}
           />
-          <Text
-            sx={(theme) => ({
-              fontSize: theme.fontSizeSmaller,
-              color: theme.vars.palette.grey[100],
-              minWidth: VALUE_WIDTH,
-              textAlign: "right"
-            })}
-          >
+          <Text className="nt-sketch-refine-popover__value">
             {value}
           </Text>
         </>
       ) : (
-        <FlexRow sx={{ flex: 1 }} />
+        <FlexRow className="nt-sketch-refine-popover__spacer" />
       )}
       {action}
     </FlexRow>
@@ -117,7 +100,7 @@ const ApplyButton = memo(function ApplyButton({
     <EditorButton
       variant="outlined"
       onClick={onClick}
-      sx={{ minWidth: APPLY_WIDTH, flexShrink: 0 }}
+      className="nt-sketch-refine-popover__apply-btn"
     >
       {children}
     </EditorButton>
@@ -211,15 +194,9 @@ export const RefineSelectionPopover = memo(function RefineSelectionPopover({
       disableRestoreFocus
       disableScrollLock
       hideBackdrop
-      paperSx={{
-        padding: 3,
-        pointerEvents: "auto"
-      }}
-      slotProps={{
-        root: { style: { pointerEvents: "none" } }
-      }}
+      className="nt-sketch-refine-popover"
     >
-      <FlexColumn gap={1.5} sx={{ width: 340 }}>
+      <FlexColumn gap={1.5} className="nt-sketch-refine-popover__content">
         <RefineRow
           label={t("i18n-next13.sketch.refineSelection.modify")}
           value={modifyPx}
@@ -227,7 +204,7 @@ export const RefineSelectionPopover = memo(function RefineSelectionPopover({
           max={MAX_MODIFY_PX}
           onChange={setModifyPx}
           action={
-            <FlexRow gap={0.5} sx={{ flexShrink: 0 }}>
+            <FlexRow gap={0.5} className="nt-sketch-refine-popover__action-pair">
               <ApplyButton
                 onClick={() => {
                   expandCurrentSelection(modifyPx);
@@ -299,7 +276,7 @@ export const RefineSelectionPopover = memo(function RefineSelectionPopover({
           }
         />
 
-        <FlexRow gap={1} justify="flex-end" sx={{ mt: 1 }}>
+        <FlexRow gap={1} justify="flex-end" className="nt-sketch-refine-popover__footer">
           <EditorButton variant="outlined" onClick={handleCancel}>
             {t("i18n-next13.sketch.actions.cancel")}
           </EditorButton>

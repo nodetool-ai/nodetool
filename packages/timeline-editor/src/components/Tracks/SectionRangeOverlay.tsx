@@ -7,13 +7,13 @@
 
 import React, { memo } from "react";
 import "../../styles/tracksOverlays.css";
-import { useTheme } from "@nodetool-ai/ui/legacy";
+import { useDrawPalette } from "@nodetool-ai/ui";
 import { useTranslation } from "react-i18next";
 
 import { useTimelineUIStore } from "../../stores/TimelineUIStore.js";
 
 export const SectionRangeOverlay: React.FC = memo(() => {
-  const theme = useTheme();
+  const palette = useDrawPalette();
   const { t } = useTranslation();
   const range = useTimelineUIStore((s) => s.sectionRange);
   const msPerPx = useTimelineUIStore((s) => s.msPerPx);
@@ -29,8 +29,8 @@ export const SectionRangeOverlay: React.FC = memo(() => {
       style={{
         left: range.fromMs / msPerPx,
         width: (range.toMs - range.fromMs) / msPerPx,
-        "--nt-timeline-range": theme.vars.palette.c_timeline_range,
-        "--nt-timeline-range-fill": theme.vars.palette.c_timeline_range_fill
+        "--nt-timeline-range": palette.timelineRange,
+        "--nt-timeline-range-fill": palette.timelineRangeFill
       } as React.CSSProperties}
     />
   );

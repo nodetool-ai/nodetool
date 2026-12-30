@@ -13,64 +13,52 @@
 
 import React, { memo } from "react";
 import {
-  BORDER_RADIUS,
   ToggleGroup,
   ToggleOption,
-  SPACING,
-  TYPOGRAPHY,
   type ToggleGroupProps,
-  type ToggleOptionProps,
-  CONTROL
+  type ToggleOptionProps
 } from "@nodetool-ai/ui";
-import type { SxProps, Theme } from "@nodetool-ai/ui/legacy";
-
-const TEXT_OPTION_SX: SxProps<Theme> = {
-  ...TYPOGRAPHY.sans.label,
-  border: "none",
-  borderRadius: BORDER_RADIUS.sm,
-  color: "text.secondary",
-  "&.Mui-selected": { backgroundColor: "action.selected", color: "text.primary" },
-  py: SPACING.micro,
-  px: SPACING.md,
-  minHeight: CONTROL.height.sm
-};
-
-const ICON_OPTION_SX: SxProps<Theme> = {
-  ...TYPOGRAPHY.sans.label,
-  border: "none",
-  borderRadius: BORDER_RADIUS.sm,
-  color: "text.secondary",
-  "&.Mui-selected": { backgroundColor: "action.selected", color: "text.primary" },
-  py: SPACING.micro,
-  px: SPACING.micro,
-  minWidth: 30,
-  minHeight: CONTROL.height.sm,
-  "--nt-icon-size": "1.2em",
-  "& .MuiSvgIcon-root, & .nt-icon": { fontSize: "1.2em" }
-};
 
 export type SketchModeToggleProps = Omit<ToggleGroupProps, "size">;
 
 const SketchModeToggleInternal: React.FC<SketchModeToggleProps> = ({
   exclusive = true,
+  className,
   ...props
-}) => <ToggleGroup size="small" exclusive={exclusive} {...props} />;
+}) => (
+  <ToggleGroup
+    size="small"
+    exclusive={exclusive}
+    className={
+      className ? `nt-sketch-mode-toggle ${className}` : "nt-sketch-mode-toggle"
+    }
+    {...props}
+  />
+);
 
 export const SketchModeToggle = memo(SketchModeToggleInternal);
 SketchModeToggle.displayName = "SketchModeToggle";
 
-interface SketchModeOptionProps extends ToggleOptionProps {
+interface SketchModeOptionProps extends Omit<ToggleOptionProps, "sx"> {
   /** "text" (default) or "icon" — icon variant uses tighter padding. */
   variant?: "text" | "icon";
 }
 
 const SketchModeOptionInternal: React.FC<SketchModeOptionProps> = ({
   variant = "text",
-  sx,
+  className,
   ...props
 }) => {
-  const base = variant === "icon" ? ICON_OPTION_SX : TEXT_OPTION_SX;
-  return <ToggleOption {...props} sx={sx ? [base, sx as never].flat() : base} />;
+  const variantClass =
+    variant === "icon"
+      ? "nt-sketch-mode-option nt-sketch-mode-option--icon"
+      : "nt-sketch-mode-option";
+  return (
+    <ToggleOption
+      {...props}
+      className={className ? `${variantClass} ${className}` : variantClass}
+    />
+  );
 };
 
 export const SketchModeOption = memo(SketchModeOptionInternal);

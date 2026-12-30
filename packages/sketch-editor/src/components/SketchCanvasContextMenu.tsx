@@ -1,7 +1,5 @@
 import React, { memo, useEffect } from "react";
 import { useSketchTranslation as useTranslation } from "../i18n.js";
-import { sketchToolSettingsContainerSx } from "./sketchStyles.js";
-import { useTheme } from "@nodetool-ai/ui/legacy";
 import {
   FlexColumn,
   FlexRow,
@@ -9,13 +7,7 @@ import {
   Text,
   Divider,
   ToolbarIconButton,
-  MOTION,
-  BORDER_RADIUS,
-  ButtonBase,
-  Popover,
-  FONT_SIZE_SANS,
-  ICON_SIZE,
-  EYEBROW
+  Popover
 } from "@nodetool-ai/ui";
 import { SwapHorizIcon, DeselectIcon, RestoreIcon, FormatColorFillIcon, ContentCopyIcon, ContentCutIcon, HighlightAltIcon, CropIcon } from "@nodetool-ai/ui/icons";
 import {
@@ -46,13 +38,7 @@ import { ToolSettingsPanel } from "./ToolSettingsPanels.js";
 
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return (
-    <Text
-      sx={{
-        mb: 1,
-        ...EYEBROW,
-        color: "text.secondary"
-      }}
-    >
+    <Text className="nt-sketch-context-menu__section-label">
       {children}
     </Text>
   );
@@ -62,16 +48,10 @@ function ColorPreview({ label, color }: { label: string; color: string }) {
   return (
     <FlexColumn align="center" gap={0.4}>
       <Box
-        sx={{
-          width: 22,
-          height: 22,
-          borderRadius: BORDER_RADIUS.lg,
-          border: "1px solid",
-          borderColor: "var(--gray-700)",
-          background: color
-        }}
+        className="nt-sketch-context-menu__color-chip"
+        style={{ "--nt-sketch-swatch-color": color } as React.CSSProperties}
       />
-      <Text sx={{ fontSize: FONT_SIZE_SANS.caption, fontWeight: 600, color: "text.secondary" }}>
+      <Text className="nt-sketch-context-menu__color-label">
         {label}
       </Text>
     </FlexColumn>
@@ -96,39 +76,26 @@ function SelectionMenuItem({
   endAdornment
 }: SelectionMenuItemProps) {
   return (
-    <ButtonBase
+    <button
+      type="button"
       onClick={onClick}
       disabled={disabled}
       aria-label={label}
-      sx={{
-        display: "flex",
-        alignItems: "center",
-        gap: 1,
-        width: "100%",
-        px: 1,
-        py: 0.5,
-        borderRadius: BORDER_RADIUS.lg,
-        justifyContent: "flex-start",
-        textAlign: "left",
-        opacity: disabled ? 0.4 : 1,
-        "&:hover": {
-          backgroundColor: "action.hover"
-        }
-      }}
+      className="nt-sketch-context-menu__item"
     >
-      <FlexRow sx={{ flex: "0 0 auto", color: "text.secondary" }}>
+      <FlexRow className="nt-sketch-context-menu__item-icon">
         {icon}
       </FlexRow>
-      <Text sx={{ flex: 1, fontSize: FONT_SIZE_SANS.label, fontWeight: 500, color: "text.primary" }}>
+      <Text className="nt-sketch-context-menu__item-label">
         {label}
       </Text>
       {shortcut && (
-        <Text sx={{ fontSize: FONT_SIZE_SANS.caption, fontWeight: 600, color: "text.secondary", whiteSpace: "nowrap" }}>
+        <Text className="nt-sketch-context-menu__item-shortcut">
           {shortcut}
         </Text>
       )}
       {!shortcut && endAdornment}
-    </ButtonBase>
+    </button>
   );
 }
 
@@ -150,47 +117,29 @@ const ToolGridButton = memo(function ToolGridButton({
   onDoubleClick,
   compact = false
 }: ToolGridButtonProps) {
-  const theme = useTheme();
   const { Icon } = definition;
-  const inactiveBg = theme.vars.palette.grey[800];
-  const hoverBg = theme.vars.palette.grey[700];
+  const tileClass = [
+    "nt-sketch-tool-tile",
+    compact ? "nt-sketch-tool-tile--compact" : "",
+    selected ? "nt-sketch-tool-tile--selected" : ""
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const iconClass = [
+    "nt-sketch-tool-tile__icon",
+    compact ? "nt-sketch-tool-tile__icon--compact" : "",
+    selected ? "nt-sketch-tool-tile__icon--selected" : ""
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   return (
-    <ButtonBase
+    <button
+      type="button"
       onClick={onClick}
       onDoubleClick={onDoubleClick}
       aria-label={definition.label}
-      sx={{
-        position: "relative",
-        minHeight: compact ? 44 : 64,
-        borderRadius: BORDER_RADIUS.lg,
-        border: "1px solid",
-        borderColor: selected ? "primary.main" : "transparent",
-        backgroundColor: selected
-          ? `rgb(${theme.vars.palette.primary.mainChannel} / 0.16)`
-          : inactiveBg,
-        px: compact ? 0.35 : 0.75,
-        py: compact ? 0.45 : 0.8,
-        alignItems: "stretch",
-        justifyContent: "flex-start",
-        display: "flex",
-        flexDirection: "column",
-        textAlign: "center",
-        transition: MOTION.all,
-        width: "100%",
-        "&:hover": {
-          backgroundColor: selected
-            ? `rgb(${theme.vars.palette.primary.mainChannel} / 0.22)`
-            : hoverBg,
-          borderColor: selected ? "primary.main" : "text.secondary"
-        },
-        ...(!selected && {
-          "&:hover .sketch-tool-icon-label__shortcut, &:focus-visible .sketch-tool-icon-label__shortcut":
-            {
-              opacity: 1
-            }
-        })
-      }}
+      className={tileClass}
     >
       <SketchToolIconLabel
         direction="column"
@@ -198,22 +147,14 @@ const ToolGridButton = memo(function ToolGridButton({
         selected={selected}
         shortcut={shortcut || undefined}
         label={definition.label}
-        icon={
-          <Icon
-            sx={{
-              fontSize: compact ? 16 : 20,
-              flexShrink: 0,
-              color: selected ? "primary.light" : "text.primary"
-            }}
-          />
-        }
+        icon={<Icon className={iconClass} />}
       />
-    </ButtonBase>
+    </button>
   );
 });
 
 interface SketchCanvasContextMenuProps {
-  /** Applied to the menu paper (e.g. `sketch-editor__context-menu`). */
+  /** Applied to the menu container (e.g. `sketch-editor__context-menu`). */
   className?: string;
   open: boolean;
   position: { x: number; y: number } | null;
@@ -283,8 +224,6 @@ interface SketchCanvasContextMenuProps {
   onCheckSegmentModel?: () => void;
   onSwapColors: () => void;
 }
-
-const CONTEXT_MENU_HEADER_HEIGHT_PX = 52;
 
 const TOOL_LABEL_KEYS: Record<SketchTool, string> = {
   move: "i18n-next4.sketch.tool.move",
@@ -370,7 +309,6 @@ const SketchCanvasContextMenu: React.FC<SketchCanvasContextMenuProps> = ({
   onSwapColors
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const activeDefinition = getToolDefinition(activeTool);
   const activeShortcutActionId = getToolShortcutActionId(
     activeDefinition.tool,
@@ -379,7 +317,6 @@ const SketchCanvasContextMenu: React.FC<SketchCanvasContextMenuProps> = ({
   const activeShortcut = activeShortcutActionId
     ? displayCombo(activeShortcutActionId)
     : "";
-  const surfaceSoft = theme.vars.palette.grey[800];
   const ActiveIcon = activeDefinition.Icon;
   const getToolLabel = (definition: ToolDefinition): string =>
     t(TOOL_LABEL_KEYS[definition.tool]);
@@ -434,157 +371,68 @@ const SketchCanvasContextMenu: React.FC<SketchCanvasContextMenuProps> = ({
           icon={<SwapHorizIcon size="md" />}
           onClick={onSwapColors}
           aria-label={t("i18n-next4.sketch.color.swapForegroundBackground")}
-          sx={{
-            mt: 0,
-            border: "1px solid",
-            borderColor: theme.vars.palette.divider,
-            backgroundColor: surfaceSoft,
-            p: 0.5,
-            "&:hover": {
-              backgroundColor: `rgb(${theme.vars.palette.primary.mainChannel} / 0.14)`
-            }
-          }}
+          className="nt-sketch-context-menu__swap-btn"
         />
       </FlexRow>
     );
   };
 
   return (
-    <>
-      <Popover
+    <Popover
       open={open}
       onClose={onClose}
       transitionDuration={{ enter: 90, exit: 60 }}
       anchorReference="anchorPosition"
-      transformOrigin={{
-        vertical: "center",
-        horizontal: "center"
-      }}
+      placement="bottom-left"
       anchorPosition={
         open && position ? { top: position.y, left: position.x } : undefined
       }
       disableRestoreFocus
-      slotProps={{
-        paper: {
-          className: ["sketch-context-menu", paperClassName]
-            .filter(Boolean)
-            .join(" "),
-          sx: {
-            width: 620,
-            maxWidth: "calc(100vw - 24px)",
-            p: 1.5
-          }
-        }
-      }}
+      className={["sketch-context-menu", "nt-sketch-context-menu", paperClassName]
+        .filter(Boolean)
+        .join(" ")}
     >
       <FlexColumn
-        className="sketch-context-menu__root"
+        className="sketch-context-menu__root nt-sketch-context-menu__root"
         gap={1.25}
       >
         <FlexRow
-          className="sketch-context-menu__header"
+          className="sketch-context-menu__header nt-sketch-context-menu__header"
           align="center"
           gap={1}
-          sx={{
-            flex: "0 0 auto",
-            minHeight: CONTEXT_MENU_HEADER_HEIGHT_PX,
-            boxSizing: "border-box",
-            px: 1,
-            py: 0.5,
-            borderRadius: BORDER_RADIUS.lg,
-            overflow: "hidden",
-            "& .sketch-context-menu__header-shortcut": {
-              opacity: 0,
-              transition: MOTION.opacity
-            },
-            "&:hover .sketch-context-menu__header-shortcut, &:focus-within .sketch-context-menu__header-shortcut":
-              {
-                opacity: 1
-              }
-          }}
         >
-        <SketchToolIconLabel
-          className="sketch-context-menu__header-tool"
-          direction="row"
-          label={getToolLabel(activeDefinition)}
-          icon={<ActiveIcon sx={{ fontSize: ICON_SIZE.lg }} />}
-          sx={{ flex: "0 1 auto", minWidth: 0 }}
-        />
+          <SketchToolIconLabel
+            className="sketch-context-menu__header-tool nt-sketch-context-menu__header-tool"
+            direction="row"
+            label={getToolLabel(activeDefinition)}
+            icon={<ActiveIcon size="lg" />}
+          />
           {activeShortcut ? (
-            <Box
-              className="sketch-context-menu__header-shortcut"
-              sx={{
-                flex: "0 0 auto",
-                px: 0.5,
-                py: 0.5,
-                borderRadius: BORDER_RADIUS.lg,
-                border: "1px solid",
-                borderColor: theme.vars.palette.grey[600],
-                fontSize: FONT_SIZE_SANS.label,
-                fontWeight: 600,
-                lineHeight: 1.2,
-                color: "text.secondary",
-                fontVariantNumeric: "tabular-nums"
-              }}
-            >
+            <Box className="sketch-context-menu__header-shortcut nt-sketch-context-menu__header-shortcut">
               {activeShortcut}
             </Box>
           ) : null}
-          <Box sx={{ flex: 1, minWidth: 0 }} />
+          <Box className="nt-sketch-context-menu__header-spacer" />
           <Divider
             orientation="vertical"
             flexItem
-            sx={{
-              borderColor: `rgb(${theme.vars.palette.primary.mainChannel} / 0.22)`,
-              my: 1
-            }}
+            className="nt-sketch-context-menu__header-divider"
           />
           <FlexRow
-            className="sketch-context-menu__header-colors"
+            className="sketch-context-menu__header-colors nt-sketch-context-menu__header-colors"
             align="center"
-            sx={{ flex: "0 0 auto" }}
           >
             {renderColorContext()}
           </FlexRow>
         </FlexRow>
 
-        <Box
-          className="sketch-context-menu__body"
-          sx={{
-            display: "grid",
-            gridTemplateColumns: "minmax(0, 1fr) minmax(128px, 152px)",
-            gap: 8,
-            padding: 2,
-            alignItems: "stretch",
-            minWidth: 0,
-            backgroundColor: "var(--palette-background-paper)",
-            "& > *:first-of-type": {
-              position: "relative",
-              "&::after": {
-                content: '""',
-                position: "absolute",
-                top: 4,
-                right: -10,
-                bottom: 4,
-                width: "1px"
-              }
-            }
-          }}
-        >
+        <Box className="sketch-context-menu__body nt-sketch-context-menu__body">
           <FlexColumn
-            className="sketch-context-menu__quick"
+            className="sketch-context-menu__quick nt-sketch-context-menu__quick"
             gap={1.1}
-            sx={{
-              minWidth: 0,
-              minHeight: 360,
-              height: "100%",
-              borderRadius: BORDER_RADIUS.lg,
-              px: 1,
-              py: 1
-            }}
           >
-            <Box sx={{ minWidth: 0 }}>
-              <Box sx={sketchToolSettingsContainerSx}>
+            <Box className="nt-sketch-context-menu__settings-wrap">
+              <Box className="nt-sketch-tool-settings-stack">
                 <ToolSettingsPanel
                   activeTool={activeTool}
                   brushSettings={brushSettings}
@@ -639,13 +487,7 @@ const SketchCanvasContextMenu: React.FC<SketchCanvasContextMenuProps> = ({
             </Box>
 
             {activeTool === "select" && (
-              <Box
-                className="sketch-context-menu__selection-actions"
-                sx={{
-                  borderRadius: BORDER_RADIUS.lg,
-                  px: 0
-                }}
-              >
+              <Box className="sketch-context-menu__selection-actions nt-sketch-context-menu__selection-actions">
                 <SectionLabel>{t("i18n-next4.sketch.selection")}</SectionLabel>
                 <FlexColumn gap={0.3}>
                   <SelectionMenuItem
@@ -667,7 +509,7 @@ const SketchCanvasContextMenu: React.FC<SketchCanvasContextMenuProps> = ({
                     disabled={!hasActiveSelection}
                     onClick={() => { onCropCanvasToSelection(); onClose(); }}
                   />
-                  <Divider sx={{ my: 0.5, borderColor: surfaceSoft }} />
+                  <Divider className="nt-sketch-context-menu__divider" />
                   <SelectionMenuItem
                     icon={<ContentCopyIcon size="sm" />}
                     label={t("i18n-next4.sketch.layerViaCopy")}
@@ -682,7 +524,7 @@ const SketchCanvasContextMenu: React.FC<SketchCanvasContextMenuProps> = ({
                     disabled={!hasActiveSelection}
                     onClick={() => { onLayerViaCut(); onClose(); }}
                   />
-                  <Divider sx={{ my: 0.5, borderColor: surfaceSoft }} />
+                  <Divider className="nt-sketch-context-menu__divider" />
                   <SelectionMenuItem
                     icon={<FormatColorFillIcon size="sm" />}
                     label={t("i18n-next4.sketch.color.fill")}
@@ -700,37 +542,17 @@ const SketchCanvasContextMenu: React.FC<SketchCanvasContextMenuProps> = ({
             )}
           </FlexColumn>
 
-          <FlexColumn
-            className="sketch-context-menu__tools-column"
-            sx={{
-              minWidth: 0,
-              alignSelf: "stretch",
-              borderRadius: BORDER_RADIUS.lg,
-              px: 1,
-              py: 1
-            }}
-          >
+          <FlexColumn className="sketch-context-menu__tools-column nt-sketch-context-menu__tools-column">
             <SectionLabel>{t("i18n-next4.sketch.tools")}</SectionLabel>
             <FlexColumn
               gap={0.75}
-              className="sketch-context-menu__tools-groups"
-              sx={{ flex: 1, alignContent: "start", width: "100%" }}
+              className="sketch-context-menu__tools-groups nt-sketch-context-menu__tools-groups"
             >
               {CONTEXT_MENU_TOOL_GROUPS.map((group, groupIndex) => (
-                <React.Fragment
-                  key={group.map((d) => d.tool).join("-")}
-                >
-                  <Box
-                    className="sketch-context-menu__tools-grid"
-                    sx={{
-                      display: "grid",
-                      gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-                      gap: 0.5,
-                      alignContent: "start"
-                    }}
-                  >
+                <React.Fragment key={group.map((d) => d.tool).join("-")}>
+                  <Box className="sketch-context-menu__tools-grid nt-sketch-context-menu__tools-grid">
                     {group.map((definition) => (
-          <ToolGridButton
+                      <ToolGridButton
                         key={definition.tool}
                         definition={{ ...definition, label: getToolLabel(definition) }}
                         compact
@@ -745,7 +567,7 @@ const SketchCanvasContextMenu: React.FC<SketchCanvasContextMenuProps> = ({
                     ))}
                   </Box>
                   {groupIndex < CONTEXT_MENU_TOOL_GROUPS.length - 1 ? (
-                    <Divider sx={{ borderColor: surfaceSoft, my: 0.5 }} />
+                    <Divider className="nt-sketch-context-menu__divider" />
                   ) : null}
                 </React.Fragment>
               ))}
@@ -753,8 +575,7 @@ const SketchCanvasContextMenu: React.FC<SketchCanvasContextMenuProps> = ({
           </FlexColumn>
         </Box>
       </FlexColumn>
-      </Popover>
-    </>
+    </Popover>
   );
 };
 

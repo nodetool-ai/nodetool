@@ -9,12 +9,12 @@ import {
   EditorButton,
   EditorMenu,
   EditorMenuItem,
-  SPACING,
   Toolbar,
   ToolbarDivider,
   ToolbarGroup,
   ToolbarIconButton
 } from "@nodetool-ai/ui";
+import "./styles.css";
 import { AUDIO_EFFECTS, EFFECT_GROUPS } from "./audioEffects.js";
 
 interface AudioEditorToolbarProps {
@@ -95,7 +95,7 @@ const AudioEditorToolbar = memo(function AudioEditorToolbar({
     <Toolbar
       role="toolbar"
       aria-label={t("toolbar.audioEdits")}
-      sx={{ flexWrap: "wrap", py: SPACING.xs }}
+      className="nt-audio-toolbar"
     >
       {onUndo && onRedo && (
         <>
@@ -205,7 +205,7 @@ const AudioEditorToolbar = memo(function AudioEditorToolbar({
             component="li"
             role="presentation"
             color="secondary"
-            sx={{ px: SPACING.lg, pt: SPACING.xs, pb: SPACING.micro }}
+            className="nt-audio-effects-group"
           >
             {t(`effects.groups.${group}`)}
           </Caption>,
@@ -238,7 +238,7 @@ const AudioEditorToolbar = memo(function AudioEditorToolbar({
 
       {(onDone || onSave) && (
         <>
-          <Box sx={{ flexGrow: 1 }} />
+          <Box className="nt-audio-spacer" />
 
           <ToolbarGroup>
             {onDone && (

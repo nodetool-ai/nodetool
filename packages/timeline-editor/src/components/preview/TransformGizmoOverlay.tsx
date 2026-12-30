@@ -265,7 +265,8 @@ function SquareHandle({ cx, cy, cursor, onDown }: SquareHandleProps) {
       fill={HANDLE_FILL_DEFAULT}
       stroke={GIZMO_PRIMARY_COLOR}
       strokeWidth={GIZMO_LINE_WIDTH}
-      style={{ cursor, pointerEvents: "all" }}
+      className="nt-timeline-gizmo-hit"
+      style={{ cursor }}
       onPointerDown={onDown}
       onPointerEnter={(e) => {
         e.currentTarget.setAttribute(
@@ -752,14 +753,7 @@ export function TransformGizmoOverlay({
       onKeyDown={onKeyDown}
       onContextMenu={onContextMenu}
       style={{
-        position: "absolute",
-        inset: 0,
-        width: "100%",
-        height: "100%",
-        overflow: "visible",
         zIndex: PREVIEW_OVERLAY_Z.gizmo,
-        pointerEvents: "none",
-        touchAction: "none",
         "--nt-timeline-gizmo-color": GIZMO_PRIMARY_COLOR
       } as React.CSSProperties}
       // The overlay spans the whole frame, so the ring is drawn inside it, in
@@ -776,7 +770,7 @@ export function TransformGizmoOverlay({
         stroke={GIZMO_PRIMARY_SEMI}
         strokeWidth={GIZMO_LINE_WIDTH}
         strokeDasharray={BOX_DASH}
-        style={{ cursor: "move", pointerEvents: "all" }}
+        className="nt-timeline-gizmo-move"
         onPointerDown={beginDrag("body")}
       />
 
@@ -796,7 +790,7 @@ export function TransformGizmoOverlay({
         fill={HANDLE_FILL_DEFAULT}
         stroke={GIZMO_PRIMARY_COLOR}
         strokeWidth={GIZMO_LINE_WIDTH}
-        style={{ cursor: "grab", pointerEvents: "all" }}
+        className="nt-timeline-gizmo-grab"
         onPointerDown={beginDrag("rotate")}
       />
 
@@ -814,7 +808,7 @@ export function TransformGizmoOverlay({
 
       {/* Pivot crosshair — drag to move the rotation/scale center. */}
       <g
-        style={{ cursor: "move", pointerEvents: "all" }}
+        className="nt-timeline-gizmo-move"
         onPointerDown={beginDrag("pivot")}
         data-testid="timeline-transform-pivot"
       >

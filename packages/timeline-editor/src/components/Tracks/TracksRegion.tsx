@@ -58,7 +58,6 @@ import React, {
 } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import { useTheme } from "@nodetool-ai/ui/legacy";
 import { AutoAwesomeIcon } from "@nodetool-ai/ui/icons";
 
 import {
@@ -131,9 +130,7 @@ import {
   FlexRow,
   ResizeHandle,
   Toolbar,
-  SPACING,
-  getSpacingPx,
-  Z_INDEX
+  SPACING
 } from "@nodetool-ai/ui";
 import { useHasScript } from "../../hooks/useHasScript.js";
 import { useTimelineIsMobile } from "../../hooks/useTimelineIsMobile.js";
@@ -255,16 +252,6 @@ const SIMPLE_TRACK_HEADER_WIDTH_PX = 176;
 /** Phone toolbar: tall enough for the app-wide 44px touch target. */
 const TOUCH_TOOLBAR_HEIGHT_PX = 44;
 
-/** The bar's fixed height and inset; `Toolbar` draws the surface and rule. */
-const toolbarSx = (compact: boolean) => ({
-  height: compact ? TOUCH_TOOLBAR_HEIGHT_PX : TOOLBAR_HEIGHT_PX,
-  gap: SPACING.micro,
-  pl: compact ? SPACING.sm : SPACING.md,
-  pr: compact ? SPACING.sm : SPACING.lg,
-  whiteSpace: compact ? undefined : ("nowrap" as const),
-  "& > *": compact ? undefined : { flexShrink: 0 }
-});
-
 interface TracksRegionProps {
   /** Height of the tracks area in pixels. */
   heightPx: number;
@@ -276,7 +263,6 @@ interface TracksRegionProps {
 
 export const TracksRegion: React.FC<TracksRegionProps> = memo(
   ({ heightPx, onGenerate, shortcutsTrigger }) => {
-    const theme = useTheme();
     const { t } = useTranslation();
     const timelineInstance = useTimelineInstance();
     const getSourceCapMs = timelineInstance.sourceDurations.cap;
@@ -2300,7 +2286,8 @@ export const TracksRegion: React.FC<TracksRegionProps> = memo(
         style={
           {
             height: heightPx,
-            [TRACK_HEADER_WIDTH_VAR]: `${headerWidthPx}px`
+            [TRACK_HEADER_WIDTH_VAR]: `${headerWidthPx}px`,
+            "--nt-timeline-header-width": `${headerWidthPx}px`
           } as React.CSSProperties
         }
         ref={regionRef}
@@ -2311,33 +2298,26 @@ export const TracksRegion: React.FC<TracksRegionProps> = memo(
         <Toolbar
           ref={toolbarRef}
           density="compact"
-          sx={toolbarSx(toolbarCompact)}
+          className="nt-timeline-tracks-toolbar"
+          data-compact={toolbarCompact ? "true" : undefined}
           data-testid="timeline-toolbar"
         >
           {!simpleMode && <ToolToggle compact={toolbarCompact} />}
-          <div style={{ flex: "1 1 auto" }} />
+          <div className="nt-timeline-toolbar-spacer" />
           <AddTrackButton compact={toolbarCompact} />
           {!simpleMode && <AddTextButton compact={toolbarCompact} />}
           {onGenerate && (
             <EditorButton
               variant="outlined"
               size="small"
-              startIcon={<AutoAwesomeIcon />}
+              startIcon={toolbarCompact ? undefined : <AutoAwesomeIcon />}
               onClick={onGenerate}
               aria-label={t("i18n-next73.tracks.generate")}
               data-testid="timeline-generate"
-              sx={
-                toolbarCompact
-                  ? {
-                      ml: SPACING.xs,
-                      flexShrink: 0,
-                      minWidth: 0,
-                      "& .MuiButton-startIcon": { m: 0 }
-                    }
-                  : { ml: SPACING.xs, flexShrink: 0 }
-              }
+              className="nt-timeline-generate-btn"
+              data-compact={toolbarCompact ? "true" : undefined}
             >
-              {toolbarCompact ? null : t("i18n-next73.tracks.generate")}
+              {toolbarCompact ? <AutoAwesomeIcon /> : t("i18n-next73.tracks.generate")}
             </EditorButton>
           )}
           <TimelineZoomControls
@@ -2354,7 +2334,7 @@ export const TracksRegion: React.FC<TracksRegionProps> = memo(
             style={{ width: trackHeaderWidthCss }}
             aria-hidden="true"
           />
-          <div style={{ flex: "1 1 auto", minWidth: 0 }}>
+          <div className="nt-timeline-ruler-wrap">
             <TimeRuler totalWidthPx={totalWidthPx} headerWidthPx={0} />
           </div>
         </FlexRow>
@@ -2371,34 +2351,14 @@ export const TracksRegion: React.FC<TracksRegionProps> = memo(
             max={headerResizeMaxPx}
             onResize={handleHeaderResize}
             ariaLabel={t("i18n-next73.tracks.resizeHeaders")}
-            sx={{
-              position: "absolute",
-              top: TOOLBAR_HEIGHT_PX,
-              bottom: TIMELINE_SCROLLBAR_HEIGHT_PX,
-              left: trackHeaderWidthCss,
-              width: getSpacingPx(SPACING.md),
-              transform: "translateX(-50%)",
-              zIndex: Z_INDEX.overlay,
-              "&::after": {
-                content: '""',
-                position: "absolute",
-                top: "50%",
-                left: "50%",
-                height: 32,
-                borderLeft: `2px solid ${theme.vars.palette.text.secondary}`,
-                transform: "translate(-50%, -50%)"
-              }
-            }}
+            className="nt-timeline-header-resize-handle"
           />
         )}
 
         {/* ── Track rows ──────────────────────────────────────────────── */}
         <FlexRow
-          sx={{
-            height: lanesHeight,
-            overflow: "hidden",
-            alignItems: "flex-start"
-          }}
+          className="nt-timeline-tracks-body"
+          style={{ height: lanesHeight }}
           fullWidth
           data-testid="tracks-drop-area"
           onDragOver={handleEmptyAreaDragOver}
@@ -2472,7 +2432,6 @@ export const TracksRegion: React.FC<TracksRegionProps> = memo(
               className="nt-timeline-lanes-container"
               style={{
                 minWidth: totalWidthPx,
-                width: "100%",
                 height: trackLayout.height
               }}
               data-timeline-lanes="true"
@@ -2486,14 +2445,10 @@ export const TracksRegion: React.FC<TracksRegionProps> = memo(
                 row.kind === "script" ? (
                   ScriptLane ? <ScriptLane key="script" /> : null
                 ) : row.kind === "folder" ? (
-                  <FlexRow
+                  <div
                     key={row.folder.id}
-                    sx={{
-                      height: TRACK_FOLDER_HEIGHT_PX,
-                      bgcolor: "action.hover",
-                      borderBottom: 1,
-                      borderColor: "divider"
-                    }}
+                    className="nt-timeline-folder-lane-spacer"
+                    style={{ height: TRACK_FOLDER_HEIGHT_PX }}
                     aria-hidden="true"
                   />
                 ) : (
@@ -2512,12 +2467,10 @@ export const TracksRegion: React.FC<TracksRegionProps> = memo(
                     )}
                     {expandedFxTrackId === row.track.id && (
                       <div
+                        className="nt-timeline-fx-sticky"
                         style={{
-                          position: "sticky",
-                          left: 0,
                           width: fxPanelWidth,
-                          height: FX_PANEL_HEIGHT_PX,
-                          zIndex: Z_INDEX.base + 2
+                          height: FX_PANEL_HEIGHT_PX
                         }}
                       >
                         <TrackEffectsPanel trackId={row.track.id} />
@@ -2564,12 +2517,7 @@ export const TracksRegion: React.FC<TracksRegionProps> = memo(
                 align="center"
                 justify="center"
                 padding={SPACING.xl}
-                sx={{
-                  position: "absolute",
-                  inset: 0,
-                  pointerEvents: "none",
-                  textAlign: "center"
-                }}
+                className="nt-timeline-tracks-empty-hint"
                 data-testid="tracks-empty-hint"
               >
                 <Caption size="small" color="secondary">
@@ -2594,14 +2542,10 @@ export const TracksRegion: React.FC<TracksRegionProps> = memo(
          *  pointer-events:none so it doesn't swallow clicks on the ruler or
          *  lanes; the Playhead's hit-area opts back into pointer events. */}
         <div
+          className="nt-timeline-playhead-overlay"
           style={{
-            position: "absolute",
             top: TOOLBAR_HEIGHT,
-            bottom: 0,
-            left: headerWidthPx,
-            right: 0,
-            pointerEvents: "none",
-            overflow: "hidden"
+            left: headerWidthPx
           }}
         >
           <Playhead

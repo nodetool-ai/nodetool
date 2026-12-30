@@ -59,7 +59,7 @@ export function LfoPanel() {
   const { t } = useTranslation();
   const [choice, setChoice] = useState([0, 0]);
   return (
-    <section className="panel panel-lfos" style={{ gridArea: 'lfos' }}>
+    <section className="panel panel-lfos nt-timeline-fs-area-lfos">
       {[0, 1].map((slot) => {
         const n = slot + 1 + choice[slot]! * 2;
         const picker = (

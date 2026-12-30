@@ -21,7 +21,6 @@ import { AddOutlinedIcon as AddIcon, RemoveIcon } from "@nodetool-ai/ui/icons";
 import {
   ColorSwatch,
   FlexRow,
-  SPACING,
   StatusBar,
   ToolbarIconButton,
   Tooltip
@@ -37,14 +36,6 @@ import { colorToHex6 } from "../types/index.js";
 /** Same step as the keyboard shortcuts and the wheel. */
 const ZOOM_STEP = 1.3;
 
-const zoomButtonSx = {
-  width: 18,
-  height: 18,
-  padding: 0,
-  color: "inherit",
-  "& svg": { fontSize: 14 }
-} as const;
-
 /**
  * The cursor position changes on every pointer move, so it subscribes on its
  * own: the rest of the bar (and its cost estimate) re-renders only when what
@@ -57,7 +48,7 @@ const StatusCursorReadout = memo(function StatusCursorReadout() {
     return null;
   }
   return (
-    <span style={{ minWidth: 96 }}>
+    <span className="nt-sketch-status-bar__cursor">
       {t("i18n-next52.sketch.status.cursor", { x: cursorDocPos.x, y: cursorDocPos.y })}
     </span>
   );
@@ -98,9 +89,8 @@ const ConnectedStatusBarInner: React.FC = () => {
 
   return (
     <StatusBar
-      className="sketch-status-bar"
+      className="sketch-status-bar nt-sketch-status-bar"
       data-testid="sketch-status-bar"
-      sx={{ width: "100%", gap: SPACING.sm, userSelect: "none" }}
     >
       <FlexRow align="center" gap={0.5}>
         <span>
@@ -110,7 +100,7 @@ const ConnectedStatusBarInner: React.FC = () => {
           aria-label={zoomOutLabel}
           tooltip={zoomOutLabel}
           onClick={zoomOut}
-          sx={zoomButtonSx}
+          className="nt-sketch-status-bar__zoom-btn"
           data-testid="sketch-status-zoom-out"
         >
           <RemoveIcon />
@@ -118,18 +108,10 @@ const ConnectedStatusBarInner: React.FC = () => {
         <Tooltip title={fitLabel} disabled={!fitViewToScreen}>
           <button
             type="button"
-            className="sketch-status-bar__zoom"
+            className="sketch-status-bar__zoom nt-sketch-status-bar__zoom-readout"
             aria-label={fitLabel}
             onClick={fitViewToScreen ?? undefined}
             disabled={!fitViewToScreen}
-            style={{
-              font: "inherit",
-              color: "inherit",
-              background: "none",
-              border: "none",
-              padding: 0,
-              cursor: fitViewToScreen ? "pointer" : "default"
-            }}
           >
             {Math.round(zoom * 100)}%
           </button>
@@ -138,7 +120,7 @@ const ConnectedStatusBarInner: React.FC = () => {
           aria-label={zoomInLabel}
           tooltip={zoomInLabel}
           onClick={zoomIn}
-          sx={zoomButtonSx}
+          className="nt-sketch-status-bar__zoom-btn"
           data-testid="sketch-status-zoom-in"
         >
           <AddIcon />
@@ -158,7 +140,7 @@ const ConnectedStatusBarInner: React.FC = () => {
         </span>
       )}
 
-      <FlexRow align="center" gap={1.5} sx={{ marginLeft: "auto" }}>
+      <FlexRow align="center" gap={1.5} className="nt-sketch-status-bar__trailing">
         {Estimate && <Estimate
           title={t("i18n-next52.sketch.status.cost")}
           ariaPrefix={t("i18n-next52.sketch.status.documentCost")}

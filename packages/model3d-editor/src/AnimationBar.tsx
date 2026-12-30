@@ -8,7 +8,7 @@ import {
   SelectField,
   Slider,
   ToolbarIconButton,
-  SPACING
+  cn
 } from "@nodetool-ai/ui";
 import type { AnimationPreview } from "./animationPreview.js";
 
@@ -117,9 +117,8 @@ const AnimationBar = ({
 
   return (
     <FloatingToolbar
-      className={className}
+      className={cn("nt-model3d-animation-bar", className)}
       aria-label={t("i18n-next38.animation.preview")}
-      sx={{ gap: SPACING.sm, px: SPACING.md }}
     >
       <MovieOutlinedIcon fontSize="small" color="action" />
       <ToolbarIconButton
@@ -163,6 +162,7 @@ const AnimationBar = ({
         </Caption>
       )}
       <Slider
+        className="nt-model3d-animation-slider"
         density="compact"
         aria-label={t("i18n-next38.animation.time")}
         min={0}
@@ -170,11 +170,8 @@ const AnimationBar = ({
         step={0.01}
         value={Math.min(time, duration)}
         onChange={scrub}
-        sx={{ flex: 1, minWidth: 120 }}
       />
-      <Caption
-        sx={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}
-      >
+      <Caption className="nt-model3d-animation-time">
         {t("i18n-next38.animation.duration", {
           current: formatSeconds(time, i18n.resolvedLanguage ?? i18n.language),
           duration: formatSeconds(

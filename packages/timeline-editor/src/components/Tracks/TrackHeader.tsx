@@ -13,7 +13,6 @@ import "../../styles/tracksCore.css";
 
 import React, { memo, useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@nodetool-ai/ui/legacy";
 import { VisibilityOutlinedIcon, VisibilityOffOutlinedIcon, LockOutlinedIcon, LockOpenOutlinedIcon, SyncOutlinedIcon, SyncDisabledOutlinedIcon, VolumeOffOutlinedIcon, VolumeUpOutlinedIcon, DeleteOutlineOutlinedIcon, GraphicEqOutlinedIcon, DragIndicatorIcon, DriveFileRenameOutlineIcon, MoreVertIcon, TuneOutlinedIcon, PianoOutlinedIcon, ContentCopyIcon, VerticalAlignTopIcon, VerticalAlignBottomIcon, CreateNewFolderOutlinedIcon, FolderOutlinedIcon, RadioButtonCheckedOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { trackSupportsAutomation } from "./automation/automationLayout.js";
 
@@ -104,7 +103,6 @@ interface TrackHeaderProps {
 
 export const TrackHeader: React.FC<TrackHeaderProps> = memo(
   ({ track, typedIndex, compact = false }) => {
-    const theme = useTheme();
     const { t } = useTranslation();
     // Simple mode: one row with the type, the name and a show or mute
     // toggle. The context menu keeps every track command.
@@ -142,7 +140,7 @@ export const TrackHeader: React.FC<TrackHeaderProps> = memo(
       meta.label === meta.label.toUpperCase()
         ? meta.label
         : meta.label.toLowerCase();
-    const accent = trackTypeAccent(theme, track.type);
+    const accent = trackTypeAccent(track.type);
     const TypeIcon = meta.Icon;
 
     const [editingName, setEditingName] = useState(false);
@@ -853,9 +851,8 @@ export const TrackHeader: React.FC<TrackHeaderProps> = memo(
               >
                 <button
                   type="button"
-                  className="nt-timeline-track-icon-btn track-header__hover-reveal"
+                  className="nt-timeline-track-icon-btn nt-timeline-track-more-btn track-header__hover-reveal"
                   data-tone="dim"
-                  style={{ marginLeft: "auto" }}
                   onClick={(event) => {
                     event.stopPropagation();
                     setMoreAnchor(event.currentTarget);

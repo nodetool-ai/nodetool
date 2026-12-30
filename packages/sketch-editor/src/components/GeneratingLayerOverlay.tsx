@@ -46,8 +46,8 @@ const MagicBox = ({ rect, label }: { rect: Rect; label: string }) => (
   <div
     role="img"
     aria-label={label}
+    className="nt-sketch-generating-box"
     style={{
-      position: "absolute",
       left: rect.x,
       top: rect.y,
       width: rect.width,

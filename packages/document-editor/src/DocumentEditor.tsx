@@ -151,13 +151,13 @@ function StandaloneDocument({
         />
       )}
       {ready && view === "markdown" && (
-        <FlexColumn sx={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+        <FlexColumn className="nt-document-source-pane">
           <TextInput
             multiline
             monospace
             hideLabel
             label={t("view.markdown")}
-            slotProps={{ input: { readOnly } }}
+            readOnly={readOnly}
             value={source}
             onChange={(event) => handleSourceChange(event.target.value)}
           />

@@ -8,10 +8,36 @@
  */
 
 import { createContext, useCallback, useContext, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 
 export type PortalContainerValue = HTMLElement | (() => HTMLElement | null) | null | undefined;
 
 export type PortalContainerTarget = HTMLElement | (() => HTMLElement | null) | undefined;
+
+export type PortalTarget =
+  | Element
+  | DocumentFragment
+  | (() => Element | DocumentFragment | null)
+  | null
+  | undefined;
+
+export interface PortalProps {
+  /** Target DOM node (or resolver). Defaults to the active PortalContainerContext (or document.body). */
+  readonly container?: PortalTarget;
+  readonly children?: ReactNode;
+}
+
+/**
+ * Sanctioned F1 portal primitive. Mounts children into `container` when
+ * supplied or into the active PortalContainerContext (defaulting to
+ * document.body) so F2/F3 packages never call `react-dom` `createPortal` directly.
+ */
+export function Portal({ container, children }: PortalProps) {
+  const defaultContainer = usePortalContainer();
+  const resolved = typeof container === "function" ? container() : container;
+  const target = resolved ?? defaultContainer;
+  return target ? createPortal(children, target) : null;
+}
 
 const PortalContainerContext = createContext<PortalContainerValue>(undefined);
 

@@ -113,7 +113,7 @@ export function ReverbPanel({ adapter }: { adapter: FxPanelAdapter }) {
   }, [activeEngine, prefix, source, t]);
   useEffect(() => { redraw.current(); }, [on]);
 
-  return <section className={`panel panel-reverb${on ? '' : ' reverb-bypassed'}`} style={{ gridArea: 'reverb' }} aria-label={t('i18n-next24.reverb.visualStereoReverb', { context: adapter.context ? t('i18n-next24.reverb.contextSuffix', { context: adapter.context }) : '' })}>
+  return <section className={`panel panel-reverb nt-timeline-fs-area-reverb${on ? '' : ' reverb-bypassed'}`} aria-label={t('i18n-next24.reverb.visualStereoReverb', { context: adapter.context ? t('i18n-next24.reverb.contextSuffix', { context: adapter.context }) : '' })}>
     <div className="panel-head">{power(id('on'))}<h2>{t('i18n-next24.reverb.title')}</h2><span className="reverb-state">{source ? (on ? t('i18n-next24.reverb.padSend') : t('i18n-next24.reverb.sendOff')) : (on ? t('i18n-next24.reverb.stereo') : t('i18n-next24.reverb.bypass'))}</span></div>
     <canvas className="reverb-field" ref={canvas} role="img" aria-label={t('i18n-next24.reverb.stereoReverbTail')} />
     <div className="reverb-readouts" ref={readings}>

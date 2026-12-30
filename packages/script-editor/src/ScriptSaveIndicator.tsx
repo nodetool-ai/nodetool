@@ -55,7 +55,7 @@ const ScriptSaveIndicator = ({ scriptId }: ScriptSaveIndicatorProps) => {
   const readout = <SaveStatus state={SAVE_STATE[status] ?? "saved"} />;
   return tooltip ? (
     <Tooltip title={tooltip}>
-      <Box component="span" sx={{ display: "inline-flex" }}>
+      <Box component="span" className="nt-script-save-wrap">
         {readout}
       </Box>
     </Tooltip>

@@ -45,7 +45,6 @@ import {
   BOUNDING_BOX_DASH_ON,
   BOUNDING_BOX_DASH_OFF
 } from "@nodetool-ai/editor-kit/gizmoConstants";
-import { SKETCH_Z_INDEX } from "../../sketchStyles.js";
 
 interface TransformGizmoProps {
   /** Sketch canvas container. Used for `ResizeObserver` and CSS size. */
@@ -270,15 +269,7 @@ export function TransformGizmo({
     return (
       <svg
         data-testid="transform-gizmo"
-        style={{
-          position: "absolute",
-          inset: 0,
-          width: "100%",
-          height: "100%",
-          pointerEvents: "none",
-          zIndex: SKETCH_Z_INDEX.overlay,
-          overflow: "visible"
-        }}
+        className="nt-sketch-transform-gizmo"
       >
         <polygon
           points={polyPoints}
@@ -376,15 +367,7 @@ export function TransformGizmo({
   return (
     <svg
       data-testid="transform-gizmo"
-      style={{
-        position: "absolute",
-        inset: 0,
-        width: "100%",
-        height: "100%",
-        pointerEvents: "none",
-        zIndex: SKETCH_Z_INDEX.overlay,
-        overflow: "visible"
-      }}
+      className="nt-sketch-transform-gizmo"
     >
       <g
         transform={`translate(${screenCenter.x} ${screenCenter.y}) rotate(${rotDeg})`}

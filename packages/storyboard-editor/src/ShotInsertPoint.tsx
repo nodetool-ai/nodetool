@@ -18,10 +18,9 @@ import { AddOutlinedIcon as AddIcon } from "@nodetool-ai/ui/icons";
 
 import {
   FlexRow,
-  MOTION,
-  SPACING_PX,
   ToolbarIconButton
 } from "@nodetool-ai/ui";
+import "./styles.css";
 
 export interface ShotInsertPointProps {
   /** The new shot lands directly after this one. */
@@ -33,25 +32,6 @@ export interface ShotInsertPointProps {
 
 /** The class the card wrapper's hover and focus rules target. */
 export const SHOT_INSERT_POINT_CLASS = "shot-insert-point";
-
-const slotSx = {
-  position: "absolute",
-  top: 0,
-  bottom: 0,
-  // Half the grid's gap (SPACING.xl, 16px) out, so the button is centred on
-  // the seam between two cards rather than sitting inside either one.
-  right: `-${SPACING_PX.md}px`,
-  opacity: 0,
-  transition: MOTION.opacity,
-  // Only the centered `+` button takes pointer events: the full-height
-  // container overlaps the card's top-right hover toolbar (⋮ menu) and would
-  // otherwise steal hover from `.shot-card:hover`.
-  pointerEvents: "none"
-} as const;
-
-const buttonSx = {
-  pointerEvents: "auto"
-} as const;
 
 const ShotInsertPointInner: React.FC<ShotInsertPointProps> = ({
   afterShotId,
@@ -70,14 +50,17 @@ const ShotInsertPointInner: React.FC<ShotInsertPointProps> = ({
     : t("screens4_17.storyboard.shotInsertPoint.insert");
 
   return (
-    <FlexRow className={SHOT_INSERT_POINT_CLASS} align="center" sx={slotSx}>
+    <FlexRow
+      className={`nt-storyboard-insert-point ${SHOT_INSERT_POINT_CLASS}`}
+      align="center"
+    >
       <ToolbarIconButton
         size="small"
         icon={<AddIcon fontSize="small" />}
         tooltip={insertLabel}
         aria-label={insertLabel}
         onClick={handleClick}
-        sx={buttonSx}
+        className="nt-storyboard-insert-button"
       />
     </FlexRow>
   );

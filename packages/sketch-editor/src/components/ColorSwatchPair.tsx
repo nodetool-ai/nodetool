@@ -9,33 +9,18 @@
 import React, { memo, useState, useCallback } from "react";
 import { useSketchTranslation as useTranslation } from "../i18n.js";
 import { SwapHorizIcon } from "@nodetool-ai/ui/icons";
-import { useTheme } from "@nodetool-ai/ui/legacy";
 import {
   activateOnKey,
   Box,
   Container,
   EditorButton,
   FlexColumn,
-  focusRing,
   FlexRow,
   Text,
-  Tooltip,
-  BORDER_RADIUS,
-  Z_INDEX,
-  FONT_SIZE_SANS,
-  SPACING,
-  getSpacingPx
+  Tooltip
 } from "@nodetool-ai/ui";
 import { colorToHex6 } from "./types/index.js";
-import { colorSwatchSx } from "./sketchStyles.js";
 import ColorPickerPopover from "./ColorPickerPopover.js";
-
-/** Square edge (px) — matches colorSwatchSx. */
-const SWATCH = 24;
-/** Diagonal overlap offset of the background square behind the foreground. */
-const OVERLAP = 12;
-/** Footprint of the overlapping pair. */
-const STACK = SWATCH + OVERLAP;
 
 interface ColorSwatchPairProps {
   foregroundColor: string;
@@ -55,7 +40,6 @@ const ColorSwatchPair: React.FC<ColorSwatchPairProps> = ({
   onResetColors
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const [fgAnchor, setFgAnchor] = useState<HTMLElement | null>(null);
   const [bgAnchor, setBgAnchor] = useState<HTMLElement | null>(null);
   const [fgInitialColor, setFgInitialColor] = useState(foregroundColor);
@@ -80,26 +64,15 @@ const ColorSwatchPair: React.FC<ColorSwatchPairProps> = ({
   );
 
   return (
-    <FlexColumn
-      className="color-swatch-pair"
-      sx={{ width: "100%", alignItems: "center", gap: getSpacingPx(SPACING.xs) }}
-    >
+    <FlexColumn className="color-swatch-pair nt-sketch-color-swatch-pair">
       {/* ── Overlapping FG (front) / BG (behind) squares, Photoshop-style ── */}
-      <Box
-        className="color-swatch-pair__swatches"
-        sx={{
-          position: "relative",
-          width: STACK,
-          height: STACK,
-          flexShrink: 0
-        }}
-      >
+      <Box className="color-swatch-pair__swatches nt-sketch-color-swatch-pair__swatches">
         <Tooltip
           title={t("screens4_24.sketch.colorSwatches.backgroundColor", { value: bgHex6 })}
           placement="right"
         >
           <Container
-            className="color-swatch-pair__bg"
+            className="color-swatch-pair__bg nt-sketch-color-swatch nt-sketch-color-swatch-pair__bg"
             padding="none"
             onClick={handleBgClick}
             onKeyDown={activateOnKey(handleBgClick)}
@@ -107,18 +80,11 @@ const ColorSwatchPair: React.FC<ColorSwatchPairProps> = ({
             tabIndex={0}
             aria-haspopup="dialog"
             aria-label={t("screens4_24.sketch.colorSwatches.backgroundColor", { value: bgHex6 })}
-            sx={{
-              ...colorSwatchSx,
-              "&:focus-visible": focusRing(theme, 2),
-              position: "absolute",
-              left: OVERLAP,
-              top: OVERLAP,
-              zIndex: 0
-            }}
           >
             <Container
               padding="none"
-              sx={{ position: "absolute", inset: 0, backgroundColor: bgHex6 }}
+              className="nt-sketch-color-swatch__fill"
+              style={{ "--nt-sketch-swatch-color": bgHex6 } as React.CSSProperties}
             />
           </Container>
         </Tooltip>
@@ -128,7 +94,7 @@ const ColorSwatchPair: React.FC<ColorSwatchPairProps> = ({
           placement="right"
         >
           <Container
-            className="color-swatch-pair__fg"
+            className="color-swatch-pair__fg nt-sketch-color-swatch nt-sketch-color-swatch-pair__fg"
             padding="none"
             onClick={handleFgClick}
             onKeyDown={activateOnKey(handleFgClick)}
@@ -136,18 +102,11 @@ const ColorSwatchPair: React.FC<ColorSwatchPairProps> = ({
             tabIndex={0}
             aria-haspopup="dialog"
             aria-label={t("screens4_24.sketch.colorSwatches.foregroundColor", { value: fgHex6 })}
-            sx={{
-              ...colorSwatchSx,
-              "&:focus-visible": focusRing(theme, 2),
-              position: "absolute",
-              left: 0,
-              top: 0,
-              zIndex: Z_INDEX.raised
-            }}
           >
             <Container
               padding="none"
-              sx={{ position: "absolute", inset: 0, backgroundColor: fgHex6 }}
+              className="nt-sketch-color-swatch__fill"
+              style={{ "--nt-sketch-swatch-color": fgHex6 } as React.CSSProperties}
             />
           </Container>
         </Tooltip>
@@ -155,11 +114,10 @@ const ColorSwatchPair: React.FC<ColorSwatchPairProps> = ({
 
       {/* ── Swap / Reset ── */}
       <FlexRow
-        className="color-swatch-pair__actions"
+        className="color-swatch-pair__actions nt-sketch-color-swatch-pair__actions"
         align="center"
         justify="center"
         gap={0.5}
-        sx={{ width: `${STACK}px` }}
       >
         <Tooltip
           title={t("screens4_24.sketch.colorSwatches.swapColors")}
@@ -170,7 +128,7 @@ const ColorSwatchPair: React.FC<ColorSwatchPairProps> = ({
             density="compact"
             onClick={onSwapColors}
             aria-label={t("screens4_24.sketch.colorSwatches.swapColors")}
-            sx={{ flex: 1, minWidth: 0, padding: 0, borderRadius: BORDER_RADIUS.sm }}
+            className="nt-sketch-color-swatch-pair__btn"
           >
             <SwapHorizIcon size="xs" />
           </EditorButton>
@@ -184,11 +142,9 @@ const ColorSwatchPair: React.FC<ColorSwatchPairProps> = ({
             density="compact"
             onClick={onResetColors}
             aria-label={t("screens4_24.sketch.colorSwatches.resetColors")}
-            sx={{ flex: 1, minWidth: 0, padding: 0, borderRadius: BORDER_RADIUS.sm }}
+            className="nt-sketch-color-swatch-pair__btn"
           >
-            <Text
-              sx={{ fontSize: FONT_SIZE_SANS.caption, fontWeight: 600, lineHeight: 1 }}
-            >
+            <Text className="nt-sketch-color-swatch-pair__reset-label">
               D
             </Text>
           </EditorButton>

@@ -99,10 +99,10 @@ const ViewportHud = ({
         )}
       >
         <EditorButton
+          className="nt-model3d-hud-button"
           density="compact"
           variant="text"
           startIcon={<FitScreenIcon />}
-          sx={{ whiteSpace: "nowrap" }}
           onClick={onFrameAll}
         >
           <span className="viewport-hud-label">
@@ -119,10 +119,10 @@ const ViewportHud = ({
         {/* The span keeps the tooltip on a disabled button. */}
         <span>
           <EditorButton
+            className="nt-model3d-hud-button"
             density="compact"
             variant="text"
             startIcon={<CenterFocusStrongIcon />}
-            sx={{ whiteSpace: "nowrap" }}
             onClick={onFocus}
             disabled={!canFocus}
           >

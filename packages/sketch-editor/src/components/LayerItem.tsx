@@ -25,13 +25,10 @@ import {
   Box,
   BORDER_RADIUS,
   SPACING,
-  FONT_SIZE_SANS,
-  getSpacingPx,
   ToolbarIconButton,
   InlineEditableText,
   MagicGenerationFill,
-  TreeRow,
-  ICON_SIZE
+  TreeRow
 } from "@nodetool-ai/ui";
 import type { LayerStatus } from "@nodetool-ai/image-editor";
 import { LAYER_STATUS_MAP } from "./Inspector/layerStatusMapping.js";
@@ -158,6 +155,14 @@ const LayerItem: React.FC<LayerItemProps> = ({
   const layerSublabel = isMask
     ? `MASK · ${opacityPct}%`
     : `${blendLabel} · ${opacityPct}%`;
+  const dropClass =
+    dropPosition === "before"
+      ? " nt-sketch-layer-drop--before"
+      : dropPosition === "after"
+        ? " nt-sketch-layer-drop--after"
+        : dropPosition === "into"
+          ? " nt-sketch-layer-drop--into"
+          : "";
   const rowClass =
     `layer-item${isPaintTarget ? " active" : ""}` +
     `${isMask ? " mask-layer" : ""}` +
@@ -165,24 +170,8 @@ const LayerItem: React.FC<LayerItemProps> = ({
     `${isGroup ? " group-layer" : ""}` +
     `${layer.alphaLock ? " alpha-lock" : ""}` +
     `${layer.visible === false ? " layer-hidden" : ""}` +
-    `${isRowSelected && !isPaintTarget ? " selected-secondary" : ""}`;
-
-  const dropIndicatorSx = (() => {
-    switch (dropPosition) {
-      case "before":
-        return { borderTop: `${getSpacingPx(SPACING.micro)} solid`, borderTopColor: "primary.main" };
-      case "after":
-        return { borderBottom: `${getSpacingPx(SPACING.micro)} solid`, borderBottomColor: "primary.main" };
-      case "into":
-        return {
-          outline: `${getSpacingPx(SPACING.micro)} solid`,
-          outlineColor: "primary.main",
-          outlineOffset: `-${getSpacingPx(SPACING.micro)}`
-        };
-      default:
-        return {};
-    }
-  })();
+    `${isRowSelected && !isPaintTarget ? " selected-secondary" : ""}` +
+    dropClass;
 
   return (
     <Box>
@@ -215,11 +204,6 @@ const LayerItem: React.FC<LayerItemProps> = ({
             e.currentTarget.click();
           }
         }}
-        sx={{
-          pr: SPACING.xs,
-          py: SPACING.xs,
-          ...dropIndicatorSx
-        }}
       >
         {/* Group expand/collapse toggle */}
         {isGroup ? (
@@ -231,7 +215,7 @@ const LayerItem: React.FC<LayerItemProps> = ({
               onToggleGroupCollapsed?.(layer.id);
             }}
             nodrag={false}
-            sx={{ flexShrink: 0 }}
+            className="nt-sketch-layer-shrink"
           />
         ) : null}
 
@@ -239,30 +223,25 @@ const LayerItem: React.FC<LayerItemProps> = ({
         {isGroup ? (
           layer.collapsed ? (
             <FolderOutlinedIcon
-              sx={{
-                fontSize: ICON_SIZE.sm,
-                color: isPaintTarget ? "primary.contrastText" : "grey.500",
-                flexShrink: 0,
-                mr: getSpacingPx(SPACING.micro),
-                opacity: isPaintTarget ? 1 : 0.9
-              }}
+              size="sm"
+              className={
+                isPaintTarget
+                  ? "nt-sketch-layer-folder-icon nt-sketch-layer-folder-icon--active"
+                  : "nt-sketch-layer-folder-icon"
+              }
             />
           ) : (
             <FolderOpenOutlinedIcon
-              sx={{
-                fontSize: ICON_SIZE.sm,
-                color: isPaintTarget ? "primary.contrastText" : "grey.400",
-                flexShrink: 0,
-                mr: getSpacingPx(SPACING.micro),
-                opacity: isPaintTarget ? 1 : 0.95
-              }}
+              size="sm"
+              className={
+                isPaintTarget
+                  ? "nt-sketch-layer-folder-icon nt-sketch-layer-folder-icon--open nt-sketch-layer-folder-icon--active"
+                  : "nt-sketch-layer-folder-icon nt-sketch-layer-folder-icon--open"
+              }
             />
           )
         ) : (
-          <FlexRow
-            className="layer-thumbnail-wrapper"
-            sx={{ position: "relative", flexShrink: 0 }}
-          >
+          <FlexRow className="layer-thumbnail-wrapper">
             {thumbnailSrc ? (
               <ResponsiveImage
                 className="layer-thumbnail"
@@ -300,7 +279,7 @@ const LayerItem: React.FC<LayerItemProps> = ({
               onToggleIsolateLayer(layer.id);
             }}
             nodrag={false}
-            sx={{ flexShrink: 0 }}
+            className="nt-sketch-layer-shrink"
           />
         )}
 
@@ -313,30 +292,17 @@ const LayerItem: React.FC<LayerItemProps> = ({
             onEditingChange={handleEditingChange}
             onCommit={handleFinishRename}
             onCancel={onCancelRename}
-            sx={{ flex: 1, fontSize: "inherit" }}
+            className="nt-sketch-layer-rename"
           />
         ) : (
-          <FlexColumn sx={{ flex: 1, minWidth: 0, gap: 0 }}>
-            <FlexRow
-              align="center"
-              sx={{
-                gap: SPACING.xs,
-                minWidth: 0
-              }}
-            >
+          <FlexColumn className="nt-sketch-layer-info">
+            <FlexRow align="center" className="nt-sketch-layer-title-row">
               {layer.imageReference ? (
                 <Tooltip
                   title={summarizeLayerImageReference(layer.imageReference)}
                   placement="left"
                 >
-                  <LinkIcon
-                    sx={{
-                      fontSize: ICON_SIZE.xs,
-                      color: "info.light",
-                      flexShrink: 0,
-                      opacity: 0.85
-                    }}
-                  />
+                  <LinkIcon size="xs" className="nt-sketch-layer-link-icon" />
                 </Tooltip>
               ) : null}
               {layer.alphaLock ? (
@@ -344,20 +310,12 @@ const LayerItem: React.FC<LayerItemProps> = ({
                   title={t("i18n-next52.sketch.layer.lockTransparency")}
                   placement="top"
                 >
-                  <LockIcon
-                    sx={{
-                      fontSize: ICON_SIZE.sm,
-                      color: "info.main",
-                      flexShrink: 0,
-                      opacity: 0.95
-                    }}
-                  />
+                  <LockIcon size="sm" className="nt-sketch-layer-lock-icon" />
                 </Tooltip>
               ) : null}
               <Text
                 className="layer-name"
                 onDoubleClick={() => onStartRename(layer.id, layer.name)}
-                sx={{ minWidth: 0 }}
               >
                 {layer.name}
               </Text>
@@ -372,18 +330,7 @@ const LayerItem: React.FC<LayerItemProps> = ({
               )}
             </FlexRow>
             {!isGroup && (
-              <Text
-                className="layer-sublabel"
-                sx={{
-                  fontSize: FONT_SIZE_SANS.caption,
-                  color: "text.secondary",
-                  lineHeight: 1.1,
-                  minWidth: 0,
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap"
-                }}
-              >
+              <Text className="layer-sublabel">
                 {layerSublabel}
               </Text>
             )}
@@ -395,12 +342,7 @@ const LayerItem: React.FC<LayerItemProps> = ({
           <FlexColumn
             align="center"
             justify="center"
-            sx={{
-              gap: 1,
-              flexShrink: 0,
-              width: 10,
-              ml: getSpacingPx(SPACING.micro)
-            }}
+            className="nt-sketch-layer-io-dots"
           >
             <Tooltip
               title={layer.exposedAsInput === false ? t("i18n-next52.sketch.layer.inputHidden") : ""}
@@ -408,16 +350,11 @@ const LayerItem: React.FC<LayerItemProps> = ({
               disableHoverListener={layer.exposedAsInput !== false}
             >
               <Box
-                sx={{
-                  width: 5,
-                  height: 5,
-                  borderRadius: BORDER_RADIUS.circle,
-                  bgcolor:
-                    layer.exposedAsInput === false
-                      ? "info.main"
-                      : "transparent",
-                  flexShrink: 0
-                }}
+                className={
+                  layer.exposedAsInput === false
+                    ? "nt-sketch-layer-io-dot nt-sketch-layer-io-dot--input"
+                    : "nt-sketch-layer-io-dot"
+                }
               />
             </Tooltip>
             <Tooltip
@@ -426,16 +363,11 @@ const LayerItem: React.FC<LayerItemProps> = ({
               disableHoverListener={layer.exposedAsOutput !== false}
             >
               <Box
-                sx={{
-                  width: 5,
-                  height: 5,
-                  borderRadius: BORDER_RADIUS.circle,
-                  bgcolor:
-                    layer.exposedAsOutput === false
-                      ? "success.main"
-                      : "transparent",
-                  flexShrink: 0
-                }}
+                className={
+                  layer.exposedAsOutput === false
+                    ? "nt-sketch-layer-io-dot nt-sketch-layer-io-dot--output"
+                    : "nt-sketch-layer-io-dot"
+                }
               />
             </Tooltip>
           </FlexColumn>
@@ -472,7 +404,7 @@ const LayerItem: React.FC<LayerItemProps> = ({
               }
             }}
             onClick={(e) => onVisibilityButtonClick(e, layer.id)}
-            sx={{ flexShrink: 0 }}
+            className="nt-sketch-layer-shrink"
           />
         </Box>
       </TreeRow>

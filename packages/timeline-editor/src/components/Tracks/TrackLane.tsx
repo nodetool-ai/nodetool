@@ -55,8 +55,7 @@ import { Clip } from "./Clip.js";
 import {
   ContextMenu,
   AlertBanner,
-  MenuItemPrimitive,
-  Z_INDEX
+  MenuItemPrimitive
 } from "@nodetool-ai/ui";
 import type { Asset } from "@nodetool-ai/protocol";
 import { assetMediaType } from "../dnd/assetToClipAdapter.js";
@@ -1051,13 +1050,10 @@ export const TrackLane: React.FC<TrackLaneProps> = memo(({ track, virtualizeClip
       {addClipState && (
         <div
           ref={setAddClipAnchorEl}
+          className="nt-timeline-add-clip-anchor"
           style={{
-            position: "fixed",
             top: addClipState.y,
-            left: addClipState.x,
-            width: 1,
-            height: 1,
-            pointerEvents: "none"
+            left: addClipState.x
           }}
           aria-hidden="true"
         />
@@ -1077,14 +1073,7 @@ export const TrackLane: React.FC<TrackLaneProps> = memo(({ track, virtualizeClip
       {/* Mismatch / error warning banner (auto-dismissed) */}
       {dropWarning && (
         <div
-          style={{
-            position: "absolute",
-            bottom: 4,
-            left: 4,
-            right: 4,
-            zIndex: Z_INDEX.sticky + 10,
-            pointerEvents: "none"
-          }}
+          className="nt-timeline-lane-warning"
           aria-live="polite"
         >
           <AlertBanner severity="warning" compact>

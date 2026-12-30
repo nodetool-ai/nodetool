@@ -1,7 +1,7 @@
 /**
  * ColorPickerPopover
  *
- * Custom HSV gradient color picker in a MUI Popover.
+ * Custom HSV gradient color picker in a Popover.
  * Dismiss (backdrop/Escape/OK) keeps the picked color; × cancels and restores the pre-open color.
  * - SV square: CSS gradient square, drag to pick saturation+value
  * - Hue slider: horizontal gradient bar
@@ -17,16 +17,12 @@ import {
   Box,
   Text,
   EditorButton,
-  BORDER_RADIUS,
-  SPACING,
-  getSpacingPx,
-  ToggleButtonGroup,
-  ToggleButton,
-  TextField,
+  ToggleGroup,
+  ToggleOption,
+  TextInput,
   NumberField,
   Slider,
   Popover,
-  FONT_SIZE_SANS,
   CloseButton
 } from "@nodetool-ai/ui";
 import {
@@ -39,15 +35,10 @@ import {
   rgbToHsv,
   hsvToRgb
 } from "./types/index.js";
-import {
-  SKETCH_Z_INDEX,
-  SKETCH_COLORS,
-  toggleButtonSmallSx,
-  colorPickerSliderThumbSx
-} from "./sketchStyles.js";
 
 const SV_SIZE = 160;
-const HUE_HEIGHT = 12;
+const HUE_GRADIENT =
+  "linear-gradient(to right, #f00 0%, #ff0 17%, #0f0 33%, #0ff 50%, #00f 67%, #f0f 83%, #f00 100%)";
 
 interface ColorPickerPopoverProps {
   anchorEl: HTMLElement | null;
@@ -187,253 +178,197 @@ const ColorPickerPopover: React.FC<ColorPickerPopoverProps> = ({
   const cursorX = hsv.s * SV_SIZE;
   const cursorY = (1 - hsv.v) * SV_SIZE;
 
-  const numSx = {
-    "& .MuiInputBase-input": {
-      fontSize: FONT_SIZE_SANS.caption,
-      py: 0.5,
-      px: 1,
-      textAlign: "center" as const
-    }
-  };
-
   const huePureColor = hsvToRgb(localHue, 1, 1);
   const huePureCss = `rgb(${huePureColor.r},${huePureColor.g},${huePureColor.b})`;
+  const opacityGradient = `linear-gradient(to right, rgba(${r},${g},${b},0) 0%, rgba(${r},${g},${b},1) 100%)`;
+  const opacityThumbCss = `rgba(${r},${g},${b},${a})`;
 
   return (
     <Popover
       open={open}
       anchorEl={anchorEl}
       onClose={handleDismiss}
-      anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
-      transformOrigin={{ vertical: "top", horizontal: "left" }}
-      slotProps={{
-        paper: {
-          sx: {
-            p: getSpacingPx(SPACING.sm),
-            display: "flex",
-            flexDirection: "column",
-            gap: getSpacingPx(SPACING.md),
-            zIndex: SKETCH_Z_INDEX.popover,
-            userSelect: "none"
-          }
-        }
-      }}
+      placement="bottom-left"
     >
-      <FlexRow className="color-picker__header" align="center" justify="flex-end" sx={{ minHeight: "22px", mt: `-${getSpacingPx(SPACING.sm)}`, mr: `-${getSpacingPx(SPACING.sm)}`, mb: getSpacingPx(SPACING.micro) }}>
-        <CloseButton
-          tooltip={t("screens4_24.sketch.colorPicker.cancelTooltip")}
-          onClick={handleCancel}
-          nodrag={false}
-        />
-      </FlexRow>
+      <div className="nt-sketch-color-picker">
+        <FlexRow
+          className="color-picker__header nt-sketch-color-picker__header"
+          align="center"
+          justify="flex-end"
+        >
+          <CloseButton
+            tooltip={t("screens4_24.sketch.colorPicker.cancelTooltip")}
+            onClick={handleCancel}
+            nodrag={false}
+          />
+        </FlexRow>
 
-      <Box
-        className="color-picker__sv-area"
-        role="group"
-        aria-label={t("screens4_24.sketch.colorPicker.saturationBrightness")}
-        ref={svBoxRef}
-        onMouseDown={handleSvMouseDown}
-        sx={{
-          position: "relative",
-          width: `${SV_SIZE}px`,
-          height: `${SV_SIZE}px`,
-          borderRadius: BORDER_RADIUS.sm,
-          overflow: "hidden",
-          cursor: "crosshair",
-          flexShrink: 0
-        }}
-      >
-        {/* Hue base layer */}
-        <Box sx={{
-          position: "absolute", inset: 0,
-          backgroundColor: huePureCss
-        }} />
-        {/* White → transparent (left → right = saturation) */}
-        <Box sx={{
-          position: "absolute", inset: 0,
-          background: "linear-gradient(to right, #fff 0%, transparent 100%)"
-        }} />
-        {/* Black → transparent (bottom → top = value) */}
-        <Box sx={{
-          position: "absolute", inset: 0,
-          background: "linear-gradient(to top, #000 0%, transparent 100%)"
-        }} />
-        <Box sx={{
-          position: "absolute",
-          left: `${cursorX}px`,
-          top: `${cursorY}px`,
-          width: "10px",
-          height: "10px",
-          borderRadius: BORDER_RADIUS.circle,
-          border: "2px solid #fff",
-          boxShadow: "0 0 0 1px rgba(0,0,0,0.5)",
-          transform: "translate(-50%, -50%)",
-          pointerEvents: "none"
-        }} />
-      </Box>
-
-      <Box className="color-picker__hue" sx={{ px: getSpacingPx(SPACING.xs) }}>
-        <Slider
-          aria-label={t("screens4_24.sketch.colorPicker.hue")}
-          value={localHue}
-          min={0}
-          max={360}
-          step={1}
-          onChange={handleHueChange}
-          sx={{
-            height: `${HUE_HEIGHT}px`,
-            borderRadius: BORDER_RADIUS.xs,
-            padding: "0 !important",
-            "& .MuiSlider-rail": {
-              background: "linear-gradient(to right, #f00 0%, #ff0 17%, #0f0 33%, #0ff 50%, #00f 67%, #f0f 83%, #f00 100%)",
-              opacity: 1,
-              height: `${HUE_HEIGHT}px`,
-              borderRadius: BORDER_RADIUS.xs
-            },
-            "& .MuiSlider-track": { display: "none" },
-            "& .MuiSlider-thumb": {
-              width: "14px",
-              height: "14px",
-              backgroundColor: huePureCss,
-              ...colorPickerSliderThumbSx,
-            }
-          }}
-        />
-      </Box>
-
-      <Box className="color-picker__opacity" sx={{ px: getSpacingPx(SPACING.xs) }}>
-        <FlexRow align="center" sx={{ gap: getSpacingPx(SPACING.sm) }}>
-          <Text sx={{ fontSize: FONT_SIZE_SANS.caption, color: SKETCH_COLORS.textSecondary, minWidth: "24px" }} aria-hidden="true">A</Text>
-          <Slider
-            aria-label={t("screens4_24.sketch.colorPicker.opacity")}
-            value={Math.round(a * 100)}
-            min={0}
-            max={100}
-            step={1}
-            onChange={(_, val) => {
-              const newA = (val as number) / 100;
-              onColorChange(rgbaToCss({ r, g, b, a: newA }));
-            }}
-            sx={{
-              height: "8px",
-              padding: "0 !important",
-              "& .MuiSlider-rail": {
-                background: `linear-gradient(to right, rgba(${r},${g},${b},0) 0%, rgba(${r},${g},${b},1) 100%)`,
-                opacity: 1,
-                height: "8px",
-                borderRadius: BORDER_RADIUS.xs
-              },
-              "& .MuiSlider-track": { display: "none" },
-              "& .MuiSlider-thumb": {
-                width: "12px",
-                height: "12px",
-                backgroundColor: `rgba(${r},${g},${b},${a})`,
-                ...colorPickerSliderThumbSx,
-              }
+        <Box
+          className="color-picker__sv-area nt-sketch-color-picker__sv"
+          role="group"
+          aria-label={t("screens4_24.sketch.colorPicker.saturationBrightness")}
+          ref={svBoxRef}
+          onMouseDown={handleSvMouseDown}
+        >
+          {/* Hue base layer */}
+          <Box
+            className="nt-sketch-color-field__layer nt-sketch-color-field__layer--base"
+            style={{ "--nt-sketch-hue-pure": huePureCss } as React.CSSProperties}
+          />
+          {/* White → transparent (left → right = saturation) */}
+          <Box className="nt-sketch-color-field__layer nt-sketch-color-field__layer--white" />
+          {/* Black → transparent (bottom → top = value) */}
+          <Box className="nt-sketch-color-field__layer nt-sketch-color-field__layer--black" />
+          <Box
+            className="nt-sketch-color-picker__sv-cursor"
+            style={{
+              left: `${cursorX}px`,
+              top: `${cursorY}px`
             }}
           />
-          <Text sx={{ fontSize: FONT_SIZE_SANS.caption, color: SKETCH_COLORS.textSecondary, minWidth: "28px", textAlign: "right" }}>
-            {formattedAlpha}
-          </Text>
+        </Box>
+
+        <Box className="color-picker__hue nt-sketch-color-picker__slider-wrap">
+          <Slider
+            aria-label={t("screens4_24.sketch.colorPicker.hue")}
+            density="micro"
+            trackBackground={HUE_GRADIENT}
+            thumbColor={huePureCss}
+            hideFill
+            value={localHue}
+            min={0}
+            max={360}
+            step={1}
+            onChange={handleHueChange}
+            className="nt-sketch-color-picker__hue-slider"
+          />
+        </Box>
+
+        <Box className="color-picker__opacity nt-sketch-color-picker__slider-wrap">
+          <FlexRow align="center" className="nt-sketch-color-picker__opacity-row">
+            <Text className="nt-sketch-color-picker__opacity-label" aria-hidden="true">
+              A
+            </Text>
+            <Slider
+              aria-label={t("screens4_24.sketch.colorPicker.opacity")}
+              density="micro"
+              trackBackground={opacityGradient}
+              thumbColor={opacityThumbCss}
+              hideFill
+              value={Math.round(a * 100)}
+              min={0}
+              max={100}
+              step={1}
+              onChange={(_, val) => {
+                const newA = (val as number) / 100;
+                onColorChange(rgbaToCss({ r, g, b, a: newA }));
+              }}
+              className="nt-sketch-color-picker__opacity-slider"
+            />
+            <Text className="nt-sketch-color-picker__opacity-value">
+              {formattedAlpha}
+            </Text>
+          </FlexRow>
+        </Box>
+
+        {/* Color preview: old → new */}
+        <FlexRow className="color-picker__preview nt-sketch-color-picker__preview">
+          <Box
+            role="img"
+            aria-label={t("screens4_24.sketch.colorPicker.previousColorPreview")}
+            className="nt-sketch-color-picker__preview-swatch"
+            style={{ "--nt-sketch-swatch-color": initialColor } as React.CSSProperties}
+          />
+          <Box
+            role="img"
+            aria-label={t("screens4_24.sketch.colorPicker.currentColorPreview")}
+            className="nt-sketch-color-picker__preview-swatch"
+            style={{ "--nt-sketch-swatch-color": color } as React.CSSProperties}
+          />
         </FlexRow>
-      </Box>
 
-      {/* Color preview: old → new */}
-      <FlexRow className="color-picker__preview" sx={{ gap: getSpacingPx(SPACING.micro), height: "20px", borderRadius: BORDER_RADIUS.xs, overflow: "hidden" }}>
-        <Box role="img" aria-label={t("screens4_24.sketch.colorPicker.previousColorPreview")} sx={{ flex: 1, backgroundColor: initialColor, border: "1px solid rgba(255,255,255,0.1)" }} />
-        <Box role="img" aria-label={t("screens4_24.sketch.colorPicker.currentColorPreview")} sx={{ flex: 1, backgroundColor: color, border: "1px solid rgba(255,255,255,0.1)" }} />
-      </FlexRow>
+        <ToggleGroup
+          aria-label={t("screens4_24.sketch.colorPicker.colorFormat")}
+          value={mode}
+          exclusive
+          onChange={(_, v) => v && setMode(v as ColorMode)}
+          density="micro"
+          fullWidth
+          className="nt-sketch-color-picker__mode-toggle"
+        >
+          <ToggleOption value="hex">HEX</ToggleOption>
+          <ToggleOption value="rgb">RGB</ToggleOption>
+          <ToggleOption value="hsl">HSL</ToggleOption>
+        </ToggleGroup>
 
-      <ToggleButtonGroup
-        aria-label={t("screens4_24.sketch.colorPicker.colorFormat")}
-        value={mode}
-        exclusive
-        onChange={(_, v) => v && setMode(v as ColorMode)}
-        size="small"
-        fullWidth
-      >
-        <ToggleButton value="hex" sx={toggleButtonSmallSx}>HEX</ToggleButton>
-        <ToggleButton value="rgb" sx={toggleButtonSmallSx}>RGB</ToggleButton>
-        <ToggleButton value="hsl" sx={toggleButtonSmallSx}>HSL</ToggleButton>
-      </ToggleButtonGroup>
+        {mode === "hex" && (
+          <TextInput
+            density="micro"
+            align="center"
+            value={hexDraft ?? fgHex6}
+            onChange={(e) => {
+              const next = e.target.value.slice(0, 7);
+              setHexDraft(next);
+              handleHex(next);
+            }}
+            onBlur={() => setHexDraft(null)}
+            inputAriaLabel={t("screens4_24.sketch.colorPicker.hexColor")}
+            className="nt-sketch-color-picker__hex-input"
+          />
+        )}
 
-      {mode === "hex" && (
-        <TextField
+        {mode === "rgb" && (
+          <FlexRow className="color-picker__rgb-inputs nt-sketch-color-picker__channel-row">
+            {(["r", "g", "b"] as const).map((ch) => (
+              <FlexColumn key={ch} align="center" className="nt-sketch-color-picker__channel-col">
+                <Text className="nt-sketch-color-picker__channel-label">{ch.toUpperCase()}</Text>
+                <NumberField
+                  density="micro"
+                  value={ch === "r" ? r : ch === "g" ? g : b}
+                  onChange={(e) => handleRgb(ch, e.target.value)}
+                  min={0}
+                  max={255}
+                  ariaLabel={rgbLabels[ch]}
+                  align="center"
+                  className="nt-sketch-color-picker__num-field"
+                />
+              </FlexColumn>
+            ))}
+          </FlexRow>
+        )}
+
+        {mode === "hsl" && (
+          <FlexRow className="color-picker__hsl-inputs nt-sketch-color-picker__channel-row">
+            {(["h", "s", "l"] as const).map((ch) => (
+              <FlexColumn key={ch} align="center" className="nt-sketch-color-picker__channel-col">
+                <Text className="nt-sketch-color-picker__channel-label">
+                  {ch === "h" ? "H°" : ch === "s" ? "S%" : "L%"}
+                </Text>
+                <NumberField
+                  density="micro"
+                  value={ch === "h" ? hsl.h : ch === "s" ? hsl.s : hsl.l}
+                  onChange={(e) => handleHsl(ch, e.target.value)}
+                  min={0}
+                  max={ch === "h" ? 360 : 100}
+                  ariaLabel={hslLabels[ch]}
+                  align="center"
+                  className="nt-sketch-color-picker__num-field"
+                />
+              </FlexColumn>
+            ))}
+          </FlexRow>
+        )}
+
+        <EditorButton
           size="small"
-          value={hexDraft ?? fgHex6}
-          onChange={(e) => {
-            setHexDraft(e.target.value);
-            handleHex(e.target.value);
-          }}
-          onBlur={() => setHexDraft(null)}
-          inputProps={{ maxLength: 7, "aria-label": t("screens4_24.sketch.colorPicker.hexColor") }}
-          sx={{
-            "& .MuiInputBase-root": { fontSize: FONT_SIZE_SANS.label, height: "22px" },
-            "& .MuiInputBase-input": { padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.xs)}`, textAlign: "center" }
-          }}
-        />
-      )}
-
-      {mode === "rgb" && (
-        <FlexRow className="color-picker__rgb-inputs" sx={{ gap: getSpacingPx(SPACING.micro) }}>
-          {(["r", "g", "b"] as const).map((ch) => (
-            <FlexColumn key={ch} align="center" sx={{ flex: 1 }}>
-              <Text sx={{ fontSize: FONT_SIZE_SANS.caption, color: SKETCH_COLORS.textMuted }}>{ch.toUpperCase()}</Text>
-              <NumberField
-                size="small"
-                value={ch === "r" ? r : ch === "g" ? g : b}
-                onChange={(e) => handleRgb(ch, e.target.value)}
-                min={0}
-                max={255}
-                ariaLabel={rgbLabels[ch]}
-                align="center"
-                sx={numSx}
-              />
-            </FlexColumn>
-          ))}
-        </FlexRow>
-      )}
-
-      {mode === "hsl" && (
-        <FlexRow className="color-picker__hsl-inputs" sx={{ gap: getSpacingPx(SPACING.micro) }}>
-          {(["h", "s", "l"] as const).map((ch) => (
-            <FlexColumn key={ch} align="center" sx={{ flex: 1 }}>
-              <Text sx={{ fontSize: FONT_SIZE_SANS.caption, color: SKETCH_COLORS.textMuted }}>
-                {ch === "h" ? "H°" : ch === "s" ? "S%" : "L%"}
-              </Text>
-              <NumberField
-                size="small"
-                value={ch === "h" ? hsl.h : ch === "s" ? hsl.s : hsl.l}
-                onChange={(e) => handleHsl(ch, e.target.value)}
-                min={0}
-                max={ch === "h" ? 360 : 100}
-                ariaLabel={hslLabels[ch]}
-                align="center"
-                sx={numSx}
-              />
-            </FlexColumn>
-          ))}
-        </FlexRow>
-      )}
-
-      <EditorButton
-        size="small"
-        variant="contained"
-        onClick={handleDismiss}
-        fullWidth
-        sx={{
-          fontSize: FONT_SIZE_SANS.label,
-          py: getSpacingPx(SPACING.micro),
-          minHeight: "24px",
-          bgcolor: SKETCH_COLORS.bgHover,
-          color: SKETCH_COLORS.textPrimary,
-          "&:hover": { bgcolor: "grey.600" },
-          boxShadow: "none"
-        }}
-      >
-        {t("screens4_24.sketch.colorPicker.confirm")}
-      </EditorButton>
-
+          variant="contained"
+          onClick={handleDismiss}
+          fullWidth
+          className="nt-sketch-color-picker__confirm-btn"
+        >
+          {t("screens4_24.sketch.colorPicker.confirm")}
+        </EditorButton>
+      </div>
     </Popover>
   );
 };

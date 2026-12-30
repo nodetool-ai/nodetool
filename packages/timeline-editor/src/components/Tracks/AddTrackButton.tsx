@@ -114,8 +114,7 @@ export const AddTrackButton: React.FC<AddTrackButtonProps> = memo(({ compact = f
         open={Boolean(anchorEl)}
         anchorEl={anchorEl}
         onClose={handleClose}
-        anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
-        transformOrigin={{ vertical: "top", horizontal: "left" }}
+        placement="bottom-left"
       >
         {TRACK_TYPES.map((opt) => (
           <MenuItemPrimitive

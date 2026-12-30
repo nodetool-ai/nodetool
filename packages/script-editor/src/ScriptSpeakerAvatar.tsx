@@ -1,11 +1,5 @@
-import { memo } from "react";
-import {
-  Box,
-
-  BORDER_RADIUS,
-  FONT_WEIGHT,
-  TYPOGRAPHY
-} from "@nodetool-ai/ui";
+import { memo, type CSSProperties } from "react";
+import { Box, cn } from "@nodetool-ai/ui";
 import type { ScriptSpeaker } from "./ScriptStore.js";
 
 interface ScriptSpeakerAvatarProps {
@@ -19,26 +13,22 @@ const ScriptSpeakerAvatar = ({
   speaker,
   size
 }: ScriptSpeakerAvatarProps) => {
-  const color = speaker?.color ?? "var(--palette-action-disabled)";
+  const color = speaker?.color ?? "var(--nt-color-action-disabled)";
   const initial = speaker?.name.trim().charAt(0).toUpperCase() || "?";
   return (
     <Box
       aria-hidden
-      sx={{
-        width: size,
-        height: size,
-        flexShrink: 0,
-        borderRadius: BORDER_RADIUS.circle,
-        border: "2px solid",
-        borderColor: color,
-        overflow: "hidden",
-        display: "grid",
-        placeItems: "center",
-        backgroundColor: `color-mix(in srgb, ${color} 18%, transparent)`,
-        color,
-        ...(size >= 40 ? TYPOGRAPHY.sans.title : TYPOGRAPHY.sans.label),
-        fontWeight: FONT_WEIGHT.semibold
-      }}
+      className={cn(
+        "nt-script-speaker-avatar",
+        size >= 40 && "nt-script-speaker-avatar--lg"
+      )}
+      style={
+        {
+          width: size,
+          height: size,
+          "--nt-script-avatar-color": color
+        } as CSSProperties
+      }
     >
       {initial}
     </Box>

@@ -256,20 +256,22 @@ describe("ClipBody adjustment clips", () => {
 describe("ClipBody trim handles", () => {
   it("keeps both grips on a wide clip", () => {
     renderBody(makeClip(), { widthPx: 120 });
-    expect(screen.getByTestId("clip-trim-start-c1")).not.toHaveStyle({
-      display: "none"
-    });
-    expect(screen.getByTestId("clip-trim-end-c1")).not.toHaveStyle({
-      display: "none"
-    });
+    expect(screen.getByTestId("clip-trim-start-c1")).not.toHaveAttribute(
+      "data-hidden",
+      "true"
+    );
+    expect(screen.getByTestId("clip-trim-end-c1")).not.toHaveAttribute(
+      "data-hidden",
+      "true"
+    );
   });
 
   it("removes both grips from a clip too narrow to host them", () => {
     renderBody(makeClip(), { widthPx: 12 });
     const start = screen.getByTestId("clip-trim-start-c1");
     const end = screen.getByTestId("clip-trim-end-c1");
-    expect(start).toHaveStyle({ display: "none", pointerEvents: "none" });
-    expect(end).toHaveStyle({ display: "none", pointerEvents: "none" });
+    expect(start).toHaveAttribute("data-hidden", "true");
+    expect(end).toHaveAttribute("data-hidden", "true");
   });
 
   it.each([
