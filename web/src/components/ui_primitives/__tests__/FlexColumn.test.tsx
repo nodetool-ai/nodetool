@@ -34,7 +34,7 @@ describe("FlexColumn", () => {
     );
     
     const flexColumn = firstElement(container);
-    expect(flexColumn).toHaveStyle({ display: "flex", flexDirection: "column" });
+    expect(flexColumn).toHaveClass("nt-flex-column", "nt-gap-md");
   });
 
   it("applies full width when specified", () => {
@@ -45,7 +45,7 @@ describe("FlexColumn", () => {
     );
     
     const flexColumn = firstElement(container);
-    expect(flexColumn).toHaveStyle({ width: "100%" });
+    expect(flexColumn).toHaveClass("nt-flex-column", "nt-full-width");
   });
 
   it("applies custom alignment", () => {
@@ -56,10 +56,7 @@ describe("FlexColumn", () => {
     );
     
     const flexColumn = firstElement(container);
-    expect(flexColumn).toHaveStyle({ 
-      alignItems: "center",
-      justifyContent: "space-between"
-    });
+    expect(flexColumn).toHaveClass("nt-align-center", "nt-justify-between");
   });
 
   it("applies custom sx props", () => {
@@ -84,6 +81,6 @@ describe("FlexColumn", () => {
     );
     
     const flexColumn = firstElement(container);
-    expect(flexColumn).toHaveStyle({ flexWrap: "wrap" });
+    expect(flexColumn).toHaveClass("nt-flex-wrap");
   });
 });

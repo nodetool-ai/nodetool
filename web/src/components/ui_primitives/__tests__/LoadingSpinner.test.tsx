@@ -38,9 +38,9 @@ describe("LoadingSpinner", () => {
       ["medium", 32],
       ["large", 48]
     ] as const)("draws the %s preset at %ipx", (size, px) => {
-      const { container } = renderWithTheme(<LoadingSpinner size={size} />);
+      renderWithTheme(<LoadingSpinner size={size} />);
 
-      const ring = container.querySelector(".MuiCircularProgress-root");
+      const ring = screen.getByRole("progressbar");
       expect(ring).toHaveStyle({ width: `${px}px`, height: `${px}px` });
     });
 
@@ -48,7 +48,7 @@ describe("LoadingSpinner", () => {
       const { container } = renderWithTheme(<LoadingSpinner inline size={14} />);
 
       expect(container.querySelector(".loading-spinner")).not.toBeInTheDocument();
-      const ring = container.querySelector(".MuiCircularProgress-root");
+      const ring = screen.getByRole("progressbar");
       expect(ring).toHaveStyle({ width: "14px", height: "14px" });
       // Small rings use a heavier stroke than MUI's 3.6 default.
       expect(container.querySelector("circle")).toHaveAttribute("stroke-width", "5");

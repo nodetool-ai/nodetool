@@ -6,11 +6,18 @@
  */
 
 import React, { memo, forwardRef } from "react";
-import { Typography, TypographyProps } from "@mui/material";
+import { Typography, type TypographyProps } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
+import {
+  type CssVarStyle,
+  hasEmotionClassName,
+  hasMuiSystemProps,
+  isDottedPaletteColor,
+  joinClassNames
+} from "./Box.js";
 
-export interface CaptionProps extends Omit<TypographyProps, 'variant'> {
+export interface CaptionProps extends Omit<TypographyProps, "variant"> {
   /** Caption size variant */
   size?: "small" | "smaller";
   /** Text color variant */
@@ -32,6 +39,24 @@ const FONT_SIZES = {
   smaller: "var(--fontSizeSmaller)" // 11px — caption combo
 } satisfies Record<NonNullable<CaptionProps["size"]>, string>;
 
+const SEMANTIC_COLOR_CLASS: Readonly<Record<string, string | undefined>> = {
+  secondary: undefined,
+  primary: "nt-text--color-primary",
+  error: "nt-text--color-error",
+  warning: "nt-text--color-warning",
+  success: "nt-text--color-success",
+  muted: "nt-text--color-muted",
+  inherit: "nt-text--color-inherit"
+};
+
+const ALIGN_CLASS: Readonly<Record<string, string | undefined>> = {
+  inherit: undefined,
+  left: "nt-text--align-left",
+  center: "nt-text--align-center",
+  right: "nt-text--align-right",
+  justify: "nt-text--align-justify"
+};
+
 const resolveColor = (color: string, theme: Theme): string => {
   switch (color) {
     case "primary":
@@ -51,55 +76,99 @@ const resolveColor = (color: string, theme: Theme): string => {
   }
 };
 
+const CaptionMuiFallback = forwardRef<HTMLElement, CaptionProps>(
+  ({ size = "smaller", color = "secondary", italic = false, sx, children, ...props }, ref) => {
+    const theme = useTheme();
+    // Stay on the sanctioned combos: 13px text is medium (label), 11px is regular.
+    const fontWeight = size === "small" ? 500 : 400;
+
+    return (
+      <Typography
+        ref={ref}
+        sx={[
+          {
+            fontSize: FONT_SIZES[size],
+            fontWeight,
+            color: resolveColor(color, theme),
+            fontStyle: italic ? "italic" : "normal",
+            lineHeight: 1.4
+          },
+          ...(Array.isArray(sx) ? sx : [sx])
+        ]}
+        {...props}
+      >
+        {children}
+      </Typography>
+    );
+  }
+);
+
+CaptionMuiFallback.displayName = "CaptionMuiFallback";
+
 /**
  * Caption - A small secondary text component
- * 
- * @example
- * // Basic caption
- * <Caption>Helper text for the field above</Caption>
- * 
- * @example
- * // Error caption
- * <Caption color="error">Invalid input format</Caption>
- * 
- * @example
- * // Muted caption
- * <Caption color="muted" size="smaller">
- *   Last updated 2 hours ago
- * </Caption>
- * 
- * @example
- * // Italic caption
- * <Caption italic>Optional field</Caption>
  */
-const CaptionInternal = forwardRef<HTMLElement, CaptionProps>(({
-  size = "smaller",
-  color = "secondary",
-  italic = false,
-  sx,
-  children,
-  ...props
-}, ref) => {
-  const theme = useTheme();
+const CaptionInternal = forwardRef<HTMLElement, CaptionProps>((allProps, ref) => {
+  const {
+    size = "smaller",
+    color = "secondary",
+    italic = false,
+    align = "inherit",
+    noWrap = false,
+    gutterBottom = false,
+    paragraph = false,
+    classes,
+    variantMapping,
+    component,
+    className,
+    style,
+    sx,
+    children,
+    ...rest
+  } = allProps;
 
-  // Stay on the sanctioned combos: 13px text is medium (label), 11px is regular.
-  const fontWeight = size === "small" ? 500 : 400;
+  if (
+    sx !== undefined ||
+    classes !== undefined ||
+    variantMapping !== undefined ||
+    hasEmotionClassName(className) ||
+    isDottedPaletteColor(color) ||
+    hasMuiSystemProps(rest as Record<string, unknown>)
+  ) {
+    return <CaptionMuiFallback ref={ref} {...allProps} />;
+  }
 
-  return (
-    <Typography
-      ref={ref}
-      sx={{
-        fontSize: FONT_SIZES[size],
-        fontWeight,
-        color: resolveColor(color, theme),
-        fontStyle: italic ? "italic" : "normal",
-        lineHeight: 1.4,
-        ...sx
-      }}
-      {...props}
-    >
-      {children}
-    </Typography>
+  const isKnownColor = Object.prototype.hasOwnProperty.call(SEMANTIC_COLOR_CLASS, color);
+  const colorClass = isKnownColor ? SEMANTIC_COLOR_CLASS[color] : "nt-text--color-custom";
+  const customColor = isKnownColor ? undefined : color;
+
+  const mergedStyle: CssVarStyle | undefined =
+    customColor !== undefined
+      ? {
+          "--nt-text-color": customColor,
+          ...style
+        }
+      : (style as CssVarStyle | undefined);
+
+  return React.createElement(
+    component ?? "p",
+    {
+      ref,
+      className: joinClassNames(
+        "nt-caption",
+        size === "small" && "nt-caption--small",
+        italic && "nt-caption--italic",
+        colorClass,
+        noWrap && "nt-text--truncate",
+        gutterBottom && "nt-text--gutter-bottom",
+        paragraph && "nt-text--paragraph",
+        ALIGN_CLASS[align],
+        className
+      ),
+      style: mergedStyle,
+      ...rest
+    },
+    children
   );
 });
 

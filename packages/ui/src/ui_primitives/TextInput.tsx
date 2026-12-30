@@ -13,12 +13,37 @@ import {
   TextFieldProps as MuiTextFieldProps,
 } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
-import { BORDER_RADIUS, CONTROL, TYPOGRAPHY, sxEntries } from "./tokens.js";
+import {
+  BORDER_RADIUS,
+  CONTROL,
+  MOTION,
+  TYPOGRAPHY,
+  reducedMotion,
+  sxEntries,
+} from "./tokens.js";
 import { Label } from "./Label.js";
 import { useFormFieldContext } from "./formFieldContext.js";
 import { useFieldDensity } from "./fieldDensity.js";
 import { SPACING } from "./spacing.js";
 import { isString } from "../utils/typePredicates.js";
+
+type TextFieldSlotProps = NonNullable<MuiTextFieldProps["slotProps"]>;
+
+function mergeTextFieldSlot<S>(
+  injected: Record<string, unknown>,
+  legacyProps: Record<string, unknown> | undefined,
+  slotProp: S
+): S {
+  const base = legacyProps ? { ...injected, ...legacyProps } : injected;
+  if (typeof slotProp === "function") {
+    const fn = slotProp as (ownerState: unknown) => Record<string, unknown> | undefined;
+    return ((ownerState: unknown) => ({
+      ...base,
+      ...fn(ownerState),
+    })) as S;
+  }
+  return (slotProp ? { ...base, ...(slotProp as Record<string, unknown>) } : base) as S;
+}
 
 export interface TextInputProps
   extends Omit<MuiTextFieldProps, "variant" | "size"> {
@@ -28,6 +53,18 @@ export interface TextInputProps
   size?: "small" | "medium";
   /** Compact mode with reduced padding */
   compact?: boolean;
+  /** Semantic density preset: default form, compact inspector, or micro inline/picker. */
+  density?: "default" | "compact" | "micro";
+  /** Text alignment inside the input element. */
+  align?: "left" | "center" | "right" | "start" | "end";
+  /**
+   * Surface chrome preset:
+   * - `default`: standard outlined/standard field
+   * - `quiet`: transparent until hovered or focused (document/script inline fields)
+   * - `borderless`: transparent with no border chrome
+   * - `subtle`: subtle hover surface with border appearing on hover/focus/error
+   */
+  appearance?: "default" | "quiet" | "borderless" | "subtle";
   /** Full width (default: true) */
   fullWidth?: boolean;
   /** Error message string (sets error state and helperText) */
@@ -64,6 +101,9 @@ export const TextInput = memo(
         variant = "outlined",
         size = "medium",
         compact = false,
+        density,
+        align,
+        appearance,
         fullWidth = true,
         errorMessage,
         error,
@@ -77,6 +117,9 @@ export const TextInput = memo(
         className,
         style,
         inputProps,
+        InputProps,
+        FormHelperTextProps,
+        slotProps,
         sx,
         ...props
       },
@@ -92,10 +135,20 @@ export const TextInput = memo(
       const fieldId = formField ? formField.controlId : id ?? reactId;
 
       // A compact surface (FieldDensityContext) gives every field the
-      // inspector look, the same one SelectField takes there.
-      const dense = useFieldDensity() === "compact";
+      // inspector look, the same one SelectField takes there. An explicit
+      // `density` prop overrides the inherited context.
+      const contextDense = useFieldDensity() === "compact";
+      const isMicro = density === "micro";
+      const dense =
+        density === "compact" ||
+        isMicro ||
+        (density === undefined && contextDense);
       const isSmall = dense || compact || size === "small";
-      const controlHeight = isSmall ? CONTROL.height.sm : CONTROL.height.lg;
+      const controlHeight = isMicro
+        ? CONTROL.height.xs
+        : isSmall
+          ? CONTROL.height.sm
+          : CONTROL.height.lg;
 
       const hasError = error || !!errorMessage;
       const displayHelperText = errorMessage || helperText;
@@ -114,6 +167,101 @@ export const TextInput = memo(
           ? label
           : undefined;
 
+      const sanitizedInputProps =
+        inputProps &&
+        "aria-label" in inputProps &&
+        inputProps["aria-label"] === undefined
+          ? (() => {
+              const { "aria-label": _unused, ...rest } = inputProps;
+              return rest;
+            })()
+          : inputProps;
+
+      const mergedSlotProps: TextFieldSlotProps = {
+        ...slotProps,
+        input: mergeTextFieldSlot(
+          { "data-nt-part": "field" },
+          InputProps as Record<string, unknown> | undefined,
+          slotProps?.input
+        ),
+        htmlInput: mergeTextFieldSlot(
+          ariaLabel !== undefined
+            ? { "data-nt-part": "input", "aria-label": ariaLabel }
+            : { "data-nt-part": "input" },
+          sanitizedInputProps as Record<string, unknown> | undefined,
+          slotProps?.htmlInput
+        ),
+        formHelperText: mergeTextFieldSlot(
+          { "data-nt-part": "helper" },
+          FormHelperTextProps as Record<string, unknown> | undefined,
+          slotProps?.formHelperText
+        ),
+      };
+
+      const rootClasses = ["nt-text-input"];
+      if (density === "compact") rootClasses.push("nt-text-input--density-compact");
+      if (isMicro) rootClasses.push("nt-text-input--density-micro");
+      if (align) rootClasses.push(`nt-text-input--align-${align}`);
+      if (appearance === "quiet") rootClasses.push("nt-text-input--quiet");
+      if (appearance === "borderless") rootClasses.push("nt-text-input--borderless");
+      if (appearance === "subtle") rootClasses.push("nt-text-input--subtle");
+      if (className) rootClasses.push(className);
+
+      const appearanceSx =
+        appearance === "borderless"
+          ? {
+              "& .MuiOutlinedInput-root": {
+                backgroundColor: "transparent",
+              },
+              "& .MuiOutlinedInput-notchedOutline": {
+                border: "none",
+              },
+            }
+          : appearance === "quiet"
+            ? {
+                "& .MuiOutlinedInput-root": {
+                  backgroundColor: "transparent",
+                  transition: MOTION.background,
+                  ...reducedMotion({ transition: MOTION.none }),
+                  "& .MuiOutlinedInput-notchedOutline": {
+                    borderColor: "transparent",
+                    transition: MOTION.border,
+                    ...reducedMotion({ transition: MOTION.none }),
+                  },
+                  "&:hover:not(.Mui-disabled) .MuiOutlinedInput-notchedOutline": {
+                    borderColor: theme.vars.palette.divider,
+                  },
+                  "&.Mui-focused .MuiOutlinedInput-notchedOutline": {
+                    borderColor: theme.vars.palette.primary.main,
+                  },
+                  "&.Mui-error .MuiOutlinedInput-notchedOutline": {
+                    borderColor: theme.vars.palette.error.main,
+                  },
+                },
+              }
+            : appearance === "subtle"
+              ? {
+                  "& .MuiOutlinedInput-root": {
+                    backgroundColor: theme.vars.palette.action.hover,
+                    borderRadius: BORDER_RADIUS.sm,
+                    "& .MuiOutlinedInput-notchedOutline": {
+                      borderColor: "transparent",
+                      transition: MOTION.border,
+                      ...reducedMotion({ transition: MOTION.none }),
+                    },
+                    "&:hover:not(.Mui-disabled) .MuiOutlinedInput-notchedOutline": {
+                      borderColor: theme.vars.palette.divider,
+                    },
+                    "&.Mui-focused .MuiOutlinedInput-notchedOutline": {
+                      borderColor: theme.vars.palette.primary.main,
+                    },
+                    "&.Mui-error .MuiOutlinedInput-notchedOutline": {
+                      borderColor: theme.vars.palette.error.main,
+                    },
+                  },
+                }
+              : undefined;
+
       return (
         // Block wrapper, never a fragment: callers place <TextInput> inside
         // FlexRow/FlexColumn and a fragment would explode into two flex
@@ -123,7 +271,10 @@ export const TextInput = memo(
         // callers that mix them (e.g. className flex + style width).
         <Box
           ref={ref}
-          className={className}
+          data-nt-part="root"
+          data-nt-density={density}
+          data-nt-appearance={appearance}
+          className={rootClasses.join(" ")}
           style={style}
           sx={[
             {
@@ -152,21 +303,22 @@ export const TextInput = memo(
             disabled={disabled}
             error={hasError}
             helperText={displayHelperText}
-            inputProps={
-              ariaLabel !== undefined
-                ? { "aria-label": ariaLabel, ...inputProps }
-                : inputProps
-            }
+            slotProps={mergedSlotProps}
             sx={{
               // One form-control size shared with SelectField: the value renders
               // at the body token (15px), or at the control token (13px label)
               // on a compact surface. The `compact` prop only tightens height
               // (via MUI size="small"), never shrinks the text.
-              "& .MuiInputBase-input": monospace
-                ? { ...TYPOGRAPHY.mono.code, overflowWrap: "anywhere" }
-                : dense
-                  ? TYPOGRAPHY.sans.label
-                  : { fontSize: theme.fontSizeNormal || "15px" },
+              "& .MuiInputBase-input": {
+                ...(monospace
+                  ? { ...TYPOGRAPHY.mono.code, overflowWrap: "anywhere" }
+                  : isMicro
+                    ? TYPOGRAPHY.sans.caption
+                    : dense
+                      ? TYPOGRAPHY.sans.label
+                      : { fontSize: theme.fontSizeNormal || "15px" }),
+                ...(align && { textAlign: align }),
+              },
               // Opaque secondary-text placeholders meet WCAG AA contrast on both
               // dark and light field surfaces (MUI's default opacity: 0.42 drops
               // light-theme placeholders to ~2.6:1).
@@ -198,15 +350,22 @@ export const TextInput = memo(
                 minHeight: `${controlHeight}px`,
               },
               "& .MuiInputBase-root:not(.MuiInputBase-multiline) .MuiInputBase-input":
-                {
-                  paddingTop: isSmall ? "3px" : "7px",
-                  paddingBottom: isSmall ? "3px" : "7px",
-                  // Dense text starts at the same inset as a SelectField value.
-                  ...(dense && {
-                    paddingLeft: theme.spacing(SPACING.md),
-                    paddingRight: theme.spacing(SPACING.md),
-                  }),
-                },
+                isMicro
+                  ? {
+                      paddingTop: theme.spacing(SPACING.micro),
+                      paddingBottom: theme.spacing(SPACING.micro),
+                      paddingLeft: theme.spacing(SPACING.xs),
+                      paddingRight: theme.spacing(SPACING.xs),
+                    }
+                  : {
+                      paddingTop: isSmall ? "3px" : "7px",
+                      paddingBottom: isSmall ? "3px" : "7px",
+                      // Dense text starts at the same inset as a SelectField value.
+                      ...(dense && {
+                        paddingLeft: theme.spacing(SPACING.md),
+                        paddingRight: theme.spacing(SPACING.md),
+                      }),
+                    },
               // Helper and error text match FormField's hint line: caption
               // size, flush with the field edge, 4px below it.
               "& .MuiFormHelperText-root": {
@@ -218,10 +377,13 @@ export const TextInput = memo(
               // A dense one-row text area is exactly one control high.
               "& .MuiInputBase-multiline": dense
                 ? {
-                    minHeight: `${CONTROL.height.sm}px`,
-                    padding: theme.spacing(SPACING.xs, SPACING.md),
+                    minHeight: `${controlHeight}px`,
+                    padding: isMicro
+                      ? theme.spacing(SPACING.micro, SPACING.xs)
+                      : theme.spacing(SPACING.xs, SPACING.md),
                   }
                 : { minHeight: 0 },
+              ...appearanceSx,
             }}
             {...props}
           />

@@ -69,11 +69,30 @@ describe("Wave 0.5A token foundation & CSS assets", () => {
     expect(tokensCss).toContain(":host(.light) {");
 
     // Opt-in .nt-canvas-theme bridge and inheriting .nt-icon rule inside @layer nt.components.
+    expect(stylesCss).toContain('@import "./styles/layoutText.css";');
+    expect(stylesCss).toContain('@import "./styles/surfacesFeedback.css";');
+    expect(stylesCss).toContain('@import "./styles/controlParts.css";');
     expect(stylesCss).toContain("@layer nt.components");
     expect(stylesCss).toContain(".nt-canvas-theme");
     expect(stylesCss).toContain("--nt-canvas-accent: var(--nt-color-primary);");
     expect(stylesCss).toContain("--nt-canvas-note-font-size: var(--nt-font-size-body);");
     expect(stylesCss).toContain("font-size: var(--nt-icon-size, 1em);");
+
+    for (const rel of [
+      "src/styles/layoutText.css",
+      "src/styles/surfacesFeedback.css",
+      "src/styles/controlParts.css"
+    ]) {
+      const sheet = readFileSync(join(pkgRoot, rel), "utf8");
+      expect(sheet, `${rel} must wrap rules in @layer nt.components`).toContain("@layer nt.components");
+      expect(sheet, `${rel} must not contain .Mui* selectors`).not.toMatch(/\.Mui[A-Z]/);
+    }
+
+    // .nt-text must not declare `color: inherit` (would override ancestor @layer mui color rules).
+    const layoutTextCss = readFileSync(join(pkgRoot, "src/styles/layoutText.css"), "utf8");
+    const ntTextRule = layoutTextCss.match(/\.nt-text\s*\{([^}]*)\}/);
+    expect(ntTextRule).not.toBeNull();
+    expect(ntTextRule?.[1] ?? "").not.toMatch(/\bcolor\s*:/);
   });
 
   it("copies .css files, emits .css.d.ts declarations, and prunes stale files via build-package-css.mjs", async () => {

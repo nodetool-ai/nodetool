@@ -14,12 +14,44 @@
  * <StatusDot tone="primary" pulse size="medium" />
  */
 
+import React, { forwardRef } from "react";
 import { keyframes } from "@emotion/react";
-import { forwardRef } from "react";
-import { Box } from "./Box.js";
-import type { BoxProps } from "./Box.js";
+import { cn } from "../editor_ui/editorUtils.js";
+import { Box, type BoxProps } from "./Box.js";
 import { SPACING, getSpacingPx } from "./spacing.js";
 import { BORDER_RADIUS, MOTION, reducedMotion } from "./tokens.js";
+
+const EMOTION_CLASS_RE = /\bcss-[a-z0-9]+/i;
+
+const MUI_SYSTEM_PROP_KEYS = new Set([
+  "m", "mt", "mr", "mb", "ml", "mx", "my",
+  "margin", "marginTop", "marginRight", "marginBottom", "marginLeft", "marginX", "marginY",
+  "marginInline", "marginInlineStart", "marginInlineEnd", "marginBlock", "marginBlockStart", "marginBlockEnd",
+  "p", "pt", "pr", "pb", "pl", "px", "py",
+  "padding", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "paddingX", "paddingY",
+  "paddingInline", "paddingInlineStart", "paddingInlineEnd", "paddingBlock", "paddingBlockStart", "paddingBlockEnd",
+  "display", "overflow", "textOverflow", "visibility", "whiteSpace",
+  "flexDirection", "flexWrap", "justifyContent", "alignItems", "alignContent",
+  "order", "flex", "flexGrow", "flexShrink", "alignSelf", "gap", "rowGap", "columnGap",
+  "width", "maxWidth", "minWidth", "height", "maxHeight", "minHeight", "boxSizing",
+  "position", "zIndex", "top", "right", "bottom", "left",
+  "bgcolor", "border", "borderTop", "borderRight", "borderBottom", "borderLeft",
+  "borderColor", "borderRadius", "boxShadow", "color",
+  "fontFamily", "fontSize", "fontStyle", "fontWeight", "letterSpacing", "lineHeight",
+  "textAlign", "textTransform", "typography"
+]);
+
+const hasEmotionClass = (className?: string): boolean =>
+  typeof className === "string" && EMOTION_CLASS_RE.test(className);
+
+const hasMuiSystemProps = (props: Record<string, unknown>): boolean => {
+  for (const key of Object.keys(props)) {
+    if (MUI_SYSTEM_PROP_KEYS.has(key) && props[key] !== undefined) {
+      return true;
+    }
+  }
+  return false;
+};
 
 export type StatusDotTone =
   | "primary"
@@ -58,35 +90,69 @@ const TONE_COLOR: Record<StatusDotTone, string> = {
 
 export const StatusDot = forwardRef<HTMLSpanElement, StatusDotProps>(
   (
-    { tone = "neutral", size = "small", pulse = false, label, sx, ...props },
+    {
+      tone = "neutral",
+      size = "small",
+      pulse = false,
+      label,
+      sx,
+      className,
+      component,
+      ...props
+    },
     ref
   ) => {
-    const side = getSpacingPx(size === "small" ? SPACING.sm : SPACING.md);
-    return (
-      <Box
-        ref={ref}
-        component="span"
-        role={label ? "img" : undefined}
-        aria-label={label}
-        aria-hidden={label ? undefined : true}
-        sx={[
-          {
-            display: "inline-block",
-            width: side,
-            height: side,
-            flexShrink: 0,
-            borderRadius: BORDER_RADIUS.circle,
-            bgcolor: TONE_COLOR[tone]
-          },
-          pulse && {
-            animation: `${breathe} ${MOTION.pulse} infinite`,
-            ...reducedMotion({ animation: "none" })
-          },
-          ...(Array.isArray(sx) ? sx : [sx])
-        ]}
-        {...props}
-      />
-    );
+    const needsMuiFallback =
+      sx !== undefined ||
+      hasEmotionClass(className) ||
+      hasMuiSystemProps(props as Record<string, unknown>);
+
+    if (needsMuiFallback) {
+      const side = getSpacingPx(size === "small" ? SPACING.sm : SPACING.md);
+      return (
+        <Box
+          ref={ref}
+          component={component ?? "span"}
+          className={className}
+          role={label ? "img" : undefined}
+          aria-label={label}
+          aria-hidden={label ? undefined : true}
+          sx={[
+            {
+              display: "inline-block",
+              width: side,
+              height: side,
+              flexShrink: 0,
+              borderRadius: BORDER_RADIUS.circle,
+              bgcolor: TONE_COLOR[tone]
+            },
+            pulse && {
+              animation: `${breathe} ${MOTION.pulse} infinite`,
+              ...reducedMotion({ animation: "none" })
+            },
+            ...(Array.isArray(sx) ? sx : [sx])
+          ]}
+          {...props}
+        />
+      );
+    }
+
+    return React.createElement(component ?? "span", {
+      ref,
+      role: label ? "img" : undefined,
+      "aria-label": label,
+      "aria-hidden": label ? undefined : true,
+      "data-nt-tone": tone,
+      "data-nt-size": size,
+      className: cn(
+        "nt-status-dot",
+        `nt-status-dot--${size}`,
+        `nt-status-dot--tone-${tone}`,
+        pulse && "nt-status-dot--pulse",
+        className
+      ),
+      ...props
+    });
   }
 );
 

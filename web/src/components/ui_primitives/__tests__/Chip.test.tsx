@@ -9,22 +9,24 @@ const renderWithTheme = (ui: React.ReactElement) =>
 describe("Chip", () => {
   it("draws an outlined chip by default", () => {
     renderWithTheme(<Chip label="Tag" />);
-    const chip = screen.getByText("Tag").closest(".MuiChip-root");
-    expect(chip).toHaveClass("MuiChip-outlined");
-    expect(chip).toHaveClass("MuiChip-colorDefault");
+    const chip = screen.getByText("Tag").closest(".nt-chip");
+    expect(chip).toHaveAttribute("data-nt-variant", "outlined");
+    expect(chip).toHaveAttribute("data-nt-tone", "default");
+    expect(chip).toHaveClass("nt-chip--outlined", "nt-chip--tone-default");
   });
 
   it("uses the small size when compact", () => {
     renderWithTheme(<Chip label="v1.2" compact />);
-    expect(screen.getByText("v1.2").closest(".MuiChip-root")).toHaveClass(
-      "MuiChip-sizeSmall"
-    );
+    const chip = screen.getByText("v1.2").closest(".nt-chip");
+    expect(chip).toHaveAttribute("data-nt-size", "small");
+    expect(chip).toHaveClass("nt-chip--size-small");
   });
 
   it("draws a selected filter in primary and announces it as pressed", () => {
     renderWithTheme(<Chip label="Images" active onClick={() => undefined} />);
     const chip = screen.getByRole("button", { name: "Images" });
-    expect(chip).toHaveClass("MuiChip-colorPrimary");
+    expect(chip).toHaveAttribute("data-nt-tone", "primary");
+    expect(chip).toHaveClass("nt-chip--tone-primary");
     expect(chip).toHaveAttribute("aria-pressed", "true");
   });
 
@@ -38,7 +40,8 @@ describe("Chip", () => {
       />
     );
     const chip = screen.getByRole("button", { name: "Errors" });
-    expect(chip).toHaveClass("MuiChip-colorDefault");
+    expect(chip).toHaveAttribute("data-nt-tone", "default");
+    expect(chip).toHaveClass("nt-chip--tone-default");
     expect(chip).toHaveAttribute("aria-pressed", "false");
   });
 
@@ -46,15 +49,16 @@ describe("Chip", () => {
     renderWithTheme(
       <Chip label="Errors" color="error" active onClick={() => undefined} />
     );
-    expect(screen.getByRole("button", { name: "Errors" })).toHaveClass(
-      "MuiChip-colorError"
-    );
+    const chip = screen.getByRole("button", { name: "Errors" });
+    expect(chip).toHaveAttribute("data-nt-tone", "error");
+    expect(chip).toHaveClass("nt-chip--tone-error");
   });
 
   it("does not mark a static chip as pressed", () => {
     renderWithTheme(<Chip label="Done" color="success" active />);
-    const chip = screen.getByText("Done").closest(".MuiChip-root");
+    const chip = screen.getByText("Done").closest(".nt-chip");
     expect(chip).not.toHaveAttribute("aria-pressed");
-    expect(chip).toHaveClass("MuiChip-colorSuccess");
+    expect(chip).toHaveAttribute("data-nt-tone", "success");
+    expect(chip).toHaveClass("nt-chip--tone-success");
   });
 });

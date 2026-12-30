@@ -40,7 +40,7 @@ describe("Text", () => {
     );
     
     const text = screen.getByText("Bold text");
-    expect(text).toHaveStyle({ fontWeight: 600 });
+    expect(text).toHaveClass("nt-text", "nt-text--weight-600");
   });
 
   it("truncates text when specified", () => {
@@ -49,11 +49,7 @@ describe("Text", () => {
     );
     
     const text = screen.getByText("Very long text that should be truncated");
-    expect(text).toHaveStyle({ 
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap"
-    });
+    expect(text).toHaveClass("nt-text", "nt-text--truncate");
   });
 
   it("applies line clamp", () => {

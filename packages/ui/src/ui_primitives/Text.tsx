@@ -1,16 +1,23 @@
 /**
  * Text Component
- * 
+ *
  * A flexible text component with size, color, and weight variants.
  * Simplifies common typography patterns across the application.
  */
 
 import React, { forwardRef } from "react";
-import { Typography, TypographyProps } from "@mui/material";
+import { Typography, type TypographyProps } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
+import {
+  type CssVarStyle,
+  hasEmotionClassName,
+  hasMuiSystemProps,
+  isDottedPaletteColor,
+  joinClassNames
+} from "./Box.js";
 
-export interface TextProps extends Omit<TypographyProps, 'variant'> {
+export interface TextProps extends Omit<TypographyProps, "variant"> {
   /** Text size variant — five sizes (22/18/15/13/11px), no aliases */
   size?: "giant" | "big" | "normal" | "small" | "smaller";
   /** Text color variant */
@@ -60,6 +67,31 @@ const SANS_WEIGHTS = {
   smaller: 400
 } satisfies Record<NonNullable<TextProps["size"]>, 400 | 500 | 600>;
 
+const SIZE_CLASS: Readonly<Record<NonNullable<TextProps["size"]>, string | undefined>> = {
+  giant: "nt-text--giant",
+  big: "nt-text--big",
+  normal: undefined,
+  small: "nt-text--small",
+  smaller: "nt-text--smaller"
+};
+
+const SEMANTIC_COLOR_CLASS: Readonly<Record<string, string | undefined>> = {
+  inherit: undefined,
+  primary: "nt-text--color-primary",
+  secondary: "nt-text--color-secondary",
+  error: "nt-text--color-error",
+  warning: "nt-text--color-warning",
+  success: "nt-text--color-success"
+};
+
+const ALIGN_CLASS: Readonly<Record<string, string | undefined>> = {
+  inherit: undefined,
+  left: "nt-text--align-left",
+  center: "nt-text--align-center",
+  right: "nt-text--align-right",
+  justify: "nt-text--align-justify"
+};
+
 const TRUNCATE_STYLES: React.CSSProperties = {
   overflow: "hidden",
   textOverflow: "ellipsis",
@@ -85,80 +117,139 @@ const resolveColor = (color: string, theme: Theme): string => {
   }
 };
 
+const TextMuiFallback = forwardRef<HTMLElement, TextProps>(
+  (
+    {
+      size = "normal",
+      color = "inherit",
+      weight,
+      family = "primary",
+      truncate = false,
+      lineClamp,
+      sx,
+      children,
+      ...props
+    },
+    ref
+  ) => {
+    const theme = useTheme();
+
+    const defaultWeight = family === "secondary" ? 400 : SANS_WEIGHTS[size];
+    const resolvedWeight = weight === "normal" ? 400 : weight ?? defaultWeight;
+
+    const truncateStyles = lineClamp
+      ? {
+          display: "-webkit-box",
+          WebkitLineClamp: lineClamp,
+          WebkitBoxOrient: "vertical" as const,
+          overflow: "hidden",
+          textOverflow: "ellipsis"
+        }
+      : truncate
+        ? TRUNCATE_STYLES
+        : undefined;
+
+    return (
+      <Typography
+        ref={ref}
+        sx={[
+          {
+            fontSize: FONT_SIZES[size],
+            color: resolveColor(color, theme),
+            fontWeight: resolvedWeight,
+            fontFamily: family === "secondary" ? theme.fontFamily2 : theme.fontFamily1,
+            ...truncateStyles
+          },
+          ...(Array.isArray(sx) ? sx : [sx])
+        ]}
+        {...props}
+      >
+        {children}
+      </Typography>
+    );
+  }
+);
+
+TextMuiFallback.displayName = "TextMuiFallback";
+
 /**
  * Text - A flexible text component with theme-aware styling
- * 
- * @example
- * // Basic usage
- * <Text>Default text</Text>
- * 
- * @example
- * // With size and color
- * <Text size="small" color="secondary">
- *   Small secondary text
- * </Text>
- * 
- * @example
- * // Bold text with custom weight
- * <Text weight={600} size="big">
- *   Important text
- * </Text>
- * 
- * @example
- * // Truncated text
- * <Text truncate maxWidth={200}>
- *   This is a very long text that will be truncated
- * </Text>
- * 
- * @example
- * // Line clamped text (multiline ellipsis)
- * <Text lineClamp={2}>
- *   This is a long paragraph that will be clamped to 2 lines with ellipsis
- * </Text>
  */
-export const Text = forwardRef<HTMLElement, TextProps>(({
-  size = "normal",
-  color = "inherit",
-  weight,
-  family = "primary",
-  truncate = false,
-  lineClamp,
-  sx,
-  children,
-  ...props
-}, ref) => {
-  const theme = useTheme();
+export const Text = forwardRef<HTMLElement, TextProps>((allProps, ref) => {
+  const {
+    size = "normal",
+    color = "inherit",
+    weight,
+    family = "primary",
+    truncate = false,
+    lineClamp,
+    align = "inherit",
+    noWrap = false,
+    gutterBottom = false,
+    paragraph = false,
+    classes,
+    variantMapping,
+    component,
+    className,
+    style,
+    sx,
+    children,
+    ...rest
+  } = allProps;
+
+  if (
+    sx !== undefined ||
+    classes !== undefined ||
+    variantMapping !== undefined ||
+    hasEmotionClassName(className) ||
+    isDottedPaletteColor(color) ||
+    hasMuiSystemProps(rest as Record<string, unknown>)
+  ) {
+    return <TextMuiFallback ref={ref} {...allProps} />;
+  }
 
   const defaultWeight = family === "secondary" ? 400 : SANS_WEIGHTS[size];
   const resolvedWeight = weight === "normal" ? 400 : weight ?? defaultWeight;
+  const weightClass =
+    resolvedWeight === 500
+      ? "nt-text--weight-500"
+      : resolvedWeight === 600
+        ? "nt-text--weight-600"
+        : undefined;
 
-  const truncateStyles = lineClamp
-    ? {
-        display: "-webkit-box",
-        WebkitLineClamp: lineClamp,
-        WebkitBoxOrient: "vertical" as const,
-        overflow: "hidden",
-        textOverflow: "ellipsis"
-      }
-    : truncate
-      ? TRUNCATE_STYLES
-      : undefined;
+  const isKnownColor = Object.prototype.hasOwnProperty.call(SEMANTIC_COLOR_CLASS, color);
+  const colorClass = isKnownColor ? SEMANTIC_COLOR_CLASS[color] : "nt-text--color-custom";
+  const customColor = isKnownColor ? undefined : color;
 
-  return (
-    <Typography
-      ref={ref}
-      sx={{
-        fontSize: FONT_SIZES[size],
-        color: resolveColor(color, theme),
-        fontWeight: resolvedWeight,
-        fontFamily: family === "secondary" ? theme.fontFamily2 : theme.fontFamily1,
-        ...truncateStyles,
-        ...sx
-      }}
-      {...props}
-    >
-      {children}
-    </Typography>
+  let mergedStyle: CssVarStyle | undefined = style as CssVarStyle | undefined;
+  if (customColor !== undefined || lineClamp) {
+    mergedStyle = {
+      ...(customColor !== undefined ? { "--nt-text-color": customColor } : undefined),
+      ...(lineClamp ? { "--nt-text-line-clamp": String(lineClamp) } : undefined),
+      ...style
+    };
+  }
+
+  return React.createElement(
+    component ?? "p",
+    {
+      ref,
+      className: joinClassNames(
+        "nt-text",
+        SIZE_CLASS[size],
+        family === "secondary" && "nt-text--mono",
+        weightClass,
+        colorClass,
+        lineClamp ? "nt-text--line-clamp" : (truncate || noWrap) && "nt-text--truncate",
+        gutterBottom && "nt-text--gutter-bottom",
+        paragraph && "nt-text--paragraph",
+        ALIGN_CLASS[align],
+        className
+      ),
+      style: mergedStyle,
+      ...rest
+    },
+    children
   );
 });
 

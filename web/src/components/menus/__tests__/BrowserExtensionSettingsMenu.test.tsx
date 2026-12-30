@@ -308,7 +308,7 @@ describe("BrowserExtensionSettingsMenu", () => {
 
     const pill = screen.getByText("Update available");
     expect(pill).toBeInTheDocument();
-    expect(pill.closest(".MuiChip-root")).toHaveClass("MuiChip-colorWarning");
+    expect(pill.closest(".nt-chip")).toHaveAttribute("data-nt-tone", "warning");
     expect(screen.queryByText("Extension connected")).not.toBeInTheDocument();
     expect(
       screen.getByText("Extension v2.2.0 connected · v3.0.0 is available")
@@ -384,7 +384,7 @@ describe("BrowserExtensionSettingsMenu", () => {
 
     const pill = screen.getByText("Version mismatch");
     expect(pill).toBeInTheDocument();
-    expect(pill.closest(".MuiChip-root")).toHaveClass("MuiChip-colorWarning");
+    expect(pill.closest(".nt-chip")).toHaveAttribute("data-nt-tone", "warning");
     expect(screen.queryByText("Extension connected")).not.toBeInTheDocument();
     expect(
       screen.getByText(
@@ -426,7 +426,7 @@ describe("BrowserExtensionSettingsMenu", () => {
 
     const pill = screen.getByText("Reconnect required");
     expect(pill).toBeInTheDocument();
-    expect(pill.closest(".MuiChip-root")).toHaveClass("MuiChip-colorWarning");
+    expect(pill.closest(".nt-chip")).toHaveAttribute("data-nt-tone", "warning");
     expect(screen.queryByText("Extension connected")).not.toBeInTheDocument();
     expect(
       screen.getByText("Browser bridge is running an older host process")

@@ -1,15 +1,16 @@
 /**
  * Label Component
- * 
+ *
  * A semantic label component for form fields and UI labels.
  * Provides consistent label styling across the application.
  */
 
-import { forwardRef } from "react";
-import { Typography, TypographyProps } from "@mui/material";
+import React, { forwardRef } from "react";
+import { Typography, type TypographyProps } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
+import { hasEmotionClassName, hasMuiSystemProps, joinClassNames } from "./Box.js";
 
-export interface LabelProps extends Omit<TypographyProps, 'variant'> {
+export interface LabelProps extends Omit<TypographyProps, "variant"> {
   /** Label size variant */
   size?: "small" | "normal" | "large";
   /** Required field indicator */
@@ -30,73 +31,125 @@ const FONT_SIZES = {
   large: "var(--fontSizeSmall)" // 13px — label combo
 } satisfies Record<NonNullable<LabelProps["size"]>, string>;
 
+const ALIGN_CLASS: Readonly<Record<string, string | undefined>> = {
+  inherit: undefined,
+  left: "nt-text--align-left",
+  center: "nt-text--align-center",
+  right: "nt-text--align-right",
+  justify: "nt-text--align-justify"
+};
+
+const LabelMuiFallback = forwardRef<HTMLElement, LabelProps>(
+  (
+    {
+      size = "normal",
+      required = false,
+      disabled = false,
+      error = false,
+      htmlFor,
+      sx,
+      children,
+      ...props
+    },
+    ref
+  ) => {
+    const theme = useTheme();
+    const fontWeight = size === "small" ? 400 : 500;
+    const color = error
+      ? theme.vars.palette.error.main
+      : disabled
+        ? theme.vars.palette.text.disabled
+        : theme.vars.palette.text.secondary;
+
+    return (
+      <Typography
+        ref={ref}
+        component="label"
+        htmlFor={htmlFor}
+        sx={[
+          {
+            fontSize: FONT_SIZES[size],
+            fontWeight,
+            color,
+            display: "block",
+            marginBottom: theme.spacing(1),
+            cursor: disabled ? "not-allowed" : "default"
+          },
+          ...(Array.isArray(sx) ? sx : [sx])
+        ]}
+        {...props}
+      >
+        {children}
+        {required && (
+          <span
+            style={{
+              color: theme.vars.palette.error.main,
+              marginLeft: theme.spacing(0.5)
+            }}
+          >
+            *
+          </span>
+        )}
+      </Typography>
+    );
+  }
+);
+
+LabelMuiFallback.displayName = "LabelMuiFallback";
+
 /**
  * Label - A semantic label component
- * 
- * @example
- * // Basic label
- * <Label htmlFor="email">Email address</Label>
- * 
- * @example
- * // Required field label
- * <Label required htmlFor="name">Full name</Label>
- * 
- * @example
- * // Error state label
- * <Label error>Invalid input</Label>
- * 
- * @example
- * // Disabled label
- * <Label disabled>Disabled field</Label>
  */
-export const Label = forwardRef<HTMLElement, LabelProps>(({
-  size = "normal",
-  required = false,
-  disabled = false,
-  error = false,
-  htmlFor,
-  sx,
-  children,
-  ...props
-}, ref) => {
-  const theme = useTheme();
+export const Label = forwardRef<HTMLElement, LabelProps>((allProps, ref) => {
+  const {
+    size = "normal",
+    required = false,
+    disabled = false,
+    error = false,
+    htmlFor,
+    align = "inherit",
+    noWrap = false,
+    gutterBottom = false,
+    paragraph = false,
+    classes,
+    variantMapping,
+    component,
+    className,
+    sx,
+    children,
+    ...rest
+  } = allProps;
 
-  const fontWeight = size === "small" ? 400 : 500;
+  if (
+    sx !== undefined ||
+    classes !== undefined ||
+    variantMapping !== undefined ||
+    hasEmotionClassName(className) ||
+    hasMuiSystemProps(rest as Record<string, unknown>)
+  ) {
+    return <LabelMuiFallback ref={ref} {...allProps} />;
+  }
 
-  const color = error
-    ? theme.vars.palette.error.main
-    : disabled
-      ? theme.vars.palette.text.disabled
-      : theme.vars.palette.text.secondary;
-
-  return (
-    <Typography
-      ref={ref}
-      component="label"
-      htmlFor={htmlFor}
-      sx={{
-        fontSize: FONT_SIZES[size],
-        fontWeight,
-        color,
-        display: "block",
-        marginBottom: theme.spacing(1),
-        cursor: disabled ? "not-allowed" : "default",
-        ...sx
-      }}
-      {...props}
-    >
-      {children}
-      {required && (
-        <span
-          style={{
-            color: theme.vars.palette.error.main,
-            marginLeft: theme.spacing(0.5)
-          }}
-        >
-          *
-        </span>
-      )}
-    </Typography>
+  return React.createElement(
+    component ?? "label",
+    {
+      ref,
+      htmlFor,
+      className: joinClassNames(
+        "nt-label",
+        size === "small" && "nt-label--small",
+        disabled && "nt-label--disabled",
+        error && "nt-label--error",
+        noWrap && "nt-text--truncate",
+        gutterBottom && "nt-text--gutter-bottom",
+        paragraph && "nt-text--paragraph",
+        ALIGN_CLASS[align],
+        className
+      ),
+      ...rest
+    },
+    children,
+    required ? <span className="nt-label__required">*</span> : null
   );
 });
 

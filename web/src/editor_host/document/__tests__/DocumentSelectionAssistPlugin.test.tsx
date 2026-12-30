@@ -325,8 +325,7 @@ describe("DocumentSelectionAssistPlugin (R10)", () => {
     const status = screen.getByRole("status");
     expect(status).toHaveTextContent("Thinking…");
     expect(screen.getByTestId("thinking-mark")).toHaveStyle({ height: "10px" });
-    expect(status.parentElement).toHaveStyle({
-      fontSize: "var(--fontSizeSmaller)"
-    });
+    expect(status.parentElement).toHaveClass("nt-caption");
+    expect(status.parentElement).not.toHaveClass("nt-caption--small");
   });
 });

@@ -223,7 +223,7 @@ describe("ToolbarIconButton", () => {
 
     const button = screen.getByRole("button", { name: "Save" });
     expect(screen.queryByTestId("SaveIcon")).not.toBeInTheDocument();
-    expect(button.querySelector(".MuiCircularProgress-root")).not.toBeNull();
+    expect(button).toContainElement(screen.getByRole("progressbar"));
     expect(button).toBeDisabled();
     expect(button).toHaveAttribute("aria-busy", "true");
   });

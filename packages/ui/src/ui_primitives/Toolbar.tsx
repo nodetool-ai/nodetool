@@ -17,10 +17,44 @@
  */
 
 import React, { forwardRef } from "react";
-import { Box } from "./Box.js";
-import type { BoxProps } from "./Box.js";
+import { cn } from "../editor_ui/editorUtils.js";
+import { Box, type BoxProps } from "./Box.js";
 import { SPACING } from "./spacing.js";
 import { CONTROL, ICON_SIZE } from "./tokens.js";
+
+const EMOTION_CLASS_RE = /\bcss-[a-z0-9]+/i;
+
+const MUI_SYSTEM_PROP_KEYS = new Set([
+  "m", "mt", "mr", "mb", "ml", "mx", "my",
+  "margin", "marginTop", "marginRight", "marginBottom", "marginLeft", "marginX", "marginY",
+  "marginInline", "marginInlineStart", "marginInlineEnd", "marginBlock", "marginBlockStart", "marginBlockEnd",
+  "p", "pt", "pr", "pb", "pl", "px", "py",
+  "padding", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "paddingX", "paddingY",
+  "paddingInline", "paddingInlineStart", "paddingInlineEnd", "paddingBlock", "paddingBlockStart", "paddingBlockEnd",
+  "display", "overflow", "textOverflow", "visibility", "whiteSpace",
+  "flexDirection", "flexWrap", "justifyContent", "alignItems", "alignContent",
+  "order", "flex", "flexGrow", "flexShrink", "alignSelf", "gap", "rowGap", "columnGap",
+  "gridColumn", "gridRow", "gridAutoFlow", "gridAutoColumns", "gridAutoRows",
+  "gridTemplateColumns", "gridTemplateRows", "gridTemplateAreas", "gridArea",
+  "width", "maxWidth", "minWidth", "height", "maxHeight", "minHeight", "boxSizing",
+  "zIndex", "top", "right", "bottom", "left",
+  "bgcolor", "border", "borderTop", "borderRight", "borderBottom", "borderLeft",
+  "borderColor", "borderRadius", "boxShadow", "color",
+  "fontFamily", "fontSize", "fontStyle", "fontWeight", "letterSpacing", "lineHeight",
+  "textAlign", "textTransform", "typography"
+]);
+
+const hasEmotionClass = (className?: string): boolean =>
+  typeof className === "string" && EMOTION_CLASS_RE.test(className);
+
+const hasMuiSystemProps = (props: Record<string, unknown>): boolean => {
+  for (const key of Object.keys(props)) {
+    if (MUI_SYSTEM_PROP_KEYS.has(key) && props[key] !== undefined) {
+      return true;
+    }
+  }
+  return false;
+};
 
 /** Minimum bar height per density, px. `compact` holds 24-28px controls. */
 export const TOOLBAR_HEIGHT = {
@@ -56,34 +90,63 @@ export const Toolbar = forwardRef<HTMLDivElement, ToolbarProps>(
       density = "normal",
       bordered = true,
       sx,
+      className,
+      component,
       children,
       ...props
     },
     ref
   ) => {
-    const edge = position === "top" ? "borderBottom" : "borderTop";
-    return (
-      <Box
-        ref={ref}
-        sx={[
-          {
-            display: "flex",
-            alignItems: "center",
-            flexShrink: 0,
-            boxSizing: "border-box",
-            minHeight: TOOLBAR_HEIGHT[density],
-            px: SPACING.md,
-            gap: SPACING.sm,
-            bgcolor: "background.paper",
-            [edge]: bordered ? 1 : 0,
-            borderColor: "divider"
-          },
-          ...(Array.isArray(sx) ? sx : [sx])
-        ]}
-        {...props}
-      >
-        {children}
-      </Box>
+    const needsMuiFallback =
+      sx !== undefined ||
+      hasEmotionClass(className) ||
+      hasMuiSystemProps(props as Record<string, unknown>);
+
+    if (needsMuiFallback) {
+      const edge = position === "top" ? "borderBottom" : "borderTop";
+      return (
+        <Box
+          ref={ref}
+          {...(component ? { component } : {})}
+          className={className}
+          sx={[
+            {
+              display: "flex",
+              alignItems: "center",
+              flexShrink: 0,
+              boxSizing: "border-box",
+              minHeight: TOOLBAR_HEIGHT[density],
+              px: SPACING.md,
+              gap: SPACING.sm,
+              bgcolor: "background.paper",
+              [edge]: bordered ? 1 : 0,
+              borderColor: "divider"
+            },
+            ...(Array.isArray(sx) ? sx : [sx])
+          ]}
+          {...props}
+        >
+          {children}
+        </Box>
+      );
+    }
+
+    return React.createElement(
+      component ?? "div",
+      {
+        ref,
+        className: cn(
+          "nt-toolbar",
+          `nt-toolbar--density-${density}`,
+          bordered &&
+            (position === "top"
+              ? "nt-toolbar--bordered-bottom"
+              : "nt-toolbar--bordered-top"),
+          className
+        ),
+        ...props
+      },
+      children
     );
   }
 );
@@ -94,23 +157,44 @@ export type ToolbarGroupProps = BoxProps;
 
 /** A cluster of related controls inside a `Toolbar`, tighter than the bar's own gap. */
 export const ToolbarGroup = forwardRef<HTMLDivElement, ToolbarGroupProps>(
-  ({ sx, children, ...props }, ref) => (
-    <Box
-      ref={ref}
-      sx={[
-        {
-          display: "flex",
-          alignItems: "center",
-          gap: SPACING.xs,
-          minWidth: 0
-        },
-        ...(Array.isArray(sx) ? sx : [sx])
-      ]}
-      {...props}
-    >
-      {children}
-    </Box>
-  )
+  ({ sx, className, component, children, ...props }, ref) => {
+    const needsMuiFallback =
+      sx !== undefined ||
+      hasEmotionClass(className) ||
+      hasMuiSystemProps(props as Record<string, unknown>);
+
+    if (needsMuiFallback) {
+      return (
+        <Box
+          ref={ref}
+          {...(component ? { component } : {})}
+          className={className}
+          sx={[
+            {
+              display: "flex",
+              alignItems: "center",
+              gap: SPACING.xs,
+              minWidth: 0
+            },
+            ...(Array.isArray(sx) ? sx : [sx])
+          ]}
+          {...props}
+        >
+          {children}
+        </Box>
+      );
+    }
+
+    return React.createElement(
+      component ?? "div",
+      {
+        ref,
+        className: cn("nt-toolbar-group", className),
+        ...props
+      },
+      children
+    );
+  }
 );
 
 ToolbarGroup.displayName = "ToolbarGroup";
@@ -122,19 +206,31 @@ ToolbarGroup.displayName = "ToolbarGroup";
  */
 export const ToolbarDivider: React.FC<{ className?: string }> = ({
   className
-}) => (
-  <Box
-    role="separator"
-    aria-orientation="vertical"
-    className={className}
-    sx={{
-      alignSelf: "center",
-      flexShrink: 0,
-      height: ICON_SIZE.sm,
-      borderLeft: 1,
-      borderColor: "divider"
-    }}
-  />
-);
+}) => {
+  if (hasEmotionClass(className)) {
+    return (
+      <Box
+        role="separator"
+        aria-orientation="vertical"
+        className={className}
+        sx={{
+          alignSelf: "center",
+          flexShrink: 0,
+          height: ICON_SIZE.sm,
+          borderLeft: 1,
+          borderColor: "divider"
+        }}
+      />
+    );
+  }
+
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      className={cn("nt-toolbar-divider", className)}
+    />
+  );
+};
 
 ToolbarDivider.displayName = "ToolbarDivider";

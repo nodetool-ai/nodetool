@@ -24,12 +24,30 @@ import { forwardRef, useCallback, useMemo, type CSSProperties } from "react";
 import { css } from "@emotion/react";
 import { Slider as MuiSlider, type SliderProps as MuiSliderProps } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
-import { BORDER_RADIUS, MOTION, TYPOGRAPHY, reducedMotion } from "./tokens.js";
+import { BORDER_RADIUS, MOTION, TYPOGRAPHY, reducedMotion, sxEntries } from "./tokens.js";
 import { SPACING } from "./spacing.js";
 
+function mergeSliderSlotProps<S>(
+  callerSlot: S,
+  part: "root" | "rail" | "track" | "thumb"
+): S {
+  const partAttr = { "data-nt-part": part };
+  if (typeof callerSlot === "function") {
+    const fn = callerSlot as (ownerState: unknown) => Record<string, unknown> | undefined;
+    return ((ownerState: unknown) => ({
+      ...partAttr,
+      ...fn(ownerState),
+    })) as S;
+  }
+  return {
+    ...partAttr,
+    ...(callerSlot as Record<string, unknown> | undefined),
+  } as S;
+}
+
 export interface SliderProps extends Omit<MuiSliderProps, "onReset"> {
-  /** Compact sizing for dense toolbars, node bodies and inspectors. */
-  density?: "compact" | "normal";
+  /** Compact or micro sizing for dense toolbars, color pickers, node bodies and inspectors. */
+  density?: "compact" | "normal" | "micro";
   /** `inline`: track only. `row`: label, track and value readout. */
   layout?: "inline" | "row";
   /** Row layout: text on the left. */
@@ -44,12 +62,19 @@ export interface SliderProps extends Omit<MuiSliderProps, "onReset"> {
   resetValue?: number;
   /** Receives the reset value on double-click. Defaults to `onChange`. */
   onReset?: (value: number) => void;
+  /** Custom CSS background (color or gradient) for the slider rail (e.g. hue/alpha sliders). */
+  trackBackground?: string;
+  /** Custom CSS fill color for the slider thumb. */
+  thumbColor?: string;
+  /** Hide the active track fill bar while keeping the rail and thumb visible. */
+  hideFill?: boolean;
 }
 
 export const Slider = forwardRef<HTMLSpanElement, SliderProps>(
   (
     {
       sx,
+      className,
       density,
       size,
       layout = "inline",
@@ -59,6 +84,10 @@ export const Slider = forwardRef<HTMLSpanElement, SliderProps>(
       origin,
       resetValue,
       onReset,
+      trackBackground,
+      thumbColor,
+      hideFill = false,
+      slotProps,
       style,
       value,
       min = 0,
@@ -71,42 +100,59 @@ export const Slider = forwardRef<HTMLSpanElement, SliderProps>(
     ref
   ) => {
     const theme = useTheme();
-    const compact = density === "compact" || (density === undefined && size === "small");
+    const isMicro = density === "micro";
+    const compact =
+      isMicro || density === "compact" || (density === undefined && size === "small");
     const railHeight = compact ? 4 : 6;
     const thumbSize = compact ? 12 : 16;
     const primary = theme.vars.palette.primary.main;
     const ring = `color-mix(in srgb, ${primary} 20%, transparent)`;
     const neutralThumb = changed === false;
+    const resolvedThumbColor =
+      thumbColor ?? (neutralThumb ? theme.vars.palette.text.secondary : primary);
+    const resolvedHoverThumbColor = thumbColor ?? primary;
 
-    const mergedSx = useMemo(
-      () => ({
+    const mergedSx = useMemo(() => {
+      const baseSx = {
         marginTop: 0,
         minWidth: 0,
-        // Comfortable vertical hit area around a thin rail.
-        padding: compact ? `${theme.spacing(SPACING.md)} 0` : `${theme.spacing(SPACING.lg)} 0`,
+        // Comfortable vertical hit area around a thin rail; micro removes outer padding.
+        padding: isMicro
+          ? 0
+          : compact
+            ? `${theme.spacing(SPACING.md)} 0`
+            : `${theme.spacing(SPACING.lg)} 0`,
         "& .MuiSlider-rail": {
-          backgroundColor: theme.vars.palette.action.selected,
+          backgroundColor:
+            trackBackground !== undefined
+              ? "transparent"
+              : theme.vars.palette.action.selected,
           opacity: 1,
           borderRadius: BORDER_RADIUS.pill,
           height: railHeight,
           // Bipolar: the rail draws the fill (driven by --fill-* vars).
           background:
+            trackBackground !== undefined
+              ? trackBackground
+              : origin === undefined
+                ? theme.vars.palette.action.selected
+                : `linear-gradient(to right, transparent 0, transparent var(--fill-lo, 0%), ${primary} var(--fill-lo, 0%), ${primary} var(--fill-hi, 0%), transparent var(--fill-hi, 0%)), ${theme.vars.palette.action.selected}`,
+          "&::before":
             origin === undefined
-              ? theme.vars.palette.action.selected
-              : `linear-gradient(to right, transparent 0, transparent var(--fill-lo, 0%), ${primary} var(--fill-lo, 0%), ${primary} var(--fill-hi, 0%), transparent var(--fill-hi, 0%)), ${theme.vars.palette.action.selected}`,
-          "&::before": origin === undefined ? { display: "none" } : {
-            content: '""',
-            position: "absolute",
-            left: "var(--fill-origin, 0%)",
-            top: "50%",
-            width: 2,
-            height: railHeight + 5,
-            transform: "translate(-50%, -50%)",
-            borderRadius: BORDER_RADIUS.xs,
-            backgroundColor: theme.vars.palette.text.disabled,
-            opacity: "var(--fill-show-tick, 0)",
-            pointerEvents: "none"
-          }
+              ? { display: "none" }
+              : {
+                  content: '""',
+                  position: "absolute",
+                  left: "var(--fill-origin, 0%)",
+                  top: "50%",
+                  width: 2,
+                  height: railHeight + 5,
+                  transform: "translate(-50%, -50%)",
+                  borderRadius: BORDER_RADIUS.xs,
+                  backgroundColor: theme.vars.palette.text.disabled,
+                  opacity: "var(--fill-show-tick, 0)",
+                  pointerEvents: "none"
+                }
         },
         "& .MuiSlider-track": {
           height: railHeight,
@@ -114,13 +160,14 @@ export const Slider = forwardRef<HTMLSpanElement, SliderProps>(
           left: 0,
           borderRadius: BORDER_RADIUS.pill,
           border: "none",
-          backgroundColor: primary
+          backgroundColor: primary,
+          ...(hideFill && { display: "none" })
         },
         "& .MuiSlider-thumb": {
           width: thumbSize,
           height: thumbSize,
           borderRadius: BORDER_RADIUS.circle,
-          backgroundColor: neutralThumb ? theme.vars.palette.text.secondary : primary,
+          backgroundColor: resolvedThumbColor,
           border: `2px solid ${theme.vars.palette.background.paper}`,
           boxShadow: "none",
           transition: MOTION.background,
@@ -129,7 +176,7 @@ export const Slider = forwardRef<HTMLSpanElement, SliderProps>(
             boxShadow: `0 0 0 6px ${ring}`
           },
           "&:hover, &:focus, &:active": {
-            backgroundColor: primary
+            backgroundColor: resolvedHoverThumbColor
           },
           "&.Mui-focusVisible": {
             outline: `2px solid ${primary}`,
@@ -139,28 +186,79 @@ export const Slider = forwardRef<HTMLSpanElement, SliderProps>(
           // above is the interaction affordance.
           "&::before, &::after": { display: "none" }
         },
-        flex: layout === "row" ? "1 1 auto" : undefined,
-        ...sx
-      }),
-      [theme, compact, railHeight, thumbSize, primary, ring, neutralThumb, origin, layout, sx]
-    );
+        flex: layout === "row" ? "1 1 auto" : undefined
+      };
+      if (!sx) return baseSx;
+      if (Array.isArray(sx) || typeof sx === "function") {
+        return [baseSx, ...sxEntries(sx)];
+      }
+      return { ...baseSx, ...sx };
+    }, [
+      theme,
+      isMicro,
+      compact,
+      railHeight,
+      thumbSize,
+      primary,
+      ring,
+      resolvedThumbColor,
+      resolvedHoverThumbColor,
+      trackBackground,
+      hideFill,
+      origin,
+      layout,
+      sx
+    ]);
 
-    // Bipolar fill geometry, as CSS vars on the root.
-    const bipolarStyle = useMemo<CSSProperties | undefined>(() => {
-      if (origin === undefined) return style;
-      const span = max - min || 1;
-      const pct = (v: number) => ((Math.min(max, Math.max(min, v)) - min) / span) * 100;
-      const current = typeof value === "number" ? value : min;
-      const valuePct = pct(current);
-      const originPct = pct(origin);
-      return {
-        ...style,
-        "--fill-lo": `${Math.min(originPct, valuePct)}%`,
-        "--fill-hi": `${Math.max(originPct, valuePct)}%`,
-        "--fill-origin": `${originPct}%`,
-        "--fill-show-tick": origin > min && origin < max ? 1 : 0
-      } as CSSProperties;
-    }, [origin, min, max, value, style]);
+    // Bipolar fill geometry and custom track/thumb CSS vars on the root.
+    const mergedStyle = useMemo<CSSProperties | undefined>(() => {
+      const hasCustomVars =
+        trackBackground !== undefined || thumbColor !== undefined;
+      if (origin === undefined && !hasCustomVars) return style;
+      const next: Record<string, string | number | undefined> = {
+        ...(style as Record<string, string | number | undefined> | undefined)
+      };
+      if (origin !== undefined) {
+        const span = max - min || 1;
+        const pct = (v: number) =>
+          ((Math.min(max, Math.max(min, v)) - min) / span) * 100;
+        const current = typeof value === "number" ? value : min;
+        const valuePct = pct(current);
+        const originPct = pct(origin);
+        next["--fill-lo"] = `${Math.min(originPct, valuePct)}%`;
+        next["--fill-hi"] = `${Math.max(originPct, valuePct)}%`;
+        next["--fill-origin"] = `${originPct}%`;
+        next["--fill-show-tick"] = origin > min && origin < max ? 1 : 0;
+      }
+      if (trackBackground !== undefined) {
+        next["--nt-slider-track-bg"] = trackBackground;
+      }
+      if (thumbColor !== undefined) {
+        next["--nt-slider-thumb-color"] = thumbColor;
+      }
+      return next as CSSProperties;
+    }, [origin, min, max, value, style, trackBackground, thumbColor]);
+
+    const mergedClassName = useMemo(() => {
+      const classes = ["nt-slider"];
+      if (isMicro) classes.push("nt-slider--density-micro");
+      if (trackBackground !== undefined) classes.push("nt-slider--custom-track");
+      if (thumbColor !== undefined) classes.push("nt-slider--custom-thumb");
+      if (hideFill) classes.push("nt-slider--hide-fill");
+      if (className) classes.push(className);
+      return classes.join(" ");
+    }, [isMicro, trackBackground, thumbColor, hideFill, className]);
+
+    const mergedSlotProps = useMemo<MuiSliderProps["slotProps"]>(
+      () => ({
+        ...slotProps,
+        root: mergeSliderSlotProps(slotProps?.root, "root"),
+        rail: mergeSliderSlotProps(slotProps?.rail, "rail"),
+        track: mergeSliderSlotProps(slotProps?.track, "track"),
+        thumb: mergeSliderSlotProps(slotProps?.thumb, "thumb")
+      }),
+      [slotProps]
+    );
 
     const resetTarget = resetValue ?? origin;
     const handleDoubleClick = useCallback(
@@ -212,14 +310,17 @@ export const Slider = forwardRef<HTMLSpanElement, SliderProps>(
     const slider = (
       <MuiSlider
         ref={ref}
+        className={mergedClassName}
         sx={mergedSx}
+        slotProps={mergedSlotProps}
         value={value}
         min={min}
         max={max}
         onChange={onChange}
-        // Bipolar sliders suppress MUI's left-anchored fill.
-        track={origin !== undefined ? false : track}
-        style={bipolarStyle}
+        // Bipolar and hideFill sliders suppress MUI's left-anchored fill.
+        track={origin !== undefined || hideFill ? false : track}
+        style={mergedStyle}
+        data-nt-hide-fill={hideFill ? "true" : undefined}
         onDoubleClick={resetTarget !== undefined ? handleDoubleClick : onDoubleClick}
         {...props}
       />
@@ -228,12 +329,14 @@ export const Slider = forwardRef<HTMLSpanElement, SliderProps>(
     if (layout !== "row") return slider;
 
     return (
-      <div css={rowCss}>
-        <span title={label} css={labelCss}>
+      <div css={rowCss} data-nt-part="row">
+        <span title={label} css={labelCss} data-nt-part="label">
           {label}
         </span>
         {slider}
-        <span css={valueCss}>{display}</span>
+        <span css={valueCss} data-nt-part="value">
+          {display}
+        </span>
       </div>
     );
   }

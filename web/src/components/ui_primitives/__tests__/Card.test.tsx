@@ -33,8 +33,7 @@ describe("Card", () => {
     );
     
     const card = firstElement(container);
-    const styles = window.getComputedStyle(card);
-    expect(styles.border).not.toBe("");
+    expect(card).toHaveClass("nt-card", "nt-card--outlined");
   });
 
   it("handles click when clickable", async () => {

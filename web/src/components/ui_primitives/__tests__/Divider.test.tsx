@@ -13,16 +13,22 @@ describe("Divider", () => {
       const { container } = renderWithTheme(<Divider />);
       const hr = container.querySelector("hr");
       expect(hr).toBeInTheDocument();
-      expect(hr).toHaveClass("MuiDivider-root");
+      expect(hr).toHaveClass("nt-divider");
+      expect(hr).not.toHaveClass("nt-divider--vertical");
     });
 
     it("renders as a vertical divider", () => {
       const { container } = renderWithTheme(
         <Divider orientation="vertical" flexItem />
       );
-      const divider = container.querySelector(".MuiDivider-root");
+      const divider = container.querySelector('[role="separator"]');
       expect(divider).toBeInTheDocument();
-      expect(divider).toHaveClass("MuiDivider-vertical");
+      expect(divider).toHaveAttribute("aria-orientation", "vertical");
+      expect(divider).toHaveClass(
+        "nt-divider",
+        "nt-divider--vertical",
+        "nt-divider--flex-item"
+      );
     });
   });
 
@@ -30,19 +36,21 @@ describe("Divider", () => {
     it("renders fullWidth variant by default", () => {
       const { container } = renderWithTheme(<Divider />);
       const hr = container.querySelector("hr");
-      expect(hr).toHaveClass("MuiDivider-fullWidth");
+      expect(hr).toHaveClass("nt-divider");
+      expect(hr).not.toHaveClass("nt-divider--inset");
+      expect(hr).not.toHaveClass("nt-divider--middle-horizontal");
     });
 
     it("renders inset variant", () => {
       const { container } = renderWithTheme(<Divider variant="inset" />);
       const hr = container.querySelector("hr");
-      expect(hr).toHaveClass("MuiDivider-inset");
+      expect(hr).toHaveClass("nt-divider--inset");
     });
 
     it("renders middle variant", () => {
       const { container } = renderWithTheme(<Divider variant="middle" />);
       const hr = container.querySelector("hr");
-      expect(hr).toHaveClass("MuiDivider-middle");
+      expect(hr).toHaveClass("nt-divider--middle-horizontal");
     });
   });
 

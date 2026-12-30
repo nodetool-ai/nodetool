@@ -63,21 +63,27 @@ describe("StatusDot", () => {
         <StatusDot data-testid="m" size="medium" />
       </>
     );
-    const small = getComputedStyle(container.querySelector('[data-testid="s"]')!);
-    const medium = getComputedStyle(container.querySelector('[data-testid="m"]')!);
-    expect(small.width).toBe("6px");
-    expect(medium.width).toBe("8px");
+    const small = container.querySelector('[data-testid="s"]');
+    const medium = container.querySelector('[data-testid="m"]');
+    expect(small).toHaveAttribute("data-nt-size", "small");
+    expect(small).toHaveClass("nt-status-dot", "nt-status-dot--small");
+    expect(medium).toHaveAttribute("data-nt-size", "medium");
+    expect(medium).toHaveClass("nt-status-dot", "nt-status-dot--medium");
   });
 
   it("adds an animation only when it pulses", () => {
-    const css = () =>
-      Array.from(document.styleSheets)
-        .flatMap((sheet) => Array.from(sheet.cssRules))
-        .map((rule) => rule.cssText)
-        .join("\n");
-    const { container } = renderWithTheme(<StatusDot pulse />);
-    expect(container.firstElementChild?.className).toMatch(/css-/);
-    expect(css()).toMatch(/animation:[^;]*infinite/);
+    const { container } = renderWithTheme(
+      <>
+        <StatusDot data-testid="static" />
+        <StatusDot data-testid="pulsing" pulse />
+      </>
+    );
+    expect(container.querySelector('[data-testid="static"]')).not.toHaveClass(
+      "nt-status-dot--pulse"
+    );
+    expect(container.querySelector('[data-testid="pulsing"]')).toHaveClass(
+      "nt-status-dot--pulse"
+    );
   });
 });
 

@@ -2,6 +2,9 @@
  * Source of truth: packages/ui/src/tokenSource.ts. */
 @layer reset, vendor, app, mui, nt.tokens, nt.stage, nt.components, nt.editors, nt.overrides;
 @import "./tokens.css";
+@import "./styles/layoutText.css";
+@import "./styles/surfacesFeedback.css";
+@import "./styles/controlParts.css";
 
 @layer nt.components {
   /* Opt-in bridge mapping --nt-* tokens onto @nodetool-ai/canvas-stage --nt-canvas-* tokens.

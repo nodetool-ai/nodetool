@@ -1,15 +1,20 @@
-/** @jsxImportSource @emotion/react */
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { Box, CircularProgress, Typography } from "@mui/material";
+import { useTheme } from "@mui/material/styles";
+import { cn } from "../editor_ui/editorUtils.js";
 import { GAP } from "./spacing.js";
 import { TYPOGRAPHY } from "./tokens.js";
 import { isNumber } from "../utils/typePredicates.js";
 
+const EMOTION_CLASS_RE = /\bcss-[a-z0-9]+/i;
+
+const hasEmotionClass = (className?: string): boolean =>
+  typeof className === "string" && EMOTION_CLASS_RE.test(className);
+
 type SizePreset = "small" | "medium" | "large";
+
+const VIEWBOX_SIZE = 44;
 
 /** Spinner diameter in px for each preset. */
 const SPINNER_SIZE = {
@@ -29,21 +34,6 @@ const TEXT_STYLE = {
   large: TYPOGRAPHY.sans.body
 } as const;
 
-const styles = (theme: Theme, size: SizePreset) =>
-  css({
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: theme.spacing(GAP.normal),
-    ".loading-text": {
-      ...TEXT_STYLE[size],
-      // Suspense fallbacks can render above the ThemeProvider, where the
-      // default theme has no CSS variables.
-      color: theme.vars?.palette?.text?.secondary ?? theme.palette.text.secondary
-    }
-  });
-
 export interface LoadingSpinnerProps {
   /** `small` (20px) in lists, rows and sidebars, `medium` (32px) to fill a
    * panel, `large` (48px) to fill a page. An `inline` spinner that stands in
@@ -62,7 +52,7 @@ export interface LoadingSpinnerProps {
   className?: string;
 }
 
-export const LoadingSpinner: React.FC<LoadingSpinnerProps> = ({
+const MuiLoadingSpinnerFallback: React.FC<LoadingSpinnerProps> = ({
   size = "medium",
   text,
   color = "primary",
@@ -80,6 +70,7 @@ export const LoadingSpinner: React.FC<LoadingSpinnerProps> = ({
       size={diameter}
       color={color}
       thickness={thicknessFor(diameter)}
+      className={inline ? className : undefined}
     />
   );
 
@@ -89,11 +80,23 @@ export const LoadingSpinner: React.FC<LoadingSpinnerProps> = ({
 
   return (
     <Box
-      css={styles(theme, sizePreset)}
-      className={`loading-spinner ${className || ""}`}
+      className={cn("loading-spinner", className)}
       role="status"
       aria-live="polite"
       aria-label={text || t("i18n-next91.loadingSpinner.loading")}
+      sx={{
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: theme.spacing(GAP.normal),
+        "& .loading-text": {
+          ...TEXT_STYLE[sizePreset],
+          // Suspense fallbacks can render above the ThemeProvider, where the
+          // default theme has no CSS variables.
+          color: theme.vars?.palette?.text?.secondary ?? theme.palette.text.secondary
+        }
+      }}
     >
       {ring}
       {text && (
@@ -102,6 +105,82 @@ export const LoadingSpinner: React.FC<LoadingSpinnerProps> = ({
         </Typography>
       )}
     </Box>
+  );
+};
+
+export const LoadingSpinner: React.FC<LoadingSpinnerProps> = ({
+  size = "medium",
+  text,
+  color = "primary",
+  inline = false,
+  className
+}) => {
+  const { t } = useTranslation();
+
+  if (hasEmotionClass(className)) {
+    return (
+      <MuiLoadingSpinnerFallback
+        size={size}
+        text={text}
+        color={color}
+        inline={inline}
+        className={className}
+      />
+    );
+  }
+
+  const diameter = isNumber(size) ? size : SPINNER_SIZE[size];
+  const sizePreset: SizePreset = isNumber(size) ? "small" : size;
+  const strokeWidth = thicknessFor(diameter);
+  const radius = (VIEWBOX_SIZE - strokeWidth) / 2;
+
+  const ring = (
+    <span
+      role="progressbar"
+      className={cn(
+        "nt-spinner-ring",
+        `nt-spinner-ring--color-${color}`,
+        inline && className
+      )}
+      style={{ width: diameter, height: diameter }}
+    >
+      <svg
+        className="nt-spinner-svg"
+        viewBox={`${VIEWBOX_SIZE / 2} ${VIEWBOX_SIZE / 2} ${VIEWBOX_SIZE} ${VIEWBOX_SIZE}`}
+      >
+        <circle
+          className="nt-spinner-circle"
+          cx={VIEWBOX_SIZE}
+          cy={VIEWBOX_SIZE}
+          r={radius}
+          fill="none"
+          strokeWidth={strokeWidth}
+        />
+      </svg>
+    </span>
+  );
+
+  if (inline) {
+    return ring;
+  }
+
+  return (
+    <div
+      className={cn(
+        "nt-loading-spinner",
+        `nt-loading-spinner--${sizePreset}`,
+        "loading-spinner",
+        className
+      )}
+      role="status"
+      aria-live="polite"
+      aria-label={text || t("i18n-next91.loadingSpinner.loading")}
+    >
+      {ring}
+      {text && (
+        <p className="nt-loading-spinner-text loading-text">{text}</p>
+      )}
+    </div>
   );
 };
 
