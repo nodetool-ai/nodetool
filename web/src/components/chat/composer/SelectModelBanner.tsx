@@ -1,6 +1,6 @@
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
+import { AutoAwesomeIcon } from "@nodetool-ai/ui/icons";
 import { AlertBanner, EditorButton } from "../../ui_primitives";
 
 interface SelectModelBannerProps {

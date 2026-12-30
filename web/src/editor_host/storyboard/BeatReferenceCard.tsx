@@ -6,7 +6,7 @@
 
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
+import { CloseOutlinedIcon as CloseIcon } from "@nodetool-ai/ui/icons";
 import type { Entity } from "@nodetool-ai/protocol";
 
 import {

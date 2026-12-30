@@ -1,6 +1,6 @@
 import React, { memo, useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import PsychologyIcon from "@mui/icons-material/PsychologyOutlined";
+import { PsychologyOutlinedIcon as PsychologyIcon } from "@nodetool-ai/ui/icons";
 import {
   reasoningEffortLevels,
   type ReasoningEffort

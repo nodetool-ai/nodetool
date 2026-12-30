@@ -28,8 +28,7 @@ import { useTranslation } from "react-i18next";
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import ImageIcon from "@mui/icons-material/Image";
-import RestartAltIcon from "@mui/icons-material/RestartAlt";
+import { ImageIcon, RestartAltIcon } from "@nodetool-ai/ui/icons";
 
 import { SPACING,
   CheckerDropzone,
@@ -210,7 +209,8 @@ const styles = (theme: Theme) =>
         color: theme.vars.palette.text.primary
       },
       "& svg": {
-        fontSize: 14
+        fontSize: 14,
+        "--nt-icon-size": "14px"
       }
     },
     ".outputs-row": {

@@ -21,13 +21,7 @@ interface Tool {
   type: string;
   name: string;
 }
-import Search from "@mui/icons-material/Search";
-import Language from "@mui/icons-material/Language";
-import Add from "@mui/icons-material/AddOutlined";
-import Description from "@mui/icons-material/Description";
-import EditNote from "@mui/icons-material/EditNote";
-import Folder from "@mui/icons-material/FolderOutlined";
-import Lock from "@mui/icons-material/Lock";
+import { SearchIcon as Search, LanguageIcon as Language, AddOutlinedIcon as Add, DescriptionIcon as Description, EditNoteIcon as EditNote, FolderOutlinedIcon as Folder, LockIcon as Lock } from "@nodetool-ai/ui/icons";
 
 const BROWSER_TOOL_IDS = [
   "browser_view",
@@ -196,7 +190,8 @@ const ToolsListProperty = (props: PropertyProps<Tool[]>) => {
                 color: "c_hl1"
               },
               "& svg": {
-                fontSize: "var(--fontSizeNormal)"
+                fontSize: "var(--fontSizeNormal)",
+                "--nt-icon-size": "var(--fontSizeNormal)"
               }
             }}
           />
@@ -216,7 +211,8 @@ const ToolsListProperty = (props: PropertyProps<Tool[]>) => {
               color: "palette-grey-100"
             },
             "& svg": {
-              fontSize: "var(--fontSizeNormal)"
+              fontSize: "var(--fontSizeNormal)",
+              "--nt-icon-size": "var(--fontSizeNormal)"
             }
           }}
         />

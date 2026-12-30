@@ -2,8 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMediaQuery } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
-import TheatersIcon from "@mui/icons-material/Theaters";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
+import { TheatersIcon, AutoAwesomeIcon } from "@nodetool-ai/ui/icons";
 import {
   useWorkspaceTabsStore,
   type WorkspaceTab,

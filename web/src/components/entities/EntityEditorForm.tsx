@@ -15,8 +15,7 @@ import React, {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import AddOutlinedIcon from "@mui/icons-material/AddOutlined";
-import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
+import { AddOutlinedIcon, AutoAwesomeOutlinedIcon } from "@nodetool-ai/ui/icons";
 import {
   nodetoolModelsOfKind,
   type Entity,

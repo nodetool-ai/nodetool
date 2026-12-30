@@ -1,5 +1,5 @@
 /** @jsxImportSource @emotion/react */
-import GridViewOutlinedIcon from "@mui/icons-material/GridViewOutlined";
+import { GridViewOutlinedIcon, AppsIcon, HistoryIcon, GridViewIcon, SettingsIcon, StarIcon, ImageIcon, MovieIcon, BrushOutlinedIcon, DashboardOutlinedIcon, DashboardCustomizeOutlinedIcon, DataObjectOutlinedIcon, RecordVoiceOverOutlinedIcon, AudiotrackIcon, ViewInArIcon, AutoAwesomeIcon, SmartToyIcon, LoginIcon, CallSplitIcon, HubIcon, PermMediaOutlinedIcon, CollectionsOutlinedIcon, ForumOutlinedIcon, PersonOutlineOutlinedIcon, FolderOutlinedIcon, MoreHorizIcon, ExploreOutlinedIcon } from "@nodetool-ai/ui/icons";
 /**
  * Left-panel sidebar (top-level) and node-browser sub-tabs.
  *
@@ -14,32 +14,6 @@ import GridViewOutlinedIcon from "@mui/icons-material/GridViewOutlined";
  */
 import type { ReactNode } from "react";
 import type { DocsTopic } from "./docsLinks";
-import AppsIcon from "@mui/icons-material/Apps";
-import HistoryIcon from "@mui/icons-material/History";
-import GridViewIcon from "@mui/icons-material/GridView";
-import SettingsIcon from "@mui/icons-material/Settings";
-import StarIcon from "@mui/icons-material/Star";
-import ImageIcon from "@mui/icons-material/Image";
-import MovieIcon from "@mui/icons-material/Movie";
-import BrushOutlinedIcon from "@mui/icons-material/BrushOutlined";
-import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
-import DashboardCustomizeOutlinedIcon from "@mui/icons-material/DashboardCustomizeOutlined";
-import DataObjectOutlinedIcon from "@mui/icons-material/DataObjectOutlined";
-import RecordVoiceOverOutlinedIcon from "@mui/icons-material/RecordVoiceOverOutlined";
-import AudiotrackIcon from "@mui/icons-material/Audiotrack";
-import ViewInArIcon from "@mui/icons-material/ViewInAr";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import SmartToyIcon from "@mui/icons-material/SmartToy";
-import LoginIcon from "@mui/icons-material/Login";
-import CallSplitIcon from "@mui/icons-material/CallSplit";
-import HubIcon from "@mui/icons-material/Hub";
-import PermMediaOutlinedIcon from "@mui/icons-material/PermMediaOutlined";
-import CollectionsOutlinedIcon from "@mui/icons-material/CollectionsOutlined";
-import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
-import PersonOutlineOutlinedIcon from "@mui/icons-material/PersonOutlineOutlined";
-import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
-import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
-import ExploreOutlinedIcon from "@mui/icons-material/ExploreOutlined";
 
 import type { NodeMetadata } from "../stores/ApiTypes";
 import {

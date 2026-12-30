@@ -22,7 +22,7 @@ import {
 } from "../ui_primitives";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import FilterListIcon from "@mui/icons-material/FilterList";
+import { FilterListIcon } from "@nodetool-ai/ui/icons";
 import useMetadataStore from "../../stores/MetadataStore";
 import useNodeMenuStore from "../../stores/NodeMenuStore";
 import { useNodeProviderFilter } from "../../hooks/useNodeProviderFilter";
@@ -195,7 +195,7 @@ const typeFilterChipsStyles = (theme: Theme) =>
       borderColor: theme.vars.palette.divider,
       "& .MuiButton-startIcon": {
         marginRight: getSpacingPx(SPACING.xs),
-        "& svg": { fontSize: ICON_SIZE.sm }
+        "& svg": { fontSize: ICON_SIZE.sm, "--nt-icon-size": `${ICON_SIZE.sm}px` }
       },
       "&:hover": {
         backgroundColor: theme.vars.palette.action.hover,

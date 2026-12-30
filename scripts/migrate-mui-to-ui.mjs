@@ -25,6 +25,7 @@ import {
   isEmotionModule,
   isMuiCoreModule,
   isMuiIconModule,
+  listDirectorySourceFiles,
   listPackageSourceFiles,
   packageName,
   packagesByLayer,
@@ -1272,7 +1273,7 @@ export function verifyTransformedFilesWithTypeScript(root, packageDir, transform
   return regressions;
 }
 
-function resolveTargetFiles(root, { packageArg, files }) {
+function resolveTargetFiles(root, { packageArg, files, includeTests = false }) {
   if (files.length > 0) {
     return files.map((f) => (isAbsolute(f) ? f : resolve(root, f))).sort();
   }
@@ -1286,17 +1287,21 @@ function resolveTargetFiles(root, { packageArg, files }) {
       p.name === `@nodetool-ai/${normalized}`
     );
     if (match) {
-      return listPackageSourceFiles(root, match.dir, { includeTests: false });
+      return listPackageSourceFiles(root, match.dir, { includeTests });
     }
     const absDir = isAbsolute(packageArg) ? packageArg : resolve(root, packageArg);
     if (existsSync(absDir)) {
       const relDir = fromRoot(root, absDir);
-      return listPackageSourceFiles(root, relDir, { includeTests: false });
+      const pkgFiles = listPackageSourceFiles(root, relDir, { includeTests });
+      if (pkgFiles.length > 0) {
+        return pkgFiles;
+      }
+      return listDirectorySourceFiles(root, relDir, { includeTests });
     }
     throw new Error(`Unknown package or directory: ${packageArg}`);
   }
   const f2f3 = packagesByLayer(root, ["F2", "F3"]);
-  return f2f3.flatMap((pkg) => listPackageSourceFiles(root, pkg.dir, { includeTests: false })).sort();
+  return f2f3.flatMap((pkg) => listPackageSourceFiles(root, pkg.dir, { includeTests })).sort();
 }
 
 function packageDirForFile(root, absFile) {
@@ -1317,6 +1322,8 @@ export function runMigrateMui({
   packageArg,
   files = [],
   only,
+  includeTests = false,
+  webIcons = false,
   verifyTypes = write
 } = {}) {
   // W0-16: Forbid bypassing semantic type verification when writing
@@ -1324,8 +1331,12 @@ export function runMigrateMui({
     throw new Error("--skip-typecheck (verifyTypes: false) cannot be combined with --write.");
   }
 
-  const categories = only
-    ? new Set(only.split(",").map((s) => s.trim()).filter(Boolean))
+  const effectivePackageArg = webIcons && !packageArg && files.length === 0 ? "web" : packageArg;
+  const effectiveOnly = webIcons && !only ? "icons" : only;
+  const effectiveIncludeTests = includeTests || webIcons;
+
+  const categories = effectiveOnly
+    ? new Set(effectiveOnly.split(",").map((s) => s.trim()).filter(Boolean))
     : new Set(VALID_CATEGORIES);
   for (const cat of categories) {
     if (!VALID_CATEGORIES.has(cat)) {
@@ -1334,7 +1345,11 @@ export function runMigrateMui({
   }
 
   const targetExports = resolveUiTargetExports(root);
-  const targetFiles = resolveTargetFiles(root, { packageArg, files });
+  const targetFiles = resolveTargetFiles(root, {
+    packageArg: effectivePackageArg,
+    files,
+    includeTests: effectiveIncludeTests
+  });
   const fileTextCache = new Map();
   for (const absFile of targetFiles) {
     fileTextCache.set(absFile, readFileSync(absFile, "utf8"));
@@ -1483,6 +1498,8 @@ function runCli() {
       package: { type: "string" },
       file: { type: "string", multiple: true },
       only: { type: "string" },
+      "include-tests": { type: "boolean", default: false },
+      "web-icons": { type: "boolean", default: false },
       report: { type: "boolean", default: false },
       json: { type: "boolean", default: false },
       strict: { type: "boolean", default: false },
@@ -1506,6 +1523,8 @@ function runCli() {
     packageArg: values.package,
     files: values.file ?? [],
     only: values.only,
+    includeTests: Boolean(values["include-tests"]),
+    webIcons: Boolean(values["web-icons"]),
     verifyTypes: write
   });
 

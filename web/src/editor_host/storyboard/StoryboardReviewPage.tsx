@@ -19,8 +19,7 @@ import React, {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useParams } from "react-router-dom";
-import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
-import ChevronRightIcon from "@mui/icons-material/ChevronRight";
+import { ChevronLeftIcon, ChevronRightIcon } from "@nodetool-ai/ui/icons";
 
 import {
   Box,

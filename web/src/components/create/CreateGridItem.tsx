@@ -11,16 +11,7 @@ import { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMediaQuery } from "@mui/material";
 import { useTheme, type Theme } from "@mui/material/styles";
-import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
-import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
-import DownloadOutlinedIcon from "@mui/icons-material/DownloadOutlined";
-import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
-import ExtensionOutlinedIcon from "@mui/icons-material/ExtensionOutlined";
-import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
-import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
-import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
-import ReplayIcon from "@mui/icons-material/Replay";
-import StopIcon from "@mui/icons-material/Stop";
+import { EditOutlinedIcon, AutoAwesomeOutlinedIcon, DownloadOutlinedIcon, ErrorOutlineIcon, ExtensionOutlinedIcon, ImageOutlinedIcon, MoreHorizIcon, MovieOutlinedIcon, ReplayIcon, StopIcon } from "@nodetool-ai/ui/icons";
 
 import {
   BORDER_RADIUS,

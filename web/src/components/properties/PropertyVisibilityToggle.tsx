@@ -9,7 +9,7 @@ import type { Theme } from "@mui/material/styles";
 import { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
-import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
+import { ArrowForwardIcon } from "@nodetool-ai/ui/icons";
 
 
 
@@ -55,6 +55,7 @@ const styles = (
       "& svg": {
 
         fontSize: "var(--fontSizeNormal)",
+        "--nt-icon-size": "var(--fontSizeNormal)",
 
         transform:
 

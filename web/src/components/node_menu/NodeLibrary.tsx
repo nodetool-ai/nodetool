@@ -12,8 +12,7 @@ import {
 } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useTranslation } from "react-i18next";
-import SearchIcon from "@mui/icons-material/Search";
-import ClearIcon from "@mui/icons-material/Clear";
+import { SearchIcon, ClearIcon } from "@nodetool-ai/ui/icons";
 
 import {
   Box,
@@ -97,6 +96,7 @@ const styles = (theme: Theme, isMobile: boolean) =>
       },
       "& .nl-search-icon": {
         fontSize: 17,
+        "--nt-icon-size": "17px",
         color: theme.vars.palette.text.secondary,
         flexShrink: 0
       },
@@ -127,7 +127,7 @@ const styles = (theme: Theme, isMobile: boolean) =>
           outline: `2px solid ${theme.vars.palette.primary.main}`,
           outlineOffset: -2
         },
-        "& svg": { fontSize: 15 }
+        "& svg": { fontSize: 15, "--nt-icon-size": "15px" }
       }
     },
 
@@ -228,7 +228,7 @@ const styles = (theme: Theme, isMobile: boolean) =>
           display: "inline-flex",
           flexShrink: 0,
           margin: 0,
-          "& svg": { fontSize: "var(--fontSizeBig)" }
+          "& svg": { fontSize: "var(--fontSizeBig)", "--nt-icon-size": "var(--fontSizeBig)" }
         },
         "& .tab-group-label": {
           flex: 1,

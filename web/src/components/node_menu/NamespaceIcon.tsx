@@ -4,18 +4,6 @@ import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import React from "react";
 
-import HomeIcon from "@mui/icons-material/Home";
-import SearchIcon from "@mui/icons-material/Search";
-import ExtensionIcon from "@mui/icons-material/Extension";
-import MemoryIcon from "@mui/icons-material/Memory";
-import HubIcon from "@mui/icons-material/Hub";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import ScatterPlotIcon from "@mui/icons-material/ScatterPlot";
-import ChatIcon from "@mui/icons-material/Chat";
-import BoltIcon from "@mui/icons-material/Bolt";
-import MovieFilterIcon from "@mui/icons-material/MovieFilter";
-import ApiIcon from "@mui/icons-material/Api";
-import StarIcon from "@mui/icons-material/Star";
 
 import openaiIcon from "../../icons/providers/openai.svg";
 import anthropicIcon from "../../icons/providers/anthropic.svg";
@@ -31,6 +19,7 @@ import deepseekColorIcon from "../../icons/providers/deepseek-color.svg";
 import xaiIcon from "../../icons/providers/xai.svg";
 import elevenlabsIcon from "../../icons/providers/elevenlabs.svg";
 
+import { type IconComponent, HomeIcon, SearchIcon, ExtensionIcon, MemoryIcon, HubIcon, AutoAwesomeIcon, ScatterPlotIcon, ChatIcon, BoltIcon, MovieFilterIcon, ApiIcon, StarIcon } from "@nodetool-ai/ui/icons";
 import { useIsDarkMode } from "../../hooks/useIsDarkMode";
 import { MOTION, BORDER_RADIUS, ICON_SIZE } from "../ui_primitives";
 
@@ -44,7 +33,7 @@ type SvgEntry = {
 
 type MuiEntry = {
   kind: "mui";
-  Component: React.ComponentType<{ fontSize?: "inherit" | "small" }>;
+  Component: IconComponent;
 };
 
 type IconEntry = SvgEntry | MuiEntry;
@@ -100,8 +89,9 @@ const iconBoxStyles = css({
     height: "100%",
     objectFit: "contain"
   },
-  "& .MuiSvgIcon-root": {
-    fontSize: ICON_SIZE.sm
+  "& .MuiSvgIcon-root, & .nt-icon": {
+    fontSize: ICON_SIZE.sm,
+    "--nt-icon-size": `${ICON_SIZE.sm}px`
   }
 });
 

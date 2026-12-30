@@ -6,10 +6,7 @@
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import RefreshIcon from "@mui/icons-material/Refresh";
-import SaveIcon from "@mui/icons-material/Save";
-import StopIcon from "@mui/icons-material/Stop";
+import { AutoAwesomeIcon, RefreshIcon, SaveIcon, StopIcon } from "@nodetool-ai/ui/icons";
 import {
   Button,
   Caption,

@@ -1,7 +1,7 @@
 import { memo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { GAME_MAX_PHYSICS_MATERIALS_3D, gamePhysicsMaterial3D, type GameDocument3D, type GameEntity3D, type GamePhysicsMaterial3D } from "@nodetool-ai/protocol";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import { DeleteOutlineIcon } from "@nodetool-ai/ui/icons";
 
 import { Caption, FieldError, FlexColumn, InspectorFieldRow, InspectorValueInput, SPACING } from "../../../ui_primitives";
 import { AddButton, FieldGroup, RowAction } from "../InspectorParts";

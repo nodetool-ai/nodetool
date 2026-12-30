@@ -20,21 +20,7 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { useMediaQuery } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
-import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
-import AddOutlinedIcon from "@mui/icons-material/AddOutlined";
-import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
-import BrushOutlinedIcon from "@mui/icons-material/BrushOutlined";
-import DashboardCustomizeOutlinedIcon from "@mui/icons-material/DashboardCustomizeOutlined";
-import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
-import DataObjectOutlinedIcon from "@mui/icons-material/DataObjectOutlined";
-import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
-import GridViewOutlinedIcon from "@mui/icons-material/GridViewOutlined";
-import KeyboardArrowDownOutlinedIcon from "@mui/icons-material/KeyboardArrowDownOutlined";
-import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
-import RecordVoiceOverOutlinedIcon from "@mui/icons-material/RecordVoiceOverOutlined";
-import SpaceDashboardOutlinedIcon from "@mui/icons-material/SpaceDashboardOutlined";
-import SportsEsportsOutlinedIcon from "@mui/icons-material/SportsEsportsOutlined";
-import ViewListOutlinedIcon from "@mui/icons-material/ViewListOutlined";
+import { AccountTreeOutlinedIcon, AddOutlinedIcon, ArrowForwardIcon, BrushOutlinedIcon, DashboardCustomizeOutlinedIcon, DashboardOutlinedIcon, DataObjectOutlinedIcon, DescriptionOutlinedIcon, GridViewOutlinedIcon, KeyboardArrowDownOutlinedIcon, MovieOutlinedIcon, RecordVoiceOverOutlinedIcon, SpaceDashboardOutlinedIcon, SportsEsportsOutlinedIcon, ViewListOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import {
   LOOSE_PROJECT_ID,
@@ -128,7 +114,8 @@ const TYPE_ICON_SX = {
   color: "text.secondary",
   flexShrink: 0,
   "& svg": {
-    fontSize: ICON_SIZE.sm
+    fontSize: ICON_SIZE.sm,
+    "--nt-icon-size": `${ICON_SIZE.sm}px`
   }
 } as const;
 

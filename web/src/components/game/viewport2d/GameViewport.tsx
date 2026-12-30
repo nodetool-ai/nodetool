@@ -4,16 +4,7 @@ import { useColorScheme, useTheme } from "@mui/material/styles";
 import type { GameDocument, GameRenderFrame } from "@nodetool-ai/protocol/game.js";
 import { projectedCamera } from "@nodetool-ai/game-renderer";
 
-import CameraOutlinedIcon from "@mui/icons-material/VideocamOutlined";
-import CropFreeIcon from "@mui/icons-material/CropFree";
-import Grid4x4Icon from "@mui/icons-material/Grid4x4";
-import GridOnIcon from "@mui/icons-material/GridOn";
-import GridViewOutlinedIcon from "@mui/icons-material/GridViewOutlined";
-import HighlightAltIcon from "@mui/icons-material/HighlightAlt";
-import LightModeOutlinedIcon from "@mui/icons-material/LightModeOutlined";
-import PanToolOutlinedIcon from "@mui/icons-material/PanToolOutlined";
-import SportsEsportsOutlinedIcon from "@mui/icons-material/SportsEsportsOutlined";
-import WallpaperIcon from "@mui/icons-material/Wallpaper";
+import { VideocamOutlinedIcon as CameraOutlinedIcon, CropFreeIcon, Grid4x4Icon, GridOnIcon, GridViewOutlinedIcon, HighlightAltIcon, LightModeOutlinedIcon, PanToolOutlinedIcon, SportsEsportsOutlinedIcon, WallpaperIcon } from "@nodetool-ai/ui/icons";
 
 import { Box, ToolbarDivider, FlexColumn, FlexRow, FONT_SIZE_SANS, SPACING, ToolbarIconButton } from "../../ui_primitives";
 import DockPanelHeader from "../../dock/DockPanelHeader";

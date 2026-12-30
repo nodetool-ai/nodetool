@@ -20,8 +20,7 @@ import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import { memo, useCallback, useMemo, useState, type MouseEvent } from "react";
-import Inventory2OutlinedIcon from "@mui/icons-material/Inventory2Outlined";
-import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutline";
+import { Inventory2OutlinedIcon, CheckCircleOutlineIcon } from "@nodetool-ai/ui/icons";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { openSettingsTab } from "../workspace/openPageTab";
@@ -91,6 +90,7 @@ const styles = (theme: Theme) =>
     ".optional-packs-trigger .icon": {
       flexShrink: 0,
       fontSize: "1.1em",
+      "--nt-icon-size": "1.1em",
       color: "inherit"
     }
   });
@@ -115,7 +115,8 @@ const popoverStyles = (theme: Theme) =>
       color: theme.vars.palette.success.main
     },
     "& .provider-row .key-set svg": {
-      fontSize: "1em"
+      fontSize: "1em",
+      "--nt-icon-size": "1em"
     }
   });
 

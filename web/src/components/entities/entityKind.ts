@@ -4,11 +4,7 @@
  * chips — colors and labels them the same way.
  */
 
-import type { SvgIconComponent } from "@mui/icons-material";
-import PersonOutlineIcon from "@mui/icons-material/PersonOutline";
-import PlaceOutlinedIcon from "@mui/icons-material/PlaceOutlined";
-import PaletteOutlinedIcon from "@mui/icons-material/PaletteOutlined";
-import CategoryOutlinedIcon from "@mui/icons-material/CategoryOutlined";
+import { type IconComponent as SvgIconComponent, PersonOutlineIcon, PlaceOutlinedIcon, PaletteOutlinedIcon, CategoryOutlinedIcon } from "@nodetool-ai/ui/icons";
 import type { EntityKind } from "@nodetool-ai/protocol";
 import { BORDER_RADIUS, SPACING } from "../ui_primitives";
 

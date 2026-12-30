@@ -7,8 +7,7 @@
 
 import React, { memo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import { CloseOutlinedIcon as CloseIcon, ExpandMoreIcon } from "@nodetool-ai/ui/icons";
 import type { Entity } from "@nodetool-ai/protocol";
 
 import EntityPicker from "../../components/entities/EntityPicker";

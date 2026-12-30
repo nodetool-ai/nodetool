@@ -24,12 +24,7 @@ import {
   shadowColor
 } from "../ui_primitives";
 import type { SxProps } from "@mui/material/styles";
-import DragIndicatorIcon from "@mui/icons-material/DragIndicator";
-import PlayArrowOutlinedIcon from "@mui/icons-material/PlayArrowOutlined";
-import ScheduleIcon from "@mui/icons-material/Schedule";
-import RemoveIcon from "@mui/icons-material/Remove";
-import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
-import VisibilityIcon from "@mui/icons-material/Visibility";
+import { DragIndicatorIcon, PlayArrowOutlinedIcon, ScheduleIcon, RemoveIcon, KeyboardArrowDownIcon, VisibilityIcon } from "@nodetool-ai/ui/icons";
 import { useRunningJobs } from "../../hooks/useRunningJobs";
 import { useWorkflow } from "../../serverState/useWorkflow";
 import { trpcClient } from "../../trpc/client";
@@ -153,7 +148,7 @@ const RunningCard = memo(function RunningCard({
             gap={0.4}
             sx={{ flex: "0 0 auto", color: "primary.main" }}
           >
-            <VisibilityIcon sx={{ fontSize: ICON_SIZE.xs }} />
+            <VisibilityIcon size="xs" />
             <Text size="smaller" sx={{ color: "primary.main" }}>
               {t("i18n-cont-panels-12.queue.onCanvas")}
             </Text>
@@ -350,7 +345,7 @@ const MoveGrip = ({
           }
         }}
       >
-        <DragIndicatorIcon sx={{ fontSize: ICON_SIZE.sm }} />
+        <DragIndicatorIcon size="sm" />
       </Box>
     </Tooltip>
   );
@@ -528,7 +523,7 @@ const QueueOverlay = memo(function QueueOverlay({ canvas = null }: QueueOverlayP
           {running.length > 0 && <RunBar />}
           {queued.length > 0 && (
             <FlexRow align="center" gap={0.5} sx={{ color: "text.secondary" }}>
-              <ScheduleIcon sx={{ fontSize: ICON_SIZE.xs }} />
+              <ScheduleIcon size="xs" />
               <Text size="smaller" color="secondary">{t("i18n-cont-panels-12.queue.queuedCount", { count: queued.length })}
                             </Text>
             </FlexRow>

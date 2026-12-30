@@ -1,5 +1,5 @@
 import { useCallback, useState, type ReactNode } from "react";
-import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
+import { EditOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import type { PropertyProps } from "../node/PropertyInput.types";
 import { useWorkspaceTabsStore, creationProjectId } from "../../stores/WorkspaceTabsStore";

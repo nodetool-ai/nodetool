@@ -1,10 +1,10 @@
 import type { KeyboardEvent, ReactNode } from "react";
-import AddIcon from "@mui/icons-material/AddOutlined";
+import { AddOutlinedIcon as AddIcon } from "@nodetool-ai/ui/icons";
 
 import { CollapsibleSection, CONTROL, EditorButton, FlexColumn, FlexRow, Label, SPACING, ToolbarIconButton } from "../../ui_primitives";
 
 const FIELD_WIDTH = { width: "100%", minWidth: 0 } as const;
-const ACTION_SX = { width: CONTROL.height.xs, height: CONTROL.height.xs, p: SPACING.none, flexShrink: 0, color: "text.secondary", "& svg": { fontSize: "1.1em" } } as const;
+const ACTION_SX = { width: CONTROL.height.xs, height: CONTROL.height.xs, p: SPACING.none, flexShrink: 0, color: "text.secondary", "& svg": { fontSize: "1.1em", "--nt-icon-size": "1.1em" } } as const;
 const ADD_BUTTON_SX = { alignSelf: "flex-start", color: "text.secondary", "&:hover": { color: "text.primary" } } as const;
 
 // A row action can sit inside a collapsible header, which toggles on click and on Enter or Space.

@@ -13,7 +13,7 @@
  */
 import { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import ExtensionOutlinedIcon from "@mui/icons-material/ExtensionOutlined";
+import { ExtensionOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import {
   latestRecentFailure,

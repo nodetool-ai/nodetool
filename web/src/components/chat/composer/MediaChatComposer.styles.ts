@@ -379,7 +379,8 @@ export const createMediaComposerStyles = (theme: Theme) =>
         color: theme.vars.palette.text.disabled
       },
       svg: {
-        fontSize: 18
+        fontSize: 18,
+        "--nt-icon-size": "18px"
       }
     },
 

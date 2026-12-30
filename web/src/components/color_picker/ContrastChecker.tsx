@@ -5,8 +5,7 @@ import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import { Text, Caption, Box, BORDER_RADIUS, SPACING, getSpacingPx, ICON_SIZE } from "../ui_primitives";
-import CheckCircleIcon from "@mui/icons-material/CheckCircle";
-import CancelIcon from "@mui/icons-material/Cancel";
+import { CheckCircleIcon, CancelIcon } from "@nodetool-ai/ui/icons";
 import {
   hexToRgb,
   getWcagCompliance,

@@ -131,7 +131,8 @@ export const tableStyles = (theme: Theme) =>
         height: "28px",
         "& svg": {
           width: "18px",
-          height: "18px"
+          height: "18px",
+          "--nt-icon-size": "18px"
         },
         "&.disabled": {
           opacity: 0.5
@@ -163,7 +164,8 @@ export const tableStyles = (theme: Theme) =>
         "& svg": {
           color: theme.vars.palette.grey[1000],
           width: "100%",
-          height: "100%"
+          height: "100%",
+          "--nt-icon-size": "20px"
         }
       },
       "& fieldset": {

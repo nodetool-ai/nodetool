@@ -2,12 +2,7 @@
 import { memo, useState, useCallback, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import DeleteIcon from "@mui/icons-material/DeleteOutline";
-import ExtensionOutlinedIcon from "@mui/icons-material/ExtensionOutlined";
-import LoginIcon from "@mui/icons-material/Login";
-import LinkOffIcon from "@mui/icons-material/LinkOff";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
-import ShieldIcon from "@mui/icons-material/Shield";
+import { DeleteOutlineIcon as DeleteIcon, ExtensionOutlinedIcon, LoginIcon, LinkOffIcon, OpenInNewIcon, ShieldIcon } from "@nodetool-ai/ui/icons";
 
 import useSecretsStore from "../../stores/SecretsStore";
 import { accountWarning, type SecretValidation } from "../../stores/SecretsStore";

@@ -9,12 +9,7 @@ import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { useTheme } from "@mui/material/styles";
-import AttachFileRoundedIcon from "@mui/icons-material/AttachFileRounded";
-import DownloadRoundedIcon from "@mui/icons-material/DownloadRounded";
-import MovieRoundedIcon from "@mui/icons-material/MovieRounded";
-import PlayArrowRoundedIcon from "@mui/icons-material/PlayArrowRounded";
-import RecordVoiceOverRoundedIcon from "@mui/icons-material/RecordVoiceOverRounded";
-import TheatersRoundedIcon from "@mui/icons-material/TheatersRounded";
+import { AttachFileRoundedIcon, DownloadRoundedIcon, MovieRoundedIcon, PlayArrowRoundedIcon, RecordVoiceOverRoundedIcon, TheatersRoundedIcon } from "@nodetool-ai/ui/icons";
 import { isSystemEntityMetadata, type ImageRef } from "@nodetool-ai/protocol";
 import {
   AlertBanner,

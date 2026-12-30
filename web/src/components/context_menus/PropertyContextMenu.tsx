@@ -13,11 +13,7 @@ import {
 import { shallow } from "zustand/shallow";
 import useContextMenuStore from "../../stores/ContextMenuStore";
 import ContextMenuItem from "./ContextMenuItem";
-import DeleteIcon from "@mui/icons-material/DeleteOutline";
-import SettingsBackupRestoreIcon from "@mui/icons-material/SettingsBackupRestore";
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
-import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
-import CategoryIcon from "@mui/icons-material/Category";
+import { DeleteOutlineIcon as DeleteIcon, SettingsBackupRestoreIcon, ContentCopyIcon, ArrowForwardIcon, CategoryIcon } from "@nodetool-ai/ui/icons";
 import { useNodes, useNodeStoreRef } from "../../contexts/NodeContext";
 import useMetadataStore from "../../stores/MetadataStore";
 import { Property, TypeMetadata } from "../../stores/ApiTypes";

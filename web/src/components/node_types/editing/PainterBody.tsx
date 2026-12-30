@@ -32,10 +32,7 @@ import { useTranslation } from "react-i18next";
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import BrushIcon from "@mui/icons-material/Brush";
-import UndoIcon from "@mui/icons-material/Undo";
-import RedoIcon from "@mui/icons-material/Redo";
-import RestartAltIcon from "@mui/icons-material/RestartAlt";
+import { BrushIcon, UndoIcon, RedoIcon, RestartAltIcon } from "@nodetool-ai/ui/icons";
 
 import { SPACING,
   FlexColumn,
@@ -276,7 +273,7 @@ const styles = (theme: Theme) =>
     },
     ".tool-toggle .MuiToggleButton-root": {
       padding: theme.spacing(0.5, 1),
-      "& svg": { fontSize: 22 }
+      "& svg": { fontSize: 22, "--nt-icon-size": "22px" }
     },
     /* History actions share the toolbar surface until hovered or focused. */
     ".tools-row .toolbar-icon-button": {

@@ -10,7 +10,7 @@
 
 import React, { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import MovieFilterOutlinedIcon from "@mui/icons-material/MovieFilterOutlined";
+import { MovieFilterOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import type { VideoModelValue } from "../../../../stores/ApiTypes";
 import {

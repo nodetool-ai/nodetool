@@ -5,7 +5,7 @@ import React, { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Handle, NodeProps, Position } from "@xyflow/react";
 import { getCopySource, getOutputFromResult } from "../outputResult";
-import VisibilityIcon from "@mui/icons-material/Visibility";
+import { VisibilityIcon } from "@nodetool-ai/ui/icons";
 import {
   CheckerDropzone,
   Container,
@@ -198,7 +198,8 @@ const styles = (theme: Theme) =>
         },
         "& svg": {
           width: "100%",
-          height: "100%"
+          height: "100%",
+          "--nt-icon-size": "17px"
         }
       },
       "& .tensor": {

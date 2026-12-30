@@ -18,8 +18,7 @@ import {
   useTimelinePlaybackStoreApi
 } from "./timeline/TimelineInstance";
 import { useStoryboardDesignSources } from "../serverState/useStoryboardDesignSources";
-import PlayArrowIcon from "@mui/icons-material/PlayArrow";
-import PauseIcon from "@mui/icons-material/Pause";
+import { PlayArrowIcon, PauseIcon } from "@nodetool-ai/ui/icons";
 import { PlaybackClock } from "@nodetool-ai/timeline-editor/preview";
 import {
   Box,

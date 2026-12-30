@@ -1,6 +1,6 @@
 import type { Ref } from "react";
 import { useTranslation } from "react-i18next";
-import StopIcon from "@mui/icons-material/Stop";
+import { StopIcon } from "@nodetool-ai/ui/icons";
 import { ToolbarIconButton, BORDER_RADIUS, MOTION } from "../../ui_primitives";
 import { SEND_BUTTON_SIZE } from "./MediaChatComposer.styles";
 

@@ -12,12 +12,7 @@ import type { Theme } from "@mui/material/styles";
 import { useShallow } from "zustand/react/shallow";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import EditNoteIcon from "@mui/icons-material/EditNote";
-import HistoryIcon from "@mui/icons-material/History";
-import OpenInFullIcon from "@mui/icons-material/OpenInFull";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
-import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
+import { AutoAwesomeIcon, EditNoteIcon, HistoryIcon, OpenInFullIcon, CloseOutlinedIcon as CloseIcon, ForumOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import {
   EditorButton,
@@ -139,7 +134,7 @@ const styles = (theme: Theme) =>
     ".chat-window-mark": {
       display: "inline-flex",
       color: theme.vars.palette.primary.main,
-      "& svg": { fontSize: "var(--fontSizeBig)" }
+      "& svg": { fontSize: "var(--fontSizeBig)", "--nt-icon-size": "var(--fontSizeBig)" }
     },
 
     // The thread view paints `background.default` for the full-page chat;
@@ -172,6 +167,7 @@ const styles = (theme: Theme) =>
       color: theme.vars.palette.grey[500],
       "& > svg": {
         fontSize: "var(--fontSizeHuge)",
+        "--nt-icon-size": "var(--fontSizeHuge)",
         opacity: 0.4,
         marginBottom: getSpacingPx(SPACING.sm)
       }
@@ -233,7 +229,7 @@ const styles = (theme: Theme) =>
       color: theme.vars.palette.grey[400],
       cursor: "pointer",
       transition: `${MOTION.background}, color ${MOTION.fast}`,
-      "& svg": { fontSize: "var(--fontSizeBig)" },
+      "& svg": { fontSize: "var(--fontSizeBig)", "--nt-icon-size": "var(--fontSizeBig)" },
       "&:hover, &.active": {
         backgroundColor: theme.vars.palette.action.selected,
         color: theme.vars.palette.grey[100]

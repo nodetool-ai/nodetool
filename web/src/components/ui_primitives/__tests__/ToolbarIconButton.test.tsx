@@ -3,7 +3,7 @@ import { ThemeProvider } from "@mui/material/styles";
 import { ToolbarIconButton } from "../ToolbarIconButton";
 import mockTheme from "../../../__mocks__/themeMock";
 
-import SaveIcon from "@mui/icons-material/Save";
+import { SaveIcon } from "@nodetool-ai/ui/icons";
 
 describe("ToolbarIconButton", () => {
   const mockOnClick = jest.fn();

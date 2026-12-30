@@ -32,15 +32,7 @@ import {
   SHADOW
 } from "../ui_primitives";
 //icons
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
-import CheckIcon from "@mui/icons-material/Check";
-import CompareIcon from "@mui/icons-material/Compare";
-import EditIcon from "@mui/icons-material/EditOutlined";
-import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
-import AccountTreeIcon from "@mui/icons-material/AccountTree";
-import AutoFixHighOutlinedIcon from "@mui/icons-material/AutoFixHighOutlined";
-import DownloadIcon from "@mui/icons-material/Download";
-import MoreVertIcon from "@mui/icons-material/MoreVert";
+import { ContentCopyIcon, CheckIcon, CompareIcon, EditOutlinedIcon as EditIcon, InfoOutlinedIcon, AccountTreeIcon, AutoFixHighOutlinedIcon, DownloadIcon, MoreVertIcon } from "@nodetool-ai/ui/icons";
 import AssetFilmstrip from "./AssetFilmstrip";
 import { TransformWithWorkflowView } from "./TransformWithWorkflowDialog";
 import { transformSourceFromAsset } from "./transformWorkflow";
@@ -149,7 +141,8 @@ const styles = (theme: Theme) =>
     // One size for every icon in the bar, the caller's actions included, so
     // the bar reads as one set of controls.
     ".actions button svg": {
-      fontSize: theme.fontSizeBig
+      fontSize: theme.fontSizeBig,
+      "--nt-icon-size": theme.fontSizeBig
     },
     // -------------------
     ".asset-navigation": {
@@ -193,7 +186,8 @@ const styles = (theme: Theme) =>
       pointerEvents: "none"
     },
     ".prev-next-button svg": {
-      fontSize: "2em"
+      fontSize: "2em",
+      "--nt-icon-size": "2em"
     },
     ".prev-next-button.left": {
       left: "1em"

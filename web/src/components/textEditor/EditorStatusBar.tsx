@@ -12,7 +12,7 @@ import {
   StatusBar,
   EYEBROW
 } from "../ui_primitives";
-import LockIcon from "@mui/icons-material/Lock";
+import { LockIcon } from "@nodetool-ai/ui/icons";
 
 interface EditorStatusBarProps {
   text: string;

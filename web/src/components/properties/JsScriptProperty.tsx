@@ -1,5 +1,5 @@
 import { memo } from "react";
-import CodeOutlinedIcon from "@mui/icons-material/CodeOutlined";
+import { CodeOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import isEqual from "../../utils/isEqual";
 import type { PropertyProps } from "../node/PropertyInput.types";

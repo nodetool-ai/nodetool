@@ -1,7 +1,6 @@
 import { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
-import MoreVertIcon from "@mui/icons-material/MoreVert";
+import { AccountTreeOutlinedIcon, MoreVertIcon } from "@nodetool-ai/ui/icons";
 import type { Preset } from "@nodetool-ai/presets";
 
 import {

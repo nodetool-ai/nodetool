@@ -11,7 +11,7 @@ import {
   Z_INDEX,
   ICON_SIZE
 } from "../ui_primitives";
-import Search from "@mui/icons-material/Search";
+import { SearchIcon as Search } from "@nodetool-ai/ui/icons";
 import { IMAGE_SIZE_PRESETS, PresetOption } from "../../config/constants";
 import { useAutoFocusEnabled } from "../../hooks/useAutoFocusEnabled";
 
@@ -147,7 +147,7 @@ export const ImageSizePresetsMenu: React.FC<ImageSizePresetsMenuProps> = ({
           InputProps={{
             startAdornment: (
               <InputAdornment position="start">
-                <Search sx={{ fontSize: ICON_SIZE.sm }} />
+                <Search size="sm" />
               </InputAdornment>
             ),
             sx: { 

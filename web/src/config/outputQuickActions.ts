@@ -1,7 +1,4 @@
-import type { SvgIconComponent } from "@mui/icons-material";
-import HighQualityIcon from "@mui/icons-material/HighQuality";
-import LayersClearIcon from "@mui/icons-material/LayersClear";
-import AutoFixHighIcon from "@mui/icons-material/AutoFixHigh";
+import { type IconComponent as SvgIconComponent, HighQualityIcon, LayersClearIcon, AutoFixHighIcon } from "@nodetool-ai/ui/icons";
 
 import type { QUICK_ACTION_NODE_TYPES } from "./quickActionNodeTypes";
 

@@ -17,7 +17,7 @@ import { useNodes } from "../../contexts/NodeContext";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import { CopyButton, ToolbarIconButton, SPACING, Z_INDEX } from "../ui_primitives";
-import OpenInFullIcon from "@mui/icons-material/OpenInFull";
+import { OpenInFullIcon } from "@nodetool-ai/ui/icons";
 import {
   NodeTextField,
   NodeTextPreview,
@@ -60,7 +60,8 @@ const propertyStyles = (theme: Theme) =>
       padding: 0
     },
     ".string-action-buttons .MuiIconButton-root svg": {
-      fontSize: "var(--fontSizeSmall)"
+      fontSize: "var(--fontSizeSmall)",
+      "--nt-icon-size": "var(--fontSizeSmall)"
     }
   });
 
@@ -94,7 +95,7 @@ const StringProperty = ({
   const inspectorToolbarActionSx = useMemo(
     () => ({
       color: theme.vars.palette.text.primary,
-      "& svg": { fontSize: "var(--fontSizeNormal)" }
+      "& svg": { fontSize: "var(--fontSizeNormal)", "--nt-icon-size": "var(--fontSizeNormal)" }
     }),
     [theme]
   );

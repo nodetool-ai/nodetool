@@ -1,12 +1,6 @@
 import { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import CheckCircleOutlinedIcon from "@mui/icons-material/CheckCircleOutlined";
-import RadioButtonUncheckedIcon from "@mui/icons-material/RadioButtonUnchecked";
-import WarningAmberOutlinedIcon from "@mui/icons-material/WarningAmberOutlined";
-import FolderOpenOutlinedIcon from "@mui/icons-material/FolderOpenOutlined";
-import ContentCopyOutlinedIcon from "@mui/icons-material/ContentCopyOutlined";
-import DownloadOutlinedIcon from "@mui/icons-material/DownloadOutlined";
-import LinkOutlinedIcon from "@mui/icons-material/LinkOutlined";
+import { CheckCircleOutlinedIcon, RadioButtonUncheckedIcon, WarningAmberOutlinedIcon, FolderOpenOutlinedIcon, ContentCopyOutlinedIcon, DownloadOutlinedIcon, LinkOutlinedIcon } from "@nodetool-ai/ui/icons";
 import ErrorBanner from "../support/ErrorBanner";
 import {
   Box,

@@ -13,8 +13,7 @@ import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import CheckIcon from "@mui/icons-material/Check";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
+import { CheckIcon, CloseOutlinedIcon as CloseIcon } from "@nodetool-ai/ui/icons";
 import {
   AlertBanner,
   FlexColumn,

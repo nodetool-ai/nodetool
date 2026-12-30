@@ -5,7 +5,7 @@
  */
 
 import React from "react";
-import CheckCircleIcon from "@mui/icons-material/CheckCircle";
+import { CheckCircleIcon } from "@nodetool-ai/ui/icons";
 
 import {
   Box,

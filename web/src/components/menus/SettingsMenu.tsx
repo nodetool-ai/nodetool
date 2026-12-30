@@ -4,8 +4,7 @@ import React, { memo, useMemo, useState, useCallback, useEffect, useRef } from "
 import { useTranslation } from "react-i18next";
 import { useMediaQuery } from "@mui/material";
 import { useColorScheme, useTheme } from "@mui/material/styles";
-import WarningIcon from "@mui/icons-material/Warning";
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
+import { WarningIcon, ContentCopyIcon } from "@nodetool-ai/ui/icons";
 import { useSettingsStore } from "../../stores/SettingsStore";
 import useAuth from "../../stores/useAuth";
 import {
@@ -2181,12 +2180,7 @@ function SettingsPage() {
                             </TextLink>
                           </Text>
                           <div className="secrets">
-                            <WarningIcon
-                              sx={{
-                                color: (muiTheme) =>
-                                  muiTheme.vars.palette.warning.main
-                              }}
-                            />
+                            <WarningIcon tone="warning" />
                             <Text component="span">
                               {t("screens4_6.settings.apiToken.securityNotice")}
                             </Text>

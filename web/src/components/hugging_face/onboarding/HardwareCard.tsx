@@ -1,8 +1,7 @@
 import React, { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import MemoryIcon from "@mui/icons-material/Memory";
-import DeveloperBoardIcon from "@mui/icons-material/DeveloperBoard";
+import { MemoryIcon, DeveloperBoardIcon } from "@nodetool-ai/ui/icons";
 import {
   Box,
   Card,
@@ -127,12 +126,12 @@ const HardwareCard: React.FC<HardwareCardProps> = ({
   const stats = (
     <>
       <ModelStat
-        icon={<DeveloperBoardIcon sx={{ fontSize: ICON_SIZE.xs }} />}
+        icon={<DeveloperBoardIcon size="xs" />}
         label={t("i18n-next33.hardware.gpuMemory")}
         value={gb(profile.vramGb, t("i18n-next33.hardware.unavailable"))}
       />
       <ModelStat
-        icon={<MemoryIcon sx={{ fontSize: ICON_SIZE.xs }} />}
+        icon={<MemoryIcon size="xs" />}
         label={t("i18n-next33.hardware.systemRam")}
         value={gb(profile.ramGb, t("i18n-next33.hardware.unavailable"))}
       />

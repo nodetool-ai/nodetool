@@ -13,13 +13,7 @@ import React, {
 } from "react";
 import { useTheme } from "@mui/material/styles";
 import { useTranslation } from "react-i18next";
-import BrushIcon from "@mui/icons-material/BrushOutlined";
-import CheckIcon from "@mui/icons-material/Check";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
-import PauseIcon from "@mui/icons-material/Pause";
-import PlayArrowIcon from "@mui/icons-material/PlayArrow";
-import TextFieldsIcon from "@mui/icons-material/TextFields";
+import { BrushOutlinedIcon as BrushIcon, CheckIcon, CloseOutlinedIcon as CloseIcon, DeleteOutlineIcon, PauseIcon, PlayArrowIcon, TextFieldsIcon } from "@nodetool-ai/ui/icons";
 import {
   takeNotesOf,
   type ClipEditMark,

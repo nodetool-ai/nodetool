@@ -17,8 +17,7 @@ import {
   type StageItemsContextValue
 } from "@nodetool-ai/canvas-stage";
 import { useTheme, type Theme } from "@mui/material/styles";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
-import RefreshIcon from "@mui/icons-material/Refresh";
+import { CloseOutlinedIcon as CloseIcon, RefreshIcon } from "@nodetool-ai/ui/icons";
 
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
 import { retryImageUpload } from "./commands";

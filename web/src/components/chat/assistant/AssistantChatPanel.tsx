@@ -5,10 +5,7 @@ import type { Theme } from "@mui/material/styles";
 import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import ArrowForwardOutlinedIcon from "@mui/icons-material/ArrowForwardOutlined";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
-import KeyRoundedIcon from "@mui/icons-material/KeyRounded";
+import { ArrowForwardOutlinedIcon, AutoAwesomeIcon, EditOutlinedIcon, KeyRoundedIcon } from "@nodetool-ai/ui/icons";
 import {
   isModelSelected,
   type ChatSource,

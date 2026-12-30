@@ -3,9 +3,7 @@ import { css } from "@emotion/react";
 import { memo, useCallback, useState } from "react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import RemoveIcon from "@mui/icons-material/Remove";
-import PlayArrowIcon from "@mui/icons-material/PlayArrow";
+import { AddOutlinedIcon as AddIcon, RemoveIcon, PlayArrowIcon } from "@nodetool-ai/ui/icons";
 import {
   Caption,
   FlexColumn,
@@ -83,6 +81,7 @@ const styles = (theme: Theme) =>
     },
     ".run-button .play-icon": {
       fontSize: "var(--fontSizeBig)",
+      "--nt-icon-size": "var(--fontSizeBig)",
       flexShrink: 0
     },
     ".run-button .run-label": {

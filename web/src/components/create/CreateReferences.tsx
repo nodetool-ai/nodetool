@@ -6,8 +6,7 @@
  */
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
-import AddOutlinedIcon from "@mui/icons-material/AddOutlined";
-import CloseOutlinedIcon from "@mui/icons-material/CloseOutlined";
+import { AddOutlinedIcon, CloseOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import {
   BORDER_RADIUS,

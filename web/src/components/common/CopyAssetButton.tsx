@@ -17,9 +17,7 @@ import React, { useState, useCallback, useRef, useEffect, memo } from "react";
 import { useTranslation } from "react-i18next";
 import { ToolbarIconButton, BORDER_RADIUS, SPACING, getSpacingPx } from "../ui_primitives";
 import { SxProps, Theme, useTheme } from "@mui/material/styles";
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
-import CheckIcon from "@mui/icons-material/Check";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
+import { ContentCopyIcon, CheckIcon, CloseOutlinedIcon as CloseIcon } from "@nodetool-ai/ui/icons";
 import { copyAssetToClipboard, getClipboardType, isClipboardSupported } from "../../utils/clipboardUtils";
 import { isElectron } from "../../utils/browser";
 
@@ -379,7 +377,8 @@ export const CopyAssetButton = memo<CopyAssetButtonProps>(
             backgroundColor: `rgba(${theme.vars.palette.common.blackChannel || "0, 0, 0"}, 0.85)`
           },
           "& svg": {
-            fontSize: iconSize
+            fontSize: iconSize,
+            "--nt-icon-size": `${iconSize}px`
           },
           ...sx
         }}

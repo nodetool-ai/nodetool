@@ -3,31 +3,13 @@ import { useTranslation } from "react-i18next";
 import { Divider, ContextMenu } from "../ui_primitives";
 import ContextMenuItem from "./ContextMenuItem";
 import { useNodeContextMenu } from "../../hooks/nodes/useNodeContextMenu";
-import GroupRemoveIcon from "@mui/icons-material/GroupRemove";
-import SearchIcon from "@mui/icons-material/Search";
-import EditIcon from "@mui/icons-material/EditOutlined";
-import FilterListIcon from "@mui/icons-material/FilterList";
-import DeleteIcon from "@mui/icons-material/DeleteOutline";
-import SwapHorizIcon from "@mui/icons-material/SwapHoriz";
-import BlockIcon from "@mui/icons-material/Block";
-import PlayArrowIcon from "@mui/icons-material/PlayArrow";
-import PowerSettingsNewIcon from "@mui/icons-material/PowerSettingsNew";
-import DataArrayIcon from "@mui/icons-material/DataArray";
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
-import ContentCutIcon from "@mui/icons-material/ContentCut";
-import UnfoldLessIcon from "@mui/icons-material/UnfoldLess";
-import UnfoldMoreIcon from "@mui/icons-material/UnfoldMore";
-import QueueIcon from "@mui/icons-material/Queue";
-import SouthIcon from "@mui/icons-material/South";
-import AccountTreeIcon from "@mui/icons-material/AccountTree";
-import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
+import { GroupRemoveIcon, SearchIcon, EditOutlinedIcon as EditIcon, FilterListIcon, DeleteOutlineIcon as DeleteIcon, SwapHorizIcon, BlockIcon, PlayArrowIcon, PowerSettingsNewIcon, DataArrayIcon, ContentCopyIcon, ContentCutIcon, UnfoldLessIcon, UnfoldMoreIcon, QueueIcon, SouthIcon, AccountTreeIcon, ForumOutlinedIcon, DescriptionOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { Node } from "@xyflow/react";
 import { NodeData } from "../../stores/NodeData";
 import { useRemoveFromGroup } from "../../hooks/nodes/useRemoveFromGroup";
 import { useGroupIntoSubgraph } from "../../hooks/nodes/useGroupIntoSubgraph";
 import { useNodes } from "../../contexts/NodeContext";
 import { useChatAboutNodesOnMenuClose } from "../../hooks/nodes/useChatAboutNodes";
-import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
 import {
   STRING_CONSTANT_TYPE,
   useConvertStringToDocument

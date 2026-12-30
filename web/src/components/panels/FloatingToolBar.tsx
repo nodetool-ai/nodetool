@@ -6,13 +6,7 @@ import React, { memo, useCallback, useEffect, useMemo } from "react";
 import { useMediaQuery } from "@mui/material";
 import { EditorMenu } from "../ui_primitives";
 import { CountBadge, Tooltip, ToolbarIconButton, MOTION, BORDER_RADIUS, SPACING, getSpacingPx, menuPaperStyles, reducedMotion } from "../ui_primitives";
-import AddCircleIcon from "@mui/icons-material/AddCircle";
-import PlayArrow from "@mui/icons-material/PlayArrow";
-import StopIcon from "@mui/icons-material/Stop";
-import BoltIcon from "@mui/icons-material/Bolt";
-import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
-import LayoutIcon from "@mui/icons-material/AutoFixHigh";
-import MoreVertIcon from "@mui/icons-material/MoreVert";
+import { AddCircleIcon, PlayArrowIcon as PlayArrow, StopIcon, BoltIcon, MoreHorizIcon, AutoFixHighIcon as LayoutIcon, MoreVertIcon } from "@nodetool-ai/ui/icons";
 import { useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
@@ -147,7 +141,7 @@ const actionStyles = (theme: Theme) =>
       gap: getSpacingPx(SPACING.xs),
       backgroundColor: theme.vars.palette.primary.main,
       color: theme.vars.palette.primary.contrastText,
-      "& svg": { fontSize: "var(--fontSizeBig)" },
+      "& svg": { fontSize: "var(--fontSizeBig)", "--nt-icon-size": "var(--fontSizeBig)" },
       "&:hover": { backgroundColor: theme.vars.palette.primary.light },
       "&.running": {
         backgroundColor: theme.vars.palette.background.paper,

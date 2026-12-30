@@ -2,7 +2,7 @@
 import React, { useCallback, useRef, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { css } from "@emotion/react";
-import AddToCanvasIcon from "@mui/icons-material/AddPhotoAlternate";
+import { AddPhotoAlternateIcon as AddToCanvasIcon } from "@nodetool-ai/ui/icons";
 import { MessageContent } from "../../../stores/ApiTypes";
 import ImageView from "../../node/ImageView";
 import AudioPlayer from "../../audio/AudioPlayer";
@@ -56,7 +56,8 @@ const wrapperStyles = css({
       backgroundColor: "var(--palette-c_scrim_strong)"
     },
     "& svg": {
-      fontSize: ICON_SIZE.xs
+      fontSize: ICON_SIZE.xs,
+      "--nt-icon-size": `${ICON_SIZE.xs}px`
     }
   },
   "&:hover .add-to-canvas-button": {

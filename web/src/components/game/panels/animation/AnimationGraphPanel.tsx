@@ -4,9 +4,7 @@ import {
   Background, BackgroundVariant, ReactFlow, type Connection, type Edge, type EdgeChange, type NodeChange, type NodeTypes
 } from "@xyflow/react";
 import { useTheme } from "@mui/material/styles";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
-import LayersOutlinedIcon from "@mui/icons-material/LayersOutlined";
+import { AddOutlinedIcon as AddIcon, DeleteOutlineIcon, LayersOutlinedIcon } from "@nodetool-ai/ui/icons";
 import type { GameAnimationGraph3D, GameDiagnostic, GameDocument3D, GameEntity3D, GameInspection3D } from "@nodetool-ai/protocol";
 import type { GameDocumentOp3D } from "@nodetool-ai/game-runtime";
 

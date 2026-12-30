@@ -6,7 +6,7 @@
  */
 import { memo, useMemo, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
-import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
+import { AccountTreeOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import {
   CONTROL,

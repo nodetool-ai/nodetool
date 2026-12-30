@@ -10,7 +10,7 @@ import { ColumnDef } from "../../stores/ApiTypes";
 import ColumnsManager from "../node/ColumnsManager";
 import { EditorButton, ButtonGroup, BORDER_RADIUS, getSpacingPx, SPACING } from "../ui_primitives";
 // icons
-import TableRowsIcon from "@mui/icons-material/TableRows";
+import { TableRowsIcon } from "@nodetool-ai/ui/icons";
 import isEqual from "../../utils/isEqual";
 
 const styles = (theme: Theme) =>
@@ -43,7 +43,8 @@ const styles = (theme: Theme) =>
       color: theme.vars.palette.grey[0]
     },
     "button svg": {
-      fontSize: theme.fontSizeSmall
+      fontSize: theme.fontSizeSmall,
+      "--nt-icon-size": theme.fontSizeSmall
     }
   });
 

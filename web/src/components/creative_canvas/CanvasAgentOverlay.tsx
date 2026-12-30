@@ -7,11 +7,7 @@
 
 import { useEffect, useState } from "react";
 import { useTheme } from "@mui/material/styles";
-import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutline";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
-import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
-import ExpandLessIcon from "@mui/icons-material/ExpandLess";
-import RadioButtonUncheckedIcon from "@mui/icons-material/RadioButtonUnchecked";
+import { CheckCircleOutlineIcon, CloseOutlinedIcon as CloseIcon, ErrorOutlineIcon, ExpandLessIcon, RadioButtonUncheckedIcon } from "@nodetool-ai/ui/icons";
 
 import { latestThought, type AgentStep } from "./agentActivity";
 import { useCanvasStageHandleRef } from "./CanvasStageContext";

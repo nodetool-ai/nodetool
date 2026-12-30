@@ -22,7 +22,6 @@
     "@lexical/utils": "^0.46.0",
     "@mediabunny/mp3-encoder": "^1.59.0",
     "@monaco-editor/react": "^4.7.0",
-    "@mui/icons-material": "^7.3.11",
     "@mui/material": "^7.3.11",
     "@mui/x-tree-view": "^7.29.10",
     "@nodetool-ai/analytics": "*",

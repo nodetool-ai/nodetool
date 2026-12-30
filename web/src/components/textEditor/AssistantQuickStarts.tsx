@@ -4,12 +4,7 @@ import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import type React from "react";
 import { memo } from "react";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import AutoFixHighIcon from "@mui/icons-material/AutoFixHigh";
-import DataObjectIcon from "@mui/icons-material/DataObject";
-import NotesIcon from "@mui/icons-material/Notes";
-import ArticleOutlinedIcon from "@mui/icons-material/ArticleOutlined";
-import ChevronRightIcon from "@mui/icons-material/ChevronRight";
+import { AutoAwesomeIcon, AutoFixHighIcon, DataObjectIcon, NotesIcon, ArticleOutlinedIcon, ChevronRightIcon } from "@nodetool-ai/ui/icons";
 import { useTranslation } from "react-i18next";
 import { MOTION, BORDER_RADIUS, getSpacingPx, SPACING, EYEBROW } from "../ui_primitives";
 
@@ -77,7 +72,7 @@ const styles = (theme: Theme) =>
       background: `rgba(${theme.vars.palette.primary.mainChannel} / 0.12)`,
       border: `1px solid rgba(${theme.vars.palette.primary.mainChannel} / 0.25)`,
       marginBottom: getSpacingPx(SPACING.xs),
-      svg: { fontSize: "1.6em" }
+      svg: { fontSize: "1.6em", "--nt-icon-size": "1.6em" }
     },
     ".hero-title": {
       margin: 0,
@@ -123,7 +118,7 @@ const styles = (theme: Theme) =>
       ".quick-icon": {
         display: "flex",
         color: theme.vars.palette.primary.light,
-        svg: { fontSize: "var(--fontSizeBig)" }
+        svg: { fontSize: "var(--fontSizeBig)", "--nt-icon-size": "var(--fontSizeBig)" }
       },
       ".quick-text": {
         flex: 1,
@@ -133,7 +128,7 @@ const styles = (theme: Theme) =>
       ".quick-arrow": {
         display: "flex",
         color: theme.vars.palette.text.disabled,
-        svg: { fontSize: "var(--fontSizeNormal)" }
+        svg: { fontSize: "var(--fontSizeNormal)", "--nt-icon-size": "var(--fontSizeNormal)" }
       }
     }
   });

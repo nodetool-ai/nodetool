@@ -1,19 +1,7 @@
 import { useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import CameraAltOutlinedIcon from "@mui/icons-material/CameraAltOutlined";
-import ChevronRightIcon from "@mui/icons-material/ChevronRight";
-import CropSquareIcon from "@mui/icons-material/CropSquare";
-import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import FolderOpenOutlinedIcon from "@mui/icons-material/FolderOpenOutlined";
-import HelpOutlineIcon from "@mui/icons-material/HelpOutline";
-import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
-import LightModeOutlinedIcon from "@mui/icons-material/LightModeOutlined";
-import SensorsOutlinedIcon from "@mui/icons-material/SensorsOutlined";
-import StarOutlineIcon from "@mui/icons-material/StarOutline";
-import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
+import { AddOutlinedIcon as AddIcon, CameraAltOutlinedIcon, ChevronRightIcon, CropSquareIcon, ErrorOutlineIcon, ExpandMoreIcon, FolderOpenOutlinedIcon, HelpOutlineIcon, ImageOutlinedIcon, LightModeOutlinedIcon, SensorsOutlinedIcon, StarOutlineIcon, ViewInArOutlinedIcon } from "@nodetool-ai/ui/icons";
 import type { GameDocument, GameEntity, GameScene } from "@nodetool-ai/protocol/game.js";
 import type { GameDocumentOp, GameValidationIssue } from "@nodetool-ai/game-runtime";
 
@@ -260,8 +248,23 @@ export default function GameSceneTree({ document, activeSceneId, selectedIds, is
         }} placeholder={t("screen_game.hierarchy.searchPlaceholder")} ariaLabel={t("screen_game.hierarchy.searchEntities")} size="small" fullWidth
           sx={{ "&& .MuiInputBase-input": TYPOGRAPHY.sans.label, "& .search-icon, & .clear-button svg": TREE_ICON_SX }} /></Box>
         <Tooltip title={t("screen_game.hierarchy.keyboardHelp")}>
-          <HelpOutlineIcon tabIndex={0} aria-label={t("screen_game.hierarchy.keyboardHelpLabel")} sx={{ ...TREE_ICON_SX, flexShrink: 0, color: "text.secondary",
-            "&:focus-visible": focusRing(theme, 2), borderRadius: BORDER_RADIUS.circle }} />
+          <Box
+            component="span"
+            tabIndex={0}
+            role="img"
+            aria-label={t("screen_game.hierarchy.keyboardHelpLabel")}
+            sx={{
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              flexShrink: 0,
+              color: "text.secondary",
+              "&:focus-visible": focusRing(theme, 2),
+              borderRadius: BORDER_RADIUS.circle
+            }}
+          >
+            <HelpOutlineIcon sx={TREE_ICON_SX} />
+          </Box>
         </Tooltip>
       </FlexRow>
       <FlexColumn sx={{ flex: 1, minHeight: 0, overflowY: "auto", py: SPACING.xs, px: SPACING.xs }}>

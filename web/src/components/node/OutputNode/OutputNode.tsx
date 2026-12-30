@@ -6,7 +6,7 @@ import { useTranslation } from "react-i18next";
 import { NodeProps } from "@xyflow/react";
 import { getCopySource, getOutputFromResult } from "../outputResult";
 import { Container, CheckerDropzone, MOTION, BORDER_RADIUS, Z_INDEX, getSpacingPx, SPACING } from "../../ui_primitives";
-import OutputIcon from "@mui/icons-material/Output";
+import { OutputIcon } from "@nodetool-ai/ui/icons";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import isEqual from "../../../utils/isEqual";
@@ -181,7 +181,8 @@ const styles = (theme: Theme) =>
         },
         "& svg": {
           width: "100%",
-          height: "100%"
+          height: "100%",
+          "--nt-icon-size": "17px"
         }
       },
       "& .tensor": {

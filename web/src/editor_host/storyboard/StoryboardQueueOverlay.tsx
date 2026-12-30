@@ -36,11 +36,7 @@ import {
   shadowColor
 } from "../../components/ui_primitives";
 import type { SxProps } from "@mui/material/styles";
-import TheatersIcon from "@mui/icons-material/Theaters";
-import PlayArrowOutlinedIcon from "@mui/icons-material/PlayArrowOutlined";
-import RemoveIcon from "@mui/icons-material/Remove";
-import KeyboardArrowUpIcon from "@mui/icons-material/KeyboardArrowUp";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
+import { TheatersIcon, PlayArrowOutlinedIcon, RemoveIcon, KeyboardArrowUpIcon, CloseOutlinedIcon as CloseIcon } from "@nodetool-ai/ui/icons";
 import {
   sameMediaRef,
   useStoryboardStore

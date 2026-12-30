@@ -502,7 +502,7 @@ export const createStyles = (theme: Theme) => ({
       justifyContent: "center",
       flexShrink: 0,
       color: theme.vars.palette.text.disabled,
-      "& svg": { fontSize: FONT_SIZE_SANS.body }
+      "& svg": { fontSize: FONT_SIZE_SANS.body, "--nt-icon-size": FONT_SIZE_SANS.body }
     },
 
     ".tool-row-connector": {
@@ -603,6 +603,7 @@ export const createStyles = (theme: Theme) => ({
       transition: MOTION.all,
       color: theme.vars.palette.text.disabled,
       fontSize: FONT_SIZE_SANS.body,
+      "--nt-icon-size": FONT_SIZE_SANS.body,
       flexShrink: 0,
       opacity: 0
     },

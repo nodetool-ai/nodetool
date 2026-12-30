@@ -13,9 +13,7 @@ import {
   getSpacingPx,
   ICON_SIZE
 } from "../ui_primitives";
-import StarIcon from "@mui/icons-material/Star";
-import StarBorderIcon from "@mui/icons-material/StarBorder";
-import CheckIcon from "@mui/icons-material/Check";
+import { StarIcon, StarBorderIcon, CheckIcon } from "@nodetool-ai/ui/icons";
 import { NodeMetadata } from "../../stores/ApiTypes";
 import useNodeMenuStore from "../../stores/NodeMenuStore";
 import { useShallow } from "zustand/react/shallow";

@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import UnfoldLessRoundedIcon from "@mui/icons-material/UnfoldLessRounded";
+import { UnfoldLessRoundedIcon } from "@nodetool-ai/ui/icons";
 import {
   Caption,
   Card,
@@ -72,6 +72,7 @@ const styles = (theme: Theme) =>
     },
     ".compaction-icon": {
       fontSize: "1.1em",
+      "--nt-icon-size": "1.1em",
       color: theme.vars.palette.text.secondary
     },
     ".compaction-summary": {

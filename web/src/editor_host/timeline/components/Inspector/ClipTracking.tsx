@@ -1,8 +1,6 @@
 import React, { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import TrackChangesOutlinedIcon from "@mui/icons-material/TrackChangesOutlined";
-import LinkOutlinedIcon from "@mui/icons-material/LinkOutlined";
-import LinkOffOutlinedIcon from "@mui/icons-material/LinkOffOutlined";
+import { TrackChangesOutlinedIcon, LinkOutlinedIcon, LinkOffOutlinedIcon } from "@nodetool-ai/ui/icons";
 import {
   clipSourceMsAt,
   isMediaTrackStale,

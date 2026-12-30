@@ -4,7 +4,7 @@ import { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNodes } from "../../contexts/NodeContext";
 import { useTheme } from "@mui/material/styles";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
+import { CloseOutlinedIcon as CloseIcon } from "@nodetool-ai/ui/icons";
 import {
   CountBadge,
   MOTION,
@@ -192,7 +192,8 @@ const EditableTitle = memo(function EditableTitle({
       transition: `${MOTION.opacity}, ${MOTION.background}`,
       ...reducedMotion({ transition: MOTION.none }),
       ".icon": {
-        fontSize: "var(--fontSizeSmall)"
+        fontSize: "var(--fontSizeSmall)",
+        "--nt-icon-size": "var(--fontSizeSmall)"
       },
       "&:hover": {
         color: theme.vars.palette.error.main,

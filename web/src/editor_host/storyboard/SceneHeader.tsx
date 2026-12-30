@@ -14,7 +14,7 @@
 
 import React, { memo, useCallback, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
+import { DashboardOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import {
   Box,

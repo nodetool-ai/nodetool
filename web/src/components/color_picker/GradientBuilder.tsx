@@ -4,9 +4,7 @@ import React, { useState, useCallback, useMemo, memo, useRef, useEffect } from "
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
-import CheckIcon from "@mui/icons-material/Check";
+import { AddOutlinedIcon as AddIcon, ContentCopyIcon, CheckIcon } from "@nodetool-ai/ui/icons";
 import {
   Caption,
   DeleteButton,

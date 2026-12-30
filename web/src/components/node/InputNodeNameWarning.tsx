@@ -1,6 +1,6 @@
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
-import WarningAmberOutlinedIcon from "@mui/icons-material/WarningAmberOutlined";
+import { WarningAmberOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { useNodes } from "../../contexts/NodeContext";
 import { Text, Tooltip, getSpacingPx, SPACING, ICON_SIZE } from "../ui_primitives";
 
@@ -67,7 +67,7 @@ const InputNodeNameWarning: React.FC<InputNodeNameWarningProps> = ({
           cursor: "help"
         }}
       >
-        <WarningAmberOutlinedIcon sx={{ fontSize: ICON_SIZE.xs }} />
+        <WarningAmberOutlinedIcon size="xs" />
         {isMissing
           ? t("i18n-next36.nodeEditor.inputNodeNameWarning.nameRequired")
           : t("i18n-next36.nodeEditor.inputNodeNameWarning.duplicateName")}

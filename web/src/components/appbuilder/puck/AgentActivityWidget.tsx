@@ -10,7 +10,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { type TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import { ExpandMoreIcon } from "@nodetool-ai/ui/icons";
 import {
   isOperationRunning,
   operationTranscript,
@@ -167,7 +167,7 @@ const ToolRow: React.FC<{ entry: ToolEntry; connected: boolean; runId?: string; 
               : running
                 ? "primary.main"
                 : "text.disabled",
-            "& svg": { fontSize: "1em" }
+            "& svg": { fontSize: "1em", "--nt-icon-size": "1em" }
           }}
         >
           <Icon />

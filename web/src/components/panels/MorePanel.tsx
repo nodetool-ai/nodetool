@@ -1,6 +1,6 @@
 import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import ChevronRightOutlinedIcon from "@mui/icons-material/ChevronRightOutlined";
+import { ChevronRightOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import {
   LEFT_PANEL_MORE_GROUPS,
@@ -57,7 +57,7 @@ const MORE_ROW_SX = {
   "& .MuiListItemIcon-root": {
     minWidth: ICON_SIZE.lg,
     color: "text.secondary",
-    "& svg": { fontSize: ICON_SIZE.md }
+    "& svg": { fontSize: ICON_SIZE.md, "--nt-icon-size": `${ICON_SIZE.md}px` }
   }
 } as const;
 

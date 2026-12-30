@@ -8,12 +8,7 @@
 
 import React, { Suspense, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTheme } from "@mui/material/styles";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
-import LinkIcon from "@mui/icons-material/Link";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
-import CheckIcon from "@mui/icons-material/Check";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
+import { AddOutlinedIcon as AddIcon, DeleteOutlineIcon, LinkIcon, OpenInNewIcon, CheckIcon, CloseOutlinedIcon as CloseIcon } from "@nodetool-ai/ui/icons";
 import type { Shot } from "@nodetool-ai/protocol";
 import { embedKindFromContentType } from "@nodetool-ai/protocol";
 import type {
@@ -1336,7 +1331,7 @@ const LinkedNodeViewInner = ({ id, data, selected }: CanvasNodeProps): React.Rea
           pointerEvents: selected ? "auto" : "none"
         }}
       >
-        <LinkIcon sx={{ fontSize: ICON_SIZE.xs }} />
+        <LinkIcon size="xs" />
         <Text size="smaller" color="inherit">
           {KIND_LABELS[item.kind]}
         </Text>

@@ -10,9 +10,7 @@
 import { memo, useCallback, useEffect, useState } from "react";
 import { useTheme } from "@mui/material/styles";
 import { useQueryClient } from "@tanstack/react-query";
-import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
-import ErrorOutlineRoundedIcon from "@mui/icons-material/ErrorOutlineRounded";
-import HubOutlinedIcon from "@mui/icons-material/HubOutlined";
+import { CheckCircleRoundedIcon, ErrorOutlineRoundedIcon, HubOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import useRemoteSettingsStore from "../../stores/RemoteSettingStore";
 import { useNotificationStore } from "../../stores/NotificationStore";

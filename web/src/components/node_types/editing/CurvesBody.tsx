@@ -13,7 +13,7 @@ import { useTranslation } from "react-i18next";
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import RestartAltIcon from "@mui/icons-material/RestartAlt";
+import { RestartAltIcon } from "@nodetool-ai/ui/icons";
 
 import { SPACING,
   FlexRow,

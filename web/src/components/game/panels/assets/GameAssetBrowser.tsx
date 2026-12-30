@@ -1,10 +1,6 @@
 import { useMemo, useState, type ReactElement, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
-import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
-import GridViewOutlinedIcon from "@mui/icons-material/GridViewOutlined";
-import LayersOutlinedIcon from "@mui/icons-material/LayersOutlined";
-import ViewListOutlinedIcon from "@mui/icons-material/ViewListOutlined";
+import { AutoAwesomeOutlinedIcon, AccountTreeOutlinedIcon, GridViewOutlinedIcon, LayersOutlinedIcon, ViewListOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { filterGameAssetCatalog, gameAssetCatalog, gameAssetSiblingRebinds, type AnyGameDocument,
   type GameAssetCatalogEntry, type GameAssetMediaKind, type GameAssetReference } from "@nodetool-ai/protocol";
 import type { AnyGameDocumentOp } from "@nodetool-ai/game-runtime";
@@ -124,7 +120,7 @@ function DetailHeader({ preview, title, subtitle, badge }: {
 
 function KindIcon({ kind }: { readonly kind: "prefab" | "scene" }): ReactElement {
   return <FlexRow align="center" justify="center" aria-hidden="true" sx={{ width: getSpacingPx(6), height: getSpacingPx(6), flexShrink: 0,
-    color: "text.secondary", "& svg": { fontSize: TYPOGRAPHY.sans.body.fontSize } }}>
+    color: "text.secondary", "& svg": { fontSize: TYPOGRAPHY.sans.body.fontSize, "--nt-icon-size": TYPOGRAPHY.sans.body.fontSize } }}>
     {kind === "prefab" ? <AccountTreeOutlinedIcon /> : <LayersOutlinedIcon />}
   </FlexRow>;
 }

@@ -14,16 +14,7 @@ import ReactDOM from "react-dom";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 
-import DrawOutlinedIcon from "@mui/icons-material/DrawOutlined";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
-import UndoIcon from "@mui/icons-material/Undo";
-import RedoIcon from "@mui/icons-material/Redo";
-import FlipIcon from "@mui/icons-material/Flip";
-import SaveAltIcon from "@mui/icons-material/SaveAlt";
-import LayersOutlinedIcon from "@mui/icons-material/LayersOutlined";
-import FileUploadOutlinedIcon from "@mui/icons-material/FileUploadOutlined";
-import CheckIcon from "@mui/icons-material/Check";
-import KeyboardOutlinedIcon from "@mui/icons-material/KeyboardOutlined";
+import { DrawOutlinedIcon, CloseOutlinedIcon as CloseIcon, UndoIcon, RedoIcon, FlipIcon, SaveAltIcon, LayersOutlinedIcon, FileUploadOutlinedIcon, CheckIcon, KeyboardOutlinedIcon } from "@nodetool-ai/ui/icons";
 import SketchEditor, { SketchEditorHandle } from "./SketchEditor";
 import { SKETCH_KEYBOARD_SHORTCUTS } from "@nodetool-ai/sketch-editor/controls";
 import { PenPressureSettingsPanel } from "@nodetool-ai/sketch-editor/controls";
@@ -393,7 +384,7 @@ const SketchModal: React.FC<SketchModalProps> = ({
                 tooltip={t("i18n-next4.sketch.discardChanges")}
                 ariaLabel={t("i18n-next4.sketch.confirmDiscard")}
                 onClick={() => { editorRef.current?.discardToInitial(); onClose(); }}
-                sx={{ color: "error.main", "& .MuiSvgIcon-root": { fontSize: ICON_SIZE.sm } }}
+                sx={{ color: "error.main", "--nt-icon-size": "var(--nt-icon-size-sm)", "& .MuiSvgIcon-root, & .nt-icon": { fontSize: ICON_SIZE.sm } }}
               />
               <ToolbarIconButton
                 icon={<CloseIcon />}

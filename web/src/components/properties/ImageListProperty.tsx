@@ -106,8 +106,9 @@ const styles = (theme: Theme) =>
         color: theme.vars.palette.common.white
       }
     },
-    ".remove-button .MuiSvgIcon-root": {
-      fontSize: ICON_SIZE.sm
+    ".remove-button .MuiSvgIcon-root, .remove-button .nt-icon": {
+      fontSize: ICON_SIZE.sm,
+      "--nt-icon-size": `${ICON_SIZE.sm}px`
     },
     ...listDropzoneStyles(theme),
     ".image-dimensions": {

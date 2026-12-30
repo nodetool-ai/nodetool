@@ -6,7 +6,7 @@ import {
   StatusIndicator,
   ToolbarIconButton
 } from "../ui_primitives";
-import StopCircleIcon from "@mui/icons-material/StopCircle";
+import { StopCircleIcon } from "@nodetool-ai/ui/icons";
 import { useWorkers } from "../../hooks/useWorkers";
 import { useNotificationStore } from "../../stores/NotificationStore";
 

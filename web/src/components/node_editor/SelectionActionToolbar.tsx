@@ -10,21 +10,7 @@ import {
   ToolbarIconButton,
   Z_INDEX
 } from "../ui_primitives";
-import AlignHorizontalCenter from "@mui/icons-material/AlignHorizontalCenter";
-import AlignHorizontalLeft from "@mui/icons-material/AlignHorizontalLeft";
-import AlignHorizontalRight from "@mui/icons-material/AlignHorizontalRight";
-import AlignVerticalBottom from "@mui/icons-material/AlignVerticalBottom";
-import AlignVerticalCenter from "@mui/icons-material/AlignVerticalCenter";
-import AlignVerticalTop from "@mui/icons-material/AlignVerticalTop";
-import ArrowDropDown from "@mui/icons-material/ArrowDropDown";
-import ContentCopy from "@mui/icons-material/ContentCopy";
-import Delete from "@mui/icons-material/DeleteOutline";
-import Layers from "@mui/icons-material/Layers";
-import LinkIcon from "@mui/icons-material/Link";
-import PlayArrow from "@mui/icons-material/PlayArrow";
-import PowerSettingsNew from "@mui/icons-material/PowerSettingsNew";
-import ViewColumn from "@mui/icons-material/ViewColumn";
-import ViewStream from "@mui/icons-material/ViewStream";
+import { AlignHorizontalCenterIcon as AlignHorizontalCenter, AlignHorizontalLeftIcon as AlignHorizontalLeft, AlignHorizontalRightIcon as AlignHorizontalRight, AlignVerticalBottomIcon as AlignVerticalBottom, AlignVerticalCenterIcon as AlignVerticalCenter, AlignVerticalTopIcon as AlignVerticalTop, ArrowDropDownIcon as ArrowDropDown, ContentCopyIcon as ContentCopy, DeleteOutlineIcon as Delete, LayersIcon as Layers, LinkIcon, PlayArrowIcon as PlayArrow, PowerSettingsNewIcon as PowerSettingsNew, ViewColumnIcon as ViewColumn, ViewStreamIcon as ViewStream } from "@nodetool-ai/ui/icons";
 import { useNodes } from "../../contexts/NodeContext";
 import { useSettingsStore } from "../../stores/SettingsStore";
 import { useSelectionActions } from "../../hooks/useSelectionActions";

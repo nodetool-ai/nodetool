@@ -3,10 +3,7 @@ import React from "react";
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import ImageIcon from "@mui/icons-material/Image";
-import AudiotrackIcon from "@mui/icons-material/Audiotrack";
-import MovieIcon from "@mui/icons-material/Movie";
-import InsertDriveFileIcon from "@mui/icons-material/InsertDriveFile";
+import { ImageIcon, AudiotrackIcon, MovieIcon, InsertDriveFileIcon } from "@nodetool-ai/ui/icons";
 
 import { BORDER_RADIUS, SPACING, Tooltip, getSpacingPx } from "../../../ui_primitives";
 import { useAssetById } from "../../../../serverState/useAssetById";

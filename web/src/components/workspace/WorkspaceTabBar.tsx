@@ -25,7 +25,7 @@ import { tabCanRename } from "./tabRename";
 import { useRenameDocument } from "../../hooks/useRenameDocument";
 import { useWorkspaceDocumentClose } from "../../hooks/useWorkspaceDocumentClose";
 import { HEADER_HEIGHT, TOOLBAR_WIDTH } from "../../config/constants";
-import AddOutlinedIcon from "@mui/icons-material/AddOutlined";
+import { AddOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import {
   BORDER_RADIUS,
@@ -154,10 +154,11 @@ const styles = (theme: Theme) =>
         color: theme.vars.palette.text.primary,
         backgroundColor: theme.vars.palette.c_overlay
       },
-      "& .MuiSvgIcon-root": {
+      "& .MuiSvgIcon-root, & .nt-icon": {
         width: "14px",
         height: "14px",
-        fontSize: ICON_SIZE.sm
+        fontSize: ICON_SIZE.sm,
+        "--nt-icon-size": `${ICON_SIZE.sm}px`
       }
     },
 
@@ -225,10 +226,11 @@ const styles = (theme: Theme) =>
         },
         "&.Mui-focusVisible": focusRing(theme)
       },
-      "& svg, & .MuiSvgIcon-root": {
+      "& svg, & .MuiSvgIcon-root, & .nt-icon": {
         width: "16px",
         height: "16px",
-        fontSize: ICON_SIZE.sm
+        fontSize: ICON_SIZE.sm,
+        "--nt-icon-size": `${ICON_SIZE.sm}px`
       }
     },
 
@@ -298,10 +300,11 @@ const styles = (theme: Theme) =>
         color: theme.vars.palette.primary.contrastText,
         transition: `background-color ${MOTION.fast}`,
         ...reducedMotion({ transition: MOTION.none }),
-        "& svg, & .MuiSvgIcon-root": {
+        "& svg, & .MuiSvgIcon-root, & .nt-icon": {
           width: `${ICON_SIZE.sm}px`,
           height: `${ICON_SIZE.sm}px`,
-          fontSize: ICON_SIZE.sm
+          fontSize: ICON_SIZE.sm,
+          "--nt-icon-size": `${ICON_SIZE.sm}px`
         }
       },
       "& .right-actions": {
@@ -313,10 +316,11 @@ const styles = (theme: Theme) =>
           height: `${CONTROL.height.xl}px`,
           borderRadius: BORDER_RADIUS.md
         },
-        "& svg, & .MuiSvgIcon-root": {
+        "& svg, & .MuiSvgIcon-root, & .nt-icon": {
           width: `${ICON_SIZE.md}px`,
           height: `${ICON_SIZE.md}px`,
-          fontSize: ICON_SIZE.md
+          fontSize: ICON_SIZE.md,
+          "--nt-icon-size": `${ICON_SIZE.md}px`
         }
       }
     }

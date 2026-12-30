@@ -13,7 +13,7 @@
 import { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import LogoutIcon from "@mui/icons-material/Logout";
+import { LogoutIcon } from "@nodetool-ai/ui/icons";
 import type { DeviceSessionSummary } from "@nodetool-ai/protocol/api-schemas/agent-access.js";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import ErrorBanner from "../support/ErrorBanner";

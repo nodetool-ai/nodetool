@@ -1,7 +1,7 @@
 import { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import LinkOffIcon from "@mui/icons-material/LinkOff";
+import { LinkOffIcon } from "@nodetool-ai/ui/icons";
 
 import { restFetch } from "../../lib/rest-fetch";
 import { isGoogleWorkspaceEnabled } from "../../lib/runtimeConfig";

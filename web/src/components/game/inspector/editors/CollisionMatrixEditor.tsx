@@ -1,7 +1,7 @@
 import { memo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { GameDocument3D, GameEntity3D } from "@nodetool-ai/protocol";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import { DeleteOutlineIcon } from "@nodetool-ai/ui/icons";
 
 import { Box, Caption, Checkbox, CONTROL, FieldError, FlexColumn, FlexRow, InspectorValueInput, ScrollArea, SPACING, ToolbarIconButton, TruncatedText } from "../../../ui_primitives";
 import { AddButton } from "../InspectorParts";

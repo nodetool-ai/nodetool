@@ -11,7 +11,7 @@
 import React, { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
-import AddIcon from "@mui/icons-material/AddOutlined";
+import { AddOutlinedIcon as AddIcon } from "@nodetool-ai/ui/icons";
 import {
   addOperation,
   addResource,

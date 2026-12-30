@@ -26,7 +26,7 @@ import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import { SPACING, ToggleGroup, ToggleOption, BORDER_RADIUS } from "../../ui_primitives";
-import RestartAltIcon from "@mui/icons-material/RestartAlt";
+import { RestartAltIcon } from "@nodetool-ai/ui/icons";
 
 import {
   FlexColumn,

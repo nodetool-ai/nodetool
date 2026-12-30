@@ -24,12 +24,7 @@ import {
   ICON_SIZE
 } from "../ui_primitives";
 import { useTheme } from "@mui/material/styles";
-import PushPinIcon from "@mui/icons-material/PushPin";
-import InputIcon from "@mui/icons-material/Input";
-import EditNoteIcon from "@mui/icons-material/EditNote";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import SearchIcon from "@mui/icons-material/Search";
-import ClearIcon from "@mui/icons-material/Clear";
+import { PushPinIcon, InputIcon, EditNoteIcon, AutoAwesomeIcon, SearchIcon, ClearIcon } from "@nodetool-ai/ui/icons";
 import useContextMenuStore from "../../stores/ContextMenuStore";
 import { Edge, useReactFlow } from "@xyflow/react";
 import useMetadataStore from "../../stores/MetadataStore";
@@ -933,7 +928,7 @@ const InputContextMenu: React.FC = () => {
                     aria-label={t("screen_editor.clearSearch")}
                     onClick={handleClearSearch}
                     size="small"
-                    icon={<ClearIcon sx={{ fontSize: ICON_SIZE.sm }} />}
+                    icon={<ClearIcon size="sm" />}
                     nodrag={false}
                   />
                 </InputAdornment>
@@ -1014,6 +1009,7 @@ const InputContextMenu: React.FC = () => {
             ".icon-bg": { padding: 0, width: "16px", height: "16px" },
             ".icon-bg svg": {
               fontSize: "var(--fontSizeSmall)",
+              "--nt-icon-size": "var(--fontSizeSmall)",
               width: "12px",
               height: "12px"
             }

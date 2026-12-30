@@ -14,8 +14,7 @@ import {
   getSpacingPx,
   reducedMotion
 } from "../ui_primitives";
-import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
-import RadioButtonUncheckedRoundedIcon from "@mui/icons-material/RadioButtonUncheckedRounded";
+import { CheckCircleRoundedIcon, RadioButtonUncheckedRoundedIcon } from "@nodetool-ai/ui/icons";
 import { Step } from "../../stores/ApiTypes";
 
 const styles = (theme: Theme) =>
@@ -51,6 +50,7 @@ const styles = (theme: Theme) =>
       marginTop: getSpacingPx(SPACING.micro),
       color: theme.vars.palette.grey[600],
       fontSize: "var(--fontSizeBig)",
+      "--nt-icon-size": "var(--fontSizeBig)",
       flexShrink: 0
     },
     ".step-completed-icon": {

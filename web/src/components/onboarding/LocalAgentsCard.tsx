@@ -20,8 +20,7 @@
 import React, { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
-import TerminalOutlinedIcon from "@mui/icons-material/TerminalOutlined";
-import CheckCircleIcon from "@mui/icons-material/CheckCircle";
+import { TerminalOutlinedIcon, CheckCircleIcon } from "@nodetool-ai/ui/icons";
 
 import useGlobalChatStore from "../../stores/GlobalChatStore";
 import useOnboardingStore from "../../stores/OnboardingStore";

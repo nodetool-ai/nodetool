@@ -27,7 +27,7 @@ import {
   Z_INDEX,
   getSpacingPx
 } from "../ui_primitives";
-import OpenInFullIcon from "@mui/icons-material/OpenInFull";
+import { OpenInFullIcon } from "@nodetool-ai/ui/icons";
 import { EditorActivationCover, cn } from "../editor_ui";
 import {
   useMonacoEditor,
@@ -172,7 +172,7 @@ const CodeProperty = ({
   const inspectorToolbarActionSx = useMemo(
     () => ({
       color: theme.vars.palette.text.primary,
-      "& svg": { fontSize: "var(--fontSizeNormal)" }
+      "& svg": { fontSize: "var(--fontSizeNormal)", "--nt-icon-size": "var(--fontSizeNormal)" }
     }),
     [theme]
   );
@@ -227,7 +227,8 @@ const CodeProperty = ({
           padding: 0
         },
         ".code-action-buttons .MuiIconButton-root svg": {
-          fontSize: "var(--fontSizeSmall)"
+          fontSize: "var(--fontSizeSmall)",
+          "--nt-icon-size": "var(--fontSizeSmall)"
         },
         ".editor-wrapper": {
           position: "relative",

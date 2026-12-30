@@ -25,14 +25,7 @@ import {
 } from "../ui_primitives";
 import { PREVIEW_NODE_TYPE } from "../../constants/nodeTypes";
 import { getOutputFromResult } from "../node/outputResult";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import ExpandLessIcon from "@mui/icons-material/ExpandLess";
-import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
-import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
-import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutline";
-import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
+import { ExpandMoreIcon, ExpandLessIcon, ArrowUpwardIcon, ArrowDownwardIcon, ContentCopyIcon, DeleteOutlineIcon, CheckCircleOutlineIcon, ErrorOutlineIcon } from "@nodetool-ai/ui/icons";
 import { ChainNodeProperties } from "./ChainNodeProperties";
 import { OutputSelector } from "./OutputSelector";
 import OutputRenderer from "../node/OutputRenderer";
@@ -251,11 +244,11 @@ export const ChainNodeCard: React.FC<ChainNodeCardProps> = memo(function ChainNo
           <Divider spacing="compact" color="subtle" />
 
           <FlexRow gap={SPACING.micro} align="center">
-            <ToolbarIconButton ariaLabel={t("pass3_0.chainEditor.nodeActions.moveNodeUp")} size="small" onClick={onMoveUp} disabled={index === 0} tooltip={t("pass3_0.chainEditor.nodeActions.moveUp")} icon={<ArrowUpwardIcon sx={{ fontSize: ICON_SIZE.md }} />} />
-            <ToolbarIconButton ariaLabel={t("pass3_0.chainEditor.nodeActions.moveNodeDown")} size="small" onClick={onMoveDown} disabled={index === totalNodes - 1} tooltip={t("pass3_0.chainEditor.nodeActions.moveDown")} icon={<ArrowDownwardIcon sx={{ fontSize: ICON_SIZE.md }} />} />
+            <ToolbarIconButton ariaLabel={t("pass3_0.chainEditor.nodeActions.moveNodeUp")} size="small" onClick={onMoveUp} disabled={index === 0} tooltip={t("pass3_0.chainEditor.nodeActions.moveUp")} icon={<ArrowUpwardIcon size="md" />} />
+            <ToolbarIconButton ariaLabel={t("pass3_0.chainEditor.nodeActions.moveNodeDown")} size="small" onClick={onMoveDown} disabled={index === totalNodes - 1} tooltip={t("pass3_0.chainEditor.nodeActions.moveDown")} icon={<ArrowDownwardIcon size="md" />} />
             <Box sx={{ flex: 1 }} />
-            <ToolbarIconButton ariaLabel={t("pass3_0.chainEditor.nodeActions.duplicateNode")} size="small" onClick={onDuplicate} tooltip={t("pass3_0.chainEditor.nodeActions.duplicate")} icon={<ContentCopyIcon sx={{ fontSize: ICON_SIZE.md }} />} />
-            <ToolbarIconButton ariaLabel={t("pass3_0.chainEditor.nodeActions.deleteNode")} size="small" onClick={onRemove} tooltip={t("pass3_0.chainEditor.nodeActions.delete")} icon={<DeleteOutlineIcon sx={{ fontSize: ICON_SIZE.md }} />} sx={{ color: theme.vars.palette.error.main }} />
+            <ToolbarIconButton ariaLabel={t("pass3_0.chainEditor.nodeActions.duplicateNode")} size="small" onClick={onDuplicate} tooltip={t("pass3_0.chainEditor.nodeActions.duplicate")} icon={<ContentCopyIcon size="md" />} />
+            <ToolbarIconButton ariaLabel={t("pass3_0.chainEditor.nodeActions.deleteNode")} size="small" onClick={onRemove} tooltip={t("pass3_0.chainEditor.nodeActions.delete")} icon={<DeleteOutlineIcon size="md" />} sx={{ color: theme.vars.palette.error.main }} />
           </FlexRow>
         </FlexColumn>
       </Collapse>

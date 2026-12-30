@@ -11,10 +11,7 @@
 import React, { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
-import AutoFixHighOutlinedIcon from "@mui/icons-material/AutoFixHighOutlined";
-import SaveAltIcon from "@mui/icons-material/SaveAlt";
-import CheckIcon from "@mui/icons-material/Check";
-import InputIcon from "@mui/icons-material/Input";
+import { AutoFixHighOutlinedIcon, SaveAltIcon, CheckIcon, InputIcon } from "@nodetool-ai/ui/icons";
 
 import { useAssetGridStore } from "../../stores/AssetGridStore";
 import { useAssetStore } from "../../stores/AssetStore";

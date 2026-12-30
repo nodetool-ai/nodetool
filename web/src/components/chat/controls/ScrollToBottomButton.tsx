@@ -1,6 +1,6 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
+import { ArrowDownwardIcon } from "@nodetool-ai/ui/icons";
 import {
   CircularActionButton,
   SPACING_PX,

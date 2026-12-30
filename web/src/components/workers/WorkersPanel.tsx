@@ -3,12 +3,7 @@ import React, { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { css } from "@emotion/react";
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
-import DeveloperBoardIcon from "@mui/icons-material/DeveloperBoard";
-import MoreVertIcon from "@mui/icons-material/MoreVert";
-import PauseIcon from "@mui/icons-material/Pause";
-import PlayArrowIcon from "@mui/icons-material/PlayArrow";
+import { ContentCopyIcon, DeleteOutlineIcon, DeveloperBoardIcon, MoreVertIcon, PauseIcon, PlayArrowIcon } from "@nodetool-ai/ui/icons";
 import {
   FlexColumn,
   FlexRow,

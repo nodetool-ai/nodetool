@@ -8,8 +8,7 @@
 import { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import CameraEnhanceOutlinedIcon from "@mui/icons-material/CameraEnhanceOutlined";
-import AspectRatioIcon from "@mui/icons-material/AspectRatio";
+import { CameraEnhanceOutlinedIcon, AspectRatioIcon } from "@nodetool-ai/ui/icons";
 
 import ColorPicker from "../../components/inputs/ColorPicker";
 import ReportBugButton from "../../components/support/ReportBugButton";

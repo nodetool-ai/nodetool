@@ -10,7 +10,7 @@ import rehypeRaw from "rehype-raw";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import { CopyButton, Dialog, ToolbarIconButton, Box, BORDER_RADIUS, Z_INDEX, getSpacingPx, SPACING } from "../components/ui_primitives";
-import FullscreenIcon from "@mui/icons-material/Fullscreen";
+import { FullscreenIcon } from "@nodetool-ai/ui/icons";
 import "../styles/markdown/github-markdown.css";
 import "../styles/markdown/nodetool-markdown.css";
 

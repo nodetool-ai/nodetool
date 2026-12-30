@@ -1,8 +1,7 @@
 import { useSyncExternalStore, type KeyboardEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Quaternion, Vector3 } from "three";
-import ThreeDRotationOutlinedIcon from "@mui/icons-material/ThreeDRotationOutlined";
-import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
+import { ThreeDRotationOutlinedIcon, ViewInArOutlinedIcon } from "@nodetool-ai/ui/icons";
 import type { GameAxisView3D } from "../../../stores/game/gameGizmo3D";
 import { BORDER_RADIUS, Box, CONTROL, FlexColumn, SPACING, ToolbarIconButton, TYPOGRAPHY } from "../../ui_primitives";
 

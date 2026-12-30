@@ -15,7 +15,7 @@
  * matched, so it cannot be overwritten from here.
  */
 import React, { memo, useCallback, useMemo, useState } from "react";
-import GraphicEqOutlinedIcon from "@mui/icons-material/GraphicEqOutlined";
+import { GraphicEqOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { useTranslation } from "react-i18next";
 
 import {

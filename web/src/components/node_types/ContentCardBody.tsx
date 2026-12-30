@@ -23,14 +23,7 @@ import { useTranslation } from "react-i18next";
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import ImageIcon from "@mui/icons-material/Image";
-import MovieIcon from "@mui/icons-material/Movie";
-import AudiotrackIcon from "@mui/icons-material/Audiotrack";
-import TextFieldsIcon from "@mui/icons-material/TextFields";
-import ViewInArIcon from "@mui/icons-material/ViewInAr";
-import LayersIcon from "@mui/icons-material/Layers";
-import DownloadIcon from "@mui/icons-material/Download";
-import AddIcon from "@mui/icons-material/AddOutlined";
+import { ImageIcon, MovieIcon, AudiotrackIcon, TextFieldsIcon, ViewInArIcon, LayersIcon, DownloadIcon, AddOutlinedIcon as AddIcon } from "@nodetool-ai/ui/icons";
 import {
   BORDER_RADIUS,
   CheckerDropzone,
@@ -189,7 +182,8 @@ const styles = (theme: Theme) =>
           backgroundColor: theme.vars.palette.c_scrim_strong
         },
         "& svg": {
-          fontSize: 14
+          fontSize: 14,
+          "--nt-icon-size": "14px"
         }
       },
       ".image-grid-preview": {
@@ -248,7 +242,7 @@ const styles = (theme: Theme) =>
         opacity: 0.85,
         fontFamily: theme.fontFamily1,
         fontSize: theme.fontSizeSmall,
-        ".mask-icon": { fontSize: 36, opacity: 0.85 }
+        ".mask-icon": { fontSize: 36, "--nt-icon-size": "36px", opacity: 0.85 }
       },
       ".mask-on-checker": {
         width: "100%",
@@ -275,7 +269,7 @@ const styles = (theme: Theme) =>
         fontFamily: theme.fontFamily1,
         fontSize: theme.fontSizeSmall,
         padding: theme.spacing(1),
-        ".model-3d-icon": { fontSize: 48, opacity: 0.7 },
+        ".model-3d-icon": { fontSize: 48, "--nt-icon-size": "48px", opacity: 0.7 },
         ".model-3d-name": {
           maxWidth: "100%",
           overflow: "hidden",

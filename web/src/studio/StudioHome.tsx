@@ -20,13 +20,7 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import type { Preset } from "@nodetool-ai/presets";
-import AddOutlinedIcon from "@mui/icons-material/AddOutlined";
-import ArrowUpwardRoundedIcon from "@mui/icons-material/ArrowUpwardRounded";
-import AttachFileRoundedIcon from "@mui/icons-material/AttachFileRounded";
-import AutoAwesomeRoundedIcon from "@mui/icons-material/AutoAwesomeRounded";
-import CloseOutlinedIcon from "@mui/icons-material/CloseOutlined";
-import RecordVoiceOverRoundedIcon from "@mui/icons-material/RecordVoiceOverRounded";
-import TheatersRoundedIcon from "@mui/icons-material/TheatersRounded";
+import { AddOutlinedIcon, ArrowUpwardRoundedIcon, AttachFileRoundedIcon, AutoAwesomeRoundedIcon, CloseOutlinedIcon, RecordVoiceOverRoundedIcon, TheatersRoundedIcon } from "@nodetool-ai/ui/icons";
 import {
   AlertBanner,
   BORDER_RADIUS,

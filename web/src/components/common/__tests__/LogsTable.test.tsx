@@ -85,16 +85,17 @@ jest.mock('@mui/material', () => {
 });
 
 // Mock Icons - define inline to avoid hoisting issues
-jest.mock("@mui/icons-material/KeyboardArrowDown", () => {
+jest.mock("@nodetool-ai/ui/icons", () => {
+  const actual = jest.requireActual("@nodetool-ai/ui/icons");
   const KeyboardArrowDownIcon = () => <span data-testid="arrow-down-icon" />;
   KeyboardArrowDownIcon.displayName = "KeyboardArrowDownIcon";
-  return KeyboardArrowDownIcon;
-});
-
-jest.mock("@mui/icons-material/DataObject", () => {
   const DataObjectIcon = () => <span data-testid="data-object-icon" />;
   DataObjectIcon.displayName = "DataObjectIcon";
-  return DataObjectIcon;
+  return {
+    ...actual,
+    KeyboardArrowDownIcon,
+    DataObjectIcon
+  };
 });
 
 // jsdom has no ResizeObserver. Save the prior value (if any) so we don't

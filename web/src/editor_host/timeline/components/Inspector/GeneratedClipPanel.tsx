@@ -43,9 +43,7 @@ import { useGenerateClip } from "../../useGenerateClip";
 import { useGraphCostEstimate } from "../../../../hooks/useGraphCostEstimate";
 import CostEstimateLine from "../../../../components/costs/CostEstimateLine";
 import { workflowCostLine } from "../../../../components/costs/costLine";
-import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
-import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
-import StopRoundedIcon from "@mui/icons-material/StopRounded";
+import { TuneOutlinedIcon, AutoAwesomeOutlinedIcon, StopRoundedIcon } from "@nodetool-ai/ui/icons";
 import { GeneratedClipTopBar } from "./GeneratedClipTopBar";
 import { InspectorSectionTitle, usePersistedFold } from "@nodetool-ai/timeline-editor/inspector";
 

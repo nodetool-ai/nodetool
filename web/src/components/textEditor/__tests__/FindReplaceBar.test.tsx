@@ -7,19 +7,11 @@ import FindReplaceBar from "../FindReplaceBar";
 import mockTheme from "../../../__mocks__/themeMock";
 
 // Mock icons
-jest.mock("@mui/icons-material/KeyboardArrowUp", () => ({
-  __esModule: true,
-  default: () => <span data-testid="arrow-up-icon" />
-}));
-
-jest.mock("@mui/icons-material/KeyboardArrowDown", () => ({
-  __esModule: true,
-  default: () => <span data-testid="arrow-down-icon" />
-}));
-
-jest.mock("@mui/icons-material/FindReplace", () => ({
-  __esModule: true,
-  default: () => <span data-testid="replace-icon" />
+jest.mock("@nodetool-ai/ui/icons", () => ({
+  ...jest.requireActual("@nodetool-ai/ui/icons"),
+  KeyboardArrowUpIcon: () => <span data-testid="arrow-up-icon" />,
+  KeyboardArrowDownIcon: () => <span data-testid="arrow-down-icon" />,
+  FindReplaceIcon: () => <span data-testid="replace-icon" />
 }));
 
 // Mock MUI components to simplify testing

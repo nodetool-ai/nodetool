@@ -8,7 +8,7 @@
 
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
-import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
+import { AutoAwesomeOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import ErrorBanner from "../support/ErrorBanner";
 import {

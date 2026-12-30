@@ -1,5 +1,4 @@
-import SaveOutlinedIcon from "@mui/icons-material/SaveOutlined";
-import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
+import { SaveOutlinedIcon, FolderOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { useEffect, useMemo, useState, useCallback, memo } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";

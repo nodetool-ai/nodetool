@@ -11,12 +11,7 @@ import React, { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
-import type { SvgIconComponent } from "@mui/icons-material";
-import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
-import InsertDriveFileOutlinedIcon from "@mui/icons-material/InsertDriveFileOutlined";
-import PictureAsPdfOutlinedIcon from "@mui/icons-material/PictureAsPdfOutlined";
-import SlideshowOutlinedIcon from "@mui/icons-material/SlideshowOutlined";
-import TableChartOutlinedIcon from "@mui/icons-material/TableChartOutlined";
+import { type IconComponent as SvgIconComponent, DescriptionOutlinedIcon, InsertDriveFileOutlinedIcon, PictureAsPdfOutlinedIcon, SlideshowOutlinedIcon, TableChartOutlinedIcon } from "@nodetool-ai/ui/icons";
 import {
   chatAttachmentDetail,
   describeChatAttachment,

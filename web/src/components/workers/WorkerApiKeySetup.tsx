@@ -1,7 +1,6 @@
 import React, { memo, useCallback, useId } from "react";
 import { useTranslation } from "react-i18next";
-import OpenInNewOutlinedIcon from "@mui/icons-material/OpenInNewOutlined";
-import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
+import { OpenInNewOutlinedIcon, SettingsOutlinedIcon } from "@nodetool-ai/ui/icons";
 import {
   AlertBanner,
   Caption,

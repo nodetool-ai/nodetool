@@ -1,11 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
-import ArrowBackRoundedIcon from "@mui/icons-material/ArrowBackRounded";
-import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
-import ExpandLessOutlinedIcon from "@mui/icons-material/ExpandLessOutlined";
-import ExpandMoreOutlinedIcon from "@mui/icons-material/ExpandMoreOutlined";
-import ExploreOutlinedIcon from "@mui/icons-material/ExploreOutlined";
+import { AccountTreeOutlinedIcon, ArrowBackRoundedIcon, DescriptionOutlinedIcon, ExpandLessOutlinedIcon, ExpandMoreOutlinedIcon, ExploreOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import {
   BORDER_RADIUS,

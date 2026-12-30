@@ -24,8 +24,7 @@ import {
   getSpacingPx,
   Z_INDEX
 } from "../../ui_primitives";
-import SearchOffIcon from "@mui/icons-material/SearchOff";
-import DownloadIcon from "@mui/icons-material/Download";
+import { SearchOffIcon, DownloadIcon } from "@nodetool-ai/ui/icons";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
 import { useModels } from "./useModels";

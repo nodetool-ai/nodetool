@@ -1,6 +1,6 @@
 import React, { memo, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import MoreTimeOutlinedIcon from "@mui/icons-material/MoreTimeOutlined";
+import { MoreTimeOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { captureExtensionSource } from "@nodetool-ai/timeline";
 import type { ExtensionRequest, ExtensionTiming } from "@nodetool-ai/timeline";
 import { useTimelineStore } from "../../TimelineStore";

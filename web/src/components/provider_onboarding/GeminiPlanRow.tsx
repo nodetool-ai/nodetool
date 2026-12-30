@@ -1,8 +1,7 @@
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
-import ExtensionOutlinedIcon from "@mui/icons-material/ExtensionOutlined";
+import { CheckCircleRoundedIcon, ExtensionOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import {
   Caption,

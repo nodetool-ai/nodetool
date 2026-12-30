@@ -8,8 +8,7 @@ import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import DownloadRoundedIcon from "@mui/icons-material/DownloadRounded";
-import OpenInNewRoundedIcon from "@mui/icons-material/OpenInNewRounded";
+import { DownloadRoundedIcon, OpenInNewRoundedIcon } from "@nodetool-ai/ui/icons";
 import {
   AlertBanner,
   BORDER_RADIUS,

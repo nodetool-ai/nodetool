@@ -9,7 +9,7 @@ import type { Theme } from "@mui/material/styles";
 import { Text, Caption, Tooltip, FlexRow, FlexColumn, EditorButton, TabGroup, BORDER_RADIUS, SPACING, Z_INDEX, getSpacingPx, activateOnKey, SHADOW, ICON_SIZE } from "../ui_primitives";
 import type { TabItem } from "../ui_primitives";
 import { CloseButton } from "../ui_primitives";
-import CheckIcon from "@mui/icons-material/Check";
+import { CheckIcon } from "@nodetool-ai/ui/icons";
 import { useCombo } from "../../stores/KeyPressedStore";
 import {
   hexToRgb,
@@ -464,7 +464,7 @@ const ColorPickerModal: React.FC<ColorPickerModalProps> = ({
                     </span>
                     {copiedFormat === "hex" && (
                       <FlexRow className="copy-feedback" align="center">
-                        <CheckIcon sx={{ fontSize: ICON_SIZE.xs }} /> {t("i18n-cont-color-07.modal.copied")}
+                        <CheckIcon size="xs" /> {t("i18n-cont-color-07.modal.copied")}
                       </FlexRow>
                     )}
                   </FlexRow>

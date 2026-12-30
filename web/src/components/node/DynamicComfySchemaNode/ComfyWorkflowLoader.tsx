@@ -7,7 +7,7 @@ import React, {
   useState
 } from "react";
 import { useTranslation } from "react-i18next";
-import UploadFileIcon from "@mui/icons-material/UploadFile";
+import { UploadFileIcon } from "@nodetool-ai/ui/icons";
 import {
   Dialog,
   ToolbarIconButton,
@@ -243,7 +243,7 @@ export const ComfyWorkflowLoader: React.FC<ComfyWorkflowLoaderProps> = memo(
             }
           }}
         >
-          <UploadFileIcon sx={{ fontSize: ICON_SIZE.sm }} />
+          <UploadFileIcon size="sm" />
         </ToolbarIconButton>
 
         <Dialog
@@ -276,7 +276,7 @@ export const ComfyWorkflowLoader: React.FC<ComfyWorkflowLoaderProps> = memo(
                   size="small"
                   onClick={() => fileInputRef.current?.click()}
                 >
-                  <UploadFileIcon sx={{ fontSize: ICON_SIZE.md }} />
+                  <UploadFileIcon size="md" />
                 </ToolbarIconButton>
                 <Caption>{t("i18n-next39.nodeEditor.comfy.dropFileHere")}</Caption>
                 <input

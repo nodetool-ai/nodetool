@@ -9,7 +9,7 @@ import isEqual from "../../utils/isEqual";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import { CopyButton, LoadingSpinner, ToolbarIconButton, SPACING, BORDER_RADIUS, Z_INDEX, getSpacingPx } from "../ui_primitives";
-import OpenInFullIcon from "@mui/icons-material/OpenInFull";
+import { OpenInFullIcon } from "@nodetool-ai/ui/icons";
 import TextEditorModal from "./TextEditorModal";
 import { useMonacoEditor } from "../../hooks/editor/useMonacoEditor";
 import { useCodeEditorActivation } from "../../hooks/editor/useCodeEditorActivation";
@@ -44,7 +44,8 @@ const rootStyles = (theme: Theme) =>
       padding: 0
     },
     ".json-action-buttons .MuiIconButton-root svg": {
-      fontSize: "var(--fontSizeSmall)"
+      fontSize: "var(--fontSizeSmall)",
+      "--nt-icon-size": "var(--fontSizeSmall)"
     },
     ".editor-wrapper": {
       position: "relative",
@@ -88,7 +89,7 @@ const JSONProperty = (props: PropertyProps<JSONValue | null>) => {
   const inspectorToolbarActionSx = useMemo(
     () => ({
       color: theme.vars.palette.text.primary,
-      "& svg": { fontSize: "var(--fontSizeNormal)" }
+      "& svg": { fontSize: "var(--fontSizeNormal)", "--nt-icon-size": "var(--fontSizeNormal)" }
     }),
     [theme]
   );

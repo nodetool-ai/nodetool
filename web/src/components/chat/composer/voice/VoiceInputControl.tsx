@@ -3,7 +3,7 @@ import { keyframes } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import { useTranslation } from "react-i18next";
 import { createPortal } from "react-dom";
-import MicNoneRoundedIcon from "@mui/icons-material/MicNoneRounded";
+import { MicNoneRoundedIcon } from "@nodetool-ai/ui/icons";
 import {
   MOTION,
   ToolbarIconButton,

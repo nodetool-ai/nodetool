@@ -4,11 +4,7 @@ import { gameAssetBinding, gameBehavior, gameDocument, gameEntity, gameRenderEff
 import { gameParticles } from "@nodetool-ai/protocol";
 import { validateGame, type GameDocumentOp, type GameValidationIssue } from "@nodetool-ai/game-runtime";
 
-import AddIcon from "@mui/icons-material/AddOutlined";
-import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
-import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
-import CodeIcon from "@mui/icons-material/Code";
+import { AddOutlinedIcon as AddIcon, ArrowDownwardIcon, ArrowUpwardIcon, CloseOutlinedIcon as CloseIcon, CodeIcon } from "@nodetool-ai/ui/icons";
 
 import { Caption, Divider, FieldDensityContext, FieldError, FlexColumn, InspectorFieldRow, InspectorSection, InspectorSelect, SPACING, TabGroup, Text, TextInput } from "../../../ui_primitives";
 import SchemaFields from "../../inspector/SchemaFields";

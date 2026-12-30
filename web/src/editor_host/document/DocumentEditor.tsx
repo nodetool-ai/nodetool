@@ -39,9 +39,7 @@ import {
 } from "@nodetool-ai/document-editor";
 import { useWebEditorHost } from "../webEditorHost";
 import DocumentEmbed from "./nodes/DocumentEmbed";
-import ArticleOutlinedIcon from "@mui/icons-material/ArticleOutlined";
-import CodeOutlinedIcon from "@mui/icons-material/CodeOutlined";
-import HistoryIcon from "@mui/icons-material/History";
+import { ArticleOutlinedIcon, CodeOutlinedIcon, HistoryIcon } from "@nodetool-ai/ui/icons";
 import { useMediaQuery } from "@mui/material";
 
 import type { Asset } from "../../stores/ApiTypes";

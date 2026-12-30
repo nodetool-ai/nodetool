@@ -13,12 +13,7 @@
 import React, { memo, useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import GraphicEqIcon from "@mui/icons-material/GraphicEq";
-import CleaningServicesIcon from "@mui/icons-material/CleaningServices";
-import UploadFileIcon from "@mui/icons-material/UploadFile";
-import EditNoteIcon from "@mui/icons-material/EditNote";
-import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
-import CheckIcon from "@mui/icons-material/Check";
+import { GraphicEqIcon, CleaningServicesIcon, UploadFileIcon, EditNoteIcon, EditOutlinedIcon, CheckIcon } from "@nodetool-ai/ui/icons";
 import { useShallow } from "zustand/react/shallow";
 
 import {

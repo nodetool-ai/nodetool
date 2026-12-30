@@ -15,7 +15,7 @@ import {
   ICON_SIZE
 } from "../../ui_primitives";
 import { useTheme } from "@mui/material/styles";
-import VisibilityIcon from "@mui/icons-material/Visibility";
+import { VisibilityIcon } from "@nodetool-ai/ui/icons";
 import { ModelComponentProps } from "../ModelUtils";
 import { useModelDownloadStore } from "../../../stores/ModelDownloadStore";
 import { DownloadProgress } from "../DownloadProgress";

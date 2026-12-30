@@ -1,6 +1,6 @@
 /** @jsxImportSource @emotion/react */
 import { css } from "@emotion/react";
-import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
+import { KeyboardArrowDownIcon } from "@nodetool-ai/ui/icons";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import { useReactFlow } from "@xyflow/react";
@@ -124,6 +124,7 @@ const styles = (theme: Theme, corner: ResizeCorner) => {
       "& svg": {
         width: "20px",
         height: "20px",
+        "--nt-icon-size": "20px",
         color: theme.vars.palette.grey[100],
         transform: `rotate(${rotate}deg)`,
         transition: `color ${MOTION.normal}`

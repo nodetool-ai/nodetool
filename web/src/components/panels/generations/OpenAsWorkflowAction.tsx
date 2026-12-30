@@ -1,6 +1,6 @@
 import { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
+import { AccountTreeOutlinedIcon } from "@nodetool-ai/ui/icons";
 import {
   renderedWorkflow,
   type PresetMode,

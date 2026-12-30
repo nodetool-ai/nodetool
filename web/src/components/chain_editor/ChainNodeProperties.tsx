@@ -29,11 +29,7 @@ import {
   activateOnKey,
   ICON_SIZE
 } from "../ui_primitives";
-import AddLinkIcon from "@mui/icons-material/AddLink";
-import LinkIcon from "@mui/icons-material/Link";
-import LinkOffIcon from "@mui/icons-material/LinkOff";
-import CheckIcon from "@mui/icons-material/Check";
-import WarningAmberIcon from "@mui/icons-material/WarningAmber";
+import { AddLinkIcon, LinkIcon, LinkOffIcon, CheckIcon, WarningAmberIcon } from "@nodetool-ai/ui/icons";
 import { NodeContext } from "../../contexts/NodeContext";
 import { createNodeStore } from "../../stores/NodeStore";
 import { EditorUiProvider } from "../editor_ui";

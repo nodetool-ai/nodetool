@@ -88,7 +88,8 @@ const tileStyles = (theme: Theme) =>
       alignItems: "center",
       justifyContent: "center",
       "& > svg": {
-        fontSize: ICON_SIZE.lg
+        fontSize: ICON_SIZE.lg,
+        "--nt-icon-size": `${ICON_SIZE.lg}px`
       }
     },
     ".tile-label": {

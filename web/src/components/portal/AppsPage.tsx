@@ -1,4 +1,4 @@
-import AppsOutlinedIcon from "@mui/icons-material/AppsOutlined";
+import { AppsOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
@@ -89,7 +89,7 @@ const OwnAppCard = memo(function OwnAppCard({
         >
           <PortalCardThumbnail
             locator={null}
-            fallback={<AppsOutlinedIcon sx={{ fontSize: ICON_SIZE.lg }} />}
+            fallback={<AppsOutlinedIcon size="lg" />}
           />
           <span className="portal-card-body">
             <PortalCardTitle>{title}</PortalCardTitle>
@@ -176,7 +176,7 @@ const ExampleAppGridCard = memo(function ExampleAppGridCard({
         >
           <PortalCardThumbnail
             locator={app.thumbnailUrl}
-            fallback={<AppsOutlinedIcon sx={{ fontSize: ICON_SIZE.lg }} />}
+            fallback={<AppsOutlinedIcon size="lg" />}
           />
           <span className="portal-card-body">
             <PortalCardTitle>{app.name}</PortalCardTitle>

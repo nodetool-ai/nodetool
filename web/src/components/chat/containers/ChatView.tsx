@@ -17,8 +17,7 @@ import {
   LanguageModel,
   TodoItem
 } from "../../../stores/ApiTypes";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
+import { AddOutlinedIcon as AddIcon, ContentCopyIcon } from "@nodetool-ai/ui/icons";
 import {
   FlexColumn,
   FlexRow,

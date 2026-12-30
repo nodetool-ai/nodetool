@@ -4,7 +4,7 @@ import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import { memo, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
+import { ForumOutlinedIcon } from "@nodetool-ai/ui/icons";
 import {
   Caption,
   Card,

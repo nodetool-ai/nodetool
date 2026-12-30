@@ -16,7 +16,7 @@
 
 import React, { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import ClosedCaptionOutlinedIcon from "@mui/icons-material/ClosedCaptionOutlined";
+import { ClosedCaptionOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import type { CaptionStyle, TimelineClip } from "@nodetool-ai/timeline";
 

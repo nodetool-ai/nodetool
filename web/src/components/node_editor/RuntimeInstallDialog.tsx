@@ -25,9 +25,7 @@ import {
   getSpacingPx,
   ICON_SIZE
 } from "../ui_primitives";
-import DownloadOutlinedIcon from "@mui/icons-material/DownloadOutlined";
-import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutline";
-import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
+import { DownloadOutlinedIcon, CheckCircleOutlineIcon, ErrorOutlineIcon } from "@nodetool-ai/ui/icons";
 import {
   RUNTIME_LABELS,
   ensureRuntimeStatuses,

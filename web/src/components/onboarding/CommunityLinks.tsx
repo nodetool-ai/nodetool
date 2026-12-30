@@ -8,8 +8,7 @@
 
 import { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import GitHubIcon from "@mui/icons-material/GitHub";
-import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
+import { GitHubIcon, ForumOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import { Caption, EditorButton, FlexRow, GAP } from "../ui_primitives";
 import { DISCORD_INVITE_URL, GITHUB_REPO_URL } from "../../config/constants";

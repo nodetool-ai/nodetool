@@ -15,8 +15,7 @@ import {
   EmptyState,
   LoadingSpinner
 } from "../ui_primitives";
-import FolderIcon from "@mui/icons-material/FolderOutlined";
-import NavigateIcon from "@mui/icons-material/NavigateNext";
+import { FolderOutlinedIcon as FolderIcon, NavigateNextIcon as NavigateIcon } from "@nodetool-ai/ui/icons";
 import { AssetWithPath } from "../../stores/ApiTypes";
 import { useAssetSelection } from "../../hooks/assets/useAssetSelection";
 import useContextMenuStore from "../../stores/ContextMenuStore";

@@ -17,10 +17,7 @@
 
 import React, { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import MoreHorizIcon from "@mui/icons-material/MoreHoriz";
-import PlayArrowIcon from "@mui/icons-material/PlayArrow";
-import PauseIcon from "@mui/icons-material/Pause";
-import LinkOutlinedIcon from "@mui/icons-material/LinkOutlined";
+import { MoreHorizIcon, PlayArrowIcon, PauseIcon, LinkOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import {
   BORDER_RADIUS,

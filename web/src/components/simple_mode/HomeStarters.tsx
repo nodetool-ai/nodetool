@@ -6,9 +6,7 @@
 import { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
-import MusicNoteOutlinedIcon from "@mui/icons-material/MusicNoteOutlined";
-import VideocamOutlinedIcon from "@mui/icons-material/VideocamOutlined";
+import { ImageOutlinedIcon, MusicNoteOutlinedIcon, VideocamOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import type { CreateKind } from "../../stores/CreateViewStore";
 import { openPageTab } from "../workspace/openPageTab";

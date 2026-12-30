@@ -1,12 +1,7 @@
 import { useState } from "react";
 import type { ReactNode } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
-import HistoryIcon from "@mui/icons-material/History";
-import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
-import TuneIcon from "@mui/icons-material/Tune";
-import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
+import { AddOutlinedIcon as AddIcon, AutoAwesomeOutlinedIcon, HistoryIcon, MovieOutlinedIcon, TuneIcon, ImageOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { Box } from "../components/ui_primitives/Box";
 import { BORDER_RADIUS } from "../components/ui_primitives/tokens";
 import { Button } from "../components/ui_primitives/muiReexports";

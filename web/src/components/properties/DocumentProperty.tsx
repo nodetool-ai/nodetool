@@ -1,5 +1,5 @@
 import { memo, useCallback, useState } from "react";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
+import { OpenInNewIcon } from "@nodetool-ai/ui/icons";
 import { useLocation, useNavigate } from "react-router-dom";
 import { queryClient } from "../../queryClient";
 import { trpcClient } from "../../trpc/client";

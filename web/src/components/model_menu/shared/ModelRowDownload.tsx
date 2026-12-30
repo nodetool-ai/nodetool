@@ -1,6 +1,6 @@
 import React, { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import DownloadIcon from "@mui/icons-material/Download";
+import { DownloadIcon } from "@nodetool-ai/ui/icons";
 
 import { EditorButton, Tooltip } from "../../ui_primitives";
 import {

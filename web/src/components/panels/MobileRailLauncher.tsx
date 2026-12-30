@@ -4,7 +4,7 @@ import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import React, { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import MenuOutlinedIcon from "@mui/icons-material/MenuOutlined";
+import { MenuOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import { usePanelStore } from "../../stores/PanelStore";
 import {
@@ -48,6 +48,7 @@ const browseButtonStyles = (theme: Theme) =>
       ...reducedMotion({ transition: MOTION.none }),
       "& svg": {
         fontSize: ICON_SIZE.sm,
+        "--nt-icon-size": `${ICON_SIZE.sm}px`,
         color: theme.vars.palette.text.secondary,
         flexShrink: 0
       }

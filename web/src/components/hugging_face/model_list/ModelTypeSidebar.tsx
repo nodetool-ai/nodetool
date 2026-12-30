@@ -12,7 +12,7 @@ import {
   ListItemRow,
   Text
 } from "../../ui_primitives";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
+import { OpenInNewIcon } from "@nodetool-ai/ui/icons";
 import { IconForType } from "../../../config/IconForType";
 import { prettifyModelType } from "../../../utils/modelFormatting";
 import { useModels } from "./useModels";

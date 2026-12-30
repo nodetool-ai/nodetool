@@ -6,9 +6,7 @@ import useMediaQuery from "@mui/material/useMediaQuery";
 import { memo, useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate, useSearchParams } from "react-router-dom";
-import ArrowBackRoundedIcon from "@mui/icons-material/ArrowBackRounded";
-import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
-import PlayArrowRoundedIcon from "@mui/icons-material/PlayArrowRounded";
+import { ArrowBackRoundedIcon, CheckRoundedIcon, PlayArrowRoundedIcon } from "@nodetool-ai/ui/icons";
 import Logo from "../Logo";
 import {
   BORDER_RADIUS,
@@ -177,6 +175,7 @@ const styles = (theme: Theme) =>
     },
     ".tut-learn li svg": {
       fontSize: ICON_SIZE.md,
+      "--nt-icon-size": `${ICON_SIZE.md}px`,
       marginTop: 2,
       flexShrink: 0,
       color: theme.vars.palette.success.main

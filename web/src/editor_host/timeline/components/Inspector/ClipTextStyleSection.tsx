@@ -9,7 +9,7 @@
 
 import React, { memo, useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import TitleOutlinedIcon from "@mui/icons-material/TitleOutlined";
+import { TitleOutlinedIcon } from "@nodetool-ai/ui/icons";
 import type { ClipTextStyle, ShapeFill, TimelineClip } from "@nodetool-ai/timeline";
 
 import { useTimelineStore } from "../../TimelineStore";

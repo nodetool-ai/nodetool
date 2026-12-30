@@ -44,22 +44,7 @@ import type {
   Shot,
   ShotModelRef
 } from "@nodetool-ai/protocol";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import SearchOutlinedIcon from "@mui/icons-material/SearchOutlined";
-import TuneIcon from "@mui/icons-material/Tune";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import SlideshowIcon from "@mui/icons-material/Slideshow";
-import PlayCircleOutlineIcon from "@mui/icons-material/PlayCircleOutline";
-import NotesOutlinedIcon from "@mui/icons-material/NotesOutlined";
-import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
-import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
-import DeleteOutlinedIcon from "@mui/icons-material/DeleteOutlined";
-import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
-import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
-import StopOutlinedIcon from "@mui/icons-material/StopOutlined";
-import ViewModuleOutlinedIcon from "@mui/icons-material/ViewModuleOutlined";
-import ViewAgendaOutlinedIcon from "@mui/icons-material/ViewAgendaOutlined";
-import ViewTimelineOutlinedIcon from "@mui/icons-material/ViewTimelineOutlined";
+import { AddOutlinedIcon as AddIcon, SearchOutlinedIcon, TuneIcon, AutoAwesomeIcon, SlideshowIcon, PlayCircleOutlineIcon, NotesOutlinedIcon, MovieOutlinedIcon, ArrowDropDownIcon, DeleteOutlinedIcon, DescriptionOutlinedIcon, ImageOutlinedIcon, StopOutlinedIcon, ViewModuleOutlinedIcon, ViewAgendaOutlinedIcon, ViewTimelineOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { useMediaQuery } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 
@@ -313,6 +298,7 @@ const addShotCardSx = {
   color: "text.secondary",
   cursor: "pointer",
   font: "inherit",
+  "--nt-icon-size": "var(--nt-space-xxl)",
   "&:hover": {
     borderColor: "primary.main",
     color: "text.primary",

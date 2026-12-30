@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
-import RestoreIcon from "@mui/icons-material/Restore";
+import { RestoreIcon } from "@nodetool-ai/ui/icons";
 
 import {
   Caption, CONTROL, Dialog, FlexColumn, FlexRow, SPACING, Text, ToolbarIconButton

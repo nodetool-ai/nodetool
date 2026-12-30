@@ -2,11 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
 import { useMutation } from "@tanstack/react-query";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
-import MoreVertIcon from "@mui/icons-material/MoreVert";
-import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
-import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
+import { AutoAwesomeIcon, CloseOutlinedIcon as CloseIcon, MoreVertIcon, AccountTreeOutlinedIcon, VisibilityOutlinedIcon } from "@nodetool-ai/ui/icons";
 import {
   parseApplicationDocument,
   type AppDocument

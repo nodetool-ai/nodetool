@@ -21,8 +21,7 @@ import {
   ListItemButton,
   VirtualList
 } from "../ui_primitives";
-import DownloadIcon from "@mui/icons-material/Download";
-import CheckIcon from "@mui/icons-material/Check";
+import { DownloadIcon, CheckIcon } from "@nodetool-ai/ui/icons";
 import FavoriteStar from "./FavoriteStar";
 import DefaultModelPin from "./DefaultModelPin";
 import RecommendedDownloadRow from "./shared/RecommendedDownloadRow";

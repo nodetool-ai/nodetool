@@ -3,13 +3,7 @@ import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import { useMediaQuery } from "@mui/material";
-import AddOutlinedIcon from "@mui/icons-material/AddOutlined";
-import ArrowBackOutlinedIcon from "@mui/icons-material/ArrowBackOutlined";
-import ChevronRightOutlinedIcon from "@mui/icons-material/ChevronRightOutlined";
-import ExpandMoreOutlinedIcon from "@mui/icons-material/ExpandMoreOutlined";
-import FullscreenOutlinedIcon from "@mui/icons-material/FullscreenOutlined";
-import HomeOutlinedIcon from "@mui/icons-material/HomeOutlined";
-import MenuOutlinedIcon from "@mui/icons-material/MenuOutlined";
+import { AddOutlinedIcon, ArrowBackOutlinedIcon, ChevronRightOutlinedIcon, ExpandMoreOutlinedIcon, FullscreenOutlinedIcon, HomeOutlinedIcon, MenuOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -718,7 +712,8 @@ const mobileLauncherStyles = (theme: Theme) =>
       backgroundColor: theme.vars.palette.action.hover
     },
     "& svg": {
-      fontSize: "var(--fontSizeBig)"
+      fontSize: "var(--fontSizeBig)",
+      "--nt-icon-size": "var(--fontSizeBig)"
     },
     "&.active": {
       backgroundColor: theme.vars.palette.primary.main,
@@ -740,7 +735,7 @@ const MOBILE_ROW_SX = {
     minWidth: ICON_SIZE.lg,
     justifyContent: "center",
     color: "text.secondary",
-    "& svg": { fontSize: ICON_SIZE.md }
+    "& svg": { fontSize: ICON_SIZE.md, "--nt-icon-size": `${ICON_SIZE.md}px` }
   }
 } as const;
 

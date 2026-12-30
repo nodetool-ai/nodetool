@@ -10,19 +10,7 @@ import { resolveGameInputBindings, type GameDocument3D, type GameRenderFrame3D }
 import { attachGameMouseInput } from "@nodetool-ai/game-renderer";
 import type { GameDocumentOp3D } from "@nodetool-ai/game-runtime";
 import type { GameRenderer3D } from "@nodetool-ai/game-renderer/browser3d";
-import CenterFocusStrongOutlinedIcon from "@mui/icons-material/CenterFocusStrongOutlined";
-import FlightOutlinedIcon from "@mui/icons-material/FlightOutlined";
-import GridOnIcon from "@mui/icons-material/GridOn";
-import GridViewOutlinedIcon from "@mui/icons-material/GridViewOutlined";
-import LayersOutlinedIcon from "@mui/icons-material/LayersOutlined";
-import MyLocationOutlinedIcon from "@mui/icons-material/MyLocationOutlined";
-import OpenInFullIcon from "@mui/icons-material/OpenInFull";
-import OpenWithIcon from "@mui/icons-material/OpenWith";
-import PublicOutlinedIcon from "@mui/icons-material/PublicOutlined";
-import SportsEsportsOutlinedIcon from "@mui/icons-material/SportsEsportsOutlined";
-import ThreeSixtyIcon from "@mui/icons-material/ThreeSixty";
-import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
-import VerticalAlignBottomOutlinedIcon from "@mui/icons-material/VerticalAlignBottomOutlined";
+import { CenterFocusStrongOutlinedIcon, FlightOutlinedIcon, GridOnIcon, GridViewOutlinedIcon, LayersOutlinedIcon, MyLocationOutlinedIcon, OpenInFullIcon, OpenWithIcon, PublicOutlinedIcon, SportsEsportsOutlinedIcon, ThreeSixtyIcon, TuneOutlinedIcon, VerticalAlignBottomOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { useGameViewportSettings3DStore, GAME_SNAP_LIMITS_3D } from "../../../stores/game/GameViewportSettings3DStore";
 import {
   BORDER_RADIUS, Box, Caption, ToolbarDivider, FlexColumn, FlexRow, FONT_SIZE_SANS, LabeledSwitch, Label, NumericField, Popover, SPACING,

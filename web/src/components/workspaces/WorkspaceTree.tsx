@@ -11,8 +11,7 @@ import { Box, EditorButton, Skeleton, BORDER_RADIUS, MOTION, SPACING, getSpacing
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import FolderOpenIcon from "@mui/icons-material/FolderOpen";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
+import { FolderOpenIcon, OpenInNewIcon } from "@nodetool-ai/ui/icons";
 import { RefreshButton } from "../ui_primitives";
 import { useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
 import { usePanelStore } from "../../stores/PanelStore";
@@ -169,6 +168,7 @@ const treeListStyles = (theme: Theme) =>
     },
     ".row-icon": {
       fontSize: "var(--fontSizeNormal)",
+      "--nt-icon-size": "var(--fontSizeNormal)",
       color: theme.vars.palette.text.secondary,
       flexShrink: 0,
       transition: MOTION.transform

@@ -62,7 +62,7 @@ const ModelMenuNavItem: React.FC<ModelMenuNavItemProps> = ({
         icon={
           <FlexRow
             align="center"
-            sx={{ "& svg, & img": { width: 14, height: 14 } }}
+            sx={{ "& svg, & img": { width: 14, height: 14, "--nt-icon-size": "14px" } }}
           >
             {icon}
           </FlexRow>
@@ -104,7 +104,7 @@ const ModelMenuNavItem: React.FC<ModelMenuNavItemProps> = ({
           flexShrink: 0,
           color: dimmed ? "text.disabled" : "text.secondary",
           opacity: dimmed ? 0.6 : 1,
-          "& svg, & img": { width: 16, height: 16 }
+          "& svg, & img": { width: 16, height: 16, "--nt-icon-size": "16px" }
         }}
       >
         {icon}

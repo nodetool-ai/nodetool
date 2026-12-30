@@ -9,7 +9,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { $addUpdateTag, HISTORY_PUSH_TAG } from "lexical";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
-import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
+import { ArrowUpwardIcon } from "@nodetool-ai/ui/icons";
 import type { StoryboardMarkdownEntities, StoryboardMarkdownResult } from "@nodetool-ai/protocol";
 
 import { useStoryboardTextAssist } from "../useStoryboardTextAssist";

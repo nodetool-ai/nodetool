@@ -2,10 +2,7 @@ import { useId, useMemo, useState, type ReactElement, type ReactNode } from "rea
 import { useTranslation } from "react-i18next";
 import { useTheme, type Theme } from "@mui/material/styles";
 import { useStore } from "zustand";
-import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
-import ErrorRoundedIcon from "@mui/icons-material/ErrorRounded";
-import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
-import WarningRoundedIcon from "@mui/icons-material/WarningRounded";
+import { AutoAwesomeOutlinedIcon, ErrorRoundedIcon, InfoOutlinedIcon, WarningRoundedIcon } from "@nodetool-ai/ui/icons";
 
 import { getGameConsoleStore } from "../../../../stores/game/GameConsoleStore";
 import DockPanelHeader from "../../../dock/DockPanelHeader";

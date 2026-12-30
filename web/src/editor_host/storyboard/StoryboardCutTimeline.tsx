@@ -8,8 +8,7 @@
 
 import React, { memo, useCallback, useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import OpenInNewOutlinedIcon from "@mui/icons-material/OpenInNewOutlined";
-import SyncOutlinedIcon from "@mui/icons-material/SyncOutlined";
+import { OpenInNewOutlinedIcon, SyncOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import { useStoryboardStore } from "./StoryboardStore";
 import {

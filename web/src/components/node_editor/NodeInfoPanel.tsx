@@ -6,7 +6,7 @@ import { memo, useMemo, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { shallow } from "zustand/shallow";
 import { Tooltip, Text, EditorButton, PanelHeader, Box, MOTION, BORDER_RADIUS, SHADOW, SPACING, getSpacingPx } from "../ui_primitives";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
+import { OpenInNewIcon } from "@nodetool-ai/ui/icons";
 import { useReactFlow, useViewport, type Node } from "@xyflow/react";
 import useNodeMenuStore from "../../stores/NodeMenuStore";
 import useMetadataStore from "../../stores/MetadataStore";

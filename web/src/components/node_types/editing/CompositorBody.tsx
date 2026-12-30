@@ -24,8 +24,7 @@ import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import type { Edge } from "@xyflow/react";
-import ImageIcon from "@mui/icons-material/Image";
-import EditIcon from "@mui/icons-material/EditOutlined";
+import { ImageIcon, EditOutlinedIcon as EditIcon } from "@nodetool-ai/ui/icons";
 import {
   type BlendMode,
   BLEND_MODES,

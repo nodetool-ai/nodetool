@@ -21,9 +21,7 @@ import {
   getSpacingPx,
   ICON_SIZE
 } from "../ui_primitives";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import DeleteIcon from "@mui/icons-material/DeleteOutline";
-import FolderOpenIcon from "@mui/icons-material/FolderOpen";
+import { AddOutlinedIcon as AddIcon, DeleteOutlineIcon as DeleteIcon, FolderOpenIcon } from "@nodetool-ai/ui/icons";
 import { DeleteButton, ColorSwatch } from "../ui_primitives";
 import {
   useColorPickerStore,
@@ -261,7 +259,7 @@ const SwatchPanel: React.FC<SwatchPanelProps> = ({
               tabIndex={0}
               aria-label={t("i18n-cont-color-07.swatches.saveCurrentColorAsSwatch")}
             >
-              <AddIcon sx={{ fontSize: ICON_SIZE.sm }} />
+              <AddIcon size="sm" />
             </FlexRow>
           </Tooltip>
         </FlexRow>

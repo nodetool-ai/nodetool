@@ -11,9 +11,7 @@
 
 import React, { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import TvIcon from "@mui/icons-material/Tv";
-import TuneIcon from "@mui/icons-material/Tune";
-import LayersIcon from "@mui/icons-material/Layers";
+import { TvIcon, TuneIcon, LayersIcon } from "@nodetool-ai/ui/icons";
 import type { Layer } from "@nodetool-ai/sketch-editor/model";
 import type { LayerWorkflowBinding } from "@nodetool-ai/image-editor";
 import ErrorBanner from "../../../../components/support/ErrorBanner";

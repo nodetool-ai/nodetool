@@ -1,6 +1,6 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import FolderIcon from "@mui/icons-material/FolderOutlined";
+import { FolderOutlinedIcon as FolderIcon } from "@nodetool-ai/ui/icons";
 
 import { Caption, FlexRow, SPACING, getSpacingPx } from "../ui_primitives";
 import { NodeData } from "../../stores/NodeData";

@@ -19,11 +19,7 @@ import {
   SPACING,
   selectableRowStyles
 } from "../../ui_primitives";
-import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
-import BoltIcon from "@mui/icons-material/Bolt";
-import CheckIcon from "@mui/icons-material/Check";
-import BlockIcon from "@mui/icons-material/Block";
-import StopIcon from "@mui/icons-material/Stop";
+import { ErrorOutlineIcon, BoltIcon, CheckIcon, BlockIcon, StopIcon } from "@nodetool-ai/ui/icons";
 
 import { Job, Asset } from "../../../stores/ApiTypes";
 import { useWorkflow } from "../../../serverState/useWorkflow";

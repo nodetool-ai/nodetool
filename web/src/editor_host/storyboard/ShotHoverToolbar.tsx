@@ -12,20 +12,7 @@
 
 import React, { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
-import ArrowBackIcon from "@mui/icons-material/ArrowBack";
-import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
-import DeleteOutlinedIcon from "@mui/icons-material/DeleteOutlined";
-import DownloadIcon from "@mui/icons-material/Download";
-import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
-import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
-import LastPageIcon from "@mui/icons-material/LastPage";
-import MoreVertIcon from "@mui/icons-material/MoreVert";
-import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
-import PlayArrowOutlinedIcon from "@mui/icons-material/PlayArrowOutlined";
-import StopOutlinedIcon from "@mui/icons-material/StopOutlined";
-import UploadOutlinedIcon from "@mui/icons-material/UploadOutlined";
+import { AccountTreeOutlinedIcon, ArrowBackIcon, ArrowForwardIcon, ContentCopyIcon, DeleteOutlinedIcon, DownloadIcon, EditOutlinedIcon, ImageOutlinedIcon, LastPageIcon, MoreVertIcon, MovieOutlinedIcon, PlayArrowOutlinedIcon, StopOutlinedIcon, UploadOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import { useInStudio } from "../../studio/StudioContext";
 import { SendToWorkflowMenu } from "../../components/workflows/SendToWorkflowMenu";
@@ -113,8 +100,6 @@ const pinnedRowSx = { ...rowSx, opacity: 1 } as const;
 const coarseHiddenInlineSx = {
   "@media (pointer: coarse)": { display: "none" }
 } as const;
-
-const iconSx = { fontSize: "1em" } as const;
 
 /** Selecting or opening the shot belongs to the card. These are their own actions. */
 const swallowEvent = (event: React.SyntheticEvent): void => {
@@ -212,7 +197,7 @@ export const ShotHoverToolbar: React.FC<ShotHoverToolbarProps> = ({
       {hasMenu && (
         <ToolbarIconButton
           ref={setMoreButton}
-          icon={<MoreVertIcon sx={iconSx} />}
+          icon={<MoreVertIcon />}
           tooltip={t("screens4_17.storyboard.shotHoverToolbar.actions")}
           ariaLabel={t("screens4_17.storyboard.shotHoverToolbar.actions")}
           aria-haspopup="menu"

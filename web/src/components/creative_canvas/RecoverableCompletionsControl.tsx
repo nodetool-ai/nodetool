@@ -7,7 +7,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useTheme } from "@mui/material/styles";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
+import { AutoAwesomeIcon } from "@nodetool-ai/ui/icons";
 
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
 import { useMediaUrl } from "./mediaStore";

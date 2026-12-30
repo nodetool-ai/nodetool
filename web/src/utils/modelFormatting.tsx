@@ -2,7 +2,7 @@ import type { JSX } from "react";
 import { UnifiedModel } from "../stores/ApiTypes";
 import { formatByteSize } from "./formatUtils";
 import ModelIcon from "../icons/data_types/nodetool/model.svg";
-import PetsIcon from "@mui/icons-material/Pets";
+import { PetsIcon } from "@nodetool-ai/ui/icons";
 import { SPACING, getSpacingPx, ICON_SIZE } from "../components/ui_primitives";
 
 export const prettifyModelType = (type: string): JSX.Element | string => {

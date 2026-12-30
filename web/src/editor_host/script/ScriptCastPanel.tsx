@@ -2,10 +2,7 @@
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import PersonAddIcon from "@mui/icons-material/PersonAddAlt";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
-import MicNoneIcon from "@mui/icons-material/MicNone";
-import TuneIcon from "@mui/icons-material/Tune";
+import { PersonAddAltIcon as PersonAddIcon, DeleteOutlineIcon, MicNoneIcon, TuneIcon } from "@nodetool-ai/ui/icons";
 import {
   Box,
   FlexColumn,

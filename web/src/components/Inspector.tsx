@@ -11,7 +11,7 @@ import type { Theme } from "@mui/material/styles";
 import { NodeMetadata, TypeMetadata, Property } from "../stores/ApiTypes";
 import { findOutputHandle } from "../utils/handleUtils";
 import { normalizeDynamicSlot, slotType } from "../utils/dynamicSlots";
-import WarningAmberOutlinedIcon from "@mui/icons-material/WarningAmberOutlined";
+import { WarningAmberOutlinedIcon } from "@nodetool-ai/ui/icons";
 import isEqual from "../utils/isEqual";
 import { areNodesEqualIgnoringPosition } from "../utils/nodeEquality";
 import { EditorUiProvider } from "./editor_ui";
@@ -103,7 +103,8 @@ const styles = (theme: Theme) =>
       "& .icon-container svg, & svg": {
         width: 16,
         height: 16,
-        fontSize: ICON_SIZE.sm
+        fontSize: ICON_SIZE.sm,
+        "--nt-icon-size": `${ICON_SIZE.sm}px`
       }
     },
     ".inspector-head-text": {
@@ -159,7 +160,7 @@ const styles = (theme: Theme) =>
       padding: 0,
       opacity: 0.55,
       "&:hover": { opacity: 1, backgroundColor: "transparent" },
-      "& svg": { fontSize: "var(--fontSizeSmall)" }
+      "& svg": { fontSize: "var(--fontSizeSmall)", "--nt-icon-size": "var(--fontSizeSmall)" }
     },
     ".inspector-head-close": {
       paddingTop: getSpacingPx(SPACING.micro),

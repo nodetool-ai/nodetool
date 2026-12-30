@@ -1,7 +1,7 @@
 import React, { useCallback, useState, memo } from "react";
 import { useTranslation } from "react-i18next";
 import { Caption, ToolbarIconButton, Box, SPACING, getSpacingPx, ICON_SIZE } from "../../ui_primitives";
-import RefreshIcon from "@mui/icons-material/Refresh";
+import { RefreshIcon } from "@nodetool-ai/ui/icons";
 import { useNodeStoreRef } from "../../../contexts/NodeContext";
 import { BASE_URL } from "../../../stores/BASE_URL";
 import { resolveFalSchemaClient } from "../../../utils/falDynamicSchema";
@@ -143,7 +143,7 @@ export const FalSchemaLoader: React.FC<FalSchemaLoaderProps> = memo(({
           }
         }}
       >
-        <RefreshIcon sx={{ fontSize: ICON_SIZE.sm }} />
+        <RefreshIcon size="sm" />
       </ToolbarIconButton>
       {error && (
         <Caption

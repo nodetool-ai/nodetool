@@ -7,12 +7,7 @@
 
 import React, { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import ArrowDownwardIcon from "@mui/icons-material/ArrowDownwardOutlined";
-import ArrowUpwardIcon from "@mui/icons-material/ArrowUpwardOutlined";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
-import RemoveIcon from "@mui/icons-material/RemoveOutlined";
-import ViewModuleOutlinedIcon from "@mui/icons-material/ViewModuleOutlined";
+import { AddOutlinedIcon as AddIcon, ArrowDownwardOutlinedIcon as ArrowDownwardIcon, ArrowUpwardOutlinedIcon as ArrowUpwardIcon, DeleteOutlineIcon, RemoveOutlinedIcon as RemoveIcon, ViewModuleOutlinedIcon } from "@nodetool-ai/ui/icons";
 import {
   DEFAULT_BEAT_DURATION_SECONDS,
   formatBeatTimecode,

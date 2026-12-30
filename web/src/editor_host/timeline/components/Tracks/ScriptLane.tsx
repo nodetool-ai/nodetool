@@ -13,7 +13,7 @@
 import React, { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { styled } from "@mui/material/styles";
-import GraphicEqIcon from "@mui/icons-material/GraphicEq";
+import { GraphicEqIcon } from "@nodetool-ai/ui/icons";
 import { useShallow } from "zustand/react/shallow";
 import { MOTION, BORDER_RADIUS, FONT_SIZE_SANS, FONT_SIZE_MONO, FONT_WEIGHT, SPACING, getSpacingPx } from "../../../../components/ui_primitives";
 
@@ -120,7 +120,7 @@ const HeaderCell = styled("div")(({ theme }) => ({
   fontSize: FONT_SIZE_SANS.caption,
   fontWeight: FONT_WEIGHT.semibold,
   letterSpacing: "0.06em",
-  "& svg": { fontSize: 15, color: theme.vars.palette.primary.main }
+  "& svg": { fontSize: 15, "--nt-icon-size": "15px", color: theme.vars.palette.primary.main }
 }));
 
 export const ScriptLaneHeader: React.FC = () => {

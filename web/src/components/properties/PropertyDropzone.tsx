@@ -7,7 +7,7 @@ import { Asset } from "../../stores/ApiTypes";
 import { useFileDrop } from "../../hooks/handlers/useFileDrop";
 import { useDragOverState } from "../../hooks/handlers/useDragOverState";
 import { Tooltip, ToolbarIconButton, MOTION, SPACING, BORDER_RADIUS, Z_INDEX, getSpacingPx, dropZoneSurfaceStyle } from "../ui_primitives";
-import FolderOpenIcon from "@mui/icons-material/FolderOpen";
+import { FolderOpenIcon } from "@nodetool-ai/ui/icons";
 import ImageDimensions from "../node/ImageDimensions";
 import { useTheme } from "@mui/material/styles";
 import AssetViewer from "../assets/AssetViewer";

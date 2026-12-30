@@ -1,6 +1,6 @@
 import { type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
-import AutoFixHighOutlinedIcon from "@mui/icons-material/AutoFixHighOutlined";
+import { AutoFixHighOutlinedIcon } from "@nodetool-ai/ui/icons";
 import {
   AudioEditor,
   type AudioAgentHandler,

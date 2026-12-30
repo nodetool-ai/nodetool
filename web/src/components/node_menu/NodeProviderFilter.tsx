@@ -1,6 +1,6 @@
 import React, { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
+import { ArrowDropDownIcon } from "@nodetool-ai/ui/icons";
 
 import { Chip, ContextMenu, MenuItemPrimitive } from "../ui_primitives";
 
@@ -83,7 +83,8 @@ const NodeProviderFilterImpl: React.FC<NodeProviderFilterProps> = ({
             textOverflow: "ellipsis",
             whiteSpace: "nowrap"
           },
-          "& .MuiSvgIcon-root": { fontSize: "var(--fontSizeBig)" }
+          "--nt-icon-size": "var(--fontSizeBig)",
+          "& .MuiSvgIcon-root, & .nt-icon": { fontSize: "var(--fontSizeBig)" }
         }}
       />
       <ContextMenu

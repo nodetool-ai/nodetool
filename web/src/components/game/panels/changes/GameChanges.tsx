@@ -1,8 +1,6 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
-import ChatBubbleOutlineIcon from "@mui/icons-material/ChatBubbleOutline";
-import UndoIcon from "@mui/icons-material/Undo";
+import { AutoAwesomeOutlinedIcon, ChatBubbleOutlineIcon, UndoIcon } from "@nodetool-ai/ui/icons";
 import type { AnyGameDocument as GameDocument } from "@nodetool-ai/protocol";
 import { applyAnyGameOps as applyGameOps, type AnyGameDocumentOp as GameDocumentOp } from "@nodetool-ai/game-runtime";
 

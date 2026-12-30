@@ -3,16 +3,7 @@
  */
 
 import { useRef, useState } from "react";
-import NearMeOutlinedIcon from "@mui/icons-material/NearMeOutlined";
-import PanToolOutlinedIcon from "@mui/icons-material/PanToolOutlined";
-import TitleIcon from "@mui/icons-material/Title";
-import StickyNote2OutlinedIcon from "@mui/icons-material/StickyNote2Outlined";
-import GestureIcon from "@mui/icons-material/Gesture";
-import ArrowOutwardIcon from "@mui/icons-material/ArrowOutward";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import AddPhotoAlternateOutlinedIcon from "@mui/icons-material/AddPhotoAlternateOutlined";
-import FitScreenOutlinedIcon from "@mui/icons-material/FitScreenOutlined";
-import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
+import { NearMeOutlinedIcon, PanToolOutlinedIcon, TitleIcon, StickyNote2OutlinedIcon, GestureIcon, ArrowOutwardIcon, AutoAwesomeIcon, AddPhotoAlternateOutlinedIcon, FitScreenOutlinedIcon, ForumOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import { useCanvasStageHandleRef } from "./CanvasStageContext";
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";

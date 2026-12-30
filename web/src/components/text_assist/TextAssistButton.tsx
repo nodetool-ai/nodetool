@@ -12,8 +12,7 @@
 import React, { memo, useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
-import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
+import { AutoAwesomeOutlinedIcon, ArrowUpwardIcon } from "@nodetool-ai/ui/icons";
 
 import useGlobalChatStore from "../../stores/GlobalChatStore";
 import LanguageModelSelect from "../properties/LanguageModelSelect";

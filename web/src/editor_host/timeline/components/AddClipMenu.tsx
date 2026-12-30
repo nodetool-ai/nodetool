@@ -20,10 +20,7 @@ import { useTranslation } from "react-i18next";
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import ArrowBackIcon from "@mui/icons-material/ArrowBack";
-import ViewInArIcon from "@mui/icons-material/ViewInAr";
-import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
-import CategoryOutlinedIcon from "@mui/icons-material/CategoryOutlined";
+import { ArrowBackIcon, ViewInArIcon, TuneOutlinedIcon, CategoryOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import ErrorBanner from "../../../components/support/ErrorBanner";
 import {

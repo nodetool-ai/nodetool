@@ -1,8 +1,6 @@
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
-import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
-import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
-import PlayArrowOutlinedIcon from "@mui/icons-material/PlayArrowOutlined";
+import { VisibilityOutlinedIcon, EditOutlinedIcon, PlayArrowOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import {
   useWorkspaceTabsStore,

@@ -12,7 +12,7 @@
  */
 
 import { memo, useCallback } from "react";
-import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
+import { DashboardOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import ErrorBanner from "../../components/support/ErrorBanner";
 import {

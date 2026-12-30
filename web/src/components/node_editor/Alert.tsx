@@ -78,7 +78,8 @@ export const styles = (theme: Theme, inspectorWidth = 0) =>
         paddingTop: getSpacingPx(SPACING.micro),
         opacity: 0.92,
         "& svg": {
-          fontSize: "var(--fontSizeBig)"
+          fontSize: "var(--fontSizeBig)",
+          "--nt-icon-size": "var(--fontSizeBig)"
         }
       },
       "& .MuiAlert-action": {

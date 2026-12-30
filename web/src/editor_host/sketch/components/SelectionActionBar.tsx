@@ -24,9 +24,7 @@ import React, {
 import { useTranslation } from "react-i18next";
 import { keyframes } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
-import TuneIcon from "@mui/icons-material/Tune";
+import { AutoAwesomeIcon, DeleteOutlineIcon, TuneIcon } from "@nodetool-ai/ui/icons";
 
 import {
   BORDER_RADIUS,

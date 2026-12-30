@@ -1,7 +1,7 @@
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import KeyRoundedIcon from "@mui/icons-material/KeyRounded";
+import { KeyRoundedIcon } from "@nodetool-ai/ui/icons";
 import { AlertBanner, EditorButton, SPACING } from "../../ui_primitives";
 
 interface ModeProviderSetupBannerProps {

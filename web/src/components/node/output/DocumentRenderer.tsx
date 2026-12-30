@@ -22,13 +22,7 @@ import { useTheme, type Theme } from "@mui/material/styles";
 import { useInRouterContext, useLocation, useNavigate } from "react-router-dom";
 import ReactMarkdown, { defaultUrlTransform, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
-import ArticleOutlinedIcon from "@mui/icons-material/ArticleOutlined";
-import CodeOutlinedIcon from "@mui/icons-material/CodeOutlined";
-import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
-import FileDownloadOutlinedIcon from "@mui/icons-material/FileDownloadOutlined";
-import FullscreenIcon from "@mui/icons-material/Fullscreen";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
-import PictureAsPdfOutlinedIcon from "@mui/icons-material/PictureAsPdfOutlined";
+import { ArticleOutlinedIcon, CodeOutlinedIcon, DescriptionOutlinedIcon, FileDownloadOutlinedIcon, FullscreenIcon, OpenInNewIcon, PictureAsPdfOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import type { Document } from "../../../stores/ApiTypes";
 import {

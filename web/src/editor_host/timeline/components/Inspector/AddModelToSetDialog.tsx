@@ -6,7 +6,7 @@
 
 import React, { memo, useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import UploadFileOutlinedIcon from "@mui/icons-material/UploadFileOutlined";
+import { UploadFileOutlinedIcon } from "@nodetool-ai/ui/icons";
 import type { Vec3 } from "@nodetool-ai/model3d";
 import { useAssetStore } from "../../../../stores/AssetStore";
 import { useNotificationStore } from "../../../../stores/NotificationStore";

@@ -10,7 +10,7 @@
 import { memo, type MouseEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { SxProps, Theme } from "@mui/material/styles";
-import ExtensionOutlinedIcon from "@mui/icons-material/ExtensionOutlined";
+import { ExtensionOutlinedIcon } from "@nodetool-ai/ui/icons";
 import ReportBugButton from "./ReportBugButton";
 import { AlertBanner, CloseButton, EditorButton, FlexRow, GAP } from "../ui_primitives";
 import {

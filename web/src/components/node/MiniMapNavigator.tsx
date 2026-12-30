@@ -27,8 +27,7 @@ import {
   Z_INDEX,
   ICON_SIZE
 } from "../ui_primitives";
-import PaletteIcon from "@mui/icons-material/Palette";
-import LegendToggleIcon from "@mui/icons-material/LegendToggle";
+import { PaletteIcon, LegendToggleIcon } from "@nodetool-ai/ui/icons";
 
 const minimapStyle = {
   position: "absolute" as const,
@@ -204,7 +203,7 @@ const MiniMapNavigator: React.FC = () => {
                   }
                 }}
               >
-                <LegendToggleIcon sx={{ fontSize: ICON_SIZE.sm }} />
+                <LegendToggleIcon size="sm" />
               </ToolbarIconButton>
             )}
             <ToolbarIconButton
@@ -221,7 +220,7 @@ const MiniMapNavigator: React.FC = () => {
                 }
               }}
             >
-              <PaletteIcon sx={{ fontSize: ICON_SIZE.sm }} />
+              <PaletteIcon size="sm" />
             </ToolbarIconButton>
           </FlexRow>
         </div>

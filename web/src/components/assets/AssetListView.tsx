@@ -17,8 +17,7 @@ import { AssetGroupIcon } from "./assetGroupIcons";
 import AssetFileStatus from "./AssetFileStatus";
 import { colorForType } from "../../config/data_types";
 import { useAssetGridStore } from "../../stores/AssetGridStore";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import VideoFileIcon from "@mui/icons-material/VideoFile";
+import { ExpandMoreIcon, VideoFileIcon } from "@nodetool-ai/ui/icons";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import {
@@ -175,6 +174,7 @@ const styles = (theme: Theme) =>
     },
     ".asset-item-thumbnail-fallback": {
       fontSize: ICON_SIZE.sm,
+      "--nt-icon-size": `${ICON_SIZE.sm}px`,
       color: theme.vars.palette.text.secondary
     },
     ".asset-item-name": {

@@ -2,13 +2,7 @@
 import { memo, useCallback, useEffect, useRef, useState, useId } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import CheckCircleRoundedIcon from "@mui/icons-material/CheckCircleRounded";
-import ErrorOutlineRoundedIcon from "@mui/icons-material/ErrorOutlineRounded";
-import LoginIcon from "@mui/icons-material/Login";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
-import KeyRoundedIcon from "@mui/icons-material/KeyRounded";
-import ExpandMoreRoundedIcon from "@mui/icons-material/ExpandMoreRounded";
-import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
+import { CheckCircleRoundedIcon, ErrorOutlineRoundedIcon, LoginIcon, OpenInNewIcon, KeyRoundedIcon, ExpandMoreRoundedIcon, SettingsOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import {
   AlertBanner,

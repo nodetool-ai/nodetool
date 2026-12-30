@@ -12,8 +12,7 @@
 
 import React, { memo, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import ClearIcon from "@mui/icons-material/Clear";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import { ClearIcon, ExpandMoreIcon } from "@nodetool-ai/ui/icons";
 import type { SxProps, Theme } from "@mui/material/styles";
 
 import {

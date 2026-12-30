@@ -19,12 +19,7 @@ import {
 } from "../ui_primitives";
 import { useStore, useReactFlow } from "@xyflow/react";
 import { useTheme } from "@mui/material/styles";
-import CenterFocusStrongIcon from "@mui/icons-material/CenterFocusStrong";
-import FilterCenterFocusIcon from "@mui/icons-material/FilterCenterFocus";
-import LabelOutlinedIcon from "@mui/icons-material/LabelOutlined";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import RemoveIcon from "@mui/icons-material/Remove";
-import MapIcon from "@mui/icons-material/Map";
+import { CenterFocusStrongIcon, FilterCenterFocusIcon, LabelOutlinedIcon, AddOutlinedIcon as AddIcon, RemoveIcon, MapIcon } from "@nodetool-ai/ui/icons";
 import { useMiniMapStore } from "../../stores/MiniMapStore";
 import { getShortcutTooltip } from "../../config/shortcuts";
 
@@ -181,7 +176,7 @@ const ViewportStatusIndicator: React.FC<ViewportStatusIndicatorProps> = ({
         sx={containerSx}
       >
         <ToolbarIconButton
-          icon={<RemoveIcon sx={{ fontSize: ICON_SIZE.sm }} />}
+          icon={<RemoveIcon size="sm" />}
           tooltip={getShortcutTooltip("zoomOut")}
           tooltipPlacement="top"
           onClick={handleZoomOut}
@@ -212,7 +207,7 @@ const ViewportStatusIndicator: React.FC<ViewportStatusIndicatorProps> = ({
         </Tooltip>
 
         <ToolbarIconButton
-          icon={<AddIcon sx={{ fontSize: ICON_SIZE.sm }} />}
+          icon={<AddIcon size="sm" />}
           tooltip={getShortcutTooltip("zoomIn")}
           tooltipPlacement="top"
           onClick={handleZoomIn}
@@ -231,7 +226,7 @@ const ViewportStatusIndicator: React.FC<ViewportStatusIndicatorProps> = ({
         />
 
         <ToolbarIconButton
-          icon={<CenterFocusStrongIcon sx={{ fontSize: ICON_SIZE.sm }} />}
+          icon={<CenterFocusStrongIcon size="sm" />}
           tooltip={getShortcutTooltip("fitView")}
           tooltipPlacement="top"
           onClick={handleFitView}
@@ -241,7 +236,7 @@ const ViewportStatusIndicator: React.FC<ViewportStatusIndicatorProps> = ({
         />
 
         <ToolbarIconButton
-          icon={<FilterCenterFocusIcon sx={{ fontSize: ICON_SIZE.sm }} />}
+          icon={<FilterCenterFocusIcon size="sm" />}
           tooltip={t("i18n-next32.viewportStatus.fitSelection")}
           tooltipPlacement="top"
           onClick={handleFitSelection}
@@ -251,7 +246,7 @@ const ViewportStatusIndicator: React.FC<ViewportStatusIndicatorProps> = ({
         />
 
         <ToolbarIconButton
-          icon={<MapIcon sx={{ fontSize: ICON_SIZE.sm }} />}
+          icon={<MapIcon size="sm" />}
           tooltip={t("i18n-cont-panels-12.toolbar.miniMap")}
           tooltipPlacement="top"
           onClick={toggleMiniMap}
@@ -265,7 +260,7 @@ const ViewportStatusIndicator: React.FC<ViewportStatusIndicatorProps> = ({
 
         {onTogglePortLabels ? (
           <ToolbarIconButton
-            icon={<LabelOutlinedIcon sx={{ fontSize: ICON_SIZE.sm }} />}
+            icon={<LabelOutlinedIcon size="sm" />}
             tooltip={showPortLabels ? t("i18n-next32.viewportStatus.hidePortLabels") : t("i18n-next32.viewportStatus.showPortLabels")}
             tooltipPlacement="top"
             onClick={onTogglePortLabels}

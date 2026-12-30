@@ -22,12 +22,7 @@ import { useTranslation } from "react-i18next";
 import type { TimelineClip } from "@nodetool-ai/timeline";
 import { shotRenderMode } from "@nodetool-ai/protocol";
 import type { Shot } from "@nodetool-ai/protocol";
-import MovieCreationOutlinedIcon from "@mui/icons-material/MovieCreationOutlined";
-import LinkOffOutlinedIcon from "@mui/icons-material/LinkOffOutlined";
-import OpenInNewOutlinedIcon from "@mui/icons-material/OpenInNewOutlined";
-import CallSplitOutlinedIcon from "@mui/icons-material/CallSplitOutlined";
-import EditNoteOutlinedIcon from "@mui/icons-material/EditNoteOutlined";
-import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
+import { MovieCreationOutlinedIcon, LinkOffOutlinedIcon, OpenInNewOutlinedIcon, CallSplitOutlinedIcon, EditNoteOutlinedIcon, ViewInArOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import {
   useTimelineStore,

@@ -3,15 +3,7 @@ import React, { memo, useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
-import DeleteOutlineOutlinedIcon from "@mui/icons-material/DeleteOutlineOutlined";
-import PermMediaOutlinedIcon from "@mui/icons-material/PermMediaOutlined";
-import ScheduleOutlinedIcon from "@mui/icons-material/ScheduleOutlined";
-import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
-import LayersOutlinedIcon from "@mui/icons-material/LayersOutlined";
-import AnimationOutlinedIcon from "@mui/icons-material/AnimationOutlined";
-import PaletteOutlinedIcon from "@mui/icons-material/PaletteOutlined";
-import AutoFixHighOutlinedIcon from "@mui/icons-material/AutoFixHighOutlined";
-import MovieCreationOutlinedIcon from "@mui/icons-material/MovieCreationOutlined";
+import { DeleteOutlineOutlinedIcon, PermMediaOutlinedIcon, ScheduleOutlinedIcon, FolderOutlinedIcon, LayersOutlinedIcon, AnimationOutlinedIcon, PaletteOutlinedIcon, AutoFixHighOutlinedIcon, MovieCreationOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import { DEFAULT_MODEL3D_STYLE, hasTimeRemap, type TimelineClip } from "@nodetool-ai/timeline";
 import { useShallow } from "zustand/react/shallow";

@@ -1,6 +1,6 @@
 import React, { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import AccountTreeIcon from "@mui/icons-material/AccountTree";
+import { AccountTreeIcon } from "@nodetool-ai/ui/icons";
 import { Box, Caption, FlexColumn, FlexRow, MOTION, ICON_SIZE, Tooltip } from "../../ui_primitives";
 import { useNodes } from "../../../contexts/NodeContext";
 import { useOpenSubgraph } from "../../../hooks/nodes/useOpenSubgraph";
@@ -130,7 +130,7 @@ export const SubgraphNodeContent: React.FC<SubgraphNodeContentProps> = memo(
             }}
           >
             <FlexRow gap={0.5} align="center">
-              <AccountTreeIcon sx={{ fontSize: ICON_SIZE.xs }} />
+              <AccountTreeIcon size="xs" />
               <Caption>{t("i18n-next82.node.subgraph.openLabel")}</Caption>
             </FlexRow>
             <Caption>

@@ -7,9 +7,7 @@
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
-import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
+import { AutoAwesomeIcon, EditOutlinedIcon, VisibilityOutlinedIcon } from "@nodetool-ai/ui/icons";
 import {
   convertOutsideWrite,
   identifyBlocks,

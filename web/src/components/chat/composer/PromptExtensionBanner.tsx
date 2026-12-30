@@ -5,7 +5,7 @@
  */
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
-import ExtensionOutlinedIcon from "@mui/icons-material/ExtensionOutlined";
+import { ExtensionOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import { AlertBanner, EditorButton } from "../../ui_primitives";
 import {

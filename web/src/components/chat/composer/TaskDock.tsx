@@ -12,9 +12,7 @@ import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import RadioButtonUncheckedIcon from "@mui/icons-material/RadioButtonUnchecked";
-import CheckCircleIcon from "@mui/icons-material/CheckCircle";
-import ExpandLessIcon from "@mui/icons-material/ExpandLess";
+import { RadioButtonUncheckedIcon, CheckCircleIcon, ExpandLessIcon } from "@nodetool-ai/ui/icons";
 import {
   BORDER_RADIUS,
   Collapse,
@@ -163,6 +161,7 @@ const styles = (theme: Theme) =>
     ".task-dock-chevron": {
       flexShrink: 0,
       fontSize: FONT_SIZE_SANS.title,
+      "--nt-icon-size": FONT_SIZE_SANS.title,
       color: theme.vars.palette.text.secondary,
       transition: MOTION.transform,
       ...reducedMotion({ transition: "none" })

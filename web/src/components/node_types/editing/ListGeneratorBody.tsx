@@ -48,8 +48,7 @@ import { NodeOutputs } from "../../node/NodeOutputs";
 import HandleColumn from "../../node/HandleColumn";
 import NodeModelChips from "../../node/NodeModelChips";
 import NodeProgress from "../../node/NodeProgress";
-import FormatListNumberedRoundedIcon from "@mui/icons-material/FormatListNumberedRounded";
-import ChevronRightRoundedIcon from "@mui/icons-material/ChevronRightRounded";
+import { FormatListNumberedRoundedIcon, ChevronRightRoundedIcon } from "@nodetool-ai/ui/icons";
 
 import useResultsStore from "../../../stores/ResultsStore";
 import useWorkflowRunsStore from "../../../stores/WorkflowRunsStore";
@@ -193,6 +192,7 @@ const styles = (theme: Theme) =>
     ".list-chevron": {
       flexShrink: 0,
       fontSize: theme.fontSizeNormal,
+      "--nt-icon-size": theme.fontSizeNormal,
       color: theme.vars.palette.text.secondary,
       transition: MOTION.transform,
       ...reducedMotion({ transition: MOTION.none })
@@ -284,7 +284,7 @@ const ListGeneratorBodyInner: React.FC<BespokeBodyProps> = ({
         <HandleColumn id={id} properties={inputProperties} layout="stacked" />
       )}
       <div className="list-header">
-        <FormatListNumberedRoundedIcon sx={{ fontSize: ICON_SIZE.xs }} />
+        <FormatListNumberedRoundedIcon size="xs" />
         <span>
           {items.length === 0
             ? isRunning

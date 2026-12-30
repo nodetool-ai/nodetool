@@ -10,10 +10,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import AddOutlinedIcon from "@mui/icons-material/AddOutlined";
-import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
-import HomeOutlinedIcon from "@mui/icons-material/HomeOutlined";
-import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
+import { AddOutlinedIcon, FolderOutlinedIcon, HomeOutlinedIcon, ArrowForwardIcon } from "@nodetool-ai/ui/icons";
 
 import ErrorBanner from "../support/ErrorBanner";
 import {

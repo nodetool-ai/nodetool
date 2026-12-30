@@ -10,11 +10,7 @@ import React, {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme, type Theme } from "@mui/material/styles";
-import FolderIcon from "@mui/icons-material/FolderOutlined";
-import FileIcon from "@mui/icons-material/InsertDriveFile";
-import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
-import CreateNewFolderIcon from "@mui/icons-material/CreateNewFolder";
-import EditIcon from "@mui/icons-material/EditOutlined";
+import { FolderOutlinedIcon as FolderIcon, InsertDriveFileIcon as FileIcon, ArrowUpwardIcon, CreateNewFolderIcon, EditOutlinedIcon as EditIcon } from "@nodetool-ai/ui/icons";
 import { RichTreeView } from "@mui/x-tree-view/RichTreeView";
 import { TreeViewBaseItem } from "@mui/x-tree-view/models";
 import { useVirtualizer } from "@tanstack/react-virtual";

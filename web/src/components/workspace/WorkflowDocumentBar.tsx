@@ -11,16 +11,7 @@ import { useTranslation } from "react-i18next";
 import { useMediaQuery } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 import { useShallow } from "zustand/react/shallow";
-import BoltIcon from "@mui/icons-material/Bolt";
-import DownloadIcon from "@mui/icons-material/Download";
-import LinearScaleIcon from "@mui/icons-material/LinearScale";
-import AccountTreeIcon from "@mui/icons-material/AccountTree";
-import DashboardCustomizeOutlinedIcon from "@mui/icons-material/DashboardCustomizeOutlined";
-import DataObjectOutlinedIcon from "@mui/icons-material/DataObjectOutlined";
-import SettingsOutlinedIcon from "@mui/icons-material/SettingsOutlined";
-import TerminalIcon from "@mui/icons-material/Terminal";
-import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
-import HistoryIcon from "@mui/icons-material/History";
+import { BoltIcon, DownloadIcon, LinearScaleIcon, AccountTreeIcon, DashboardCustomizeOutlinedIcon, DataObjectOutlinedIcon, SettingsOutlinedIcon, TerminalIcon, TuneOutlinedIcon, HistoryIcon } from "@nodetool-ai/ui/icons";
 
 import { useNodes, useTemporalNodes } from "../../contexts/NodeContext";
 import { useWorkflowManager } from "../../contexts/WorkflowManagerContext";

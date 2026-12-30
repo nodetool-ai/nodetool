@@ -37,9 +37,7 @@ import {
   AlertBanner
 } from "../ui_primitives";
 import type { StatusType } from "../ui_primitives";
-import BoltIcon from "@mui/icons-material/Bolt";
-import VisibilityIcon from "@mui/icons-material/Visibility";
-import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
+import { BoltIcon, VisibilityIcon, VisibilityOffIcon } from "@nodetool-ai/ui/icons";
 import { useNodes } from "../../contexts/NodeContext";
 import type { NodeStoreState } from "../../stores/NodeStore";
 import {

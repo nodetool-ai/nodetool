@@ -4,10 +4,7 @@ import React, { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Puck, useGetPuck, type Data } from "@puckeditor/core";
 import "../../../styles/vendor/puck.css";
 import "./puckTheme.css";
-import SaveIcon from "@mui/icons-material/Save";
-import PhoneIphoneIcon from "@mui/icons-material/PhoneIphone";
-import TabletMacIcon from "@mui/icons-material/TabletMac";
-import AspectRatioIcon from "@mui/icons-material/AspectRatio";
+import { SaveIcon, PhoneIphoneIcon, TabletMacIcon, AspectRatioIcon } from "@nodetool-ai/ui/icons";
 
 import { Workflow } from "../../../stores/ApiTypes";
 import { NodeContext } from "../../../contexts/NodeContext";
@@ -109,9 +106,9 @@ const PreviewWidthToggle: React.FC<{
       if (next) onChange(next);
     }}
   >
-    <ToggleOption value="phone" aria-label={t("i18n-next115.appBuilder.previewWidth.phone")} title={t("i18n-next115.appBuilder.previewWidth.phone")} icon={<PhoneIphoneIcon sx={{ fontSize: ICON_SIZE.sm }} />} />
-    <ToggleOption value="tablet" aria-label={t("i18n-next115.appBuilder.previewWidth.tablet")} title={t("i18n-next115.appBuilder.previewWidth.tablet")} icon={<TabletMacIcon sx={{ fontSize: ICON_SIZE.sm }} />} />
-    <ToggleOption value="fit" aria-label={t("i18n-next115.appBuilder.previewWidth.fit")} title={t("i18n-next115.appBuilder.previewWidth.fit")} icon={<AspectRatioIcon sx={{ fontSize: ICON_SIZE.sm }} />} />
+    <ToggleOption value="phone" aria-label={t("i18n-next115.appBuilder.previewWidth.phone")} title={t("i18n-next115.appBuilder.previewWidth.phone")} icon={<PhoneIphoneIcon size="sm" />} />
+    <ToggleOption value="tablet" aria-label={t("i18n-next115.appBuilder.previewWidth.tablet")} title={t("i18n-next115.appBuilder.previewWidth.tablet")} icon={<TabletMacIcon size="sm" />} />
+    <ToggleOption value="fit" aria-label={t("i18n-next115.appBuilder.previewWidth.fit")} title={t("i18n-next115.appBuilder.previewWidth.fit")} icon={<AspectRatioIcon size="sm" />} />
   </ToggleGroup>
   );
 };

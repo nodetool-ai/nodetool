@@ -10,9 +10,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import GroupsIcon from "@mui/icons-material/Groups";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import MovieRoundedIcon from "@mui/icons-material/MovieRounded";
+import { GroupsIcon, AutoAwesomeIcon, MovieRoundedIcon } from "@nodetool-ai/ui/icons";
 import {
   AlertBanner,
   EditorButton,

@@ -4,8 +4,7 @@
 import React, { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import RefreshIcon from "@mui/icons-material/Refresh";
-import AddPhotoAlternateIcon from "@mui/icons-material/AddPhotoAlternate";
+import { RefreshIcon, AddPhotoAlternateIcon } from "@nodetool-ai/ui/icons";
 
 import {
   Dialog,

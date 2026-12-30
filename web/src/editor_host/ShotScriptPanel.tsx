@@ -14,8 +14,7 @@
 import React, { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Shot } from "@nodetool-ai/protocol";
-import GraphicEqIcon from "@mui/icons-material/GraphicEq";
-import PlayArrowIcon from "@mui/icons-material/PlayArrow";
+import { GraphicEqIcon, PlayArrowIcon } from "@nodetool-ai/ui/icons";
 
 import ErrorBanner from "../components/support/ErrorBanner";
 import {

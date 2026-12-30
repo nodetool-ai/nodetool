@@ -1,6 +1,6 @@
 import React, { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import Check from "@mui/icons-material/Check";
+import { CheckIcon as Check, DownloadIcon } from "@nodetool-ai/ui/icons";
 import {
   Chip,
   CopyButton,
@@ -10,7 +10,6 @@ import {
   LoadingSpinner,
   Tooltip
 } from "../../ui_primitives";
-import DownloadIcon from "@mui/icons-material/Download";
 
 import {
   HuggingFaceLink,

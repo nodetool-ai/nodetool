@@ -3,9 +3,7 @@ import { memo, useCallback, useState, type ChangeEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTheme } from "@mui/material/styles";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import DeleteIcon from "@mui/icons-material/DeleteOutline";
-import ExtensionOutlinedIcon from "@mui/icons-material/ExtensionOutlined";
+import { AddOutlinedIcon as AddIcon, DeleteOutlineIcon as DeleteIcon, ExtensionOutlinedIcon } from "@nodetool-ai/ui/icons";
 import {
   MCP_SERVER_ID_PATTERN,
   MCP_TOOL_PREFIX,
@@ -211,7 +209,7 @@ const ServerRow = memo(function ServerRow({
             color: theme.vars.palette.text.secondary
           }}
         >
-          <ExtensionOutlinedIcon sx={{ fontSize: ICON_SIZE.lg }} />
+          <ExtensionOutlinedIcon size="lg" />
         </FlexRow>
         <FlexColumn gap={SPACING.micro} sx={{ flex: 1, minWidth: 0 }}>
           <FlexRow align="center" gap={SPACING.xs} wrap>

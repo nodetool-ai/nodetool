@@ -22,7 +22,7 @@ import React, {
 import { useTranslation } from "react-i18next";
 import { useMediaQuery } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
-import CheckIcon from "@mui/icons-material/Check";
+import { CheckIcon } from "@nodetool-ai/ui/icons";
 
 import {
   AlertBanner,

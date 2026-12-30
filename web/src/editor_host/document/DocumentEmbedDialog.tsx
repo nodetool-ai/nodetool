@@ -15,8 +15,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import UploadFileOutlinedIcon from "@mui/icons-material/UploadFileOutlined";
-import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
+import { UploadFileOutlinedIcon, ViewInArOutlinedIcon } from "@nodetool-ai/ui/icons";
 import {
   embedKindFromContentType,
   isSystemEntityMetadata,

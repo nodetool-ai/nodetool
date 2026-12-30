@@ -2,10 +2,7 @@ import React, { memo } from "react";
 import { Text, FlexRow, Card, Chip } from "../ui_primitives";
 import { CalendarEvent, Datetime } from "../../stores/ApiTypes";
 import { formatDateTime } from "../../utils/formatUtils";
-import EventIcon from "@mui/icons-material/Event";
-import LocationOnIcon from "@mui/icons-material/LocationOn";
-import NotesIcon from "@mui/icons-material/Notes";
-import AccessTimeIcon from "@mui/icons-material/AccessTime";
+import { EventIcon, LocationOnIcon, NotesIcon, AccessTimeIcon } from "@nodetool-ai/ui/icons";
 import { isString } from "../../utils/typePredicates";
 
 interface CalendarEventViewProps {

@@ -7,8 +7,7 @@
 import React, { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { keyframes } from "@emotion/react";
-import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
-import PriorityHighRoundedIcon from "@mui/icons-material/PriorityHighRounded";
+import { CheckRoundedIcon, PriorityHighRoundedIcon } from "@nodetool-ai/ui/icons";
 import type { Theme } from "@mui/material/styles";
 import {
   isOperationRunning,

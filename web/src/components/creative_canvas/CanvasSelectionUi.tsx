@@ -7,25 +7,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { StageSlotContext } from "@nodetool-ai/canvas-stage";
 import { useTheme } from "@mui/material/styles";
-import AspectRatioIcon from "@mui/icons-material/CropOriginal";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutline";
-import BlockIcon from "@mui/icons-material/Block";
-import BrushIcon from "@mui/icons-material/Brush";
-import CompareIcon from "@mui/icons-material/Compare";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
-import DisplaySettingsIcon from "@mui/icons-material/DisplaySettings";
-import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
-import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
-import MergeTypeIcon from "@mui/icons-material/MergeType";
-import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
-import SelectAllIcon from "@mui/icons-material/SelectAll";
-import ShuffleIcon from "@mui/icons-material/Shuffle";
-import StopRoundedIcon from "@mui/icons-material/StopRounded";
-import VideoLibraryIcon from "@mui/icons-material/VideoLibraryOutlined";
-import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
-import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
+import { CropOriginalIcon as AspectRatioIcon, AutoAwesomeIcon, CheckCircleOutlineIcon, BlockIcon, BrushIcon, CompareIcon, DeleteOutlineIcon, DisplaySettingsIcon, EditOutlinedIcon, ImageOutlinedIcon, MergeTypeIcon, MovieOutlinedIcon, OpenInNewIcon, SelectAllIcon, ShuffleIcon, StopRoundedIcon, VideoLibraryOutlinedIcon as VideoLibraryIcon, ArrowUpwardIcon, ForumOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
 import { CanvasAgentAlerts, CanvasAgentStatus } from "./CanvasAgentOverlay";

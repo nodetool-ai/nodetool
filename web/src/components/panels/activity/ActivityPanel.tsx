@@ -1,7 +1,7 @@
 /** @jsxImportSource @emotion/react */
 import { memo, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import ClearAllIcon from "@mui/icons-material/ClearAll";
+import { ClearAllIcon } from "@nodetool-ai/ui/icons";
 import {
   AutoGrid,
   Box,

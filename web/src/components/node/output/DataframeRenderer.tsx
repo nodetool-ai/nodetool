@@ -3,7 +3,7 @@ import { css } from "@emotion/react";
 import { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ToolbarIconButton, MOTION, BORDER_RADIUS, Z_INDEX, getSpacingPx, SPACING } from "../../ui_primitives";
-import OpenInFullIcon from "@mui/icons-material/OpenInFull";
+import { OpenInFullIcon } from "@nodetool-ai/ui/icons";
 import isEqual from "../../../utils/isEqual";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
@@ -99,7 +99,8 @@ const styles = (theme: Theme) =>
       }
     },
     ".dataframe-action-buttons .MuiIconButton-root svg": {
-      fontSize: "var(--fontSizeNormal)"
+      fontSize: "var(--fontSizeNormal)",
+      "--nt-icon-size": "var(--fontSizeNormal)"
     }
   });
 

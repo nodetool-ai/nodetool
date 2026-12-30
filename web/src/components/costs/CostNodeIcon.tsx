@@ -3,14 +3,7 @@
  * each cost table row.
  */
 import React from "react";
-import SubjectIcon from "@mui/icons-material/Subject";
-import GraphicEqIcon from "@mui/icons-material/GraphicEq";
-import ImageIcon from "@mui/icons-material/Image";
-import OpenInFullIcon from "@mui/icons-material/OpenInFull";
-import ContentCutIcon from "@mui/icons-material/ContentCut";
-import ChatBubbleOutlineIcon from "@mui/icons-material/ChatBubbleOutline";
-import ScatterPlotIcon from "@mui/icons-material/ScatterPlot";
-import type { SvgIconProps } from "@mui/material/SvgIcon";
+import { type IconComponent, type IconProps, SubjectIcon, GraphicEqIcon, ImageIcon, OpenInFullIcon, ContentCutIcon, ChatBubbleOutlineIcon, ScatterPlotIcon } from "@nodetool-ai/ui/icons";
 
 import type { NodeCategory } from "./costsData";
 
@@ -22,10 +15,10 @@ const ICONS = {
   background: ContentCutIcon,
   llm: ChatBubbleOutlineIcon,
   embedding: ScatterPlotIcon
-} satisfies Record<NodeCategory, React.ComponentType<SvgIconProps>>;
+} satisfies Record<NodeCategory, IconComponent>;
 
 export const CostNodeIcon: React.FC<
-  { category: NodeCategory } & SvgIconProps
+  { category: NodeCategory } & IconProps
 > = ({ category, ...props }) => {
   const Icon = ICONS[category] ?? SubjectIcon;
   return <Icon {...props} />;

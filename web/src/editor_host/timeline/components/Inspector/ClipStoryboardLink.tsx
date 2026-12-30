@@ -12,7 +12,7 @@
 
 import { memo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import LinkOutlinedIcon from "@mui/icons-material/LinkOutlined";
+import { LinkOutlinedIcon } from "@nodetool-ai/ui/icons";
 import type { TimelineClip } from "@nodetool-ai/timeline";
 
 import {

@@ -9,9 +9,7 @@
 import { memo, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
-import EditIcon from "@mui/icons-material/EditOutlined";
-import PersonOutlineIcon from "@mui/icons-material/PersonOutline";
+import { DeleteOutlineIcon, EditOutlinedIcon as EditIcon, PersonOutlineIcon } from "@nodetool-ai/ui/icons";
 import type { Entity } from "@nodetool-ai/protocol";
 
 import {

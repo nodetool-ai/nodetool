@@ -2,7 +2,7 @@
 import { css } from "@emotion/react";
 import React, { memo, useMemo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import ImageIcon from "@mui/icons-material/Image";
+import { ImageIcon } from "@nodetool-ai/ui/icons";
 import { Asset } from "../../stores/ApiTypes";
 import {
   DeleteButton,
@@ -173,7 +173,8 @@ const styles = (theme: Theme) =>
       zIndex: Z_INDEX.base,
       color: theme.vars.palette.grey[400],
       opacity: 0.6,
-      fontSize: "2.5em"
+      fontSize: "2.5em",
+      "--nt-icon-size": "2.5em"
     },
     p: {
       fontSize: theme.fontSizeSmaller,

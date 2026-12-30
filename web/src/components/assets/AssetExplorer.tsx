@@ -2,7 +2,7 @@
 import { css } from "@emotion/react";
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
-import PermMediaOutlinedIcon from "@mui/icons-material/PermMediaOutlined";
+import { PermMediaOutlinedIcon } from "@nodetool-ai/ui/icons";
 import AssetGrid from "./AssetGrid";
 import StorageAnalytics from "./StorageAnalytics";
 import {
@@ -59,7 +59,7 @@ const AssetExplorer: React.FC = memo(() => {
 
   return (
     <PageLayout
-      icon={<PermMediaOutlinedIcon sx={{ fontSize: ICON_SIZE.lg }} />}
+      icon={<PermMediaOutlinedIcon size="lg" />}
       title={t("explorer.title")}
       subtitle={t("explorer.subtitle")}
       docsTopic="assets"

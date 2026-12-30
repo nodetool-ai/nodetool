@@ -2,7 +2,7 @@
 import React, { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import RocketLaunchOutlinedIcon from "@mui/icons-material/RocketLaunchOutlined";
+import { RocketLaunchOutlinedIcon } from "@nodetool-ai/ui/icons";
 import {
   Caption,
   FlexColumn,
@@ -167,7 +167,7 @@ const ModelOnboarding: React.FC<ModelOnboardingProps> = ({ onDownload }) => {
             color: theme.vars.palette.primary.main
           }}
         >
-          <RocketLaunchOutlinedIcon sx={{ fontSize: ICON_SIZE.lg }} />
+          <RocketLaunchOutlinedIcon size="lg" />
         </FlexRow>
         <FlexColumn gap={SPACING.micro}>
           <Text size="big" weight={600}>

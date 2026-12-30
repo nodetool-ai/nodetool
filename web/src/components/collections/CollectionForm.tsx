@@ -17,7 +17,7 @@ import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import { CollectionCreate } from "../../stores/ApiTypes";
 import { trpcClient } from "../../trpc/client";
-import AddCircleOutlineIcon from "@mui/icons-material/AddCircleOutline";
+import { AddCircleOutlineIcon } from "@nodetool-ai/ui/icons";
 import EmbeddingModelSelect from "../properties/EmbeddingModelSelect";
 import { useTranslation } from "react-i18next";
 

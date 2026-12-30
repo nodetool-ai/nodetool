@@ -1,7 +1,7 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { Tooltip, EditorButton, SPACING, getSpacingPx } from "../ui_primitives";
-import FolderIcon from "@mui/icons-material/FolderOutlined";
+import { FolderOutlinedIcon as FolderIcon } from "@nodetool-ai/ui/icons";
 import { TOOLTIP_DESCRIPTION_DELAY } from "../../config/constants";
 import { resolveStaticMediaUri } from "../../utils/resolveMediaUri";
 import huggingfaceColorIcon from "../../icons/providers/huggingface-color.svg";

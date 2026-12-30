@@ -2,8 +2,7 @@
 import React, { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import Check from "@mui/icons-material/Check";
-import DownloadIcon from "@mui/icons-material/Download";
+import { CheckIcon as Check, DownloadIcon } from "@nodetool-ai/ui/icons";
 import {
   Box,
   FlexRow,

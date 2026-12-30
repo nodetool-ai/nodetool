@@ -15,7 +15,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
+import { AutoAwesomeOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import { useWorkflowManager } from "../../contexts/WorkflowManagerContext";
 import { useEditVideoAsset } from "../../hooks/useEditVideoAsset";

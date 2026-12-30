@@ -1,7 +1,7 @@
 import React, { memo, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
-import AnnouncementIcon from "@mui/icons-material/Announcement";
+import { AnnouncementIcon, FolderOutlinedIcon as FolderOutlined, DownloadingIcon } from "@nodetool-ai/ui/icons";
 import {
   Dialog,
   Divider,
@@ -18,8 +18,6 @@ import { DownloadProgress } from "./DownloadProgress";
 import { useTheme } from "@mui/material/styles";
 
 import isEqual from "../../utils/isEqual";
-import FolderOutlined from "@mui/icons-material/FolderOutlined";
-import DownloadingIcon from "@mui/icons-material/Downloading";
 import {
   isFileExplorerAvailable,
   openHuggingfacePath,

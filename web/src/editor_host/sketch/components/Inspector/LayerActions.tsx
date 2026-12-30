@@ -8,13 +8,7 @@ import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import { useNavigate } from "react-router-dom";
 
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
-import LockIcon from "@mui/icons-material/Lock";
-import LockOpenIcon from "@mui/icons-material/LockOpen";
-import RestartAltIcon from "@mui/icons-material/RestartAlt";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
-import PlayArrowIcon from "@mui/icons-material/PlayArrow";
-import StopIcon from "@mui/icons-material/Stop";
+import { ContentCopyIcon, LockIcon, LockOpenIcon, RestartAltIcon, OpenInNewIcon, PlayArrowIcon, StopIcon } from "@nodetool-ai/ui/icons";
 
 import { trpcClient } from "../../../../trpc/client";
 import {
@@ -75,7 +69,8 @@ const runButtonStyles = (theme: Theme) =>
     transition: `all ${MOTION.slow}`,
 
     "& svg": {
-      fontSize: 18
+      fontSize: 18,
+      "--nt-icon-size": "18px"
     },
 
     "&:hover": {

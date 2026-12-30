@@ -27,8 +27,7 @@ import { Box, CheckerDropzone, MOTION, SPACING, SHADOW, BORDER_RADIUS, getSpacin
 import { useNavigate } from "react-router-dom";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import EditIcon from "@mui/icons-material/EditOutlined";
-import BrushIcon from "@mui/icons-material/Brush";
+import { EditOutlinedIcon as EditIcon, BrushIcon } from "@nodetool-ai/ui/icons";
 import isEqual from "../../../utils/isEqual";
 import { NodeData } from "../../../stores/NodeData";
 import { NodeHeader } from "../NodeHeader";

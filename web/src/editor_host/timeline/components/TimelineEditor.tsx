@@ -77,13 +77,7 @@ import {
   exportTimelinePremiere,
   exportTimelineZip
 } from "../../../utils/timelineBundle";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import CloseOutlinedIcon from "@mui/icons-material/CloseOutlined";
-import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
-import HistoryOutlinedIcon from "@mui/icons-material/HistoryOutlined";
-import SubtitlesOutlinedIcon from "@mui/icons-material/SubtitlesOutlined";
-import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
-import PianoOutlinedIcon from "@mui/icons-material/PianoOutlined";
+import { AutoAwesomeIcon, CloseOutlinedIcon, DashboardOutlinedIcon, HistoryOutlinedIcon, SubtitlesOutlinedIcon, TuneOutlinedIcon, PianoOutlinedIcon, MovieFilterOutlinedIcon, CodeIcon } from "@nodetool-ai/ui/icons";
 
 import { TimelineDocumentBar } from "./TimelineDocumentBar";
 import { TimelineLayoutMenu } from "./TimelineLayoutMenu";
@@ -150,7 +144,6 @@ import {
   TimelineMotionPanel
 } from "./Inspector/TimelineClipPanels";
 import { SourceViewerPanel } from "./SourceViewerPanel";
-import MovieFilterOutlinedIcon from "@mui/icons-material/MovieFilterOutlined";
 import TimelineAgentPanel from "./TimelineAgentPanel";
 import TimelineVersionHistoryPanel from "./TimelineVersionHistoryPanel";
 import TimelineStoryboardPanel from "./storyboard/TimelineStoryboardPanel";
@@ -187,7 +180,6 @@ import TimelineShotPanel, {
 } from "../shot/TimelineShotPanel";
 import TimelineLinkedBoards from "./shot/TimelineLinkedBoards";
 import { useTimelineHasCode } from "../../../serverState/useTimelineCode";
-import CodeIcon from "@mui/icons-material/Code";
 import { useTimelineClipFocus } from "../hooks/useTimelineClipFocus";
 import { useWorkflowFreshnessCheck } from "../hooks/useWorkflowFreshnessCheck";
 import { useTimelineGenerationSubscriptions } from "../useGenerateClip";

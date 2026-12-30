@@ -5,7 +5,7 @@
  */
 import { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import BugReportIcon from "@mui/icons-material/BugReport";
+import { BugReportIcon } from "@nodetool-ai/ui/icons";
 import { EditorButton, Tooltip } from "../ui_primitives";
 import { openBugReport } from "../../stores/BugReportStore";
 import type { BugReportContext } from "../../utils/bugReportBundle";

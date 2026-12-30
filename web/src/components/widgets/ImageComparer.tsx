@@ -5,8 +5,7 @@ import type { Theme } from "@mui/material/styles";
 import React, { useState, useCallback, useRef, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { ToolbarIconButton, BORDER_RADIUS, SPACING, Z_INDEX, getSpacingPx } from "../ui_primitives";
-import SwapHorizIcon from "@mui/icons-material/SwapHoriz";
-import SwapVertIcon from "@mui/icons-material/SwapVert";
+import { SwapHorizIcon, SwapVertIcon } from "@nodetool-ai/ui/icons";
 import { alphaSurfaceBg } from "../../styles/AlphaSurface";
 import { formatFileSize } from "../../utils/formatUtils";
 

@@ -1,5 +1,5 @@
 import { memo } from "react";
-import ViewInArIcon from "@mui/icons-material/ViewInAr";
+import { ViewInArIcon } from "@nodetool-ai/ui/icons";
 
 import AssistantChatPanel from "../../components/chat/assistant/AssistantChatPanel";
 

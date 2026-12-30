@@ -10,9 +10,7 @@ import DataTable from "../node/DataTable/DataTable";
 import ColumnsManager from "../node/ColumnsManager";
 import DataframeEditorModal from "./DataframeEditorModal";
 import { ToolbarIconButton, EditorButton, ButtonGroup, SPACING, Z_INDEX, getSpacingPx, dropZoneSurfaceStyle } from "../ui_primitives";
-import TableRowsIcon from "@mui/icons-material/TableRows";
-import OpenInFullIcon from "@mui/icons-material/OpenInFull";
-import UploadFileIcon from "@mui/icons-material/UploadFile";
+import { TableRowsIcon, OpenInFullIcon, UploadFileIcon } from "@nodetool-ai/ui/icons";
 import isEqual from "../../utils/isEqual";
 import { removeDataframeColumn } from "../../utils/csvDataframe";
 import {
@@ -53,7 +51,8 @@ const styles = (theme: Theme) =>
       }
     },
     ".dataframe-action-buttons .MuiIconButton-root svg": {
-      fontSize: "var(--fontSizeNormal)"
+      fontSize: "var(--fontSizeNormal)",
+      "--nt-icon-size": "var(--fontSizeNormal)"
     },
     ".button-group": {
       display: "flex",
@@ -78,6 +77,7 @@ const styles = (theme: Theme) =>
     },
     "button.add-column svg": {
       fontSize: theme.fontSizeSmall,
+      "--nt-icon-size": theme.fontSizeSmall,
       marginRight: getSpacingPx(SPACING.md)
     },
     ".dropzone": {
@@ -103,6 +103,7 @@ const styles = (theme: Theme) =>
     },
     ".dropzone-content svg": {
       fontSize: "var(--fontSizeBig)",
+      "--nt-icon-size": "var(--fontSizeBig)",
       color: theme.vars.palette.grey[400]
     },
     ".dropzone-text": {

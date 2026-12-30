@@ -26,7 +26,7 @@ import {
   SHADOW,
   ICON_SIZE
 } from "../ui_primitives";
-import SearchIcon from "@mui/icons-material/Search";
+import { SearchIcon } from "@nodetool-ai/ui/icons";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import useMetadataStore from "../../stores/MetadataStore";
 import { useAutoFocusEnabled } from "../../hooks/useAutoFocusEnabled";
@@ -74,7 +74,7 @@ const quickTileStyles = (theme: Theme) =>
       alignItems: "center",
       justifyContent: "center",
       marginBottom: theme.spacing(SPACING.micro),
-      "& svg": { fontSize: "var(--fontSizeBig)" }
+      "& svg": { fontSize: "var(--fontSizeBig)", "--nt-icon-size": "var(--fontSizeBig)" }
     },
     ".tile-label": {
       fontSize: theme.fontSizeSmaller,

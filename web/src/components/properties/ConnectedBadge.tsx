@@ -1,7 +1,7 @@
 /** @jsxImportSource @emotion/react */
 import { css } from "@emotion/react";
 import { memo } from "react";
-import LinkIcon from "@mui/icons-material/Link";
+import { LinkIcon } from "@nodetool-ai/ui/icons";
 
 const badgeStyles = css({
   display: "inline-flex",
@@ -11,7 +11,8 @@ const badgeStyles = css({
   color: "var(--palette-text-secondary)",
   userSelect: "none",
   "& svg": {
-    fontSize: "var(--fontSizeNormal)"
+    fontSize: "var(--fontSizeNormal)",
+    "--nt-icon-size": "var(--fontSizeNormal)"
   }
 });
 

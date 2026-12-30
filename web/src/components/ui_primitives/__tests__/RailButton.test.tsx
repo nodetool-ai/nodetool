@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
-import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
+import { ForumOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import mockTheme from "../../../__mocks__/themeMock";
 import { RailButton } from "../RailButton";

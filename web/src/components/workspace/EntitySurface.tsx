@@ -15,13 +15,7 @@ import React, {
 import { useTranslation } from "react-i18next";
 import useMediaQuery from "@mui/material/useMediaQuery";
 import { useTheme } from "@mui/material/styles";
-import ArrowBackOutlinedIcon from "@mui/icons-material/ArrowBackOutlined";
-import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
-import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
-import FileUploadOutlinedIcon from "@mui/icons-material/FileUploadOutlined";
-import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
-import PhotoLibraryOutlinedIcon from "@mui/icons-material/PhotoLibraryOutlined";
+import { ArrowBackOutlinedIcon, AutoAwesomeOutlinedIcon, DeleteOutlineIcon, EditOutlinedIcon, FileUploadOutlinedIcon, KeyboardArrowDownIcon, PhotoLibraryOutlinedIcon } from "@nodetool-ai/ui/icons";
 import {
   AssistantToggle,
   BORDER_RADIUS,

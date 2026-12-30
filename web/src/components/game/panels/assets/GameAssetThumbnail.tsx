@@ -1,8 +1,5 @@
 import { useEffect, useState, type ReactElement } from "react";
-import AudiotrackOutlinedIcon from "@mui/icons-material/AudiotrackOutlined";
-import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
-import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
-import WallpaperOutlinedIcon from "@mui/icons-material/WallpaperOutlined";
+import { AudiotrackOutlinedIcon, ImageOutlinedIcon, ViewInArOutlinedIcon, WallpaperOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { useColorScheme, useTheme } from "@mui/material/styles";
 import type { GameAssetMediaKind } from "@nodetool-ai/protocol";
 
@@ -72,7 +69,7 @@ export default function GameAssetThumbnail({ source, mediaKind, digest, label, b
   const side = getSpacingPx(SIZE_UNITS[size]);
   const frame = { width: size === "tile" ? "100%" : side, height: side, flexShrink: 0, borderRadius: BORDER_RADIUS.sm, overflow: "hidden",
     bgcolor: "action.hover", color: "text.secondary",
-    "& svg": { fontSize: size === "row" ? TYPOGRAPHY.sans.label.fontSize : TYPOGRAPHY.sans.title.fontSize } } as const;
+    "& svg": { fontSize: size === "row" ? TYPOGRAPHY.sans.label.fontSize : TYPOGRAPHY.sans.title.fontSize, "--nt-icon-size": size === "row" ? TYPOGRAPHY.sans.label.fontSize : TYPOGRAPHY.sans.title.fontSize } } as const;
   if (mediaKind === "image" && !builtin) {
     return <ResponsiveImage locator={gameAssetLocator(source)} alt={label} preferThumbnail loading="lazy" fit="contain" sx={frame} />;
   }

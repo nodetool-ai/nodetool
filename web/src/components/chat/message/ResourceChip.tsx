@@ -9,22 +9,7 @@
  */
 
 import React, { useMemo } from "react";
-import type { SvgIconComponent } from "@mui/icons-material";
-import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
-import AppsOutlinedIcon from "@mui/icons-material/AppsOutlined";
-import BrushOutlinedIcon from "@mui/icons-material/BrushOutlined";
-import AudiotrackOutlinedIcon from "@mui/icons-material/AudiotrackOutlined";
-import ChatBubbleOutlineRoundedIcon from "@mui/icons-material/ChatBubbleOutlineRounded";
-import CodeOutlinedIcon from "@mui/icons-material/CodeOutlined";
-import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
-import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
-import InsertDriveFileOutlinedIcon from "@mui/icons-material/InsertDriveFileOutlined";
-import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
-import PictureAsPdfOutlinedIcon from "@mui/icons-material/PictureAsPdfOutlined";
-import SportsEsportsOutlinedIcon from "@mui/icons-material/SportsEsportsOutlined";
-import StorageRoundedIcon from "@mui/icons-material/StorageRounded";
-import ViewCarouselOutlinedIcon from "@mui/icons-material/ViewCarouselOutlined";
-import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
+import { type IconComponent as SvgIconComponent, AccountTreeOutlinedIcon, AppsOutlinedIcon, BrushOutlinedIcon, AudiotrackOutlinedIcon, ChatBubbleOutlineRoundedIcon, CodeOutlinedIcon, DescriptionOutlinedIcon, ImageOutlinedIcon, InsertDriveFileOutlinedIcon, MovieOutlinedIcon, PictureAsPdfOutlinedIcon, SportsEsportsOutlinedIcon, StorageRoundedIcon, ViewCarouselOutlinedIcon, ViewInArOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { parseResourceUri, type ResourceKind, type ResourceUri } from "@nodetool-ai/protocol";
 
 import { BORDER_RADIUS, Chip, SPACING, TYPOGRAPHY, getSpacingPx, Tooltip } from "../../ui_primitives";

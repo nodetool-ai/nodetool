@@ -1,7 +1,6 @@
 import React, { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
-import FilterAltOffIcon from "@mui/icons-material/FilterAltOff";
+import { ArrowDropDownIcon, FilterAltOffIcon } from "@nodetool-ai/ui/icons";
 import { ALL_PROJECTS, useAssetGridStore } from "../../stores/AssetGridStore";
 import { useAssetProjectScope } from "../../hooks/assets/useAssetProjectScope";
 import { useProjects } from "../../hooks/useProjects";

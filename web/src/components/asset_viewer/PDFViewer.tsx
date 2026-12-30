@@ -20,11 +20,7 @@ import {
   Z_INDEX,
   SHADOW
 } from "../ui_primitives";
-import NavigateBefore from "@mui/icons-material/NavigateBefore";
-import NavigateNext from "@mui/icons-material/NavigateNext";
-import ZoomIn from "@mui/icons-material/ZoomIn";
-import ZoomOut from "@mui/icons-material/ZoomOut";
-import RestartAlt from "@mui/icons-material/RestartAlt";
+import { NavigateBeforeIcon as NavigateBefore, NavigateNextIcon as NavigateNext, ZoomInIcon as ZoomIn, ZoomOutIcon as ZoomOut, RestartAltIcon as RestartAlt } from "@nodetool-ai/ui/icons";
 import { ActionButtonGroup } from "../ui_primitives";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL(

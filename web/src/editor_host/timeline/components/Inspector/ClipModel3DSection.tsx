@@ -18,11 +18,7 @@
 import React, { memo, useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
-import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
-import DiamondOutlinedIcon from "@mui/icons-material/DiamondOutlined";
-import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
-import AddBoxOutlinedIcon from "@mui/icons-material/AddBoxOutlined";
-import VideocamOutlinedIcon from "@mui/icons-material/VideocamOutlined";
+import { ViewInArOutlinedIcon, DiamondOutlinedIcon, EditOutlinedIcon, AddBoxOutlinedIcon, VideocamOutlinedIcon } from "@nodetool-ai/ui/icons";
 import type { Vec3 } from "@nodetool-ai/model3d";
 import type {
   ClipModel3DStyle,

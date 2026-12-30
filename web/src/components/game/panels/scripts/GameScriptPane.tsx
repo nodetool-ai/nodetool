@@ -3,9 +3,7 @@ import { useTranslation } from "react-i18next";
 import type { GameBehavior } from "@nodetool-ai/protocol/game.js";
 import { GAME_SCRIPT_LIFECYCLE_TYPES, GAME_SCRIPT_LIFECYCLE_TYPES_3D, GAME_SCRIPT_TYPES, GAME_SCRIPT_TYPES_3D, GAME_SCRIPT_WORLD_TYPES, GAME_SCRIPT_WORLD_TYPES_3D } from "@nodetool-ai/game-runtime";
 
-import CloseIcon from "@mui/icons-material/CloseOutlined";
-import CodeIcon from "@mui/icons-material/Code";
-import PlayArrowIcon from "@mui/icons-material/PlayArrow";
+import { CloseOutlinedIcon as CloseIcon, CodeIcon, PlayArrowIcon } from "@nodetool-ai/ui/icons";
 
 import { useMonacoEditor } from "../../../../hooks/editor/useMonacoEditor";
 import { AlertBanner, Box, Caption, CONTROL, ToolbarDivider, EditorButton, FlexColumn, FlexRow, FONT_SIZE_SANS, LoadingSpinner, SPACING, ToolbarIconButton } from "../../../ui_primitives";

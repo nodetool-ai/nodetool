@@ -47,7 +47,7 @@ import type { NodeStoreState } from "../../stores/NodeStore";
 import { useKeyPressed } from "../../stores/KeyPressedStore";
 import RunGroupButton from "./RunGroupButton";
 import BypassGroupButton from "./BypassGroupButton";
-import MoreVertIcon from "@mui/icons-material/MoreVert";
+import { MoreVertIcon } from "@nodetool-ai/ui/icons";
 import {
   Tooltip, ToolbarIconButton, Popover, FlexRow, FlexColumn,
   MOTION, BORDER_RADIUS, SPACING, SPACING_PX, CONTROL, ICON_SIZE,
@@ -161,7 +161,8 @@ const styles = (theme: Theme, minWidth: number, minHeight: number) =>
           color: theme.vars.palette.c_white
         },
         "& svg": {
-          fontSize: ICON_SIZE.lg
+          fontSize: ICON_SIZE.lg,
+          "--nt-icon-size": `${ICON_SIZE.lg}px`
         }
       },
       ".run-button": {
@@ -169,7 +170,8 @@ const styles = (theme: Theme, minWidth: number, minHeight: number) =>
         height: `${CONTROL.height.sm}px`,
         boxShadow: SHADOW(theme).sm,
         "& svg": {
-          fontSize: "var(--fontSizeBig)"
+          fontSize: "var(--fontSizeBig)",
+          "--nt-icon-size": "var(--fontSizeBig)"
         }
       }
     },

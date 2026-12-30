@@ -1,5 +1,4 @@
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
+import { AutoAwesomeIcon, LockOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { useCallback, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";

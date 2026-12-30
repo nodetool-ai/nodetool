@@ -94,7 +94,8 @@ const rootStyles = (theme: Theme, density: "compact" | "normal") =>
       height: 26,
       flexShrink: 0,
       "& svg": {
-        fontSize: "1.0625rem !important"
+        fontSize: "1.0625rem !important",
+        "--nt-icon-size": "1.0625rem"
       }
     },
     ".inspector-header-toolbar .inspector-reset-button.is-changed": {
@@ -116,7 +117,8 @@ const rootStyles = (theme: Theme, density: "compact" | "normal") =>
       height: 20
     },
     ".inspector-header-toolbar .MuiIconButton-root svg": {
-      fontSize: "var(--fontSizeSmall)"
+      fontSize: "var(--fontSizeSmall)",
+      "--nt-icon-size": "var(--fontSizeSmall)"
     },
     ".inspector-header-toolbar .inspector-supplemental-action": {
       width: 22,
@@ -126,7 +128,8 @@ const rootStyles = (theme: Theme, density: "compact" | "normal") =>
       flexShrink: 0,
       color: theme.vars.palette.common.white,
       "& svg": {
-        fontSize: "0.9375rem !important"
+        fontSize: "0.9375rem !important",
+        "--nt-icon-size": "0.9375rem"
       },
       "&:hover": {
         color: theme.vars.palette.common.white,
@@ -136,7 +139,8 @@ const rootStyles = (theme: Theme, density: "compact" | "normal") =>
     },
     ".inspector-header-toolbar .copy-button:not(.inspector-supplemental-action) svg":
       {
-        fontSize: "0.75rem !important"
+        fontSize: "0.75rem !important",
+        "--nt-icon-size": "0.75rem"
       },
     ".inspector-header-toolbar .property-visibility-toggle": {
       width: 22,
@@ -146,7 +150,8 @@ const rootStyles = (theme: Theme, density: "compact" | "normal") =>
       flexShrink: 0
     },
     ".inspector-header-toolbar .property-visibility-toggle svg": {
-      fontSize: "0.9375rem !important"
+      fontSize: "0.9375rem !important",
+      "--nt-icon-size": "0.9375rem"
     }
   });
 

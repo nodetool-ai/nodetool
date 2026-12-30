@@ -120,7 +120,8 @@ const styles = (theme: Theme) =>
       },
       "& svg": {
         width: ".7em",
-        height: ".7em"
+        height: ".7em",
+        "--nt-icon-size": ".7em"
       }
     },
     ".delete-button": {
@@ -130,7 +131,8 @@ const styles = (theme: Theme) =>
       color: theme.vars.palette.grey[400],
       flexShrink: 0,
       "& svg": {
-        fontSize: "var(--fontSizeBig)"
+        fontSize: "var(--fontSizeBig)",
+        "--nt-icon-size": "var(--fontSizeBig)"
       },
       "&:hover": {
         color: theme.vars.palette.c_delete,

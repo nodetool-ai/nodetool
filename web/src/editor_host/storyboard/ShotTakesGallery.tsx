@@ -12,11 +12,7 @@ import React, { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Theme } from "@mui/material/styles";
 import type { ImageRef, RenderInputs, Shot, VideoRef } from "@nodetool-ai/protocol";
-import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
-import CheckIcon from "@mui/icons-material/Check";
-import DeleteOutlinedIcon from "@mui/icons-material/DeleteOutlined";
-import FullscreenIcon from "@mui/icons-material/Fullscreen";
-import MoreVertIcon from "@mui/icons-material/MoreVert";
+import { AccountTreeOutlinedIcon, CheckIcon, DeleteOutlinedIcon, FullscreenIcon, MoreVertIcon } from "@nodetool-ai/ui/icons";
 
 import {
   Box,

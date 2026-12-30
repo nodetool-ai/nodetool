@@ -5,8 +5,7 @@ import type { Theme } from "@mui/material/styles";
 import type React from "react";
 import { useTranslation } from "react-i18next";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import DataObjectIcon from "@mui/icons-material/DataObject";
+import { AddOutlinedIcon as AddIcon, DataObjectIcon } from "@nodetool-ai/ui/icons";
 import {
   Tooltip,
   InlineEditableText,
@@ -57,7 +56,7 @@ const styles = (theme: Theme) =>
       gap: getSpacingPx(SPACING.md),
       ...EYEBROW,
       color: theme.vars.palette.text.secondary,
-      svg: { fontSize: "var(--fontSizeNormal)", opacity: 0.7 },
+      svg: { fontSize: "var(--fontSizeNormal)", "--nt-icon-size": "var(--fontSizeNormal)", opacity: 0.7 },
       ".count": {
         color: theme.vars.palette.text.primary,
         fontWeight: 600
@@ -164,7 +163,7 @@ const styles = (theme: Theme) =>
         color: theme.vars.palette.primary.main,
         borderColor: `rgba(${theme.vars.palette.primary.mainChannel} / 0.6)`
       },
-      svg: { fontSize: "var(--fontSizeNormal)" },
+      svg: { fontSize: "var(--fontSizeNormal)", "--nt-icon-size": "var(--fontSizeNormal)" },
       ".add-input": {
         fontFamily: theme.fontFamily2,
         fontSize: "var(--fontSizeSmall)",

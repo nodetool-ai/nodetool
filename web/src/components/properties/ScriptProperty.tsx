@@ -1,5 +1,5 @@
 import { memo } from "react";
-import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
+import { DescriptionOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import isEqual from "../../utils/isEqual";
 import type { PropertyProps } from "../node/PropertyInput.types";

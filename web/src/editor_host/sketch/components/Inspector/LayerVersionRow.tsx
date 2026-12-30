@@ -6,8 +6,7 @@ import { useTranslation } from "react-i18next";
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import RestoreIcon from "@mui/icons-material/Restore";
-import DeleteIcon from "@mui/icons-material/DeleteOutline";
+import { RestoreIcon, DeleteOutlineIcon as DeleteIcon } from "@nodetool-ai/ui/icons";
 
 import type { LayerVersion } from "@nodetool-ai/image-editor";
 import {

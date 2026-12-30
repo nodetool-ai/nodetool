@@ -27,7 +27,7 @@
  */
 
 import React, { memo, useCallback, useEffect, useRef, useState } from "react";
-import AddIcon from "@mui/icons-material/AddOutlined";
+import { AddOutlinedIcon as AddIcon } from "@nodetool-ai/ui/icons";
 import { useTheme } from "@mui/material/styles";
 import { useTranslation } from "react-i18next";
 

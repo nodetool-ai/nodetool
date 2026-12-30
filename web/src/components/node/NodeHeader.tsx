@@ -9,8 +9,7 @@ import isEqual from "../../utils/isEqual";
 import { NodeData } from "../../stores/NodeData";
 import { useNodes } from "../../contexts/NodeContext";
 import { IconForType } from "../../config/IconForType";
-import ListAltIcon from "@mui/icons-material/ListAlt";
-import OpenInNew from "@mui/icons-material/OpenInNew";
+import { ListAltIcon, OpenInNewIcon as OpenInNew } from "@nodetool-ai/ui/icons";
 import { NodeLogsDialog } from "./NodeLogs";
 import { BORDER_RADIUS, Chip, FlexRow, Tooltip, ToolbarIconButton, MOTION, SPACING, getSpacingPx, ICON_SIZE } from "../ui_primitives";
 
@@ -319,7 +318,7 @@ const NodeHeaderImpl: React.FC<NodeHeaderProps> = ({
               }
             }}
           >
-            <OpenInNew sx={{ fontSize: ICON_SIZE.sm }} />
+            <OpenInNew size="sm" />
           </ToolbarIconButton>
         )}
         {data.bypassed && (
@@ -337,7 +336,7 @@ const NodeHeaderImpl: React.FC<NodeHeaderProps> = ({
             onClick={handleOpenLogsDialog}
             sx={{ padding: getSpacingPx(SPACING.xs) }}
           >
-            <ListAltIcon sx={{ fontSize: ICON_SIZE.sm }} />
+            <ListAltIcon size="sm" />
           </ToolbarIconButton>
         )}
       </FlexRow>

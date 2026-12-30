@@ -5,8 +5,7 @@
 
 import React, { useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import RestoreIcon from "@mui/icons-material/Restore";
-import CompareIcon from "@mui/icons-material/Compare";
+import { RestoreIcon, CompareIcon } from "@nodetool-ai/ui/icons";
 import {
   Caption,
   Chip,
@@ -169,7 +168,7 @@ const VersionListItem = React.memo(function VersionListItem({
             size="small"
             onClick={handleClick}
             tooltip={t("versionHistory.selectForComparison")}
-            icon={<CompareIcon sx={{ fontSize: ICON_SIZE.xs }} />}
+            icon={<CompareIcon size="xs" />}
             sx={{ padding: getSpacingPx(SPACING.micro) }}
             nodrag={false}
           />
@@ -181,14 +180,14 @@ const VersionListItem = React.memo(function VersionListItem({
               size="small"
               onClick={handleRestore}
               tooltip={t("versionHistory.restore")}
-              icon={<RestoreIcon sx={{ fontSize: ICON_SIZE.xs }} />}
+              icon={<RestoreIcon size="xs" />}
               sx={{ padding: getSpacingPx(SPACING.micro) }}
               nodrag={false}
             />
             <DeleteButton
               onClick={handleDelete}
               tooltip={t("versionHistory.delete")}
-              sx={{ padding: getSpacingPx(SPACING.micro), "& .MuiSvgIcon-root": { fontSize: ICON_SIZE.xs } }}
+              sx={{ padding: getSpacingPx(SPACING.micro), "--nt-icon-size": `${ICON_SIZE.xs}px`, "& .MuiSvgIcon-root, & .nt-icon": { fontSize: ICON_SIZE.xs } }}
             />
           </>
         )}

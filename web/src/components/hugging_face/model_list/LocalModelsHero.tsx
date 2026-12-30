@@ -1,10 +1,7 @@
 import React, { memo, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import ComputerIcon from "@mui/icons-material/Computer";
-import StorageOutlinedIcon from "@mui/icons-material/StorageOutlined";
-import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutline";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
+import { ComputerIcon, StorageOutlinedIcon, CheckCircleOutlineIcon, OpenInNewIcon } from "@nodetool-ai/ui/icons";
 import {
   Card,
   Caption,
@@ -68,7 +65,7 @@ const LocalModelsHero: React.FC<LocalModelsHeroProps> = ({ models }) => {
               color: theme.vars.palette.primary.main
             }}
           >
-            <ComputerIcon sx={{ fontSize: ICON_SIZE.lg }} />
+            <ComputerIcon size="lg" />
           </FlexRow>
           <Text size="normal" weight={600}>
             {t("i18n-next70.localModelsHero.title")}

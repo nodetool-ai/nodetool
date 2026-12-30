@@ -4,7 +4,7 @@
 
 import React, { useCallback, useMemo, useState, memo } from "react";
 import { useTranslation } from "react-i18next";
-import CompareIcon from "@mui/icons-material/Compare";
+import { CompareIcon } from "@nodetool-ai/ui/icons";
 import VersionListItem from "./VersionListItem";
 import { VersionDiff } from "./VersionDiff";
 import { GraphVisualDiff } from "./GraphVisualDiff";

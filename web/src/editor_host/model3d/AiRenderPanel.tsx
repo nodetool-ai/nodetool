@@ -12,11 +12,7 @@
 import React, { memo, useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import PhotoCameraOutlinedIcon from "@mui/icons-material/PhotoCameraOutlined";
-import ImageIcon from "@mui/icons-material/Image";
-import PaletteOutlinedIcon from "@mui/icons-material/PaletteOutlined";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
-import BookmarkAddOutlinedIcon from "@mui/icons-material/BookmarkAddOutlined";
+import { PhotoCameraOutlinedIcon, ImageIcon, PaletteOutlinedIcon, CloseOutlinedIcon as CloseIcon, BookmarkAddOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import type { Asset, ImageModel } from "../../stores/ApiTypes";
 import { useAssetStore } from "../../stores/AssetStore";

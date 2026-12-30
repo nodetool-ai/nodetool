@@ -12,8 +12,7 @@
  */
 import { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import PlayArrowIcon from "@mui/icons-material/PlayArrow";
-import ScienceOutlinedIcon from "@mui/icons-material/ScienceOutlined";
+import { PlayArrowIcon, ScienceOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { usesStreamInputContract } from "@nodetool-ai/protocol/code-body";
 
 import ErrorBanner from "../../components/support/ErrorBanner";

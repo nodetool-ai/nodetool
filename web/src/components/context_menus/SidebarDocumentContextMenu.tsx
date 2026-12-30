@@ -8,9 +8,7 @@ import {
   useSidebarDocumentActions,
   type SidebarDocumentItem
 } from "../../stores/SidebarDocumentActionsStore";
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
-import DeleteIcon from "@mui/icons-material/DeleteOutline";
-import EditIcon from "@mui/icons-material/EditOutlined";
+import { ContentCopyIcon, DeleteOutlineIcon as DeleteIcon, EditOutlinedIcon as EditIcon } from "@nodetool-ai/ui/icons";
 
 /**
  * Right-click menu for sidebar document list items (timelines, sketches,

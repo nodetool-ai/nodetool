@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import { DeleteOutlineIcon } from "@nodetool-ai/ui/icons";
 import type { GameAnimationCondition3D, GameAnimationGraph3D, GameAnimationGraphNode3D, GameAnimationMotion3D, GameAnimationTransition3D } from "@nodetool-ai/protocol";
 
 import { AddButton, FieldGroup, RowAction } from "../../inspector/InspectorParts";

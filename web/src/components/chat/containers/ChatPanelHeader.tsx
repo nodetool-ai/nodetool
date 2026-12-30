@@ -3,10 +3,7 @@ import React, { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import { useShallow } from "zustand/react/shallow";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
-import MoreVertIcon from "@mui/icons-material/MoreVert";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
+import { AddOutlinedIcon as AddIcon, ForumOutlinedIcon, MoreVertIcon, OpenInNewIcon } from "@nodetool-ai/ui/icons";
 import {
   EditorMenu,
   MenuItemPrimitive,

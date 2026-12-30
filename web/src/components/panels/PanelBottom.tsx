@@ -62,9 +62,7 @@ import type { NodeStoreState } from "../../stores/NodeStore";
 import PanelErrorBoundary from "../common/PanelErrorBoundary";
 
 // icons
-import CheckIcon from "@mui/icons-material/Check";
-import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
-import PlaylistPlayIcon from "@mui/icons-material/PlaylistPlay";
+import { CheckIcon, ErrorOutlineIcon, PlaylistPlayIcon } from "@nodetool-ai/ui/icons";
 
 const HEADER_HEIGHT = CONTROL.height.md;
 

@@ -21,12 +21,7 @@ import { useTranslation } from "react-i18next";
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import CheckIcon from "@mui/icons-material/Check";
-import GraphicEqIcon from "@mui/icons-material/GraphicEq";
-import HistoryOutlinedIcon from "@mui/icons-material/HistoryOutlined";
-import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
-import PlayArrowIcon from "@mui/icons-material/PlayArrow";
+import { CheckIcon, GraphicEqIcon, HistoryOutlinedIcon, EditOutlinedIcon, DeleteOutlineIcon, PlayArrowIcon } from "@nodetool-ai/ui/icons";
 
 import { activeTakeIdOf } from "@nodetool-ai/timeline";
 import type { ClipVersion, TimelineClip } from "@nodetool-ai/timeline";
@@ -174,7 +169,8 @@ const actionIconSx = {
   width: 18,
   height: 18,
   padding: 0,
-  "& .MuiSvgIcon-root": { fontSize: ICON_SIZE.xs }
+  "--nt-icon-size": `${ICON_SIZE.xs}px`,
+  "& .MuiSvgIcon-root, & .nt-icon": { fontSize: ICON_SIZE.xs }
 } as const;
 
 const renameRowStyles = (theme: Theme) =>

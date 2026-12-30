@@ -7,7 +7,7 @@ import { useTranslation } from "react-i18next";
 import type { KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { ConfirmDialog, Tooltip, Text, ToolbarIconButton, thinScrollbarStyles, MOTION, BORDER_RADIUS, SPACING, getSpacingPx, EYEBROW } from "../ui_primitives";
-import ClearIcon from "@mui/icons-material/Clear";
+import { ClearIcon } from "@nodetool-ai/ui/icons";
 import { NOTIFICATION_TIMEOUT_MEDIUM } from "../../config/constants";
 import useNodeMenuStore from "../../stores/NodeMenuStore";
 import useMetadataStore from "../../stores/MetadataStore";
@@ -112,6 +112,7 @@ const tileStyles = (theme: Theme) =>
       transition: `transform ${MOTION.slow}`,
       "& svg": {
         fontSize: "var(--fontSizeBig)",
+        "--nt-icon-size": "var(--fontSizeBig)",
         filter: "none",
         [theme.getColorSchemeSelector("dark")]: {
           filter: `drop-shadow(0 3px 5px ${theme.vars.palette.c_scrim_soft})`

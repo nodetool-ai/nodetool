@@ -22,7 +22,7 @@ import React, {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import LaunchIcon from "@mui/icons-material/Launch";
+import { LaunchIcon } from "@nodetool-ai/ui/icons";
 import {
   Popover,
   Divider,

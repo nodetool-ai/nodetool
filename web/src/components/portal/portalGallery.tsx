@@ -2,7 +2,7 @@
 import { css } from "@emotion/react";
 import type { Theme } from "@mui/material/styles";
 import { useTheme } from "@mui/material/styles";
-import AddOutlinedIcon from "@mui/icons-material/AddOutlined";
+import { AddOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { memo, useMemo, useState, type ReactNode, type Ref } from "react";
 import {
   BORDER_RADIUS,

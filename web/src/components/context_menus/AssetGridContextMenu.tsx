@@ -6,9 +6,7 @@ import {
   ListSubheader,
   MenuItemPrimitive
 } from "../ui_primitives";
-import SortByAlphaIcon from "@mui/icons-material/SortByAlpha";
-import AccessTimeIcon from "@mui/icons-material/AccessTime";
-import StorageIcon from "@mui/icons-material/Storage";
+import { SortByAlphaIcon, AccessTimeIcon, StorageIcon } from "@nodetool-ai/ui/icons";
 import useContextMenuStore from "../../stores/ContextMenuStore";
 import { useSettingsStore } from "../../stores/SettingsStore";
 

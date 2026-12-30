@@ -5,8 +5,7 @@
  */
 import React, { useCallback, useEffect, useState } from "react";
 import type { TFunction } from "i18next";
-import AddOutlinedIcon from "@mui/icons-material/AddOutlined";
-import RemoveIcon from "@mui/icons-material/Remove";
+import { AddOutlinedIcon, RemoveIcon } from "@nodetool-ai/ui/icons";
 
 import { MenuItemPrimitive } from "../../components/ui_primitives";
 

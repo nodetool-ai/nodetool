@@ -1,10 +1,10 @@
 import React, { memo } from "react";
-import type { SvgIconProps } from "@mui/material/SvgIcon";
+import type { IconComponent } from "@nodetool-ai/ui/icons";
 import { Box, StatCard, BORDER_RADIUS } from "../ui_primitives";
 
 interface CostStatCardProps {
   label: string;
-  icon: React.ComponentType<SvgIconProps>;
+  icon: IconComponent;
   /** Large value; `decimal` is rendered dimmer/smaller (e.g. cents). */
   value: string;
   decimal?: string;

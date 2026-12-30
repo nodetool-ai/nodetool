@@ -21,12 +21,7 @@ import {
   AccordionDetails,
   EmptyState
 } from "../ui_primitives";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import RemoveIcon from "@mui/icons-material/Remove";
-import EditIcon from "@mui/icons-material/EditOutlined";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import TimelineIcon from "@mui/icons-material/Timeline";
-import LinkOffIcon from "@mui/icons-material/LinkOff";
+import { AddOutlinedIcon as AddIcon, RemoveIcon, EditOutlinedIcon as EditIcon, ExpandMoreIcon, TimelineIcon, LinkOffIcon } from "@nodetool-ai/ui/icons";
 import { GraphDiff, NodeChange, PropertyChange } from "../../utils/graphDiff";
 
 interface VersionDiffProps {

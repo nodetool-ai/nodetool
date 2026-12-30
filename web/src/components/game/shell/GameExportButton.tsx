@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import ArchiveOutlinedIcon from "@mui/icons-material/ArchiveOutlined";
+import { ArchiveOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import { ContextMenu, MenuItemPrimitive, ToolbarIconButton } from "../../ui_primitives";
 import type { GameExportTarget } from "../../../utils/gameExportZip";

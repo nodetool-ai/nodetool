@@ -4,8 +4,7 @@ import { EditorButton, FlexRow, Text, SearchInput, ListGroup, getSpacingPx, SPAC
 import { UnifiedModel } from "../../stores/ApiTypes";
 import ModelListItem from "./model_list/ModelListItem";
 import { useTheme } from "@mui/material/styles";
-import AnnouncementIcon from "@mui/icons-material/Announcement";
-import FolderOutlined from "@mui/icons-material/FolderOutlined";
+import { AnnouncementIcon, FolderOutlinedIcon as FolderOutlined } from "@nodetool-ai/ui/icons";
 import {
   isFileExplorerAvailable,
   openHuggingfacePath,

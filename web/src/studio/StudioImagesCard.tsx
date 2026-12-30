@@ -10,9 +10,7 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { useTheme } from "@mui/material/styles";
-import DownloadRoundedIcon from "@mui/icons-material/DownloadRounded";
-import MovieRoundedIcon from "@mui/icons-material/MovieRounded";
-import RefreshRoundedIcon from "@mui/icons-material/RefreshRounded";
+import { DownloadRoundedIcon, MovieRoundedIcon, RefreshRoundedIcon } from "@nodetool-ai/ui/icons";
 import {
   AlertBanner,
   BORDER_RADIUS,

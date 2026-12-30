@@ -1,4 +1,4 @@
-import InfoIcon from "@mui/icons-material/InfoOutlined";
+import { InfoOutlinedIcon as InfoIcon } from "@nodetool-ai/ui/icons";
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -38,7 +38,7 @@ const CollectionHeader = () => {
         aria-haspopup="dialog"
         aria-expanded={Boolean(formatInfoAnchor)}
       >
-        <InfoIcon sx={{ fontSize: ICON_SIZE.sm }} />
+        <InfoIcon size="sm" />
         <Text size="small" weight={600}>
           {t("i18n-next30.collections.headerTitle")}
         </Text>

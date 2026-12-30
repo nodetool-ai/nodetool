@@ -9,16 +9,7 @@ import ContextMenuItem from "./ContextMenuItem";
 import useContextMenuStore from "../../stores/ContextMenuStore";
 import { useFavoriteNodesStore } from "../../stores/FavoriteNodesStore";
 //icons
-import SouthEastIcon from "@mui/icons-material/SouthEast";
-import FitScreenIcon from "@mui/icons-material/FitScreen";
-import AddCommentIcon from "@mui/icons-material/AddComment";
-import GroupWorkIcon from "@mui/icons-material/GroupWork";
-import StarIcon from "@mui/icons-material/Star";
-import DataObjectIcon from "@mui/icons-material/DataObject";
-import InputIcon from "@mui/icons-material/Input";
-import AccountTreeIcon from "@mui/icons-material/AccountTree";
-import SchemaIcon from "@mui/icons-material/Schema";
-import AppsIcon from "@mui/icons-material/Apps";
+import { SouthEastIcon, FitScreenIcon, AddCommentIcon, GroupWorkIcon, StarIcon, DataObjectIcon, InputIcon, AccountTreeIcon, SchemaIcon, AppsIcon } from "@nodetool-ai/ui/icons";
 //behaviours
 import { useCopyPaste } from "../../hooks/handlers/useCopyPaste";
 import { useClipboard } from "../../hooks/browser/useClipboard";

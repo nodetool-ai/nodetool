@@ -63,7 +63,7 @@ const styles = (theme: Theme) =>
       alignItems: "center",
       justifyContent: "center",
       background: theme.vars.palette.action.selected,
-      "& svg": { fontSize: 18 }
+      "& svg": { fontSize: 18, "--nt-icon-size": "18px" }
     },
     ".entity-name": {
       minWidth: 0,

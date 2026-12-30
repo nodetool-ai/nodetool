@@ -2,8 +2,7 @@
 import React, { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import DownloadIcon from "@mui/icons-material/Download";
-import CheckCircleIcon from "@mui/icons-material/CheckCircle";
+import { DownloadIcon, CheckCircleIcon } from "@nodetool-ai/ui/icons";
 import {
   Box,
   Caption,

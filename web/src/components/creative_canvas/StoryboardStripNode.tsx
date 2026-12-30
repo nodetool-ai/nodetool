@@ -17,12 +17,7 @@ import React, {
   useState
 } from "react";
 import { useTheme } from "@mui/material/styles";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import ExpandLessIcon from "@mui/icons-material/ExpandLess";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
-import WbSunnyOutlinedIcon from "@mui/icons-material/WbSunnyOutlined";
+import { AddOutlinedIcon as AddIcon, ExpandLessIcon, ExpandMoreIcon, MovieOutlinedIcon, OpenInNewIcon, WbSunnyOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import { useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
 import type { CanvasNodeProps } from "./CanvasNodes";

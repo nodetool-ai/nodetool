@@ -1,12 +1,7 @@
 /** @jsxImportSource @emotion/react */
 import React, { memo } from "react";
 import { useTheme, type Theme } from "@mui/material/styles";
-import PlanIcon from "@mui/icons-material/AutoAwesome";
-import TaskIcon from "@mui/icons-material/Assignment";
-import ToolIcon from "@mui/icons-material/Build";
-import LogIcon from "@mui/icons-material/InfoOutlined";
-import WarningIcon from "@mui/icons-material/Warning";
-import ErrorIcon from "@mui/icons-material/ErrorOutline";
+import { AutoAwesomeIcon as PlanIcon, AssignmentIcon as TaskIcon, BuildIcon as ToolIcon, InfoOutlinedIcon as LogIcon, WarningIcon, ErrorOutlineIcon as ErrorIcon } from "@nodetool-ai/ui/icons";
 import { Chunk } from "../../../stores/ApiTypes";
 
 import { BORDER_RADIUS, SPACING, getSpacingPx, EYEBROW } from "../../ui_primitives";

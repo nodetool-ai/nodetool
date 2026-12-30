@@ -21,8 +21,7 @@ import type { StatusType } from "../../../components/ui_primitives";
 import CostEstimateLine, {
   type CostLineDetail
 } from "../../../components/costs/CostEstimateLine";
-import CloudIcon from "@mui/icons-material/Cloud";
-import ComputerIcon from "@mui/icons-material/Computer";
+import { CloudIcon, ComputerIcon } from "@nodetool-ai/ui/icons";
 
 interface BottomStatusBarProps {
   /** Whether the session is local or cloud */

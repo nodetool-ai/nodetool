@@ -10,9 +10,7 @@ import { useTranslation } from "react-i18next";
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import PlaylistAddOutlinedIcon from "@mui/icons-material/PlaylistAddOutlined";
-import KeyboardTabOutlinedIcon from "@mui/icons-material/KeyboardTabOutlined";
-import FlipToFrontOutlinedIcon from "@mui/icons-material/FlipToFrontOutlined";
+import { PlaylistAddOutlinedIcon, KeyboardTabOutlinedIcon, FlipToFrontOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import { useLibrarySelectedAsset } from "../../../stores/AssetGridStore";
 import { usePanelStore } from "../../../stores/PanelStore";

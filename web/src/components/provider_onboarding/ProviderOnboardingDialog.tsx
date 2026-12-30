@@ -3,7 +3,7 @@ import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import { useShallow } from "zustand/react/shallow";
-import LockOutlinedIcon from "@mui/icons-material/LockOutlined";
+import { LockOutlinedIcon } from "@nodetool-ai/ui/icons";
 import {
   Button, Caption, Dialog, FlexColumn, FlexRow, Text,
   BORDER_RADIUS, ICON_SIZE, SPACING

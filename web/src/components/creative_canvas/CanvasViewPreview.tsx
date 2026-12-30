@@ -5,8 +5,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useTheme } from "@mui/material/styles";
-import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
-import VisibilityOffOutlinedIcon from "@mui/icons-material/VisibilityOffOutlined";
+import { VisibilityOutlinedIcon, VisibilityOffOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
 import { buildAgentView } from "./agentView";

@@ -14,8 +14,7 @@ import {
   SPACING_PX,
   getSpacingPx
 } from "../../ui_primitives";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import KeyRoundedIcon from "@mui/icons-material/KeyRounded";
+import { AutoAwesomeIcon, KeyRoundedIcon } from "@nodetool-ai/ui/icons";
 import { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useLanguageModelProviders } from "../../../hooks/useProviders";
@@ -82,6 +81,7 @@ const styles = (theme: Theme) =>
 
     ".welcome-icon": {
       fontSize: "var(--fontSizeBig)",
+      "--nt-icon-size": "var(--fontSizeBig)",
       color: theme.vars.palette.primary.main,
       opacity: 0.7
     },

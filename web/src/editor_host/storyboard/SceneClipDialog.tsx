@@ -19,7 +19,7 @@ import {
   SCENE_CLIP_MAX_SHOTS,
   SCENE_CLIP_MIN_SHOTS
 } from "@nodetool-ai/protocol";
-import AddIcon from "@mui/icons-material/AddOutlined";
+import { AddOutlinedIcon as AddIcon } from "@nodetool-ai/ui/icons";
 import type { Entity, SceneClipDirection, Shot } from "@nodetool-ai/protocol";
 
 import { useStoryboardStore } from "./StoryboardStore";

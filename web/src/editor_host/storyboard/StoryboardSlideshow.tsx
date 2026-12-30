@@ -27,9 +27,7 @@ import React, {
 import { useTranslation } from "react-i18next";
 import type { Shot } from "@nodetool-ai/protocol";
 import { resolveEffectiveProductionRequirement } from "@nodetool-ai/protocol";
-import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
-import ChevronRightIcon from "@mui/icons-material/ChevronRight";
-import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
+import { ChevronLeftIcon, ChevronRightIcon, EditOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { useMediaQuery } from "@mui/material";
 import { useTheme, type Theme } from "@mui/material/styles";
 

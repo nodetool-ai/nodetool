@@ -21,7 +21,7 @@ import { useTranslation } from "react-i18next";
 import type { Shot, ShotModelRef } from "@nodetool-ai/protocol";
 import { entitiesForShot } from "@nodetool-ai/protocol";
 
-import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
+import { ArrowDropDownIcon } from "@nodetool-ai/ui/icons";
 import {
   Box,
   Caption,

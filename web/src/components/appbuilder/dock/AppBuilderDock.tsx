@@ -3,9 +3,7 @@ import { createPortal } from "react-dom";
 import { useStore } from "zustand";
 import { useTranslation } from "react-i18next";
 import { Puck, createUsePuck } from "@puckeditor/core";
-import UndoIcon from "@mui/icons-material/Undo";
-import RedoIcon from "@mui/icons-material/Redo";
-import TuneIcon from "@mui/icons-material/Tune";
+import { UndoIcon, RedoIcon, TuneIcon } from "@nodetool-ai/ui/icons";
 
 import { useAppBuilderDockLayoutStore } from "../../../stores/appbuilder/useAppBuilderDockLayoutStore";
 import { DockCanvas } from "../../dock/DockCanvas";

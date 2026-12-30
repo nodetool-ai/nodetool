@@ -1,13 +1,6 @@
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
-import UndoIcon from "@mui/icons-material/Undo";
-import RedoIcon from "@mui/icons-material/Redo";
-import WrapTextIcon from "@mui/icons-material/WrapText";
-import SearchIcon from "@mui/icons-material/Search";
-import CodeIcon from "@mui/icons-material/Code";
-import TitleIcon from "@mui/icons-material/Title";
-import FormatBoldIcon from "@mui/icons-material/FormatBold";
-import FormatListBulletedIcon from "@mui/icons-material/FormatListBulleted";
+import { UndoIcon, RedoIcon, WrapTextIcon, SearchIcon, CodeIcon, TitleIcon, FormatBoldIcon, FormatListBulletedIcon } from "@nodetool-ai/ui/icons";
 import {
   Toolbar,
   ToolbarDivider,

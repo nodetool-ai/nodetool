@@ -19,12 +19,7 @@
 import React, { memo, useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
-import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
-import CropFreeOutlinedIcon from "@mui/icons-material/CropFreeOutlined";
-import DeleteOutlineOutlinedIcon from "@mui/icons-material/DeleteOutlineOutlined";
-import FilterOutlinedIcon from "@mui/icons-material/FilterOutlined";
-import PersonOutlineOutlinedIcon from "@mui/icons-material/PersonOutlineOutlined";
-import RestartAltOutlinedIcon from "@mui/icons-material/RestartAltOutlined";
+import { AutoAwesomeOutlinedIcon, CropFreeOutlinedIcon, DeleteOutlineOutlinedIcon, FilterOutlinedIcon, PersonOutlineOutlinedIcon, RestartAltOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { isGeneratedMatteStale } from "@nodetool-ai/timeline";
 import type { ClipMask, ClipMatte, TimelineClip } from "@nodetool-ai/timeline";
 

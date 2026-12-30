@@ -26,7 +26,7 @@ import {
   FlexRow,
   StateIconButton,
   Text, BORDER_RADIUS, EmptyState } from "../ui_primitives";
-import RestartAltIcon from "@mui/icons-material/RestartAlt";
+import { RestartAltIcon } from "@nodetool-ai/ui/icons";
 import NumberInput from "../inputs/NumberInput";
 import LayerRow from "../node_types/editing/LayerRow";
 import type { CompositorBlendMode } from "../node_types/editing/CompositorBody";

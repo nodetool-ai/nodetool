@@ -7,12 +7,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 
-import ArchiveOutlinedIcon from "@mui/icons-material/ArchiveOutlined";
-import CreateNewFolderOutlinedIcon from "@mui/icons-material/CreateNewFolderOutlined";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
-import FileDownloadOutlinedIcon from "@mui/icons-material/FileDownloadOutlined";
-import MoreVertIcon from "@mui/icons-material/MoreVert";
-import UnarchiveOutlinedIcon from "@mui/icons-material/UnarchiveOutlined";
+import { ArchiveOutlinedIcon, CreateNewFolderOutlinedIcon, DeleteOutlineIcon, FileDownloadOutlinedIcon, MoreVertIcon, UnarchiveOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import {
   Box,

@@ -4,26 +4,7 @@ import ReactDOM from "react-dom";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { css } from "@emotion/react";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
-import CodeIcon from "@mui/icons-material/Code";
-import TextFieldsIcon from "@mui/icons-material/TextFields";
-import FullscreenIcon from "@mui/icons-material/Fullscreen";
-import FullscreenExitIcon from "@mui/icons-material/FullscreenExit";
-import CloseFullscreenIcon from "@mui/icons-material/CloseFullscreen";
-import OpenInFullIcon from "@mui/icons-material/OpenInFull";
-import DownloadIcon from "@mui/icons-material/Download";
-import HistoryIcon from "@mui/icons-material/History";
-import SearchIcon from "@mui/icons-material/Search";
-import WrapTextIcon from "@mui/icons-material/WrapText";
-import FormatAlignLeftIcon from "@mui/icons-material/FormatAlignLeft";
-import DataObjectIcon from "@mui/icons-material/DataObject";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import ChevronRightIcon from "@mui/icons-material/ChevronRight";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import TextDecreaseIcon from "@mui/icons-material/TextDecrease";
-import TextIncreaseIcon from "@mui/icons-material/TextIncrease";
-import ChatBubbleOutlineIcon from "@mui/icons-material/ChatBubbleOutline";
-import ChatBubbleIcon from "@mui/icons-material/ChatBubble";
+import { CloseOutlinedIcon as CloseIcon, CodeIcon, TextFieldsIcon, FullscreenIcon, FullscreenExitIcon, CloseFullscreenIcon, OpenInFullIcon, DownloadIcon, HistoryIcon, SearchIcon, WrapTextIcon, FormatAlignLeftIcon, DataObjectIcon, AddOutlinedIcon as AddIcon, ChevronRightIcon, AutoAwesomeIcon, TextDecreaseIcon, TextIncreaseIcon, ChatBubbleOutlineIcon, ChatBubbleIcon } from "@nodetool-ai/ui/icons";
 import {
   Tooltip,
   InspectorSelect,
@@ -320,7 +301,7 @@ const styles = (theme: Theme) =>
       color: theme.vars.palette.primary.main,
       background: `rgba(${theme.vars.palette.primary.mainChannel} / 0.12)`,
       border: `1px solid rgba(${theme.vars.palette.primary.mainChannel} / 0.25)`,
-      svg: { fontSize: "var(--fontSizeBig)" }
+      svg: { fontSize: "var(--fontSizeBig)", "--nt-icon-size": "var(--fontSizeBig)" }
     },
     ".title-and-description": {
       display: "flex",
@@ -415,7 +396,7 @@ const styles = (theme: Theme) =>
       border: "1px solid transparent",
       transition: MOTION.all,
       whiteSpace: "nowrap",
-      svg: { fontSize: "var(--fontSizeNormal)" },
+      svg: { fontSize: "var(--fontSizeNormal)", "--nt-icon-size": "var(--fontSizeNormal)" },
       "&:hover": {
         color: theme.vars.palette.text.primary,
         background: `rgba(${theme.vars.palette.common.whiteChannel} / 0.06)`
@@ -543,7 +524,7 @@ const styles = (theme: Theme) =>
             borderRadius: BORDER_RADIUS.md,
             color: theme.vars.palette.primary.main,
             background: `rgba(${theme.vars.palette.primary.mainChannel} / 0.14)`,
-            svg: { fontSize: "var(--fontSizeNormal)" }
+            svg: { fontSize: "var(--fontSizeNormal)", "--nt-icon-size": "var(--fontSizeNormal)" }
           },
           ".assistant-meta": {
             display: "flex",
@@ -643,7 +624,7 @@ const styles = (theme: Theme) =>
       alignItems: "center",
       justifyContent: "center",
       transition: MOTION.all,
-      svg: { fontSize: "var(--fontSizeNormal)" },
+      svg: { fontSize: "var(--fontSizeNormal)", "--nt-icon-size": "var(--fontSizeNormal)" },
       "&:hover": {
         color: theme.vars.palette.primary.light,
         background: `rgba(${theme.vars.palette.primary.mainChannel} / 0.1)`

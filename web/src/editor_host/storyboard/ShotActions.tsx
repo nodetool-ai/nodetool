@@ -21,11 +21,7 @@ import {
   resolveEffectiveProductionRequirement,
   shotRenderMode
 } from "@nodetool-ai/protocol";
-import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
-import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
-import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
-import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
-import StopOutlinedIcon from "@mui/icons-material/StopOutlined";
+import { DashboardOutlinedIcon, EditOutlinedIcon, ImageOutlinedIcon, MovieOutlinedIcon, StopOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import {
   Box,

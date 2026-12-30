@@ -5,9 +5,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
-import ChevronRightIcon from "@mui/icons-material/ChevronRight";
-import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
+import { ArrowUpwardIcon, ChevronRightIcon, FolderOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import { trpcClient } from "../../trpc/client";
 import { isReservedProjectEntry } from "../../components/workspaces/projectFolderPaths";

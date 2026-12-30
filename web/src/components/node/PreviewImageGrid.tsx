@@ -4,12 +4,7 @@ import { useTranslation } from "react-i18next";
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import CompareIcon from "@mui/icons-material/Compare";
-import ClearIcon from "@mui/icons-material/Clear";
-import CheckBoxOutlineBlankIcon from "@mui/icons-material/CheckBoxOutlineBlank";
-import CheckBoxIcon from "@mui/icons-material/CheckBox";
-import DownloadIcon from "@mui/icons-material/Download";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
+import { CompareIcon, ClearIcon, CheckBoxOutlineBlankIcon, CheckBoxIcon, DownloadIcon, OpenInNewIcon } from "@nodetool-ai/ui/icons";
 import { ImageComparer } from "../widgets";
 import AssetViewer from "../assets/AssetViewer";
 import { CopyAssetButton } from "../common/CopyAssetButton";
@@ -259,7 +254,8 @@ const styles = (theme: Theme, gap: number) =>
         backgroundColor: theme.vars.palette.c_scrim_strong
       },
       "& svg": {
-        fontSize: "var(--fontSizeSmall)"
+        fontSize: "var(--fontSizeSmall)",
+        "--nt-icon-size": "var(--fontSizeSmall)"
       }
     },
     ".tile .select-checkbox": {

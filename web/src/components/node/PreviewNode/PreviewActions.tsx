@@ -2,8 +2,7 @@ import React, { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import type { Theme } from "@mui/material/styles";
 import { Tooltip, EditorButton, FlexRow, getSpacingPx, SPACING } from "../../ui_primitives";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import FileDownloadIcon from "@mui/icons-material/FileDownload";
+import { AddOutlinedIcon as AddIcon, FileDownloadIcon } from "@nodetool-ai/ui/icons";
 import { CopyButton } from "../../ui_primitives";
 import { CopyAssetButton } from "../../common/CopyAssetButton";
 import { useNotificationStore } from "../../../stores/NotificationStore";
@@ -62,7 +61,8 @@ const COPY_BUTTON_SX = {
   },
   "& svg": {
     width: "100%",
-    height: "100%"
+    height: "100%",
+    "--nt-icon-size": "17px"
   }
 } as const;
 

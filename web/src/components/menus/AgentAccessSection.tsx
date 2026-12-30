@@ -1,8 +1,7 @@
 import { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import AddCircleOutlineIcon from "@mui/icons-material/AddCircleOutline";
-import RemoveCircleOutlineIcon from "@mui/icons-material/RemoveCircleOutline";
+import { AddCircleOutlineIcon, RemoveCircleOutlineIcon } from "@nodetool-ai/ui/icons";
 import type { agentAccess } from "@nodetool-ai/protocol/api-schemas";
 import {
   AlertBanner,

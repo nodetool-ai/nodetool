@@ -14,9 +14,7 @@ import {
   activateOnKey,
   ICON_SIZE
 } from "../ui_primitives";
-import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
-import CheckIcon from "@mui/icons-material/Check";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import { AccountTreeOutlinedIcon, CheckIcon, ExpandMoreIcon } from "@nodetool-ai/ui/icons";
 import { Text } from "../ui_primitives";
 import type { OutputSlot } from "../../stores/ApiTypes";
 

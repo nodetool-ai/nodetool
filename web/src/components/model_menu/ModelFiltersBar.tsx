@@ -9,7 +9,7 @@ import {
   EditorMenuItem,
   ListItemText
 } from "../ui_primitives";
-import StraightenIcon from "@mui/icons-material/Straighten";
+import { StraightenIcon } from "@nodetool-ai/ui/icons";
 import useModelFiltersStore, { SizeBucket } from "../../stores/ModelFiltersStore";
 import { isProduction } from "../../lib/env";
 

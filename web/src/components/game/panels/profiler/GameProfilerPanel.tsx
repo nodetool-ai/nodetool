@@ -1,8 +1,7 @@
 import { useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
 import { useTheme } from "@mui/material/styles";
 import { useTranslation } from "react-i18next";
-import FiberManualRecordIcon from "@mui/icons-material/FiberManualRecord";
-import StopRoundedIcon from "@mui/icons-material/StopRounded";
+import { FiberManualRecordIcon, StopRoundedIcon } from "@nodetool-ai/ui/icons";
 
 import DockPanelHeader from "../../../dock/DockPanelHeader";
 import {

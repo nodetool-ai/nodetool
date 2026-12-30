@@ -21,7 +21,7 @@ import {
   EYEBROW,
   shadowColor
 } from "../ui_primitives";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import { ExpandMoreIcon } from "@nodetool-ai/ui/icons";
 import { NodeMetadata } from "../../stores/ApiTypes";
 import useNodeMenuStore from "../../stores/NodeMenuStore";
 import { formatNodeDocumentation } from "../../stores/formatNodeDocumentation";
@@ -155,7 +155,8 @@ const searchResultStyles = (theme: Theme, compact: boolean) =>
           color: "var(--palette-primary-main)"
         },
         "& svg": {
-          fontSize: "var(--fontSizeNormal)"
+          fontSize: "var(--fontSizeNormal)",
+          "--nt-icon-size": "var(--fontSizeNormal)"
         }
       },
       ".matched-tags-inline": {

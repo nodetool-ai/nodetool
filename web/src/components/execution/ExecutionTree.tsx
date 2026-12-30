@@ -13,10 +13,7 @@ import React, { memo, useMemo, useState, useCallback } from "react";
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
-import CloseOutlinedIcon from "@mui/icons-material/CloseOutlined";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import AccessTimeRoundedIcon from "@mui/icons-material/AccessTimeRounded";
+import { CheckRoundedIcon, CloseOutlinedIcon, ExpandMoreIcon, AccessTimeRoundedIcon } from "@nodetool-ai/ui/icons";
 import {
   BORDER_RADIUS,
   Box,
@@ -129,7 +126,7 @@ const treeStyles = (theme: Theme) =>
       zIndex: Z_INDEX.raised,
       transition: MOTION.all,
       ...reducedMotion({ transition: MOTION.none }),
-      "& svg": { fontSize: 14 }
+      "& svg": { fontSize: 14, "--nt-icon-size": "14px" }
     },
 
     ".tl-badge.completed": {
@@ -240,6 +237,7 @@ const treeStyles = (theme: Theme) =>
 
     ".tl-chevron": {
       fontSize: 14,
+      "--nt-icon-size": "14px",
       color: theme.vars.palette.text.disabled,
       flexShrink: 0,
       transition: MOTION.transform,
@@ -257,7 +255,7 @@ const treeStyles = (theme: Theme) =>
       color: theme.vars.palette.text.secondary,
       fontVariantNumeric: "tabular-nums",
       whiteSpace: "nowrap",
-      "& svg": { fontSize: 11 }
+      "& svg": { fontSize: 11, "--nt-icon-size": "11px" }
     },
 
     ".tl-meta.running": {

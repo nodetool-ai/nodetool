@@ -4,7 +4,7 @@ import { css } from "@emotion/react";
 import React, { memo, useMemo, useRef } from "react";
 import { Handle, NodeProps, Position } from "@xyflow/react";
 import { Box, CheckerDropzone, Z_INDEX, BORDER_RADIUS } from "../../ui_primitives";
-import CompareIcon from "@mui/icons-material/Compare";
+import { CompareIcon } from "@nodetool-ai/ui/icons";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import isEqual from "../../../utils/isEqual";

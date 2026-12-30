@@ -1,16 +1,7 @@
 /** @jsxImportSource @emotion/react */
 import React, { useCallback, useEffect, useMemo, useState, memo } from "react";
 import { useTranslation } from "react-i18next";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
-import GridViewIcon from "@mui/icons-material/GridView";
-import MoreVertIcon from "@mui/icons-material/MoreVert";
-import SelectAllIcon from "@mui/icons-material/SelectAll";
-import StarBorderIcon from "@mui/icons-material/StarBorder";
-import StarIcon from "@mui/icons-material/Star";
-import TravelExploreIcon from "@mui/icons-material/TravelExplore";
-import UnfoldLessIcon from "@mui/icons-material/UnfoldLess";
-import UnfoldMoreIcon from "@mui/icons-material/UnfoldMore";
-import ViewListIcon from "@mui/icons-material/ViewList";
+import { CloseOutlinedIcon as CloseIcon, GridViewIcon, MoreVertIcon, SelectAllIcon, StarBorderIcon, StarIcon, TravelExploreIcon, UnfoldLessIcon, UnfoldMoreIcon, ViewListIcon } from "@nodetool-ai/ui/icons";
 import {
   Text,
   Tooltip,
@@ -369,7 +360,7 @@ const SelectedItemsInfo: React.FC<{
           tooltipPlacement="top"
           onClick={onClear}
           size="small"
-          sx={{ ml: SPACING.micro, "& .MuiSvgIcon-root": { fontSize: ICON_SIZE.xs } }}
+          sx={{ ml: SPACING.micro, "--nt-icon-size": `${ICON_SIZE.xs}px`, "& .MuiSvgIcon-root, & .nt-icon": { fontSize: ICON_SIZE.xs } }}
         />
       </div>
     </div>

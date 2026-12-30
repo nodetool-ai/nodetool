@@ -1,7 +1,7 @@
 /** @jsxImportSource @emotion/react */
 import { css } from "@emotion/react";
 
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
+import { OpenInNewIcon } from "@nodetool-ai/ui/icons";
 import {
   Tooltip,
   Box,
@@ -131,7 +131,8 @@ const docsButtonStyles = (theme: Theme) =>
       fontWeight: 600
     },
     "& svg": {
-      fontSize: "var(--fontSizeBig)"
+      fontSize: "var(--fontSizeBig)",
+      "--nt-icon-size": "var(--fontSizeBig)"
     }
   });
 

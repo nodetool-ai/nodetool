@@ -3,7 +3,7 @@ import { OpenGraphAsWorkflow } from "../../editor_host/storyboard/OpenRenderAsWo
 import { useEffect, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useTranslation } from "react-i18next";
-import RecordVoiceOverIcon from "@mui/icons-material/RecordVoiceOver";
+import { RecordVoiceOverIcon } from "@nodetool-ai/ui/icons";
 import ErrorBanner from "../support/ErrorBanner";
 import {
   AlertBanner,

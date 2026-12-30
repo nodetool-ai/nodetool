@@ -1,7 +1,6 @@
 import React, { memo } from "react";
 import type { SxProps, Theme } from "@mui/material";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import WarningAmberIcon from "@mui/icons-material/WarningAmber";
+import { ExpandMoreIcon, WarningAmberIcon } from "@nodetool-ai/ui/icons";
 import { useEditorScope } from "../../editor_ui";
 import {
   FlexColumn,

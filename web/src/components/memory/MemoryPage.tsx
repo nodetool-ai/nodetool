@@ -9,7 +9,7 @@
  */
 import React, { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import PsychologyOutlinedIcon from "@mui/icons-material/PsychologyOutlined";
+import { PsychologyOutlinedIcon } from "@nodetool-ai/ui/icons";
 import ReportBugButton from "../support/ReportBugButton";
 import {
   AlertBanner,
@@ -147,7 +147,7 @@ const MemoryPage: React.FC = () => {
 
   return (
     <PageLayout
-      icon={<PsychologyOutlinedIcon sx={{ fontSize: ICON_SIZE.lg }} />}
+      icon={<PsychologyOutlinedIcon size="lg" />}
       title={t("screen_chat.memory.title")}
       subtitle={t("screen_chat.memory.subtitle")}
     >

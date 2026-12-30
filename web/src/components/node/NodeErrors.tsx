@@ -4,9 +4,7 @@ import { useTranslation } from "react-i18next";
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import BugReportIcon from "@mui/icons-material/BugReport";
-import ListAltIcon from "@mui/icons-material/ListAlt";
-import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
+import { BugReportIcon, ListAltIcon, ForumOutlinedIcon } from "@nodetool-ai/ui/icons";
 import {
   nodeErrorToDisplayString,
   hasNodeError,

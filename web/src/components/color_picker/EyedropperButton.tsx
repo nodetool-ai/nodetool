@@ -1,6 +1,6 @@
 import React, { useCallback, useState, memo } from "react";
 import { StateIconButton, BORDER_RADIUS } from "../ui_primitives";
-import ColorizeIcon from "@mui/icons-material/Colorize";
+import { ColorizeIcon } from "@nodetool-ai/ui/icons";
 import type { Theme } from "@mui/material/styles";
 import { isEyeDropperSupported } from "./EyedropperButton.helpers";
 

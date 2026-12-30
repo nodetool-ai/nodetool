@@ -17,9 +17,7 @@ import { shallow } from "zustand/shallow";
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import CollectionsBookmarkRoundedIcon from "@mui/icons-material/CollectionsBookmarkRounded";
-import CloseOutlinedIcon from "@mui/icons-material/CloseOutlined";
-import ClearAllRoundedIcon from "@mui/icons-material/ClearAllRounded";
+import { CollectionsBookmarkRoundedIcon, CloseOutlinedIcon, ClearAllRoundedIcon } from "@nodetool-ai/ui/icons";
 
 import {
   FlexColumn,
@@ -316,7 +314,7 @@ const CollectionBodyInner: React.FC<BespokeBodyProps> = ({
     <div css={bodyStyles} className={`nodrag ${dropProps.className ?? ""}`}>
       <div className="col-header">
         <CollectionsBookmarkRoundedIcon
-          sx={{ fontSize: ICON_SIZE.xs }}
+          size="xs"
         />
         <span>
           {items.length === 0

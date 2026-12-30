@@ -18,14 +18,7 @@ import {
 } from "../ui_primitives";
 import { PREVIEW_NODE_TYPE, REROUTE_NODE_TYPE } from "../../constants/nodeTypes";
 import { useTheme } from "@mui/material/styles";
-import VisibilityIcon from "@mui/icons-material/Visibility";
-import DataObjectIcon from "@mui/icons-material/DataObject";
-import AltRouteIcon from "@mui/icons-material/AltRoute";
-import SaveAltIcon from "@mui/icons-material/SaveAlt";
-import SearchIcon from "@mui/icons-material/Search";
-import ClearIcon from "@mui/icons-material/Clear";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
+import { VisibilityIcon, DataObjectIcon, AltRouteIcon, SaveAltIcon, SearchIcon, ClearIcon, DeleteOutlineIcon, AutoAwesomeIcon } from "@nodetool-ai/ui/icons";
 import useContextMenuStore from "../../stores/ContextMenuStore";
 import { useDynamicOutput } from "../../hooks/nodes/useDynamicOutput";
 import { useReactFlow, type XYPosition } from "@xyflow/react";
@@ -556,7 +549,7 @@ const OutputContextMenu: React.FC = () => {
                       aria-label={t("screen_editor.clearSearch")}
                       onClick={handleClearSearch}
                       size="small"
-                      icon={<ClearIcon sx={{ fontSize: ICON_SIZE.sm }} />}
+                      icon={<ClearIcon size="sm" />}
                       nodrag={false}
                     />
                   </InputAdornment>
@@ -647,7 +640,7 @@ const OutputContextMenu: React.FC = () => {
               "&:hover": { backgroundColor: theme.vars.palette.action.hover },
               ".node-button": { padding: 0 },
               ".icon-bg": { padding: 0, width: "16px", height: "16px" },
-              ".icon-bg svg": { fontSize: "var(--fontSizeSmall)", width: "12px", height: "12px" }
+              ".icon-bg svg": { fontSize: "var(--fontSizeSmall)", "--nt-icon-size": "var(--fontSizeSmall)", width: "12px", height: "12px" }
             }
           }}
         >

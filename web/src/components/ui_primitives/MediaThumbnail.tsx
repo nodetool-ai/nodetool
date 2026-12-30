@@ -15,12 +15,7 @@ import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "
 import { useTranslation } from "react-i18next";
 import { Box, IconButton, type BoxProps } from "@mui/material";
 import type { Theme } from "@mui/material/styles";
-import AudiotrackOutlinedIcon from "@mui/icons-material/AudiotrackOutlined";
-import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
-import InsertDriveFileOutlinedIcon from "@mui/icons-material/InsertDriveFileOutlined";
-import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
-import PauseIcon from "@mui/icons-material/Pause";
-import PlayArrowIcon from "@mui/icons-material/PlayArrow";
+import { AudiotrackOutlinedIcon, ImageOutlinedIcon, InsertDriveFileOutlinedIcon, MovieOutlinedIcon, PauseIcon, PlayArrowIcon } from "@nodetool-ai/ui/icons";
 import { useResolvedMedia, type MediaLocator } from "../../hooks/useResolvedMediaUri";
 import { useImageThumbnail } from "../../hooks/useImageThumbnail";
 import {
@@ -542,7 +537,7 @@ const InteractiveAudioTile: React.FC<{
           pointerEvents: "none"
         })}
       >
-        <AudiotrackOutlinedIcon sx={{ fontSize: ICON_SIZE.xs }} />
+        <AudiotrackOutlinedIcon size="xs" />
       </Box>
       <audio
         ref={audioRef}

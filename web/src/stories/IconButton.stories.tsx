@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { Settings as SettingsIcon } from "@mui/icons-material";
+import { SettingsIcon } from "@nodetool-ai/ui/icons";
 import { IconButton } from "../components/ui_primitives/muiReexports";
 
 const meta = {

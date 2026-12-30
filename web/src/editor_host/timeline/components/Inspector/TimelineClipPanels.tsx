@@ -9,7 +9,7 @@
 import React, { lazy, memo, Suspense, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { css } from "@emotion/react";
-import LayersOutlinedIcon from "@mui/icons-material/LayersOutlined";
+import { LayersOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import type { TimelineClip } from "@nodetool-ai/timeline";
 

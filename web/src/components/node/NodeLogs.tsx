@@ -19,7 +19,7 @@ import {
   getSpacingPx,
   SPACING
 } from "../ui_primitives";
-import ListAltIcon from "@mui/icons-material/ListAlt";
+import { ListAltIcon } from "@nodetool-ai/ui/icons";
 import LogsTable, { LogRow, Severity } from "../common/LogsTable";
 
 type NodeLogsProps = {

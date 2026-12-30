@@ -17,9 +17,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
-import RedoIcon from "@mui/icons-material/Redo";
-import UndoIcon from "@mui/icons-material/Undo";
+import { DeleteOutlineIcon, RedoIcon, UndoIcon } from "@nodetool-ai/ui/icons";
 
 import {
   Box,

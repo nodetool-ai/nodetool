@@ -25,14 +25,10 @@ import { openProviderOnboarding } from "../../../stores/ProviderOnboardingStore"
 import { getProviderDisplayName } from "../../../utils/providerDisplay";
 import { capabilityForModelType, useModelProviderSetup } from "../../../hooks/useModelProviderSetup";
 import type { OnboardingCapability } from "../../../stores/ProviderOnboardingStore";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import KeyIcon from "@mui/icons-material/VpnKey";
-import WarningAmberIcon from "@mui/icons-material/WarningAmber";
-import RefreshIcon from "@mui/icons-material/Refresh";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
+import { AddOutlinedIcon as AddIcon, VpnKeyIcon as KeyIcon, WarningAmberIcon, RefreshIcon, CloseOutlinedIcon as CloseIcon, StarBorderIcon as StarIcon, HistoryIcon } from "@nodetool-ai/ui/icons";
 
-import StarIcon from "@mui/icons-material/StarBorder"; // Favorite
-import HistoryIcon from "@mui/icons-material/History"; // Recent
+ // Favorite
+ // Recent
 import SearchInput from "../../search/SearchInput";
 import ModelFiltersBar from "../ModelFiltersBar";
 import ProviderList from "../ProviderList";

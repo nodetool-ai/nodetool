@@ -27,10 +27,7 @@ import React, {
   useState
 } from "react";
 import { useTranslation } from "react-i18next";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
-import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import { AddOutlinedIcon as AddIcon, ArrowUpwardIcon, ArrowDownwardIcon, DeleteOutlineIcon } from "@nodetool-ai/ui/icons";
 import type { WorkflowSetupPlan } from "@nodetool-ai/protocol/api-schemas/workflows.js";
 import {
   checkWorkflowPlan,

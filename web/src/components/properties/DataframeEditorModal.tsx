@@ -5,11 +5,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { css } from "@emotion/react";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
-import FullscreenIcon from "@mui/icons-material/Fullscreen";
-import FullscreenExitIcon from "@mui/icons-material/FullscreenExit";
-import TableRowsIcon from "@mui/icons-material/TableRows";
-import SearchIcon from "@mui/icons-material/Search";
+import { CloseOutlinedIcon as CloseIcon, FullscreenIcon, FullscreenExitIcon, TableRowsIcon, SearchIcon } from "@nodetool-ai/ui/icons";
 
 import {
   Tooltip,
@@ -183,7 +179,8 @@ const styles = (theme: Theme) =>
       },
       "& svg": {
         width: "18px",
-        height: "18px"
+        height: "18px",
+        "--nt-icon-size": "18px"
       }
     },
     ".button-close": {
@@ -274,7 +271,8 @@ const styles = (theme: Theme) =>
       "& .delete-button": {
         padding: getSpacingPx(SPACING.xs),
         "& svg": {
-          fontSize: "var(--fontSizeNormal)"
+          fontSize: "var(--fontSizeNormal)",
+          "--nt-icon-size": "var(--fontSizeNormal)"
         }
       }
     },
@@ -303,7 +301,8 @@ const styles = (theme: Theme) =>
         height: "1.5em"
       },
       "& .table-actions button svg": {
-        fontSize: "var(--fontSizeNormal)"
+        fontSize: "var(--fontSizeNormal)",
+        "--nt-icon-size": "var(--fontSizeNormal)"
       },
       // Softer row contrast - less difference between odd/even
       "& .tabulator-row": {
@@ -337,6 +336,7 @@ const styles = (theme: Theme) =>
       },
       "& svg": {
         fontSize: "var(--fontSizeNormal)",
+        "--nt-icon-size": "var(--fontSizeNormal)",
         color: theme.vars.palette.grey[500]
       }
     },
@@ -366,6 +366,7 @@ const styles = (theme: Theme) =>
     },
     ".add-column-group button svg": {
       fontSize: "var(--fontSizeNormal)",
+      "--nt-icon-size": "var(--fontSizeNormal)",
       marginRight: getSpacingPx(SPACING.sm)
     },
     "@media (max-width: 1200px)": {

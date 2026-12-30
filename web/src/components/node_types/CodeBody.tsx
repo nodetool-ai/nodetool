@@ -24,8 +24,7 @@ import { shallow } from "zustand/shallow";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import type * as monaco from "monaco-editor";
-import OpenInFullIcon from "@mui/icons-material/OpenInFull";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
+import { OpenInFullIcon, AutoAwesomeIcon } from "@nodetool-ai/ui/icons";
 
 import {
   BORDER_RADIUS,
@@ -446,7 +445,7 @@ const CodeBodyInner: React.FC<CodeBodyProps> = ({
                 aria-label={t("i18n-next64.code.askAi")}
                 icon={
                   <AutoAwesomeIcon
-                    sx={{ fontSize: ICON_SIZE.sm }}
+                    size="sm"
                   />
                 }
                 onClick={openCodeGen}
@@ -457,7 +456,7 @@ const CodeBodyInner: React.FC<CodeBodyProps> = ({
               <ToolbarIconButton
                 tooltip={t("i18n-next64.code.openEditor")}
                 aria-label={t("i18n-next64.code.openEditor")}
-                icon={<OpenInFullIcon sx={{ fontSize: ICON_SIZE.sm }} />}
+                icon={<OpenInFullIcon size="sm" />}
                 onClick={toggleExpand}
                 size="small"
               />

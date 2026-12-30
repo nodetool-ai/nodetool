@@ -10,8 +10,7 @@ import { useTranslation } from "react-i18next";
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import LinkIcon from "@mui/icons-material/Link";
-import LinkOffIcon from "@mui/icons-material/LinkOff";
+import { LinkIcon, LinkOffIcon } from "@nodetool-ai/ui/icons";
 
 import { SPACING,
   FlexRow,

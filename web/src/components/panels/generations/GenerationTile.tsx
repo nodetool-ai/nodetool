@@ -15,12 +15,7 @@ import {
   selectableTileStyles,
   type StatusPillTone
 } from "../../ui_primitives";
-import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
-import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
-import AudiotrackOutlinedIcon from "@mui/icons-material/AudiotrackOutlined";
-import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
-import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
-import StopIcon from "@mui/icons-material/Stop";
+import { ImageOutlinedIcon, MovieOutlinedIcon, AudiotrackOutlinedIcon, AutoAwesomeOutlinedIcon, ErrorOutlineIcon, StopIcon } from "@nodetool-ai/ui/icons";
 
 import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
 import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";

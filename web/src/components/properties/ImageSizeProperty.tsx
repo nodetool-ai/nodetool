@@ -6,10 +6,7 @@ import PropertyLabel from "../node/PropertyLabel";
 import isEqual from "../../utils/isEqual";
 import { FlexColumn, FlexRow, ToolbarIconButton, Box, ICON_SIZE } from "../ui_primitives";
 import { IMAGE_SIZE_PRESETS as PRESETS } from "../../config/constants";
-import Lock from "@mui/icons-material/Lock";
-import LockOpen from "@mui/icons-material/LockOpen";
-import MoreVert from "@mui/icons-material/MoreVert";
-import SwapHoriz from "@mui/icons-material/SwapHoriz";
+import { LockIcon as Lock, LockOpenIcon as LockOpen, MoreVertIcon as MoreVert, SwapHorizIcon as SwapHoriz } from "@nodetool-ai/ui/icons";
 import { useOptionalNodes } from "../../contexts/NodeContext";
 import { ImageSizePresetsMenu } from "./ImageSizePresetsMenu";
 import { useIsConnectedSelector } from "../../hooks/nodes/useIsConnected";
@@ -167,7 +164,7 @@ const ImageSizeProperty = (props: PropertyProps<ImageSizeValue>) => {
         <FlexRow className="icon-container" align="center" gap={0} sx={{ mt: -2 }}>
           <ToolbarIconButton
             tooltip={t("i18n-next119.imageSize.swapWidthAndHeight")}
-            icon={<SwapHoriz sx={{ fontSize: ICON_SIZE.md }} />}
+            icon={<SwapHoriz size="md" />}
             className="aspect-swap-button"
             onClick={handleSwap}
             size="small"
@@ -180,7 +177,7 @@ const ImageSizeProperty = (props: PropertyProps<ImageSizeValue>) => {
 
           <ToolbarIconButton
             tooltip={locked ? t("i18n-next119.imageSize.unlockAspectRatio") : t("i18n-next119.imageSize.lockAspectRatio")}
-            icon={locked ? <Lock sx={{ fontSize: ICON_SIZE.sm }} /> : <LockOpen sx={{ fontSize: ICON_SIZE.sm }} />}
+            icon={locked ? <Lock size="sm" /> : <LockOpen size="sm" />}
             className="aspect-lock-button"
             onClick={toggleLock}
             active={locked}
@@ -193,7 +190,7 @@ const ImageSizeProperty = (props: PropertyProps<ImageSizeValue>) => {
 
           <ToolbarIconButton
             tooltip={t("i18n-next119.imageSize.presets")}
-            icon={<MoreVert sx={{ fontSize: ICON_SIZE.md }} />}
+            icon={<MoreVert size="md" />}
             className="presets-menu-button"
             onClick={handlePresetClick}
             size="small"

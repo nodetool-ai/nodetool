@@ -18,10 +18,7 @@ import {
   ListItemRow,
   ICON_SIZE
 } from "../ui_primitives";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import DownloadIcon from "@mui/icons-material/Download";
-import CheckCircleIcon from "@mui/icons-material/CheckCircle";
-import InventoryIcon from "@mui/icons-material/Inventory";
+import { ExpandMoreIcon, DownloadIcon, CheckCircleIcon, InventoryIcon } from "@nodetool-ai/ui/icons";
 import { ModelPack, UnifiedModel } from "../../stores/ApiTypes";
 import { useModelDownloadStore } from "../../stores/ModelDownloadStore";
 import { formatBytes } from "../../utils/modelFormatting";

@@ -35,12 +35,7 @@ import type {
   TTSModelValue,
   MusicModelValue
 } from "../../../../stores/ApiTypes";
-import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
-import StopRoundedIcon from "@mui/icons-material/StopRounded";
-import TvIcon from "@mui/icons-material/Tv";
-import AccessTimeIcon from "@mui/icons-material/AccessTime";
-import TuneIcon from "@mui/icons-material/Tune";
-import LayersIcon from "@mui/icons-material/Layers";
+import { AutoAwesomeOutlinedIcon, StopRoundedIcon, TvIcon, AccessTimeIcon, TuneIcon, LayersIcon } from "@nodetool-ai/ui/icons";
 
 import {
   MediaAspectChip,

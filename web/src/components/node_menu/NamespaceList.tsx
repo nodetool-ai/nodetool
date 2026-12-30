@@ -28,7 +28,7 @@ import QuickActionTiles from "./QuickActionTiles";
 import RecentNodesTiles from "./RecentNodesTiles";
 import FavoritesTiles from "./FavoritesTiles";
 import isEqual from "../../utils/isEqual";
-import AddCircleOutline from "@mui/icons-material/AddCircleOutline";
+import { AddCircleOutlineIcon as AddCircleOutline } from "@nodetool-ai/ui/icons";
 import { NamespaceTree } from "../../hooks/useNamespaceTree";
 import { useOpenPackageManager } from "../../hooks/useOpenPackageManager";
 import { isCloudProfile } from "../../lib/runtimeConfig";

@@ -4,8 +4,7 @@ import { useTranslation } from "react-i18next";
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import KeyRoundedIcon from "@mui/icons-material/KeyRounded";
-import CloseOutlinedIcon from "@mui/icons-material/CloseOutlined";
+import { KeyRoundedIcon, CloseOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { EditorButton } from "../../editor_ui";
 import ErrorBanner from "../../support/ErrorBanner";
 import {

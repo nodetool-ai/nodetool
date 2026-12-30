@@ -14,7 +14,7 @@ import {
   getSpacingPx
 } from "../ui_primitives";
 import ErrorBanner from "../support/ErrorBanner";
-import SettingsInputComponentIcon from "@mui/icons-material/SettingsInputComponent";
+import { SettingsInputComponentIcon } from "@nodetool-ai/ui/icons";
 import {
   VideoRecorderProps,
   useVideoRecorder

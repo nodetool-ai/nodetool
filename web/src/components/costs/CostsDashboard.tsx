@@ -3,16 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import type { SxProps } from "@mui/material";
-import AttachMoneyIcon from "@mui/icons-material/AttachMoney";
-import GridViewIcon from "@mui/icons-material/GridView";
-import ShowChartIcon from "@mui/icons-material/ShowChart";
-import BarChartIcon from "@mui/icons-material/BarChart";
-import FilterListIcon from "@mui/icons-material/FilterList";
-import AccountTreeIcon from "@mui/icons-material/AccountTree";
-import FileDownloadIcon from "@mui/icons-material/FileDownload";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import NorthIcon from "@mui/icons-material/North";
-import SouthIcon from "@mui/icons-material/South";
+import { AttachMoneyIcon, GridViewIcon, ShowChartIcon, BarChartIcon, FilterListIcon, AccountTreeIcon, FileDownloadIcon, ExpandMoreIcon, NorthIcon, SouthIcon } from "@nodetool-ai/ui/icons";
 
 import {
   Box,
@@ -277,7 +268,7 @@ const CostsDashboard: React.FC = () => {
               {view && (
                 <>
                   <FilterDropdown
-                    icon={<FilterListIcon sx={{ fontSize: ICON_SIZE.sm }} />}
+                    icon={<FilterListIcon size="sm" />}
                     label={
                       providersAllSelected
                         ? t("i18n-next1.costs.allProviders")
@@ -306,7 +297,7 @@ const CostsDashboard: React.FC = () => {
                   />
 
                   <FilterDropdown
-                    icon={<AccountTreeIcon sx={{ fontSize: ICON_SIZE.sm }} />}
+                    icon={<AccountTreeIcon size="sm" />}
                     label={
                       workflowsAllSelected
                         ? t("i18n-next1.costs.allWorkflows")
@@ -358,7 +349,7 @@ const CostsDashboard: React.FC = () => {
                       }
                     }}
                   >
-                    <FileDownloadIcon sx={{ fontSize: ICON_SIZE.md }} />
+                    <FileDownloadIcon size="md" />
                     {t("i18n-next1.costs.exportCsv")}
                   </Box>
                 </>

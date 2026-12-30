@@ -9,10 +9,7 @@ import {
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import { useMediaQuery } from "@mui/material";
-import CodeIcon from "@mui/icons-material/Code";
-import TerminalIcon from "@mui/icons-material/Terminal";
-import TuneIcon from "@mui/icons-material/Tune";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
+import { CodeIcon, TerminalIcon, TuneIcon, AutoAwesomeIcon } from "@nodetool-ai/ui/icons";
 
 import {
   useWorkspaceTabsStore,

@@ -17,16 +17,7 @@ import React, { memo, useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ImageRef, Shot, VideoRef } from "@nodetool-ai/protocol";
 import { resolveEffectiveProductionRequirement } from "@nodetool-ai/protocol";
-import ArrowBackIcon from "@mui/icons-material/ArrowBack";
-import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
-import ArrowForwardIcon from "@mui/icons-material/ArrowForward";
-import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
-import CheckIcon from "@mui/icons-material/Check";
-import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
-import ChevronRightIcon from "@mui/icons-material/ChevronRight";
-import EditOutlinedIcon from "@mui/icons-material/EditOutlined";
-import FlipIcon from "@mui/icons-material/Flip";
-import MoreVertIcon from "@mui/icons-material/MoreVert";
+import { ArrowBackIcon, ArrowDownwardIcon, ArrowForwardIcon, ArrowUpwardIcon, CheckIcon, ChevronLeftIcon, ChevronRightIcon, EditOutlinedIcon, FlipIcon, MoreVertIcon } from "@nodetool-ai/ui/icons";
 
 import {
   Box,

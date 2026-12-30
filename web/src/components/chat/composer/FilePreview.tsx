@@ -1,6 +1,6 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import FileIcon from "@mui/icons-material/InsertDriveFile";
+import { InsertDriveFileIcon as FileIcon } from "@nodetool-ai/ui/icons";
 import {
   Box,
   FlexColumn,
@@ -64,7 +64,8 @@ export const FilePreview: React.FC<FilePreviewProps> = React.memo(({ file, onRem
         height: SPACING.xl,
         backgroundColor: "c_scrim",
         "&:hover": { backgroundColor: "c_scrim_strong" },
-        "& .MuiSvgIcon-root": { fontSize: ICON_SIZE.xs }
+        "--nt-icon-size": `${ICON_SIZE.xs}px`,
+        "& .MuiSvgIcon-root, & .nt-icon": { fontSize: ICON_SIZE.xs }
       }}
     />
   </Box>

@@ -13,12 +13,7 @@
 import React, { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import LinkIcon from "@mui/icons-material/Link";
-import LinkOffIcon from "@mui/icons-material/LinkOff";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
-import MicNoneIcon from "@mui/icons-material/MicNone";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import NoteAddOutlinedIcon from "@mui/icons-material/NoteAddOutlined";
+import { LinkIcon, LinkOffIcon, OpenInNewIcon, MicNoneIcon, AddOutlinedIcon as AddIcon, NoteAddOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import {
   Panel,

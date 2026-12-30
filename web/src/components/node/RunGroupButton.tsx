@@ -3,7 +3,7 @@ import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import { ToolbarIconButton, MOTION, BORDER_RADIUS } from "../ui_primitives";
-import PlayArrow from "@mui/icons-material/PlayArrow";
+import { PlayArrowIcon as PlayArrow } from "@nodetool-ai/ui/icons";
 import { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -26,7 +26,8 @@ const styles = (theme: Theme, _isRunning: boolean) =>
         cursor: "not-allowed"
       },
       "& svg": {
-        fontSize: 18
+        fontSize: 18,
+        "--nt-icon-size": "18px"
       }
     }
   });

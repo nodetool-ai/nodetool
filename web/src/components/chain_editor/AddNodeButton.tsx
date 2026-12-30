@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import { EditorButton } from "../editor_ui";
 import { ToolbarIconButton, Box, MOTION, BORDER_RADIUS, ICON_SIZE, SPACING } from "../ui_primitives";
-import AddIcon from "@mui/icons-material/AddOutlined";
+import { AddOutlinedIcon as AddIcon } from "@nodetool-ai/ui/icons";
 import { FlexColumn } from "../ui_primitives";
 
 interface AddNodeButtonProps {

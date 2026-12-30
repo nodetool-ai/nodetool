@@ -6,7 +6,7 @@ import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 
 import { EditorButton, Text, Box, BORDER_RADIUS, SPACING, getSpacingPx, Z_INDEX } from "../ui_primitives";
-import SettingsInputComponentIcon from "@mui/icons-material/SettingsInputComponent";
+import { SettingsInputComponentIcon } from "@nodetool-ai/ui/icons";
 import {
   WaveRecorderProps,
   useWaveRecorder

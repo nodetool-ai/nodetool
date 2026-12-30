@@ -4,8 +4,7 @@ import { css } from "@emotion/react";
 import React, { useMemo, useRef, useCallback, useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { Text, ToolbarIconButton, MOTION, BORDER_RADIUS, SPACING, getSpacingPx, Z_INDEX } from "../ui_primitives";
-import DownloadIcon from "@mui/icons-material/Download";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
+import { DownloadIcon, OpenInNewIcon } from "@nodetool-ai/ui/icons";
 import AssetViewer from "../assets/AssetViewer";
 import { createImageUrl } from "../../utils/imageUtils";
 import { fileUriToHttpUrl } from "../../utils/localFile";
@@ -294,7 +293,8 @@ const ImageView: React.FC<ImageViewProps> = ({
       backgroundColor: "var(--palette-c_scrim_strong)"
     },
     "& svg": {
-      fontSize: 14
+      fontSize: 14,
+      "--nt-icon-size": "14px"
     }
   }), []);
 

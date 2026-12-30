@@ -5,7 +5,7 @@
  */
 import React, { memo, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import RecordVoiceOverIcon from "@mui/icons-material/RecordVoiceOver";
+import { RecordVoiceOverIcon } from "@nodetool-ai/ui/icons";
 
 import MediaControlChip from "./MediaControlChip";
 import {

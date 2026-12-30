@@ -162,7 +162,7 @@ const DocumentCover = ({ source, icon }: DocumentCoverProps) => {
         align="center"
         justify="center"
         fullHeight
-        sx={{ color, "& svg": { fontSize: SPACING_PX.xxxl } }}
+        sx={{ color, "& svg": { fontSize: SPACING_PX.xxxl, "--nt-icon-size": `${SPACING_PX.xxxl}px` } }}
       >
         {icon}
       </FlexRow>

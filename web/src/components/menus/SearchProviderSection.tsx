@@ -14,7 +14,7 @@ import {
   TextInput
 } from "../ui_primitives";
 import { formatSettingLabel } from "./settingsLabel";
-import CheckCircleOutlinedIcon from "@mui/icons-material/CheckCircleOutlined";
+import { CheckCircleOutlinedIcon } from "@nodetool-ai/ui/icons";
 import ExternalLink from "../common/ExternalLink";
 import {
   SEARCH_PROVIDER_CONFIGS as PROVIDER_CONFIGS,

@@ -1,6 +1,6 @@
 import React, { useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import InstallIcon from "@mui/icons-material/InstallDesktop";
+import { InstallDesktopIcon as InstallIcon } from "@nodetool-ai/ui/icons";
 
 import { EditorButton, LoadingSpinner, Tooltip } from "../../ui_primitives";
 import type { LocalProviderInstallInfo } from "../../../hooks/useLocalProviderInstalls";

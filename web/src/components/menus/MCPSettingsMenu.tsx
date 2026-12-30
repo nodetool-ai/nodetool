@@ -2,11 +2,7 @@ import { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTheme } from "@mui/material/styles";
-import CheckCircleOutlinedIcon from "@mui/icons-material/CheckCircleOutlined";
-import RadioButtonUncheckedIcon from "@mui/icons-material/RadioButtonUnchecked";
-import AddCircleOutlineIcon from "@mui/icons-material/AddCircleOutline";
-import RemoveCircleOutlineIcon from "@mui/icons-material/RemoveCircleOutline";
-import InstallDesktopOutlinedIcon from "@mui/icons-material/InstallDesktopOutlined";
+import { CheckCircleOutlinedIcon, RadioButtonUncheckedIcon, AddCircleOutlineIcon, RemoveCircleOutlineIcon, InstallDesktopOutlinedIcon } from "@nodetool-ai/ui/icons";
 import {
   Box,
   Caption,

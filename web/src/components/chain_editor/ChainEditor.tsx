@@ -8,8 +8,7 @@
 import React, { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import SaveOutlinedIcon from "@mui/icons-material/SaveOutlined";
-import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
+import { SaveOutlinedIcon, AccountTreeOutlinedIcon } from "@nodetool-ai/ui/icons";
 import {
   FlexRow,
   FlexColumn,
@@ -131,7 +130,7 @@ export const ChainEditor: React.FC<ChainEditorProps> = ({ onSave }) => {
           tooltip={t("pass3_0.chainEditor.saveWorkflow")}
           onClick={handleSave}
           loading={saving}
-          icon={<SaveOutlinedIcon sx={{ fontSize: ICON_SIZE.lg }} />}
+          icon={<SaveOutlinedIcon size="lg" />}
           sx={{ color: theme.vars.palette.text.secondary }}
         />
       </FlexRow>

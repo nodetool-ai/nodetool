@@ -3,9 +3,7 @@ import { memo, useCallback, useState, type ChangeEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTheme } from "@mui/material/styles";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import DeleteIcon from "@mui/icons-material/DeleteOutline";
-import HubIcon from "@mui/icons-material/Hub";
+import { AddOutlinedIcon as AddIcon, DeleteOutlineIcon as DeleteIcon, HubIcon } from "@nodetool-ai/ui/icons";
 import {
   customProviderBaseUrlError,
   customProviderSlugError,

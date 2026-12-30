@@ -2,9 +2,7 @@
 import React, { memo, useCallback, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
-import CheckCircleIcon from "@mui/icons-material/CheckCircle";
-import ExtensionOutlinedIcon from "@mui/icons-material/ExtensionOutlined";
+import { OpenInNewIcon, CheckCircleIcon, ExtensionOutlinedIcon } from "@nodetool-ai/ui/icons";
 import {
   Card,
   Caption,

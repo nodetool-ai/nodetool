@@ -3,7 +3,7 @@ import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import { Tooltip, ToolbarIconButton, MOTION, BORDER_RADIUS, getSpacingPx, SPACING } from "../ui_primitives";
-import PowerSettingsNewIcon from "@mui/icons-material/PowerSettingsNew";
+import { PowerSettingsNewIcon } from "@nodetool-ai/ui/icons";
 import { memo, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -32,7 +32,8 @@ const styles = (theme: Theme, isBypassed: boolean) =>
           : theme.vars.palette.grey[500]
       },
       "& svg": {
-        fontSize: 20
+        fontSize: 20,
+        "--nt-icon-size": "20px"
       }
     }
   });

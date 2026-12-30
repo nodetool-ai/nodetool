@@ -1,14 +1,5 @@
 import React, { memo } from "react";
-import ChevronRightIcon from "@mui/icons-material/ChevronRight";
-import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
-import ImageOutlinedIcon from "@mui/icons-material/ImageOutlined";
-import AudiotrackOutlinedIcon from "@mui/icons-material/AudiotrackOutlined";
-import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
-import PictureAsPdfOutlinedIcon from "@mui/icons-material/PictureAsPdfOutlined";
-import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
-import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
-import CodeOutlinedIcon from "@mui/icons-material/CodeOutlined";
-import InsertDriveFileOutlinedIcon from "@mui/icons-material/InsertDriveFileOutlined";
+import { ChevronRightIcon, FolderOutlinedIcon, ImageOutlinedIcon, AudiotrackOutlinedIcon, MovieOutlinedIcon, PictureAsPdfOutlinedIcon, ViewInArOutlinedIcon, DescriptionOutlinedIcon, CodeOutlinedIcon, InsertDriveFileOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { BASE_URL } from "../../stores/BASE_URL";
 import { BORDER_RADIUS, ResponsiveImage, TruncatedText } from "../ui_primitives";
 import {

@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import FolderOpenOutlinedIcon from "@mui/icons-material/FolderOpenOutlined";
+import { FolderOpenOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import {
   useCreateProject,

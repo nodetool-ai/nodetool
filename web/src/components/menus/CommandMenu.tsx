@@ -39,56 +39,15 @@ import { useFloatingToolbarActions } from "../../hooks/useFloatingToolbarActions
 import CommandPalette from "./CommandPalette";
 
 // Icons — Workflow
-import PlayArrowRoundedIcon from "@mui/icons-material/PlayArrowRounded";
-import FileDownloadRoundedIcon from "@mui/icons-material/FileDownloadRounded";
-import FileUploadRoundedIcon from "@mui/icons-material/FileUploadRounded";
-import ContentCopyRoundedIcon from "@mui/icons-material/ContentCopyRounded";
-import CancelRoundedIcon from "@mui/icons-material/CancelRounded";
-import AutoFixHighRoundedIcon from "@mui/icons-material/AutoFixHighRounded";
-import SaveRoundedIcon from "@mui/icons-material/SaveRounded";
-import AddOutlinedIcon from "@mui/icons-material/AddOutlined";
-import CloseOutlinedIcon from "@mui/icons-material/CloseOutlined";
-import FolderZipRoundedIcon from "@mui/icons-material/FolderZipRounded";
+import { PlayArrowRoundedIcon, FileDownloadRoundedIcon, FileUploadRoundedIcon, ContentCopyRoundedIcon, CancelRoundedIcon, AutoFixHighRoundedIcon, SaveRoundedIcon, AddOutlinedIcon, CloseOutlinedIcon, FolderZipRoundedIcon, UndoRoundedIcon, RedoRoundedIcon, ContentCutRoundedIcon, ContentPasteRoundedIcon, FileCopyRoundedIcon, SelectAllRoundedIcon, DeleteOutlineIcon, GroupWorkRoundedIcon, BlockRoundedIcon, SearchRoundedIcon, AlignVerticalCenterRoundedIcon, SpaceBarRoundedIcon, AlignHorizontalLeftRoundedIcon, AlignHorizontalCenterRoundedIcon, AlignHorizontalRightRoundedIcon, VerticalAlignTopRoundedIcon, VerticalAlignCenterRoundedIcon, VerticalAlignBottomRoundedIcon, ViewColumnRoundedIcon, MapRoundedIcon, MapOutlinedIcon, FitScreenRoundedIcon, ZoomInRoundedIcon, ZoomOutRoundedIcon, RestartAltRoundedIcon, GridOnRoundedIcon, GridOffRoundedIcon, ChatRoundedIcon, FolderOutlinedIcon, PermMediaRoundedIcon, InfoOutlinedIcon, SettingsRoundedIcon } from "@nodetool-ai/ui/icons";
 
 // Icons — Edit
-import UndoRoundedIcon from "@mui/icons-material/UndoRounded";
-import RedoRoundedIcon from "@mui/icons-material/RedoRounded";
-import ContentCutRoundedIcon from "@mui/icons-material/ContentCutRounded";
-import ContentPasteRoundedIcon from "@mui/icons-material/ContentPasteRounded";
-import FileCopyRoundedIcon from "@mui/icons-material/FileCopyRounded";
-import SelectAllRoundedIcon from "@mui/icons-material/SelectAllRounded";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
-import GroupWorkRoundedIcon from "@mui/icons-material/GroupWorkRounded";
-import BlockRoundedIcon from "@mui/icons-material/BlockRounded";
-import SearchRoundedIcon from "@mui/icons-material/SearchRounded";
 
 // Icons — Layout & Alignment
-import AlignVerticalCenterRoundedIcon from "@mui/icons-material/AlignVerticalCenterRounded";
-import SpaceBarRoundedIcon from "@mui/icons-material/SpaceBarRounded";
-import AlignHorizontalLeftRoundedIcon from "@mui/icons-material/AlignHorizontalLeftRounded";
-import AlignHorizontalCenterRoundedIcon from "@mui/icons-material/AlignHorizontalCenterRounded";
-import AlignHorizontalRightRoundedIcon from "@mui/icons-material/AlignHorizontalRightRounded";
-import VerticalAlignTopRoundedIcon from "@mui/icons-material/VerticalAlignTopRounded";
-import VerticalAlignCenterRoundedIcon from "@mui/icons-material/VerticalAlignCenterRounded";
-import VerticalAlignBottomRoundedIcon from "@mui/icons-material/VerticalAlignBottomRounded";
-import ViewColumnRoundedIcon from "@mui/icons-material/ViewColumnRounded";
 
 // Icons — View
-import MapRoundedIcon from "@mui/icons-material/MapRounded";
-import MapOutlinedIcon from "@mui/icons-material/MapOutlined";
-import FitScreenRoundedIcon from "@mui/icons-material/FitScreenRounded";
-import ZoomInRoundedIcon from "@mui/icons-material/ZoomInRounded";
-import ZoomOutRoundedIcon from "@mui/icons-material/ZoomOutRounded";
-import RestartAltRoundedIcon from "@mui/icons-material/RestartAltRounded";
-import GridOnRoundedIcon from "@mui/icons-material/GridOnRounded";
-import GridOffRoundedIcon from "@mui/icons-material/GridOffRounded";
 
 // Icons — Panels
-import ChatRoundedIcon from "@mui/icons-material/ChatRounded";
-import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
-import PermMediaRoundedIcon from "@mui/icons-material/PermMediaRounded";
-import InfoOutlinedIcon from "@mui/icons-material/InfoOutlined";
-import SettingsRoundedIcon from "@mui/icons-material/SettingsRounded";
 
 import { readImportedWorkflow } from "../../utils/readImportedWorkflow";
 

@@ -10,11 +10,7 @@
 
 import React, { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
-import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
-import DownloadIcon from "@mui/icons-material/Download";
-import MoreVertIcon from "@mui/icons-material/MoreVert";
-import PaletteOutlinedIcon from "@mui/icons-material/PaletteOutlined";
+import { AccountTreeOutlinedIcon, DashboardOutlinedIcon, DownloadIcon, MoreVertIcon, PaletteOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import { useInStudio } from "../../studio/StudioContext";
 import { openStoryboardOnCanvas } from "../../components/creative_canvas/openStoryboardCanvas";

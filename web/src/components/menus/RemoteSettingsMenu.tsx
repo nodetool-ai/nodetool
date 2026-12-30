@@ -1,4 +1,4 @@
-import SaveOutlinedIcon from "@mui/icons-material/SaveOutlined";
+import { SaveOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { useTranslation } from "react-i18next";
 
 import type React from "react";

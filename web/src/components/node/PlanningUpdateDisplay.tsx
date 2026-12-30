@@ -4,8 +4,7 @@ import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import { PlanningUpdate } from "../../stores/ApiTypes";
 import { css } from "@emotion/react";
-import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutline";
-import AutorenewIcon from "@mui/icons-material/Autorenew";
+import { CheckCircleOutlineIcon, AutorenewIcon } from "@nodetool-ai/ui/icons";
 import { LoadingSpinner, SPACING } from "../ui_primitives";
 
 interface PlanningUpdateDisplayProps {
@@ -28,7 +27,7 @@ const styles = (theme: Theme) =>
       flexShrink: 0,
       marginTop: theme.spacing(SPACING.micro),
       color: theme.vars.palette.success.main,
-      "& > svg": { fontSize: "var(--fontSizeNormal)" }
+      "& > svg": { fontSize: "var(--fontSizeNormal)", "--nt-icon-size": "var(--fontSizeNormal)" }
     },
 
     ".planning-name": {

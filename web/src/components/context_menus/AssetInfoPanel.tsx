@@ -2,8 +2,7 @@
 import { useTranslation } from "react-i18next";
 import { css } from "@emotion/react";
 import { memo, useCallback, useMemo } from "react";
-import AccountTreeIcon from "@mui/icons-material/AccountTree";
-import HistoryIcon from "@mui/icons-material/History";
+import { AccountTreeIcon, HistoryIcon } from "@nodetool-ai/ui/icons";
 import {
   Text,
   Box,

@@ -4,11 +4,7 @@ import { Euler, Quaternion } from "three";
 import { ZodError } from "zod";
 import { GameOpError, gameDocumentOp3D, trackGameAuthoringEdits, validateGame3D, type GameDocumentOp3D } from "@nodetool-ai/game-runtime";
 import { gameScene3D, gameEntity3D, type GameDocument3D } from "@nodetool-ai/protocol";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
-import CodeIcon from "@mui/icons-material/Code";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
-import PublicOutlinedIcon from "@mui/icons-material/PublicOutlined";
-import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
+import { CloseOutlinedIcon as CloseIcon, CodeIcon, DeleteOutlineIcon, PublicOutlinedIcon, ViewInArOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { diffGameDocuments3D } from "../../../../stores/game/diffGameDocuments3D";
 import { Box, Caption, CONTROL, FieldDensityContext, FlexColumn, FlexRow, FONT_SIZE_SANS, InspectorFieldRow, InspectorSection, InspectorValueInput, Label, SPACING, Text, TextInput, ToolbarIconButton } from "../../../ui_primitives";
 import ErrorBanner from "../../../support/ErrorBanner";
@@ -35,7 +31,7 @@ interface GameInspector3DProps {
 const ENTITY_FIELDS = gameSchemaFields(gameEntity3D.omit({ id: true, name: true, transform3d: true, behaviors: true, decal3d: true }));
 const SCENE_FIELDS = gameSchemaFields(gameScene3D.omit({ id: true, entities: true }));
 const ICON_SX = { fontSize: FONT_SIZE_SANS.title, color: "text.secondary", flexShrink: 0 } as const;
-const ACTION_SX = { width: CONTROL.height.xs, height: CONTROL.height.xs, p: SPACING.none, flexShrink: 0, "& svg": { fontSize: "1.1em" } } as const;
+const ACTION_SX = { width: CONTROL.height.xs, height: CONTROL.height.xs, p: SPACING.none, flexShrink: 0, "& svg": { fontSize: "1.1em", "--nt-icon-size": "1.1em" } } as const;
 const HEADER_SX = { py: SPACING.sm, minHeight: CONTROL.height.lg } as const;
 
 export default function GameInspector3D({ document, sceneId, entityId, onOps, onOperationError, onScript }: GameInspector3DProps) {

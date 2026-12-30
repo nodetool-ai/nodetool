@@ -20,9 +20,7 @@ import {
   EmptyState,
   SearchInput
 } from "../ui_primitives";
-import SearchIcon from "@mui/icons-material/Search";
-import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
-import ArrowDownwardIcon from "@mui/icons-material/ArrowDownward";
+import { SearchIcon, ArrowUpwardIcon, ArrowDownwardIcon } from "@nodetool-ai/ui/icons";
 import { CloseButton, SHADOW } from "../ui_primitives";
 import { useFindInWorkflow } from "../../hooks/useFindInWorkflow";
 

@@ -3,7 +3,7 @@
  * storyboards. Clicking edit opens the reference in its own workspace tab.
  */
 
-import AddIcon from "@mui/icons-material/AddOutlined";
+import { AddOutlinedIcon as AddIcon } from "@nodetool-ai/ui/icons";
 import React, { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Entity } from "@nodetool-ai/protocol";

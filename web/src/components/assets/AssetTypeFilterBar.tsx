@@ -1,8 +1,6 @@
 import React, { memo, useCallback, useMemo, useState, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
-import KeyboardArrowDownOutlinedIcon from "@mui/icons-material/KeyboardArrowDownOutlined";
-import UnfoldLessIcon from "@mui/icons-material/UnfoldLess";
-import UnfoldMoreIcon from "@mui/icons-material/UnfoldMore";
+import { KeyboardArrowDownOutlinedIcon, UnfoldLessIcon, UnfoldMoreIcon } from "@nodetool-ai/ui/icons";
 import useAssets from "../../serverState/useAssets";
 import { useAssetGridStore } from "../../stores/AssetGridStore";
 import {

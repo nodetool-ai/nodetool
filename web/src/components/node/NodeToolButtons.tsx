@@ -12,18 +12,7 @@ import {
   CONTROL,
   FloatingToolbar
 } from "../ui_primitives";
-import CopyAllIcon from "@mui/icons-material/CopyAll";
-import DeleteIcon from "@mui/icons-material/DeleteOutline";
-import PlayArrowIcon from "@mui/icons-material/PlayArrow";
-import PowerSettingsNewIcon from "@mui/icons-material/PowerSettingsNew";
-import MoreVertIcon from "@mui/icons-material/MoreVert";
-import GroupRemoveIcon from "@mui/icons-material/GroupRemove";
-import SearchIcon from "@mui/icons-material/Search";
-import FilterListIcon from "@mui/icons-material/FilterList";
-import SwapHorizIcon from "@mui/icons-material/SwapHoriz";
-import DataArrayIcon from "@mui/icons-material/DataArray";
-import EditIcon from "@mui/icons-material/EditOutlined";
-import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
+import { CopyAllIcon, DeleteOutlineIcon as DeleteIcon, PlayArrowIcon, PowerSettingsNewIcon, MoreVertIcon, GroupRemoveIcon, SearchIcon, FilterListIcon, SwapHorizIcon, DataArrayIcon, EditOutlinedIcon as EditIcon, ForumOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import { useDuplicateNodes } from "../../hooks/useDuplicate";
 import { useNodes } from "../../contexts/NodeContext";

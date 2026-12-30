@@ -1,15 +1,6 @@
 import React, { useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import TuneIcon from "@mui/icons-material/Tune";
-import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
-import FileUploadIcon from "@mui/icons-material/FileUpload";
-import FilterAltOffIcon from "@mui/icons-material/FilterAltOff";
-import StarIcon from "@mui/icons-material/Star";
-import StarBorderIcon from "@mui/icons-material/StarBorder";
-import SmartToyOutlinedIcon from "@mui/icons-material/SmartToyOutlined";
-import TravelExploreIcon from "@mui/icons-material/TravelExplore";
-import UnfoldLessIcon from "@mui/icons-material/UnfoldLess";
-import UnfoldMoreIcon from "@mui/icons-material/UnfoldMore";
+import { TuneIcon, ArrowDropDownIcon, FileUploadIcon, FilterAltOffIcon, StarIcon, StarBorderIcon, SmartToyOutlinedIcon, TravelExploreIcon, UnfoldLessIcon, UnfoldMoreIcon } from "@nodetool-ai/ui/icons";
 import AssetSearchInput from "./AssetSearchInput";
 import AssetActions from "./AssetActions";
 import AssetProjectFilter from "./AssetProjectFilter";

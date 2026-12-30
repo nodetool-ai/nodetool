@@ -10,7 +10,7 @@
 import React, { memo, useCallback, useState } from "react";
 import type { SceneClipDirection, Shot } from "@nodetool-ai/protocol";
 import { useTranslation } from "react-i18next";
-import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
+import { MovieOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import {
   Chip,

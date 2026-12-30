@@ -41,13 +41,7 @@ import {
 } from "@react-three/drei";
 import * as THREE from "three";
 
-import GridOnIcon from "@mui/icons-material/GridOn";
-import ViewInArIcon from "@mui/icons-material/ViewInAr";
-import FullscreenIcon from "@mui/icons-material/Fullscreen";
-import FullscreenExitIcon from "@mui/icons-material/FullscreenExit";
-import CameraAltIcon from "@mui/icons-material/CameraAlt";
-import RestartAltIcon from "@mui/icons-material/RestartAlt";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
+import { GridOnIcon, ViewInArIcon, FullscreenIcon, FullscreenExitIcon, CameraAltIcon, RestartAltIcon, CloseOutlinedIcon as CloseIcon } from "@nodetool-ai/ui/icons";
 import { cn, reactFlowClasses } from "../ui_primitives";
 
 // Lighting presets (must match drei Environment preset types)

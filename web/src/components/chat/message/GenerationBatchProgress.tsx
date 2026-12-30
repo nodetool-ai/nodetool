@@ -7,10 +7,7 @@
  */
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutline";
-import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
-import ScheduleIcon from "@mui/icons-material/Schedule";
+import { ExpandMoreIcon, CheckCircleOutlineIcon, ErrorOutlineIcon, ScheduleIcon } from "@nodetool-ai/ui/icons";
 import type { GenerationBatchItem } from "@nodetool-ai/protocol";
 
 import {

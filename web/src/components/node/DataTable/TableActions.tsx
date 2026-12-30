@@ -4,15 +4,8 @@ import { TabulatorFull as Tabulator, RowComponent } from "tabulator-tables";
 import { useClipboard } from "../../../hooks/browser/useClipboard";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 import { ColumnDef } from "../../../stores/ApiTypes";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
+import { AddOutlinedIcon as AddIcon, ContentCopyIcon, CheckBoxIcon, NumbersIcon, ContentPasteIcon, UndoIcon, RedoIcon, FileCopyIcon } from "@nodetool-ai/ui/icons";
 import { DeleteButton, RefreshButton, DownloadButton, ToolbarDivider, ToolbarIconButton, ICON_SIZE } from "../../ui_primitives";
-import CheckBoxIcon from "@mui/icons-material/CheckBox";
-import NumbersIcon from "@mui/icons-material/Numbers";
-import ContentPasteIcon from "@mui/icons-material/ContentPaste";
-import UndoIcon from "@mui/icons-material/Undo";
-import RedoIcon from "@mui/icons-material/Redo";
-import FileCopyIcon from "@mui/icons-material/FileCopy";
 import type {
   CellValue,
   DictTableRow,
@@ -418,7 +411,7 @@ const TableActions: React.FC<TableActionsProps> = memo(({
       {editable && (
         <>
           <ToolbarIconButton title={t("dataTable.addRow")} onClick={handleAddRow}>
-            <AddIcon sx={{ fontSize: ICON_SIZE.xs }} />
+            <AddIcon size="xs" />
           </ToolbarIconButton>
 
           <DeleteButton
@@ -435,7 +428,7 @@ const TableActions: React.FC<TableActionsProps> = memo(({
               className={selectedRows.length === 0 ? "disabled" : ""}
               onClick={handleDuplicateRows}
             >
-              <FileCopyIcon sx={{ fontSize: ICON_SIZE.xs }} />
+              <FileCopyIcon size="xs" />
             </ToolbarIconButton>
           )}
         </>
@@ -460,7 +453,7 @@ const TableActions: React.FC<TableActionsProps> = memo(({
             disabled={!canUndo}
             className={!canUndo ? "disabled" : ""}
           >
-            <UndoIcon sx={{ fontSize: ICON_SIZE.xs }} />
+            <UndoIcon size="xs" />
           </ToolbarIconButton>
           <ToolbarIconButton
             title={t("dataTable.redo")}
@@ -469,11 +462,11 @@ const TableActions: React.FC<TableActionsProps> = memo(({
             disabled={!canRedo}
             className={!canRedo ? "disabled" : ""}
           >
-            <RedoIcon sx={{ fontSize: ICON_SIZE.xs }} />
+            <RedoIcon size="xs" />
           </ToolbarIconButton>
           <ToolbarDivider />
           <ToolbarIconButton title={t("dataTable.pasteFromClipboard")} onClick={handlePaste}>
-            <ContentPasteIcon sx={{ fontSize: ICON_SIZE.xs }} />
+            <ContentPasteIcon size="xs" />
           </ToolbarIconButton>
         </>
       )}
@@ -494,7 +487,7 @@ const TableActions: React.FC<TableActionsProps> = memo(({
         onClick={handleToggleSelect}
         color={showSelect ? "primary" : "default"}
       >
-        <CheckBoxIcon sx={{ fontSize: ICON_SIZE.xs }} />
+        <CheckBoxIcon size="xs" />
       </ToolbarIconButton>
 
       {showRowNumbersButton && Array.isArray(data) && setShowRowNumbers && (
@@ -503,12 +496,12 @@ const TableActions: React.FC<TableActionsProps> = memo(({
           onClick={handleToggleRowNumbers}
           color={showRowNumbers ? "primary" : "default"}
         >
-          <NumbersIcon sx={{ fontSize: ICON_SIZE.xs }} />
+          <NumbersIcon size="xs" />
         </ToolbarIconButton>
       )}
 
       <ToolbarIconButton title={t("dataTable.copyTableData")} onClick={handleCopyData}>
-        <ContentCopyIcon sx={{ fontSize: ICON_SIZE.xs }} />
+        <ContentCopyIcon size="xs" />
       </ToolbarIconButton>
 
       {children && <div className="table-actions-extra">{children}</div>}

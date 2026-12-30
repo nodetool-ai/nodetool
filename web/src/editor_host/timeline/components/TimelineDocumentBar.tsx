@@ -15,20 +15,7 @@ import {
   UndoRedoButtons
 } from "../../../components/ui_primitives";
 import type { SaveStatusValue } from "../../../components/ui_primitives";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import CodeIcon from "@mui/icons-material/Code";
-import FileDownloadIcon from "@mui/icons-material/FileDownload";
-import FolderZipOutlinedIcon from "@mui/icons-material/FolderZipOutlined";
-import HistoryOutlinedIcon from "@mui/icons-material/HistoryOutlined";
-import KeyboardOutlinedIcon from "@mui/icons-material/KeyboardOutlined";
-import MoreVertIcon from "@mui/icons-material/MoreVert";
-import PermMediaOutlinedIcon from "@mui/icons-material/PermMediaOutlined";
-import MovieCreationOutlinedIcon from "@mui/icons-material/MovieCreationOutlined";
-import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
-import AspectRatioOutlinedIcon from "@mui/icons-material/AspectRatioOutlined";
-import VideoLibraryOutlinedIcon from "@mui/icons-material/VideoLibraryOutlined";
-import SubjectIcon from "@mui/icons-material/Subject";
-import ViewSidebarOutlinedIcon from "@mui/icons-material/ViewSidebarOutlined";
+import { AutoAwesomeIcon, CodeIcon, FileDownloadIcon, FolderZipOutlinedIcon, HistoryOutlinedIcon, KeyboardOutlinedIcon, MoreVertIcon, PermMediaOutlinedIcon, MovieCreationOutlinedIcon, TuneOutlinedIcon, AspectRatioOutlinedIcon, VideoLibraryOutlinedIcon, SubjectIcon, ViewSidebarOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { useDocumentDraftStore } from "../../../stores/DocumentDraftStore";
 import { useTimelineStoreApi } from "../TimelineStore";
 import type { WorkspaceTab } from "../../../stores/WorkspaceTabsStore";

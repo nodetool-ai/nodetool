@@ -1,7 +1,7 @@
 import type { AnyGameDocument } from "@nodetool-ai/protocol";
 import type { AnyGameDocumentOp } from "@nodetool-ai/game-runtime";
 
-import RestartAltIcon from "@mui/icons-material/RestartAlt";
+import { RestartAltIcon } from "@nodetool-ai/ui/icons";
 import { useTranslation } from "react-i18next";
 
 import { Caption, EditorButton, FlexColumn, FlexRow, InspectorSection, SPACING } from "../ui_primitives";

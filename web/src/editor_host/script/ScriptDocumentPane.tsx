@@ -5,17 +5,7 @@ import type { ReactNode } from "react";
 import { useTheme } from "@mui/material/styles";
 import { useShallow } from "zustand/react/shallow";
 import { useMediaQuery } from "@mui/material";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import GraphicEqIcon from "@mui/icons-material/GraphicEq";
-import PlayArrowIcon from "@mui/icons-material/PlayArrow";
-import StopIcon from "@mui/icons-material/Stop";
-import MovieIcon from "@mui/icons-material/Movie";
-import SubtitlesIcon from "@mui/icons-material/Subtitles";
-import AudioFileIcon from "@mui/icons-material/AudioFile";
-import MoreVertIcon from "@mui/icons-material/MoreVert";
-import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
-import MicNoneIcon from "@mui/icons-material/MicNone";
-import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
+import { AddOutlinedIcon as AddIcon, GraphicEqIcon, PlayArrowIcon, StopIcon, MovieIcon, SubtitlesIcon, AudioFileIcon, MoreVertIcon, DescriptionOutlinedIcon, MicNoneIcon, AccountTreeOutlinedIcon } from "@nodetool-ai/ui/icons";
 import ErrorBanner from "../../components/support/ErrorBanner";
 import {
   FlexColumn,
@@ -919,7 +909,7 @@ const ScriptDocumentPane = ({
         }}
       >
         <DescriptionOutlinedIcon
-          fontSize="small"
+          fontSize={theme.typography.pxToRem(20)}
           sx={{ color: "warning.main", flexShrink: 0 }}
         />
         <TruncatedText

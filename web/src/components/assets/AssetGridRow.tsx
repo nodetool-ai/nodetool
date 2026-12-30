@@ -7,7 +7,7 @@ import {
 import AssetItem from "./AssetItem";
 import { colorForType } from "../../config/data_types";
 import { Asset } from "../../stores/ApiTypes";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import { ExpandMoreIcon } from "@nodetool-ai/ui/icons";
 import {
   Box,
   Caption,

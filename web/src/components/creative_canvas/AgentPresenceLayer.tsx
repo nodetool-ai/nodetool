@@ -10,7 +10,7 @@ import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { css, keyframes } from "@emotion/react";
 import type { StageSlotContext } from "@nodetool-ai/canvas-stage";
 import { useTheme } from "@mui/material/styles";
-import NearMeIcon from "@mui/icons-material/NearMe";
+import { NearMeIcon } from "@nodetool-ai/ui/icons";
 
 import { useCanvasStageHandleRef } from "./CanvasStageContext";
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";

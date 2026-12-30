@@ -18,7 +18,7 @@ import {
   MOTION,
   BORDER_RADIUS
 } from "../ui_primitives";
-import NotificationsIcon from "@mui/icons-material/Notifications";
+import { NotificationsIcon } from "@nodetool-ai/ui/icons";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { useTheme } from "@mui/material/styles";
 import { useShallow } from "zustand/react/shallow";

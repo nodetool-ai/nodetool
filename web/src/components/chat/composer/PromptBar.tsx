@@ -19,11 +19,7 @@ import React, {
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import useMediaQuery from "@mui/material/useMediaQuery";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import AppsIcon from "@mui/icons-material/Apps";
-import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
-import AttachFileOutlinedIcon from "@mui/icons-material/AttachFileOutlined";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
+import { AddOutlinedIcon as AddIcon, AppsIcon, ArrowUpwardIcon, AttachFileOutlinedIcon, AutoAwesomeIcon } from "@nodetool-ai/ui/icons";
 import { isModelSelected, type Entity } from "@nodetool-ai/protocol";
 
 import {

@@ -29,14 +29,7 @@ import { useTranslation } from "react-i18next";
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import MovieIcon from "@mui/icons-material/Movie";
-import PlayArrowIcon from "@mui/icons-material/PlayArrow";
-import PauseIcon from "@mui/icons-material/Pause";
-import SkipPreviousIcon from "@mui/icons-material/SkipPrevious";
-import SkipNextIcon from "@mui/icons-material/SkipNext";
-import VolumeUpIcon from "@mui/icons-material/VolumeUp";
-import VolumeOffIcon from "@mui/icons-material/VolumeOff";
-import DownloadIcon from "@mui/icons-material/Download";
+import { MovieIcon, PlayArrowIcon, PauseIcon, SkipPreviousIcon, SkipNextIcon, VolumeUpIcon, VolumeOffIcon, DownloadIcon } from "@nodetool-ai/ui/icons";
 
 import {
   BORDER_RADIUS,

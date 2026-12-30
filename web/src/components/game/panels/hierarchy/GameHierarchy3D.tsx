@@ -1,16 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import CameraAltOutlinedIcon from "@mui/icons-material/CameraAltOutlined";
-import CategoryOutlinedIcon from "@mui/icons-material/CategoryOutlined";
-import ChevronRightIcon from "@mui/icons-material/ChevronRight";
-import CircleOutlinedIcon from "@mui/icons-material/CircleOutlined";
-import CropSquareIcon from "@mui/icons-material/CropSquare";
-import DirectionsRunIcon from "@mui/icons-material/DirectionsRun";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import LightModeOutlinedIcon from "@mui/icons-material/LightModeOutlined";
-import ViewInArOutlinedIcon from "@mui/icons-material/ViewInArOutlined";
+import { AddOutlinedIcon as AddIcon, CameraAltOutlinedIcon, CategoryOutlinedIcon, ChevronRightIcon, CircleOutlinedIcon, CropSquareIcon, DirectionsRunIcon, ExpandMoreIcon, LightModeOutlinedIcon, ViewInArOutlinedIcon } from "@nodetool-ai/ui/icons";
 import type { GameDocument3D, GameEntity3D, GameScene3D } from "@nodetool-ai/protocol";
 
 import {
@@ -124,7 +115,7 @@ export default function GameHierarchy3D({ document, scene, selectedIds, onSelect
         aria-expanded={Boolean(addAnchor)} onClick={(event) => setAddAnchor(event.currentTarget)} />
       <Box sx={{ flex: 1, minWidth: 0 }}>
         <SearchInput value={search} onChange={setSearch} placeholder={t("screen_game.hierarchy.searchPlaceholder")} ariaLabel={t("screen_game.hierarchy.searchEntities")} size="small" fullWidth
-          sx={{ "&& .MuiInputBase-input": TYPOGRAPHY.sans.label, "& .search-icon, & .clear-button svg": { fontSize: FONT_SIZE_SANS.body } }} />
+          sx={{ "&& .MuiInputBase-input": TYPOGRAPHY.sans.label, "& .search-icon, & .clear-button svg": { fontSize: FONT_SIZE_SANS.body, "--nt-icon-size": FONT_SIZE_SANS.body } }} />
       </Box>
     </FlexRow>
     <EditorMenu anchorEl={addAnchor} open={Boolean(addAnchor)} onClose={() => setAddAnchor(null)}

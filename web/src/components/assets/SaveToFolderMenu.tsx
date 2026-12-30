@@ -4,9 +4,7 @@ import { useTranslation } from "react-i18next";
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import FolderOutlinedIcon from "@mui/icons-material/FolderOutlined";
-import PhotoLibraryOutlinedIcon from "@mui/icons-material/PhotoLibraryOutlined";
-import CreateNewFolderOutlinedIcon from "@mui/icons-material/CreateNewFolderOutlined";
+import { FolderOutlinedIcon, PhotoLibraryOutlinedIcon, CreateNewFolderOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import {
   TextInput,
@@ -53,7 +51,8 @@ const styles = (theme: Theme) =>
     ".folder-menu-icon": {
       display: "inline-flex",
       color: theme.vars.palette.text.secondary,
-      "& .MuiSvgIcon-root": { fontSize: MENU_ICON_SIZE }
+      "--nt-icon-size": `${MENU_ICON_SIZE}px`,
+      "& .MuiSvgIcon-root, & .nt-icon": { fontSize: MENU_ICON_SIZE }
     },
     ".folder-menu-footer": {
       marginTop: getSpacingPx(SPACING.xs),

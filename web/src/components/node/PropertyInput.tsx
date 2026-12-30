@@ -10,9 +10,7 @@ import StringProperty from "../properties/StringProperty";
 import DataframeProperty from "../properties/DataframeProperty";
 import isEqual from "../../utils/isEqual";
 import { isFieldRelevantDataEqual } from "./propertyFieldEquality";
-import Close from "@mui/icons-material/CloseOutlined";
-import Edit from "@mui/icons-material/EditOutlined";
-import SettingsBackupRestoreIcon from "@mui/icons-material/SettingsBackupRestore";
+import { CloseOutlinedIcon as Close, EditOutlinedIcon as Edit, SettingsBackupRestoreIcon } from "@nodetool-ai/ui/icons";
 import {
   Tooltip,
   ToolbarIconButton,
@@ -137,7 +135,8 @@ const propertyInputContainerStyles = (theme: Theme) =>
     },
 
     ".action-icon svg": {
-      fontSize: "var(--fontSizeSmall)"
+      fontSize: "var(--fontSizeSmall)",
+      "--nt-icon-size": "var(--fontSizeSmall)"
     },
 
     ".action-icon.close": {
@@ -165,6 +164,7 @@ const propertyInputContainerStyles = (theme: Theme) =>
       },
       "& svg": {
         fontSize: "var(--fontSizeNormal)",
+        "--nt-icon-size": "var(--fontSizeNormal)",
       },
     },
 

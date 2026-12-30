@@ -10,7 +10,7 @@
 
 import { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import DescriptionOutlinedIcon from "@mui/icons-material/DescriptionOutlined";
+import { DescriptionOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import {
   AlertBanner,

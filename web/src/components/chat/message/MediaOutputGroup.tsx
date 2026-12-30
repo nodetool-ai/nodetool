@@ -4,17 +4,7 @@ import { useTranslation } from "react-i18next";
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import AspectRatioIcon from "@mui/icons-material/CropOriginal";
-import AppsIcon from "@mui/icons-material/Apps";
-import AccessTimeIcon from "@mui/icons-material/AccessTime";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import TvIcon from "@mui/icons-material/Tv";
-import RecordVoiceOverIcon from "@mui/icons-material/RecordVoiceOver";
-import SpeedIcon from "@mui/icons-material/Speed";
-import TuneIcon from "@mui/icons-material/Tune";
-import LayersIcon from "@mui/icons-material/Layers";
-import AddToCanvasIcon from "@mui/icons-material/AddPhotoAlternate";
-import AutoAwesomeMotionOutlinedIcon from "@mui/icons-material/AutoAwesomeMotionOutlined";
+import { CropOriginalIcon as AspectRatioIcon, AppsIcon, AccessTimeIcon, AutoAwesomeIcon, TvIcon, RecordVoiceOverIcon, SpeedIcon, TuneIcon, LayersIcon, AddPhotoAlternateIcon as AddToCanvasIcon, AutoAwesomeMotionOutlinedIcon } from "@nodetool-ai/ui/icons";
 import {
   BORDER_RADIUS,
   FlexColumn,
@@ -223,7 +213,8 @@ const styles = (theme: Theme) =>
         backgroundColor: "var(--palette-c_scrim_strong)"
       },
       "& svg": {
-        fontSize: ICON_SIZE.xs
+        fontSize: ICON_SIZE.xs,
+        "--nt-icon-size": `${ICON_SIZE.xs}px`
       }
     },
 

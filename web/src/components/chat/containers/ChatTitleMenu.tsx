@@ -1,7 +1,7 @@
 import { useCallback, useState } from "react";
 import type { MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import { ExpandMoreIcon } from "@nodetool-ai/ui/icons";
 import useGlobalChatStore from "../../../stores/GlobalChatStore";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 import { EditorButton } from "../../editor_ui";

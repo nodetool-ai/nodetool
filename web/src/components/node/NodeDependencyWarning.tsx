@@ -4,7 +4,7 @@ import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import { BORDER_RADIUS, SPACING, getSpacingPx, EditorButton, ICON_SIZE } from "../ui_primitives";
-import WarningAmberIcon from "@mui/icons-material/WarningAmber";
+import { WarningAmberIcon } from "@nodetool-ai/ui/icons";
 import isEqual from "../../utils/isEqual";
 import { getIsElectronDetails } from "../../utils/browser";
 import { useOpenPackageManager } from "../../hooks/useOpenPackageManager";
@@ -130,7 +130,7 @@ const NodeDependencyWarning: FC<NodeDependencyWarningProps> = ({
       className="node-dependency-warning nodrag nowheel"
     >
       <div className="warning-title">
-        <WarningAmberIcon sx={{ fontSize: ICON_SIZE.xs }} />
+        <WarningAmberIcon size="xs" />
         Requires {runtimeNames}
       </div>
       {isElectron ? (

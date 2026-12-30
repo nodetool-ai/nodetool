@@ -34,7 +34,7 @@ import React, {
   useState
 } from "react";
 import { useTranslation } from "react-i18next";
-import FullscreenIcon from "@mui/icons-material/Fullscreen";
+import { FullscreenIcon } from "@nodetool-ai/ui/icons";
 import type { SxProps, Theme } from "@mui/material/styles";
 
 import { ContextMenuProvider } from "../../providers/ContextMenuProvider";

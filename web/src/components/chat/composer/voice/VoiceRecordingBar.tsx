@@ -2,7 +2,7 @@ import type React from "react";
 import { memo } from "react";
 import { useTheme } from "@mui/material/styles";
 import { useTranslation } from "react-i18next";
-import CloseOutlinedIcon from "@mui/icons-material/CloseOutlined";
+import { CloseOutlinedIcon } from "@nodetool-ai/ui/icons";
 import {
   BORDER_RADIUS,
   FlexRow,

@@ -22,10 +22,7 @@ import React, {
   useState
 } from "react";
 import { useTranslation } from "react-i18next";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import KeyOutlinedIcon from "@mui/icons-material/KeyOutlined";
-import TerminalOutlinedIcon from "@mui/icons-material/TerminalOutlined";
-import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
+import { ExpandMoreIcon, KeyOutlinedIcon, TerminalOutlinedIcon, TuneOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import { useProviders } from "../../hooks/useProviders";
 import { openProviderOnboarding } from "../../stores/ProviderOnboardingStore";

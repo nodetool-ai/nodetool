@@ -1,14 +1,5 @@
 import { createElement } from "react";
-import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
-import AnimationOutlinedIcon from "@mui/icons-material/AnimationOutlined";
-import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
-import CodeOutlinedIcon from "@mui/icons-material/CodeOutlined";
-import HistoryOutlinedIcon from "@mui/icons-material/HistoryOutlined";
-import PermMediaOutlinedIcon from "@mui/icons-material/PermMediaOutlined";
-import SpeedOutlinedIcon from "@mui/icons-material/SpeedOutlined";
-import TerminalOutlinedIcon from "@mui/icons-material/TerminalOutlined";
-import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
-import VideogameAssetOutlinedIcon from "@mui/icons-material/VideogameAssetOutlined";
+import { AccountTreeOutlinedIcon, AnimationOutlinedIcon, AutoAwesomeOutlinedIcon, CodeOutlinedIcon, HistoryOutlinedIcon, PermMediaOutlinedIcon, SpeedOutlinedIcon, TerminalOutlinedIcon, TuneOutlinedIcon, VideogameAssetOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import type { DockRegion } from "../../../stores/dock/DockLayout";
 import { createDockPanelRegistry, type DockPanelRegistration, type DockPanelRegistry } from "../../dock/panelRegistry";

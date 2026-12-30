@@ -14,10 +14,7 @@
 
 import React, { memo, useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
-import PersonOutlineIcon from "@mui/icons-material/PersonOutline";
-import ViewModuleOutlinedIcon from "@mui/icons-material/ViewModuleOutlined";
+import { AddOutlinedIcon as AddIcon, AutoAwesomeOutlinedIcon, PersonOutlineIcon, ViewModuleOutlinedIcon } from "@nodetool-ai/ui/icons";
 import {
   DEFAULT_BEAT_DURATION_SECONDS,
   beatSheetTotalSeconds,

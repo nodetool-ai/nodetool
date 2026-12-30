@@ -6,8 +6,7 @@
 
 import React, { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import AddPhotoAlternateOutlinedIcon from "@mui/icons-material/AddPhotoAlternateOutlined";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
+import { AddPhotoAlternateOutlinedIcon, CloseOutlinedIcon as CloseIcon } from "@nodetool-ai/ui/icons";
 import type { Entity } from "@nodetool-ai/protocol";
 
 import EntityAssetPickerDialog from "../../../components/entities/EntityAssetPickerDialog";

@@ -31,12 +31,7 @@ import React, {
 import { useTranslation } from "react-i18next";
 import { shotRenderMode } from "@nodetool-ai/protocol";
 import type { Entity, Scene, Shot } from "@nodetool-ai/protocol";
-import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
-import ChevronLeftIcon from "@mui/icons-material/ChevronLeft";
-import ChevronRightIcon from "@mui/icons-material/ChevronRight";
-import DeleteOutlinedIcon from "@mui/icons-material/DeleteOutlined";
-import MoreVertIcon from "@mui/icons-material/MoreVert";
-import StopOutlinedIcon from "@mui/icons-material/StopOutlined";
+import { ArrowDropDownIcon, ChevronLeftIcon, ChevronRightIcon, DeleteOutlinedIcon, MoreVertIcon, StopOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import {
   Box,

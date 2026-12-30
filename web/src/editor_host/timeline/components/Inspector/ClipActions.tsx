@@ -6,12 +6,7 @@ import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import { useNavigate } from "react-router-dom";
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
-import LockIcon from "@mui/icons-material/Lock";
-import LockOpenIcon from "@mui/icons-material/LockOpen";
-import ImageIcon from "@mui/icons-material/Image";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
-import AutoAwesomeMotionIcon from "@mui/icons-material/AutoAwesomeMotion";
+import { ContentCopyIcon, LockIcon, LockOpenIcon, ImageIcon, OpenInNewIcon, AutoAwesomeMotionIcon } from "@nodetool-ai/ui/icons";
 
 import { useTimelineStore } from "../../TimelineStore";
 import { useTimelineUIStore } from "../../TimelineUIStore";

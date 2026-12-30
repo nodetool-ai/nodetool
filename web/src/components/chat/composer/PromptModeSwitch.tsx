@@ -11,7 +11,7 @@
  */
 import React, { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import ChatBubbleOutlineIcon from "@mui/icons-material/ChatBubbleOutline";
+import { ChatBubbleOutlineIcon } from "@nodetool-ai/ui/icons";
 
 import {
   CREATE_KIND_MODES,

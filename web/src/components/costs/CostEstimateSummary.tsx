@@ -15,7 +15,7 @@ import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import HelpOutlineIcon from "@mui/icons-material/HelpOutline";
+import { HelpOutlineIcon } from "@nodetool-ai/ui/icons";
 import type { WorkflowCostEstimateDetail } from "@nodetool-ai/node-sdk/cost-estimate";
 import { Box, Caption, ExternalLink, Tooltip, EYEBROW } from "../ui_primitives";
 import { genspendPricingCatalog } from "@nodetool-ai/model-pricing/genspend-catalog";

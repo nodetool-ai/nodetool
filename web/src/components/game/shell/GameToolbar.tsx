@@ -1,21 +1,7 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import AccountTreeOutlinedIcon from "@mui/icons-material/AccountTreeOutlined";
-import FileDownloadOutlinedIcon from "@mui/icons-material/FileDownloadOutlined";
-import FileUploadOutlinedIcon from "@mui/icons-material/FileUploadOutlined";
-import KeyboardCommandKeyIcon from "@mui/icons-material/KeyboardCommandKey";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
-import PauseIcon from "@mui/icons-material/Pause";
-import PlayArrowIcon from "@mui/icons-material/PlayArrow";
-import RedoIcon from "@mui/icons-material/Redo";
-import RestartAltIcon from "@mui/icons-material/RestartAlt";
-import SkipNextIcon from "@mui/icons-material/SkipNext";
-import StopIcon from "@mui/icons-material/Stop";
-import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
-import UndoIcon from "@mui/icons-material/Undo";
-import VideogameAssetOutlinedIcon from "@mui/icons-material/VideogameAssetOutlined";
+import { AccountTreeOutlinedIcon, FileDownloadOutlinedIcon, FileUploadOutlinedIcon, KeyboardCommandKeyIcon, OpenInNewIcon, PauseIcon, PlayArrowIcon, RedoIcon, RestartAltIcon, SkipNextIcon, StopIcon, TuneOutlinedIcon, UndoIcon, VideogameAssetOutlinedIcon, ArchiveOutlinedIcon } from "@nodetool-ai/ui/icons";
 
-import ArchiveOutlinedIcon from "@mui/icons-material/ArchiveOutlined";
 
 import { Divider, EditorButton, FlexRow, MenuItemPrimitive, SaveState, SaveStatus, SPACING, Text, Toolbar, ToolbarDivider, ToolbarIconButton,
   UndoRedoButtons, type DocumentBarRender, type SaveStatusValue,

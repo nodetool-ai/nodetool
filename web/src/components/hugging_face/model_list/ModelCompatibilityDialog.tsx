@@ -21,9 +21,7 @@ import type {
   NodeCompatibilityInfo
 } from "./useModelCompatibility";
 import type { UnifiedModel } from "../../../stores/ApiTypes";
-import VerifiedRoundedIcon from "@mui/icons-material/VerifiedRounded";
-import CheckCircleOutlineRoundedIcon from "@mui/icons-material/CheckCircleOutlineRounded";
-import TerminalRoundedIcon from "@mui/icons-material/TerminalRounded";
+import { VerifiedRoundedIcon, CheckCircleOutlineRoundedIcon, TerminalRoundedIcon } from "@nodetool-ai/ui/icons";
 
 const fadeIn = keyframes`
   from { opacity: 0; transform: translateY(8px); }

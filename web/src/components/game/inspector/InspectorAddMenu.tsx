@@ -1,10 +1,9 @@
 import { memo, useState, type KeyboardEvent, type SyntheticEvent } from "react";
-import AddIcon from "@mui/icons-material/AddOutlined";
-import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
+import { AddOutlinedIcon as AddIcon, ArrowDropDownIcon } from "@nodetool-ai/ui/icons";
 
 import { CONTROL, EditorButton, EditorMenu, EditorMenuItem, SPACING, ToolbarIconButton } from "../../ui_primitives";
 
-const ICON_SX = { width: CONTROL.height.xs, height: CONTROL.height.xs, p: SPACING.none, flexShrink: 0, color: "text.secondary", "& svg": { fontSize: "1.1em" } } as const;
+const ICON_SX = { width: CONTROL.height.xs, height: CONTROL.height.xs, p: SPACING.none, flexShrink: 0, color: "text.secondary", "& svg": { fontSize: "1.1em", "--nt-icon-size": "1.1em" } } as const;
 
 export interface InspectorAddOption {
   readonly value: string;

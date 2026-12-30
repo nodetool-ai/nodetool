@@ -15,8 +15,7 @@ import {
   SPACING,
   getSpacingPx
 } from "../ui_primitives";
-import AppsIcon from "@mui/icons-material/Apps";
-import WarningAmberIcon from "@mui/icons-material/WarningAmber";
+import { AppsIcon, WarningAmberIcon } from "@nodetool-ai/ui/icons";
 import useModelPreferencesStore from "../../stores/ModelPreferencesStore";
 import { openProviderOnboarding } from "../../stores/ProviderOnboardingStore";
 import ModelMenuNavItem from "./shared/ModelMenuNavItem";

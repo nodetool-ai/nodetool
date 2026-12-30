@@ -6,8 +6,7 @@ import { useTranslation } from "react-i18next";
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import ExpandLessIcon from "@mui/icons-material/ExpandLess";
+import { ExpandMoreIcon, ExpandLessIcon } from "@nodetool-ai/ui/icons";
 
 import {
   FlexColumn,

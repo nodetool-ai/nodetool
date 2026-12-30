@@ -2,7 +2,7 @@
 import { css } from "@emotion/react";
 
 import { FlexRow, EditorButton, Dialog, TextInput } from "../ui_primitives";
-import Add from "@mui/icons-material/AddOutlined";
+import { AddOutlinedIcon as Add } from "@nodetool-ai/ui/icons";
 import { useState, useCallback, memo, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import isEqual from "../../utils/isEqual";

@@ -2,7 +2,7 @@
 import { css } from "@emotion/react";
 import { NodeResizeControl } from "@xyflow/react";
 import type { OnResize } from "@xyflow/system";
-import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
+import { KeyboardArrowDownIcon } from "@nodetool-ai/ui/icons";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import { Box, MOTION, Z_INDEX } from "../ui_primitives";
@@ -68,6 +68,7 @@ const styles = (theme: Theme) =>
       "& svg": {
         width: "20px",
         height: "20px",
+        "--nt-icon-size": "20px",
         left: "50%",
         top: "50%",
         color: theme.vars.palette.grey[100],

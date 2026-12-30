@@ -21,8 +21,7 @@ import {
 } from "lexical";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { mergeRegister } from "@lexical/utils";
-import ArrowUpwardIcon from "@mui/icons-material/ArrowUpward";
-import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
+import { ArrowUpwardIcon, AutoAwesomeOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import { useDocumentTextAssist } from "./useDocumentTextAssist";
 import ErrorBanner from "../../components/support/ErrorBanner";

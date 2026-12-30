@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import ShieldOutlinedIcon from "@mui/icons-material/ShieldOutlined";
+import { ShieldOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { EditorButton } from "../../editor_ui";
 import {
   Caption,
@@ -54,6 +54,7 @@ const styles = (theme: Theme) =>
     ".approval-icon": {
       color: theme.vars.palette.warning.main,
       fontSize: FONT_SIZE_SANS.title,
+      "--nt-icon-size": FONT_SIZE_SANS.title,
       flexShrink: 0
     },
     ".approval-question": {

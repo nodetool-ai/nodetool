@@ -1,8 +1,7 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { EntityKind } from "@nodetool-ai/protocol";
-import AddPhotoAlternateOutlinedIcon from "@mui/icons-material/AddPhotoAlternateOutlined";
-import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
+import { AddPhotoAlternateOutlinedIcon, AutoAwesomeOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import EntityAssetPickerDialog from "../../entities/EntityAssetPickerDialog";
 import GenerateReferenceDialog from "../../entities/GenerateReferenceDialog";

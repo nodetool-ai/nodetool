@@ -1,7 +1,6 @@
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
-import KeyboardArrowLeftIcon from "@mui/icons-material/KeyboardArrowLeft";
-import KeyboardArrowRightIcon from "@mui/icons-material/KeyboardArrowRight";
+import { KeyboardArrowLeftIcon, KeyboardArrowRightIcon } from "@nodetool-ai/ui/icons";
 import { Asset } from "../../stores/ApiTypes";
 import AssetItem from "./AssetItem";
 import {

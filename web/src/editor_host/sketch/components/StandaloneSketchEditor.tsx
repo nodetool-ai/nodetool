@@ -3,11 +3,7 @@ import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "
 import { useTranslation } from "react-i18next";
 import { useGlobalCombo } from "../../../stores/KeyPressedStore";
 import { css } from "@emotion/react";
-import FileDownloadOutlinedIcon from "@mui/icons-material/FileDownloadOutlined";
-import LayersOutlinedIcon from "@mui/icons-material/LayersOutlined";
-import FileUploadOutlinedIcon from "@mui/icons-material/FileUploadOutlined";
-import SaveOutlinedIcon from "@mui/icons-material/SaveOutlined";
-import AddPhotoAlternateOutlinedIcon from "@mui/icons-material/AddPhotoAlternateOutlined";
+import { FileDownloadOutlinedIcon, LayersOutlinedIcon, FileUploadOutlinedIcon, SaveOutlinedIcon, AddPhotoAlternateOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 

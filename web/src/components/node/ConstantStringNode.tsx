@@ -20,7 +20,7 @@ import { debounce } from "../../utils/lodashAlternatives";
 import isEqual from "../../utils/isEqual";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import OpenInFullIcon from "@mui/icons-material/OpenInFull";
+import { OpenInFullIcon } from "@nodetool-ai/ui/icons";
 import { NodeData } from "../../stores/NodeData";
 import { NodeHeader, NODE_HEADER_MIN_HEIGHT } from "./NodeHeader";
 import { NodeOutputs } from "./NodeOutputs";
@@ -103,7 +103,8 @@ const styles = (theme: Theme) =>
       padding: getSpacingPx(SPACING.xs)
     },
     ".header-actions .MuiIconButton-root svg": {
-      fontSize: "var(--fontSizeSmall)"
+      fontSize: "var(--fontSizeSmall)",
+      "--nt-icon-size": "var(--fontSizeSmall)"
     },
     ".constant-string-body": {
       position: "relative",

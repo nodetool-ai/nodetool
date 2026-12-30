@@ -148,7 +148,7 @@ export const createStyles = (theme: Theme) =>
       color: theme.vars.palette.text.secondary,
       transition: `${MOTION.opacity}, ${MOTION.background}`,
 
-      svg: { fontSize: FONT_SIZE_SANS.body }
+      svg: { fontSize: FONT_SIZE_SANS.body, "--nt-icon-size": FONT_SIZE_SANS.body }
     },
 
     ".delete-button": {
@@ -163,7 +163,7 @@ export const createStyles = (theme: Theme) =>
         backgroundColor: `rgb(${theme.vars.palette.error.mainChannel} / 0.12)`
       },
 
-      svg: { fontSize: FONT_SIZE_SANS.body }
+      svg: { fontSize: FONT_SIZE_SANS.body, "--nt-icon-size": FONT_SIZE_SANS.body }
     },
 
     // Without hover the delete button never appears, yet it still sits on top

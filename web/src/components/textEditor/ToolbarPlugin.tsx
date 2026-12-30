@@ -2,11 +2,7 @@ import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext
 import { $getSelection, $isRangeSelection, FORMAT_TEXT_COMMAND } from "lexical";
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import FormatBoldIcon from "@mui/icons-material/FormatBold";
-import FormatItalicIcon from "@mui/icons-material/FormatItalic";
-import FormatSizeIcon from "@mui/icons-material/FormatSize";
-import HorizontalRuleIcon from "@mui/icons-material/HorizontalRule";
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
+import { FormatBoldIcon, FormatItalicIcon, FormatSizeIcon, HorizontalRuleIcon, ContentCopyIcon } from "@nodetool-ai/ui/icons";
 import {
   addClassNamesToElement,
   removeClassNamesFromElement

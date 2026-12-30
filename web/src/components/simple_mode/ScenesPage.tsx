@@ -4,9 +4,7 @@
  */
 import { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
-import MovieCreationOutlinedIcon from "@mui/icons-material/MovieCreationOutlined";
-import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
+import { DashboardOutlinedIcon, MovieCreationOutlinedIcon, MovieOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import { LOOSE_PROJECT_ID, useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
 import { trpc } from "../../trpc/client";

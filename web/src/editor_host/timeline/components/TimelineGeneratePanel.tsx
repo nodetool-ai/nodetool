@@ -13,15 +13,9 @@ import React, {
 } from "react";
 import { useTranslation } from "react-i18next";
 import type { Entity } from "@nodetool-ai/protocol";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import AudiotrackIcon from "@mui/icons-material/Audiotrack";
+import { AutoAwesomeIcon, AudiotrackIcon, GraphicEqIcon, MovieIcon, AccessTimeIcon, CropOriginalIcon as AspectRatioIcon, TvIcon } from "@nodetool-ai/ui/icons";
 import ModelChip from "../../../components/chat/composer/ModelChip";
 import { MUSIC_DURATIONS } from "../../../stores/MediaGenerationStore";
-import GraphicEqIcon from "@mui/icons-material/GraphicEq";
-import MovieIcon from "@mui/icons-material/Movie";
-import AccessTimeIcon from "@mui/icons-material/AccessTime";
-import AspectRatioIcon from "@mui/icons-material/CropOriginal";
-import TvIcon from "@mui/icons-material/Tv";
 
 import {
   useTimelineStore,

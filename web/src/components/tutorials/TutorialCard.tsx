@@ -4,7 +4,7 @@ import type { Theme } from "@mui/material/styles";
 import { useTheme } from "@mui/material/styles";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
-import PlayArrowRoundedIcon from "@mui/icons-material/PlayArrowRounded";
+import { PlayArrowRoundedIcon } from "@nodetool-ai/ui/icons";
 import { Card, MOTION, BORDER_RADIUS, SPACING, getSpacingPx, SHADOW, EYEBROW } from "../ui_primitives";
 import { resolveStaticMediaUri } from "../../utils/resolveMediaUri";
 import type { Tutorial } from "./tutorialsData";
@@ -76,7 +76,7 @@ const styles = (
       background: `${accent}e6`,
       boxShadow: SHADOW(theme).md,
       transition: `transform ${MOTION.fast}`,
-      "& svg": { fontSize: compact ? 18 : 28 }
+      "& svg": { fontSize: compact ? 18 : 28, "--nt-icon-size": compact ? "18px" : "28px" }
     },
     ".duration": {
       position: "absolute",

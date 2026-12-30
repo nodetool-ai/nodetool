@@ -1,12 +1,6 @@
 import React, { useCallback, ReactElement, memo } from "react";
 import { useTranslation } from "react-i18next";
-import PlayArrowIcon from "@mui/icons-material/PlayArrow";
-import PauseIcon from "@mui/icons-material/Pause";
-import RepeatIcon from "@mui/icons-material/Repeat";
-import VolumeOffOutlinedIcon from "@mui/icons-material/VolumeOffOutlined";
-import VolumeUpOutlinedIcon from "@mui/icons-material/VolumeUpOutlined";
-import FileDownloadOutlinedIcon from "@mui/icons-material/FileDownloadOutlined";
-import ZoomInIcon from "@mui/icons-material/ZoomIn";
+import { PlayArrowIcon, PauseIcon, RepeatIcon, VolumeOffOutlinedIcon, VolumeUpOutlinedIcon, FileDownloadOutlinedIcon, ZoomInIcon } from "@nodetool-ai/ui/icons";
 
 import {
   BORDER_RADIUS,

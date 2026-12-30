@@ -4,9 +4,7 @@ import { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import CloseOutlinedIcon from "@mui/icons-material/CloseOutlined";
-import KeyRoundedIcon from "@mui/icons-material/KeyRounded";
-import TuneRoundedIcon from "@mui/icons-material/TuneRounded";
+import { CloseOutlinedIcon, KeyRoundedIcon, TuneRoundedIcon } from "@nodetool-ai/ui/icons";
 import { useProviders } from "../../hooks/useProviders";
 import { openProviderOnboarding } from "../../stores/ProviderOnboardingStore";
 import {
@@ -57,6 +55,7 @@ const styles = (theme: Theme) =>
     },
     ".callout-icon": {
       fontSize: ICON_SIZE.sm,
+      "--nt-icon-size": `${ICON_SIZE.sm}px`,
       color: theme.vars.palette.primary.main,
       marginTop: theme.spacing(0.5),
       flexShrink: 0
@@ -101,7 +100,7 @@ const ModelSetupCallout: React.FC<ModelSetupCalloutProps> = ({ onDismiss }) => {
         aria-label={t("i18n-next36.nodeEditor.modelSetupCallout.dismiss")}
         tooltip={t("i18n-next36.nodeEditor.modelSetupCallout.dismiss")}
         onClick={onDismiss}
-        icon={<CloseOutlinedIcon sx={{ fontSize: ICON_SIZE.xs }} />}
+        icon={<CloseOutlinedIcon size="xs" />}
       />
       <div className="callout-row">
         {noProvider ? (

@@ -21,13 +21,7 @@ import { useTranslation } from "react-i18next";
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import ImageIcon from "@mui/icons-material/Image";
-import AudiotrackIcon from "@mui/icons-material/Audiotrack";
-import MovieIcon from "@mui/icons-material/Movie";
-import InsertDriveFileIcon from "@mui/icons-material/InsertDriveFile";
-import FolderIcon from "@mui/icons-material/FolderOutlined";
-import EditIcon from "@mui/icons-material/EditOutlined";
-import PlayArrowIcon from "@mui/icons-material/PlayArrow";
+import { ImageIcon, AudiotrackIcon, MovieIcon, InsertDriveFileIcon, FolderOutlinedIcon as FolderIcon, EditOutlinedIcon as EditIcon, PlayArrowIcon } from "@nodetool-ai/ui/icons";
 
 import { BORDER_RADIUS, MOTION, reducedMotion, SPACING, Tooltip, getSpacingPx } from "../../../ui_primitives";
 import type { Asset } from "../../../../stores/ApiTypes";
@@ -132,7 +126,7 @@ const styles = (theme: Theme) =>
       background: theme.vars.palette.action.selected,
       color: theme.vars.palette.text.secondary
     },
-    ".media-icon svg": { fontSize: 20 },
+    ".media-icon svg": { fontSize: 20, "--nt-icon-size": "20px" },
 
     // Corner marker only where the frame can't speak for itself (video).
     ".badge": {
@@ -149,7 +143,7 @@ const styles = (theme: Theme) =>
       border: `1px solid ${theme.vars.palette.divider}`,
       color: theme.vars.palette.text.primary
     },
-    ".badge svg": { fontSize: 14 },
+    ".badge svg": { fontSize: 14, "--nt-icon-size": "14px" },
 
     ".rename-button": {
       position: "absolute",
@@ -175,7 +169,7 @@ const styles = (theme: Theme) =>
       borderColor: theme.vars.palette.primary.main,
       background: `rgba(${theme.vars.palette.primary.mainChannel} / 0.12)`
     },
-    ".rename-button svg": { fontSize: 14 },
+    ".rename-button svg": { fontSize: 14, "--nt-icon-size": "14px" },
 
     ".name-row": {
       display: "flex",

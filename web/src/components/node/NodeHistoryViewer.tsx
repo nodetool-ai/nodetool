@@ -11,12 +11,7 @@ import React, {
 } from "react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import CropSquareIcon from "@mui/icons-material/CropSquare";
-import GridViewIcon from "@mui/icons-material/GridView";
-import KeyboardArrowLeftIcon from "@mui/icons-material/KeyboardArrowLeft";
-import KeyboardArrowRightIcon from "@mui/icons-material/KeyboardArrowRight";
-import OpenInFullIcon from "@mui/icons-material/OpenInFull";
-import DownloadIcon from "@mui/icons-material/Download";
+import { CropSquareIcon, GridViewIcon, KeyboardArrowLeftIcon, KeyboardArrowRightIcon, OpenInFullIcon, DownloadIcon } from "@nodetool-ai/ui/icons";
 
 import { isBitmapImage } from "@nodetool-ai/protocol";
 import AssetViewer from "../assets/AssetViewer";
@@ -261,7 +256,7 @@ const styles = (theme: Theme) =>
       height: 22,
       padding: 2,
       color: "inherit",
-      "& svg": { fontSize: 16 }
+      "& svg": { fontSize: 16, "--nt-icon-size": "16px" }
     },
     ".overlay-icon-btn:disabled": {
       opacity: 0.4

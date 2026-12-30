@@ -24,10 +24,7 @@ import React, {
   useState
 } from "react";
 import { useTranslation } from "react-i18next";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
-import AspectRatioIcon from "@mui/icons-material/CropOriginal";
-import ResolutionIcon from "@mui/icons-material/Tv";
-import ImageIcon from "@mui/icons-material/Image";
+import { AutoAwesomeIcon, CropOriginalIcon as AspectRatioIcon, TvIcon as ResolutionIcon, ImageIcon } from "@nodetool-ai/ui/icons";
 
 import {
   EditorButton,

@@ -9,7 +9,7 @@
 
 import { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
+import { AutoAwesomeOutlinedIcon } from "@nodetool-ai/ui/icons";
 import type { Preset } from "@nodetool-ai/presets";
 
 import {

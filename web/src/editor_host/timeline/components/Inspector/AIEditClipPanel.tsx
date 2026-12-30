@@ -2,8 +2,7 @@
 
 import React, { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
-import StopRoundedIcon from "@mui/icons-material/StopRounded";
+import { AutoAwesomeOutlinedIcon, StopRoundedIcon } from "@nodetool-ai/ui/icons";
 
 import type { VideoModelValue } from "../../../../stores/ApiTypes";
 import type { TimelineClip } from "@nodetool-ai/timeline";

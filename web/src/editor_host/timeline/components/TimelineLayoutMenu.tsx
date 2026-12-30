@@ -11,15 +11,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useStore, type StoreApi } from "zustand";
 import { useTranslation } from "react-i18next";
-import DashboardOutlinedIcon from "@mui/icons-material/DashboardOutlined";
-import ArrowDropDownIcon from "@mui/icons-material/ArrowDropDown";
-import CheckIcon from "@mui/icons-material/Check";
-import RestartAltIcon from "@mui/icons-material/RestartAlt";
-import SaveOutlinedIcon from "@mui/icons-material/SaveOutlined";
-import DriveFileRenameOutlineIcon from "@mui/icons-material/DriveFileRenameOutline";
-import DeleteOutlineOutlinedIcon from "@mui/icons-material/DeleteOutlineOutlined";
-import VisibilityOutlinedIcon from "@mui/icons-material/VisibilityOutlined";
-import VisibilityOffOutlinedIcon from "@mui/icons-material/VisibilityOffOutlined";
+import { DashboardOutlinedIcon, ArrowDropDownIcon, CheckIcon, RestartAltIcon, SaveOutlinedIcon, DriveFileRenameOutlineIcon, DeleteOutlineOutlinedIcon, VisibilityOutlinedIcon, VisibilityOffOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import type { DockLayoutState } from "../../../stores/dock/DockLayoutStore";
 import { capitalizeLabel, type DockPanelRegistration } from "../../../stores/dock/DockLayout";

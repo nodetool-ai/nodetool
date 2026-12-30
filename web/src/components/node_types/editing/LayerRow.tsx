@@ -16,10 +16,7 @@ import { useTranslation } from "react-i18next";
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import VisibilityIcon from "@mui/icons-material/Visibility";
-import VisibilityOffIcon from "@mui/icons-material/VisibilityOff";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
-import ImageIcon from "@mui/icons-material/Image";
+import { VisibilityIcon, VisibilityOffIcon, DeleteOutlineIcon, ImageIcon } from "@nodetool-ai/ui/icons";
 
 import { SelectField, StateIconButton, MOTION, reducedMotion, BORDER_RADIUS, ICON_SIZE } from "../../ui_primitives";
 import NumberInput from "../../inputs/NumberInput";
@@ -87,13 +84,15 @@ const styles = (theme: Theme) =>
         minHeight: "unset"
       },
       "& .MuiInput-root": { marginTop: 0 },
-      "& .MuiSvgIcon-root": { fontSize: ICON_SIZE.sm, right: 0 }
+      "--nt-icon-size": `${ICON_SIZE.sm}px`,
+      "& .MuiSvgIcon-root, & .nt-icon": { fontSize: ICON_SIZE.sm, right: 0 }
     },
     ".vis-btn, .del-btn": {
       justifySelf: "center",
       padding: theme.spacing(1),
       "& svg": {
-        fontSize: 18
+        fontSize: 18,
+        "--nt-icon-size": "18px"
       }
     },
     ".del-btn:hover": {

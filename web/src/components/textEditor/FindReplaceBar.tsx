@@ -4,9 +4,7 @@ import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import { memo, useState, useEffect, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import KeyboardArrowUpIcon from "@mui/icons-material/KeyboardArrowUp";
-import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
-import ReplaceIcon from "@mui/icons-material/FindReplace";
+import { KeyboardArrowUpIcon, KeyboardArrowDownIcon, FindReplaceIcon as ReplaceIcon } from "@nodetool-ai/ui/icons";
 import {
   CloseButton,
   EditorButton,

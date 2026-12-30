@@ -4,7 +4,7 @@ import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { Tooltip, ICON_SIZE } from "../ui_primitives";
 import { useTheme } from "@mui/material/styles";
-import NorthEastIcon from "@mui/icons-material/NorthEast";
+import { NorthEastIcon } from "@nodetool-ai/ui/icons";
 
 interface ExternalLinkProps {
   href: string;

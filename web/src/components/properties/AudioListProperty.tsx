@@ -8,7 +8,7 @@ import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import { listDropzoneStyles } from "./shared/listDropzoneStyles";
 import { Tooltip, Text, CloseButton, MOTION, SPACING, BORDER_RADIUS, getSpacingPx, ICON_SIZE } from "../ui_primitives";
-import AudioFileIcon from "@mui/icons-material/AudioFile";
+import { AudioFileIcon } from "@nodetool-ai/ui/icons";
 import isEqual from "../../utils/isEqual";
 import { useAssetUpload } from "../../serverState/useAssetUpload";
 import { useNotificationStore } from "../../stores/NotificationStore";
@@ -66,7 +66,8 @@ const styles = (theme: Theme) =>
     },
     ".audio-icon": {
       color: theme.vars.palette.grey[400],
-      fontSize: "var(--fontSizeBig)"
+      fontSize: "var(--fontSizeBig)",
+      "--nt-icon-size": "var(--fontSizeBig)"
     },
     ".audio-content": {
       flex: 1,
@@ -101,8 +102,9 @@ const styles = (theme: Theme) =>
         color: theme.vars.palette.common.white
       }
     },
-    ".remove-button .MuiSvgIcon-root": {
-      fontSize: ICON_SIZE.sm
+    ".remove-button .MuiSvgIcon-root, .remove-button .nt-icon": {
+      fontSize: ICON_SIZE.sm,
+      "--nt-icon-size": `${ICON_SIZE.sm}px`
     },
     ...listDropzoneStyles(theme)
   });

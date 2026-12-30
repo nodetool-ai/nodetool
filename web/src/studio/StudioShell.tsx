@@ -12,8 +12,7 @@
 import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import ArrowBackRoundedIcon from "@mui/icons-material/ArrowBackRounded";
-import BoltRoundedIcon from "@mui/icons-material/BoltRounded";
+import { ArrowBackRoundedIcon, BoltRoundedIcon } from "@nodetool-ai/ui/icons";
 import {
   BORDER_RADIUS,
   Box,

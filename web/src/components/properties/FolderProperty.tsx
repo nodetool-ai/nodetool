@@ -11,7 +11,7 @@ import {
   ICON_SIZE
 } from "../ui_primitives";
 import ErrorBanner from "../support/ErrorBanner";
-import CreateNewFolderIcon from "@mui/icons-material/CreateNewFolder";
+import { CreateNewFolderIcon } from "@nodetool-ai/ui/icons";
 import { AssetList } from "../../stores/ApiTypes";
 import { useAssetStore } from "../../stores/AssetStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
@@ -175,7 +175,7 @@ const FolderProperty = (props: PropertyProps<FolderValue | null>) => {
           ariaLabel={t("folder.create")}
           tooltip={t("folder.create")}
           onClick={handleOpenMenu}
-          icon={<CreateNewFolderIcon sx={{ fontSize: ICON_SIZE.md }} />}
+          icon={<CreateNewFolderIcon size="md" />}
         />
       </FlexRow>
       <Popover

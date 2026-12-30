@@ -6,8 +6,7 @@ import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import KeyboardArrowDownIcon from "@mui/icons-material/KeyboardArrowDown";
-import DataObjectIcon from "@mui/icons-material/DataObject";
+import { KeyboardArrowDownIcon, DataObjectIcon } from "@nodetool-ai/ui/icons";
 import { CopyButton } from "../ui_primitives";
 import { formatTimeOfDay } from "../../utils/formatUtils";
 
