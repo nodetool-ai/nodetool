@@ -5,7 +5,7 @@ import {
   timelineEditorModeKey,
   useTimelineEditorMode,
   useTimelineEditorModeStore
-} from "../TimelineEditorMode";
+} from "../../../editor_host/timeline/TimelineEditorMode";
 
 jest.mock("../../useAuth", () => {
   const { create } = jest.requireActual("zustand");

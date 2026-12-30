@@ -12,9 +12,9 @@
 
 import type { Scene, Shot } from "@nodetool-ai/protocol";
 
-import { sceneOrder } from "../../../lib/storyboard/sceneOrder";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
-import { sceneDropTarget } from "../sceneDrop";
+import { sceneOrder } from "@nodetool-ai/storyboard-editor/sceneOrder";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
+import { sceneDropTarget } from "../../../editor_host/storyboard/sceneDrop";
 
 const shot = (id: string, index: number, sceneId?: string): Shot => {
   const made: Shot = {

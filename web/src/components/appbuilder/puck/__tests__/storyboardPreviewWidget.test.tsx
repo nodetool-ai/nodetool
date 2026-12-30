@@ -10,14 +10,14 @@ jest.mock("../useWidgetRuntime", () => ({
   useWidgetRuntime: () => ({ value: boundValue, designMode: false })
 }));
 
-jest.mock("../../../../hooks/storyboard/useStoryboardServerSync", () => ({
+jest.mock("../../../../editor_host/storyboard/useStoryboardServerSync", () => ({
   useStoryboardServerSync: (...args: unknown[]) => {
     syncCalls.push(args);
     return "ready";
   }
 }));
 
-jest.mock("../../../storyboard/StoryboardPreview", () => ({
+jest.mock("../../../../editor_host/storyboard/StoryboardPreview", () => ({
   __esModule: true,
   default: ({ boardId, height }: { boardId: string; height?: number }) => (
     <div data-testid="preview">{`${boardId}:${String(height)}`}</div>

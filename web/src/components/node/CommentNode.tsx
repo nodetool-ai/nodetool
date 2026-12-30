@@ -27,7 +27,7 @@ import { HeadingNode, QuoteNode } from "@lexical/rich-text";
 import { ListItemNode, ListNode } from "@lexical/list";
 import { CodeHighlightNode, CodeNode } from "@lexical/code";
 import { AutoLinkNode, LinkNode } from "@lexical/link";
-import { HorizontalRuleNode } from "../textEditor/HorizontalRuleNode";
+import { HorizontalRuleNode } from "@nodetool-ai/document-editor/text";
 import { $convertFromMarkdownString, TRANSFORMERS } from "@lexical/markdown";
 import { shallow } from "zustand/shallow";
 import { isObjectLike, isString } from "../../utils/typePredicates";

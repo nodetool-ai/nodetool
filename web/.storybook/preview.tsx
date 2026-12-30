@@ -1,9 +1,18 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useMemo } from "react";
 import type { Decorator, Preview } from "@storybook/react-vite";
-import { ThemeProvider, useColorScheme } from "@mui/material/styles";
-import InitColorSchemeScript from "@mui/system/InitColorSchemeScript";
-import { CssBaseline, GlobalStyles } from "@mui/material";
-import ThemeNodetool from "../src/components/themes/ThemeNodetool";
+import { useColorScheme } from "@mui/material/styles";
+import { GlobalStyles } from "@mui/material";
+import "../src/styles/bootstrap.css";
+import { ThemeRoot } from "@nodetool-ai/ui";
+import {
+  DEFAULT_TEXT_SIZE,
+  DEFAULT_THEME_CONTRAST,
+  isTextSize,
+  isThemeContrast,
+  type TextSize,
+  type ThemeContrast
+} from "@nodetool-ai/ui/themes";
+import { nodetoolThemeFor } from "../src/components/themes/AppThemeRoot";
 
 /**
  * Keeps the active MUI color scheme in sync with the Storybook `theme` global.
@@ -34,19 +43,50 @@ const freezeMotionStyles = {
   }
 } as const;
 
-const withTheme: Decorator = (Story, context) => {
-  const mode = (context.globals.theme as "light" | "dark") ?? "dark";
-  const freezeMotion = context.globals.motion !== "on";
+const StorybookThemeDecorator = ({
+  mode,
+  contrast,
+  textSize,
+  freezeMotion,
+  children
+}: {
+  mode: "light" | "dark";
+  contrast: ThemeContrast;
+  textSize: TextSize;
+  freezeMotion: boolean;
+  children: React.ReactNode;
+}) => {
+  const theme = useMemo(
+    () => nodetoolThemeFor(textSize, contrast),
+    [textSize, contrast]
+  );
   return (
-    <ThemeProvider theme={ThemeNodetool} defaultMode="dark">
-      <InitColorSchemeScript attribute="class" defaultMode="dark" />
-      <CssBaseline />
+    <ThemeRoot theme={theme}>
       {freezeMotion && <GlobalStyles styles={freezeMotionStyles} />}
       <ModeSync mode={mode} />
-      <div style={{ padding: 16 }}>
-        <Story />
-      </div>
-    </ThemeProvider>
+      <div style={{ padding: 16 }}>{children}</div>
+    </ThemeRoot>
+  );
+};
+
+const withTheme: Decorator = (Story, context) => {
+  const mode = context.globals.theme === "light" ? "light" : "dark";
+  const contrast = isThemeContrast(context.globals.contrast)
+    ? context.globals.contrast
+    : DEFAULT_THEME_CONTRAST;
+  const textSize = isTextSize(context.globals.textSize)
+    ? context.globals.textSize
+    : DEFAULT_TEXT_SIZE;
+  const freezeMotion = context.globals.motion !== "on";
+  return (
+    <StorybookThemeDecorator
+      mode={mode}
+      contrast={contrast}
+      textSize={textSize}
+      freezeMotion={freezeMotion}
+    >
+      <Story />
+    </StorybookThemeDecorator>
   );
 };
 
@@ -91,6 +131,34 @@ const preview: Preview = {
         dynamicTitle: true
       }
     },
+    contrast: {
+      description: "Surface contrast level",
+      defaultValue: DEFAULT_THEME_CONTRAST,
+      toolbar: {
+        title: "Contrast",
+        icon: "contrast",
+        items: [
+          { value: "standard", title: "Standard contrast" },
+          { value: "soft", title: "Soft contrast" }
+        ],
+        dynamicTitle: true
+      }
+    },
+    textSize: {
+      description: "App text size scale",
+      defaultValue: DEFAULT_TEXT_SIZE,
+      toolbar: {
+        title: "Text size",
+        icon: "paragraph",
+        items: [
+          { value: "small", title: "Small text" },
+          { value: "default", title: "Default text" },
+          { value: "large", title: "Large text" },
+          { value: "larger", title: "Larger text" }
+        ],
+        dynamicTitle: true
+      }
+    },
     motion: {
       description: "Enable animations/transitions (off = deterministic snapshots)",
       defaultValue: "off",
@@ -107,6 +175,8 @@ const preview: Preview = {
   },
   initialGlobals: {
     theme: "dark",
+    contrast: DEFAULT_THEME_CONTRAST,
+    textSize: DEFAULT_TEXT_SIZE,
     motion: "off"
   }
 };

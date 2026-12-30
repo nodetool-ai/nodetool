@@ -1,3 +1,4 @@
+@layer nt.overrides {
 /* Unified Mobile Styles */
 /* Applied when .mobile class is present on body or root container */
 
@@ -768,4 +769,5 @@
   .mobile .MuiDialog-root .MuiDialogActions-root {
     padding-bottom: calc(var(--spacing-md) + env(safe-area-inset-bottom, 0px)) !important;
   }
+}
 }

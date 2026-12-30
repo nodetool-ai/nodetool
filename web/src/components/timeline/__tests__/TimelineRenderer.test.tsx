@@ -19,15 +19,15 @@ const mockPaints = (): Paint[] => {
   return g.__timelineRendererPaints;
 };
 
-jest.mock("../preview/PreviewArea", () => ({
+jest.mock("@nodetool-ai/timeline-editor/views/preview/PreviewArea", () => ({
   PreviewArea: () => {
     const ReactActual = jest.requireActual<typeof import("react")>("react");
     const { useTimelineStore } = jest.requireActual(
-      "../../../stores/timeline/TimelineStore"
-    ) as typeof import("../../../stores/timeline/TimelineStore");
+      "../../../editor_host/timeline/TimelineStore"
+    ) as typeof import("../../../editor_host/timeline/TimelineStore");
     const { useTimelinePlaybackStore } = jest.requireActual(
-      "../../../stores/timeline/TimelinePlaybackStore"
-    ) as typeof import("../../../stores/timeline/TimelinePlaybackStore");
+      "../../../editor_host/timeline/TimelinePlaybackStore"
+    ) as typeof import("../../../editor_host/timeline/TimelinePlaybackStore");
     const clipCount = useTimelineStore(
       (s: { clips: unknown[] }) => s.clips.length
     );
@@ -41,7 +41,7 @@ jest.mock("../preview/PreviewArea", () => ({
   }
 }));
 
-import TimelineRenderer from "../TimelineRenderer";
+import TimelineRenderer from "../../../editor_host/timeline/components/TimelineRenderer";
 
 const track = makeTrack({ type: "video", name: "V1" });
 const clip = makeClip({

@@ -14,9 +14,9 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { TracksRegion } from "../TracksRegion";
-import { TimelineProvider } from "../../../../stores/timeline/TimelineInstance";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
+import { TracksRegion } from "@nodetool-ai/timeline-editor/views/Tracks/TracksRegion";
+import { TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 
 const renderRegion = () =>
   render(

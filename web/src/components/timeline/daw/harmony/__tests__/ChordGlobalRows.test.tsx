@@ -16,8 +16,8 @@ import mockTheme from "../../../../../__mocks__/themeMock";
 import {
   TimelineProvider,
   createTimelineInstance
-} from "../../../../../stores/timeline/TimelineInstance";
-import { ChordGlobalRows } from "../ChordGlobalRows";
+} from "../../../../../editor_host/timeline/TimelineInstance";
+import { ChordGlobalRows } from "@nodetool-ai/timeline-editor/views/daw/harmony/ChordGlobalRows";
 
 jest.mock("../harmony.css", () => ({}));
 

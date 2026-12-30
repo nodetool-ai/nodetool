@@ -7,7 +7,7 @@
  * the interval goes sub-second.
  */
 
-import { formatTimecode } from "../TimeRuler";
+import { formatTimecode } from "@nodetool-ai/timeline-editor/views/Tracks/TimeRuler";
 
 describe("formatTimecode", () => {
   it("prints M:SS at second-or-coarser tick intervals", () => {

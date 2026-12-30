@@ -21,7 +21,7 @@ jest.mock("../../../serverState/useEntities", () => ({
   useEntities: () => ({ data: mockEntities })
 }));
 const mockStartOneTakeClip = jest.fn(async () => undefined);
-jest.mock("../../../hooks/storyboard/useGenerateShot", () => ({
+jest.mock("../../../editor_host/storyboard/useGenerateShot", () => ({
   useGenerateShot: () => ({ startOneTakeClip: mockStartOneTakeClip })
 }));
 jest.mock("../../../hooks/useModelsByProvider", () => ({
@@ -66,8 +66,8 @@ jest.mock("../../ui_primitives/VideoPlayer", () => ({
 }));
 
 const mockDownload = jest.fn(async () => undefined);
-jest.mock("../shotMediaDownload", () => ({
-  ...jest.requireActual("../shotMediaDownload"),
+jest.mock("../../../editor_host/storyboard/shotMediaDownload", () => ({
+  ...jest.requireActual("../../../editor_host/storyboard/shotMediaDownload"),
   // SAFETY: the mock forwards the arguments untouched to a jest.fn that resolves undefined.
   downloadResolvedMedia: (...args: unknown[]) =>
     (mockDownload as unknown as (...a: unknown[]) => Promise<void>)(...args)
@@ -78,8 +78,8 @@ jest.mock("../../../hooks/useResolvedMediaUri", () => ({
     locator ? "/storage/clip-1.mp4" : undefined
 }));
 
-import SceneClipDialog from "../SceneClipDialog";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import SceneClipDialog from "../../../editor_host/storyboard/SceneClipDialog";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 import { useLastModelStore } from "../../../stores/lastModelStore";
 
 const BOARD = "board-scene-clip-dialog";

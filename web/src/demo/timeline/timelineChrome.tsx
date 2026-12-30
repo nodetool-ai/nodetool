@@ -11,14 +11,14 @@
  */
 import React from "react";
 
-import { BottomStatusBar } from "../../components/timeline/BottomStatusBar";
-import { TimelineInspector } from "../../components/timeline/Inspector/TimelineInspector";
-import { TimelineDocumentBar } from "../../components/timeline/TimelineDocumentBar";
+import { BottomStatusBar } from "../../editor_host/timeline/components/BottomStatusBar";
+import { TimelineInspector } from "../../editor_host/timeline/components/Inspector/TimelineInspector";
+import { TimelineDocumentBar } from "../../editor_host/timeline/components/TimelineDocumentBar";
 import {
   useFailedCount,
   useGeneratingCount
-} from "../../stores/timeline/TimelineGenerationStore";
-import { useTimelineUIStore } from "../../stores/timeline/TimelineUIStore";
+} from "../../editor_host/timeline/TimelineGenerationStore";
+import { useTimelineUIStore } from "../../editor_host/timeline/TimelineUIStore";
 
 /** Share of the middle row the inspector takes, matching the editor's split. */
 const INSPECTOR_WIDTH_PCT = 30;

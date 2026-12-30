@@ -12,9 +12,9 @@ import {
   createTimelineInstance,
   TimelineProvider,
   type TimelineInstance
-} from "../../../stores/timeline/TimelineInstance";
+} from "../../../editor_host/timeline/TimelineInstance";
 import { useDocumentFocusStore } from "../../../stores/DocumentFocusStore";
-import { useTimelineClipFocus } from "../useTimelineClipFocus";
+import { useTimelineClipFocus } from "../../../editor_host/timeline/hooks/useTimelineClipFocus";
 import { makeClip } from "@nodetool-ai/timeline";
 
 let instance: TimelineInstance;

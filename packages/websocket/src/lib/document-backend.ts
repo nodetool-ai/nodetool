@@ -136,6 +136,7 @@ import {
   isRecord,
   isShortResourceId,
   isString,
+  liveMarkdownMetadata,
   normalizeLiveDocumentKind,
   toRefDocumentKind,
   type DocumentChangeEvent,
@@ -798,6 +799,7 @@ type PreparedMutationToken =
       readonly kind: "text-document";
       readonly nextHash: string;
       readonly nextSize: number;
+      readonly metadata?: Record<string, unknown>;
     };
 
 function asPreparedMutationToken(raw: unknown): PreparedMutationToken | null {
@@ -1591,11 +1593,16 @@ export class DrizzleDocumentPersistence
         const nextHash = sha256HexBytes(bytes);
         const targetPath = existingRow.workspace_path;
         const contentType = existingRow.content_type || "text/plain";
+        let metadata: Record<string, unknown> | undefined;
         await this.withDocumentFileLock(
           "text-document",
           existingRow.id,
           async () => {
             const priorBytes = await workspace.read(targetPath);
+            metadata = liveMarkdownMetadata(
+              args.id, args.baseRevision + 1, args.nextDocument,
+              priorBytes === null ? undefined : utf8Decoder.decode(priorBytes)
+            );
             await workspace.write(targetPath, bytes, contentType);
             rollbackActions.push(async () => {
               if (priorBytes !== null) {
@@ -1608,6 +1615,7 @@ export class DrizzleDocumentPersistence
         );
         token = {
           kind: "text-document",
+          metadata,
           nextHash,
           nextSize: bytes.byteLength
         };
@@ -1918,6 +1926,7 @@ export class DrizzleDocumentPersistence
           }
           doc["text"] = content;
           doc["content"] = content;
+          doc["metadata"] = liveMarkdownMetadata(row.id, row.revision ?? 0, doc) ?? doc["metadata"];
         } else if (kind === "model3d") {
           let fileIsJson = false;
           let gltfSceneHydrated = false;
@@ -3192,16 +3201,20 @@ export class DrizzleDocumentPersistence
       }
       case "text-document": {
         if (preparedToken?.kind === "text-document") {
+          const { metadata } = preparedToken;
           await db
             .update(assets)
             .set({
               revision: nextRevision,
               updated_at: updatedAt,
               content_hash: preparedToken.nextHash,
+              metadata,
               size: preparedToken.nextSize
             })
             .where(eq(assets.id, args.id));
-          return args.nextDocument;
+          return metadata && isRecord(args.nextDocument)
+            ? { ...args.nextDocument, metadata }
+            : args.nextDocument;
         }
         const [existingRow] = await db
           .select()
@@ -3238,11 +3251,16 @@ export class DrizzleDocumentPersistence
         const nextHash = sha256HexBytes(bytes);
         const targetPath = existingRow.workspace_path;
         const contentType = existingRow.content_type || "text/plain";
+        let metadata: Record<string, unknown> | undefined;
         await this.withDocumentFileLock(
           "text-document",
           existingRow.id,
           async () => {
             const priorBytes = await workspace.read(targetPath);
+            metadata = liveMarkdownMetadata(
+              args.id, nextRevision, args.nextDocument,
+              priorBytes === null ? undefined : utf8Decoder.decode(priorBytes)
+            );
             await workspace.write(targetPath, bytes, contentType);
             this.txRollback.getStore()?.push(async () => {
               if (priorBytes !== null) {
@@ -3259,10 +3277,13 @@ export class DrizzleDocumentPersistence
             revision: nextRevision,
             updated_at: updatedAt,
             content_hash: nextHash,
+            metadata,
             size: bytes.byteLength
           })
           .where(eq(assets.id, args.id));
-        return args.nextDocument;
+        return metadata && isRecord(args.nextDocument)
+          ? { ...args.nextDocument, metadata }
+          : args.nextDocument;
       }
     }
   }

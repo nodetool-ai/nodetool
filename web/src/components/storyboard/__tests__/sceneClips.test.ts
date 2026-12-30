@@ -3,8 +3,8 @@ import {
   newSceneClipShotIds,
   sceneClipRangeLabel,
   sceneClipStatus
-} from "../sceneClips";
-import { upsertSceneClip } from "../../../stores/storyboard/StoryboardStore";
+} from "../../../editor_host/storyboard/sceneClips";
+import { upsertSceneClip } from "../../../editor_host/storyboard/StoryboardStore";
 
 const shot = (id: string, index: number, extra: Partial<Shot> = {}): Shot => ({
   type: "shot",

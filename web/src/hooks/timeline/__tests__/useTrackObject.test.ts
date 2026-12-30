@@ -4,7 +4,7 @@ import {
   trackObjectSourceWindow,
   validateTrackObjectRequest,
   type TrackObjectSelection
-} from "../useTrackObject";
+} from "../../../editor_host/timeline/hooks/useTrackObject";
 
 const model: VideoModel = {
   type: "video_model",

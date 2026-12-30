@@ -25,10 +25,10 @@ const AddDynamicOutputDialog = React.lazy(
 const BugReportDialog = React.lazy(() => import("../support/BugReportDialog"));
 const Help = React.lazy(() => import("../content/Help/Help"));
 const ExportVideoDialog = React.lazy(
-  () => import("../timeline/ExportVideoDialog")
+  () => import("../../editor_host/timeline/components/ExportVideoDialog")
 );
 const TimelineShortcutsDialog = React.lazy(
-  () => import("../timeline/TimelineShortcutsDialog")
+  () => import("../../editor_host/timeline/components/TimelineShortcutsDialog")
 );
 const NewProjectDialog = React.lazy(
   () => import("../projects/NewProjectDialog")
@@ -37,10 +37,10 @@ const ShareWorkflowDialog = React.lazy(
   () => import("../workflows/ShareWorkflowDialog")
 );
 const JsScriptRunDialog = React.lazy(
-  () => import("../jsScript/JsScriptRunDialog")
+  () => import("../../editor_host/jsScript/JsScriptRunDialog")
 );
 const ModelShortcutsDialog = React.lazy(
-  () => import("../model_editor/ShortcutsDialog")
+  () => import("@nodetool-ai/model3d-editor/ShortcutsDialog")
 );
 const CollectionForm = React.lazy(
   () => import("../collections/CollectionForm")

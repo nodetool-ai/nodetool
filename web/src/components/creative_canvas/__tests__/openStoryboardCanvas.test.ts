@@ -4,7 +4,7 @@ import { openStoryboardOnCanvas } from "../openStoryboardCanvas";
 import { createServerCanvas, saveServerCanvas } from "../canvasPersistence";
 import { emptyDocument } from "../CreativeCanvasStore";
 import { useAssetStore } from "../../../stores/AssetStore";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
 import { asMock } from "../../../test-utils/doubles";
 

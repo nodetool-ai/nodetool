@@ -22,7 +22,7 @@ const mockSetAlpha = jest.fn();
 const mockCancel = jest.fn().mockResolvedValue(undefined);
 const mockRenderAudio = jest.fn().mockResolvedValue({ length: 1 });
 
-jest.mock("../../preview/gpu/createCompositor", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/preview/gpu/createCompositor", () => ({
   createCompositor: jest.fn().mockResolvedValue({
     backend: "canvas2d",
     init: { ok: true },
@@ -101,11 +101,11 @@ jest.mock("mediabunny", () => {
 });
 
 /** A one-sample buffer, so the audio branch is exercised. */
-jest.mock("../renderAudio", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/render/renderAudio", () => ({
   renderTimelineAudio: (opts: unknown) => mockRenderAudio(opts)
 }));
 
-jest.mock("../../preview/textRender", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/preview/textRender", () => ({
   TextRasterizer: jest.fn().mockImplementation(() => ({
     rasterize: jest.fn(() => ({ width: 32, height: 32, close: jest.fn() })),
     windowOf: jest.fn(),
@@ -113,19 +113,19 @@ jest.mock("../../preview/textRender", () => ({
   }))
 }));
 
-jest.mock("../../preview/captionRender", () =>
+jest.mock("@nodetool-ai/timeline-editor/components/preview/captionRender", () =>
   jest
     .requireActual("../../../../test-utils/timelineRasterizerMocks")
     .captionRasterizerMock()
 );
 
-jest.mock("../../preview/shapeRender", () =>
+jest.mock("@nodetool-ai/timeline-editor/components/preview/shapeRender", () =>
   jest
     .requireActual("../../../../test-utils/timelineRasterizerMocks")
     .shapeRasterizerMock()
 );
 
-import { renderTimeline } from "../TimelineRenderer";
+import { renderTimeline } from "@nodetool-ai/timeline-editor/components/render/TimelineRenderer";
 
 /** jsdom's canvas has no encoder, so `toBlob` is stubbed with fixed bytes. */
 const PNG_BYTES = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);

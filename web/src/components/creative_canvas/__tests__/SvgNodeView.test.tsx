@@ -1,8 +1,7 @@
 import React from "react";
 import { render } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
-import { describe, expect, it, jest } from "@jest/globals";
-import type { NodeProps } from "@xyflow/react";
+import { describe, expect, it } from "@jest/globals";
 
 import mockTheme from "../../../__mocks__/themeMock";
 import {
@@ -10,15 +9,8 @@ import {
   createCreativeCanvasStore,
   emptyDocument
 } from "../CreativeCanvasStore";
-import type { CanvasNode } from "../CanvasNodes";
 import { SvgNodeView, sanitizeSvg } from "../SvgNodeView";
 import type { SvgItem } from "../types";
-
-jest.mock("@xyflow/react", () => ({
-  Handle: () => null,
-  NodeResizer: () => null,
-  Position: { Top: "top" }
-}));
 
 describe("SvgNodeView sanitization (F14)", () => {
   it("strips <style> elements so document-wide CSS cannot leak into the app", () => {
@@ -83,14 +75,7 @@ describe("SvgNodeView sanitization (F14)", () => {
     const { container } = render(
       <ThemeProvider theme={mockTheme}>
         <CreativeCanvasStoreContext.Provider value={store}>
-          <SvgNodeView
-            {...({
-              id: item.id,
-              type: "svg",
-              data: { item },
-              selected: false
-            } as unknown as NodeProps<CanvasNode>)}
-          />
+          <SvgNodeView id={item.id} data={{ item }} selected={false} />
         </CreativeCanvasStoreContext.Provider>
       </ThemeProvider>
     );

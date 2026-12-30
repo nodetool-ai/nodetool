@@ -594,7 +594,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 1
+          fetch-depth: ${{ (matrix.check == 'lint' && inputs.base-sha != '') && '0' || '1' }}
 
       - name: Set up Node, install deps
         uses: ./.github/actions/setup-build
@@ -612,6 +612,20 @@ jobs:
           echo "::group::${{ matrix.check }}"
           bash -e -o pipefail -c "$NODETOOL_CHECK_COMMAND" || exit $?
           echo "::endgroup::"
+
+      - name: Check editor architecture and CSS baselines against base commit
+        if: matrix.check == 'lint' && inputs.base-sha != ''
+        env:
+          CI_BASE_SHA: ${{ inputs.base-sha }}
+        run: |
+          if ! git merge-base HEAD "$CI_BASE_SHA" >/dev/null 2>&1; then
+            if [ "$(git rev-parse --is-shallow-repository)" = "true" ]; then
+              git fetch --no-tags --unshallow origin
+            fi
+            git fetch --no-tags origin "$CI_BASE_SHA"
+          fi
+          node scripts/audit-editor-decoupling.mjs --check-baseline --base "$CI_BASE_SHA"
+          node scripts/lint-package-css.mjs --check-baseline --base "$CI_BASE_SHA"
 
       - name: Check workflow contracts
         if: matrix.check == 'lint'
@@ -663,7 +677,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 1
+          fetch-depth: ${{ (matrix.check == 'lint' && inputs.base-sha != '') && '0' || '1' }}
 
       - name: Set up Node, install deps, build packages
         uses: ./.github/actions/setup-build

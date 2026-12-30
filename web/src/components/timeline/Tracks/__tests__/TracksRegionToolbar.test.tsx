@@ -12,12 +12,12 @@ import { ThemeProvider } from "@mui/material/styles";
 import { makeClip } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { TracksRegion } from "../TracksRegion";
+import { TracksRegion } from "@nodetool-ai/timeline-editor/views/Tracks/TracksRegion";
 import {
   TimelineProvider,
   getTimelineTemporal
-} from "../../../../stores/timeline/TimelineInstance";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
+} from "../../../../editor_host/timeline/TimelineInstance";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 
 jest.mock("../../../../lib/rest-fetch", () => ({
   restFetch: jest.fn()

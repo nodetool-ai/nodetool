@@ -9,10 +9,10 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-jest.mock("../../../../hooks/storyboard/useStoryboardServerSync", () => ({
+jest.mock("../../../../editor_host/storyboard/useStoryboardServerSync", () => ({
   useStoryboardServerSync: () => "ready"
 }));
-jest.mock("../../../../hooks/storyboard/useStoryboardAgentBridge", () => ({
+jest.mock("../../../../editor_host/storyboard/useStoryboardAgentBridge", () => ({
   useStoryboardAgentBridge: () => {}
 }));
 let mockStage = "idea";
@@ -35,7 +35,7 @@ jest.mock("../../SetupFlow", () => ({
     )
 }));
 
-import { useStoryboardStore } from "../../../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore } from "../../../../editor_host/storyboard/StoryboardStore";
 import StoryboardSetupHost from "../StoryboardSetupHost";
 
 const BOARD_ID = "b1";

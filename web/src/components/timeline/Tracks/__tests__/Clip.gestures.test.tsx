@@ -9,28 +9,23 @@
  */
 
 import { installPointerEvent } from "../../../../test-utils/pointerEvent";
-import {
-  act,
-  createEvent,
-  render,
-  screen,
-  fireEvent
-} from "@testing-library/react";
+import { act, createEvent, screen, fireEvent } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
+import { WebTimelineTestBindings } from "../../../../test-utils/WebTimelineTestProvider";
 import { ThemeProvider } from "@mui/material/styles";
-import { MemoryRouter } from "react-router-dom";
 import mockTheme from "../../../../__mocks__/themeMock";
 
-jest.mock("../useClipThumbnails", () =>
+jest.mock("@nodetool-ai/timeline-editor/components/Tracks/useClipThumbnails", () =>
   jest
     .requireActual("../../../../test-utils/timelineClipMocks")
     .clipThumbnailsMock()
 );
-jest.mock("../useAudioPeaks", () =>
+jest.mock("@nodetool-ai/timeline-editor/components/Tracks/useAudioPeaks", () =>
   jest
     .requireActual("../../../../test-utils/timelineClipMocks")
     .audioPeaksMock()
 );
-jest.mock("../useAssetUrl", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/Tracks/useAssetUrl", () => ({
   useAssetUrl: () => undefined
 }));
 jest.mock("../../../../stores/AssetStore", () =>
@@ -48,18 +43,18 @@ jest.mock("../../../../stores/ErrorStore", () =>
     .requireActual("../../../../test-utils/timelineClipMocks")
     .errorStoreMock()
 );
-jest.mock("../../../../stores/timeline/TimelineGenerationStore", () =>
+jest.mock("../../../../editor_host/timeline/TimelineGenerationStore", () =>
   jest
     .requireActual("../../../../test-utils/timelineClipMocks")
     .timelineGenerationStoreMock()
 );
 
 import type { TimelineClip, TimelineTrack } from "@nodetool-ai/timeline";
-import { TrackLane } from "../TrackLane";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
-import { useTimelineUIStore } from "../../../../stores/timeline/TimelineUIStore";
-import { useTimelinePlaybackStore } from "../../../../stores/timeline/TimelinePlaybackStore";
-import { getTimelineTemporal } from "../../../../stores/timeline/TimelineInstance";
+import { TrackLane } from "@nodetool-ai/timeline-editor/views/Tracks/TrackLane";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
+import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
+import { useTimelinePlaybackStore } from "../../../../editor_host/timeline/TimelinePlaybackStore";
+import { getTimelineTemporal } from "../../../../editor_host/timeline/TimelineInstance";
 
 beforeAll(installPointerEvent);
 
@@ -137,13 +132,15 @@ const seed = ({ lockTrackB = false } = {}) => {
 const renderLanes = () => {
   const { tracks } = useTimelineStore.getState();
   render(
-    <ThemeProvider theme={mockTheme}>
-      <div data-timeline-lanes="true">
-        {tracks.map((t) => (
-          <TrackLane key={t.id} track={t} />
-        ))}
-      </div>
-    </ThemeProvider>
+    <WebTimelineTestBindings>
+      <ThemeProvider theme={mockTheme}>
+        <div data-timeline-lanes="true">
+          {tracks.map((t) => (
+            <TrackLane key={t.id} track={t} />
+          ))}
+        </div>
+      </ThemeProvider>
+    </WebTimelineTestBindings>
   );
 };
 
@@ -613,33 +610,17 @@ describe("Clip double-click", () => {
 });
 
 describe("Clip right-click", () => {
-  // The clip menu's actions navigate, so it needs a router.
-  const renderRoutedLanes = () => {
-    const { tracks } = useTimelineStore.getState();
-    render(
-      <MemoryRouter>
-        <ThemeProvider theme={mockTheme}>
-          <div data-timeline-lanes="true">
-            {tracks.map((t) => (
-              <TrackLane key={t.id} track={t} />
-            ))}
-          </div>
-        </ThemeProvider>
-      </MemoryRouter>
-    );
-  };
-
   it("selects the clip, so the Inspector shows what the menu acts on", () => {
     // Study 16 B3 right-clicked a clip and the Inspector still said
     // "No selection".
-    renderRoutedLanes();
+    renderLanes();
     fireEvent.contextMenu(screen.getByTestId("clip-a1"));
     expect([...useTimelineUIStore.getState().selectedClipIds]).toEqual(["a1"]);
   });
 
   it("keeps a selection that holds the clip", () => {
     useTimelineUIStore.setState({ selectedClipIds: new Set(["a1", "a3"]) });
-    renderRoutedLanes();
+    renderLanes();
     fireEvent.contextMenu(screen.getByTestId("clip-a1"));
     expect([...useTimelineUIStore.getState().selectedClipIds]).toEqual(["a1", "a3"]);
   });

@@ -14,11 +14,11 @@ const flushScriptSync = jest.fn(
     })
 );
 
-jest.mock("../../../../hooks/script/useScriptServerSync", () => ({
+jest.mock("../../../../editor_host/script/useScriptServerSync", () => ({
   useScriptServerSync: () => "ready",
   flushScriptSync: (...args: unknown[]) => flushScriptSync(...(args as []))
 }));
-jest.mock("../../../../hooks/script/useScriptAgentBridge", () => ({
+jest.mock("../../../../editor_host/script/useScriptAgentBridge", () => ({
   useScriptAgentBridge: jest.fn()
 }));
 jest.mock("../useScriptSetupFlow", () => ({

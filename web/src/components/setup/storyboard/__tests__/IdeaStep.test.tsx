@@ -59,7 +59,7 @@ const examples = [
   }
 ];
 
-jest.mock("../../../../hooks/storyboard/useStoryboards", () => ({
+jest.mock("../../../../editor_host/storyboard/useStoryboards", () => ({
   useExampleStoryboards: () => ({ data: examples, isLoading: false })
 }));
 
@@ -87,7 +87,7 @@ const routeAnswer = (status: number, body: unknown): Response =>
 
 import mockTheme from "../../../../__mocks__/themeMock";
 import { IdeaStep } from "../IdeaStep";
-import { useStoryboardStore } from "../../../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore } from "../../../../editor_host/storyboard/StoryboardStore";
 import {
   clearImport,
   getImportSource

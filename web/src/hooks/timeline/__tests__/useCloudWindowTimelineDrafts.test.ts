@@ -1,9 +1,9 @@
 import { describe, it, expect } from "@jest/globals";
 import { makeTrack } from "@nodetool-ai/timeline";
 
-import { createTimelineStore } from "../../../stores/timeline/TimelineStore";
+import { createTimelineStore } from "../../../editor_host/timeline/TimelineStore";
 import type { StoredDraft } from "../../../lib/cloud/CloudDocumentSaver";
-import { resumeTimelineDraft, timelineDraftDocument } from "../useCloudWindowTimelineDrafts";
+import { resumeTimelineDraft, timelineDraftDocument } from "../../../editor_host/timeline/hooks/useCloudWindowTimelineDrafts";
 
 const stored = (draft: string): StoredDraft => ({
   key: { serverKey: "k", accountId: "a", kind: "timeline", documentId: "t1" },

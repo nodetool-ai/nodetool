@@ -12,9 +12,9 @@
  * no store to seed; {@link seedDocState} is a no-op for them and the player
  * passes the folded document down instead.
  */
-import { useJsScriptStore } from "../../stores/jsScript/JsScriptStore";
-import { useScriptStore } from "../../stores/script/ScriptStore";
-import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
+import type { JsScriptStore } from "@nodetool-ai/jsscript-editor/store";
+import type { ScriptStore } from "@nodetool-ai/script-editor/store";
+import type { StoryboardStore } from "@nodetool-ai/storyboard-editor/store";
 import type {
   DocCastEvent,
   DocDemoCast,
@@ -50,30 +50,30 @@ export function docStateAt<Cast extends DocDemoCast>(
 }
 
 /**
- * Mirror the folded document into the singleton store its surface reads. Same
+ * Apply the folded document to the store that renders the cast. Same
  * "seed the shared store" pattern as `seedCastMetadata` (graph) and
  * `seedTimelineCastAssets` (timeline).
  */
 export function seedDocState(
   cast: DocDemoCast,
   doc: DocDemoCast["doc"],
-  timeMs = 0
+  timeMs = 0,
+  jsScriptStore?: JsScriptStore,
+  scriptStore?: ScriptStore,
+  storyboardStore?: StoryboardStore
 ): void {
   switch (cast.surface) {
     case "script":
-      useScriptStore.getState().loadScript(cast.docId, doc as ScriptCastDoc);
+      scriptStore?.getState().loadScript(cast.docId, doc as ScriptCastDoc);
       break;
     case "storyboard":
-      useStoryboardStore
-        .getState()
+      storyboardStore?.getState()
         .loadBoard(cast.docId, doc as StoryboardCastDoc);
       break;
     case "jsscript":
-      useJsScriptStore
-        .getState()
+      jsScriptStore?.getState()
         .loadScript(cast.docId, doc as JsScriptCastDoc);
-      useJsScriptStore
-        .getState()
+      jsScriptStore?.getState()
         .setLastTest(
           cast.docId,
           cast.testRuns?.findLast((run) => run.t <= timeMs)?.report ?? null
@@ -88,16 +88,18 @@ export function seedDocState(
 }
 
 /** Drop the row {@link seedDocState} wrote. Call when unmounting the player. */
-export function disposeDocState(cast: DocDemoCast): void {
+export function disposeDocState(cast: DocDemoCast, jsScriptStore?: JsScriptStore,
+  scriptStore?: ScriptStore,
+  storyboardStore?: StoryboardStore): void {
   switch (cast.surface) {
     case "script":
-      useScriptStore.getState().removeScript(cast.docId);
+      scriptStore?.getState().removeScript(cast.docId);
       break;
     case "storyboard":
-      useStoryboardStore.getState().removeBoard(cast.docId);
+      storyboardStore?.getState().removeBoard(cast.docId);
       break;
     case "jsscript":
-      useJsScriptStore.getState().removeScript(cast.docId);
+      jsScriptStore?.getState().removeScript(cast.docId);
       break;
     case "sketch":
     case "app":

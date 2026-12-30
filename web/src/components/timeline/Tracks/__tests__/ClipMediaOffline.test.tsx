@@ -3,18 +3,23 @@
  * Relink action that points the asset at a file the creator picks.
  */
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, screen, waitFor } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
 import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import mockTheme from "../../../../__mocks__/themeMock";
 
 const mockGetAsset = jest.fn();
-jest.mock("../../../../stores/AssetStore", () => ({
-  useAssetStore: <T,>(
-    sel: (s: { get: typeof mockGetAsset; add: () => void }) => T
-  ) => sel({ get: mockGetAsset, add: () => {} })
-}));
+jest.mock("../../../../stores/AssetStore", () => {
+  const getState = () => ({ get: mockGetAsset, add: () => {} });
+  return {
+    useAssetStore: Object.assign(
+      <T,>(select: (state: ReturnType<typeof getState>) => T) => select(getState()),
+      { getState }
+    )
+  };
+});
 
 const mockRelink = jest.fn();
 jest.mock("../../../../trpc/client", () => ({
@@ -33,7 +38,7 @@ jest.mock("../../../../utils/localFile", () => ({
   getLocalFilePath: (file: File) => `/media/moved/${file.name}`
 }));
 
-import { ClipMediaOffline } from "../ClipMediaOffline";
+import { ClipMediaOffline } from "../../../../editor_host/timeline/components/Tracks/ClipMediaOffline";
 
 const offlineAsset = {
   id: "a1",

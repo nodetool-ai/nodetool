@@ -1,5 +1,5 @@
 import { makeClip } from "@nodetool-ai/timeline";
-import { snapAssetDropMs } from "../dropSnap";
+import { snapAssetDropMs } from "@nodetool-ai/timeline-editor/components/Tracks/dropSnap";
 
 const beach = makeClip({ id: "beach", trackId: "v1", startMs: 0, durationMs: 4000 });
 const other = makeClip({ id: "other", trackId: "v2", startMs: 0, durationMs: 4000 });

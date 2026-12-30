@@ -1,15 +1,10 @@
 import { describe, it, expect } from "@jest/globals";
-import { createTimelineStore } from "../TimelineStore";
-import { timelineTemporalOf } from "../TimelineStore";
+import { createTimelineStore } from "../../../editor_host/timeline/TimelineStore";
+import { timelineTemporalOf } from "../../../editor_host/timeline/TimelineStore";
 import { makeClip } from "@nodetool-ai/timeline";
-import {
-  recordSourceDurationMs,
-  resetVideoDurationCache
-} from "../../../components/timeline/Tracks/useClipSourceDuration";
-
 /** V1: a | b | c back to back; A1: vo under b. */
-function storeWithCut() {
-  const store = createTimelineStore();
+function storeWithCut(duration?: number) {
+  const store = createTimelineStore({}, { getSourceDurationMs: (id) => id === "asset-a" ? duration : undefined });
   store.getState().addTrack("video", "Video 1");
   store.getState().addTrack("audio", "Audio 1");
   const [v1, a1] = store.getState().tracks.map((t) => t.id);
@@ -291,20 +286,16 @@ describe("transition and fade shortcuts respect locks and source (F28)", () => {
   });
 
   it("does not grow the predecessor past its probed source", () => {
-    const { store, a, b, clip } = storeWithCut();
+    const { store, a, b, clip } = storeWithCut(1600);
     store.setState((state) => ({
       clips: state.clips.map((c) =>
         c.id === a.id ? { ...c, currentAssetId: "asset-a" } : c
       )
     }));
-    recordSourceDurationMs("asset-a", 1600);
-    try {
-      store.getState().applyDefaultTransition(new Set([b.id]), 400);
-      expect(clip(a.id).durationMs).toBe(1000);
-      expect(clip(a.id).outPointMs).toBe(1500);
-    } finally {
-      resetVideoDurationCache();
-    }
+    store.getState().applyDefaultTransition(new Set([b.id]), 400);
+    expect(clip(a.id).durationMs).toBe(1000);
+    expect(clip(a.id).outPointMs).toBe(1500);
+
   });
 
   it("applyFades, setTransitionDuration and removeTransition skip locked clips", () => {

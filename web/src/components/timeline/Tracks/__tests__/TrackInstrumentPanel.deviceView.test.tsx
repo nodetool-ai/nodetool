@@ -9,16 +9,15 @@ import type { MidiInstrument } from "@nodetool-ai/timeline";
 import { findInstrumentPreset } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
-import { TrackInstrumentPanel } from "../TrackInstrumentPanel";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
+import { TrackInstrumentPanel } from "../../../../editor_host/timeline/components/Tracks/TrackInstrumentPanel";
 
-jest.mock("../../preview/audition", () => ({
+jest.mock("../../../../editor_host/timeline/components/preview/audition", () => ({
   playAuditionNote: jest.fn(async () => undefined),
   AUDITION_NOTE_MS: 600,
   AUDITION_DEFAULT_PITCH: 60
 }));
-jest.mock("../../daw/devices/registerDeviceViews", () => ({}));
-jest.mock("../../daw/devices/deviceViews", () => {
+jest.mock("@nodetool-ai/timeline-editor/components/daw/devices/deviceViews", () => {
   const { lazy } = jest.requireActual<typeof import("react")>("react");
   const { createElement } = jest.requireActual<typeof import("react")>("react");
   const WavetableView = lazy(async () => ({

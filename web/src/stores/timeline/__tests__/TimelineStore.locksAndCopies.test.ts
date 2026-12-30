@@ -12,7 +12,7 @@ import {
   MIDI_MAX_NOTES_PER_CLIP,
   type TimelineClip
 } from "@nodetool-ai/timeline";
-import { createTimelineStore, timelineTemporalOf } from "../TimelineStore";
+import { createTimelineStore, timelineTemporalOf } from "../../../editor_host/timeline/TimelineStore";
 
 function clipsById(store: ReturnType<typeof createTimelineStore>) {
   return new Map(store.getState().clips.map((c) => [c.id, c]));

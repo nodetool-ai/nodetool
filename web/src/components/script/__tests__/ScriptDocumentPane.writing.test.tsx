@@ -14,17 +14,17 @@ jest.mock("../../../trpc/client", () => ({
   trpcClient: {}
 }));
 
-jest.mock("../StoryboardLinkControl", () =>
+jest.mock("../../../editor_host/script/StoryboardLinkControl", () =>
   jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
 );
 
-import { useScriptStore } from "../../../stores/script/ScriptStore";
-import { undoScript } from "../../../stores/script/timelineSync";
+import { useScriptStore } from "../../../editor_host/script/ScriptStore";
+import { undoScript } from "../../../editor_host/scriptTimelineSync";
 import {
   activeWrites,
   notifyWrites
-} from "../../../hooks/script/scriptWrites";
-import ScriptDocumentPane from "../ScriptDocumentPane";
+} from "../../../editor_host/script/scriptWrites";
+import ScriptDocumentPane from "../../../editor_host/script/ScriptDocumentPane";
 
 const SCRIPT_ID = "script-writing";
 

@@ -12,8 +12,8 @@ import mockTheme from "../../../../__mocks__/themeMock";
 import {
   setScriptAgentHandler,
   type ScriptAgentHandler
-} from "../../../../components/script/scriptAgentBridge";
-import { useScriptStore } from "../../../../stores/script/ScriptStore";
+} from "../../../../editor_host/script/scriptAgentBridge";
+import { useScriptStore } from "../../../../editor_host/script/ScriptStore";
 import { ReviewStep } from "../ReviewStep";
 import { generationEstimate } from "../../generationEstimate";
 

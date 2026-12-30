@@ -1,8 +1,8 @@
 import { describe, expect, it } from "@jest/globals";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 
-import { layoutTrackRows, scriptVoiceoverTrackId } from "../trackWindow";
-import { NO_AUTOMATION_LAYOUT } from "../automation/automationLayout";
+import { layoutTrackRows, scriptVoiceoverTrackId } from "@nodetool-ai/timeline-editor/components/Tracks/trackWindow";
+import { NO_AUTOMATION_LAYOUT } from "@nodetool-ai/timeline-editor/components/Tracks/automation/automationLayout";
 
 const rowIds = (rows: ReturnType<typeof layoutTrackRows>["rows"]) =>
   rows.map((row) => (row.kind === "track" ? row.track.id : row.kind));

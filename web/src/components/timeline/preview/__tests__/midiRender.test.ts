@@ -11,8 +11,8 @@
  */
 import { DEFAULT_MIDI_INSTRUMENT, renderMidiClip } from "@nodetool-ai/timeline";
 import type { MidiNote } from "@nodetool-ai/timeline";
-import { clearMidiRenderCache, getMidiClipBuffer, liveMidiScheduleKey } from "../midiRender";
-import * as workerClientModule from "../midiRenderWorkerClient";
+import { clearMidiRenderCache, getMidiClipBuffer, liveMidiScheduleKey } from "@nodetool-ai/timeline-editor/components/preview/midiRender";
+import * as workerClientModule from "@nodetool-ai/timeline-editor/components/preview/midiRenderWorkerClient";
 
 const note = (overrides: Partial<MidiNote> = {}): MidiNote => ({
   id: "n1",

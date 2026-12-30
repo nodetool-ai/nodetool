@@ -9,7 +9,7 @@ import { act, render, screen } from "@testing-library/react";
 import { normalizePattern } from "@nodetool-ai/timeline";
 import type { StepPattern, StepRow } from "@nodetool-ai/timeline";
 
-import { PatternRegionCanvas } from "../PatternRegionCanvas";
+import { PatternRegionCanvas } from "@nodetool-ai/timeline-editor/views/Tracks/PatternRegionCanvas";
 
 interface Rect { x: number; y: number; w: number; alpha: number }
 

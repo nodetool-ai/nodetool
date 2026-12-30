@@ -2,53 +2,20 @@
 
 **Navigation**: [Root AGENTS.md](../../../../AGENTS.md) | [Web](../../AGENTS.md) | [Components](../AGENTS.md) | [Primitives README](./README.md)
 
-## Core Principle
+## Shared controls
 
-**Primitives first, raw MUI never.** Every UI element in the application should be built from UI primitives. Raw MUI component imports (`<Typography>`, `<Button>`, `<Tooltip>`, etc.) are forbidden outside of `ui_primitives/` and `editor_ui/`. If a primitive doesn't exist for your use case, create one — don't reach for raw MUI.
-
-## Why This Matters
-
-Raw MUI usage creates:
-- **Inconsistent styling** — each developer styles `<Typography>` differently
-- **Duplicated patterns** — the same flex/gap/padding combo written 300+ times
-- **Maintenance burden** — design changes require touching hundreds of files
-- **Onboarding friction** — new contributors must learn implicit conventions instead of explicit components
-
-## Current State (Audit Results)
-
-### High-Priority Migration Targets
-
-| Raw MUI Component | Files Using It | Primitive Replacement |
-|---|---|---|
-| `display: flex` inline | **314 files** | `FlexRow`, `FlexColumn`, `Stack` |
-| `<Typography>` | **201 files** | `Text`, `Label`, `Caption` |
-| `<Tooltip>` | **146 files** | `Tooltip` primitive |
-| `<Button>` | **103 files** | `EditorButton`, action buttons (`CopyButton`, `DeleteButton`, etc.) |
-| `<IconButton>` | **72 files** | `ToolbarIconButton`, `StateIconButton`, action buttons |
-| `<CircularProgress>` | **55 files** | `LoadingSpinner` |
-| Hardcoded hex colors | **45 files** | Theme values (`theme.vars.palette.*`) |
-| `<Dialog>` | **44 files** | `Dialog` primitive |
-| `<TextField>` | **40 files** | `NodeTextField`, `TextInput`, `SearchInput` |
-| `<Select>` | **37 files** | `NodeSelect`, `SelectField` |
-| `<Chip>` | **37 files** | `Chip` primitive |
-| `<Divider>` | **30 files** | `Divider` primitive |
-| Hardcoded px values | **27 files** | `theme.spacing()`, `SPACING` constants |
-| `<Alert>` | **14 files** | `AlertBanner` |
-| `<Paper>` | **12 files** | `Card`, `Surface`, `Panel` |
-| `<Tabs>`/`<Tab>` | **10 files** | `TabGroup` / `TabPanel` |
-
-### Underutilized Primitives
-
-These primitives exist but are barely adopted:
-
-| Primitive | Current Uses | Potential Uses | Gap |
-|---|---|---|---|
-| `SectionHeader` | 1 | 9+ | Header + action patterns done manually |
-| `FormField` | 1 | 14+ | Label + input + helper text done manually |
-| `CollapsibleSection` | 4 | 59+ | Expand/collapse patterns done manually |
-| `EmptyState` | 8 | 74+ | "No items" messages done manually |
-| `TruncatedText` | low | 157+ files with ellipsis | Text overflow done manually |
-| `ScrollArea` | low | many | `overflow: auto` done manually |
+Use the [UI package](../../../../packages/ui/README.md) for shared React
+controls. Editor packages import from `@nodetool-ai/ui`. Web callers use
+[the local entry](index.ts) to keep app notifications, search settings and
+media resolution. Raw MUI controls belong inside `ui_primitives/` or
+`editor_ui/`, and `ui_primitives/` must not import `F3` editor packages.
+Follow the [headless UI architecture](../../../../docs/plans/headless-ui-architecture.md)
+for the 4-tier split (`F0`/`FS`, `F1`, `F2`/`F3`, `F4`/`F5`) and the styling
+hierarchy (primitive props, semantic variants, `@layer` `.nt-*` CSS using
+`--nt-*` tokens, and inline `style` only for runtime geometry or `--nt-*`
+variables). Run `npm run lint:design --workspace=packages/ui`,
+`npm run lint:design --workspace=web`, `npm run lint:design:editors`, and
+`npm run lint:editor-architecture`.
 
 ## Primitive Categories
 
@@ -110,14 +77,15 @@ only the server can mint, so handing the locator to an element renders nothing.
 Six separate surfaces shipped that defect (#4873, #4929, #5028, #5078, #5122,
 #5123) before the boundary was made a type.
 
-Two shapes, and the compiler picks between them:
+The [shared media controls](../../../../packages/ui/src/media.ts) accept a
+resolved URL. Web adapters support both of these props.
 
 - **`locator`** — whatever the graph stored: `asset://…`, an `ImageRef`/
   `VideoRef`/`AudioRef`, a `data:`/`blob:`/`package://` URL. The primitive
   resolves it before setting `src`.
-- **`src`** — a `ResolvedMediaUrl`, which only the resolvers in
-  `utils/resolveMediaUri.ts` and the hooks in `hooks/useResolvedMediaUri.ts`
-  mint. A plain `string` does not typecheck.
+- **`src`** accepts a [`ResolvedMediaUrl`](../../../../packages/protocol/src/mediaUrl.ts).
+  A plain string fails typechecking. Resolve stored identifiers through the
+  editor host or the web resolver in `utils/resolveMediaUri.ts`.
 
 ```tsx
 <ResponsiveImage locator={shot.keyframe} alt="Still" />
@@ -259,8 +227,8 @@ If no existing primitive fits, follow this checklist in order:
 
 **1. Scaffold**
 ```
-web/src/components/ui_primitives/MyPrimitive.tsx
-web/src/components/ui_primitives/__tests__/MyPrimitive.test.tsx
+packages/ui/src/ui_primitives/MyPrimitive.tsx
+packages/ui/tests/MyPrimitive.test.tsx
 ```
 
 **2. Props interface** — typed, no `any`, extend the closest MUI base (`BoxProps`, `TypographyProps`, etc.) with `Omit` for overridden props:

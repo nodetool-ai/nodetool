@@ -20,17 +20,17 @@ import {
   TimelineProvider,
   createTimelineInstance,
   type TimelineInstance
-} from "../../../../stores/timeline/TimelineInstance";
-import { timelineTemporalOf } from "../../../../stores/timeline/TimelineStore";
-import { PianoRollPanel } from "../PianoRollPanel";
+} from "../../../../editor_host/timeline/TimelineInstance";
+import { timelineTemporalOf } from "../../../../editor_host/timeline/TimelineStore";
+import { PianoRollPanel } from "../../../../editor_host/timeline/components/pianoRoll/PianoRollPanel";
 
-jest.mock("../../preview/audition", () => ({
+jest.mock("../../../../editor_host/timeline/components/preview/audition", () => ({
   playAuditionNote: jest.fn(() => Promise.resolve()),
   AUDITION_NOTE_MS: 600,
   AUDITION_DEFAULT_PITCH: 60
 }));
 
-import { playAuditionNote } from "../../preview/audition";
+import { playAuditionNote } from "../../../../editor_host/timeline/components/preview/audition";
 
 const GRID_WIDTH_PX = 768;
 const GRID_HEIGHT_PX = 240;

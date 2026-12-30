@@ -13,7 +13,7 @@ import {
   promotePreparedVideoSlot,
   videoSlotKey,
   type VideoSlotBinding
-} from "../videoSlotPool";
+} from "@nodetool-ai/timeline-editor/components/preview/videoSlotPool";
 
 const HOT = 4;
 

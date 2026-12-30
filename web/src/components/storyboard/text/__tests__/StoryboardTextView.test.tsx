@@ -10,10 +10,10 @@ import { ContentEditable } from "@lexical/react/LexicalContentEditable";
 import type { Entity, Screenplay } from "@nodetool-ai/protocol";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { useStoryboardStore } from "../../../../stores/storyboard/StoryboardStore";
-import StoryboardTextView from "../StoryboardTextView";
-import { StoryboardTextPlugin } from "../StoryboardTextPlugin";
-import { StoryboardLineNode, StoryboardTokenNode } from "../storyboardTextNodes";
+import { useStoryboardStore } from "../../../../editor_host/storyboard/StoryboardStore";
+import StoryboardTextView from "../../../../editor_host/storyboard/text/StoryboardTextView";
+import { StoryboardTextPlugin } from "../../../../editor_host/storyboard/text/StoryboardTextPlugin";
+import { StoryboardLineNode, StoryboardTokenNode } from "../../../../editor_host/storyboard/text/storyboardTextNodes";
 
 const mockEntities: Entity[] = [
   { type: "entity", id: "e0000000000000000000000000000001", kind: "character", name: "Nova", descriptor: "A young astronaut" }

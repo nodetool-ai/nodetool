@@ -9,8 +9,7 @@ import {
   StandardValidatorType,
   RowComponent
 } from "tabulator-tables";
-import "tabulator-tables/dist/css/tabulator.min.css";
-import "tabulator-tables/dist/css/tabulator_midnight.css";
+import "../../../styles/vendor/tabulator.css";
 import { integerEditor, floatEditor, datetimeEditor } from "./DataTableEditors";
 import { tableStyles } from "../../../styles/TableStyles";
 import { SELECT_COLUMN } from "./selectColumn";

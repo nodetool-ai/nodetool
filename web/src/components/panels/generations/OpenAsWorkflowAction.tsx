@@ -7,7 +7,7 @@ import {
   type PresetWorkflowGraph
 } from "@nodetool-ai/presets";
 import { ToolbarIconButton } from "../../ui_primitives";
-import { OpenGraphAsWorkflow } from "../../storyboard/OpenRenderAsWorkflow";
+import { OpenGraphAsWorkflow } from "../../../editor_host/storyboard/OpenRenderAsWorkflow";
 import { generationToWorkflowGraph } from "../../create/createActions";
 import { useOpenPresetAsWorkflow } from "../../../hooks/presets/useOpenPresetAsWorkflow";
 import {

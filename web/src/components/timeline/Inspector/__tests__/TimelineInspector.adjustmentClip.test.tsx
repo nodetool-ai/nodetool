@@ -13,15 +13,15 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { TimelineInspector } from "../TimelineInspector";
+import { TimelineInspector } from "../../../../editor_host/timeline/components/Inspector/TimelineInspector";
 import {
   TimelineColorPanel,
   TimelineEffectControlsPanel,
   TimelineMotionPanel
-} from "../TimelineClipPanels";
-import { TimelineProvider } from "../../../../stores/timeline/TimelineInstance";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
-import { useTimelineUIStore } from "../../../../stores/timeline/TimelineUIStore";
+} from "../../../../editor_host/timeline/components/Inspector/TimelineClipPanels";
+import { TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
+import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
 
 const renderInspector = () =>
   render(

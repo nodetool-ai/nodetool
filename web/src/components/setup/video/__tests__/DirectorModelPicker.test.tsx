@@ -9,7 +9,7 @@ import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 import { DirectorModelPicker } from "../DirectorModelPicker";
 
 const mockRefetch = jest.fn(async () => undefined);

@@ -24,11 +24,11 @@ jest.mock("../../../trpc/client", () => ({
   }
 }));
 
-jest.mock("../../../stores/storyboard/timelineSync", () => ({
+jest.mock("../../../editor_host/storyboardTimelineSync", () => ({
   invalidateTimelineGetQuery: jest.fn()
 }));
 
-jest.mock("../../timeline/TimelineEditor", () => ({
+jest.mock("../../../editor_host/timeline/components/TimelineEditor", () => ({
   __esModule: true,
   default: ({
     sequenceId,
@@ -45,12 +45,12 @@ jest.mock("../../timeline/TimelineEditor", () => ({
   )
 }));
 
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
-import { StoryboardCutTimeline } from "../StoryboardCutTimeline";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
+import { StoryboardCutTimeline } from "../../../editor_host/storyboard/StoryboardCutTimeline";
 import {
   buildInitialBoardTimeline,
   resetSyncedTimelineSignatures
-} from "../../../hooks/storyboard/useEnsureBoardTimeline";
+} from "../../../editor_host/storyboard/useEnsureBoardTimeline";
 
 const BOARD_ID = "board-cut-1";
 

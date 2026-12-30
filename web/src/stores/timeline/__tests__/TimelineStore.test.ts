@@ -8,7 +8,7 @@
  */
 
 import { describe, it, expect, beforeEach } from "@jest/globals";
-import { createTimelineStore, timelineTemporalOf } from "../TimelineStore";
+import { createTimelineStore, timelineTemporalOf } from "../../../editor_host/timeline/TimelineStore";
 import { makeTrack, makeClip } from "@nodetool-ai/timeline";
 import type { Asset } from "../../ApiTypes";
 // Import mock helpers directly from the mock file so TypeScript resolves the

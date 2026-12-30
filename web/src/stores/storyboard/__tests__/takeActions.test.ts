@@ -23,19 +23,19 @@ const mockRpc = jest.fn();
 jest.mock("../../../lib/websocket/rpcRequest", () => ({
   rpcRequest: (...args: unknown[]) => mockRpc(...args)
 }));
-jest.mock("../timelineSync", () => ({
+jest.mock("../../../editor_host/storyboardTimelineSync", () => ({
   syncShotClipToTimeline: jest.fn().mockResolvedValue(true)
 }));
 
 import type { ClipVersion, Shot } from "@nodetool-ai/protocol";
-import { useStoryboardStore } from "../StoryboardStore";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 import {
   changeTakeNote,
   markTake,
   pickTake,
   writeTakeDirection
-} from "../takeActions";
-import { syncShotClipToTimeline } from "../timelineSync";
+} from "../../../editor_host/storyboard/takeActions";
+import { syncShotClipToTimeline } from "../../../editor_host/storyboardTimelineSync";
 
 const BOARD = "board-takes";
 const target = { boardId: BOARD, shotId: "own" };

@@ -19,7 +19,7 @@ import VideoSetupHost from "../components/setup/video/VideoSetupHost";
 import StudioShell from "./StudioShell";
 
 const TimelineEditor = lazy(
-  () => import("../components/timeline/TimelineEditor")
+  () => import("../editor_host/timeline/components/TimelineEditor")
 );
 
 const StudioTimelinePage = () => {

@@ -31,13 +31,13 @@ import {
 import {
   useTimelineStore,
   type TimelineStoreApi
-} from "../../../stores/timeline/TimelineStore";
-import { useRetryFailedClips } from "../../../hooks/timeline/useRetryFailedClips";
+} from "../../../editor_host/timeline/TimelineStore";
+import { useRetryFailedClips } from "../../../editor_host/timeline/hooks/useRetryFailedClips";
 import {
   durationBucketKey,
   measuredDurationMs,
   useDirectGenPendingStore
-} from "../../../hooks/timeline/directGenPending";
+} from "../../../editor_host/timeline/hooks/directGenPending";
 import { formatSeconds } from "./ReviewStep";
 
 export interface VideoLandingStripProps {

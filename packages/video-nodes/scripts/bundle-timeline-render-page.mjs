@@ -1,8 +1,7 @@
 /**
- * Bundle the headless timeline render page (`web/src/components/timeline/
- * render/headless/renderPage.ts`) into one ES module that `RenderTimeline` serves
- * to headless Chromium. The page is the editor's own exporter, so its source
- * lives with the web app; it is built here because the backend ships it.
+ * Bundle the web host's headless render page and the timeline-editor
+ * exporter into one ES module that RenderTimeline serves to Chromium.
+ * The backend ships this bundle, including the worklets and samples.
  * Runs as part of `npm run build` after tsc, through the same function a
  * source checkout calls at render time (`src/nodes/timeline/renderPage.ts`).
  * The output is a registered package runtime asset (`PACKAGE_RUNTIME_ASSETS`

@@ -35,14 +35,14 @@ import {
 } from "../../ui_primitives";
 import { GalleryExpandButton, MEDIA_GALLERY_HOST_CLASS } from "../MediaGallery";
 import ReportBugButton from "../../support/ReportBugButton";
-import { useSketchStore } from "../../sketch/state/useSketchStore";
-import { useSketchSessionStore } from "../../../stores/sketch/SketchSessionStore";
+import { useSketchStore } from "../../../editor_host/sketch/stores/SketchInstance";
+import { useSketchSessionStore } from "../../../editor_host/sketch/stores/SketchSessionStore";
 import {
   describeDirectGenFailure,
   directGenFailure,
   useDirectGenJob
-} from "../../../hooks/sketch/useDirectGenJob";
-import { variationSeeds } from "../../../hooks/sketch/useGenerateVariations";
+} from "../../../editor_host/sketch/hooks/useDirectGenJob";
+import { variationSeeds } from "../../../editor_host/sketch/hooks/useGenerateVariations";
 import { resolveMediaUri } from "../../../utils/resolveMediaUri";
 
 export interface ContactSheetProps {

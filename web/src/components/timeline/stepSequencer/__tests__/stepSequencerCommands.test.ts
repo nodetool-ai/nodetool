@@ -2,8 +2,8 @@ import { normalizePattern } from "@nodetool-ai/timeline";
 import type { StepRow } from "@nodetool-ai/timeline";
 
 import en from "../../../../i18n/locales/en.json";
-import { STEP_COMMANDS, chordLabel, commandForKey, nonMacChord, type Chord, type CommandContext } from "../stepSequencerCommands";
-import { stepKey } from "../stepSequencerModel";
+import { STEP_COMMANDS, chordLabel, commandForKey, nonMacChord, type Chord, type CommandContext } from "../../../../editor_host/timeline/components/stepSequencer/stepSequencerCommands";
+import { stepKey } from "@nodetool-ai/timeline-editor/components/stepSequencer/stepSequencerModel";
 
 const row = (partial: Partial<StepRow> & Pick<StepRow, "id" | "assignment">): StepRow =>
   normalizePattern({ lengthSteps: 64, rows: [partial as StepRow] }).rows[0]!;

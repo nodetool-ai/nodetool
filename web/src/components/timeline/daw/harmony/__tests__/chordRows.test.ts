@@ -9,7 +9,7 @@ import {
   keyShort,
   withBoundaryAt,
   withChordChoice
-} from "../chordRows";
+} from "@nodetool-ai/timeline-editor/components/daw/harmony/chordRows";
 
 const BAR = MIDI_PPQ * 4;
 const chord = (id: string, startBar: number, bars: number, root = 0): TimelineChord => ({

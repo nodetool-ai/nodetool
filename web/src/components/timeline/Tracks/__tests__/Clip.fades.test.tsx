@@ -6,16 +6,17 @@
  */
 
 import { installPointerEvent } from "../../../../test-utils/pointerEvent";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { screen, fireEvent } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../../__mocks__/themeMock";
 
-jest.mock("../useClipThumbnails", () =>
+jest.mock("@nodetool-ai/timeline-editor/components/Tracks/useClipThumbnails", () =>
   jest
     .requireActual("../../../../test-utils/timelineClipMocks")
     .clipThumbnailsMock()
 );
-jest.mock("../useAudioPeaks", () =>
+jest.mock("@nodetool-ai/timeline-editor/components/Tracks/useAudioPeaks", () =>
   jest
     .requireActual("../../../../test-utils/timelineClipMocks")
     .audioPeaksMock()
@@ -35,20 +36,20 @@ jest.mock("../../../../stores/ErrorStore", () =>
     .requireActual("../../../../test-utils/timelineClipMocks")
     .errorStoreMock()
 );
-jest.mock("../../../../stores/timeline/TimelineGenerationStore", () =>
+jest.mock("../../../../editor_host/timeline/TimelineGenerationStore", () =>
   jest
     .requireActual("../../../../test-utils/timelineClipMocks")
     .timelineGenerationStoreMock()
 );
 
 import type { TimelineClip, TimelineTrack } from "@nodetool-ai/timeline";
-import { TrackLane } from "../TrackLane";
+import { TrackLane } from "@nodetool-ai/timeline-editor/views/Tracks/TrackLane";
 import {
   getTimelineTemporal,
   useTimelineStore
-} from "../../../../stores/timeline/TimelineStore";
-import { useTimelineUIStore } from "../../../../stores/timeline/TimelineUIStore";
-import { useTimelinePlaybackStore } from "../../../../stores/timeline/TimelinePlaybackStore";
+} from "../../../../editor_host/timeline/TimelineStore";
+import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
+import { useTimelinePlaybackStore } from "../../../../editor_host/timeline/TimelinePlaybackStore";
 
 beforeAll(installPointerEvent);
 

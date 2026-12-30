@@ -16,6 +16,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import Fastify, { type FastifyInstance } from "fastify";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { saveAudioSample } from "@nodetool-ai/audio-editor/save";
+import { createMemoryHost } from "@nodetool-ai/editor-host-memory";
+import { createServerHost } from "@nodetool-ai/editor-host-server";
+import { encodeWav, makeAudioSample, reverseRange, silenceRange } from "@nodetool-ai/editor-kit/audioSample";
 import { Asset, ModelObserver, Project, closeDb, initTestDb } from "@nodetool-ai/models";
 import {
   AssetConflictError,
@@ -437,6 +441,94 @@ describe("Phase 4 AssetBackend wiring (Q3, Q4, R8, replace)", () => {
   });
 
   describe("POST /api/assets/replace on WorkspaceAssetBackend (no longer 501)", () => {
+    it("preserves the first audio edit against a stale editor on both HTTP and memory hosts", async () => {
+      const workspace = createLocalWorkspace(join(tmpRoot, "personal"));
+      storageMocks.adapter = new FileStorageAdapter(join(tmpRoot, "storage"));
+      setProjectFolderResolver(async () => ({ ok: true, projectId: "default", workspace }));
+      const backend = new WorkspaceAssetBackend();
+      setAssetBackendResolver(() => backend);
+      const source = makeAudioSample(8000, [new Float32Array([0.75, 0.25, -0.5, 0])]);
+      const edited = reverseRange(source, 0, 4);
+      const stale = silenceRange(source, 0, 2);
+      const bytes = encodeWav(source);
+      const original = await backend.save({
+        userId: "user-1",
+        projectId: "default",
+        name: "voice.wav",
+        contentType: "audio/wav",
+        source: { kind: "bytes", bytes: new Uint8Array(bytes) }
+      });
+      const app = Fastify();
+      app.addContentTypeParser("*", { parseAs: "buffer" }, (_req, body, done) =>
+        done(null, body)
+      );
+      app.addHook("onRequest", async (req) => {
+        expect(req.headers.authorization).toBe("Bearer user-1");
+        req.userId = "user-1";
+      });
+      await app.register(assetsRoutes, { apiOptions: {} });
+      const server = createServerHost({
+        baseUrl: "https://editor.test",
+        getToken: () => "user-1",
+        async fetch(input, init) {
+          const req = new Request(input, init);
+          const res = await app.inject({
+            method: "POST",
+            url: new URL(req.url).pathname,
+            headers: Object.fromEntries(req.headers),
+            payload: Buffer.from(await req.arrayBuffer())
+          });
+          return new Response(res.body, { status: res.statusCode });
+        }
+      });
+      const memory = createMemoryHost({
+        media: [{
+          id: original.id,
+          name: "voice.wav",
+          file: new Blob([bytes], { type: "audio/wav" })
+        }]
+      });
+      try {
+        for (const host of [server, memory]) {
+          const revision = host === server ? original.updated_at : (await memory.media.get(original.id)).updated_at;
+          if (!revision) {
+            throw new Error("Missing audio revision");
+          }
+          const saved = await saveAudioSample(host.media, original.id, edited, revision);
+          expect(saved).toMatchObject({ id: original.id, content_type: "audio/wav" });
+          const nextRevision = saved.updated_at;
+          if (!nextRevision || nextRevision === revision) {
+            throw new Error("Audio save did not advance the revision");
+          }
+          await expect(saveAudioSample(host.media, original.id, stale, revision))
+            .rejects.toMatchObject({ conflictCode: "revision_conflict", status: 409 });
+          const read = async () => {
+            if (host === memory) {
+              return new Uint8Array(await memory.media.readBytes(`asset://${original.id}`));
+            }
+            const stored = await backend.readBytes({ userId: "user-1", id: original.id });
+            return stored?.bytes && new Uint8Array(stored.bytes);
+          };
+          expect(await read()).toEqual(new Uint8Array(encodeWav(edited)));
+
+          // Two new editors race from the acknowledged version. Either can win.
+          const drafts = [source, stale];
+          const outcomes = await Promise.allSettled(drafts.map((sample) =>
+            saveAudioSample(host.media, original.id, sample, nextRevision)
+          ));
+          expect(outcomes.filter((result) => result.status === "fulfilled")).toHaveLength(1);
+          expect(outcomes.find((result) => result.status === "rejected"))
+            .toMatchObject({ reason: { conflictCode: "revision_conflict", status: 409 } });
+          const winner = outcomes.findIndex((result) => result.status === "fulfilled");
+          expect(await read()).toEqual(new Uint8Array(encodeWav(drafts[winner])));
+        }
+      } finally {
+        memory.dispose();
+        server.dispose();
+        await app.close();
+      }
+    });
+
     it("replaces asset bytes over HTTP on WorkspaceAssetBackend and honors expected_updated_at CAS", async () => {
       const storageDir = join(tmpRoot, "storage");
       const projectDir = join(tmpRoot, "personal");

@@ -1,3 +1,4 @@
+@layer app {
 /* NODE STATE STYLES (selection, hover, loading, bypassed, not run) */
 
 /* --------------------------------------------- */
@@ -99,4 +100,5 @@
   .react-flow__node.selected {
     filter: none;
   }
+}
 }

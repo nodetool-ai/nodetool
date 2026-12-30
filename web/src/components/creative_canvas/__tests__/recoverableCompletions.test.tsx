@@ -19,10 +19,6 @@ import { rpcRequest } from "../../../lib/websocket/rpcRequest";
 import { resolveMediaUri } from "../../../utils/resolveMediaUri";
 import { asMock } from "../../../test-utils/doubles";
 
-jest.mock("@xyflow/react", () => ({
-  useReactFlow: () => ({ fitView: jest.fn() })
-}));
-
 jest.mock("../../../lib/websocket/rpcRequest", () => ({
   rpcRequest: jest.fn()
 }));

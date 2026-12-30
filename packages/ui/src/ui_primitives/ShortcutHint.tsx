@@ -1,0 +1,146 @@
+/** @jsxImportSource @emotion/react */
+/**
+ * ShortcutHint
+ *
+ * A small badge component that displays keyboard shortcut hints.
+ * Shows keyboard combinations in a compact, visually consistent format.
+ *
+ * @example
+ * <ShortcutHint shortcut={["Ctrl", "S"]} />
+ * <ShortcutHint shortcut={["⌘", "Enter"]} />
+ */
+
+import React, { memo } from "react";
+import { Box, BoxProps } from "@mui/material";
+import { BORDER_RADIUS, MOTION } from "./tokens.js";
+import { SPACING, getSpacingPx } from "./spacing.js";
+
+export interface ShortcutHintProps extends BoxProps {
+  /**
+   * The keyboard shortcut to display.
+   * Array of key names, e.g., ["Ctrl", "S"] or ["⌘", "Enter"]
+   */
+  shortcut: string[];
+  /**
+   * Size variant for the hint
+   * @default "small"
+   */
+  size?: "small" | "medium";
+}
+
+const symbolMap: Record<string, string> = {
+  "ctrl": "Ctrl",
+  "control": "Ctrl",
+  "meta": "⌘",
+  "cmd": "⌘",
+  "command": "⌘",
+  "alt": "Alt",
+  "option": "⌥",
+  "opt": "⌥",
+  "shift": "⇧",
+  "enter": "↵",
+  "return": "↵",
+  "escape": "⎋",
+  "esc": "⎋",
+  "backspace": "⌫",
+  "delete": "⌦",
+  "del": "⌦",
+  "tab": "⇥",
+  "space": "␣",
+  "arrowup": "↑",
+  "arrowdown": "↓",
+  "arrowleft": "←",
+  "arrowright": "→",
+  "up": "↑",
+  "down": "↓",
+  "left": "←",
+  "right": "→",
+};
+
+/**
+ * Convert common key names to their display symbols
+ */
+const formatKey = (key: string): string => {
+  const normalized = key.toLowerCase();
+  return symbolMap[normalized] || key.charAt(0).toUpperCase() + key.slice(1);
+};
+
+/**
+ * A compact keyboard shortcut badge component.
+ *
+ * Displays keyboard shortcuts in a visually consistent format,
+ * perfect for use inside tooltips or next to action buttons.
+ *
+ * Automatically formats common keys (Ctrl, Alt, Shift, Enter, etc.)
+ * into their appropriate symbols or abbreviations.
+ */
+export const ShortcutHint: React.FC<ShortcutHintProps> = memo(
+  ({ shortcut, size = "small", className, sx, ...props }) => {
+    const elements: React.ReactNode[] = [];
+
+    shortcut.forEach((key, index) => {
+      const formattedKey = formatKey(key);
+
+      if (index > 0) {
+        elements.push(
+          <span key={`plus-${key}-${index}`} style={{ margin: `0 ${getSpacingPx(SPACING.micro)}`, opacity: 0.7, fontWeight: 600, transition: MOTION.normal }}>
+            +
+          </span>
+        );
+      }
+
+      elements.push(
+        <span
+          key={`key-${key}-${index}`}
+          style={{
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            minWidth: size === "small" ? "14px" : "16px",
+            height: size === "small" ? "14px" : "16px",
+            padding: `0 ${getSpacingPx(SPACING.micro)}`,
+            borderRadius: BORDER_RADIUS.xs,
+            backgroundColor: "var(--palette-action-hover)",
+            color: "inherit",
+            transition: MOTION.normal,
+            fontWeight: 600,
+            fontFamily: "var(--fontFamily2)",
+          }}
+        >
+          {formattedKey}
+        </span>
+      );
+    });
+
+    return (
+      <Box
+        className={`shortcut-hint ${className || ""}`}
+        sx={{
+          display: "inline-flex",
+          alignItems: "center",
+          gap: size === "small" ? SPACING.micro : SPACING.xs,
+          padding: size === "small" ? `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.xs)}` : `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.sm)}`,
+          borderRadius: BORDER_RADIUS.sm,
+          fontSize: "var(--fontSizeSmaller)",
+          fontWeight: 500,
+          letterSpacing: "0.5px",
+          transition: MOTION.all,
+          opacity: 0.8,
+          "&:hover": {
+            opacity: 1,
+            backgroundColor: "action.selected",
+          },
+
+          ...sx,
+        }}
+        {...props}
+      >
+        {elements}
+      </Box>
+    );
+  }
+);
+
+ShortcutHint.displayName = "ShortcutHint";
+
+export default ShortcutHint;

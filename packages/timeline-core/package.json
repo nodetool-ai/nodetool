@@ -1,0 +1,100 @@
+{
+  "name": "@nodetool-ai/timeline-core",
+  "version": "0.8.21",
+  "description": "Timeline document types, defaults and CPU helpers for assembling and previewing shots and scripted media",
+  "type": "module",
+  "sideEffects": false,
+  "nodetool": {
+    "layer": "F0"
+  },
+  "engines": {
+    "node": "24.22.1"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "node ../../scripts/build-typescript-workspace.mjs",
+    "test": "node ../../scripts/run-vitest.mjs run",
+    "lint": "node ../../scripts/run-tsc.mjs --noEmit"
+  },
+  "dependencies": {
+    "@nodetool-ai/protocol": "*"
+  },
+  "devDependencies": {
+    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "vitest": "^5.0.1"
+  },
+  "exports": {
+    ".": {
+      "nodetool-dev": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./types": {
+      "nodetool-dev": "./src/types.ts",
+      "types": "./dist/types.d.ts",
+      "import": "./dist/types.js",
+      "default": "./dist/types.js"
+    },
+    "./defaults": {
+      "nodetool-dev": "./src/defaults.ts",
+      "types": "./dist/defaults.d.ts",
+      "import": "./dist/defaults.js",
+      "default": "./dist/defaults.js"
+    },
+    "./storyboard": {
+      "nodetool-dev": "./src/storyboard.ts",
+      "types": "./dist/storyboard.d.ts",
+      "import": "./dist/storyboard.js",
+      "default": "./dist/storyboard.js"
+    },
+    "./subtitles": {
+      "nodetool-dev": "./src/subtitles.ts",
+      "types": "./dist/subtitles.d.ts",
+      "import": "./dist/subtitles.js",
+      "default": "./dist/subtitles.js"
+    },
+    "./audioPeaks": {
+      "nodetool-dev": "./src/audioPeaks.ts",
+      "types": "./dist/audioPeaks.d.ts",
+      "import": "./dist/audioPeaks.js",
+      "default": "./dist/audioPeaks.js"
+    },
+    "./audioFade": {
+      "nodetool-dev": "./src/audioFade.ts",
+      "types": "./dist/audioFade.d.ts",
+      "import": "./dist/audioFade.js",
+      "default": "./dist/audioFade.js"
+    },
+    "./lineDelivery": {
+      "nodetool-dev": "./src/lineDelivery.ts",
+      "types": "./dist/lineDelivery.d.ts",
+      "import": "./dist/lineDelivery.js",
+      "default": "./dist/lineDelivery.js"
+    },
+    "./animation/types": {
+      "nodetool-dev": "./src/animation/types.ts",
+      "types": "./dist/animation/types.d.ts",
+      "import": "./dist/animation/types.js",
+      "default": "./dist/animation/types.js"
+    }
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nodetool-ai/nodetool.git",
+    "directory": "packages/timeline-core"
+  },
+  "homepage": "https://nodetool.ai",
+  "bugs": {
+    "url": "https://github.com/nodetool-ai/nodetool/issues"
+  },
+  "publishConfig": {
+    "access": "public"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ]
+}

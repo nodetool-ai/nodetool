@@ -1,3 +1,4 @@
+import { attachJobTimeline, getJobTimeline } from "../../../editor_host/timeline/TimelineGenerationStore";
 /**
  * @jest-environment jsdom
  *
@@ -12,12 +13,12 @@ import { makeClip } from "@nodetool-ai/timeline";
 import {
   createTimelineStore,
   useTimelineStore
-} from "../../../stores/timeline/TimelineStore";
-import { useTimelineGenerationStore } from "../../../stores/timeline/TimelineGenerationStore";
+} from "../../../editor_host/timeline/TimelineStore";
+import { useTimelineGenerationStore } from "../../../editor_host/timeline/TimelineGenerationStore";
 import {
   __resetGenerateClipSubscriptionsForTests,
   useTimelineGenerationSubscriptions
-} from "../useGenerateClip";
+} from "../../../editor_host/timeline/useGenerateClip";
 
 type Handler = (message: Record<string, unknown>) => void;
 const handlers = new Map<string, Handler>();
@@ -151,5 +152,29 @@ describe("clip jobs in a format adaptation", () => {
       useTimelineGenerationStore.getState().getClipJobState("c", "adaptation")
         ?.status
     ).toBe("queued");
+  });
+});
+
+describe("generation ownership", () => {
+  it("does not deliver an unbound persisted job to a focused copy of its sequence", () => {
+    restoreJob("unbound");
+    useTimelineStore.setState({sequenceId: "unbound", clips:[clip]});
+    expect(getJobTimeline("job-r")).toBeUndefined();
+    useTimelineGenerationStore.getState().updateJobStatus("job-r", "completed", { assetId: "unbound-result" });
+    expect(useTimelineStore.getState().clips[0].currentAssetId).toBeUndefined();
+  });
+
+  it("keeps the originating editor when the same sequence is visible in a second view", () => {
+    const origin = createTimelineStore();
+    const other = createTimelineStore();
+    origin.setState({sequenceId: "duplicate", clips:[clip]});
+    other.setState({sequenceId: "duplicate", clips:[clip]});
+    const jobs = useTimelineGenerationStore.getState();
+    jobs.registerJob("c", "job-owned", "wf", {timeline: origin});
+    attachJobTimeline("job-owned", other);
+    jobs.updateJobStatus("job-owned", "completed", {assetId:"rendered"});
+    expect(origin.getState().clips[0].currentAssetId).toBe("rendered");
+    expect(other.getState().clips[0].currentAssetId).toBeUndefined();
+    jobs.clearJob("c", "duplicate");
   });
 });

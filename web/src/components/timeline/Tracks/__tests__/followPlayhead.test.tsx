@@ -10,11 +10,11 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { TracksRegion } from "../TracksRegion";
-import { followScrollLeft } from "../followPlayhead";
-import { TimelineProvider } from "../../../../stores/timeline/TimelineInstance";
-import { useTimelineUIStore } from "../../../../stores/timeline/TimelineUIStore";
-import { useTimelinePlaybackStore } from "../../../../stores/timeline/TimelinePlaybackStore";
+import { TracksRegion } from "@nodetool-ai/timeline-editor/views/Tracks/TracksRegion";
+import { followScrollLeft } from "@nodetool-ai/timeline-editor/components/Tracks/followPlayhead";
+import { TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
+import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
+import { useTimelinePlaybackStore } from "../../../../editor_host/timeline/TimelinePlaybackStore";
 
 jest.mock("../../../../lib/rest-fetch", () => ({
   restFetch: jest.fn()

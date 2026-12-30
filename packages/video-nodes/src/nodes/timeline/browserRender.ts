@@ -2,12 +2,10 @@ import { withTimelineRenderSlot } from "@nodetool-ai/runtime";
 /**
  * `RenderTimeline` in headless Chromium.
  *
- * The editor exports a timeline with `renderTimeline`
- * (`web/src/components/timeline/render/TimelineRenderer.ts`): the live
- * preview's compositor and scene model, WebCodecs decode, mediabunny mux. This
- * runs that same exporter on the server so a workflow render is the picture
- * the preview showed, and variable-frame-rate clips decode by their own
- * timestamps instead of through a per-frame seek.
+ * Both the editor and server call renderTimeline from
+ * @nodetool-ai/timeline-editor/components/render/TimelineRenderer. It uses
+ * the preview compositor and scene model, WebCodecs and Mediabunny.
+ * Variable-frame-rate clips decode at their own timestamps.
  *
  * A loopback HTTP server, bound to 127.0.0.1 behind a random path prefix,
  * serves the page (`renderPage.ts`), the clip media (with byte ranges, which

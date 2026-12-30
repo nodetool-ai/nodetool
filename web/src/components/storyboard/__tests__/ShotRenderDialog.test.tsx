@@ -39,7 +39,7 @@ jest.mock("../../../serverState/useAssetUpload", () => ({
 
 const mockGenerateKeyframe = jest.fn(async () => undefined);
 const mockGenerateClip = jest.fn(async () => undefined);
-jest.mock("../../../hooks/storyboard/useGenerateShot", () => ({
+jest.mock("../../../editor_host/storyboard/useGenerateShot", () => ({
   useGenerateShot: () => ({
     generateKeyframe: mockGenerateKeyframe,
     generateClip: mockGenerateClip,
@@ -120,11 +120,11 @@ jest.mock("../../properties/VideoModelSelect", () => ({
   )
 }));
 
-import ShotCard from "../ShotCard";
-import { ShotRenderDialog } from "../ShotRenderDialog";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import ShotCard from "../../../editor_host/storyboard/ShotCard";
+import { ShotRenderDialog } from "../../../editor_host/storyboard/ShotRenderDialog";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 import useModelPreferencesStore from "../../../stores/ModelPreferencesStore";
-import { useStoryboardRenderPrefsStore } from "../../../stores/storyboard/StoryboardRenderPrefsStore";
+import { useStoryboardRenderPrefsStore } from "../../../editor_host/storyboard/StoryboardRenderPrefsStore";
 
 const BOARD = "board-render-dialog";
 

@@ -16,11 +16,12 @@ import { makeClip } from "@nodetool-ai/timeline";
 import type { CaptionWord, TimelineClip } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../__mocks__/themeMock";
-import { TranscriptPanel } from "../TranscriptPanel";
-import { TimelineProvider } from "../../../stores/timeline/TimelineInstance";
-import { useTimelineStore } from "../../../stores/timeline/TimelineStore";
-import { useTimelinePlaybackStore } from "../../../stores/timeline/TimelinePlaybackStore";
-import { useTimelineUIStore } from "../../../stores/timeline/TimelineUIStore";
+import { TimelineTranscriptProvider } from "../../../editor_host/timeline/TimelineTranscriptStore";
+import { TranscriptPanel } from "../../../editor_host/timeline/components/TranscriptPanel";
+import { TimelineProvider } from "../../../editor_host/timeline/TimelineInstance";
+import { useTimelineStore } from "../../../editor_host/timeline/TimelineStore";
+import { useTimelinePlaybackStore } from "../../../editor_host/timeline/TimelinePlaybackStore";
+import { useTimelineUIStore } from "../../../editor_host/timeline/TimelineUIStore";
 import { initKeyListeners } from "../../../stores/KeyPressedStore";
 
 jest.mock("../../properties/TTSModelSelect", () => ({
@@ -56,7 +57,7 @@ const renderPanel = () =>
   render(
     <ThemeProvider theme={mockTheme}>
       <TimelineProvider>
-        <TranscriptPanel />
+        <TimelineTranscriptProvider><TranscriptPanel /></TimelineTranscriptProvider>
       </TimelineProvider>
     </ThemeProvider>
   );

@@ -4,9 +4,9 @@ import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../../__mocks__/themeMock";
 import {
   TimelineProvider
-} from "../../../../stores/timeline/TimelineInstance";
-import { useTimelineUIStore } from "../../../../stores/timeline/TimelineUIStore";
-import { TimelineZoomControls } from "../TimelineZoomControls";
+} from "../../../../editor_host/timeline/TimelineInstance";
+import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
+import { TimelineZoomControls } from "@nodetool-ai/timeline-editor/views/Tracks/TimelineZoomControls";
 
 const theme = {
   ...mockTheme,

@@ -56,8 +56,8 @@ jest.mock("../../entities/EntityEditorDialog", () => ({
   )
 }));
 
-import ShotEntitiesField from "../ShotEntitiesField";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import ShotEntitiesField from "../../../editor_host/storyboard/ShotEntitiesField";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 
 const BOARD = "board-entities";
 

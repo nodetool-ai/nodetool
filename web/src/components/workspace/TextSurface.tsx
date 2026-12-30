@@ -11,7 +11,7 @@ import ErrorBanner from "../support/ErrorBanner";
 import TextDocumentEditor from "./TextDocumentEditor";
 import TextPreview from "./TextPreview";
 import SpreadsheetDocumentEditor from "./SpreadsheetDocumentEditor";
-import DocumentEditor from "../documentEditor/DocumentEditor";
+import DocumentEditor from "../../editor_host/document/DocumentEditor";
 import {
   isSpreadsheetAsset,
   languageFromAsset

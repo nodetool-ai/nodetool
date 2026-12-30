@@ -41,11 +41,11 @@ import {
   Text,
   TextArea
 } from "../../ui_primitives";
-import { useTimelineStore } from "../../../stores/timeline/TimelineStore";
-import { useExampleStoryboards } from "../../../hooks/storyboard/useStoryboards";
+import { useTimelineStore } from "../../../editor_host/timeline/TimelineStore";
+import { useExampleStoryboards } from "../../../editor_host/storyboard/useStoryboards";
 import { useEntities } from "../../../serverState/useEntities";
-import { useSetupMediaImport } from "../../../hooks/timeline/useSetupMediaImport";
-import type { SetupMediaImportResult } from "../../../hooks/timeline/useSetupMediaImport";
+import { useSetupMediaImport } from "../../../editor_host/timeline/hooks/useSetupMediaImport";
+import type { SetupMediaImportResult } from "../../../editor_host/timeline/hooks/useSetupMediaImport";
 import { assetIdFromLocator } from "../../../utils/mediaRef";
 import ReportBugButton from "../../support/ReportBugButton";
 import ErrorBanner from "../../support/ErrorBanner";

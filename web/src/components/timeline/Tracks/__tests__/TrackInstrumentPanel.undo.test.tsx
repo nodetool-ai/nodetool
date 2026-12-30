@@ -3,7 +3,8 @@
  * entry — not one per pointermove.
  */
 import { describe, it, expect, jest, beforeEach } from "@jest/globals";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
 import { ThemeProvider } from "@mui/material/styles";
 import { findInstrumentPreset } from "@nodetool-ai/timeline";
 
@@ -11,18 +12,17 @@ import mockTheme from "../../../../__mocks__/themeMock";
 import {
   getTimelineTemporal,
   useTimelineStore
-} from "../../../../stores/timeline/TimelineStore";
-import { TrackInstrumentPanel } from "../TrackInstrumentPanel";
+} from "../../../../editor_host/timeline/TimelineStore";
+import { TrackInstrumentPanel } from "../../../../editor_host/timeline/components/Tracks/TrackInstrumentPanel";
 
 // These drive the built-in instrument editor, which the panel shows when no
 // device view is registered for the instrument.
-jest.mock("../../daw/devices/registerDeviceViews", () => ({}));
-jest.mock("../../daw/devices/deviceViews", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/daw/devices/deviceViews", () => ({
   instrumentView: () => null,
   fxView: () => null
 }));
 
-jest.mock("../../preview/audition", () => ({
+jest.mock("../../../../editor_host/timeline/components/preview/audition", () => ({
   playAuditionNote: jest.fn(async () => undefined),
   AUDITION_NOTE_MS: 600,
   AUDITION_DEFAULT_PITCH: 60

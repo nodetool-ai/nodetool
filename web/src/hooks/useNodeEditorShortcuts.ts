@@ -41,7 +41,7 @@ import { useSelectionActions } from "./useSelectionActions";
 import { hasSelectedAncestor } from "../utils/selectionLayout";
 import { useNodeFocus } from "./useNodeFocus";
 import type { MenuEventData } from "../window";
-import { useSketchCanvasRefStore } from "../stores/sketch/SketchCanvasRefStore";
+import { useSketchCanvasRefStore } from "../editor_host/sketch/stores/SketchInstance";
 import useMetadataStore from "../stores/MetadataStore";
 import { useRecentNodesStore } from "../stores/RecentNodesStore";
 import { instantiatePaletteNode } from "../utils/instantiatePaletteNode";

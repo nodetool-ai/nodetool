@@ -55,7 +55,7 @@ import type { GameStartAlternative } from "../setup/game/IdeaStep";
 import type { BuildGameResult } from "../../hooks/game/useBuildGame";
 import EntitySetupHost from "../setup/entity/EntitySetupHost";
 import { newScriptSetupDocument } from "../setup/script/useScriptSetupFlow";
-import { useCreateScript } from "../../hooks/script/useScripts";
+import { useCreateScript } from "../../editor_host/script/useScripts";
 import { useWorkflowManager } from "../../contexts/WorkflowManagerContext";
 import { trpcClient } from "../../trpc/client";
 import { newDocumentId } from "../../lib/newDocumentId";

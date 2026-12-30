@@ -38,11 +38,11 @@ jest.mock("../../../../trpc/client", () => {
 });
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { TimelineInspector } from "../TimelineInspector";
-import { TimelineEffectControlsPanel, TimelineMotionPanel } from "../TimelineClipPanels";
-import { TimelineProvider } from "../../../../stores/timeline/TimelineInstance";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
-import { useTimelineUIStore } from "../../../../stores/timeline/TimelineUIStore";
+import { TimelineInspector } from "../../../../editor_host/timeline/components/Inspector/TimelineInspector";
+import { TimelineEffectControlsPanel, TimelineMotionPanel } from "../../../../editor_host/timeline/components/Inspector/TimelineClipPanels";
+import { TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
+import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
 
 // The font picker reads the fonts endpoint through TanStack Query, so the
 // inspector needs a client even in cases that never open the Text section.

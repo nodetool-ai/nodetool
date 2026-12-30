@@ -12,7 +12,7 @@ import type { TimelineClip } from "@nodetool-ai/timeline";
 
 const mockSeek = jest.fn();
 
-jest.mock("../OffscreenVideoPool", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/render/OffscreenVideoPool", () => ({
   OffscreenVideoPool: jest.fn().mockImplementation(() => ({
     seek: mockSeek,
     release: jest.fn(),
@@ -20,7 +20,7 @@ jest.mock("../OffscreenVideoPool", () => ({
   }))
 }));
 
-jest.mock("../../preview/gpu/createCompositor", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/preview/gpu/createCompositor", () => ({
   createCompositor: jest.fn().mockResolvedValue({
     backend: "canvas2d",
     init: { ok: true },
@@ -65,11 +65,11 @@ jest.mock("mediabunny", () => {
   };
 });
 
-jest.mock("../renderAudio", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/render/renderAudio", () => ({
   renderTimelineAudio: jest.fn().mockResolvedValue(null)
 }));
 
-import { renderTimeline } from "../TimelineRenderer";
+import { renderTimeline } from "@nodetool-ai/timeline-editor/components/render/TimelineRenderer";
 
 const FPS = 2;
 const WIDTH = 320;

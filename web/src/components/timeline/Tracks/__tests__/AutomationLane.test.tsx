@@ -4,18 +4,19 @@
  * lane off or removes it, and the target list covers each track type.
  */
 import { describe, it, expect, jest, beforeEach } from "@jest/globals";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
 import { ThemeProvider } from "@mui/material/styles";
 import type { TFunction } from "i18next";
 import { findInstrumentPreset, INSTRUMENT_DEVICE_ID, type AutomationLane } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { getTimelineTemporal, useTimelineStore } from "../../../../stores/timeline/TimelineStore";
-import { useTimelineUIStore } from "../../../../stores/timeline/TimelineUIStore";
-import { AutomationLaneView } from "../automation/AutomationLaneView";
-import { AutomationLaneHeader } from "../automation/AutomationLaneHeader";
-import { automationTargetSpecs } from "../automation/automationTargets";
-import { AUTOMATION_LANE_HEIGHT_PX } from "../automation/automationLayout";
+import { getTimelineTemporal, useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
+import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
+import { AutomationLaneView } from "@nodetool-ai/timeline-editor/views/Tracks/automation/AutomationLaneView";
+import { AutomationLaneHeader } from "@nodetool-ai/timeline-editor/views/Tracks/automation/AutomationLaneHeader";
+import { automationTargetSpecs } from "@nodetool-ai/timeline-editor/components/Tracks/automation/automationTargets";
+import { AUTOMATION_LANE_HEIGHT_PX } from "@nodetool-ai/timeline-editor/components/Tracks/automation/automationLayout";
 
 // jsdom has no PointerEvent, so fireEvent would drop the coordinates.
 class FakePointerEvent extends MouseEvent {

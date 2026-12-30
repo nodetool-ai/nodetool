@@ -1,0 +1,83 @@
+{
+  "name": "@nodetool-ai/audio-editor",
+  "version": "0.8.21",
+  "private": true,
+  "description": "Audio sample editing, effects, waveform and transport for React",
+  "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "nodetool": {
+    "layer": "F3"
+  },
+  "engines": {
+    "node": "24.22.1"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "nodetool-dev": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./save": {
+      "nodetool-dev": "./src/save.ts",
+      "types": "./dist/save.d.ts",
+      "import": "./dist/save.js",
+      "default": "./dist/save.js"
+    },
+    "./audioEffects": {
+      "nodetool-dev": "./src/audioEffects.ts",
+      "types": "./dist/audioEffects.d.ts",
+      "import": "./dist/audioEffects.js",
+      "default": "./dist/audioEffects.js"
+    },
+    "./styles.css": {
+      "nodetool-dev": "./src/styles.css",
+      "types": "./dist/styles.css.d.ts",
+      "default": "./dist/styles.css"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node ../../scripts/build-typescript-workspace.mjs && node ../../scripts/build-package-css.mjs",
+    "test": "node ../../scripts/run-vitest.mjs run",
+    "lint": "node ../../scripts/run-tsc.mjs --noEmit"
+  },
+  "dependencies": {
+    "@nodetool-ai/ui": "*",
+    "@nodetool-ai/editor-kit": "*",
+    "@nodetool-ai/protocol": "*"
+  },
+  "peerDependencies": {
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "@mui/material": "^7.3.11",
+    "@emotion/react": "^11.14.0",
+    "@emotion/styled": "^11.14.1",
+    "zustand": "^5.0.14",
+    "@tanstack/react-query": "^5.101.0",
+    "i18next": "^26.5.2",
+    "react-i18next": "^17.1.0",
+    "@mui/icons-material": "^7.3.11"
+  },
+  "devDependencies": {
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.2",
+    "jsdom": "^26.1.0",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "vitest": "^5.0.1"
+  },
+  "peerDependenciesMeta": {
+    "@tanstack/react-query": {
+      "optional": true
+    }
+  }
+}

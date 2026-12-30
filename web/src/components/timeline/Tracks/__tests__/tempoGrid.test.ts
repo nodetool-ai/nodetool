@@ -13,7 +13,7 @@ import {
   computeBarRulerTicks,
   tempoGridIntervalMs,
   visibleTempoGrid
-} from "../tempoGrid";
+} from "@nodetool-ai/timeline-editor/components/Tracks/tempoGrid";
 
 const TEMPO_120: TimelineTempo = {
   bpm: 120,

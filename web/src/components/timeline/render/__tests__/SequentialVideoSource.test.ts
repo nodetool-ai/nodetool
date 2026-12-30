@@ -57,7 +57,7 @@ jest.mock("mediabunny", () => ({
   }
 }));
 
-import { SequentialVideoSource } from "../SequentialVideoSource";
+import { SequentialVideoSource } from "@nodetool-ai/timeline-editor/components/render/SequentialVideoSource";
 
 const makeBitmap = jest.fn(async (frame: DecodedFrame) => ({
   frame: frame.index,

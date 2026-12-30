@@ -4,12 +4,12 @@
  * loop stops when the pointer leaves the zone or the gesture ends.
  */
 
-jest.mock("../useClipThumbnails", () =>
+jest.mock("@nodetool-ai/timeline-editor/components/Tracks/useClipThumbnails", () =>
   jest
     .requireActual("../../../../test-utils/timelineClipMocks")
     .clipThumbnailsMock()
 );
-jest.mock("../useAudioPeaks", () =>
+jest.mock("@nodetool-ai/timeline-editor/components/Tracks/useAudioPeaks", () =>
   jest
     .requireActual("../../../../test-utils/timelineClipMocks")
     .audioPeaksMock()
@@ -29,7 +29,7 @@ jest.mock("../../../../stores/ErrorStore", () =>
     .requireActual("../../../../test-utils/timelineClipMocks")
     .errorStoreMock()
 );
-jest.mock("../../../../stores/timeline/TimelineGenerationStore", () =>
+jest.mock("../../../../editor_host/timeline/TimelineGenerationStore", () =>
   jest
     .requireActual("../../../../test-utils/timelineClipMocks")
     .timelineGenerationStoreMock()
@@ -51,7 +51,7 @@ import {
   autoScrollSpeed,
   AUTO_SCROLL_EDGE_PX,
   AUTO_SCROLL_MAX_PX_PER_FRAME
-} from "../useClipDrag";
+} from "@nodetool-ai/timeline-editor/components/Tracks/useClipDrag";
 
 beforeAll(installPointerEvent);
 

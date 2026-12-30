@@ -22,7 +22,7 @@ import {
   importedFromText
 } from "../../../../lib/script/importedScript";
 import { scriptSetupContextPatch } from "../scriptSetupContext";
-import { useScriptStore } from "../../../../stores/script/ScriptStore";
+import { useScriptStore } from "../../../../editor_host/script/ScriptStore";
 import { IdeaStep } from "../IdeaStep";
 
 const SCRIPT_ID = "s-idea";

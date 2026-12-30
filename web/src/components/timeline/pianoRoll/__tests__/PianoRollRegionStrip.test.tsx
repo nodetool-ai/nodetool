@@ -3,14 +3,15 @@
  * parameter (CE6, D53).
  */
 
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
 import { ThemeProvider } from "@mui/material/styles";
 
 import mockTheme from "../../../../__mocks__/themeMock";
 import {
   PianoRollRegionStrip,
   regionParamBadges
-} from "../PianoRollRegionStrip";
+} from "../../../../editor_host/timeline/components/pianoRoll/PianoRollRegionStrip";
 
 describe("regionParamBadges", () => {
   it("is empty for a clip with no active parameter", () => {

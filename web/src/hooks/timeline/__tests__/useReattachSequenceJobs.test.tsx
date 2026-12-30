@@ -5,16 +5,16 @@ import { renderHook, waitFor } from "@testing-library/react";
 import {
   createTimelineInstance,
   TimelineProvider
-} from "../../../stores/timeline/TimelineInstance";
+} from "../../../editor_host/timeline/TimelineInstance";
 
 const reattachMock = jest.fn(async (..._args: unknown[]) => {});
 const detachMock = jest.fn((..._args: unknown[]) => {});
-jest.mock("../useTimelineDirectGenJob", () => ({
+jest.mock("../../../editor_host/timeline/useTimelineDirectGenJob", () => ({
   detachSequenceJobs: (...args: unknown[]) => detachMock(...args),
   reattachSequenceJobs: (...args: unknown[]) => reattachMock(...args)
 }));
 
-import { useReattachSequenceJobs } from "../useReattachSequenceJobs";
+import { useReattachSequenceJobs } from "../../../editor_host/timeline/hooks/useReattachSequenceJobs";
 
 const emptySequence = {
   id: "seq-empty",
@@ -60,7 +60,7 @@ describe("useReattachSequenceJobs", () => {
 
     unmount();
 
-    expect(detachMock).toHaveBeenCalledWith("seq-empty");
+    expect(detachMock).toHaveBeenCalledWith("seq-empty", instance.doc);
     expect(isCurrent()).toBe(false);
   });
 });

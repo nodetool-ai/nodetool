@@ -3,16 +3,16 @@ import { useCallback } from "react";
 import { useWorkflowManagerStore } from "../contexts/WorkflowManagerContext";
 import { useAssetStore } from "../stores/AssetStore";
 import useGlobalChatStore from "../stores/GlobalChatStore";
-import { useJsScriptStore } from "../stores/jsScript/JsScriptStore";
+import { getJsScriptAgentHandler, hasJsScriptAgentHandler } from "../editor_host/jsScript/jsScriptAgentBridge";
 import { useNotificationStore } from "../stores/NotificationStore";
-import { getActiveSketchInstance } from "../stores/sketch/SketchInstance";
-import { renameSketchDocument } from "../stores/sketch/SketchSessionStore";
+import { getActiveSketchInstance } from "../editor_host/sketch/stores/SketchInstance";
+import { renameSketchDocument } from "../editor_host/sketch/stores/SketchSessionStore";
 import {
   useWorkspaceTabsStore,
   type WorkspaceTabType
 } from "../stores/WorkspaceTabsStore";
 import { trpc, trpcClient } from "../trpc/client";
-import { readSketchDocumentId } from "./sketch/ensureSketchDocumentForAsset";
+import { readSketchDocumentId } from "../editor_host/sketch/hooks/ensureSketchDocumentForAsset";
 import { useUpdateApplication } from "./useApplications";
 import { renameStrategy } from "../components/workspace/tabRename";
 import { renameTitledDocument } from "../components/workspace/renameTitledDocument";
@@ -162,9 +162,8 @@ export const useRenameDocument = (): RenameDocument => {
             void trpcUtils.scripts.list.invalidate();
             break;
           case "jsscript": {
-            const store = useJsScriptStore.getState();
-            if (store.scripts[ref]) {
-              store.setName(ref, trimmed);
+            if (hasJsScriptAgentHandler(ref)) {
+              getJsScriptAgentHandler(ref).setMeta({ name: trimmed });
             } else {
               await trpcClient.jsScripts.update.mutate({
                 id: ref,

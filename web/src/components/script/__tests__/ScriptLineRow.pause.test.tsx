@@ -2,11 +2,11 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
-import ScriptLineRow from "../ScriptLineRow";
+import ScriptLineRow from "../../../editor_host/script/ScriptLineRow";
 import {
   useScriptStore,
   type ScriptLine
-} from "../../../stores/script/ScriptStore";
+} from "../../../editor_host/script/ScriptStore";
 
 const SCRIPT_ID = "script-1";
 

@@ -61,7 +61,7 @@ import mockTheme from "../../../../__mocks__/themeMock";
 import { StudioProvider } from "../../../../studio/StudioContext";
 import { GenreFooterControls, GenreStep } from "../GenreStep";
 import { STORYBOARD_GENRES } from "../genres";
-import { useStoryboardStore } from "../../../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore } from "../../../../editor_host/storyboard/StoryboardStore";
 
 const BOARD = "board-genre";
 

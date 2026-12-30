@@ -2,17 +2,14 @@
  * First-class SVG vector node for the Creative Canvas.
  *
  * Renders sanitized `<svg>` diagrams, wireframes, plots, and schematics inside
- * a dark/light-aware card with optional title, caption, decision styling,
- * resize handles, and hidden connection handles.
+ * a dark/light-aware card with optional title, caption, and decision styling.
  */
 
-import { memo, useCallback, useMemo } from "react";
+import { memo, useMemo } from "react";
 import DOMPurify from "dompurify";
-import { Handle, NodeResizer, Position, type NodeProps } from "@xyflow/react";
 import { useTheme } from "@mui/material/styles";
 
-import { useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
-import type { CanvasNode } from "./CanvasNodes";
+import type { CanvasNodeProps } from "./CanvasNodes";
 import type { SvgItem } from "./types";
 import { looksLikeSvg } from "../../utils/sanitizeSvg";
 import {
@@ -126,25 +123,9 @@ export const sanitizeSvg = (raw: string): string => {
   return new XMLSerializer().serializeToString(root);
 };
 
-const hiddenHandleSx = {
-  opacity: 0,
-  pointerEvents: "none",
-  top: "50%",
-  left: "50%",
-  width: 1,
-  height: 1,
-  minWidth: 0,
-  minHeight: 0,
-  border: 0
-} as const;
-
-const RESIZE_HANDLE_STYLE = { width: 8, height: 8, borderRadius: BORDER_RADIUS.xs };
-
-const SvgNodeViewComponent = ({ data, selected }: NodeProps<CanvasNode>): React.ReactElement => {
+const SvgNodeViewComponent = ({ data }: CanvasNodeProps): React.ReactElement => {
   const item = data.item as SvgItem;
   const theme = useTheme();
-  const store = useCreativeCanvasStoreApi();
-  const onResizeStart = useCallback(() => store.getState().checkpoint(), [store]);
   const sanitized = useMemo(() => sanitizeSvg(item.svg), [item.svg]);
 
   const setAside = item.status === "set_aside";
@@ -153,16 +134,6 @@ const SvgNodeViewComponent = ({ data, selected }: NodeProps<CanvasNode>): React.
 
   return (
     <Box sx={{ position: "relative", width: "100%", height: "100%" }}>
-      <NodeResizer
-        isVisible={selected}
-        minWidth={120}
-        minHeight={90}
-        onResizeStart={onResizeStart}
-        lineStyle={{ borderColor: theme.vars.palette.primary.main }}
-        handleStyle={RESIZE_HANDLE_STYLE}
-      />
-      <Handle type="source" position={Position.Top} style={hiddenHandleSx} isConnectable={false} />
-      <Handle type="target" position={Position.Top} style={hiddenHandleSx} isConnectable={false} />
 
       <FlexColumn
         sx={{

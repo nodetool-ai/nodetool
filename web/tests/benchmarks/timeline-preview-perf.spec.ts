@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { test, expect, type Page } from "@playwright/test";
 import sharp from "sharp";
 import { trackZ } from "@nodetool-ai/timeline/render";
-import { validateTimelinePerfReport, type TimelinePerfReport, type TimelinePerfRun } from "../../src/components/timeline/perf/report";
-import { readTrpcBatchId } from "../../src/components/timeline/perf/trpcInput";
+import { validateTimelinePerfReport, type TimelinePerfReport, type TimelinePerfRun } from "../../src/editor_host/timeline/components/perf/report";
+import { readTrpcBatchId } from "../../src/editor_host/timeline/components/perf/trpcInput";
 
 type RecordValue = Record<string, unknown>;
 type FrameSample = { now: number; mediaTime: number; presentedFrames: number; source: string; timelineMs: number | null; clipId?: string };

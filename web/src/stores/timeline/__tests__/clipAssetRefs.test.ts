@@ -1,7 +1,7 @@
 import { makeClip } from "@nodetool-ai/timeline";
 import type { ClipVersion, TimelineSequence } from "@nodetool-ai/timeline";
-import { normalizeClipAssetRefs } from "../clipAssetRefs";
-import { createTimelineStore } from "../TimelineStore";
+import { normalizeClipAssetRefs } from "@nodetool-ai/timeline-editor/stores/clipAssetRefs";
+import { createTimelineStore } from "../../../editor_host/timeline/TimelineStore";
 
 const FULL = "3e53f6cbb3a34f949de988183791cd14";
 const SHORT = "3e53f6cbb3a3";

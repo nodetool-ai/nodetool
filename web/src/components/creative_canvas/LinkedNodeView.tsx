@@ -7,7 +7,6 @@
  */
 
 import React, { Suspense, lazy, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Handle, NodeResizer, Position, type NodeProps } from "@xyflow/react";
 import { useTheme } from "@mui/material/styles";
 import AddIcon from "@mui/icons-material/AddOutlined";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
@@ -23,7 +22,7 @@ import type {
 } from "@nodetool-ai/protocol/api-schemas/scripts.js";
 
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
-import type { CanvasNode } from "./CanvasNodes";
+import type { CanvasNodeProps } from "./CanvasNodes";
 import { newId } from "./layout";
 import {
   buildUpdatedScriptDocument,
@@ -70,22 +69,8 @@ import {
   reducedMotion
 } from "../ui_primitives";
 
-const LazySketchRenderer = lazy(() => import("../sketch/SketchRenderer"));
-const LazyTimelineRenderer = lazy(() => import("../timeline/TimelineRenderer"));
-
-const RESIZE_HANDLE_STYLE = { width: 8, height: 8, borderRadius: BORDER_RADIUS.xs };
-
-const hiddenHandleSx = {
-  opacity: 0,
-  pointerEvents: "none",
-  top: "50%",
-  left: "50%",
-  width: 1,
-  height: 1,
-  minWidth: 0,
-  minHeight: 0,
-  border: 0
-} as const;
+const LazySketchRenderer = lazy(() => import("../../editor_host/sketch/components/SketchRenderer"));
+const LazyTimelineRenderer = lazy(() => import("../../editor_host/timeline/components/TimelineRenderer"));
 
 const KIND_LABELS: Record<LinkedItem["kind"], string> = {
   asset: "Asset",
@@ -315,7 +300,7 @@ const LiveTextDocumentBody = ({
           {title}
         </Text>
         {isEditing && (
-          <FlexRow className="nodrag nopan" sx={{ gap: SPACING.xs }}>
+          <FlexRow data-stage-interactive="drag select" sx={{ gap: SPACING.xs }}>
             <ToolbarIconButton
               icon={<CheckIcon />}
               tooltip="Save document"
@@ -337,7 +322,7 @@ const LiveTextDocumentBody = ({
         )}
       </FlexRow>
       {saveError && (
-        <Box className="nodrag nopan">
+        <Box data-stage-interactive="drag select">
           <ErrorBanner
             compact
             report={{
@@ -352,7 +337,7 @@ const LiveTextDocumentBody = ({
         </Box>
       )}
       {loadState === "error" && loadError ? (
-        <Box className="nodrag nopan">
+        <Box data-stage-interactive="drag select">
           <ErrorBanner
             compact
             report={{
@@ -371,7 +356,7 @@ const LiveTextDocumentBody = ({
       ) : isEditing ? (
         <Box
           component="textarea"
-          className="nodrag nopan nowheel"
+          data-stage-interactive="drag select wheel keys"
           value={draft}
           autoFocus
           onChange={(event: React.ChangeEvent<HTMLTextAreaElement>) => setDraft(event.target.value)}
@@ -475,7 +460,7 @@ const LinkedAssetBody = ({
   }
   if (mediaKind === "video") {
     return (
-      <Box className="nodrag nopan" sx={{ width: "100%", height: "100%", bgcolor: theme.vars.palette.background.paper }}>
+      <Box data-stage-interactive="drag" sx={{ width: "100%", height: "100%", bgcolor: theme.vars.palette.background.paper }}>
         <VideoPlayer locator={locator} label={liveTitle} />
       </Box>
     );
@@ -483,7 +468,7 @@ const LinkedAssetBody = ({
   if (mediaKind === "audio") {
     return (
       <FlexColumn
-        className="nodrag nopan"
+        data-stage-interactive="drag"
         sx={{
           width: "100%",
           height: "100%",
@@ -505,7 +490,7 @@ const LinkedAssetBody = ({
   }
   if (mediaKind === "model3d") {
     return (
-      <Box className="nodrag nopan" sx={{ width: "100%", height: "100%", bgcolor: theme.vars.palette.background.paper }}>
+      <Box data-stage-interactive="drag wheel" sx={{ width: "100%", height: "100%", bgcolor: theme.vars.palette.background.paper }}>
         {resolved.url ? <LazyModel3DViewer url={resolved.url} compact /> : <LoadingSpinner size="small" />}
       </Box>
     );
@@ -681,7 +666,7 @@ const LinkedStoryboardBody = ({
     const media = shot ? shotMediaLocator(shot) : null;
     if (media?.isVideo) {
       return (
-        <Box className="nodrag nopan" sx={{ width: "100%", height: "100%", bgcolor: theme.vars.palette.background.paper }}>
+        <Box data-stage-interactive="drag" sx={{ width: "100%", height: "100%", bgcolor: theme.vars.palette.background.paper }}>
           <VideoPlayer locator={media.locator} label={shotTitle} />
         </Box>
       );
@@ -1025,7 +1010,7 @@ const LinkedScriptBody = ({
           {script?.name || item.title || "Script"}
         </Text>
         {isEditing ? (
-          <FlexRow className="nodrag nopan" sx={{ gap: SPACING.xs }}>
+          <FlexRow data-stage-interactive="drag select" sx={{ gap: SPACING.xs }}>
             <ToolbarIconButton
               icon={<CheckIcon />}
               tooltip="Save script"
@@ -1049,7 +1034,7 @@ const LinkedScriptBody = ({
         )}
       </FlexRow>
       {saveError && (
-        <Box className="nodrag nopan">
+        <Box data-stage-interactive="drag select">
           <ErrorBanner
             compact
             report={{
@@ -1066,7 +1051,7 @@ const LinkedScriptBody = ({
       {isLoading ? (
         <LoadingSpinner size="small" />
       ) : loadErrorMessage ? (
-        <Box className="nodrag nopan">
+        <Box data-stage-interactive="drag select">
           <ErrorBanner
             compact
             report={{
@@ -1084,7 +1069,7 @@ const LinkedScriptBody = ({
         </Box>
       ) : isEditing ? (
         <FlexColumn
-          className="nodrag nopan nowheel"
+          data-stage-interactive="drag select wheel keys"
           sx={{ gap: SPACING.sm, overflowY: "auto", flex: 1, minHeight: 0 }}
         >
           {draftSections.map((section, sectionIdx) => {
@@ -1236,7 +1221,7 @@ const LinkedWorkflowBody = ({
 
 /* ----------------------------------------------------------- main node */
 
-const LinkedNodeViewInner = ({ id, data, selected }: NodeProps<CanvasNode>): React.ReactElement => {
+const LinkedNodeViewInner = ({ id, data, selected }: CanvasNodeProps): React.ReactElement => {
   const item = data.item as LinkedItem;
   const theme = useTheme();
   const store = useCreativeCanvasStoreApi();
@@ -1244,7 +1229,6 @@ const LinkedNodeViewInner = ({ id, data, selected }: NodeProps<CanvasNode>): Rea
   const [liveTitle, setLiveTitle] = useState(item.title ?? KIND_LABELS[item.kind]);
   const [renaming, setRenaming] = useState(false);
 
-  const onResizeStart = useCallback(() => store.getState().checkpoint(), [store]);
   const onDoneEditing = useCallback(() => store.getState().setEditing(null), [store]);
   const handleTitle = useCallback((next: string) => {
     setLiveTitle((current) => (current === next ? current : next));
@@ -1318,17 +1302,6 @@ const LinkedNodeViewInner = ({ id, data, selected }: NodeProps<CanvasNode>): Rea
 
   return (
     <Box sx={{ position: "relative", width: "100%", height: "100%" }}>
-      <NodeResizer
-        isVisible={selected}
-        minWidth={120}
-        minHeight={80}
-        onResizeStart={onResizeStart}
-        lineStyle={{ borderColor: theme.vars.palette.primary.main }}
-        handleStyle={RESIZE_HANDLE_STYLE}
-      />
-      <Handle type="source" position={Position.Top} style={hiddenHandleSx} isConnectable={false} />
-      <Handle type="target" position={Position.Top} style={hiddenHandleSx} isConnectable={false} />
-
       <Box
         sx={{
           width: "100%",
@@ -1402,7 +1375,7 @@ const LinkedNodeViewInner = ({ id, data, selected }: NodeProps<CanvasNode>): Rea
       )}
 
       <FlexColumn
-        className="nodrag nopan"
+        data-stage-interactive="drag select keys"
         sx={{
           position: "absolute",
           top: "100%",

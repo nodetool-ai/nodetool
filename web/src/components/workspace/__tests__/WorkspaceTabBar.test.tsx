@@ -72,7 +72,7 @@ jest.mock("../../panels/MobileRailLauncher", () => ({
   __esModule: true,
   default: () => <button type="button">Browse</button>
 }));
-jest.mock("../../timeline/ActivityIndicator", () => ({
+jest.mock("../../../editor_host/timeline/components/ActivityIndicator", () => ({
   ActivityIndicator: () => null
 }));
 

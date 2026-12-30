@@ -1,5 +1,5 @@
 import type { TimelineClip } from "@nodetool-ai/timeline";
-import { clipEnabledPatch, isClipDisabled } from "../clipEnabled";
+import { clipEnabledPatch, isClipDisabled } from "@nodetool-ai/timeline-editor/components/Tracks/clipEnabled";
 
 type MediaType = TimelineClip["mediaType"];
 

@@ -230,11 +230,13 @@ fn fs_blit(@location(0) uv: vec2f) -> @location(0) vec4f {
 // divides RGB by alpha on the GPU — replacing a per-pixel CPU loop over the
 // whole readback. Pairs with `FULLSCREEN_QUAD_VERTEX` (`vs_main`).
 
-export const UNPREMULTIPLY_FRAGMENT = /* wgsl */ `
+function alphaResolveFragment(encode: string, withPosition = false): string {
+  const position = withPosition ? ", @builtin(position) position: vec4f" : "";
+  return /* wgsl */ `
 @group(0) @binding(0) var srcTexture: texture_2d<f32>;
 
 @fragment
-fn fs_unpremultiply(@location(0) uv: vec2f) -> @location(0) vec4f {
+fn fs_unpremultiply(@location(0) uv: vec2f${position}) -> @location(0) vec4f {
   let dims = textureDimensions(srcTexture);
   let px = vec2i(
     i32(clamp(floor(uv.x * f32(dims.x)), 0.0, f32(dims.x) - 1.0)),
@@ -244,9 +246,48 @@ fn fs_unpremultiply(@location(0) uv: vec2f) -> @location(0) vec4f {
   if (c.a <= 0.0) {
     return vec4f(0.0, 0.0, 0.0, 0.0);
   }
-  // The resolve target is RGBA8. Round before device-dependent UNORM storage
-  // conversion so half-byte alpha divisions match the CPU pixel surface.
-  let straight = vec4f(c.rgb / c.a, c.a);
-  return floor(straight * 255.0 + vec4f(0.5)) / 255.0;
+${encode}
 }
 `;
+}
+
+// An RGBA8 input has exact byte values. A floating-point reciprocal can turn
+// 1 / 2 * 255 into 127.49999 on Metal. Round the integer ratio half up so
+// the result matches a CPU resolve before lossy encoding.
+export const UNPREMULTIPLY_RGBA8_FRAGMENT = alphaResolveFragment(/* wgsl */ `
+  if (c.a == 1.0) {
+    return c;
+  }
+  let bytes = vec4u(round(c * 255.0));
+  let rgb = (bytes.rgb * 255u + vec3u(bytes.a / 2u)) / bytes.a;
+  return vec4f(vec3f(rgb) / 255.0, c.a);`);
+
+// Resolve a floating-point precomposite without quantizing its children.
+export const UNPREMULTIPLY_FLOAT_FRAGMENT = alphaResolveFragment(/* wgsl */ `
+  return vec4f(c.rgb / c.a, c.a);`);
+
+// Keep the shared float-to-byte resolve for fractional samples and for older
+// timeline callers that derive their other shaders from this source.
+export const UNPREMULTIPLY_FRAGMENT = alphaResolveFragment(/* wgsl */ `
+  let straight = vec4f(c.rgb / c.a, c.a);
+  return floor(straight * 255.0 + vec4f(0.5)) / 255.0;`);
+
+// An RGBA16F blur accumulator may contain fractional bytes. Compare against
+// the midpoint before division, where both products are exact in f32.
+export const UNPREMULTIPLY_BLUR_FRAGMENT = alphaResolveFragment(/* wgsl */ `
+  let color = clamp(c.rgb, vec3f(0.0), vec3f(c.a));
+  let lower = floor(color / c.a * 255.0);
+  let rounded = lower + step((lower + vec3f(0.5)) * c.a, color * 255.0);
+  return vec4f(rounded, floor(c.a * 255.0 + 0.5)) / 255.0;`);
+
+// Match native DeliveryFrame's centered tile after scene resampling.
+export const DITHERED_DELIVERY_FRAGMENT = alphaResolveFragment(/* wgsl */ `
+  var rank = 0u;
+  for (var bit = 0u; bit < 3u; bit++) {
+    let a = (u32(position.x) >> bit) & 1u;
+    let b = (u32(position.y) >> bit) & 1u;
+    rank |= ((a ^ b) * 2u + b) << (4u - bit * 2u);
+  }
+  let noise = (f32(rank) + 0.5) / 64.0 - 0.5;
+  let rgb = clamp(c.rgb / c.a, vec3f(0.0), vec3f(1.0));
+  return vec4f(floor(rgb * 255.0 + noise + 0.5) / 255.0, c.a);`, true);

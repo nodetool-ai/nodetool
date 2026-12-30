@@ -12,7 +12,7 @@ import type { TemporalSources } from "./denoise.js";
  * the browser kept a compositor of its own.
  *
  * {@link HeadlessFrameCompositor} is the server host: CPU pixels in, one
- * frame's RGBA read back out. The editor's host lives in `web/` and differs
+ * frame's RGBA read back out. The editor's host lives in `timeline-editor` and differs
  * only in uploading through `copyExternalImageToTexture` and presenting to a
  * swap chain instead of a buffer.
  *
@@ -30,7 +30,10 @@ import {
   frameReadbackLayout,
   BLIT_FRAGMENT,
   FULLSCREEN_QUAD_VERTEX,
-  UNPREMULTIPLY_FRAGMENT,
+  UNPREMULTIPLY_RGBA8_FRAGMENT,
+  UNPREMULTIPLY_FLOAT_FRAGMENT,
+  UNPREMULTIPLY_BLUR_FRAGMENT,
+  DITHERED_DELIVERY_FRAGMENT,
   WebGPULayerCompositor,
   validateRenderTexture,
   forwardClipMatrixToInverseAffine,
@@ -1557,7 +1560,7 @@ export class GpuFrameCompositor<TSource = FrameLayerPixels> {
     if (!pipeline) {
       const module = this.device.createShaderModule({
         label: `${this.label}-unpremultiply`,
-        code: `${FULLSCREEN_QUAD_VERTEX}\n${this.workingFormat === "rgba8unorm" ? UNPREMULTIPLY_FRAGMENT : UNPREMULTIPLY_FLOAT_FRAGMENT}`
+        code: `${FULLSCREEN_QUAD_VERTEX}\n${this.workingFormat === "rgba8unorm" ? UNPREMULTIPLY_RGBA8_FRAGMENT : UNPREMULTIPLY_FLOAT_FRAGMENT}`
       });
       pipeline = this.device.createRenderPipeline({
         label: `${this.label}-unpremultiply`,
@@ -1738,7 +1741,7 @@ export class HeadlessFrameCompositor {
   private blurAccumulatePipeline: GPURenderPipeline | null = null;
   /** Shared straight-alpha resolve target and pipeline for both render paths. */
   private resolveTarget: GPUTexture | null = null;
-  private resolvePipeline: GPURenderPipeline | null = null;
+  private readonly resolvePipelines = new Map<GPUTextureFormat, GPURenderPipeline>();
   private readonly ditherDelivery: boolean;
 
   constructor(device: GPUDevice, width: number, height: number, options: WorkingPrecisionOptions = {}) {
@@ -1983,7 +1986,7 @@ export class HeadlessFrameCompositor {
   /** Divide premultiplied colour by alpha into a readable RGBA8 texture. */
   private resolvePremultiplied(source: GPUTexture, encoder: GPUCommandEncoder): GPUTexture {
     const target = this.resolvedTexture();
-    const pipeline = this.buildResolvePipeline();
+    const pipeline = this.buildResolvePipeline(source.format);
     const pass = encoder.beginRenderPass({
       colorAttachments: [
         {
@@ -2074,13 +2077,20 @@ export class HeadlessFrameCompositor {
     return this.blurAccumulatePipeline;
   }
 
-  private buildResolvePipeline(): GPURenderPipeline {
-    if (!this.resolvePipeline) {
+  private buildResolvePipeline(format: GPUTextureFormat): GPURenderPipeline {
+    let pipeline = this.resolvePipelines.get(format);
+    if (!pipeline) {
+      // A motion-blurred frame can follow a byte frame on the same renderer.
+      const resolve = format === "rgba8unorm"
+        ? UNPREMULTIPLY_RGBA8_FRAGMENT
+        : this.ditherDelivery
+          ? DITHERED_DELIVERY_FRAGMENT
+          : UNPREMULTIPLY_BLUR_FRAGMENT;
       const module = this.device.createShaderModule({
         label: "timeline-headless-resolve",
-        code: `${FULLSCREEN_QUAD_VERTEX}\n${this.ditherDelivery ? DITHERED_DELIVERY_FRAGMENT : UNPREMULTIPLY_FRAGMENT}`
+        code: `${FULLSCREEN_QUAD_VERTEX}\n${resolve}`
       });
-      this.resolvePipeline = this.device.createRenderPipeline({
+      pipeline = this.device.createRenderPipeline({
         label: "timeline-headless-resolve",
         layout: "auto",
         vertex: { module, entryPoint: "vs_main" },
@@ -2091,8 +2101,9 @@ export class HeadlessFrameCompositor {
         },
         primitive: { topology: "triangle-strip" }
       });
+      this.resolvePipelines.set(format, pipeline);
     }
-    return this.resolvePipeline;
+    return pipeline;
   }
 
   /** The buffer this frame reads back through — the one the last frame did not. */
@@ -2167,6 +2178,7 @@ export class HeadlessFrameCompositor {
     this.blurAccumulation = null;
     this.resolveTarget?.destroy();
     this.resolveTarget = null;
+    this.resolvePipelines.clear();
     this.compositor.dispose();
     for (const readback of this.readbacks) readback.destroy();
   }
@@ -2185,37 +2197,3 @@ function dipColorBytes(color: string): { r: number; g: number; b: number } {
     b: Math.round(b * 255)
   };
 }
-
-// Delivery coordinates follow all scene resampling. Working captures use neither
-// this shader nor its byte target. Match native DeliveryFrame's centered tile.
-const UNPREMULTIPLY_RETURN = "return floor(straight * 255.0 + vec4f(0.5)) / 255.0;";
-
-/** Replaces `search` in `source`, failing loudly when the shared shader no longer contains it. */
-function replaceShaderText(source: string, search: string, replacement: string): string {
-  if (!source.includes(search)) {
-    throw new Error(`UNPREMULTIPLY_FRAGMENT no longer contains: ${search}`);
-  }
-  return source.replace(search, replacement);
-}
-
-// The shared resolve rounds to 8 bits for an RGBA8 target. A float working
-// target keeps the straight value, so a precomposite does not lose precision.
-const UNPREMULTIPLY_FLOAT_FRAGMENT = replaceShaderText(
-  UNPREMULTIPLY_FRAGMENT, UNPREMULTIPLY_RETURN, "return straight;"
-);
-
-const DITHERED_DELIVERY_FRAGMENT = replaceShaderText(replaceShaderText(
-  UNPREMULTIPLY_FRAGMENT,
-  "@location(0) uv: vec2f)", "@location(0) uv: vec2f, @builtin(position) position: vec4f)"
-),
-  UNPREMULTIPLY_RETURN,
-  `var rank = 0u;
-  for (var bit = 0u; bit < 3u; bit++) {
-    let a = (u32(position.x) >> bit) & 1u;
-    let b = (u32(position.y) >> bit) & 1u;
-    rank |= ((a ^ b) * 2u + b) << (4u - bit * 2u);
-  }
-  let noise = (f32(rank) + 0.5) / 64.0 - 0.5;
-  let rgb = clamp(c.rgb / c.a, vec3f(0.0), vec3f(1.0));
-  return vec4f(floor(rgb * 255.0 + noise + 0.5) / 255.0, c.a);`
-);

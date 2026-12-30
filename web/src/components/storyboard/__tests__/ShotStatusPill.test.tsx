@@ -8,8 +8,8 @@ import type { BoardRenderContext, Shot } from "@nodetool-ai/protocol";
 import { currentRenderInputs, stampRenderInputs } from "@nodetool-ai/protocol";
 import mockTheme from "../../../__mocks__/themeMock";
 
-import ShotStatusPill, { shotPill } from "../ShotStatusPill";
-import { useStoryboardGenerationStore } from "../../../stores/storyboard/StoryboardGenerationStore";
+import ShotStatusPill, { shotPill } from "../../../editor_host/storyboard/ShotStatusPill";
+import { useStoryboardGenerationStore } from "../../../editor_host/storyboard/StoryboardGenerationStore";
 
 const makeShot = (overrides: Partial<Shot> = {}): Shot => ({
   type: "shot",

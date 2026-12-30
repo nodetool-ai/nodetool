@@ -1,3 +1,4 @@
+@layer app {
 .command-menu {
   width: 100%;
   min-height: 400px;
@@ -135,4 +136,5 @@
   margin-left: auto;
   font-size: var(--fontSizeSmall);
   color: var(--palette-grey-400);
+}
 }

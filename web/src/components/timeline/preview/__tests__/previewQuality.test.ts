@@ -1,4 +1,4 @@
-import { previewBackingSize, previewQualityScale } from "../previewQuality";
+import { previewBackingSize, previewQualityScale } from "@nodetool-ai/timeline-editor/components/preview/previewQuality";
 
 describe("previewQualityScale", () => {
   it.each([

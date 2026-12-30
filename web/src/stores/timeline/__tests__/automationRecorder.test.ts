@@ -5,9 +5,9 @@
 import { describe, it, expect, beforeEach } from "@jest/globals";
 import { makeTrack, type AutomationMode } from "@nodetool-ai/timeline";
 
-import { createTimelineStore, timelineTemporalOf } from "../TimelineStore";
-import { createTimelinePlaybackStore } from "../TimelinePlaybackStore";
-import { AutomationRecorder } from "../automationRecorder";
+import { createTimelineStore, timelineTemporalOf } from "../../../editor_host/timeline/TimelineStore";
+import { createTimelinePlaybackStore } from "../../../editor_host/timeline/TimelinePlaybackStore";
+import { AutomationRecorder } from "@nodetool-ai/timeline-editor/stores/automationRecorder";
 
 const overrides: Array<[string, string, number | null]> = [];
 const sink = {

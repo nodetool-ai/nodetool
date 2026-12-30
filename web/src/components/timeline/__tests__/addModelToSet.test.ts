@@ -6,12 +6,12 @@ import {
   serializeModel3D
 } from "@nodetool-ai/model3d";
 
-import { blockoutSetBytes } from "../model3dSet";
+import { blockoutSetBytes } from "../../../editor_host/timeline/components/model3dSet";
 import {
   groundPointUnder,
   mergeModelIntoSet,
   modelObjectName
-} from "../addModelToSet";
+} from "../../../editor_host/timeline/components/addModelToSet";
 
 const crateBytes = (): Uint8Array => {
   const file = createModel3DFile("Crate");

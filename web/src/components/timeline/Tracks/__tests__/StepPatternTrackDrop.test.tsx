@@ -11,13 +11,13 @@ import { ThemeProvider } from "@mui/material/styles";
 import { DEFAULT_MIDI_INSTRUMENT, DEFAULT_TEMPO, makeTrack } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { TracksRegion } from "../TracksRegion";
-import { STEP_PATTERN_DRAG_TYPE } from "../../stepSequencer/StepPatternBrowser";
-import { createTimelineInstance, TimelineProvider, type TimelineInstance } from "../../../../stores/timeline/TimelineInstance";
-import { timelineTemporalOf } from "../../../../stores/timeline/TimelineStore";
+import { TracksRegion } from "@nodetool-ai/timeline-editor/views/Tracks/TracksRegion";
+import { STEP_PATTERN_DRAG_TYPE } from "@nodetool-ai/timeline-editor/views/stepSequencer/StepPatternBrowser";
+import { createTimelineInstance, TimelineProvider, type TimelineInstance } from "../../../../editor_host/timeline/TimelineInstance";
+import { timelineTemporalOf } from "../../../../editor_host/timeline/TimelineStore";
 
-jest.mock("../../../../hooks/timeline/useTimelineAgentBridge", () => ({
-  ...jest.requireActual("../../../../hooks/timeline/useTimelineAgentBridge"),
+jest.mock("../../../../editor_host/timeline/useTimelineAgentBridge", () => ({
+  ...jest.requireActual("../../../../editor_host/timeline/useTimelineAgentBridge"),
   createBrowserStepPatternLibrary: () => ({ list: async () => [], save: async () => ({ id: "u1" }) })
 }));
 

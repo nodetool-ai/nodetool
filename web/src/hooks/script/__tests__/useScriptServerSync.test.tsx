@@ -4,10 +4,10 @@ import { trpc, trpcClient } from "../../../trpc/client";
 import {
   lineStatus,
   useScriptStore
-} from "../../../stores/script/ScriptStore";
+} from "../../../editor_host/script/ScriptStore";
 import { handleDocumentResourceChange } from "../../../stores/documentSync";
 import { useConflictStore } from "../../../stores/ConflictStore";
-import { useScriptServerSync } from "../useScriptServerSync";
+import { useScriptServerSync } from "../../../editor_host/script/useScriptServerSync";
 import { useDocumentConflicts } from "../../useDocumentConflicts";
 
 jest.mock("../../../trpc/client", () => ({

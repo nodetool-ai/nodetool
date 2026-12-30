@@ -6,8 +6,8 @@ import type { ClipTextStyle, TimelineClip } from "@nodetool-ai/timeline";
 import { stub } from "../../../../test-utils/doubles";
 import { compileClipAnimations } from "@nodetool-ai/timeline";
 
-import { TextRasterizer } from "../textRender";
-import { BitmapFrameScope } from "../BitmapFrameScope";
+import { TextRasterizer } from "@nodetool-ai/timeline-editor/components/preview/textRender";
+import { BitmapFrameScope } from "@nodetool-ai/timeline-editor/components/preview/BitmapFrameScope";
 import {
   createAnimationCompileCache,
   hasActiveAnimation,

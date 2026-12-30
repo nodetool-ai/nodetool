@@ -12,10 +12,10 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { Playhead } from "../Playhead";
-import { TimelineProvider } from "../../../../stores/timeline/TimelineInstance";
-import { useTimelinePlaybackStore } from "../../../../stores/timeline/TimelinePlaybackStore";
-import { useTimelineUIStore } from "../../../../stores/timeline/TimelineUIStore";
+import { Playhead } from "@nodetool-ai/timeline-editor/views/Tracks/Playhead";
+import { TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
+import { useTimelinePlaybackStore } from "../../../../editor_host/timeline/TimelinePlaybackStore";
+import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
 import { installPointerEvent } from "../../../../test-utils/timelineClipHarness";
 
 installPointerEvent();

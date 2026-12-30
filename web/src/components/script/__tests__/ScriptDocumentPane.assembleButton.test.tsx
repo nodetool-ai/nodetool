@@ -4,7 +4,7 @@ import mockTheme from "../../../__mocks__/themeMock";
 import {
   useScriptStore,
   type ScriptTake
-} from "../../../stores/script/ScriptStore";
+} from "../../../editor_host/script/ScriptStore";
 
 // The gutter's storyboard link reads the board through trpc when it is not
 // open; this suite renders no query client and only reads the header button.
@@ -16,11 +16,11 @@ jest.mock("../../../trpc/client", () => ({
 }));
 
 // The link control owns its own suite and its own trpc query.
-jest.mock("../StoryboardLinkControl", () =>
+jest.mock("../../../editor_host/script/StoryboardLinkControl", () =>
   jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
 );
 
-import ScriptDocumentPane from "../ScriptDocumentPane";
+import ScriptDocumentPane from "../../../editor_host/script/ScriptDocumentPane";
 
 const SCRIPT_ID = "script-1";
 

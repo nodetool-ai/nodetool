@@ -16,21 +16,21 @@ import * as scriptChecks from "@nodetool-ai/protocol/schema-checks/scripts.js";
 import * as workflowChecks from "@nodetool-ai/protocol/schema-checks/workflows.js";
 import { patchJsScriptInput } from "@nodetool-ai/protocol/api-schemas/js-scripts.js";
 import { patchApplicationInput } from "@nodetool-ai/protocol/api-schemas/applications.js";
-import { createTimelineStore } from "../stores/timeline/TimelineStore";
-import { buildTimelineDocumentPayload } from "../hooks/timeline/timelineDocumentPayload";
-import { createSketchStore } from "../components/sketch/state/useSketchStore";
+import { createTimelineStore } from "../editor_host/timeline/TimelineStore";
+import { buildTimelineDocumentPayload } from "@nodetool-ai/timeline-editor/hooks/timelineDocumentPayload";
+import { createSketchStore } from "../editor_host/sketch/stores/SketchInstance";
 import {
   stripHistoryCanvasSnapshots,
   toPersistedSketchEditorState
-} from "../stores/sketch/persistence";
+} from "@nodetool-ai/sketch-editor/session";
 import {
   boardToDocument,
   responseToBoard
-} from "../hooks/storyboard/useStoryboardServerSync";
-import { buildTimelineDocument } from "../components/storyboard/assembleTimeline";
+} from "../editor_host/storyboard/useStoryboardServerSync";
+import { buildTimelineDocument } from "../editor_host/storyboard/assembleTimeline";
 import { mergeIntoSequence, stampBoardProvenance } from "../lib/assembledSequenceMerge";
-import { scriptToDocument } from "../hooks/script/useScriptServerSync";
-import { useScriptStore } from "../stores/script/ScriptStore";
+import { scriptToDocument } from "../editor_host/script/useScriptServerSync";
+import { useScriptStore } from "../editor_host/script/ScriptStore";
 import { parseApplicationDocument } from "../components/appbuilder/appData";
 import { reactFlowNodeToGraphNode } from "../stores/reactFlowNodeToGraphNode";
 import { reactFlowEdgeToGraphEdge } from "../stores/reactFlowEdgeToGraphEdge";

@@ -1,11 +1,12 @@
-import { render, fireEvent, screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
 import { ThemeProvider } from "@mui/material/styles";
 import type { ClipTransform } from "@nodetool-ai/timeline";
 import mockTheme from "../../../../__mocks__/themeMock";
 import {
   TransformGizmoOverlay,
   cssDeltaToPositionDelta
-} from "../TransformGizmoOverlay";
+} from "@nodetool-ai/timeline-editor/views/preview/TransformGizmoOverlay";
 
 // jsdom ships no PointerEvent, so testing-library would otherwise drop
 // clientX/clientY. Back it with MouseEvent (which carries the coords) and a

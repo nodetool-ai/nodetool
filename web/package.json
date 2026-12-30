@@ -1,5 +1,6 @@
 {
   "name": "nodetool",
+  "nodetool": { "layer": "F5" },
   "version": "0.8.21",
   "private": true,
   "type": "module",
@@ -29,6 +30,21 @@
     "@nodetool-ai/base-nodes": "*",
     "@nodetool-ai/core-nodes": "*",
     "@nodetool-ai/document-cores-wasm": "*",
+    "@nodetool-ai/canvas-core": "*",
+    "@nodetool-ai/canvas-stage": "*",
+    "@nodetool-ai/timeline-editor": "*",
+    "@nodetool-ai/model3d-editor": "*",
+    "@nodetool-ai/document-editor": "*",
+    "@nodetool-ai/sketch-editor": "*",
+    "@nodetool-ai/storyboard-editor": "*",
+    "@nodetool-ai/script-editor": "*",
+    "@nodetool-ai/jsscript-editor": "*",
+    "@nodetool-ai/audio-editor": "*",
+    "@nodetool-ai/document-client": "*",
+    "@nodetool-ai/ui": "*",
+    "@nodetool-ai/editor-kit": "*",
+    "@nodetool-ai/editor-host-memory": "*",
+    "@nodetool-ai/editor-host-server": "*",
     "@nodetool-ai/document-services": "*",
     "@nodetool-ai/game-renderer": "*",
     "@nodetool-ai/game-runtime": "*",
@@ -117,7 +133,7 @@
     "test:e2e:headed": "playwright test --headed",
     "test:e2e-runner": "playwright test -c playwright.e2e-runner.config.ts",
     "test:e2e-runner:headed": "playwright test -c playwright.e2e-runner.config.ts --headed",
-    "test:benchmark": "playwright test -c playwright.benchmark.config.ts",
+    "test:benchmark": "node --conditions=nodetool-dev ../node_modules/@playwright/test/cli.js test -c playwright.benchmark.config.ts",
     "test:benchmark:editor": "playwright test -c playwright.editor-benchmark.config.ts",
     "test:benchmark:chat-history": "playwright test -c playwright.benchmark.config.ts tests/benchmarks/chat-history-scroll.spec.ts",
     "test:debug-harness": "playwright test -c playwright.debug-harness.config.ts",
@@ -150,8 +166,8 @@
     "build-storybook": "storybook build",
     "timeline-fonts": "node scripts/generate-timeline-fonts-css.mjs",
     "timeline-fonts:check": "node scripts/generate-timeline-fonts-css.mjs --check",
-    "fablesynth-presets": "tsx scripts/generate-fablesynth-presets.ts",
-    "fablesynth-presets:check": "tsx scripts/generate-fablesynth-presets.ts --check"
+    "fablesynth-presets": "tsx --conditions=nodetool-dev scripts/generate-fablesynth-presets.ts",
+    "fablesynth-presets:check": "tsx --conditions=nodetool-dev scripts/generate-fablesynth-presets.ts --check"
   },
   "browserslist": {
     "production": [

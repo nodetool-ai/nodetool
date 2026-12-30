@@ -40,8 +40,8 @@ jest.mock("../../../../trpc/client", () => ({
   trpcClient: {}
 }));
 
-import ClipStoryboardLink from "../ClipStoryboardLink";
-import { useStoryboardStore } from "../../../../stores/storyboard/StoryboardStore";
+import ClipStoryboardLink from "../../../../editor_host/timeline/components/Inspector/ClipStoryboardLink";
+import { useStoryboardStore } from "../../../../editor_host/storyboard/StoryboardStore";
 import { useWorkspaceTabsStore } from "../../../../stores/WorkspaceTabsStore";
 import { useDocumentFocusStore } from "../../../../stores/DocumentFocusStore";
 

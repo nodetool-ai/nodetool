@@ -13,9 +13,9 @@ import mockTheme from "../../../../__mocks__/themeMock";
 import {
   TimelineProvider,
   createTimelineInstance
-} from "../../../../stores/timeline/TimelineInstance";
-import { KeyframedPropertyRow } from "../KeyframedPropertyRow";
-import { OPACITY_ROW, POSITION_ROW } from "../keyframeRows";
+} from "../../../../editor_host/timeline/TimelineInstance";
+import { KeyframedPropertyRow } from "../../../../editor_host/timeline/components/Inspector/KeyframedPropertyRow";
+import { OPACITY_ROW, POSITION_ROW } from "@nodetool-ai/timeline-editor/components/Inspector/keyframeRows";
 
 function setup(playheadMs: number, extra: Partial<TimelineClip> = {}) {
   const instance = createTimelineInstance();

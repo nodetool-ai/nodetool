@@ -1,12 +1,9 @@
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
-import { fileURLToPath, pathToFileURL } from "node:url";
-import { build } from "esbuild";
 import { chromium } from "playwright";
 import { MIDI_PPQ } from "@nodetool-ai/timeline";
 import { validateTimelineSequence } from "@nodetool-ai/execution/timeline-debug";
-
-const webRoot = new URL("../../../../../web/", import.meta.url);
+import { bundleTimelineBrowser } from "../../../../../scripts/lib/timeline-browser-bundle.mjs";
 
 /** Render the score with the editor's instruments and AudioWorklet effects. */
 export async function renderScore() {
@@ -30,37 +27,7 @@ export async function renderScore() {
       })))
     }))
   };
-  const bundled = await build({
-    entryPoints: [fileURLToPath(new URL("music-page.mjs", import.meta.url))],
-    bundle: true, write: false, format: "esm", platform: "browser",
-    target: "es2022", conditions: ["nodetool-dev"],
-    define: { "import.meta.env": JSON.stringify({ MODE: "production", DEV: false, PROD: true, SSR: false }) },
-    plugins: [{
-      name: "timeline-audio-assets",
-      setup(builder) {
-        // esbuild does not relocate new URL(..., import.meta.url) assets.
-        // Embed the unchanged processors and factory samples from the editor.
-        builder.onLoad({ filter: /(?:fableWorkletUrls|oneshotUrls)\.ts$/ }, async ({ path }) => {
-          let contents = await readFile(path, "utf8");
-          // The standalone sequencer master is not used by AudioGraph.
-          contents = contents.replace(/^\s*master: new URL.*$/m, "");
-          const matches = [...contents.matchAll(/new URL\("([^"]+)", import\.meta\.url\)\.href/g)];
-          for (const match of matches) {
-            const source = await readFile(new URL(match[1], pathToFileURL(path)));
-            contents = contents.replace(match[0], JSON.stringify(`data:${match[1].toLowerCase().endsWith(".wav") ? "audio/wav" : "text/javascript"};base64,${source.toString("base64")}`));
-          }
-          return { contents, loader: "ts" };
-        });
-        builder.onResolve({ filter: /^node:/ }, ({ path }) => ({
-          path: fileURLToPath(new URL(`vite-node-stubs/${({
-            "node:crypto": "crypto-stub.js", "node:fs": "fs-stub.js",
-            "node:fs/promises": "fs-promises-stub.js", "node:path": "path-stub.js",
-            "node:url": "url-stub.js"
-          })[path] ?? "empty.js"}`, webRoot))
-        }));
-      }
-    }]
-  });
+  const bundled = await bundleTimelineBrowser(new URL("music-page.mjs", import.meta.url));
   const server = createServer((req, res) => {
     if (req.url === "/score.js") {
       res.writeHead(200, { "Content-Type": "text/javascript" }).end(bundled.outputFiles[0].text);

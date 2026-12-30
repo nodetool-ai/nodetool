@@ -1,5 +1,5 @@
 import React from "react";
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import type { Entity } from "@nodetool-ai/protocol";
@@ -65,14 +65,14 @@ jest.mock("../../../hooks/useResolvedMediaUri", () => ({
 }));
 
 import { useNotificationStore } from "../../../stores/NotificationStore";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
-import StoryboardBeatSheetView from "../StoryboardBeatSheetView";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
+import StoryboardBeatSheetView from "../../../editor_host/storyboard/StoryboardBeatSheetView";
 import {
   beatEntityIds,
   insertMention,
   parseBeatLineMentions,
   syncBeatEntityIds
-} from "../beatSheetMentions";
+} from "../../../editor_host/storyboard/beatSheetMentions";
 
 const BOARD_ID = "board-beats-1";
 
@@ -319,14 +319,27 @@ describe("StoryboardBeatSheetView", () => {
       renderView();
 
       const field = (await openBeat(user, 1)) as HTMLTextAreaElement;
-      field.setSelectionRange(15, 15);
-      await user.click(screen.getByTestId("beat-insert-ent-washer"));
-      expect(beatsNow()[1].line).toBe("Woman leans in. Chrome Washer");
-      expect(beatsNow()[1].entity_ids).toEqual(["ent-woman", "ent-washer"]);
-      await waitFor(() => expect(field.selectionStart).toBe(29));
-      expect(field).toHaveFocus();
-
-      field.setSelectionRange(0, 5);
+      const pendingFrames: FrameRequestCallback[] = [];
+      const frames = jest.spyOn(window, "requestAnimationFrame")
+        .mockImplementation((callback) => pendingFrames.push(callback));
+      try {
+        field.setSelectionRange(15, 15);
+        await user.click(screen.getByTestId("beat-insert-ent-washer"));
+        expect(beatsNow()[1].line).toBe("Woman leans in. Chrome Washer");
+        expect(beatsNow()[1].entity_ids).toEqual(["ent-woman", "ent-washer"]);
+        expect(field.selectionStart).toBe(29);
+        expect(field).toHaveFocus();
+        field.setSelectionRange(0, 5);
+      } finally {
+        frames.mockRestore();
+      }
+      // A newer selection must survive any work queued for the next frame.
+      act(() => {
+        for (const callback of pendingFrames) {
+          callback(performance.now());
+        }
+      });
+      expect([field.selectionStart, field.selectionEnd]).toEqual([0, 5]);
       await user.click(cardButton("ent-washer"));
       expect(beatsNow()[1].line).toBe("Chrome Washer leans in. Chrome Washer");
       expect(beatsNow()[1].entity_ids).toEqual(["ent-washer"]);

@@ -5,7 +5,6 @@
 
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { ReactFlowProvider } from "@xyflow/react";
 import { useTheme } from "@mui/material/styles";
 import type { StoreApi } from "zustand";
 
@@ -692,22 +691,20 @@ export const CanvasDocumentHost = ({
 
   return (
     <CreativeCanvasStoreContext.Provider value={session.store}>
-      <ReactFlowProvider>
-        <FlexRow sx={{ position: "relative", width: "100%", height: "100%", minHeight: 0 }}>
-          <CreativeCanvas active={active} />
-          <CanvasConflictBanner
-            projectId={projectId}
-            onReload={handleReloadLatest}
-            onCopySaved={handleCopySaved}
-          />
-          <CanvasSaveErrorBanner
-            error={saveError}
-            onRetry={handleManualRetrySave}
-            onDismiss={handleDismissSaveError}
-          />
-          <AgentDock />
-        </FlexRow>
-      </ReactFlowProvider>
+      <FlexRow sx={{ position: "relative", width: "100%", height: "100%", minHeight: 0 }}>
+        <CreativeCanvas active={active} />
+        <CanvasConflictBanner
+          projectId={projectId}
+          onReload={handleReloadLatest}
+          onCopySaved={handleCopySaved}
+        />
+        <CanvasSaveErrorBanner
+          error={saveError}
+          onRetry={handleManualRetrySave}
+          onDismiss={handleDismissSaveError}
+        />
+        <AgentDock />
+      </FlexRow>
     </CreativeCanvasStoreContext.Provider>
   );
 };

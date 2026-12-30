@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
-import { useScriptStore } from "../../../stores/script/ScriptStore";
-import { useScriptPlaythrough } from "../useScriptPlaythrough";
+import { useScriptStore } from "../../../editor_host/script/ScriptStore";
+import { useScriptPlaythrough } from "../../../editor_host/script/useScriptPlaythrough";
 
 jest.mock("../../../stores/AssetStore", () => ({
   useAssetStore: {

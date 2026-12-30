@@ -6,28 +6,18 @@ import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 
 import { DEFAULT_MIDI_INSTRUMENT, makeTrack, normalizePattern } from "@nodetool-ai/timeline";
+import { createMemoryStepPatternLibrary } from "@nodetool-ai/timeline/ops";
 import type { StepRow, TimelineClip } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { TimelineProvider, createTimelineInstance } from "../../../../stores/timeline/TimelineInstance";
-import { PianoRollPanel } from "../../pianoRoll/PianoRollPanel";
+import { TimelineProvider, createTimelineInstance } from "../../../../editor_host/timeline/TimelineInstance";
+import { PianoRollPanel } from "../../../../editor_host/timeline/components/pianoRoll/PianoRollPanel";
 
-const saved: Array<Record<string, unknown>> = [];
-jest.mock("../../../../hooks/timeline/useTimelineAgentBridge", () => ({
-  createBrowserStepPatternLibrary: () => ({
-    list: async () => saved,
-    save: async (entry: Record<string, unknown>) => {
-      const id = `u${saved.length + 1}`;
-      saved.push({ ...entry, id, tags: [] });
-      return { id };
-    }
-  })
-}));
-jest.mock("../../preview/audition", () => ({ playAuditionNote: jest.fn(() => Promise.resolve()) }));
+jest.mock("../../../../editor_host/timeline/components/preview/audition", () => ({ playAuditionNote: jest.fn(() => Promise.resolve()) }));
 
 it("lists a pattern saved with Shift-Command-P while the browser is open (F24)", async () => {
   const user = userEvent.setup();
-  const instance = createTimelineInstance();
+  const instance = createTimelineInstance({ stepPatternLibrary: createMemoryStepPatternLibrary() });
   render(
     <ThemeProvider theme={mockTheme}>
       <TimelineProvider instance={instance}>

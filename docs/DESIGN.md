@@ -19,11 +19,23 @@ For React work, start at [Element standards](#element-standards): one row per
 kind of UI element, with the primitive to use and the check that finds
 deviations. When touching a React UI file, fix violations in that file.
 
-**Authoritative source files:**
-- Tokens: [`web/src/components/ui_primitives/tokens.ts`](../web/src/components/ui_primitives/tokens.ts)
-- Spacing: [`web/src/components/ui_primitives/spacing.ts`](../web/src/components/ui_primitives/spacing.ts)
-- Theme: [`web/src/components/themes/ThemeNodetool.tsx`](../web/src/components/themes/ThemeNodetool.tsx)
-- Palettes: [`paletteDark.ts`](../web/src/components/themes/paletteDark.ts) / [`paletteLight.ts`](../web/src/components/themes/paletteLight.ts)
+The [UI package](../packages/ui/README.md) owns
+[tokens](../packages/ui/src/ui_primitives/tokens.ts),
+[spacing](../packages/ui/src/ui_primitives/spacing.ts),
+the [theme](../packages/ui/src/themes/ThemeNodetool.tsx) and
+the [dark](../packages/ui/src/themes/paletteDark.ts) and
+[light](../packages/ui/src/themes/paletteLight.ts) palettes.
+Use `@nodetool-ai/ui` inside editor packages. The web examples below
+use the [web entry](../web/src/components/ui_primitives/index.ts),
+which also supplies app settings and resolves stored media.
+
+For the four-tier headless UI migration across editor packages, follow
+[headless UI architecture](plans/headless-ui-architecture.md). New and migrated
+`F2`/`F3` code uses this styling hierarchy in order: `@nodetool-ai/ui` primitive
+props, semantic variants, `@layer nt.editors` `.nt-*` package CSS reading
+`--nt-*` custom properties, and inline `style` only for runtime geometry or
+`--nt-*` variables. Run `npm run lint:editor-architecture` and
+`npm run audit:editor-decoupling` to check ratchet compliance.
 
 **Enforcement:** Most of these rules are linted. The default `npm run lint`
 (oxlint) can't express the design-token AST checks, so they run through ESLint
@@ -189,10 +201,14 @@ around it is not exempt.
 | `var(--fontFamily1)` | `'Inter', Arial, sans-serif` | All UI text |
 | `var(--fontFamily2)` | `'JetBrains Mono', 'Inter', Arial, sans-serif` | Code, values, node output |
 
-Write `fontFamily: "var(--fontFamily2)"` for code and values. A literal stack
-such as `"monospace"` renders the browser's default monospace font, not
-JetBrains Mono. `inherit` is allowed. `design-tokens/font-family-tokens` flags
-any other literal `fontFamily` or `font-family` in TSX at **`error`**.
+The [web theme](../web/src/components/themes/ThemeNodetool.tsx) loads the
+[optional Latin fonts](../packages/ui/fonts.js). Other hosts can supply
+their own fonts or [opt into the same files](../packages/ui/README.md).
+
+Write `fontFamily: "var(--fontFamily2)"` for code and values. A literal
+stack such as `"monospace"` selects the browser's default monospace font.
+`inherit` is allowed. `design-tokens/font-family-tokens` rejects other
+literal values of `fontFamily` or `font-family` in TSX.
 
 ### Size Scale
 
@@ -322,6 +338,8 @@ import { ICON_SIZE } from "../ui_primitives";
 | `ICON_SIZE.lg` | 20 | Standalone status icons and section headers |
 
 To match the surrounding text, use `fontSize="inherit"` rather than `"1em"`.
+
+In `@nodetool-ai/ui/icons`, `.nt-icon` defaults to `font-size: var(--nt-icon-size, 1em)` so host containers control icon sizing. Container primitives (`EditorButton` `startIcon` and `endIcon`, `ToolbarIconButton`, `ToggleGroup`, and menu rows) set `--nt-icon-size`, which takes precedence over explicit `.nt-icon--*` size classes. Outside a sizing container, `size` and `fontSize` map to `ICON_SIZE`: `xs` is `14px`, `sm` and `fontSize="small"` are `16px`, `md` and `fontSize="medium"` are `18px`, `lg` is `20px`, and `inherit` or `fontSize="inherit"` is `1em`.
 
 ---
 
@@ -1061,7 +1079,7 @@ shells.
 Context menus, dropdown menus, the list under a select and popover menus share
 one surface and one row style. The theme applies them to every MUI `Menu` and
 `MenuItem` from
-[`menuStyles.ts`](../web/src/components/ui_primitives/menuStyles.ts), so a menu
+[`menuStyles.ts`](../packages/ui/src/ui_primitives/menuStyles.ts), so a menu
 only supplies its rows.
 
 ```tsx
@@ -1281,7 +1299,7 @@ Do not restyle a `CollapsibleSection` header into a filled bar, a bright
 A list shows rows: sidebar documents, workflows, assets, models, versions,
 threads. A grid shows tiles: assets, templates, examples, projects, setup
 choices, generated takes. Each shares one set of interaction states, from
-[`selectionStyles.ts`](../web/src/components/ui_primitives/selectionStyles.ts),
+[`selectionStyles.ts`](../packages/ui/src/ui_primitives/selectionStyles.ts),
 so hover, selection and keyboard focus look the same everywhere.
 
 ```tsx
@@ -1859,11 +1877,11 @@ Some systems separate `duration.fast = 120ms` from `easing.standard = ease` to a
 ## Related Documents
 
 - **[Music Editor UI](design/MUSIC_EDITOR_UI.md)** — Shared web and native rules for tracks, regions, piano roll, automation, mixer and music menus
-- **[UI Primitives Strategy](../web/src/components/ui_primitives/STRATEGY.md)** — Primitives-first policy, decision tree, migration rules, full 90+ component catalog
+- **[UI Primitives Strategy](../web/src/components/ui_primitives/STRATEGY.md)** — Primitive selection, migration rules and component catalog
 - **[UI Primitives README](../web/src/components/ui_primitives/README.md)** — Component API reference
 - **[UI Primitives EXAMPLES](../web/src/components/ui_primitives/EXAMPLES.md)** — Practical code examples for every primitive
 - **[Development Standards §5](DEVELOPMENT_STANDARDS.md#5-mui-v7--emotion--ui-primitives)** — Enforceable MUI/primitives/token rules
-- **[ThemeNodetool.tsx](../web/src/components/themes/ThemeNodetool.tsx)** — MUI theme, CSS variable definitions, component overrides
-- **[tokens.ts](../web/src/components/ui_primitives/tokens.ts)** — TYPOGRAPHY, MOTION, Z_INDEX, BORDER_RADIUS, SHADOW, reducedMotion, scrollbarStyles
-- **[spacing.ts](../web/src/components/ui_primitives/spacing.ts)** — SPACING, GAP, PADDING, MARGIN, snapSpacing
+- **[ThemeNodetool.tsx](../packages/ui/src/themes/ThemeNodetool.tsx)** — MUI theme, CSS variable definitions, component overrides
+- **[tokens.ts](../packages/ui/src/ui_primitives/tokens.ts)** — TYPOGRAPHY, MOTION, Z_INDEX, BORDER_RADIUS, SHADOW, reducedMotion, scrollbarStyles
+- **[spacing.ts](../packages/ui/src/ui_primitives/spacing.ts)** — SPACING, GAP, PADDING, MARGIN, snapSpacing
 - **[DTCG Specification](https://www.designtokens.org/tr/2025.10/format/)** — W3C Design Tokens Format v2025.10 (stable). Reference if cross-tool token export is ever needed.

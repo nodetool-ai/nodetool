@@ -2,7 +2,7 @@
 import { useTranslation } from "react-i18next";
 import React, { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Puck, useGetPuck, type Data } from "@puckeditor/core";
-import "@puckeditor/core/puck.css";
+import "../../../styles/vendor/puck.css";
 import "./puckTheme.css";
 import SaveIcon from "@mui/icons-material/Save";
 import PhoneIphoneIcon from "@mui/icons-material/PhoneIphone";

@@ -1,8 +1,6 @@
 /** @jsxImportSource @emotion/react */
 // Ensure global MUI/Emotion type augmentations are loaded in the TS program
 import type {} from "./theme";
-import type {} from "./emotion";
-import type {} from "./material-ui";
 import type {} from "./window";
 
 // Early polyfills / globals must come before other imports.
@@ -19,6 +17,7 @@ import "./lib/staleDeployPrompt";
 import React, { Suspense, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
+import { WebEditorHostProvider } from "./editor_host/webEditorHost";
 import { useMenuHandler } from "./hooks/useIpcRenderer";
 import type { CloudDocumentRef, MenuEventData } from "./window";
 import ReactDOM from "react-dom/client";
@@ -35,14 +34,8 @@ import ErrorBoundary from "./ErrorBoundary";
 import { LoadingSpinner } from "./components/ui_primitives";
 import AppThemeRoot from "./components/themes/AppThemeRoot";
 
-import "@xyflow/react/dist/style.css";
-import "@xyflow/react/dist/base.css";
-import "./styles/vars.css";
-import "./styles/index.css";
-import "./styles/microtip.css";
-import "./styles/command_menu.css";
-import "./styles/mobile.css";
-import "./lib/dragdrop/dragdrop.css";
+// Canonical cascade layer order and --nt-* tokens must load before any other stylesheet.
+import "./styles/bootstrap.css";
 import { queryClient } from "./queryClient";
 import { TRPCProvider } from "./trpc/Provider";
 import { useAssetStore } from "./stores/AssetStore";
@@ -100,7 +93,7 @@ const AppUpdateHost = React.lazy(
 );
 import GitHubStarPrompt from "./components/onboarding/GitHubStarPrompt";
 import HelpDialogHost from "./components/content/Help/HelpDialogHost";
-import GoogleDocImportDialog from "./components/documentEditor/GoogleDocImportDialog";
+import GoogleDocImportDialog from "./editor_host/document/GoogleDocImportDialog";
 import BugReportDialogHost from "./components/support/BugReportDialogHost";
 import AnalyticsConsentPrompt from "./components/privacy/AnalyticsConsentPrompt";
 import CommandMenuHost from "./components/menus/CommandMenuHost";
@@ -123,7 +116,7 @@ const AcceptDocumentSharePage = React.lazy(
   () => import("./components/sharing/AcceptDocumentSharePage")
 );
 const StoryboardReviewPage = React.lazy(
-  () => import("./components/storyboard/StoryboardReviewPage")
+  () => import("./editor_host/storyboard/StoryboardReviewPage")
 );
 const PublicWorkflowPage = React.lazy(
   () => import("./components/workflows/PublicWorkflowPage")
@@ -165,10 +158,10 @@ const ComponentPreview = React.lazy(
   () => import("./components/preview/ComponentPreview")
 );
 const TimelineRoute = React.lazy(
-  () => import("./components/timeline/TimelineRoute")
+  () => import("./editor_host/timeline/components/TimelineRoute")
 );
 const SketchEditorPage = React.lazy(
-  () => import("./components/sketch/SketchEditorPage")
+  () => import("./editor_host/sketch/components/SketchEditorPage")
 );
 const CreativeCanvasPage = React.lazy(
   () => import("./components/creative_canvas/CreativeCanvasPage")
@@ -952,7 +945,7 @@ const AppWrapper = ({ configReady }: { configReady: Promise<unknown> }) => {
                           </div>
                         }
                       >
-                        <RouterProvider router={router} />
+                        <WebEditorHostProvider><RouterProvider router={router} /></WebEditorHostProvider>
                       </Suspense>
                       <FallbackAlertHost />
                       <DownloadManagerDialog />

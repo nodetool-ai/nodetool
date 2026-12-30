@@ -1,7 +1,8 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../../__mocks__/themeMock";
-import { PreviewRecovery } from "../PreviewRecovery";
+import { PreviewRecovery } from "@nodetool-ai/timeline-editor/views/preview/PreviewRecovery";
 import { useBugReportStore } from "../../../../stores/BugReportStore";
 
 describe("preview recovery", () => {

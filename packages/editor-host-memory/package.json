@@ -1,0 +1,49 @@
+{
+  "name": "@nodetool-ai/editor-host-memory",
+  "version": "0.8.21",
+  "private": true,
+  "description": "In-memory WASM host for NodeTool browser editors",
+  "type": "module",
+  "sideEffects": false,
+  "nodetool": {
+    "layer": "F4"
+  },
+  "engines": {
+    "node": "24.22.1"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "scripts": {
+    "build": "node ../../scripts/build-typescript-workspace.mjs",
+    "test": "node ../../scripts/run-vitest.mjs run",
+    "lint": "node ../../scripts/run-tsc.mjs --noEmit"
+  },
+  "dependencies": {
+    "@nodetool-ai/document-client": "*",
+    "@nodetool-ai/document-cores-wasm": "*",
+    "@nodetool-ai/protocol": "*"
+  },
+  "devDependencies": {
+    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "vitest": "^5.0.1",
+    "@nodetool-ai/editor-kit": "*"
+  },
+  "exports": {
+    ".": {
+      "nodetool-dev": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./readOnly": {
+      "nodetool-dev": "./src/readOnly.ts",
+      "types": "./dist/readOnly.d.ts",
+      "import": "./dist/readOnly.js",
+      "default": "./dist/readOnly.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ]
+}

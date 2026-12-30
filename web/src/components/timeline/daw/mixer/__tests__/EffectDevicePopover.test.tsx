@@ -13,12 +13,11 @@ import mockTheme from "../../../../../__mocks__/themeMock";
 import {
   TimelineProvider,
   createTimelineInstance
-} from "../../../../../stores/timeline/TimelineInstance";
-import { makeFableEffect } from "../../fx/fableFxParams";
-import { EffectDevicePopover, effectParamCount } from "../EffectDevicePopover";
+} from "../../../../../editor_host/timeline/TimelineInstance";
+import { makeFableEffect } from "@nodetool-ai/timeline-editor/components/daw/fx/fableFxParams";
+import { EffectDevicePopover, effectParamCount } from "../../../../../editor_host/timeline/components/daw/mixer/EffectDevicePopover";
 
-jest.mock("../../devices/registerDeviceViews", () => ({}));
-jest.mock("../../devices/deviceViews", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/daw/devices/fxViews", () => ({
   fxView: (key: string) =>
     key.startsWith("fable:") ? () => <div data-testid="device-view" /> : null
 }));

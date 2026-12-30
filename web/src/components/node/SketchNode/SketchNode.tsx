@@ -40,9 +40,10 @@ import NodeResizer from "../NodeResizer";
 import { useSyncEdgeSelection } from "../../../hooks/nodes/useSyncEdgeSelection";
 import HandleTooltip from "../../HandleTooltip";
 import { Slugify } from "../../../utils/TypeHandler";
-import { SketchModal } from "../../sketch";
-import { useSketchStore } from "../../sketch";
-import { SketchProvider } from "../../../stores/sketch/SketchInstance";
+import { SketchModal } from "../../../editor_host/sketch/components";
+import { useSketchStore } from "../../../editor_host/sketch/components";
+import { SketchProvider } from "../../../editor_host/sketch/stores/SketchInstance";
+import { getWebEditorHost } from "../../../editor_host/webEditorHost";
 import {
   SketchDocument,
   createDefaultDocument,
@@ -54,7 +55,7 @@ import {
   exportLayer,
   canvasToDataUrl,
   loadImageWithDimensions
-} from "../../sketch";
+} from "../../../editor_host/sketch/components";
 import { useNodes } from "../../../contexts/NodeContext";
 import type { NodeStoreState } from "../../../stores/NodeStore";
 import type { Edge } from "@xyflow/react";
@@ -71,7 +72,7 @@ import type { Asset } from "../../../stores/ApiTypes";
 import { useShallow } from "zustand/react/shallow";
 import { useNodeFocusStore } from "../../../stores/NodeFocusStore";
 import { useSettingsStore } from "../../../stores/SettingsStore";
-import { fromPersistedSketchEditorState } from "../../../stores/sketch/persistence";
+import { fromPersistedSketchEditorState } from "@nodetool-ai/sketch-editor/session";
 import { trpcClient } from "../../../trpc/client";
 import type { Node as FlowNode } from "@xyflow/react";
 import {
@@ -1093,7 +1094,7 @@ const SketchNode: React.FC<SketchNodeProps> = (props) => {
     const hasData = currentDocument.layers.some((l) => l.data !== null);
     if (hasData) {
       // Generate flattened image for preview and output
-      flattenDocument(currentDocument)
+      flattenDocument(currentDocument, getWebEditorHost().media)
         .then(async (canvas) => {
           const imageDataUrl = canvasToDataUrl(canvas);
           setPreviewUrl(imageDataUrl);
@@ -1109,7 +1110,7 @@ const SketchNode: React.FC<SketchNodeProps> = (props) => {
           };
 
           // Export mask if designated
-          const maskCanvas = await exportMask(currentDocument);
+          const maskCanvas = await exportMask(currentDocument, getWebEditorHost().media);
           if (maskCanvas) {
             const maskDataUrl = canvasToDataUrl(maskCanvas);
             outputProps.mask = {
@@ -1123,7 +1124,7 @@ const SketchNode: React.FC<SketchNodeProps> = (props) => {
           // Export individual layers marked as exposedAsOutput
           for (const layer of currentDocument.layers) {
             if (layer.exposedAsOutput && layer.data) {
-              const layerCanvas = await exportLayer(currentDocument, layer.id);
+              const layerCanvas = await exportLayer(currentDocument, layer.id, getWebEditorHost().media);
               if (!layerCanvas) {
                 continue;
               }

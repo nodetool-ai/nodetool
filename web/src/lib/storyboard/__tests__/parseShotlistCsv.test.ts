@@ -7,7 +7,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { parseShotlistCsv, type ShotlistImport } from "../parseShotlistCsv";
+import { parseShotlistCsv, type ShotlistImport } from "@nodetool-ai/storyboard-editor/parsers";
 
 const fixture = readFileSync(
   join(__dirname, "..", "__fixtures__", "shotlist.csv"),

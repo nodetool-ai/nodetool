@@ -52,7 +52,7 @@ const mockSetStylePreset = jest.fn();
 const mockSetImageModel = jest.fn();
 const mockSetSceneClip = jest.fn();
 const mockSetVideoModel = jest.fn();
-jest.mock("../../../stores/storyboard/StoryboardStore", () => ({
+jest.mock("../../../editor_host/storyboard/StoryboardStore", () => ({
   useBoard: () => ({
     title: "My film",
     brief: "A brief",
@@ -153,7 +153,7 @@ jest.mock("../../../trpc/client", () => ({
 
 // The script-link control reads the real store and a trpc query; it has its
 // own suite (ScriptLinkControl.test.tsx).
-jest.mock("../ScriptLinkControl", () => ({
+jest.mock("../../../editor_host/storyboard/ScriptLinkControl", () => ({
   __esModule: true,
   default: () => null,
   ScriptLinkNotices: () => null,
@@ -179,7 +179,7 @@ let mockImageSelection = {
   id: "fal-ai/flux/schnell",
   provider: "fal_ai"
 };
-jest.mock("../../../hooks/storyboard/useGenerateShot", () => ({
+jest.mock("../../../editor_host/storyboard/useGenerateShot", () => ({
   useGenerateShot: () => ({
     generateKeyframe: mockGenerateKeyframe,
     generateClip: mockGenerateClip
@@ -281,7 +281,7 @@ jest.mock("../../properties/VideoModelSelect", () => ({
 // keeps the contract the board drives — the shot id hook the keyboard
 // navigation focuses, selection on click, and the drag callbacks.
 const mockIsVersionStale = isVersionStale;
-jest.mock("../ShotCard", () => ({
+jest.mock("../../../editor_host/storyboard/ShotCard", () => ({
   __esModule: true,
   default: ({
     shot,
@@ -354,7 +354,7 @@ jest.mock("../ShotCard", () => ({
 }));
 // The editor has its own suite (ShotEditPanel.test.tsx); here only where the
 // board puts it, and which shot it is given, matter.
-jest.mock("../ShotEditPanel", () => ({
+jest.mock("../../../editor_host/storyboard/ShotEditPanel", () => ({
   __esModule: true,
   default: ({
     shotId,
@@ -376,21 +376,21 @@ jest.mock("../ShotEditPanel", () => ({
   )
 }));
 // The scene clip dialog has its own suite; here only what the board hands it matters.
-jest.mock("../SceneClipDialog", () => ({
+jest.mock("../../../editor_host/storyboard/SceneClipDialog", () => ({
   __esModule: true,
   default: ({ clip }: { clip: { shot_ids: string[] } }) => (
     <div data-testid="scene-clip-dialog">{clip.shot_ids.join(" ")}</div>
   )
 }));
 // The real preview mounts the timeline compositor — not viable under jsdom.
-jest.mock("../StoryboardPreview", () => stub("storyboard-preview"));
-jest.mock("../StoryboardSlideshow", () => ({
+jest.mock("../../../editor_host/storyboard/StoryboardPreview", () => stub("storyboard-preview"));
+jest.mock("../../../editor_host/storyboard/StoryboardSlideshow", () => ({
   __esModule: true,
   default: ({ startShotId }: { startShotId?: string | null }) => (
     <div data-testid="slideshow" data-start-shot-id={startShotId ?? ""} />
   )
 }));
-jest.mock("../StoryboardEntitiesField", () => stub("entities"));
+jest.mock("../../../editor_host/storyboard/StoryboardEntitiesField", () => stub("entities"));
 
 const mockExportStoryboardZip = jest.fn(
   async (_boardId: string, _name: string) => undefined
@@ -403,14 +403,14 @@ const mockFlushStoryboardSave = jest.fn(async (_boardId: string) => ({
   ok: true as const,
   updatedAt: "saved-revision"
 }));
-jest.mock("../../../hooks/storyboard/storyboardSaveRegistry", () => ({
+jest.mock("../../../editor_host/storyboard/storyboardSaveRegistry", () => ({
   flushStoryboardSave: (boardId: string) => mockFlushStoryboardSave(boardId)
 }));
 
-import StoryboardBoard from "../StoryboardBoard";
-import { __resetRenderBatchQueueForTests } from "../../../hooks/storyboard/renderBatchQueue";
+import StoryboardBoard from "../../../editor_host/storyboard/StoryboardBoard";
+import { __resetRenderBatchQueueForTests } from "../../../editor_host/storyboard/renderBatchQueue";
 import { StudioProvider } from "../../../studio/StudioContext";
-import { displayNumber } from "../../../lib/storyboard/sceneOrder";
+import { displayNumber } from "@nodetool-ai/storyboard-editor/sceneOrder";
 import type { DocumentBarRender } from "../../ui_primitives";
 
 let nextIndex = 0;

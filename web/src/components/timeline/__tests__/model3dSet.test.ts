@@ -7,7 +7,7 @@ import {
   BLOCKOUT_SET_GROUND_SIZE,
   blockoutSetBytes,
   blockoutSetClip
-} from "../model3dSet";
+} from "../../../editor_host/timeline/components/model3dSet";
 
 describe("blockoutSetBytes", () => {
   it("is a GLB whose only object is a ground plane at the origin", () => {

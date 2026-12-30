@@ -100,8 +100,45 @@ const NATIVE_GAME_CHECK = { label: "native game: build and CTest", command: "nod
 export const NATIVE_GAME_WORKER = { label: "native game: build worker", command: "node", args: ["scripts/check-native-game.mjs", "--worker"] };
 const NATIVE_GAME_SOURCES = /^(?:packages\/protocol\/(?:src\/native-game\.ts|scripts\/generate-native-game-schema\.ts|tests\/fixtures\/native-game\/)|native\/game\/|scripts\/check-native-game\.mjs$)/;
 const NATIVE_GAME_STAGING_CHECK = { label: "native game delivery: staging regressions", command: "node", args: ["scripts/run-vitest.mjs", "run", "--config", "vitest.config.ts", "scripts/__tests__/native-game-delivery.test.mjs"] };
+const EDITOR_WASM_CHECK = {
+  label: "editor document core assets",
+  command: "node",
+  args: ["scripts/run-vitest.mjs", "run", "--config", "vitest.config.ts", "scripts/__tests__/editor-wasm-assets.test.mjs"]
+};
+const TIMELINE_SAMPLE_CHECK = {
+  label: "Timeline sample and benchmark browser bundles",
+  command: "node",
+  args: ["scripts/run-vitest.mjs", "run", "--config", "vitest.config.ts", "scripts/__tests__/timeline-sample-bundle.test.mjs"]
+};
+// The Pi SDK and the plugin's own tests use its separate Node toolchain.
+// The root graph still checks its source boundary and offline staging.
+const PI_CANVAS_CHECK = {
+  label: "Pi Roam Canvas",
+  command: "node",
+  args: [
+    "scripts/run-vitest.mjs", "run", "--config", "vitest.config.ts",
+    "scripts/__tests__/pi-roam-canvas.test.mjs", "scripts/__tests__/setup-pi-roam-canvas.test.mjs"
+  ]
+};
 
 export const PATH_CHECKS = [
+  {
+    path: /^(?:plugins\/pi-roam-canvas\/|scripts\/(?:setup-pi-roam-canvas\.mjs|__tests__\/(?:setup-)?pi-roam-canvas\.test\.mjs)$)/,
+    steps: [PI_CANVAS_CHECK]
+  },
+  { path: /^scripts\/__tests__\/editor-wasm-assets\.test\.mjs$/, steps: [EDITOR_WASM_CHECK] },
+  { path: /^scripts\/(?:lib\/timeline-browser-bundle|__tests__\/timeline-sample-bundle\.test)\.mjs$/, steps: [TIMELINE_SAMPLE_CHECK] },
+  {
+    path: /^(?:examples\/jsscript-editor\/|scripts\/(?:(?:lib\/editor-packages|check-editor-boundaries|editor-packed-consumer)\.mjs|__tests__\/(?:check-editor-boundaries|editor-packed-consumer)\.test\.mjs|fixtures\/(?:ui(?:-fonts)?|canvas-stage|document-client|editor-host-[\w-]+|[\w-]+-editor)\.tsx?)$)/,
+    steps: [
+      { label: "editor dependencies", command: "node", args: [
+        "scripts/run-vitest.mjs", "run", "--config", "vitest.config.ts",
+        "scripts/__tests__/check-editor-boundaries.test.mjs",
+        "scripts/__tests__/editor-packed-consumer.test.mjs"
+      ] },
+      { label: "editor import inventory", command: "node", args: ["scripts/check-editor-boundaries.mjs"] }
+    ]
+  },
   {
     path: /^(?:scripts\/check-native-game-browser\.mjs|native\/game\/(?:tests\/native-wasm-parity\.mjs|assets\/[^/]+))$/,
     steps: [{ label: "native game browser: installed static export", command: "node", args: ["scripts/check-native-game-browser.mjs"] }]
@@ -376,20 +413,54 @@ const PACK_CORE_SHARED_INPUTS = new Set([
   "packages/node-catalog/data/nodes.ndjson"
 ]);
 
+// video-nodes bundles these browser sources without installing the editor.
+// Match the extra inputs of @nodetool-ai/video-nodes#build in turbo.json.
+const TIMELINE_PACKAGE_INPUT = /^packages\/(?:timeline-editor|editor-kit)\/(?:src\/|package\.json$)/;
+const TIMELINE_RENDER_INPUT = /^web\/(?:vite-node-stubs\/|src\/(?:components\/timeline|editor_host\/timeline\/components)\/render\/headless\/)/;
+const TIMELINE_SAMPLE_INPUT = /^(?:packages\/game-runtime\/samples\/sunrush-kart\/tools\/music(?:-page)?|web\/tests\/benchmarks\/s6-(?:browser-export|webcodecs)-(?:entry|probe))\.mjs$/;
+const EDITOR_WASM_INPUT = /^packages\/(?:document-cores-wasm|script-editor|storyboard-editor|timeline-editor|editor-host-memory|editor-kit)\//;
+
 /**
  * Decide what to run for a set of changed files. Pure: `computeAffected` is
  * passed in so this can be unit-tested against a synthetic package graph.
  */
 export function buildPlan(files, packages, computeAffected) {
+  const paths = files.map((file) => file.replace(/^\.\//, "").replace(/\\/g, "/"));
   // pack-core copies these canonical inputs without depending on node-catalog,
   // which already depends on pack-core through node-sdk.
-  const sharedCatalogChanged = files.some((file) =>
-    PACK_CORE_SHARED_INPUTS.has(file.replace(/^\.\//, "").replace(/\\/g, "/"))
-  );
+  const sharedCatalogChanged = paths.some((file) => PACK_CORE_SHARED_INPUTS.has(file));
   const packCore = sharedCatalogChanged ? packages.find((pkg) => pkg.name === "@nodetool-ai/pack-core") : undefined;
   const result = computeAffected(packCore ? [...files, packCore.dir] : files, packages);
   const pathSteps = new Map();
   const globalFiles = [];
+  if (paths.some((file) => !DOC_ONLY.test(file) && /^packages\/canvas-(?:core|stage)\//.test(file))) {
+    pathSteps.set(PI_CANVAS_CHECK.label, PI_CANVAS_CHECK);
+  }
+  if (paths.some((file) => !DOC_ONLY.test(file) && EDITOR_WASM_INPUT.test(file))) {
+    pathSteps.set(EDITOR_WASM_CHECK.label, EDITOR_WASM_CHECK);
+  }
+  if (!result.affected.includes("@nodetool-ai/timeline") &&
+      paths.includes("web/src/editor_host/timeline/useTimelineAgentBridge.ts")) {
+    const label = "Timeline host engine";
+    pathSteps.set(label, {
+      label,
+      command: "npm",
+      args: ["run", "test", "--workspace=packages/timeline", "--", "tests/host-engine-audit.test.ts"]
+    });
+  }
+  const timelinePackageChanged = paths.some((file) => !DOC_ONLY.test(file) && TIMELINE_PACKAGE_INPUT.test(file));
+  if (timelinePackageChanged || paths.some((file) => TIMELINE_SAMPLE_INPUT.test(file))) {
+    pathSteps.set(TIMELINE_SAMPLE_CHECK.label, TIMELINE_SAMPLE_CHECK);
+  }
+  if (!result.affected.includes("@nodetool-ai/video-nodes") &&
+      (timelinePackageChanged || paths.some((file) => TIMELINE_RENDER_INPUT.test(file)))) {
+    const label = "video-nodes: headless Timeline export";
+    pathSteps.set(label, {
+      label,
+      command: "npm",
+      args: ["run", "test", "--workspace=packages/video-nodes", "--", "tests/timeline-render-page.test.ts"]
+    });
+  }
   // Export scripts are workspace-owned, but their artifact admission tests live at the root.
   if (files.some((file) => /^packages\/game-runtime\/scripts\/(?:native-game-export|native-game-web-export|stage-native-runtime)\.mjs$/.test(file))) {
     pathSteps.set(NATIVE_GAME_STAGING_CHECK.label, NATIVE_GAME_STAGING_CHECK);

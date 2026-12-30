@@ -1,0 +1,283 @@
+/* Headless infinite canvas stage stylesheet.
+ * Plain prefixed selectors only (no CSS Modules, no hardcoded hex colors).
+ * Hosts map design tokens onto --nt-canvas-* custom properties on the stage wrapper.
+ */
+
+.nt-stage-root {
+  position: relative;
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  isolation: isolate;
+  color: var(--nt-canvas-ink, currentColor);
+  background: var(--nt-canvas-bg, transparent);
+  font-family: var(--nt-canvas-font-family, inherit);
+}
+
+.nt-stage-viewport {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  touch-action: none;
+  user-select: none;
+  overscroll-behavior: contain;
+  outline: none;
+}
+
+.nt-stage-viewport[data-background="dots"] {
+  background-image: radial-gradient(
+    circle,
+    color-mix(in srgb, var(--nt-canvas-dot, var(--nt-canvas-ink, currentColor)) 14%, transparent) 1px,
+    transparent 1.2px
+  );
+}
+
+.nt-stage-viewport[data-tool="pan"],
+.nt-stage-viewport[data-space-pan] {
+  cursor: grab;
+}
+
+.nt-stage-viewport[data-panning] {
+  cursor: grabbing;
+}
+
+.nt-stage-viewport[data-tool="ink"],
+.nt-stage-viewport[data-tool="arrow"] {
+  cursor: crosshair;
+}
+
+.nt-stage-viewport:focus-visible,
+.nt-stage-viewport[data-dropping] {
+  outline: 2px solid var(--nt-canvas-focus, var(--nt-canvas-accent, currentColor));
+  outline-offset: -2px;
+}
+
+.nt-stage-layer {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+.nt-stage-underlay,
+.nt-stage-edges,
+.nt-stage-overlay {
+  position: absolute;
+  inset: 0;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+.nt-stage-preview-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.nt-stage-preview-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.nt-stage-marquee {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: none;
+  border: 1px solid var(--nt-canvas-accent, currentColor);
+  background: color-mix(in srgb, var(--nt-canvas-accent, currentColor) 12%, transparent);
+  border-radius: var(--nt-canvas-radius-sm, 2px);
+}
+
+.nt-stage-screen-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.nt-stage-empty {
+  position: absolute;
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+  pointer-events: none;
+  width: min(25rem, 80%);
+}
+
+.nt-stage-tile {
+  position: absolute;
+  inset: 0 auto auto 0;
+  box-sizing: border-box;
+  overflow: visible;
+  border-radius: var(--nt-canvas-radius, 8px);
+  touch-action: none;
+  pointer-events: auto;
+  color: var(--nt-canvas-tint, var(--nt-canvas-ink, currentColor));
+}
+
+.nt-stage-viewport[data-tool="select"] .nt-stage-tile {
+  cursor: move;
+}
+
+.nt-stage-viewport[data-read-only] .nt-stage-tile {
+  cursor: pointer;
+}
+
+.nt-stage-tile[data-locked] {
+  cursor: default;
+}
+
+.nt-stage-tile[data-selected],
+.nt-stage-tile:focus-visible {
+  outline: 2px solid var(--nt-canvas-accent, currentColor);
+  outline-offset: 3px;
+}
+
+.nt-stage-tile[data-kind="ink"],
+.nt-stage-tile[data-kind="arrow"] {
+  pointer-events: none;
+}
+
+.nt-stage-stroke {
+  display: block;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.nt-stage-stroke-path {
+  pointer-events: visibleStroke;
+}
+
+.nt-stage-tile[data-kind="frame"] {
+  border: 2px solid color-mix(in srgb, var(--nt-canvas-tint, var(--nt-canvas-line, currentColor)) 62%, transparent);
+  background: color-mix(in srgb, var(--nt-canvas-tint, var(--nt-canvas-surface, transparent)) 5%, transparent);
+  color: var(--nt-canvas-ink, currentColor);
+  font-weight: 600;
+}
+
+.nt-stage-frame-title {
+  position: absolute;
+  inset-block-end: 100%;
+  inset-inline-start: 0;
+  padding-block-end: var(--nt-canvas-space-sm, 6px);
+  white-space: pre;
+  max-width: 100%;
+  text-overflow: ellipsis;
+  overflow: hidden;
+  pointer-events: auto;
+}
+
+.nt-stage-tile[data-kind="note"],
+.nt-stage-tile[data-kind="text"] {
+  font-size: 1.1rem;
+  line-height: 1.45;
+  padding: var(--nt-canvas-space-lg, 14px);
+  color: var(--nt-canvas-ink, currentColor);
+}
+
+.nt-stage-tile[data-kind="note"] {
+  background: color-mix(
+    in srgb,
+    var(--nt-canvas-tint, var(--nt-canvas-accent, currentColor)) 20%,
+    var(--nt-canvas-surface, transparent)
+  );
+  border-block-start: 3px solid var(--nt-canvas-tint, var(--nt-canvas-accent, currentColor));
+  box-shadow: var(--nt-canvas-shadow, none);
+}
+
+.nt-stage-tile[data-kind="text"] {
+  color: var(--nt-canvas-tint, var(--nt-canvas-ink, currentColor));
+  font-size: 1.4rem;
+  font-weight: 500;
+}
+
+.nt-stage-card-text {
+  display: block;
+  max-height: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: hidden;
+}
+
+.nt-stage-tile[data-kind="image"] img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: var(--nt-canvas-radius, 8px);
+  box-shadow: var(--nt-canvas-shadow, none);
+  background: var(--nt-canvas-surface, transparent);
+}
+
+.nt-stage-handle {
+  position: absolute;
+  box-sizing: border-box;
+  pointer-events: auto;
+  inline-size: var(--nt-canvas-handle-size, 0.75rem);
+  block-size: var(--nt-canvas-handle-size, 0.75rem);
+  background: var(--nt-canvas-surface, transparent);
+  border: 2px solid var(--nt-canvas-accent, currentColor);
+  border-radius: var(--nt-canvas-radius-sm, 2px);
+}
+
+.nt-stage-handle-n {
+  top: 0;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  cursor: ns-resize;
+}
+
+.nt-stage-handle-ne {
+  top: 0;
+  right: 0;
+  transform: translate(50%, -50%);
+  cursor: nesw-resize;
+}
+
+.nt-stage-handle-e {
+  top: 50%;
+  right: 0;
+  transform: translate(50%, -50%);
+  cursor: ew-resize;
+}
+
+.nt-stage-handle-se {
+  bottom: 0;
+  right: 0;
+  transform: translate(50%, 50%);
+  cursor: nwse-resize;
+}
+
+.nt-stage-handle-s {
+  bottom: 0;
+  left: 50%;
+  transform: translate(-50%, 50%);
+  cursor: ns-resize;
+}
+
+.nt-stage-handle-sw {
+  bottom: 0;
+  left: 0;
+  transform: translate(-50%, 50%);
+  cursor: nesw-resize;
+}
+
+.nt-stage-handle-w {
+  top: 50%;
+  left: 0;
+  transform: translate(-50%, -50%);
+  cursor: ew-resize;
+}
+
+.nt-stage-handle-nw {
+  top: 0;
+  left: 0;
+  transform: translate(-50%, -50%);
+  cursor: nwse-resize;
+}

@@ -28,7 +28,7 @@ import {
   useReactFlow,
   useNodesInitialized
 } from "@xyflow/react";
-import "@xyflow/react/dist/style.css";
+import "../../styles/vendor/reactflow.css";
 import "../../styles/collapsed.css";
 
 import { fetchWorkflowById } from "../../serverState/useWorkflow";

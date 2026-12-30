@@ -5,7 +5,7 @@ import {
   COMPLETION_BURST_MS,
   __resetGenerationCompletionNoticeForTests,
   announceGenerationFinished
-} from "../generationCompletionNotice";
+} from "../../../editor_host/timeline/hooks/generationCompletionNotice";
 
 type NotificationCtor = jest.Mock & {
   permission: NotificationPermission;

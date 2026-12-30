@@ -4,9 +4,9 @@ import {
   type Shot
 } from "@nodetool-ai/protocol";
 
-import { planSceneClipBatch } from "../sceneClipBatch";
-import { planSceneClip } from "../useRenderSceneClip";
-import type { StoryboardBoard } from "../../../stores/storyboard/StoryboardStore";
+import { planSceneClipBatch } from "../../../editor_host/storyboard/sceneClipBatch";
+import { planSceneClip } from "../../../editor_host/storyboard/useRenderSceneClip";
+import type { StoryboardBoard } from "../../../editor_host/storyboard/StoryboardStore";
 
 jest.mock("../../../utils/modelUnitPricing", () => ({
   getModelUnitPrice: () => ({ unitPrice: 1, currency: "USD", unit: "video" })

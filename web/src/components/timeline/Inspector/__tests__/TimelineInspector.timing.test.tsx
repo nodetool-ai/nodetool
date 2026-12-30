@@ -9,10 +9,10 @@ import mockTheme from "../../../../__mocks__/themeMock";
 import {
   getTimelineTemporal,
   TimelineProvider
-} from "../../../../stores/timeline/TimelineInstance";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
-import { useTimelineUIStore } from "../../../../stores/timeline/TimelineUIStore";
-import { TimelineInspector } from "../TimelineInspector";
+} from "../../../../editor_host/timeline/TimelineInstance";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
+import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
+import { TimelineInspector } from "../../../../editor_host/timeline/components/Inspector/TimelineInspector";
 
 const renderInspector = () =>
   render(

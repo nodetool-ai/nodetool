@@ -19,7 +19,7 @@ import { KNOWN_TRANSITION_TYPE_LIST } from "@nodetool-ai/protocol/api-schemas/ti
 import type { TimelineBeat } from "@nodetool-ai/timeline";
 
 import { FlexColumn, FlexRow, GAP, Text } from "../../ui_primitives";
-import { useTimelineStore } from "../../../stores/timeline/TimelineStore";
+import { useTimelineStore } from "../../../editor_host/timeline/TimelineStore";
 import ErrorBanner from "../../support/ErrorBanner";
 import GenerationSummary, {
   type GenerationSummaryProps

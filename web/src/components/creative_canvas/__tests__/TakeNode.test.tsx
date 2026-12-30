@@ -7,16 +7,10 @@ import React, { useEffect, useRef } from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
-import type { NodeProps } from "@xyflow/react";
 import type { Shot } from "@nodetool-ai/protocol";
 import mockTheme from "../../../__mocks__/themeMock";
 
 const mockVideo: { current: HTMLVideoElement | null } = { current: null };
-jest.mock("@xyflow/react", () => ({
-  Handle: () => null,
-  Position: { Top: "top" },
-  useReactFlow: () => ({ fitView: jest.fn() })
-}));
 jest.mock("../../ui_primitives/VideoPlayer", () => ({
   __esModule: true,
   VideoPlayer: ({
@@ -43,22 +37,22 @@ jest.mock("../../ui_primitives/VideoPlayer", () => ({
 jest.mock("../../../hooks/useResolvedMediaUri", () => ({
   useResolvedMediaUri: () => "blob:take"
 }));
-jest.mock("../../storyboard/lastFrame", () => ({
+jest.mock("../../../editor_host/storyboard/lastFrame", () => ({
   captureFrameAt: jest.fn(async () => new File(["f"], "f.png"))
 }));
-jest.mock("../../storyboard/clipEdit/clipEditView", () => ({
-  ...jest.requireActual("../../storyboard/clipEdit/clipEditView"),
+jest.mock("../../../editor_host/storyboard/clipEdit/clipEditView", () => ({
+  ...jest.requireActual("../../../editor_host/storyboard/clipEdit/clipEditView"),
   markedFrameDataUrl: jest.fn(async () => "data:image/jpeg;base64,MARKED")
 }));
 const mockPersist = jest.fn(async () => undefined);
 jest.mock("../StoryboardStripNode", () => ({
   persistStoryboard: (...args: unknown[]) => mockPersist(...(args as []))
 }));
-jest.mock("../../../hooks/storyboard/useGenerateShot", () => ({
+jest.mock("../../../editor_host/storyboard/useGenerateShot", () => ({
   useGenerateShot: () => ({ retryFailedRequest: jest.fn() })
 }));
 const mockSend = jest.fn(async (_origin: unknown) => undefined);
-jest.mock("../../../hooks/storyboard/useRenderTake", () => ({
+jest.mock("../../../editor_host/storyboard/useRenderTake", () => ({
   useRenderTake: () => ({
     prompt: "A kitchen at dawn.",
     modelName: "Test Video",
@@ -73,8 +67,8 @@ const mockWrite = jest.fn(async () => ({
   text: "The clock lies flat.",
   written: true
 }));
-jest.mock("../../../stores/storyboard/takeActions", () => ({
-  ...jest.requireActual("../../../stores/storyboard/takeActions"),
+jest.mock("../../../editor_host/storyboard/takeActions", () => ({
+  ...jest.requireActual("../../../editor_host/storyboard/takeActions"),
   pickTake: (...args: unknown[]) => mockPick(...(args as [])),
   writeTakeDirection: (...args: unknown[]) => mockWrite(...(args as []))
 }));
@@ -85,10 +79,9 @@ import {
   CreativeCanvasStoreContext,
   emptyDocument
 } from "../CreativeCanvasStore";
-import type { CanvasNode } from "../CanvasNodes";
 import { TakeNode } from "../TakeNode";
 import type { TakeItem } from "../types";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 
 const BOARD = "board-take-node";
@@ -121,9 +114,7 @@ const setup = (item: TakeItem) => {
   render(
     <ThemeProvider theme={mockTheme}>
       <CreativeCanvasStoreContext.Provider value={store}>
-        <TakeNode
-          {...({ id: item.id, data: { item }, selected: false } as unknown as NodeProps<CanvasNode>)}
-        />
+        <TakeNode id={item.id} data={{ item }} selected={false} />
       </CreativeCanvasStoreContext.Provider>
     </ThemeProvider>
   );

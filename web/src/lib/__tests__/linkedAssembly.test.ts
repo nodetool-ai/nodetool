@@ -1,6 +1,6 @@
 import { loadLinkedBoard, loadLinkedScript } from "../linkedAssembly";
-import { useScriptStore } from "../../stores/script/ScriptStore";
-import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
+import { useScriptStore } from "../../editor_host/script/ScriptStore";
+import { useStoryboardStore } from "../../editor_host/storyboard/StoryboardStore";
 
 const mockScriptsGet = jest.fn();
 const mockStoryboardsGet = jest.fn();

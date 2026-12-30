@@ -5,7 +5,7 @@
  * lane changed nothing. A caption track the migration empties is dropped.
  */
 import { describe, it, expect } from "@jest/globals";
-import { createTimelineStore } from "../TimelineStore";
+import { createTimelineStore } from "../../../editor_host/timeline/TimelineStore";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 import type { TimelineSequence } from "@nodetool-ai/timeline";
 

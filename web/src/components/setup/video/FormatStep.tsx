@@ -14,8 +14,8 @@ import React, { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
 import { FlexColumn, GAP, Text } from "../../ui_primitives";
-import { useTimelineStore } from "../../../stores/timeline/TimelineStore";
-import { useTimelineProjectSettings } from "../../../hooks/timeline/useTimelineProjectSettings";
+import { useTimelineStore } from "../../../editor_host/timeline/TimelineStore";
+import { useTimelineProjectSettings } from "../../../editor_host/timeline/hooks/useTimelineProjectSettings";
 import { OptionCardGrid } from "../OptionCardGrid";
 import type { OptionCardItem } from "../OptionCardGrid";
 import { SETUP_STILL_GROUPS, setupStill } from "../stills";

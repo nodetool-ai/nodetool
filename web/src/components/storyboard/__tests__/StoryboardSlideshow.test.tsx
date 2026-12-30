@@ -9,8 +9,8 @@ jest.mock("../../../hooks/useResolvedMediaUri");
 
 const board: { shots: Shot[]; scenes: Scene[] } = { shots: [], scenes: [] };
 
-jest.mock("../../../stores/storyboard/StoryboardStore", () => ({
-  ...jest.requireActual("../../../stores/storyboard/StoryboardStore"),
+jest.mock("../../../editor_host/storyboard/StoryboardStore", () => ({
+  ...jest.requireActual("../../../editor_host/storyboard/StoryboardStore"),
   useBoard: () => ({
     shots: board.shots,
     screenplay: { scenes: board.scenes },
@@ -21,7 +21,7 @@ jest.mock("../../../stores/storyboard/StoryboardStore", () => ({
 import StoryboardSlideshow, {
   DEFAULT_HOLD_SECONDS,
   slideHoldSeconds
-} from "../StoryboardSlideshow";
+} from "../../../editor_host/storyboard/StoryboardSlideshow";
 
 const image = (id: string): ImageRef => ({
   type: "image",

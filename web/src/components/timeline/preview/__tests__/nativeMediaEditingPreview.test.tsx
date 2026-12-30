@@ -26,12 +26,12 @@ import mockTheme from "../../../../__mocks__/themeMock";
 import {
   createTimelineInstance,
   TimelineProvider
-} from "../../../../stores/timeline/TimelineInstance";
-import { PreviewCompositor } from "../PreviewCompositor";
+} from "../../../../editor_host/timeline/TimelineInstance";
+import { PreviewCompositor } from "@nodetool-ai/timeline-editor/views/preview/PreviewCompositor";
 
 const mockBuildCompositeLayers = jest.fn();
 
-jest.mock("../gpu/createCompositor", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/preview/gpu/createCompositor", () => ({
   createCompositor: jest.fn(async () => ({
     backend: "canvas2d",
     init: { ok: true },
@@ -47,19 +47,19 @@ jest.mock("../gpu/createCompositor", () => ({
   }))
 }));
 
-jest.mock("../TransformGizmoOverlay", () => ({
+jest.mock("@nodetool-ai/timeline-editor/views/preview/TransformGizmoOverlay", () => ({
   TransformGizmoOverlay: () => null
 }));
 
-jest.mock("../ReframeFocusOverlay", () => ({
+jest.mock("@nodetool-ai/timeline-editor/views/preview/ReframeFocusOverlay", () => ({
   ReframeFocusOverlay: () => null
 }));
 
-jest.mock("../Model3DOrbitOverlay", () => ({
+jest.mock("@nodetool-ai/timeline-editor/views/preview/Model3DOrbitOverlay", () => ({
   Model3DOrbitOverlay: () => null
 }));
 
-jest.mock("../Model3DLayerSource", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/preview/Model3DLayerSource", () => ({
   Model3DLayerSource: jest.fn().mockImplementation(() => ({
     revive: jest.fn(),
     frame: jest.fn(() => null),
@@ -77,17 +77,17 @@ function mockRasterizer() {
   };
 }
 
-jest.mock("../captionRender", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/preview/captionRender", () => ({
   CaptionRasterizer: jest.fn().mockImplementation(mockRasterizer)
 }));
-jest.mock("../textRender", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/preview/textRender", () => ({
   TextRasterizer: jest.fn().mockImplementation(mockRasterizer)
 }));
-jest.mock("../shapeRender", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/preview/shapeRender", () => ({
   ShapeRasterizer: jest.fn().mockImplementation(mockRasterizer)
 }));
 
-jest.mock("../compositeLayers", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/preview/compositeLayers", () => ({
   buildCompositeLayers: (layers: unknown[]) => {
     mockBuildCompositeLayers(layers);
     return [];
@@ -102,14 +102,11 @@ const mockGetAsset = jest.fn(async (id: string) => ({
   content_type: "video/mp4"
 }));
 
-jest.mock("../../../../stores/AssetStore", () => ({
-  useAssetStore: (
-    selector: (state: { get: (id: string) => Promise<unknown> }) => unknown
-  ) =>
-    selector({
-      get: (id: string) => mockGetAsset(id)
-    })
-}));
+jest.mock("@nodetool-ai/editor-kit/host", () => {
+  const actual = jest.requireActual<typeof import("@nodetool-ai/editor-kit/host")>("@nodetool-ai/editor-kit/host");
+  const media = { get: (id: string) => mockGetAsset(id) };
+  return { ...actual, useHost: () => ({ ...actual.useHost(), media }) };
+});
 
 const capturedClip = (assetId: string) =>
   mockBuildCompositeLayers.mock.calls

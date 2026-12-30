@@ -3,13 +3,13 @@
  * F61). Hooks are mounted together, as the editor does.
  */
 import { describe, expect, it, beforeEach, jest } from "@jest/globals";
-import { renderHook } from "@testing-library/react";
+import { renderHook } from "../../../test-utils/renderTimeline";
 import { act } from "react";
 
 import { handleDocumentResourceChange } from "../../../stores/documentSync";
 import { useConflictStore } from "../../../stores/ConflictStore";
-import { useTimelineStore } from "../../../stores/timeline/TimelineStore";
-import { getTimelineTemporal } from "../../../stores/timeline/TimelineInstance";
+import { useTimelineStore, useTimelineStoreApi } from "../../../editor_host/timeline/TimelineStore";
+import { getTimelineTemporal } from "../../../editor_host/timeline/TimelineInstance";
 import type { TimelineClip, TimelineSequence } from "@nodetool-ai/timeline";
 
 jest.mock("../../../trpc/client", () => ({
@@ -23,11 +23,11 @@ jest.mock("../../../trpc/client", () => ({
 }));
 
 import { trpc, trpcClient } from "../../../trpc/client";
-import { useTimelineExternalSync } from "../useTimelineExternalSync";
-import { useTimelineAutosave } from "../useTimelineAutosave";
-import { useLoadTimelineIntoStore } from "../useLoadTimelineIntoStore";
-import { persistTimelineDocument } from "../useTimelineSave";
-import { useTimelineProjectSettings } from "../useTimelineProjectSettings";
+import { useTimelineExternalSync } from "@nodetool-ai/timeline-editor/hooks/useTimelineExternalSync";
+import { useTimelineAutosave } from "@nodetool-ai/timeline-editor/hooks/useTimelineAutosave";
+import { useLoadTimelineIntoStore } from "@nodetool-ai/timeline-editor/hooks/useLoadTimelineIntoStore";
+import { persistTimelineDocument } from "@nodetool-ai/timeline-editor/hooks/useTimelineSave";
+import { useTimelineProjectSettings } from "../../../editor_host/timeline/hooks/useTimelineProjectSettings";
 import { useDocumentDraftStore } from "../../../stores/DocumentDraftStore";
 
 const getQuery = trpcClient.timeline.get.query as jest.Mock<
@@ -117,10 +117,10 @@ describe("F1: closing the editor keeps unsaved edits", () => {
     });
 
   it("flushes before the load hook resets the store (editor hook order)", async () => {
-    const sequence = seqDoc(T0, [clip("C1")]) as never;
+    const sequence = seqDoc(T0, [clip("C1")]);
     const rendered = renderHook(() => {
       useTimelineAutosave({ debounceMs: 60_000 });
-      useLoadTimelineIntoStore(sequence);
+      useLoadTimelineIntoStore(sequence, { live: false });
     });
     await settle();
     expect(useTimelineStore.getState().sequenceId).toBe("seq-1");
@@ -135,9 +135,9 @@ describe("F1: closing the editor keeps unsaved edits", () => {
   });
 
   it("still saves when the reset cleanup happens to run first", async () => {
-    const sequence = seqDoc(T0, [clip("C1")]) as never;
+    const sequence = seqDoc(T0, [clip("C1")]);
     const rendered = renderHook(() => {
-      useLoadTimelineIntoStore(sequence);
+      useLoadTimelineIntoStore(sequence, { live: false });
       useTimelineAutosave({ debounceMs: 60_000 });
     });
     await settle();
@@ -154,10 +154,10 @@ describe("F1: closing the editor keeps unsaved edits", () => {
   });
 
   it("registers dirty state for the tab while edits are unsaved", async () => {
-    const sequence = seqDoc(T0, [clip("C1")]) as never;
+    const sequence = seqDoc(T0, [clip("C1")]);
     const rendered = renderHook(() => {
       useTimelineAutosave({ debounceMs: 60_000 });
-      useLoadTimelineIntoStore(sequence);
+      useLoadTimelineIntoStore(sequence, { live: false });
     });
     await settle();
     edit();
@@ -301,6 +301,7 @@ describe("F16: writes go through the autosave controller", () => {
   it("persistTimelineDocument queues on the controller and syncs the merge base", async () => {
     const rendered = renderHook(() => {
       useTimelineAutosave({ debounceMs: 60_000 });
+      return useTimelineStoreApi();
     });
     act(() => {
       useTimelineStore
@@ -313,7 +314,7 @@ describe("F16: writes go through the autosave controller", () => {
         .patchClip("C1", { durationMs: 400 } as Partial<TimelineClip>);
     });
     await act(async () => {
-      await persistTimelineDocument(useTimelineStore as never);
+      await persistTimelineDocument(rendered.result.current);
     });
     expect(updateMutate).toHaveBeenCalledTimes(1);
     const state = useTimelineStore.getState();
@@ -324,13 +325,14 @@ describe("F16: writes go through the autosave controller", () => {
   });
 
   it("the direct fallback records the sent document as the base", async () => {
+    const rendered = renderHook(useTimelineStoreApi);
     act(() => {
       useTimelineStore
         .getState()
         .loadSequence(seqDoc(T0, [clip("C1")], { tempo: tempo(120) }));
     });
     await act(async () => {
-      await persistTimelineDocument(useTimelineStore as never);
+      await persistTimelineDocument(rendered.result.current);
     });
     expect(useTimelineStore.getState().syncedDocument?.tempo?.bpm).toBe(120);
   });

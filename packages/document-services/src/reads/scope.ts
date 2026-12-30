@@ -7,7 +7,8 @@
  * `Project.migrateToPersonal`.
  */
 
-import { z } from "zod";
+import type { ProjectScope } from "@nodetool-ai/document-client";
+import { documentProjectScopeSchema } from "@nodetool-ai/protocol";
 import { answeredProjectId, isLooseProjectId } from "@nodetool-ai/models/reads";
 
 /** A row with an owner and a project. */
@@ -50,10 +51,7 @@ export function inIdOrder<T extends { id: string }>(
  * 5.4). A caller that passes none is not limited: the server's routers
  * authorize by owner and role alone.
  */
-export interface ProjectScope {
-  /** Every project of the owner, or these project ids. */
-  projects: "*" | readonly string[];
-}
+export type { ProjectScope };
 
 /** The `scope` field as an operation input carries it, before the check. */
 export interface ProjectScopeInput {
@@ -68,10 +66,6 @@ export class ScopeDenied extends Error {
     this.name = "ScopeDenied";
   }
 }
-
-const projectScopeShape = z.object({
-  projects: z.union([z.literal("*"), z.array(z.string())])
-});
 
 /** The error of a `scope` input that has another shape. */
 class ScopeInvalid extends Error {
@@ -88,7 +82,7 @@ export function parseProjectScope(
   value: ProjectScopeInput | null | undefined
 ): ProjectScope | undefined {
   if (value === undefined) return undefined;
-  const parsed = projectScopeShape.safeParse(value);
+  const parsed = documentProjectScopeSchema.safeParse(value);
   if (parsed.success) return parsed.data;
   throw new ScopeInvalid('scope.projects must be "*" or an array of project ids');
 }

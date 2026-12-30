@@ -16,7 +16,7 @@ import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import mockTheme from "../../../../__mocks__/themeMock";
 
-jest.mock("../../../../hooks/storyboard/useStoryboards", () => ({
+jest.mock("../../../../editor_host/storyboard/useStoryboards", () => ({
   useExampleStoryboards: () => ({ data: [], isLoading: false })
 }));
 jest.mock("../../../../hooks/useResolvedMediaUri");
@@ -34,7 +34,7 @@ const direct = jest.fn(async () => true);
 let directError: string | null = null;
 let directing = false;
 const acceptFallback = jest.fn();
-jest.mock("../../../../hooks/storyboard/useDirectScreenplay", () => ({
+jest.mock("../../../../editor_host/storyboard/useDirectScreenplay", () => ({
   useDirectScreenplay: () => ({
     direct,
     get directing() {
@@ -57,7 +57,7 @@ const generateBeats = jest.fn(async () => true);
 let beatError: string | null = null;
 let generatingBeats = false;
 const acceptBeatFallback = jest.fn();
-jest.mock("../../../../hooks/storyboard/useGenerateBeatSheet", () => ({
+jest.mock("../../../../editor_host/storyboard/useGenerateBeatSheet", () => ({
   useGenerateBeatSheet: () => ({
     generate: generateBeats,
     get generating() {
@@ -97,7 +97,7 @@ jest.mock("../../../../hooks/useModelsByProvider", () => ({
       : undefined
 }));
 
-import { useStoryboardStore } from "../../../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore } from "../../../../editor_host/storyboard/StoryboardStore";
 import {
   clearSetupReports,
   directionFingerprint,
@@ -117,7 +117,7 @@ import { setImportSource } from "../../../../lib/storyboard/importSource";
 import {
   endBoardDirecting,
   startBoardDirecting
-} from "../../../../hooks/storyboard/directorRuns";
+} from "../../../../editor_host/storyboard/directorRuns";
 
 const BOARD_ID = "b1";
 

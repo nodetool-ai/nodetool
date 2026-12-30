@@ -36,7 +36,7 @@ import {
   LoadingSpinner,
   Text
 } from "../../ui_primitives";
-import { useSketchStore } from "../../sketch/state/useSketchStore";
+import { useSketchStore } from "../../../editor_host/sketch/stores/SketchInstance";
 import type { ImageModel, ImageModelValue } from "../../../stores/ApiTypes";
 import { useEntities } from "../../../serverState/useEntities";
 import {
@@ -48,7 +48,7 @@ import { useLastModelStore } from "../../../stores/lastModelStore";
 import useModelPreferencesStore from "../../../stores/ModelPreferencesStore";
 import { openProviderOnboarding } from "../../../stores/ProviderOnboardingStore";
 import { estimateGenerationCost } from "../../../utils/generationCostEstimate";
-import { useGenerateVariations } from "../../../hooks/sketch/useGenerateVariations";
+import { useGenerateVariations } from "../../../editor_host/sketch/hooks/useGenerateVariations";
 import { OptionCardGrid, type OptionCardItem } from "../OptionCardGrid";
 import { PresetTileGrid, type PresetTile } from "../PresetTileGrid";
 import ImageModelSelect from "../../properties/ImageModelSelect";

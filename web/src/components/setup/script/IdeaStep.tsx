@@ -43,7 +43,7 @@ import {
 import {
   useScriptStore,
   useScriptSetup
-} from "../../../stores/script/ScriptStore";
+} from "../../../editor_host/script/ScriptStore";
 import {
   readScriptSource,
   scriptSourcePatch,

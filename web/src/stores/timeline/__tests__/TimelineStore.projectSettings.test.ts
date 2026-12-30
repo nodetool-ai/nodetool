@@ -8,8 +8,8 @@
  */
 
 import { describe, it, expect } from "@jest/globals";
-import { createTimelineStore } from "../TimelineStore";
-import { buildTimelineDocumentPayload } from "../../../hooks/timeline/timelineDocumentPayload";
+import { createTimelineStore } from "../../../editor_host/timeline/TimelineStore";
+import { buildTimelineDocumentPayload } from "@nodetool-ai/timeline-editor/hooks/timelineDocumentPayload";
 import type { TimelineSequence } from "@nodetool-ai/timeline";
 
 function makeSequence(

@@ -26,7 +26,7 @@ import { SetupFooterField } from "../SetupFooterField";
 import {
   useScriptStore,
   useScriptSetup
-} from "../../../stores/script/ScriptStore";
+} from "../../../editor_host/script/ScriptStore";
 import { OptionCardGrid } from "../OptionCardGrid";
 import { SetupCardButton, useRovingRadioGroup } from "../SetupCardButton";
 import {

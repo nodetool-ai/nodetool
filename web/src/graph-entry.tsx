@@ -5,9 +5,8 @@
  */
 import ReactDOM from "react-dom/client";
 
-// xyflow + node CSS (global side-effect styles)
-import "@xyflow/react/dist/style.css";
-import "./styles/vars.css";
+// Shared web bootstrap (canonical @layer order, --nt-* tokens, layered vendor + app CSS)
+import "./styles/bootstrap.css";
 import "./styles/base.css";
 import "./styles/nodes.css";
 import "./styles/properties.css";

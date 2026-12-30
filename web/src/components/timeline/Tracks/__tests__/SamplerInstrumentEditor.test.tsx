@@ -6,7 +6,7 @@ import { ThemeProvider } from "@mui/material/styles";
 import type { SamplerMidiInstrument } from "@nodetool-ai/timeline";
 import mockTheme from "../../../../__mocks__/themeMock";
 import { trpcClient } from "../../../../trpc/client";
-import SamplerInstrumentEditor from "../SamplerInstrumentEditor";
+import SamplerInstrumentEditor from "../../../../editor_host/timeline/components/Tracks/SamplerInstrumentEditor";
 
 jest.mock("../../../../trpc/client", () => ({
   trpcClient: {

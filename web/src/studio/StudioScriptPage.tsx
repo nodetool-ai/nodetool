@@ -24,19 +24,19 @@ import {
   Tooltip
 } from "../components/ui_primitives";
 import ReportBugButton from "../components/support/ReportBugButton";
-import ScriptDocumentPane from "../components/script/ScriptDocumentPane";
-import ScriptCastPanel from "../components/script/ScriptCastPanel";
-import ScriptAgentPanel from "../components/script/ScriptAgentPanel";
+import ScriptDocumentPane from "../editor_host/script/ScriptDocumentPane";
+import ScriptCastPanel from "../editor_host/script/ScriptCastPanel";
+import ScriptAgentPanel from "../editor_host/script/ScriptAgentPanel";
 import {
   useScriptStore,
   useScriptCast,
   useScriptTitle
-} from "../stores/script/ScriptStore";
-import { redoScript, undoScript } from "../stores/script/timelineSync";
-import { useScriptServerSync } from "../hooks/script/useScriptServerSync";
+} from "../editor_host/script/ScriptStore";
+import { redoScript, undoScript } from "../editor_host/scriptTimelineSync";
+import { useScriptServerSync } from "../editor_host/script/useScriptServerSync";
 import { useDocumentUndoShortcuts } from "../hooks/useDocumentUndoShortcuts";
-import { useScriptAgentBridge } from "../hooks/script/useScriptAgentBridge";
-import { useAssembleScriptTimeline } from "../hooks/script/useAssembleScriptTimeline";
+import { useScriptAgentBridge } from "../editor_host/script/useScriptAgentBridge";
+import { useAssembleScriptTimeline } from "../editor_host/script/useAssembleScriptTimeline";
 import { SetupFlow } from "../components/setup/SetupFlow";
 import {
   useScriptSetupFlow,

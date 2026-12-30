@@ -1,7 +1,7 @@
 /**
  * @jest-environment node
  */
-import { trackTypeMeta, buildTypedIndexMap } from "../trackVisuals";
+import { trackTypeMeta, buildTypedIndexMap } from "@nodetool-ai/timeline-editor/components/Tracks/trackVisuals";
 
 const makeTrack = (
   id: string,

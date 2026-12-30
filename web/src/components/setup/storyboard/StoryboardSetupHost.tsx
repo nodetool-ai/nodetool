@@ -11,9 +11,9 @@
 import { useCallback, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
-import { useStoryboardServerSync } from "../../../hooks/storyboard/useStoryboardServerSync";
-import { useStoryboardAgentBridge } from "../../../hooks/storyboard/useStoryboardAgentBridge";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
+import { useStoryboardServerSync } from "../../../editor_host/storyboard/useStoryboardServerSync";
+import { useStoryboardAgentBridge } from "../../../editor_host/storyboard/useStoryboardAgentBridge";
 import DocumentLoadStatus from "../../workspace/DocumentLoadStatus";
 import { FlexColumn, PADDING, ThinkingIndicator } from "../../ui_primitives";
 import { SetupFlow } from "../SetupFlow";

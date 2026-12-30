@@ -4,7 +4,7 @@ import {
   presetModeForRender,
   previewShotCamera,
   selectedPresetIds
-} from "../shotCameraPresets";
+} from "@nodetool-ai/storyboard-editor/shotCameraPresets";
 
 const KLING = "fal-ai/kling-video/v2.6/pro/image-to-video";
 const LTX = "fal-ai/ltx-video";

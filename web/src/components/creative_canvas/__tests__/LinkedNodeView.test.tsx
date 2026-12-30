@@ -2,7 +2,6 @@ import React from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
-import type { NodeProps } from "@xyflow/react";
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import type { ScriptDocumentSchema } from "@nodetool-ai/protocol/api-schemas/scripts.js";
 
@@ -12,7 +11,7 @@ import {
   createCreativeCanvasStore,
   emptyDocument
 } from "../CreativeCanvasStore";
-import type { CanvasNode } from "../CanvasNodes";
+import type { CanvasNodeProps } from "../CanvasNodes";
 import { LinkedNodeView } from "../LinkedNodeView";
 import {
   buildUpdatedScriptDocument,
@@ -23,16 +22,10 @@ import { trpc, trpcClient } from "../../../trpc/client";
 import { useResolvedMedia } from "../../../hooks/useResolvedMediaUri";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
-import { useScriptStore } from "../../../stores/script/ScriptStore";
-import { getActiveSketchInstance } from "../../../stores/sketch/SketchInstance";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
+import { useScriptStore } from "../../../editor_host/script/ScriptStore";
+import { getActiveSketchInstance } from "../../../editor_host/sketch/stores/SketchInstance";
 import { asMock } from "../../../test-utils/doubles";
-
-jest.mock("@xyflow/react", () => ({
-  Handle: () => null,
-  NodeResizer: () => null,
-  Position: { Top: "top" }
-}));
 
 jest.mock("../../../hooks/useResolvedMediaUri", () => ({
   useResolvedMedia: jest.fn()
@@ -96,11 +89,11 @@ const renderLinked = (item: LinkedItem, editing = false) => {
   if (editing) {
     store.getState().setEditing(item.id);
   }
-  const nodeProps = {
+  const nodeProps: CanvasNodeProps = {
     id: item.id,
     data: { item },
     selected: false
-  } as NodeProps<CanvasNode>;
+  };
   const view = render(
     <ThemeProvider theme={mockTheme}>
       <CreativeCanvasStoreContext.Provider value={store}>

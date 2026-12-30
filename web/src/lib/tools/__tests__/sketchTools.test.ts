@@ -8,7 +8,7 @@ import {
   type SketchAgentHandler,
   type SketchLayerNode,
   type SketchSnapshot
-} from "../../../components/sketch/sketchAgentBridge";
+} from "../../../editor_host/sketch/components/sketchAgentBridge";
 import "../builtin/sketch";
 
 const DOC = "doc-1";

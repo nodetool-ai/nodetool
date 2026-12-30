@@ -10,7 +10,7 @@ import {
   type ScriptLineNode,
   type ScriptSnapshot,
   type ScriptSpeakerNode
-} from "../../../components/script/scriptAgentBridge";
+} from "../../../editor_host/script/scriptAgentBridge";
 import "../builtin/script";
 
 const lineNode = (overrides: Partial<ScriptLineNode> = {}): ScriptLineNode => ({

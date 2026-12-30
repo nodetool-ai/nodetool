@@ -19,22 +19,22 @@ import {
   TimelineProvider,
   createTimelineInstance,
   type TimelineInstance
-} from "../../../../stores/timeline/TimelineInstance";
-import { TracksRegion } from "../../Tracks/TracksRegion";
-import { PianoRollPanel } from "../PianoRollPanel";
+} from "../../../../editor_host/timeline/TimelineInstance";
+import { TracksRegion } from "@nodetool-ai/timeline-editor/views/Tracks/TracksRegion";
+import { PianoRollPanel } from "../../../../editor_host/timeline/components/pianoRoll/PianoRollPanel";
 
 jest.mock("../../../../lib/rest-fetch", () => ({
   restFetch: jest.fn()
 }));
-jest.mock("../../preview/audition", () => ({
+jest.mock("../../../../editor_host/timeline/components/preview/audition", () => ({
   playAuditionNote: jest.fn(() => Promise.resolve()),
   AUDITION_NOTE_MS: 600,
   AUDITION_DEFAULT_PITCH: 60
 }));
-jest.mock("../../Tracks/useClipThumbnails", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/Tracks/useClipThumbnails", () => ({
   useClipThumbnails: () => null
 }));
-jest.mock("../../Tracks/useAudioPeaks", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/Tracks/useAudioPeaks", () => ({
   useAudioPeaks: () => ({ peaks: null, durationMs: null })
 }));
 

@@ -20,10 +20,10 @@ jest.mock("../../../serverState/useEntities", () => ({
   useEntities: () => ({ data: mockEntities })
 }));
 
-import { useDirectScreenplay } from "../useDirectScreenplay";
-import { cancelBoardDirecting, useBoardDirecting } from "../directorRuns";
-import { boardDirectionFingerprint } from "../directionFingerprint";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import { useDirectScreenplay } from "../../../editor_host/storyboard/useDirectScreenplay";
+import { cancelBoardDirecting, useBoardDirecting } from "../../../editor_host/storyboard/directorRuns";
+import { boardDirectionFingerprint } from "../../../editor_host/storyboard/directionFingerprint";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 
 const BOARD = "board-direct";
 

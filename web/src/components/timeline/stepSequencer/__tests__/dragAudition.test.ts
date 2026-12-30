@@ -3,7 +3,7 @@
 import { normalizePattern } from "@nodetool-ai/timeline";
 import type { StepRow } from "@nodetool-ai/timeline";
 
-import { dragAudition } from "../StepSequencerGrid";
+import { dragAudition } from "../../../../editor_host/timeline/components/stepSequencer/StepSequencerGrid";
 
 it("plays the last suppressed value after the throttle window", () => {
   jest.useFakeTimers();

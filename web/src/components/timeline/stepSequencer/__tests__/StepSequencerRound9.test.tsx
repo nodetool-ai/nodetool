@@ -6,18 +6,15 @@ import userEvent from "@testing-library/user-event";
 
 import { x, y, patternOf, rowOf, stepsOf, setup, type RowSeed } from "../../../../test-utils/stepSequencerHarness";
 
-jest.mock("../../preview/audition", () => ({
+jest.mock("../../../../editor_host/timeline/components/preview/audition", () => ({
   playAuditionNote: jest.fn(() => Promise.resolve()),
   AUDITION_NOTE_MS: 600,
   AUDITION_DEFAULT_PITCH: 60
 }));
 const macPlatform = false;
-jest.mock("../../pianoRoll/pianoRollTools", () => ({
-  ...jest.requireActual("../../pianoRoll/pianoRollTools"),
+jest.mock("../../../../editor_host/timeline/components/pianoRoll/pianoRollTools", () => ({
+  ...jest.requireActual("../../../../editor_host/timeline/components/pianoRoll/pianoRollTools"),
   isMacPlatform: () => macPlatform
-}));
-jest.mock("../../../../hooks/timeline/useTimelineAgentBridge", () => ({
-  createBrowserStepPatternLibrary: () => ({ list: async () => [], save: async () => ({ id: "u1" }) })
 }));
 
 beforeAll(() => {

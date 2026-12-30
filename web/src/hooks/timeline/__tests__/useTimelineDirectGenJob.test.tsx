@@ -25,10 +25,10 @@ jest.mock("../../../lib/websocket/GlobalWebSocketManager", () => ({
   }
 }));
 
-import { createTimelineInstance } from "../../../stores/timeline/TimelineInstance";
-import type { TimelineInstance } from "../../../stores/timeline/TimelineInstance";
-import { TimelineProvider } from "../../../stores/timeline/TimelineInstance";
-import type { TimelineStoreApi } from "../../../stores/timeline/TimelineStore";
+import { createTimelineInstance } from "../../../editor_host/timeline/TimelineInstance";
+import type { TimelineInstance } from "../../../editor_host/timeline/TimelineInstance";
+import { TimelineProvider } from "../../../editor_host/timeline/TimelineInstance";
+import type { TimelineStoreApi } from "../../../editor_host/timeline/TimelineStore";
 const lookupMock = jest.fn(async (_ids: readonly string[]) => new Map());
 jest.mock("../../../lib/websocket/lookupGenerations", () => ({
   __esModule: true,
@@ -37,13 +37,13 @@ jest.mock("../../../lib/websocket/lookupGenerations", () => ({
 }));
 
 import { __resetGenerationWatchesForTests } from "../../../lib/websocket/generationWatch";
-import { useTimelineDirectGenJob } from "../useTimelineDirectGenJob";
+import { useTimelineDirectGenJob } from "../../../editor_host/timeline/useTimelineDirectGenJob";
 import {
   compileProductionCandidates,
   type CompiledProductionCandidate,
   type TimelineClip
 } from "@nodetool-ai/timeline";
-import { useDirectGenPendingStore } from "../directGenPending";
+import { useDirectGenPendingStore } from "../../../editor_host/timeline/hooks/directGenPending";
 
 let instance: TimelineInstance;
 let doc: TimelineStoreApi;

@@ -4,13 +4,13 @@ import { useTranslation } from "react-i18next";
 import { EmptyState, FlexColumn, LoadingSpinner } from "../ui_primitives";
 import type { DocumentBarRender } from "../ui_primitives";
 import { EditorButton } from "../editor_ui";
-import StandaloneSketchEditor from "../sketch/StandaloneSketchEditor";
+import StandaloneSketchEditor from "../../editor_host/sketch/components/StandaloneSketchEditor";
 import { useAssetStore } from "../../stores/AssetStore";
 import {
   ensureSketchDocumentForAsset,
   readSketchDocumentId
-} from "../../hooks/sketch/ensureSketchDocumentForAsset";
-import { useSaveSketchToAsset } from "../../hooks/sketch/useSaveSketchToAsset";
+} from "../../editor_host/sketch/hooks/ensureSketchDocumentForAsset";
+import { useSaveSketchToAsset } from "../../editor_host/sketch/hooks/useSaveSketchToAsset";
 import type { Asset } from "../../stores/ApiTypes";
 
 interface ImageSketchEditorProps {

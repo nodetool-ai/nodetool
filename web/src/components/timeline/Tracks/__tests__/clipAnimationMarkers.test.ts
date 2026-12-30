@@ -1,6 +1,6 @@
 import type { ClipAnimation } from "@nodetool-ai/timeline";
 
-import { deriveClipAnimationMarkers } from "../clipAnimationMarkers";
+import { deriveClipAnimationMarkers } from "@nodetool-ai/timeline-editor/components/Tracks/clipAnimationMarkers";
 
 const animation = (
   overrides: Partial<ClipAnimation>

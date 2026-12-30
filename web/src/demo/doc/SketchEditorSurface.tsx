@@ -17,21 +17,23 @@
 /** @jsxImportSource @emotion/react */
 import React, { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useTheme } from "@mui/material/styles";
+import { EditorLocaleProvider } from "@nodetool-ai/editor-kit/locale";
+import { sketchLocale } from "@nodetool-ai/sketch-editor";
 import { Box } from "../../components/ui_primitives";
 
 import {
   ConnectedLayersPanel,
   ConnectedStatusBar,
   ConnectedToolbar
-} from "../../components/sketch/editor-shell";
-import type { ConnectedLayersPanelProps } from "../../components/sketch/editor-shell";
-import SketchRenderer from "../../components/sketch/SketchRenderer";
-import { hydrateSketchStore } from "../../components/sketch/state/useSketchStore";
+} from "@nodetool-ai/sketch-editor/controls";
+import type { ConnectedLayersPanelProps } from "@nodetool-ai/sketch-editor/controls";
+import SketchRenderer from "../../editor_host/sketch/components/SketchRenderer";
+import { hydrateSketchStore } from "../../editor_host/sketch/stores/SketchInstance";
 import {
   createSketchInstance,
   SketchProvider,
   type SketchInstance
-} from "../../stores/sketch/SketchInstance";
+} from "../../editor_host/sketch/stores/SketchInstance";
 import type { SketchCastDoc } from "./docCastTypes";
 
 /**
@@ -138,6 +140,7 @@ export function SketchEditorSurface({
   return (
     // `active={false}`: a replay must never take over the imperative statics
     // (keyboard shortcuts, save) from a real editor mounted alongside it.
+    <EditorLocaleProvider {...sketchLocale}>
     <SketchProvider instance={instance} active={false}>
       <div
         data-demo-sketch-editor
@@ -170,6 +173,7 @@ export function SketchEditorSurface({
         <ConnectedStatusBar />
       </div>
     </SketchProvider>
+    </EditorLocaleProvider>
   );
 }
 

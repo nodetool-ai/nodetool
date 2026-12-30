@@ -1,6 +1,6 @@
 import { fadeShapeGain } from "@nodetool-ai/timeline";
 
-import { deriveClipFadeMarkers } from "../clipFadeGeometry";
+import { deriveClipFadeMarkers } from "@nodetool-ai/timeline-editor/components/Tracks/clipFadeGeometry";
 
 /** The y of the ramp path's `i`th point, in the overlay's unit space. */
 function rampPointY(path: string, i: number): number {

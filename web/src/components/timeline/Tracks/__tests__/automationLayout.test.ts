@@ -3,7 +3,7 @@ import {
   CLIP_NAME_BAR_BOTTOM_PX,
   CLIP_TOP_PX,
   shownAutomationKey
-} from "../automation/automationLayout";
+} from "@nodetool-ai/timeline-editor/components/Tracks/automation/automationLayout";
 
 const inside = (rects: { x: number; y: number; width: number; height: number }[], x: number, y: number) =>
   rects.some((r) => x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height);

@@ -15,44 +15,44 @@ import {
   createTimelineStore,
   timelineTemporalOf,
   type TimelineStoreApi
-} from "../../../stores/timeline/TimelineStore";
+} from "../../../editor_host/timeline/TimelineStore";
 import {
   createTimelineUIStore,
   type TimelineUIStoreApi
-} from "../../../stores/timeline/TimelineUIStore";
+} from "../../../editor_host/timeline/TimelineUIStore";
 import {
   createTimelinePlaybackStore,
   type TimelinePlaybackStoreApi
-} from "../../../stores/timeline/TimelinePlaybackStore";
+} from "../../../editor_host/timeline/TimelinePlaybackStore";
 import {
   getTimelineAgentHandler,
   setTimelineAgentHandler
-} from "../../../components/timeline/timelineAgentBridge";
-import { useTimelineAgentBridge } from "../useTimelineAgentBridge";
+} from "../../../editor_host/timeline/timelineAgentBridge";
+import { useTimelineAgentBridge } from "../../../editor_host/timeline/useTimelineAgentBridge";
 import {
   mergeTimelineDocuments,
   timelineUnitsTouchedByOp,
   type TimelineMergeDoc
-} from "../../../stores/timeline/merge";
+} from "@nodetool-ai/timeline-editor/stores/merge";
 
 let mockDoc: TimelineStoreApi;
 let mockUi: TimelineUIStoreApi;
 let mockPlayback: TimelinePlaybackStoreApi;
 
-jest.mock("../../../stores/timeline/TimelineStore", () => ({
-  ...jest.requireActual("../../../stores/timeline/TimelineStore"),
+jest.mock("../../../editor_host/timeline/TimelineStore", () => ({
+  ...jest.requireActual("../../../editor_host/timeline/TimelineStore"),
   useTimelineStoreApi: () => mockDoc
 }));
-jest.mock("../../../stores/timeline/TimelineUIStore", () => ({
-  ...jest.requireActual("../../../stores/timeline/TimelineUIStore"),
+jest.mock("../../../editor_host/timeline/TimelineUIStore", () => ({
+  ...jest.requireActual("../../../editor_host/timeline/TimelineUIStore"),
   useTimelineUIStoreApi: () => mockUi
 }));
-jest.mock("../../../stores/timeline/TimelinePlaybackStore", () => ({
-  ...jest.requireActual("../../../stores/timeline/TimelinePlaybackStore"),
+jest.mock("../../../editor_host/timeline/TimelinePlaybackStore", () => ({
+  ...jest.requireActual("../../../editor_host/timeline/TimelinePlaybackStore"),
   useTimelinePlaybackStoreApi: () => mockPlayback
 }));
-jest.mock("../useTimelineDirectGenJob", () => ({
-  ...jest.requireActual("../useTimelineDirectGenJob"),
+jest.mock("../../../editor_host/timeline/useTimelineDirectGenJob", () => ({
+  ...jest.requireActual("../../../editor_host/timeline/useTimelineDirectGenJob"),
   useTimelineDirectGenJob: () => ({ start: jest.fn(), startEdit: jest.fn() })
 }));
 

@@ -12,8 +12,8 @@ import { HistoryPlugin } from "@lexical/react/LexicalHistoryPlugin";
 import { OnChangePlugin } from "@lexical/react/LexicalOnChangePlugin";
 import { CodeHighlightPlugin } from "./CodeHighlightPlugin";
 import { MarkdownPastePlugin } from "./MarkdownPastePlugin";
-import { AutoLinkPlugin } from "./AutoLinkPlugin";
-import { HorizontalRulePlugin } from "./HorizontalRulePlugin";
+import { AutoLinkPlugin } from "@nodetool-ai/document-editor/text";
+import { HorizontalRulePlugin } from "@nodetool-ai/document-editor/text";
 import { LinkPlugin } from "@lexical/react/LexicalLinkPlugin";
 
 import { BORDER_RADIUS, SPACING, getSpacingPx } from "../ui_primitives";

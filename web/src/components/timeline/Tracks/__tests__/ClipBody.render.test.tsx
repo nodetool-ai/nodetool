@@ -4,26 +4,27 @@
  * Mounts the body directly with a plain clip and jest.fn() handlers.
  */
 
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
 import { ThemeProvider } from "@mui/material/styles";
 import type { TimelineClip } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import type { ClipThumbnail } from "../clipThumbnails";
+import type { ClipThumbnail } from "@nodetool-ai/timeline-editor/components/Tracks/clipThumbnails";
 
 let mockThumbnails: ClipThumbnail[] | null = null;
-jest.mock("../useClipThumbnails", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/Tracks/useClipThumbnails", () => ({
   useClipThumbnails: () => mockThumbnails
 }));
-jest.mock("../useAudioPeaks", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/Tracks/useAudioPeaks", () => ({
   useAudioPeaks: () => ({ peaks: null, durationMs: null })
 }));
-jest.mock("../useAssetUrl", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/Tracks/useAssetUrl", () => ({
   useAssetUrl: (id: string | undefined) => (id ? `blob:${id}` : undefined)
 }));
 
-import { ClipBody, CLIP_STATUS_MAP, clipTrimHandleMetrics } from "../ClipBody";
-import { CLIP_NAME_BAR_PX } from "../automation/automationLayout";
+import { ClipBody, CLIP_STATUS_MAP, clipTrimHandleMetrics } from "@nodetool-ai/timeline-editor/views/Tracks/ClipBody";
+import { CLIP_NAME_BAR_PX } from "@nodetool-ai/timeline-editor/components/Tracks/automation/automationLayout";
 
 const makeClip = (overrides: Partial<TimelineClip> = {}): TimelineClip => ({
   id: "c1",

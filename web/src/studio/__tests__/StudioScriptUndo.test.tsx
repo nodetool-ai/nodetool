@@ -32,22 +32,22 @@ jest.mock("../../components/setup/SetupFlow", () => ({
 jest.mock("../../hooks/useDocumentUndoShortcuts", () => ({
   useDocumentUndoShortcuts: jest.fn()
 }));
-jest.mock("../../hooks/script/useScriptServerSync", () => ({
+jest.mock("../../editor_host/script/useScriptServerSync", () => ({
   useScriptServerSync: () => loadState
 }));
-jest.mock("../../hooks/script/useScriptAgentBridge", () => ({
+jest.mock("../../editor_host/script/useScriptAgentBridge", () => ({
   useScriptAgentBridge: jest.fn()
 }));
-jest.mock("../../hooks/script/useAssembleScriptTimeline", () => ({
+jest.mock("../../editor_host/script/useAssembleScriptTimeline", () => ({
   useAssembleScriptTimeline: () => ({
     assemble: jest.fn(),
     assembling: false,
     error: assembleError
   })
 }));
-jest.mock("../../components/script/ScriptDocumentPane", () => () => null);
-jest.mock("../../components/script/ScriptCastPanel", () => () => null);
-jest.mock("../../components/script/ScriptAgentPanel", () => () => null);
+jest.mock("../../editor_host/script/ScriptDocumentPane", () => () => null);
+jest.mock("../../editor_host/script/ScriptCastPanel", () => () => null);
+jest.mock("../../editor_host/script/ScriptAgentPanel", () => () => null);
 
 const shortcuts = useDocumentUndoShortcuts as jest.Mock;
 const lastEnabled = (): boolean | undefined =>

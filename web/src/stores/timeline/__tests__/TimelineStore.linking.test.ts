@@ -1,5 +1,5 @@
 import { describe, it, expect } from "@jest/globals";
-import { createTimelineStore } from "../TimelineStore";
+import { createTimelineStore } from "../../../editor_host/timeline/TimelineStore";
 import { makeClip } from "@nodetool-ai/timeline";
 
 function storeWithLinkedPair() {

@@ -175,4 +175,44 @@ describe('RerouteNode Performance', () => {
     const afterUpdate = handleRenderCount;
     expect(afterUpdate).toBeGreaterThan(initialHandles);
   });
+
+  it('uses node border-radius token so the 60x20 pill is not deformed into an ellipse under @layer cascade (V1)', () => {
+    const store = createNodeStore();
+    act(() => {
+      store.setState({
+        nodes: [
+          { id: 'reroute1', type: 'nodetool.workflows.base_node.Reroute', data: { title: '' }, position: { x: 100, y: 100 }, selected: false } as any
+        ],
+        edges: []
+      });
+    });
+
+    const Wrapper = ({ children }: { children: React.ReactNode }) => (
+      <NodeProvider createStore={() => store}>{children}</NodeProvider>
+    );
+
+    const { container } = render(
+      <Wrapper>
+        <RerouteNode id="reroute1" data={{ title: '' } as any} selected={false} type="nodetool.workflows.base_node.Reroute" zIndex={1} isConnectable={true} dragging={false} positionAbsoluteX={0} positionAbsoluteY={0} draggable={true} deletable={true} selectable={true} />
+      </Wrapper>
+    );
+
+    const body = container.querySelector('.reroute-node');
+    expect(body).not.toBeNull();
+    const emotionClasses = [...body!.classList].filter((cls) => cls.startsWith('css-'));
+    expect(emotionClasses.length).toBeGreaterThan(0);
+    const styleText = [...document.head.querySelectorAll('style[data-emotion]')]
+      .flatMap((el) => {
+        const sheetRules = Array.from((el as HTMLStyleElement).sheet?.cssRules ?? []).map(
+          (rule) => rule.cssText
+        );
+        return [el.textContent ?? '', ...sheetRules];
+      })
+      .join('\n');
+    const matchingRules = emotionClasses
+      .flatMap((cls) => styleText.match(new RegExp(`\\.${cls}\\b[^{]*\\{[^}]*\\}`, 'g')) ?? [])
+      .join('\n');
+    expect(matchingRules).toMatch(/border-radius:\s*var\(--rounded-lg\)/);
+    expect(matchingRules).not.toMatch(/border-radius:\s*50%/);
+  });
 });

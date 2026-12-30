@@ -11,7 +11,6 @@ import React, {
   useRef,
   useState
 } from "react";
-import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { useTheme } from "@mui/material/styles";
 import { useTranslation } from "react-i18next";
 import BrushIcon from "@mui/icons-material/BrushOutlined";
@@ -29,7 +28,7 @@ import {
 } from "@nodetool-ai/protocol";
 
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
-import type { CanvasNode } from "./CanvasNodes";
+import type { CanvasNodeProps } from "./CanvasNodes";
 import { NewTakePanel } from "./NewTakePanel";
 import { persistStoryboard } from "./StoryboardStripNode";
 import {
@@ -39,25 +38,25 @@ import {
 } from "./takes";
 import type { TakeItem } from "./types";
 import { useCanvasBoard } from "./useCanvasBoard";
-import { useGenerateShot } from "../../hooks/storyboard/useGenerateShot";
+import { useGenerateShot } from "../../editor_host/storyboard/useGenerateShot";
 import { useResolvedMediaUri } from "../../hooks/useResolvedMediaUri";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import {
   cancelShotGeneration,
   useStoryboardGenerationStore,
   type ShotJobState
-} from "../../stores/storyboard/StoryboardGenerationStore";
+} from "../../editor_host/storyboard/StoryboardGenerationStore";
 import {
   changeTakeNote,
   markTake,
   pickTake,
   removeTakeNote,
   SAME_MOMENT_SECONDS
-} from "../../stores/storyboard/takeActions";
+} from "../../editor_host/storyboard/takeActions";
 import { getErrorMessage } from "../../utils/errorHandling";
 import { EditorButton } from "../editor_ui";
-import { ClipStage, type MarkTool } from "../storyboard/clipEdit/ClipStage";
-import { formatSeconds } from "../storyboard/clipEdit/clipEditView";
+import { ClipStage, type MarkTool } from "../../editor_host/storyboard/clipEdit/ClipStage";
+import { formatSeconds } from "../../editor_host/storyboard/clipEdit/clipEditView";
 import ErrorBanner from "../support/ErrorBanner";
 import {
   BORDER_RADIUS,
@@ -72,18 +71,6 @@ import {
   TextInput,
   ToolbarIconButton
 } from "../ui_primitives";
-
-const hiddenHandleSx = {
-  opacity: 0,
-  pointerEvents: "none",
-  top: "50%",
-  left: "50%",
-  width: 1,
-  height: 1,
-  minWidth: 0,
-  minHeight: 0,
-  border: 0
-} as const;
 
 const NO_NOTES: TakeNote[] = [];
 
@@ -252,7 +239,7 @@ const TakeBody = ({
     <>
       <Box
         {...{ [TAKE_PICTURE_ATTRIBUTE]: item.id }}
-        className={tool ? "nodrag nopan" : undefined}
+        data-stage-interactive={tool ? "drag select" : undefined}
         // The picture alone, so a stroke is measured on it and not on the card.
         sx={{
           width: "100%",
@@ -278,7 +265,7 @@ const TakeBody = ({
         />
       </Box>
       <FlexColumn
-        className="nodrag nopan"
+        data-stage-interactive="drag select"
         sx={{ gap: SPACING.md, cursor: "default" }}
         onDoubleClick={(event: React.MouseEvent) => event.stopPropagation()}
       >
@@ -495,7 +482,7 @@ const MissingTake = ({
             {progress > 0 ? `Rendering the take… ${progress}%` : "Rendering the take…"}
           </Text>
           <EditorButton
-            className="nodrag"
+            data-stage-interactive="drag select"
             size="small"
             onClick={() => cancelShotGeneration(item.storyboardId, item.shotId)}
           >
@@ -519,7 +506,7 @@ const TakeNodeInner = ({
   id,
   data,
   selected
-}: NodeProps<CanvasNode>): React.ReactElement => {
+}: CanvasNodeProps): React.ReactElement => {
   const item = data.item as TakeItem;
   const theme = useTheme();
   const store = useCreativeCanvasStoreApi();
@@ -578,8 +565,6 @@ const TakeNodeInner = ({
       data-testid={`take-node-${id}`}
       sx={{ position: "relative", width: "100%" }}
     >
-      <Handle type="source" position={Position.Top} style={hiddenHandleSx} isConnectable={false} />
-      <Handle type="target" position={Position.Top} style={hiddenHandleSx} isConnectable={false} />
       <FlexColumn
         sx={{
           width: "100%",
@@ -624,7 +609,7 @@ const TakeNodeInner = ({
                 <Caption color="secondary">Was in the film</Caption>
               )}
               <EditorButton
-                className="nodrag"
+                data-stage-interactive="drag select"
                 size="small"
                 variant="outlined"
                 onClick={() => void pick()}
@@ -634,7 +619,7 @@ const TakeNodeInner = ({
             </>
           ) : null}
           <ToolbarIconButton
-            className="nodrag"
+            data-stage-interactive="drag select"
             icon={<CloseIcon />}
             tooltip="Remove from the canvas. The take stays in the storyboard."
             onClick={(event) => {
@@ -661,7 +646,7 @@ const TakeNodeInner = ({
             {loadError ?? "The shot of this take was deleted."}
           </Text>
         ) : draft ? (
-          <Box className="nodrag nopan" sx={{ cursor: "default" }}>
+          <Box data-stage-interactive="drag select keys" sx={{ cursor: "default" }}>
             <NewTakePanel
               item={item}
               shot={shot}

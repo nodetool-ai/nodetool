@@ -1,9 +1,10 @@
 import React, { useState } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
 import { ThemeProvider } from "@mui/material/styles";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { ToneCurveEditor } from "../ToneCurveEditor";
+import { ToneCurveEditor } from "../../../../editor_host/timeline/components/Inspector/ToneCurveEditor";
 
 type Point = { x: number; y: number };
 

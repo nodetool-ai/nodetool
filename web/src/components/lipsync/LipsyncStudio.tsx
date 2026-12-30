@@ -1,5 +1,5 @@
 import { lipsyncToWorkflow } from "@nodetool-ai/presets";
-import { OpenGraphAsWorkflow } from "../storyboard/OpenRenderAsWorkflow";
+import { OpenGraphAsWorkflow } from "../../editor_host/storyboard/OpenRenderAsWorkflow";
 import { useEffect, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { useTranslation } from "react-i18next";

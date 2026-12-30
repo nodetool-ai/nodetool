@@ -9,9 +9,9 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { ScriptToggleButton } from "../ScriptToggleButton";
-import { TimelineProvider } from "../../../../stores/timeline/TimelineInstance";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
+import { ScriptToggleButton } from "@nodetool-ai/timeline-editor/views/Tracks/ScriptToggleButton";
+import { TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 
 const renderButton = () =>
   render(

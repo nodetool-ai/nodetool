@@ -8,7 +8,7 @@
  * result as its first still or clip.
  */
 import type { TransformResult } from "../../components/assets/transformWorkflow";
-import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore } from "../../editor_host/storyboard/StoryboardStore";
 import { mediaRefFromAsset } from "../../utils/mediaRef";
 
 export type TransformLanding = "selected" | "candidate" | "ignored";

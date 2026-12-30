@@ -3,17 +3,17 @@
  * clip loops it, the plain end edge still trims, one undo entry per drag.
  */
 
-jest.mock("../useClipThumbnails", () =>
+jest.mock("@nodetool-ai/timeline-editor/components/Tracks/useClipThumbnails", () =>
   jest
     .requireActual("../../../../test-utils/timelineClipMocks")
     .clipThumbnailsMock()
 );
-jest.mock("../useAudioPeaks", () =>
+jest.mock("@nodetool-ai/timeline-editor/components/Tracks/useAudioPeaks", () =>
   jest
     .requireActual("../../../../test-utils/timelineClipMocks")
     .audioPeaksMock()
 );
-jest.mock("../useAssetUrl", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/Tracks/useAssetUrl", () => ({
   useAssetUrl: (assetId: string | undefined) =>
     assetId ? `blob:${assetId}` : undefined
 }));
@@ -27,7 +27,7 @@ jest.mock("../../../../stores/ErrorStore", () =>
     .requireActual("../../../../test-utils/timelineClipMocks")
     .errorStoreMock()
 );
-jest.mock("../../../../stores/timeline/TimelineGenerationStore", () =>
+jest.mock("../../../../editor_host/timeline/TimelineGenerationStore", () =>
   jest
     .requireActual("../../../../test-utils/timelineClipMocks")
     .timelineGenerationStoreMock()
@@ -44,8 +44,8 @@ import {
   moveHandle,
   releaseHandle
 } from "../../../../test-utils/timelineClipHarness";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
-import { getTimelineTemporal } from "../../../../stores/timeline/TimelineInstance";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
+import { getTimelineTemporal } from "../../../../editor_host/timeline/TimelineInstance";
 
 beforeAll(installPointerEvent);
 

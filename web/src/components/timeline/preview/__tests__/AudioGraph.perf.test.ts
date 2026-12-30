@@ -1,4 +1,5 @@
-import { AudioGraph } from "../AudioGraph";
+import { makeClip } from "@nodetool-ai/timeline";
+import { AudioGraph } from "@nodetool-ai/timeline-editor/components/preview/AudioGraph";
 
 describe("AudioGraph Performance", () => {
   afterEach(() => {
@@ -6,7 +7,11 @@ describe("AudioGraph Performance", () => {
   });
 
   it("loads multiple buffers in parallel during scheduleClips", async () => {
-    const graph = new AudioGraph();
+    const requests: Array<() => void> = [];
+    const readBytes = jest.fn(() => new Promise<ArrayBuffer>((resolve) => {
+      requests.push(() => resolve(new ArrayBuffer(1024)));
+    }));
+    const graph = new AudioGraph(undefined, { media: { readBytes } });
 
     // Mock the AudioContext and context-dependent methods for testing
     const mockAudioContext = {
@@ -20,38 +25,16 @@ describe("AudioGraph Performance", () => {
       decodeAudioData: jest.fn().mockImplementation((ab) => Promise.resolve({ length: ab.byteLength }))
     };
 
-    jest.spyOn(graph, "getContext").mockReturnValue(mockAudioContext as any);
+    jest.spyOn(graph, "getContext").mockReturnValue(mockAudioContext as unknown as BaseAudioContext);
 
-    // Mock global fetch
-    const fetchDelays = [500, 500, 500]; // 3 buffers, 500ms fetch each
-    let fetchIndex = 0;
-    global.fetch = jest.fn().mockImplementation(() => {
-      const delay = fetchDelays[fetchIndex++] || 500;
-      return new Promise((resolve) => {
-        setTimeout(() => {
-          resolve({
-            ok: true,
-            arrayBuffer: () => Promise.resolve(new ArrayBuffer(1024))
-          });
-        }, delay);
-      });
-    });
-
-    const clips = [
-      { clip: { id: "1", currentAssetId: "asset1", trackId: "track1", startMs: 0, durationMs: 1000 }, assetUrl: "url1" },
-      { clip: { id: "2", currentAssetId: "asset2", trackId: "track1", startMs: 1000, durationMs: 1000 }, assetUrl: "url2" },
-      { clip: { id: "3", currentAssetId: "asset3", trackId: "track1", startMs: 2000, durationMs: 1000 }, assetUrl: "url3" },
-    ];
-
-    const startTime = Date.now();
-    await graph.scheduleClips(clips as any, [], 0);
-    const endTime = Date.now();
-
-    const duration = endTime - startTime;
-    console.log(`Scheduling took ${duration}ms`);
-
-    // If sequential, duration would be ~1500ms
-    // If parallel, duration should be ~500ms
-    expect(duration).toBeLessThan(1000); // Expect it to be loaded in parallel
+    const clips = [1, 2, 3].map(index => ({
+      clip: makeClip({ id: String(index), currentAssetId: "asset" + index, trackId: "track1", startMs: (index - 1) * 1000, durationMs: 1000, mediaType: "audio" }), assetUrl: "url" + index
+    }));
+    const scheduled = graph.scheduleClips(clips, [], 0);
+    // All reads start before the first one resolves.
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(readBytes).toHaveBeenCalledTimes(clips.length);
+    for (const resolve of requests) { resolve(); }
+    await scheduled;
   });
 });

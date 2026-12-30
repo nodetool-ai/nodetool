@@ -14,7 +14,7 @@ import {
   normalizeWheelDeltaPx,
   wheelZoomFactor,
   type TimelineWheelSrc
-} from "../timelineWheel";
+} from "@nodetool-ai/timeline-editor/components/Tracks/timelineWheel";
 
 function fakeWheel(init: Partial<TimelineWheelSrc>): TimelineWheelSrc {
   return {

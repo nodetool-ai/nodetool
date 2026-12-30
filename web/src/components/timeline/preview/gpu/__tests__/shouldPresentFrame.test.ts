@@ -1,4 +1,4 @@
-import { shouldCompositeScene, shouldPresentFrame } from "../source";
+import { shouldCompositeScene, shouldPresentFrame } from "@nodetool-ai/timeline-editor/components/preview/gpu/source";
 
 describe("shouldPresentFrame", () => {
   it("presents an empty scene (clears to black — a real gap)", () => {

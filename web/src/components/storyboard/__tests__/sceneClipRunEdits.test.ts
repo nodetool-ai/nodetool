@@ -3,7 +3,7 @@ import {
   joinedSceneClipRun,
   resizeSceneClipRun,
   splitSceneClip
-} from "../sceneClipRunEdits";
+} from "../../../editor_host/storyboard/sceneClipRunEdits";
 
 const shots: Shot[] = ["a", "b", "c", "d", "e", "f", "g"].map((id, index) => ({
   type: "shot",

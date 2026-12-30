@@ -9,18 +9,17 @@
  */
 
 import React, { memo, useMemo, useState } from "react";
-import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { useTheme } from "@mui/material/styles";
 import type { Shot } from "@nodetool-ai/protocol";
 
 import { useCreativeCanvas } from "./CreativeCanvasStore";
-import type { CanvasNode } from "./CanvasNodes";
+import type { CanvasNodeProps } from "./CanvasNodes";
 import { SHOT_STILL_HEIGHT } from "./layout";
 import { placeInShot } from "./placeInShot";
 import type { StoryboardShotItem } from "./types";
 import { deserializeDragData } from "../../lib/dragdrop/serialization";
-import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
-import { useSceneClipPlaybackStore } from "../../stores/storyboard/SceneClipPlaybackStore";
+import { useStoryboardStore } from "../../editor_host/storyboard/StoryboardStore";
+import { useSceneClipPlaybackStore } from "../../editor_host/storyboard/SceneClipPlaybackStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { getErrorMessage } from "../../utils/errorHandling";
 import { assetLocator } from "../../utils/mediaRef";
@@ -36,18 +35,6 @@ import {
   Text,
   reducedMotion
 } from "../ui_primitives";
-
-const hiddenHandleSx = {
-  opacity: 0,
-  pointerEvents: "none",
-  top: "50%",
-  left: "50%",
-  width: 1,
-  height: 1,
-  minWidth: 0,
-  minHeight: 0,
-  border: 0
-} as const;
 
 const shotKeyframeLocator = (shot: Shot | undefined): string | null => {
   if (shot?.keyframe?.asset_id) {
@@ -65,7 +52,7 @@ const StoryboardShotNodeInner = ({
   id,
   data,
   selected
-}: NodeProps<CanvasNode>): React.ReactElement => {
+}: CanvasNodeProps): React.ReactElement => {
   const item = data.item as StoryboardShotItem;
   const theme = useTheme();
   const [dragOver, setDragOver] = useState(false);
@@ -188,19 +175,6 @@ const StoryboardShotNodeInner = ({
         height: "100%"
       }}
     >
-      <Handle
-        type="source"
-        position={Position.Top}
-        style={hiddenHandleSx}
-        isConnectable={false}
-      />
-      <Handle
-        type="target"
-        position={Position.Top}
-        style={hiddenHandleSx}
-        isConnectable={false}
-      />
-
       <FlexColumn
         sx={{
           width: "100%",

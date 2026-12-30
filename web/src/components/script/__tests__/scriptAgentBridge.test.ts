@@ -3,8 +3,8 @@ import {
   hasScriptAgentHandler,
   getScriptAgentHandler,
   listOpenScriptIds
-} from "../scriptAgentBridge";
-import type { ScriptAgentHandler } from "../scriptAgentBridge";
+} from "../../../editor_host/script/scriptAgentBridge";
+import type { ScriptAgentHandler } from "../../../editor_host/script/scriptAgentBridge";
 
 const makeMockHandler = (): ScriptAgentHandler => ({
   getSnapshot: jest.fn(),

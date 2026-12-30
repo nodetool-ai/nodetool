@@ -1,5 +1,5 @@
-import { wordEnvelope } from "../ScriptTakeWaveform";
-import type { ScriptTake } from "../../../stores/script/ScriptStore";
+import { wordEnvelope } from "@nodetool-ai/script-editor";
+import type { ScriptTake } from "../../../editor_host/script/ScriptStore";
 
 const take = (words: ScriptTake["words"], durationMs = 1000): ScriptTake => ({
   id: "t",

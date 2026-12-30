@@ -11,7 +11,7 @@
 import { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { useJsScripts } from "../../hooks/jsScript/useJsScripts";
+import { useJsScripts } from "../../editor_host/jsScript/useJsScripts";
 import { useCodeNodeScriptLink } from "../../hooks/nodes/useCodeNodeScriptLink";
 import type { NodeData } from "../../stores/NodeData";
 import { notifyMutationError } from "../../utils/notifyMutationError";

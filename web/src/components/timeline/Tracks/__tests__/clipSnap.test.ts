@@ -6,7 +6,7 @@ import {
   snapEdge,
   snapGridSpecFrom,
   SNAP_THRESHOLD_PX
-} from "../clipSnap";
+} from "@nodetool-ai/timeline-editor/components/Tracks/clipSnap";
 
 const clip = (
   id: string,

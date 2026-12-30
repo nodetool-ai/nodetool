@@ -6,7 +6,7 @@ import mockTheme from "../../../__mocks__/themeMock";
 import {
   useScriptStore,
   type ScriptSection
-} from "../../../stores/script/ScriptStore";
+} from "../../../editor_host/script/ScriptStore";
 
 /**
  * Line ids in the order their row bodies rendered. The wrapper repeats the
@@ -26,12 +26,12 @@ jest.mock("../../../trpc/client", () => ({
 
 // The link control owns its own suite and its own trpc query; this one counts
 // row renders.
-jest.mock("../StoryboardLinkControl", () =>
+jest.mock("../../../editor_host/script/StoryboardLinkControl", () =>
   jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
 );
 
-jest.mock("../ScriptLineRow", () => {
-  const actual = jest.requireActual("../ScriptLineRow");
+jest.mock("../../../editor_host/script/ScriptLineRow", () => {
+  const actual = jest.requireActual("../../../editor_host/script/ScriptLineRow");
   const react: typeof React = jest.requireActual("react");
   const Row = actual.default;
   const Counting = react.memo(function CountingScriptLineRow(props: {
@@ -43,7 +43,7 @@ jest.mock("../ScriptLineRow", () => {
   return { ...actual, __esModule: true, default: Counting };
 });
 
-import ScriptDocumentPane from "../ScriptDocumentPane";
+import ScriptDocumentPane from "../../../editor_host/script/ScriptDocumentPane";
 
 const SCRIPT_ID = "script-perf";
 

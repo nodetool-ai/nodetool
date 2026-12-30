@@ -10,7 +10,7 @@ import {
   readScriptSource,
   scriptSourcePatch
 } from "../../../../lib/script/importedScript";
-import { useScriptStore } from "../../../../stores/script/ScriptStore";
+import { useScriptStore } from "../../../../editor_host/script/ScriptStore";
 import { useScriptFileImport } from "../useScriptFileImport";
 
 const SCRIPT_ID = "s-import";

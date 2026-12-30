@@ -1,75 +1,22 @@
 /**
  * Live optimistic workflow session for the Web UI (`NodeStore.ts`).
  *
- * Wraps lazy-loaded `@nodetool-ai/document-cores-wasm` (`workflow.wasm`) inside
+ * Wraps lazy-loaded `@nodetool-ai/document-cores-wasm/workflow` (`workflow.wasm`) inside
  * an `OptimisticDocumentHandle<Workflow>` paired with `OptimisticDocumentSession`
- * (`@nodetool-ai/document-services/optimistic`), connected to `documents.live.*`
+ * (`@nodetool-ai/document-client`), connected to `documents.live.*`
  * tRPC endpoints and WebSocket `ResourceChangeBus` events.
  *
- * Initial page load stays code-split: `@nodetool-ai/document-cores-wasm` is only
+ * Initial page load stays code-split: `@nodetool-ai/document-cores-wasm/workflow` is only
  * loaded via dynamic `import()` when a server-backed workflow session starts.
  */
 import type { Edge, Node, XYPosition } from "@xyflow/react";
 import type {
   WorkflowCoreModule,
   WorkflowDocumentHandle
-} from "@nodetool-ai/document-cores-wasm";
-import {
-  EMPTY_DOCUMENT_HISTORY_SUMMARY,
-  documentConflictCodeSchema,
-  documentTransitionTypeSchema,
-  isLoopFeedbackHandle,
-  migrateGraphNodeTypes,
-  pruneGraphLinks,
-  type ApplyDocumentBatchRequest,
-  type ApplyDocumentOpRequest,
-  type CommitDocumentPatchRequest,
-  type DocumentChangeEvent,
-  type DocumentCheckpointOutcome,
-  type DocumentCheckpointRequest,
-  type DocumentConflictCode,
-  type DocumentDelta,
-  type DocumentDeltasSinceResult,
-  type DocumentHistorySummary,
-  type DocumentMutationOutcome,
-  type DocumentOperation,
-  type DocumentSnapshotResult,
-  type DocumentTransitionType,
-  type DocumentUiHintEvent,
-  type DocumentUiHintRequest,
-  type DocumentUiHintType,
-  type DocumentUndoRequest,
-  type GraphLink,
-  type LiveDocumentKind,
-  type NodeTypeContract,
-  type WorkflowDocumentDelta,
-  type WorkflowOperation
-} from "@nodetool-ai/protocol";
-import {
-  DocumentBackendError,
-  DocumentConflictError,
-  DocumentForbiddenError,
-  DocumentNotFoundError,
-  DocumentPayloadTooLargeError,
-  DocumentQueueLimitError,
-  DocumentUnavailableError,
-  DocumentUnsupportedError,
-  DocumentValidationError,
-  OptimisticDocumentSession,
-  isDocumentBackendError,
-  isDocumentConflictError,
-  type CrossUserUndoPrompt,
-  type DocumentErrorDetails,
-  type OptimisticApplyResult,
-  type OptimisticConflictNotice,
-  type OptimisticConfirmedDeltaResult,
-  type OptimisticDocumentHandle,
-  type OptimisticHandleApplyResult,
-  type OptimisticInFlightSpec,
-  type OptimisticSessionStateSnapshot,
-  type OptimisticUndoRedoResult
-} from "@nodetool-ai/document-services/optimistic";
-import type { DocumentBackend } from "@nodetool-ai/document-services/backend";
+} from "@nodetool-ai/document-cores-wasm/workflow";
+import { EMPTY_DOCUMENT_HISTORY_SUMMARY, documentConflictCodeSchema, isLoopFeedbackHandle, migrateGraphNodeTypes, pruneGraphLinks, type DocumentChangeEvent, type DocumentCheckpointOutcome, type DocumentDelta, type DocumentHistorySummary, type DocumentOperation, type DocumentSnapshotResult, type DocumentUiHintEvent, type DocumentUiHintType, type GraphLink, type NodeTypeContract, type WorkflowDocumentDelta, type WorkflowOperation } from "@nodetool-ai/protocol";
+import { DocumentQueueLimitError, OptimisticDocumentSession, isDocumentConflictError, type CrossUserUndoPrompt, type OptimisticApplyResult, type OptimisticConflictNotice, type OptimisticConfirmedDeltaResult, type OptimisticDocumentHandle, type OptimisticHandleApplyResult, type OptimisticInFlightSpec, type OptimisticSessionStateSnapshot, type OptimisticUndoRedoResult } from "@nodetool-ai/document-client";
+import type { DocumentBackend } from "@nodetool-ai/document-client";
 import type {
   Edge as GraphEdge,
   Node as GraphNode,
@@ -82,9 +29,10 @@ import type { NodeData } from "./NodeData";
 import { graphNodeToReactFlowNode } from "./graphNodeToReactFlowNode";
 import { graphEdgeToReactFlowEdge } from "./graphEdgeToReactFlowEdge";
 import { orderParentsFirst } from "../core/workflow/graphMapping";
-import { trpcClient } from "../trpc/client";
 import { editingInstanceFor } from "../lib/editingInstance";
-import { ensureLiveWebSocketConnection } from "./liveWebSocketConnection";
+import { subscribeSession } from "@nodetool-ai/editor-kit/liveSession";
+import { toDocumentChange } from "../editor_host/documentFeed";
+import { webDocuments, type WebSessionOptions } from "../editor_host/liveDocuments";
 import useMetadataStore from "./MetadataStore";
 import { isCollectType } from "../utils/TypeHandler";
 import { isRecord, isString } from "../utils/typePredicates";
@@ -107,13 +55,13 @@ const NT_DOC_STATUS_OUT_OF_MEMORY = 2;
 let cachedWorkflowWasmPromise: Promise<WorkflowCoreModule> | null = null;
 
 /**
- * Dynamically imports `@nodetool-ai/document-cores-wasm` and instantiates the
+ * Dynamically imports `@nodetool-ai/document-cores-wasm/workflow` and instantiates the
  * code-split `workflow.wasm` module once per page. Failed downloads clear the
  * cache so subsequent opens can retry without reloading the page.
  */
 export async function loadWorkflowWasmModule(): Promise<WorkflowCoreModule> {
   if (!cachedWorkflowWasmPromise) {
-    const promise = import("@nodetool-ai/document-cores-wasm")
+    const promise = import("@nodetool-ai/document-cores-wasm/workflow")
       .then((mod) => mod.loadWorkflowWasmCore())
       .catch((error: unknown) => {
         if (cachedWorkflowWasmPromise === promise) {
@@ -891,333 +839,8 @@ export class WasmWorkflowOptimisticHandle
   }
 }
 
-// ── tRPC `documents.live.*` DocumentBackend Adapter ─────────────────────────
-
-/** Minimal structural subset of `trpcClient.documents.live` used by Web sessions. */
-export interface DocumentsLiveTrpcClient {
-  readonly getSnapshot: {
-    query(input: {
-      kind: LiveDocumentKind;
-      id: string;
-      scope?: { projects: "*" | string[] };
-    }): Promise<DocumentSnapshotResult>;
-  };
-  readonly getDeltasSince: {
-    query(input: {
-      kind: LiveDocumentKind;
-      id: string;
-      fromRevision: number;
-      scope?: { projects: "*" | string[] };
-    }): Promise<DocumentDeltasSinceResult>;
-  };
-  readonly applyOp: {
-    mutate(
-      input: Omit<ApplyDocumentOpRequest, "userId" | "scope"> & {
-        scope?: { projects: "*" | string[] };
-      }
-    ): Promise<DocumentMutationOutcome>;
-  };
-  readonly applyBatch: {
-    mutate(
-      input: Omit<ApplyDocumentBatchRequest, "userId" | "scope"> & {
-        scope?: { projects: "*" | string[] };
-      }
-    ): Promise<DocumentMutationOutcome>;
-  };
-  readonly commitPatch: {
-    mutate(
-      input: Omit<CommitDocumentPatchRequest, "userId" | "scope"> & {
-        scope?: { projects: "*" | string[] };
-      }
-    ): Promise<DocumentMutationOutcome>;
-  };
-  readonly undo: {
-    mutate(
-      input: Omit<DocumentUndoRequest, "userId" | "scope"> & {
-        scope?: { projects: "*" | string[] };
-      }
-    ): Promise<DocumentMutationOutcome>;
-  };
-  readonly redo: {
-    mutate(
-      input: Omit<DocumentUndoRequest, "userId" | "scope"> & {
-        scope?: { projects: "*" | string[] };
-      }
-    ): Promise<DocumentMutationOutcome>;
-  };
-  readonly checkpoint: {
-    mutate(
-      input: Omit<DocumentCheckpointRequest, "userId" | "scope"> & {
-        scope?: { projects: "*" | string[] };
-      }
-    ): Promise<DocumentCheckpointOutcome>;
-  };
-  readonly uiHint: {
-    mutate(
-      input: Omit<DocumentUiHintRequest, "userId" | "scope"> & {
-        scope?: { projects: "*" | string[] };
-      }
-    ): Promise<{ ok: true }>;
-  };
-}
-
-function toMutableScope(
-  scope: { readonly projects: "*" | readonly string[] } | undefined
-): { projects: "*" | string[] } | undefined {
-  if (!scope) return undefined;
-  return {
-    projects: scope.projects === "*" ? "*" : [...scope.projects]
-  };
-}
-
-interface TrpcErrorDataShape {
-  readonly code?: unknown;
-  readonly apiCode?: unknown;
-  readonly conflictCode?: unknown;
-  readonly currentRevision?: unknown;
-  readonly currentUpdatedAt?: unknown;
-  readonly failedIndex?: unknown;
-  readonly details?: unknown;
-}
-
-/**
- * Normalizes a tRPC `documents.live.*` error shape into a typed error
- * consumable by `OptimisticDocumentSession` (preserving `conflictCode`,
- * `currentRevision`, `failedIndex`, and `details`).
- */
-export function extractTrpcLiveErrorMeta(error: unknown): {
-  readonly trpcCode?: string;
-  readonly conflictCode?: DocumentConflictCode;
-  readonly currentRevision?: number;
-  readonly currentUpdatedAt?: string;
-  readonly failedIndex?: number;
-  readonly details?: Record<string, unknown>;
-  readonly message: string;
-} {
-  const message = error instanceof Error ? error.message : String(error);
-  if (!isRecord(error)) {
-    return { message };
-  }
-  const data = isRecord(error["data"])
-    ? (error["data"] as TrpcErrorDataShape)
-    : undefined;
-  if (!data) {
-    return { message };
-  }
-  const trpcCode = isString(data.code) ? data.code : undefined;
-  const parsedConflict = documentConflictCodeSchema.safeParse(data.conflictCode);
-  const currentRevision =
-    typeof data.currentRevision === "number" ? data.currentRevision : undefined;
-  const currentUpdatedAt = isString(data.currentUpdatedAt)
-    ? data.currentUpdatedAt
-    : undefined;
-  const failedIndex =
-    typeof data.failedIndex === "number" ? data.failedIndex : undefined;
-  const details = isRecord(data.details) ? data.details : undefined;
-  return {
-    trpcCode,
-    conflictCode: parsedConflict.success ? parsedConflict.data : undefined,
-    currentRevision,
-    currentUpdatedAt,
-    failedIndex,
-    details,
-    message
-  };
-}
-
-/**
- * Maps a tRPC `documents.live.*` client error into the typed `DocumentBackendError`
- * subclass that `OptimisticDocumentSession` expects for 409 rebase, cross-user
- * undo prompts, 400 validation rollback, and 503 retry backoff.
- */
-export function mapTrpcLiveError(error: unknown): Error {
-  if (isDocumentBackendError(error)) {
-    return error;
-  }
-  const meta = extractTrpcLiveErrorMeta(error);
-  const details = meta.details as DocumentErrorDetails | undefined;
-  const baseOptions = {
-    ...(meta.currentRevision !== undefined && {
-      currentRevision: meta.currentRevision
-    }),
-    ...(meta.currentUpdatedAt !== undefined && {
-      currentUpdatedAt: meta.currentUpdatedAt
-    }),
-    ...(meta.failedIndex !== undefined && { failedIndex: meta.failedIndex }),
-    ...(details !== undefined && { details }),
-    cause: error
-  };
-
-  if (meta.conflictCode !== undefined || meta.trpcCode === "CONFLICT") {
-    return new DocumentConflictError(
-      meta.conflictCode ?? "revision_conflict",
-      meta.message,
-      baseOptions
-    );
-  }
-  switch (meta.trpcCode) {
-    case "BAD_REQUEST":
-      return new DocumentValidationError(meta.message, baseOptions);
-    case "FORBIDDEN":
-    case "UNAUTHORIZED":
-      return new DocumentForbiddenError(meta.message, baseOptions);
-    case "NOT_FOUND":
-      return new DocumentNotFoundError(meta.message, baseOptions);
-    case "PAYLOAD_TOO_LARGE":
-      return new DocumentPayloadTooLargeError(meta.message, baseOptions);
-    case "NOT_IMPLEMENTED":
-      return new DocumentUnsupportedError(meta.message, baseOptions);
-    case "SERVICE_UNAVAILABLE":
-    case "TIMEOUT":
-    case "INTERNAL_SERVER_ERROR":
-      return new DocumentUnavailableError(meta.message, baseOptions);
-    default:
-      return error instanceof Error ? error : new DocumentBackendError("unavailable", meta.message, baseOptions);
-  }
-}
-
-/**
- * Error mapper hook so callers can map tRPC client errors into
- * `@nodetool-ai/document-services` error classes cleanly.
- */
-export type TrpcErrorMapper = (error: unknown) => Error;
-
-/**
- * Creates a `DocumentBackend` backed by `trpcClient.documents.live.*`.
- */
-export function createTrpcDocumentBackend(
-  liveClient?: DocumentsLiveTrpcClient,
-  mapError: TrpcErrorMapper = mapTrpcLiveError
-): DocumentBackend {
-  const resolveClient = (): DocumentsLiveTrpcClient => {
-    if (liveClient) {
-      return liveClient;
-    }
-    const client = trpcClient as unknown as {
-      documents?: { live?: DocumentsLiveTrpcClient };
-    };
-    if (!client.documents?.live) {
-      throw new Error("tRPC documents.live client is unavailable");
-    }
-    return client.documents.live;
-  };
-
-  const wrap = async <T>(fn: () => Promise<T>): Promise<T> => {
-    try {
-      return await fn();
-    } catch (error) {
-      if (mapError) {
-        throw mapError(error);
-      }
-      throw error;
-    }
-  };
-
-  return {
-    getSnapshot<TDoc = unknown>(req: {
-      userId: string;
-      kind: LiveDocumentKind;
-      id: string;
-      scope?: { readonly projects: "*" | readonly string[] };
-    }): Promise<DocumentSnapshotResult<TDoc>> {
-      return wrap(async () => {
-        const result = await resolveClient().getSnapshot.query({
-          kind: req.kind,
-          id: req.id,
-          scope: toMutableScope(req.scope)
-        });
-        return result as DocumentSnapshotResult<TDoc>;
-      });
-    },
-
-    getDeltasSince(req): Promise<DocumentDeltasSinceResult> {
-      return wrap(() =>
-        resolveClient().getDeltasSince.query({
-          kind: req.kind,
-          id: req.id,
-          fromRevision: req.fromRevision,
-          scope: toMutableScope(req.scope)
-        })
-      );
-    },
-
-    applyOp(req): Promise<DocumentMutationOutcome> {
-      const { userId: _userId, scope, ...rest } = req;
-      return wrap(() =>
-        resolveClient().applyOp.mutate({
-          ...rest,
-          scope: toMutableScope(scope)
-        })
-      );
-    },
-
-    applyBatch(req): Promise<DocumentMutationOutcome> {
-      const { userId: _userId, scope, ...rest } = req;
-      return wrap(() =>
-        resolveClient().applyBatch.mutate({
-          ...rest,
-          scope: toMutableScope(scope)
-        })
-      );
-    },
-
-    commitPatch(req): Promise<DocumentMutationOutcome> {
-      const { userId: _userId, scope, ...rest } = req;
-      return wrap(() =>
-        resolveClient().commitPatch.mutate({
-          ...rest,
-          scope: toMutableScope(scope)
-        })
-      );
-    },
-
-    undo(req): Promise<DocumentMutationOutcome> {
-      const { userId: _userId, scope, ...rest } = req;
-      return wrap(() =>
-        resolveClient().undo.mutate({
-          ...rest,
-          scope: toMutableScope(scope)
-        })
-      );
-    },
-
-    redo(req): Promise<DocumentMutationOutcome> {
-      const { userId: _userId, scope, ...rest } = req;
-      return wrap(() =>
-        resolveClient().redo.mutate({
-          ...rest,
-          scope: toMutableScope(scope)
-        })
-      );
-    },
-
-    checkpoint(req): Promise<DocumentCheckpointOutcome> {
-      const { userId: _userId, scope, ...rest } = req;
-      return wrap(() =>
-        resolveClient().checkpoint.mutate({
-          ...rest,
-          scope: toMutableScope(scope)
-        })
-      );
-    },
-
-    async emitUiHint(req): Promise<void> {
-      const { userId: _userId, scope, ...rest } = req;
-      await wrap(() =>
-        resolveClient().uiHint.mutate({
-          ...rest,
-          scope: toMutableScope(scope)
-        })
-      );
-    },
-
-    saveLegacy(): Promise<never> {
-      return Promise.reject(
-        new Error("saveLegacy is unsupported on trpc live DocumentBackend")
-      );
-    }
-  };
-}
+export { createTrpcDocumentBackend } from "../editor_host/liveDocuments";
+export { mapTrpcLiveError, extractTrpcLiveErrorMeta, type DocumentsLiveTrpcClient, type TrpcErrorMapper } from "@nodetool-ai/editor-host-server";
 
 // ── Incremental Delta -> ReactFlow In-Place Patcher ─────────────────────────
 
@@ -1432,63 +1055,8 @@ export function applyWorkflowDeltaToState(
   };
 }
 
-// ── ResourceChangeUpdate -> DocumentChangeEvent Translation ─────────────────
-
-/**
- * Translates a WebSocket `resource_change` workflow frame into the canonical
- * `DocumentChangeEvent` expected by `OptimisticDocumentSession.handleChangeEvent`.
- */
-export function resourceChangeToDocumentChangeEvent(
-  update: ResourceChangeUpdate
-): DocumentChangeEvent | null {
-  if (update.resource_type !== "workflow" || !isString(update.resource?.id)) {
-    return null;
-  }
-  if (update.event !== "updated" && update.event !== "ui_hint") {
-    return null;
-  }
-
-  const hasLiveFields =
-    typeof update.revision === "number" ||
-    typeof update.base_revision === "number" ||
-    isString(update.mutation_id) ||
-    update.delta !== undefined ||
-    update.delta_omitted === true ||
-    update.history !== undefined ||
-    update.ui_hint !== undefined;
-
-  if (!hasLiveFields) {
-    return null;
-  }
-
-  const revision = typeof update.revision === "number" ? update.revision : 0;
-  const baseRevision =
-    typeof update.base_revision === "number"
-      ? update.base_revision
-      : Math.max(0, revision - 1);
-  const parsedTransition = documentTransitionTypeSchema.safeParse(
-    update.transition_type
-  );
-
-  return {
-    kind: "workflow",
-    id: update.resource.id,
-    revision,
-    baseRevision,
-    ...(parsedTransition.success && {
-      transitionType: parsedTransition.data
-    }),
-    ...(isString(update.mutation_id) && { mutationId: update.mutation_id }),
-    ...(isString(update.writer_instance) && {
-      writerInstance: update.writer_instance
-    }),
-    ...(update.delta !== undefined && {
-      delta: update.delta as DocumentDelta
-    }),
-    ...(update.delta_omitted === true && { deltaOmitted: true }),
-    ...(update.history !== undefined && { history: update.history }),
-    ...(update.ui_hint !== undefined && { uiHint: update.ui_hint })
-  };
+export function resourceChangeToDocumentChangeEvent(update: ResourceChangeUpdate): DocumentChangeEvent | null {
+  return toDocumentChange("workflow", update);
 }
 
 // ── WorkflowLiveSession Controller ──────────────────────────────────────────
@@ -1501,16 +1069,13 @@ export interface WorkflowLiveOpOptions {
   readonly nodeTypeContracts?: Readonly<Record<string, NodeTypeContract>>;
 }
 
-export interface WorkflowLiveSessionOptions {
+export interface WorkflowLiveSessionOptions extends WebSessionOptions {
   readonly workflowId: string;
   readonly initialWorkflow: Workflow;
   readonly initialRevision?: number;
   readonly initialHistory?: DocumentHistorySummary;
   readonly userId?: string;
   readonly editingInstance?: string;
-  readonly backend?: DocumentBackend;
-  readonly trpcLiveClient?: DocumentsLiveTrpcClient;
-  readonly mapTrpcError?: TrpcErrorMapper;
   readonly loadWorkflowCore?: () => Promise<WorkflowCoreModule>;
   readonly getMetadata?: () => Readonly<Record<string, NodeMetadata>>;
   readonly getNodes?: () => ReadonlyArray<{ id: string; type?: string }>;
@@ -1590,7 +1155,7 @@ export class WorkflowLiveSession {
   private latestHistory: DocumentHistorySummary;
   private latestRevision: number;
   private latestWorkflowEnvelope: Workflow;
-  private unregisterRegistry: (() => void) | null = null;
+  private release: (() => void) | null = null;
   private initError: Error | null = null;
   private recoveryError: Error | null = null;
   private undoMirrorInvalidated = false;
@@ -1606,9 +1171,8 @@ export class WorkflowLiveSession {
     this.editingInstance =
       options.editingInstance ??
       editingInstanceFor("workflow", options.workflowId);
-    this.backend =
-      options.backend ??
-      createTrpcDocumentBackend(options.trpcLiveClient, options.mapTrpcError);
+    const documents = webDocuments(options);
+    this.backend = documents;
     this.getMetadata =
       options.getMetadata ?? (() => useMetadataStore.getState().metadata);
     this.getNodes = options.getNodes;
@@ -1640,9 +1204,8 @@ export class WorkflowLiveSession {
       ? { ...options.initialHistory }
       : { ...EMPTY_DOCUMENT_HISTORY_SUMMARY };
 
-    this.unregisterRegistry = registerWorkflowLiveSession(
-      this.workflowId,
-      this
+    this.release = subscribeSession(
+      documents.subscribe.bind(documents), "workflow", this.workflowId, this
     );
 
     const loadCore = options.loadWorkflowCore ?? loadWorkflowWasmModule;
@@ -1750,7 +1313,6 @@ export class WorkflowLiveSession {
       },
       checkpoint: (req) => raw.checkpoint(req),
       emitUiHint: (req) => raw.emitUiHint(req),
-      saveLegacy: (req) => raw.saveLegacy(req)
     };
   }
 
@@ -1862,7 +1424,6 @@ export class WorkflowLiveSession {
     initialWorkflow: Workflow,
     fetchInitialSnapshot: boolean
   ): Promise<void> {
-    ensureLiveWebSocketConnection();
 
     let baseDoc = normalizeWorkflowForLive(initialWorkflow).workflow;
     let baseRevision = this.latestRevision;
@@ -1888,8 +1449,8 @@ export class WorkflowLiveSession {
       this.initError = error;
       const buffered = this.bufferedActions.splice(0, this.bufferedActions.length);
       this.disposed = true;
-      this.unregisterRegistry?.();
-      this.unregisterRegistry = null;
+      this.release?.();
+      this.release = null;
       this.onInitError?.(error, buffered);
       this.emitStateChange();
       return;
@@ -1937,8 +1498,8 @@ export class WorkflowLiveSession {
       this.initError = error;
       const buffered = this.bufferedActions.splice(0, this.bufferedActions.length);
       this.disposed = true;
-      this.unregisterRegistry?.();
-      this.unregisterRegistry = null;
+      this.release?.();
+      this.release = null;
       this.onInitError?.(error, buffered);
       this.emitStateChange();
       return;
@@ -2540,8 +2101,8 @@ export class WorkflowLiveSession {
     }
     this.disposed = true;
     this.bufferedActions.length = 0;
-    this.unregisterRegistry?.();
-    this.unregisterRegistry = null;
+    this.release?.();
+    this.release = null;
     this.session?.dispose();
     this.session = null;
     this.handle?.dispose();
@@ -2553,65 +2114,4 @@ export function createWorkflowLiveSession(
   options: WorkflowLiveSessionOptions
 ): WorkflowLiveSession {
   return new WorkflowLiveSession(options);
-}
-
-// ── Active Live Workflow Session Registry (for ResourceChangeBus WS routing) ─
-
-const activeWorkflowLiveSessions = new Map<string, WorkflowLiveSession>();
-
-export function registerWorkflowLiveSession(
-  workflowId: string,
-  session: WorkflowLiveSession
-): () => void {
-  activeWorkflowLiveSessions.set(workflowId, session);
-  return () => {
-    if (activeWorkflowLiveSessions.get(workflowId) === session) {
-      activeWorkflowLiveSessions.delete(workflowId);
-    }
-  };
-}
-
-export function getWorkflowLiveSession(
-  workflowId: string
-): WorkflowLiveSession | undefined {
-  return activeWorkflowLiveSessions.get(workflowId);
-}
-
-/**
- * Triggers authoritative catch-up reconciliation on an active live workflow
- * session (used for unversioned `resource_change` updates).
- */
-export function reconcileWorkflowLiveSession(workflowId: string): boolean {
-  const session = activeWorkflowLiveSessions.get(workflowId);
-  if (!session || session.isDisposed()) {
-    return false;
-  }
-  void session.reconcile();
-  return true;
-}
-
-/** Reconciles every active workflow live session (used after WS reconnect). */
-export async function reconcileAllWorkflowLiveSessions(): Promise<void> {
-  const sessions = Array.from(activeWorkflowLiveSessions.values()).filter(
-    (s) => !s.isDisposed()
-  );
-  await Promise.allSettled(sessions.map((s) => s.reconcile()));
-}
-
-/**
- * Routes an incoming WebSocket `resource_change` event to an active
- * `WorkflowLiveSession`, returning `true` when the live session handled it
- * (bypassing `workflowMerge.ts` and full-workflow reloads).
- */
-export function dispatchWorkflowLiveResourceChange(
-  update: ResourceChangeUpdate
-): boolean {
-  if (update.resource_type !== "workflow" || !isString(update.resource?.id)) {
-    return false;
-  }
-  const session = activeWorkflowLiveSessions.get(update.resource.id);
-  if (!session || session.isDisposed()) {
-    return false;
-  }
-  return session.handleResourceChange(update);
 }

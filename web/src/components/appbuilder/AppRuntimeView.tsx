@@ -6,10 +6,10 @@ import AppInstanceManager from "./AppInstanceManager";
 import AppRunHistory from "./AppRunHistory";
 import type { ServerAppInstance } from "./runtime/appInstanceApi";
 import { Render, type Data } from "@puckeditor/core";
-import "@puckeditor/core/puck.css";
+import "../../styles/vendor/puck.css";
 
 import type { JsScriptDocument } from "@nodetool-ai/protocol/api-schemas/js-scripts.js";
-import type { runJsScript } from "../jsScript/runJsScript";
+import type { runJsScript } from "../../editor_host/jsScript/runJsScript";
 import {
   chatAppLayout,
   type ApplicationDocument

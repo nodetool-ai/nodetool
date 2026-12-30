@@ -3,12 +3,12 @@
  * timeline draft per merge unit (ADR 0001).
  */
 import { describe, expect, it, beforeEach, jest } from "@jest/globals";
-import { renderHook } from "@testing-library/react";
+import { renderHook } from "../../../test-utils/renderTimeline";
 import { act } from "react";
 
 import { handleDocumentResourceChange } from "../../../stores/documentSync";
 import { useConflictStore } from "../../../stores/ConflictStore";
-import { useTimelineStore } from "../../../stores/timeline/TimelineStore";
+import { useTimelineStore } from "../../../editor_host/timeline/TimelineStore";
 import type { TimelineClip, TimelineSequence } from "@nodetool-ai/timeline";
 
 jest.mock("../../../trpc/client", () => ({
@@ -22,9 +22,9 @@ jest.mock("../../../trpc/client", () => ({
 }));
 
 import { trpc, trpcClient } from "../../../trpc/client";
-import { useTimelineExternalSync } from "../useTimelineExternalSync";
-import { useTimelineAutosave } from "../useTimelineAutosave";
-import { getTimelineTemporal } from "../../../stores/timeline/TimelineInstance";
+import { useTimelineExternalSync } from "@nodetool-ai/timeline-editor/hooks/useTimelineExternalSync";
+import { useTimelineAutosave } from "@nodetool-ai/timeline-editor/hooks/useTimelineAutosave";
+import { getTimelineTemporal } from "../../../editor_host/timeline/TimelineInstance";
 
 const getQuery = trpcClient.timeline.get.query as jest.Mock;
 const updateMutate = trpcClient.timeline.update.mutate as jest.Mock;

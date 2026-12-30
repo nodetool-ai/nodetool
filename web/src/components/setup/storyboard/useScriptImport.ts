@@ -21,10 +21,10 @@ import { useTranslation } from "react-i18next";
 import type { Screenplay } from "@nodetool-ai/protocol";
 
 import { restFetch } from "../../../lib/rest-fetch";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 import { promptForMissingRuntimePackage } from "../../../stores/RuntimePackagePromptStore";
 import { setImportSource } from "../../../lib/storyboard/importSource";
-import { parseFdx } from "../../../lib/storyboard/parseFdx";
+import { parseFdx } from "@nodetool-ai/storyboard-editor/parsers";
 
 /** What the file picker offers. FDX never reaches the route. */
 export const SCRIPT_ACCEPT = ".pdf,.docx,.fdx,application/pdf";

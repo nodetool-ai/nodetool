@@ -1,0 +1,258 @@
+.root,
+.composer {
+	--nt-board-surface: var(--semantic-color-background-surface);
+	--nt-board-canvas: var(--semantic-color-background-canvas);
+	--nt-board-ink: var(--semantic-color-text-primary);
+	--nt-board-secondary: var(--semantic-color-text-secondary);
+	--nt-board-line: var(--semantic-color-border-secondary);
+	--nt-board-accent: var(--semantic-color-text-message-sender-1);
+	--nt-board-s: var(--semantic-dimension-space-gap-small);
+	--nt-board-xs: var(--semantic-dimension-space-gap-x-small);
+	--nt-board-gap: var(--semantic-dimension-space-gap-large);
+	--nt-board-round: var(--semantic-dimension-radius-medium);
+	--nt-board-shadow: 0 2px 6px color-mix(in srgb, var(--nt-board-ink) 8%, transparent);
+
+	--nt-canvas-surface: var(--nt-board-surface);
+	--nt-canvas-bg: var(--nt-board-canvas);
+	--nt-canvas-ink: var(--nt-board-ink);
+	--nt-canvas-dot: var(--nt-board-ink);
+	--nt-canvas-line: var(--nt-board-line);
+	--nt-canvas-accent: var(--nt-board-accent);
+	--nt-canvas-focus: var(--semantic-color-focus-ring);
+	--nt-canvas-font-family: var(--semantic-font-family-ui);
+	--nt-canvas-radius: var(--nt-board-round);
+	--nt-canvas-radius-sm: var(--semantic-dimension-radius-small);
+	--nt-canvas-space-sm: var(--nt-board-s);
+	--nt-canvas-space-lg: var(--nt-board-gap);
+	--nt-canvas-shadow: var(--nt-board-shadow);
+	--nt-canvas-handle-size: 1rem;
+}
+.root {
+	position: relative;
+	display: flex;
+	flex: 1;
+	min-block-size: 0;
+	min-inline-size: 0;
+	overflow: hidden;
+	color: var(--nt-board-ink);
+	background: var(--nt-board-canvas);
+	font-family: var(--semantic-font-family-ui);
+	isolation: isolate;
+	container-type: inline-size;
+}
+
+.workspace {
+	display: flex;
+	flex: 1;
+	flex-direction: column;
+	min-inline-size: 0;
+	min-block-size: 0;
+}
+.group,
+.toolbar,
+.zoom,
+.actions {
+	display: flex;
+	align-items: center;
+	gap: var(--nt-board-xs);
+	flex-shrink: 0;
+	border: 0;
+	margin: 0;
+	padding: 0;
+}
+.toolbar {
+	background: var(--nt-board-surface);
+	border-block-end: 1px solid var(--nt-board-line);
+	padding: var(--nt-board-xs) var(--nt-board-s);
+	flex-wrap: wrap;
+	overflow-x: auto;
+	max-block-size: 32%;
+	scrollbar-width: thin;
+}
+.rule {
+	block-size: 1.25em;
+	inline-size: 1px;
+	background: var(--nt-board-line);
+	margin-inline: var(--nt-board-xs);
+}
+.zoom {
+	position: absolute;
+	inset-block-end: var(--nt-board-gap);
+	inset-inline-end: var(--nt-board-gap);
+	padding: var(--nt-board-xs);
+	background: var(--nt-board-surface);
+	border: 1px solid var(--nt-board-line);
+	box-shadow: var(--nt-board-shadow);
+	border-radius: var(--nt-board-round);
+}
+.percent,
+.retry,
+.error button {
+	background: none;
+	border: 0;
+	cursor: pointer;
+	font: inherit;
+	color: inherit;
+}
+.percent {
+	font-variant-numeric: tabular-nums;
+	min-inline-size: 4.5em;
+}
+.root [data-color="neutral"],
+.composer[data-color="neutral"],
+.composer [data-color="neutral"] {
+	--nt-board-tint: var(--nt-board-secondary);
+	--nt-canvas-tint: var(--nt-board-tint);
+}
+.root [data-color="yellow"],
+.composer[data-color="yellow"],
+.composer [data-color="yellow"] {
+	--nt-board-tint: var(--semantic-color-text-message-sender-6);
+	--nt-canvas-tint: var(--nt-board-tint);
+}
+.root [data-color="blue"],
+.composer[data-color="blue"],
+.composer [data-color="blue"] {
+	--nt-board-tint: var(--semantic-color-text-message-sender-1);
+	--nt-canvas-tint: var(--nt-board-tint);
+}
+.root [data-color="green"],
+.composer[data-color="green"],
+.composer [data-color="green"] {
+	--nt-board-tint: var(--semantic-color-text-message-sender-3);
+	--nt-canvas-tint: var(--nt-board-tint);
+}
+.root [data-color="pink"],
+.composer[data-color="pink"],
+.composer [data-color="pink"] {
+	--nt-board-tint: var(--semantic-color-text-message-sender-2);
+	--nt-canvas-tint: var(--nt-board-tint);
+}
+.root [data-color="purple"],
+.composer[data-color="purple"],
+.composer [data-color="purple"] {
+	--nt-board-tint: var(--semantic-color-text-message-sender-4);
+	--nt-canvas-tint: var(--nt-board-tint);
+}
+.swatch {
+	display: block;
+	background: var(--nt-board-tint);
+	border: 2px solid var(--nt-board-surface);
+	border-radius: var(--semantic-dimension-radius-full);
+	width: 1.5rem;
+	height: 1.5rem;
+	cursor: pointer;
+}
+.swatch[aria-pressed="true"] {
+	outline: 1px solid var(--nt-board-tint);
+}
+.swatch:focus-visible {
+	outline: 2px solid var(--semantic-color-focus-ring);
+	outline-offset: -2px;
+}
+.stage {
+	position: relative;
+	flex: 1;
+	min-block-size: 0;
+}
+.empty strong {
+	font-size: 1.15rem;
+	font-weight: 600;
+}
+.empty p {
+	margin: var(--nt-board-s) 0 0;
+	text-wrap: balance;
+}
+.muted,
+.empty p {
+	color: var(--nt-board-secondary);
+}
+.composer {
+	width: 100%;
+	padding: var(--nt-board-gap);
+	box-sizing: border-box;
+	border: 1px solid var(--nt-board-line);
+	border-block-start: 3px solid var(--nt-board-tint);
+	border-radius: var(--nt-board-round);
+	background: var(--nt-board-surface);
+	box-shadow: var(--nt-board-shadow);
+}
+.reader {
+	white-space: pre-wrap;
+	overflow-wrap: anywhere;
+	user-select: text;
+}
+.composer textarea {
+	display: block;
+	width: 100%;
+	min-height: 7rem;
+	box-sizing: border-box;
+	margin-block: var(--nt-board-gap);
+	font: inherit;
+	color: inherit;
+	background: var(--nt-board-canvas);
+	border: 1px solid var(--nt-board-line);
+	border-radius: var(--semantic-dimension-radius-small);
+	padding: var(--nt-board-s);
+	resize: vertical;
+}
+.actions {
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: var(--nt-board-s);
+}
+.actions > .group {
+	margin-inline-end: auto;
+}
+.toolbar fieldset[aria-disabled="true"] {
+	opacity: 0.62;
+}
+.feedback {
+	margin-block: var(--nt-board-s);
+}
+.error {
+	position: absolute;
+	inset-block-end: var(--nt-board-gap);
+	inset-inline-start: var(--nt-board-gap);
+	max-width: calc(100% - var(--nt-board-gap) * 2);
+	background: var(--nt-board-surface);
+	border: 1px solid var(--nt-board-line);
+	padding: var(--nt-board-s);
+	border-radius: var(--nt-board-round);
+}
+
+.toolbar .group {
+	min-inline-size: 0;
+	flex-wrap: wrap;
+}
+.toolbar .group > button {
+	min-block-size: 2rem;
+	min-inline-size: 2rem;
+}
+@container (max-width: 32rem) {
+	.toolbar {
+		gap: 0;
+		justify-content: center;
+	}
+	.toolbar > .group {
+		gap: 0;
+		justify-content: center;
+		max-inline-size: 100%;
+	}
+	.noteLabel,
+	.toolbar .rule {
+		display: none;
+	}
+	.toolbar .group > button {
+		min-inline-size: 1.9rem;
+		min-block-size: 2.25rem;
+	}
+	.toolbar .group > .swatch {
+		min-inline-size: 1.5rem;
+		min-block-size: 1.5rem;
+	}
+	.zoom {
+		inset-block-end: var(--nt-board-s);
+		inset-inline-end: var(--nt-board-s);
+	}
+}

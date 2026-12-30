@@ -22,8 +22,7 @@ import { useColorScheme } from "@mui/material/styles";
 import AddIcon from "@mui/icons-material/AddOutlined";
 import RestartAltIcon from "@mui/icons-material/RestartAlt";
 
-import "@xyflow/react/dist/style.css";
-import "../../../styles/vars.css";
+import "../../../styles/bootstrap.css";
 import "../../../styles/base.css";
 
 import { queryClient } from "../../../queryClient";

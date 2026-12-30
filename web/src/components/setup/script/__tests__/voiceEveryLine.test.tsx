@@ -20,19 +20,19 @@ jest.mock("../../../../lib/websocket/rpcRequest", () => ({
 
 // The bridge also wires the timeline handoff and the storyboard derive, both
 // of which reach tRPC; neither is exercised here.
-jest.mock("../../../../hooks/script/useAssembleScriptTimeline", () => ({
+jest.mock("../../../../editor_host/script/useAssembleScriptTimeline", () => ({
   useAssembleScriptTimeline: () => ({ assemble: jest.fn(), assembling: false, error: null })
 }));
-jest.mock("../../../../hooks/script/useDeriveStoryboard", () => ({
+jest.mock("../../../../editor_host/useDeriveStoryboard", () => ({
   useDeriveStoryboard: () => ({ derive: jest.fn(), deriving: false, error: null })
 }));
 
 import { FrontendToolRegistry } from "../../../../lib/tools/frontendTools";
 import "../../../../lib/tools/builtin/script";
-import { useScriptAgentBridge } from "../../../../hooks/script/useScriptAgentBridge";
-import { useScriptStore } from "../../../../stores/script/ScriptStore";
+import { useScriptAgentBridge } from "../../../../editor_host/script/useScriptAgentBridge";
+import { useScriptStore } from "../../../../editor_host/script/ScriptStore";
 import useGlobalChatStore from "../../../../stores/GlobalChatStore";
-import { readVoicingRun } from "../../../../stores/script/scriptVoicing";
+import { readVoicingRun } from "../../../../editor_host/script/scriptVoicing";
 
 const SCRIPT_ID = "s-tools";
 

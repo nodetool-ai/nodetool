@@ -1,41 +1,61 @@
 /**
  * Draws the board as a picture for the agent. It reads the document, not the
  * DOM, so it can also show items outside the view. Geometry comes from
- * `layout.ts`, which the on-screen nodes use too: a circle must land on the
- * same pixels in both.
+ * `layout.ts`, `inkCurve.ts`, `edgeLayout.ts`, and `tagLayout.ts`, which the
+ * on-screen nodes use too: a circle must land on the same pixels in both.
  *
- * The number tags are drawn last, at a fixed pixel size, beside the items.
- * Captures are for reading. No image model ever gets one.
+ * The number tags are drawn last, using the shared viewport-CSS-pixel layout
+ * scaled by the output-to-viewport pixel ratio. Captures are for reading. No
+ * image model ever gets one.
  */
 
 import { isCanvasItemHidden, type CreativeCanvasState } from "./CreativeCanvasStore";
 import { computeStripLayout } from "./StoryboardStripNode";
 import { sanitizeSvg } from "./SvgNodeView";
 import { resolveShotInfo } from "./canvasRemarks";
+import { computeLaterResults, planVisibleEdges } from "./edgeLayout";
+import { INK_WIDTH, traceInkCurve } from "@nodetool-ai/canvas-core/inkCurve";
 import {
   absoluteRect,
-  arrowGeometry,
+  absoluteRects,
   boundsOf,
   coverCrop,
   intersects,
   pictureRect,
   pinLine,
+  sortPaintOrder,
   type Rect,
   WORDS_HEIGHT,
   strokeWordsBox
 } from "./layout";
 import { getMediaUrl, loadImage } from "./mediaStore";
+import {
+  layoutTags,
+  resolveTagLayoutZoom,
+  TAG_FONT_SIZE,
+  TAG_HEIGHT,
+  tagAnchors,
+  type PlacedTag,
+  type TagAnchor
+} from "./tagLayout";
 import { describeTake } from "./takes";
 import type { CanvasItem, InkColor, InkItem, LinkedItem, SvgItem } from "./types";
-import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore } from "../../editor_host/storyboard/StoryboardStore";
 import { assetLocator } from "../../utils/mediaRef";
 import { resolveMediaUri } from "../../utils/resolveMediaUri";
+
+export { TAG_HEIGHT, tagAnchors, type TagAnchor };
 
 export type CaptureState = Pick<
   CreativeCanvasState,
   "items" | "relationships" | "tags" | "selectedIds" | "frame"
 > &
-  Partial<Pick<CreativeCanvasState, "itemsById" | "hiddenParentIds">>;
+  Partial<
+    Pick<
+      CreativeCanvasState,
+      "itemsById" | "hiddenParentIds" | "requests" | "viewport"
+    >
+  >;
 
 const visibleItemsOf = (
   state: Pick<CaptureState, "items" | "itemsById" | "hiddenParentIds">
@@ -79,9 +99,6 @@ const SELECTED = "#4aa3ff";
 const TAG = { fill: "#ffe600", text: "#000000" };
 
 const FONT = "Inter, sans-serif";
-export const TAG_HEIGHT = 20;
-/** Below this size on the picture an item is too small to need a name. */
-const MIN_TAGGED_EDGE = 24;
 
 export const Z_ORDER: Record<CanvasItem["type"], number> = {
   frame: 0,
@@ -99,121 +116,35 @@ export const Z_ORDER: Record<CanvasItem["type"], number> = {
 
 /* ----------------------------------------------------------------- tags */
 
-export interface TagAnchor {
-  id: string;
-  tag: number;
-  /** Top-left corner of the item in pixels of the picture or the screen. */
-  x: number;
-  y: number;
-}
-
-/**
- * Which items carry a number at this zoom, and where. Groups and selected
- * items always do; the rest only when they are large enough to point at.
- */
-export const tagAnchors = (
-  state: Pick<
-    CaptureState,
-    "items" | "itemsById" | "hiddenParentIds" | "relationships" | "tags" | "selectedIds"
-  >,
-  region: Rect,
-  scale: number
-): TagAnchor[] => {
-  const visibleItems = visibleItemsOf(state);
-  const selected = new Set(state.selectedIds);
-  const byId = new Map(visibleItems.map((item) => [item.id, item]));
-  const anchors: TagAnchor[] = [];
-  const push = (id: string, x: number, y: number): void => {
-    const tag = state.tags[id];
-    if (tag !== undefined) {
-      anchors.push({ id, tag, x: (x - region.x) * scale, y: (y - region.y) * scale });
-    }
-  };
-  for (const item of visibleItems) {
-    const rect = absoluteRect(item, visibleItems);
-    if (!intersects(rect, region)) {
-      continue;
-    }
-    if (item.type === "ink") {
-      // Only strokes with words get a name; handwriting would bury the board.
-      if (item.text) {
-        // Level with the words, on the side away from the stroke: above them
-        // it could cover the words of the next stroke.
-        const words = strokeWordsBox(item, visibleItems);
-        const tag = state.tags[item.id];
-        if (tag !== undefined) {
-          const left = (rect.x + words.x - region.x) * scale;
-          const middle = (rect.y + words.y + words.height / 2 - region.y) * scale;
-          anchors.push({
-            id: item.id,
-            tag,
-            x:
-              words.side === "left"
-                ? left - String(tag).length * 9 - 14
-                : left + words.width * scale + 2,
-            y: middle + TAG_HEIGHT / 2 + 2
-          });
-        }
-      }
-      continue;
-    }
-    const large = Math.min(rect.width, rect.height) * scale >= MIN_TAGGED_EDGE;
-    if (
-      large ||
-      selected.has(item.id) ||
-      item.type === "frame" ||
-      item.type === "storyboard-strip"
-    ) {
-      push(item.id, rect.x, rect.y);
-    }
-  }
-  for (const rel of state.relationships) {
-    const source = byId.get(rel.source);
-    const target = byId.get(rel.target);
-    if (rel.type !== "annotation" || !source || !target) {
-      continue;
-    }
-    const { label } = arrowGeometry(
-      absoluteRect(source, visibleItems),
-      absoluteRect(target, visibleItems)
-    );
-    if (intersects({ ...label, width: 0, height: 0 }, region)) {
-      push(rel.id, label.x, label.y - 10);
-    }
-  }
-  return anchors;
-};
-
 const drawTags = (
   ctx: CanvasRenderingContext2D,
-  anchors: TagAnchor[],
-  size: { width: number; height: number }
+  placed: readonly PlacedTag[],
+  pixelRatio: number
 ): void => {
-  ctx.font = `700 14px ${FONT}`;
+  const safeRatio =
+    Number.isFinite(pixelRatio) && pixelRatio > 0 ? pixelRatio : 1;
+  ctx.font = `700 ${TAG_FONT_SIZE * safeRatio}px ${FONT}`;
   ctx.textBaseline = "middle";
-  ctx.textAlign = "left";
-  const placed: Rect[] = [];
-  for (const anchor of anchors) {
-    const text = String(anchor.tag);
-    const width = ctx.measureText(text).width + 10;
-    // Outside the item, unless its corner is out of the picture.
-    const box: Rect = {
-      x: Math.min(Math.max(anchor.x, 0), size.width - width),
-      y: Math.min(Math.max(anchor.y - TAG_HEIGHT - 2, 0), size.height - TAG_HEIGHT),
-      width,
-      height: TAG_HEIGHT
-    };
-    for (let i = 0; i < 6 && placed.some((other) => intersects(box, other)); i++) {
-      box.x += width + 2;
-    }
-    placed.push(box);
+  ctx.textAlign = "center";
+  const border = Math.max(1, safeRatio);
+
+  for (const box of placed) {
+    const x = box.x * safeRatio;
+    const y = box.y * safeRatio;
+    const width = box.width * safeRatio;
+    const height = box.height * safeRatio;
     ctx.fillStyle = TAG.fill;
-    ctx.fillRect(box.x, box.y, box.width, box.height);
+    ctx.fillRect(x, y, width, height);
     ctx.strokeStyle = TAG.text;
-    ctx.lineWidth = 1;
-    ctx.strokeRect(box.x + 0.5, box.y + 0.5, box.width - 1, box.height - 1);
+    ctx.lineWidth = border;
+    ctx.strokeRect(
+      x + border * 0.5,
+      y + border * 0.5,
+      Math.max(0, width - border),
+      Math.max(0, height - border)
+    );
     ctx.fillStyle = TAG.text;
-    ctx.fillText(text, box.x + 5, box.y + TAG_HEIGHT / 2 + 1);
+    ctx.fillText(String(box.tag), x + width / 2, y + height / 2 + safeRatio * 0.5);
   }
 };
 
@@ -384,21 +315,13 @@ const strokePoints = (
   ink: InkItem,
   origin: { x: number; y: number }
 ): void => {
-  if (ink.points.length < 2) {
+  if (!traceInkCurve(ctx, ink.points, origin)) {
     return;
   }
   ctx.strokeStyle = INK[ink.color ?? "red"];
-  ctx.lineWidth = 4;
+  ctx.lineWidth = INK_WIDTH;
   ctx.lineCap = "round";
   ctx.lineJoin = "round";
-  ctx.beginPath();
-  ink.points.forEach(([px, py], index) => {
-    if (index === 0) {
-      ctx.moveTo(origin.x + px, origin.y + py);
-    } else {
-      ctx.lineTo(origin.x + px, origin.y + py);
-    }
-  });
   ctx.stroke();
 };
 
@@ -417,11 +340,12 @@ const LINKED_LABEL: Record<LinkedItem["kind"], string> = {
 const drawItem = (
   ctx: CanvasRenderingContext2D,
   state: CaptureState,
+  rects: ReadonlyMap<string, Rect>,
   item: CanvasItem,
   picture: HTMLImageElement | undefined
 ): void => {
   const colors = state.frame.dark ? DARK : LIGHT;
-  const rect = absoluteRect(item, state.items);
+  const rect = rects.get(item.id) ?? absoluteRect(item, state.items);
   const status = "status" in item ? item.status : undefined;
   ctx.globalAlpha = status === "set_aside" ? 0.32 : 1;
 
@@ -603,46 +527,63 @@ const drawItem = (
   }
 };
 
-const drawArrows = (ctx: CanvasRenderingContext2D, state: CaptureState): void => {
-  const byId = new Map(state.items.map((item) => [item.id, item]));
+const drawArrows = (
+  ctx: CanvasRenderingContext2D,
+  state: CaptureState,
+  rects: ReadonlyMap<string, Rect>,
+  fullItemsById: Readonly<Record<string, CanvasItem>>
+): void => {
   const colors = state.frame.dark ? DARK : LIGHT;
-  for (const rel of state.relationships) {
-    const source = byId.get(rel.source);
-    const target = byId.get(rel.target);
-    if (rel.type !== "annotation" || !source || !target) {
-      continue;
-    }
-    const { start, control, end, label } = arrowGeometry(
-      absoluteRect(source, state.items),
-      absoluteRect(target, state.items)
-    );
-    ctx.strokeStyle = INK.red;
-    ctx.fillStyle = INK.red;
-    ctx.lineWidth = 3;
+  const laterResults = computeLaterResults(state.requests, fullItemsById);
+  const edges = planVisibleEdges({
+    relationships: state.relationships,
+    absoluteRects: rects,
+    selectedItemIds: new Set(state.selectedIds),
+    laterResults
+  });
+
+  for (const edge of edges) {
+    const { start, control, end, labelPos, label, history } = edge;
+    const strokeColor = history ? colors.muted : INK.red;
+    const arrowLength = history ? 10 : 14;
+    const tipExtend = history ? 2 : 4;
+
+    ctx.save();
+    ctx.strokeStyle = strokeColor;
+    ctx.fillStyle = strokeColor;
+    ctx.lineWidth = history ? 1.5 : 3;
     ctx.lineCap = "round";
+    ctx.globalAlpha = history ? 0.7 : 1;
+    if (history) {
+      ctx.setLineDash?.([4, 6]);
+    }
     ctx.beginPath();
     ctx.moveTo(start.x, start.y);
     ctx.quadraticCurveTo(control.x, control.y, end.x, end.y);
     ctx.stroke();
+
+    if (history) {
+      ctx.setLineDash?.([]);
+    }
     const angle = Math.atan2(end.y - control.y, end.x - control.x);
     ctx.beginPath();
-    ctx.moveTo(end.x + 4 * Math.cos(angle), end.y + 4 * Math.sin(angle));
+    ctx.moveTo(end.x + tipExtend * Math.cos(angle), end.y + tipExtend * Math.sin(angle));
     for (const side of [-1, 1]) {
       ctx.lineTo(
-        end.x - 14 * Math.cos(angle + side * 0.45),
-        end.y - 14 * Math.sin(angle + side * 0.45)
+        end.x - arrowLength * Math.cos(angle + side * 0.45),
+        end.y - arrowLength * Math.sin(angle + side * 0.45)
       );
     }
     ctx.closePath();
     ctx.fill();
-    if (rel.label) {
-      drawLabel(
-        ctx,
-        rel.label,
-        label.x,
-        label.y,
-        { color: colors.text, fill: colors.panel, border: INK.red }
-      );
+    ctx.restore();
+
+    if (label) {
+      drawLabel(ctx, label, labelPos.x, labelPos.y, {
+        color: history ? colors.muted : colors.text,
+        fill: colors.panel,
+        border: history ? colors.border : INK.red
+      });
     }
   }
 };
@@ -657,6 +598,11 @@ export interface CaptureOptions {
   /** Largest enlargement, so a small item is not blown up without gain. */
   maxScale?: number;
   tags?: boolean;
+  /**
+   * Optional viewport CSS zoom when tag placement should match a specific
+   * screen zoom regardless of capture output scale.
+   */
+  viewportZoom?: number;
 }
 
 export const captureScale = ({ region, maxEdge, maxScale = 2 }: CaptureOptions): number =>
@@ -668,12 +614,23 @@ export const captureBoard = async (
 ): Promise<HTMLCanvasElement> => {
   const { region, tags = true } = options;
   const scale = captureScale(options);
+  const fullItemsById =
+    state.itemsById ??
+    Object.fromEntries(state.items.map((item) => [item.id, item]));
   const allVisible = visibleItemsOf(state);
   const visibleState: CaptureState = { ...state, items: allVisible };
+  const rects = absoluteRects(allVisible);
+  // Sort the full visible-model item list BEFORE culling off-screen items so
+  // descendants whose parents are off-screen keep the exact paint order of `<CanvasStage>`.
+  const sortedVisible = sortPaintOrder(
+    allVisible.map((item) => ({ ...item, z: Z_ORDER[item.type] }))
+  );
   // Captions, labels and leader lines reach outside their item's rectangle.
-  const visible = allVisible
-    .filter((item) => intersects(absoluteRect(item, allVisible), region, 60) || item.type === "note")
-    .sort((a, b) => Z_ORDER[a.type] - Z_ORDER[b.type]);
+  const visible = sortedVisible.filter(
+    (item) =>
+      intersects(rects.get(item.id) ?? absoluteRect(item, allVisible), region, 60) ||
+      item.type === "note"
+  );
   const pictures = await loadPictures(visible);
 
   const canvas = document.createElement("canvas");
@@ -688,12 +645,26 @@ export const captureBoard = async (
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.setTransform(scale, 0, 0, scale, -region.x * scale, -region.y * scale);
   for (const item of visible) {
-    drawItem(ctx, visibleState, item, pictures.get(item.id));
+    drawItem(ctx, visibleState, rects, item, pictures.get(item.id));
   }
-  drawArrows(ctx, visibleState);
+  drawArrows(ctx, visibleState, rects, fullItemsById);
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   if (tags) {
-    drawTags(ctx, tagAnchors(visibleState, region, scale), canvas);
+    const layoutZoom = resolveTagLayoutZoom({
+      region,
+      captureScale: scale,
+      explicitViewportZoom: options.viewportZoom,
+      stateViewportZoom: state.viewport?.zoom,
+      frame: state.frame
+    });
+    const viewportSize = {
+      width: region.width * layoutZoom,
+      height: region.height * layoutZoom
+    };
+    const anchors = tagAnchors(visibleState, region, layoutZoom);
+    const placed = layoutTags(anchors, viewportSize);
+    const pixelRatio = scale / layoutZoom;
+    drawTags(ctx, placed, pixelRatio);
   }
   return canvas;
 };

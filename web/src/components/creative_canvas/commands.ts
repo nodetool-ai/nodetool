@@ -16,16 +16,12 @@ import {
   isImageUploadActive
 } from "./imageUploadState";
 import {
-  FRAME_HEADER,
-  FRAME_PADDING,
   GRID_GAP,
   absoluteRect,
   boundsOf,
-  contains,
   fitSize,
   newId,
-  placeItemBeside,
-  placePinnedNote
+  placeItemBeside
 } from "./layout";
 import { getMediaFile, loadImage, putMediaWithUrl } from "./mediaStore";
 import { createStoryboardStripItem } from "./openStoryboardCanvas";
@@ -35,102 +31,57 @@ import {
   trackInFlightImageUpload
 } from "./placeInShot";
 import { computeStripLayout, storyboardShotNodeId } from "./StoryboardStripNode";
-import { boardToDocument } from "../../hooks/storyboard/useStoryboardServerSync";
+import {
+  blankStoryboardFields,
+  type StoryboardBoard
+} from "@nodetool-ai/storyboard-editor/store";
+import { boardToDocument } from "@nodetool-ai/storyboard-editor/sync";
 import { newDocumentId } from "../../lib/newDocumentId";
 import { useAssetStore } from "../../stores/AssetStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
-import {
-  blankStoryboardFields,
-  useStoryboardStore,
-  type StoryboardBoard
-} from "../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore } from "../../editor_host/storyboard/StoryboardStore";
 import { creationProjectId } from "../../stores/WorkspaceTabsStore";
 import { trpcClient } from "../../trpc/client";
 import { getErrorMessage } from "../../utils/errorHandling";
 import { assetLocator } from "../../utils/mediaRef";
 import type {
-  CanvasItem,
   CanvasRelationship,
   CreatedBy,
   DecisionStatus,
-  FrameItem,
   ImageItem,
-  LinkedItem,
   NoteItem,
   StoryboardStripItem,
-  SvgItem,
   TextItem
 } from "./types";
 
 type Store = StoreApi<CreativeCanvasState>;
 
-const topLevel = (state: CreativeCanvasState, ids: string[]): CanvasItem[] =>
-  state.items.filter((item) => ids.includes(item.id) && item.type !== "ink");
+export { containingFrame } from "@nodetool-ai/canvas-core";
 
-/** Wrap items in a frame. Returns its id, or null when there is nothing to wrap. */
 export const groupItems = (
   store: Store,
   ids: string[],
   title: string,
   createdBy: CreatedBy
 ): string | null => {
-  const state = store.getState();
-  const items = topLevel(state, ids).filter((item) => item.type !== "frame");
-  const bounds = boundsOf(items.map((item) => absoluteRect(item, state.items)));
-  if (!bounds) {
-    return null;
-  }
-  const frame: FrameItem = {
-    id: newId(),
-    type: "frame",
-    x: bounds.x - FRAME_PADDING,
-    y: bounds.y - FRAME_HEADER,
-    width: bounds.width + FRAME_PADDING * 2,
-    height: bounds.height + FRAME_HEADER + FRAME_PADDING + 32,
-    title,
-    createdBy
-  };
-  state.addItems([frame]);
-  return frame.id;
+  const id = newId();
+  return store.getState().runCommand({ type: "group", id, ids, title, createdBy }) ? id : null;
 };
 
-const PINNED_NOTE_SIZE = { width: 220, height: 72 };
-
-/** Pin an empty note to a spot on an item, given in board units, and edit it. */
 export const pinNoteAt = (
   store: Store,
-  itemId: string,
+  parentId: string,
   at: { x: number; y: number }
 ): string | null => {
   const state = store.getState();
-  const parent = state.items.find((item) => item.id === itemId);
-  if (!parent) {
+  const id = newId();
+  if (!state.runCommand({ type: "pin", id, parentId, at })) {
     return null;
   }
-  const rect = absoluteRect(parent, state.items);
-  const place = placePinnedNote(
-    parent,
-    { x: at.x - rect.x, y: at.y - rect.y },
-    PINNED_NOTE_SIZE,
-    state.items,
-    state.relationships
-  );
-  const note: NoteItem = {
-    id: newId(),
-    type: "note",
-    parentId: parent.id,
-    pin: { x: (at.x - rect.x) / rect.width, y: (at.y - rect.y) / rect.height },
-    x: place.x - rect.x,
-    y: place.y - rect.y,
-    ...PINNED_NOTE_SIZE,
-    content: "",
-    createdBy: "user"
-  };
-  state.addItems([note]);
-  state.setSelection([note.id]);
-  state.setEditing(note.id);
+  state.setSelection([id]);
+  state.setEditing(id);
   state.setTool("select");
-  return note.id;
+  return id;
 };
 
 export const groupSelection = (store: Store): void => {
@@ -140,121 +91,13 @@ export const groupSelection = (store: Store): void => {
   }
 };
 
-/** Lay the selected images out in one row at equal height, in a new frame. */
 export const compareSelection = (store: Store): void => {
   const state = store.getState();
-  const visualItems = topLevel(state, state.selectedIds).filter(
-    (item): item is ImageItem => item.type === "image"
-  );
-  if (visualItems.length < 2) {
-    return;
-  }
-  const rectById = new Map(
-    visualItems.map((item) => [item.id, absoluteRect(item, state.items)])
-  );
-  const bounds = boundsOf([...rectById.values()]);
-  if (!bounds) {
-    return;
-  }
-  const height = Math.max(...visualItems.map((item) => item.height));
-  const ordered = [...visualItems].sort(
-    (a, b) => (rectById.get(a.id)?.x ?? a.x) - (rectById.get(b.id)?.x ?? b.x)
-  );
-  state.checkpoint();
-  let x = bounds.x + FRAME_PADDING;
-  const y = bounds.y + bounds.height + FRAME_HEADER + GRID_GAP * 3;
-  const targetById = new Map<
-    string,
-    { x: number; y: number; width: number; height: number }
-  >();
-  for (const item of ordered) {
-    const safeHeight = item.height > 0 ? item.height : height;
-    const width = Math.round((item.width / safeHeight) * height);
-    targetById.set(item.id, { x, y, width, height });
-    x += width + GRID_GAP;
-  }
-  const frame: FrameItem = {
-    id: newId(),
-    type: "frame",
-    x: bounds.x,
-    y: y - FRAME_HEADER,
-    width: x - bounds.x - GRID_GAP + FRAME_PADDING,
-    height: height + FRAME_HEADER + FRAME_PADDING + 40,
-    title: "Compare",
-    createdBy: "user"
-  };
-  store.setState((s) => ({
-    items: [
-      frame,
-      ...s.items.map((item) => {
-        const target = targetById.get(item.id);
-        if (!target) {
-          return item;
-        }
-        return {
-          ...item,
-          parentId: undefined,
-          x: target.x,
-          y: target.y,
-          width: target.width,
-          height: target.height
-        };
-      })
-    ],
-    revision: s.revision + 1
-  }));
+  state.runCommand({ type: "compare", ids: state.selectedIds, id: newId() });
 };
-
-const isDecidableItem = (
-  item: CanvasItem
-): item is ImageItem | LinkedItem | SvgItem =>
-  item.type === "image" || item.type === "linked" || item.type === "svg";
 
 export const setDecision = (store: Store, ids: string[], status: DecisionStatus): void => {
-  const state = store.getState();
-  const idSet = new Set(ids);
-  const hasChange = state.items.some((item) => {
-    if (!idSet.has(item.id) || !isDecidableItem(item)) {
-      return false;
-    }
-    const nextStatus: DecisionStatus = item.status === status ? "candidate" : status;
-    const nextReason = item.status === status ? undefined : item.reason;
-    return item.status !== nextStatus || item.reason !== nextReason;
-  });
-  if (!hasChange) {
-    return;
-  }
-  state.checkpoint();
-  store.setState((s) => ({
-    revision: s.revision + 1,
-    items: s.items.map((item) => {
-      if (!idSet.has(item.id) || !isDecidableItem(item)) {
-        return item;
-      }
-      const nextStatus: DecisionStatus = item.status === status ? "candidate" : status;
-      return {
-        ...item,
-        status: nextStatus,
-        reason: item.status === status ? undefined : item.reason
-      };
-    })
-  }));
-};
-
-/** Frames whose bounds contain the given item's centre. */
-export const containingFrame = (
-  state: CreativeCanvasState,
-  itemId: string
-): FrameItem | undefined => {
-  const item = state.items.find((candidate) => candidate.id === itemId);
-  if (!item || item.type === "frame") {
-    return undefined;
-  }
-  const rect = absoluteRect(item, state.items);
-  return state.items.find(
-    (candidate): candidate is FrameItem =>
-      candidate.type === "frame" && contains(candidate, rect)
-  );
+  store.getState().runCommand({ type: "decision", ids, status });
 };
 
 const SAMPLE_STILLS = [

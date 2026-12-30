@@ -10,7 +10,7 @@ import {
   SCRUB_GRAIN_MS,
   SCRUB_MIN_GRAIN_MS,
   SCRUB_RELEASE_MS
-} from "../audioScrub";
+} from "@nodetool-ai/timeline-editor/components/preview/audioScrub";
 
 interface Started {
   position: () => number;

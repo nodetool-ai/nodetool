@@ -1,10 +1,11 @@
 import React, { useState } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import { findInstrumentPreset, type MidiInstrument } from "@nodetool-ai/timeline";
 import mockTheme from "../../../../__mocks__/themeMock";
-import FableSynthInstrumentEditor, { InstrumentKeyboard } from "../FableSynthInstrumentEditors";
+import FableSynthInstrumentEditor, { InstrumentKeyboard } from "../../../../editor_host/timeline/components/Tracks/FableSynthInstrumentEditors";
 
 function setup(id: string) {
   const onChange = jest.fn();

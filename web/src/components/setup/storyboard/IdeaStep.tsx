@@ -35,15 +35,15 @@ import {
   Text,
   TextArea
 } from "../../ui_primitives";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
-import { useImportSource } from "../../../hooks/storyboard/useImportSource";
-import { storyboardCreativeContextOf } from "../../../hooks/storyboard/directionFingerprint";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
+import { useImportSource } from "../../../editor_host/storyboard/useImportSource";
+import { storyboardCreativeContextOf } from "../../../editor_host/storyboard/directionFingerprint";
 import CreativeContextFields from "../video/CreativeContextFields";
 import {
   clearImport,
   releaseImportedStructure
 } from "../../../lib/storyboard/importSource";
-import { useExampleStoryboards } from "../../../hooks/storyboard/useStoryboards";
+import { useExampleStoryboards } from "../../../editor_host/storyboard/useStoryboards";
 import { AlternativesColumn } from "../AlternativesColumn";
 import type { AlternativeEntry } from "../AlternativesColumn";
 import { ExampleBriefs } from "../ExampleBriefs";

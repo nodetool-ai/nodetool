@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react";
 
-import { openPersistedFold, usePersistedFold } from "../usePersistedFold";
+import { openPersistedFold, usePersistedFold } from "@nodetool-ai/timeline-editor/components/Inspector/usePersistedFold";
 
 describe("usePersistedFold", () => {
   beforeEach(() => {

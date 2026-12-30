@@ -3,8 +3,8 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
-import { ShotMovementField } from "../ShotMovementField";
-import { draftFromShot, type ShotDraft } from "../shotDraft";
+import { ShotMovementField } from "../../../editor_host/storyboard/ShotMovementField";
+import { draftFromShot, type ShotDraft } from "@nodetool-ai/storyboard-editor/shotDraft";
 
 const onDraft = jest.fn<void, [ShotDraft]>();
 

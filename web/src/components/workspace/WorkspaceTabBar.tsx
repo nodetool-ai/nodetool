@@ -49,7 +49,7 @@ import WorkspaceTabItem from "./WorkspaceTabItem";
 import { useMobileBackNavigation } from "./useMobileBackNavigation";
 import MobileRailLauncher from "../panels/MobileRailLauncher";
 import ProjectSelector from "../projects/ProjectSelector";
-import { ActivityIndicator } from "../timeline/ActivityIndicator";
+import { ActivityIndicator } from "../../editor_host/timeline/components/ActivityIndicator";
 import { tabDisplayTitle } from "./tabTypeIdentity";
 
 const styles = (theme: Theme) =>

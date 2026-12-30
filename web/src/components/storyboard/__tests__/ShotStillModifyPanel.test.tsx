@@ -9,7 +9,7 @@ import mockTheme from "../../../__mocks__/themeMock";
 jest.mock("../../../hooks/useResolvedMediaUri");
 
 const generateStillVariant = jest.fn();
-jest.mock("../../../hooks/storyboard/useGenerateShot", () => ({
+jest.mock("../../../editor_host/storyboard/useGenerateShot", () => ({
   useGenerateShot: () => ({ generateStillVariant })
 }));
 
@@ -54,13 +54,13 @@ jest.mock("../../properties/ImageModelSelect", () => ({
 }));
 
 // A reframe measures the still in the browser; jsdom decodes no images.
-jest.mock("../shotImageEdits", () => ({
-  ...jest.requireActual("../shotImageEdits"),
+jest.mock("../../../editor_host/storyboard/shotImageEdits", () => ({
+  ...jest.requireActual("../../../editor_host/storyboard/shotImageEdits"),
   stillSize: jest.fn().mockResolvedValue({ width: 1600, height: 900 })
 }));
 
-import ShotStillModifyPanel from "../ShotStillModifyPanel";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import ShotStillModifyPanel from "../../../editor_host/storyboard/ShotStillModifyPanel";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 import { useAssetStore } from "../../../stores/AssetStore";
 
 const BOARD = "board-modify";

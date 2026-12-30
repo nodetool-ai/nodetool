@@ -1,11 +1,12 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import { makeClip, makeTrack, type TimelineClip } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
-import { ClipTimeRemapSection } from "../ClipTimeRemap";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
+import { ClipTimeRemapSection } from "../../../../editor_host/timeline/components/Inspector/ClipTimeRemap";
 
 const track = makeTrack({ type: "video", name: "V1" });
 

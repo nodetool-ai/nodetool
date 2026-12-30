@@ -38,20 +38,20 @@ import {
   Text
 } from "../../ui_primitives";
 import TTSModelSelect from "../../properties/TTSModelSelect";
-import ScriptSpeakerAvatar from "../../script/ScriptSpeakerAvatar";
-import { getScriptAgentHandler } from "../../../components/script/scriptAgentBridge";
+import ScriptSpeakerAvatar from "../../../editor_host/script/ScriptSpeakerAvatar";
+import { getScriptAgentHandler } from "../../../editor_host/script/scriptAgentBridge";
 import useModelPreferencesStore from "../../../stores/ModelPreferencesStore";
 import { openProviderOnboarding } from "../../../stores/ProviderOnboardingStore";
 import {
   useScriptStore,
   useScriptSetup
-} from "../../../stores/script/ScriptStore";
-import type { ScriptSpeaker } from "../../../stores/script/ScriptStore";
-import { useVoiceSamples } from "../../../hooks/script/useVoiceSamples";
+} from "../../../editor_host/script/ScriptStore";
+import type { ScriptSpeaker } from "../../../editor_host/script/ScriptStore";
+import { useVoiceSamples } from "../../../editor_host/script/useVoiceSamples";
 import {
   paceSpeed,
   providerAppliesPace
-} from "../../../hooks/script/scriptPace";
+} from "../../../editor_host/script/scriptPace";
 import type { TTSModelValue } from "../../../stores/ApiTypes";
 import { getModelUnitPrice } from "../../../utils/modelUnitPricing";
 import type { BugReportContext } from "../../../utils/bugReportBundle";

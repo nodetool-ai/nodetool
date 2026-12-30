@@ -18,7 +18,7 @@ import type {
   TextItem
 } from "./types";
 import { describeTake } from "./takes";
-import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore } from "../../editor_host/storyboard/StoryboardStore";
 import { assetLocator } from "../../utils/mediaRef";
 
 export type BoardState = Pick<CanvasDocument, "items" | "relationships" | "tags">;

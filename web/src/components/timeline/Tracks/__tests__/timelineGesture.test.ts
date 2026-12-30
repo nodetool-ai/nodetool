@@ -5,7 +5,7 @@
  * listeners off browsers that report a pinch as a ctrlKey wheel instead.
  */
 
-import { pinchMsPerPx, supportsWebKitGestures } from "../timelineGesture";
+import { pinchMsPerPx, supportsWebKitGestures } from "@nodetool-ai/timeline-editor/components/Tracks/timelineGesture";
 
 const MIN = 0.5;
 const MAX = 500;

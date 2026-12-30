@@ -4,14 +4,14 @@ import { makeClip } from "@nodetool-ai/timeline";
 import {
   createTimelineStore,
   type TimelineStoreApi
-} from "../../../stores/timeline/TimelineStore";
+} from "../../../editor_host/timeline/TimelineStore";
 import {
   applyBeatPlan,
   planBeats,
   planContextOf,
   PLAN_INPUTS_CHANGED,
   usePlanBeats
-} from "../usePlanBeats";
+} from "../../../editor_host/timeline/hooks/usePlanBeats";
 import {
   VIDEO_FORMATS,
   videoFormatById
@@ -20,8 +20,8 @@ import {
 /** The store the hook under test reads. Set per test, before it renders. */
 let mockStore: TimelineStoreApi;
 
-jest.mock("../../../stores/timeline/TimelineStore", () => ({
-  ...(jest.requireActual("../../../stores/timeline/TimelineStore") as Record<
+jest.mock("../../../editor_host/timeline/TimelineStore", () => ({
+  ...(jest.requireActual("../../../editor_host/timeline/TimelineStore") as Record<
     string,
     unknown
   >),

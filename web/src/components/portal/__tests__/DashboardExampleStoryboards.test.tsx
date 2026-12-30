@@ -24,7 +24,7 @@ jest.mock("react-router-dom", () => ({
   ...jest.requireActual("react-router-dom"),
   useNavigate: () => navigate
 }));
-jest.mock("../../../hooks/storyboard/useStoryboards", () => ({
+jest.mock("../../../editor_host/storyboard/useStoryboards", () => ({
   useExampleStoryboards: () => ({
     data: [
       {

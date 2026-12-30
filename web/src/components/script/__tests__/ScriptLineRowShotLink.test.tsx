@@ -9,8 +9,8 @@ import mockTheme from "../../../__mocks__/themeMock";
 // query client (resolution is covered by useResolvedMediaUri's own suite).
 jest.mock("../../../hooks/useResolvedMediaUri");
 
-import ScriptLineRow from "../ScriptLineRow";
-import type { ScriptLine } from "../../../stores/script/ScriptStore";
+import ScriptLineRow from "../../../editor_host/script/ScriptLineRow";
+import type { ScriptLine } from "../../../editor_host/script/ScriptStore";
 
 const line = (): ScriptLine => ({
   id: "l1",

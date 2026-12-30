@@ -34,13 +34,13 @@ import {
   Text
 } from "../../ui_primitives";
 import { SETUP_FIELD_WIDTH } from "../layout";
-import { ASPECT_OPTIONS, aspectOf } from "../../storyboard/aspectOptions";
+import { ASPECT_OPTIONS, aspectOf } from "../../../editor_host/storyboard/aspectOptions";
 import { PresetTileGrid, type PresetTile } from "../PresetTileGrid";
 import ReportBugButton from "../../support/ReportBugButton";
 import VideoModelSelect from "../../properties/VideoModelSelect";
 import TTSModelSelect from "../../properties/TTSModelSelect";
 import type { TTSModelValue, VideoModelValue } from "../../../stores/ApiTypes";
-import { useTimelineStore } from "../../../stores/timeline/TimelineStore";
+import { useTimelineStore } from "../../../editor_host/timeline/TimelineStore";
 import { useLastModelStore } from "../../../stores/lastModelStore";
 import useModelPreferencesStore from "../../../stores/ModelPreferencesStore";
 import { useTTSModelsByProvider } from "../../../hooks/useModelsByProvider";
@@ -50,9 +50,9 @@ import {
   STUDIO_VOICES,
   forTasks
 } from "../../../studio/curatedModels";
-import { useGenerateFromBeats } from "../../../hooks/timeline/useGenerateFromBeats";
-import { useTimelineProjectSettings } from "../../../hooks/timeline/useTimelineProjectSettings";
-import { useBeatPlanCostEstimate } from "../../../hooks/timeline/useBeatPlanCostEstimate";
+import { useGenerateFromBeats } from "../../../editor_host/timeline/hooks/useGenerateFromBeats";
+import { useTimelineProjectSettings } from "../../../editor_host/timeline/hooks/useTimelineProjectSettings";
+import { useBeatPlanCostEstimate } from "../../../editor_host/timeline/hooks/useBeatPlanCostEstimate";
 import { videoFormatById } from "./formats";
 import { useModelSamples } from "../modelSamples";
 import {

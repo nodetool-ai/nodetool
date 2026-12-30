@@ -1,3 +1,4 @@
+@layer app {
 /* NODE RESIZER STYLES */
 
 /* --------------------------------------------- */
@@ -61,4 +62,5 @@
   .react-flow__node .media-aspect-resize-handle .resize-grip {
     opacity: 0.6;
   }
+}
 }

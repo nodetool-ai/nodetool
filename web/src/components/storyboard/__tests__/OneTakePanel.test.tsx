@@ -13,7 +13,7 @@ jest.mock("../../../trpc/client", () => ({
 }));
 
 jest.mock(
-  "../OneTakeRenderDialog",
+  "../../../editor_host/storyboard/OneTakeRenderDialog",
   () => ({
     __esModule: true,
     default: ({ open, boardId }: { open: boolean; boardId: string }) =>
@@ -60,9 +60,9 @@ jest.mock("../../properties/VideoModelSelect", () => ({
   )
 }));
 
-import OneTakePanel from "../OneTakePanel";
+import OneTakePanel from "../../../editor_host/storyboard/OneTakePanel";
 import { useLastModelStore } from "../../../stores/lastModelStore";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 
 const BOARD = "board-one-take";
 

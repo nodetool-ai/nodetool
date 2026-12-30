@@ -18,6 +18,7 @@
     "access": "public"
   },
   "name": "@nodetool-ai/presets",
+  "nodetool": { "layer": "F0" },
   "description": "Shared generation preset schemas, model families and deterministic prompt compiler",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",

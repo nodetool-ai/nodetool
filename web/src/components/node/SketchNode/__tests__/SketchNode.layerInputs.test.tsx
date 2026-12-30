@@ -125,7 +125,7 @@ const baseDoc = {
   metadata: { updatedAt: "2026-01-01T00:00:00Z" }
 };
 
-jest.mock("../../../sketch", () => ({
+jest.mock("../../../../editor_host/sketch/components", () => ({
   __esModule: true,
   SketchModal: () => <div data-testid="sketch-modal" />,
   useSketchStore: { getState: () => ({ setDocument: jest.fn(), document: baseDoc }) },
@@ -139,7 +139,7 @@ jest.mock("../../../sketch", () => ({
   canvasToDataUrl: () => "data:image/png;base64,x",
   loadImageWithDimensions
 }));
-jest.mock("../../../../stores/sketch/SketchInstance", () => ({
+jest.mock("../../../../editor_host/sketch/stores/SketchInstance", () => ({
   SketchProvider: ({ children }: { children: React.ReactNode }) => <div>{children}</div>
 }));
 

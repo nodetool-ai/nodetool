@@ -29,7 +29,7 @@ describe("the web timeline edit host uses the shared engine", () => {
   it("checks the production web host", () => {
     const source = readFileSync(
       new URL(
-        "../../../web/src/hooks/timeline/useTimelineAgentBridge.ts",
+        "../../../web/src/editor_host/timeline/useTimelineAgentBridge.ts",
         import.meta.url
       ),
       "utf8"

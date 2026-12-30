@@ -16,6 +16,7 @@ jest.mock("@xyflow/react", () => {
   };
 });
 
+import { webDocumentFeed } from "../../editor_host/documentFeed";
 import type { Edge, Node } from "@xyflow/react";
 import { Position } from "@xyflow/react";
 import {
@@ -45,8 +46,6 @@ import {
   formatContractTypeMetadata,
   mergeWorkflowSnapshot,
   normalizeWorkflowForLive,
-  reconcileAllWorkflowLiveSessions,
-  reconcileWorkflowLiveSession,
   resourceChangeToDocumentChangeEvent,
   type WorkflowLiveSession
 } from "../workflowLiveSession";
@@ -671,8 +670,9 @@ describe("workflow live session Astra R1 regressions", () => {
       ).toBe(false);
 
       // WEB-11: reconcile fetches deltas and handles registry helpers
-      expect(reconcileWorkflowLiveSession("wf-reg-1")).toBe(true);
-      await reconcileAllWorkflowLiveSessions();
+      expect(webDocumentFeed.publish("workflow", "wf-reg-1", null)).toBe(true);
+      webDocumentFeed.reconnect();
+      await session.flush();
       expect(backend.getDeltasSinceMock).toHaveBeenCalled();
 
       // WEB-9: omitted undo triggers authoritative snapshot recovery

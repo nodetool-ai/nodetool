@@ -3,12 +3,6 @@ import { ThemeProvider } from "@mui/material/styles";
 import { RefreshButton } from "../RefreshButton";
 import mockTheme from "../../../__mocks__/themeMock";
 
-// Mock LoadingSpinner
-jest.mock("../LoadingSpinner", () => ({
-  __esModule: true,
-  LoadingSpinner: () => <span data-testid="loading-spinner" />
-}));
-
 describe("RefreshButton", () => {
   const mockOnClick = jest.fn();
 
@@ -54,7 +48,7 @@ describe("RefreshButton", () => {
       </ThemeProvider>
     );
 
-    expect(screen.getByTestId("loading-spinner")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toBeInTheDocument();
     expect(screen.queryByTestId("RefreshIcon")).not.toBeInTheDocument();
   });
 

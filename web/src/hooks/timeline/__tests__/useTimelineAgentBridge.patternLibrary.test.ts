@@ -1,7 +1,7 @@
 /** F44: the browser pattern library fetches user pattern assets in parallel. */
 
 import { useAssetStore } from "../../../stores/AssetStore";
-import { createBrowserStepPatternLibrary } from "../useTimelineAgentBridge";
+import { createBrowserStepPatternLibrary } from "../../../editor_host/timeline/useTimelineAgentBridge";
 
 it("fetches every pattern asset at once and keeps the asset order (F44)", async () => {
   const assets = ["a", "b", "c"].map((id) => ({ id, name: id, get_url: `https://x/${id}`, metadata: {} }));

@@ -2,10 +2,11 @@
  * The gesture-coalescing invariants five inspector controls relied on when
  * each of them spelled this state machine out inline.
  */
-import { act, render, renderHook } from "@testing-library/react";
+import { act } from "@testing-library/react";
+import { render, renderHook } from "../../../test-utils/renderTimeline";
 import { useRef } from "react";
 
-import { useBatchedGesture, useWheelBatch } from "../useBatchedGesture";
+import { useBatchedGesture, useWheelBatch } from "@nodetool-ai/timeline-editor/hooks/useBatchedGesture";
 
 let frames: (() => void)[] = [];
 let realRaf: typeof requestAnimationFrame;

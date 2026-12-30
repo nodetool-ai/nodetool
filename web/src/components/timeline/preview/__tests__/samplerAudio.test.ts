@@ -1,11 +1,8 @@
 import { renderMidiClip } from "@nodetool-ai/timeline";
 import type { SamplerMidiInstrument } from "@nodetool-ai/timeline";
-import { getMidiClipBuffer, clearMidiRenderCache } from "../midiRender";
-import { getSamplerAudio } from "../samplerAudio";
+import { getMidiClipBuffer, clearMidiRenderCache } from "@nodetool-ai/timeline-editor/components/preview/midiRender";
+import { getSamplerAudio } from "@nodetool-ai/timeline-editor/components/preview/samplerAudio";
 
-jest.mock("../../../../utils/resolveMediaUri", () => ({
-  resolveMediaUri: jest.fn().mockResolvedValue("https://example.test/hit.wav")
-}));
 const assetId = "c".repeat(32);
 const instrument: SamplerMidiInstrument = {
   type: "sampler",
@@ -47,18 +44,10 @@ function context() {
     }
   };
 }
-const originalFetch = globalThis.fetch;
+const media = { readBytes: jest.fn() };
 beforeEach(() => {
   clearMidiRenderCache();
-  globalThis.fetch = jest
-    .fn()
-    .mockResolvedValue({
-      ok: true,
-      arrayBuffer: async () => new ArrayBuffer(8)
-    });
-});
-afterEach(() => {
-  globalThis.fetch = originalFetch;
+  media.readBytes.mockReset().mockResolvedValue(new ArrayBuffer(8));
 });
 it("loads and decodes once across preview renders, including a changed mapping", async () => {
   const ctx = context();
@@ -72,13 +61,15 @@ it("loads and decodes once across preview renders, including a changed mapping",
     ctx as unknown as BaseAudioContext,
     clip,
     120,
-    instrument
+    instrument,
+    0, undefined, media
   );
   const second = await getMidiClipBuffer(
     ctx as unknown as BaseAudioContext,
     clip,
     120,
-    { ...instrument, oneShot: false }
+    { ...instrument, oneShot: false },
+    0, undefined, media
   );
   expect(
     first
@@ -96,18 +87,12 @@ it("loads and decodes once across preview renders, including a changed mapping",
 });
 it("surfaces a failed fetch and retries the next request", async () => {
   const ctx = context();
-  globalThis.fetch = jest
-    .fn()
-    .mockResolvedValueOnce({ ok: false, status: 404 })
-    .mockResolvedValueOnce({
-      ok: true,
-      arrayBuffer: async () => new ArrayBuffer(8)
-    });
+  media.readBytes.mockRejectedValueOnce(new Error("404"));
   await expect(
-    getSamplerAudio(ctx as unknown as BaseAudioContext, instrument)
+    getSamplerAudio(ctx as unknown as BaseAudioContext, instrument, media)
   ).rejects.toThrow("404");
   await expect(
-    getSamplerAudio(ctx as unknown as BaseAudioContext, instrument)
+    getSamplerAudio(ctx as unknown as BaseAudioContext, instrument, media)
   ).resolves.toHaveProperty(assetId);
 });
 
@@ -127,7 +112,8 @@ it("passes decoded recordings to the worker and matches inline sample playback",
       ctx as unknown as BaseAudioContext,
       clip,
       120,
-      instrument
+      instrument,
+      0, undefined, media
     );
     const expected = renderMidiClip({
       clip,
@@ -147,6 +133,6 @@ it("averages stereo channels instead of boosting their combined level", async ()
   const ctx = context();
   ctx.decodeAudioData.mockResolvedValue({ sampleRate: 1000, duration: .1, length: 100, numberOfChannels: 2,
     getChannelData: (channel: number) => new Float32Array(100).fill(channel === 0 ? .4 : .2) });
-  const loaded = await getSamplerAudio(ctx as unknown as BaseAudioContext, instrument);
+  const loaded = await getSamplerAudio(ctx as unknown as BaseAudioContext, instrument, media);
   expect(loaded[assetId].samples[20]).toBeCloseTo(.3, 6);
 });

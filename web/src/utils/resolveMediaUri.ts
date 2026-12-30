@@ -18,29 +18,8 @@ import { BASE_URL } from "../stores/BASE_URL";
 import { fileUriToHttpUrl } from "./localFile";
 import { assetIdFromLocator } from "./mediaRef";
 
-declare const resolvedMediaUrlBrand: unique symbol;
-
-/**
- * A URL that has been through media resolution and is safe to hand to a
- * browser as `src`. The brand is the rendering boundary: a raw `asset://`
- * locator is a valid stored identifier but fetches nowhere, so anything that
- * sets `src` takes this type and only the resolvers below can mint it.
- *
- * Only a non-empty URL is branded. "Nothing to render" stays `""`, `null`, or
- * `undefined` so a caller cannot mistake an unresolvable locator for a URL.
- */
-export type ResolvedMediaUrl = string & {
-  readonly [resolvedMediaUrlBrand]: true;
-};
-
-/**
- * Brand a URL that resolution has already produced. Returns `null` for an
- * empty or missing one — there is no such thing as a branded empty URL.
- */
-export const asResolvedMediaUrl = (
-  url: string | null | undefined
-): ResolvedMediaUrl | null =>
-  url ? (url as ResolvedMediaUrl) : null;
+import { asResolvedMediaUrl, type ResolvedMediaUrl } from "@nodetool-ai/ui/mediaUrl";
+export { asResolvedMediaUrl, type ResolvedMediaUrl };
 
 /**
  * Resolve everything that needs no server round trip. Returns `null` for an
@@ -61,7 +40,7 @@ export const resolveStaticMediaUri = (
   }
   const pkgPath = packageAssetHttpPath(uri);
   if (pkgPath) {
-    return `${BASE_URL}${pkgPath}` as ResolvedMediaUrl;
+    return asResolvedMediaUrl(`${BASE_URL}${pkgPath}`) ?? "";
   }
   if (uri.startsWith("/api/")) {
     if (CLOUD_WINDOW) {
@@ -69,9 +48,9 @@ export const resolveStaticMediaUri = (
       // through the main process, and no other route loads at all.
       return cloudMediaUrl(CLOUD_WINDOW.server, uri) ?? "";
     }
-    return `${BASE_URL}${uri}` as ResolvedMediaUrl;
+    return asResolvedMediaUrl(`${BASE_URL}${uri}`) ?? "";
   }
-  return uri as ResolvedMediaUrl;
+  return asResolvedMediaUrl(uri) ?? "";
 };
 
 /**

@@ -17,7 +17,7 @@ import {
   orbitCameraFromDrag,
   orbitDegreesPerPixel,
   zoomFromWheel
-} from "../model3dOrbitGesture";
+} from "@nodetool-ai/timeline-editor/components/preview/model3dOrbitGesture";
 
 const camera: ClipModel3DCamera = DEFAULT_MODEL3D_STYLE.camera;
 

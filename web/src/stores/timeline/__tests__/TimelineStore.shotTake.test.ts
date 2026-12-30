@@ -1,7 +1,7 @@
 import { describe, it, expect } from "@jest/globals";
 import { makeClip } from "@nodetool-ai/timeline";
 
-import { createTimelineStore, timelineTemporalOf } from "../TimelineStore";
+import { createTimelineStore, timelineTemporalOf } from "../../../editor_host/timeline/TimelineStore";
 
 function storeWithShotClips() {
   const store = createTimelineStore();

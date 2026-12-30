@@ -1,7 +1,7 @@
 import { describe, it, expect } from "@jest/globals";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 
-import { gapStartsMs, slowShuttleRate, stepSelectionIds } from "../editPoints";
+import { gapStartsMs, slowShuttleRate, stepSelectionIds } from "@nodetool-ai/timeline-editor/components/Tracks/editPoints";
 
 describe("slowShuttleRate", () => {
   it("starts at 10% and each press in the same direction adds 10%, up to normal speed", () => {

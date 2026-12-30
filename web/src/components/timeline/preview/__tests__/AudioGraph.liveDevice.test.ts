@@ -5,12 +5,12 @@
  * device was still loading.
  */
 import type { MidiInstrument, TimelineClip, TimelineTrack } from "@nodetool-ai/timeline";
-import { AudioGraph } from "../AudioGraph";
+import { AudioGraph } from "@nodetool-ai/timeline-editor/components/preview/AudioGraph";
 import {
-  registerLiveDevice,
+  type LiveDeviceFactory,
   type LiveInstrumentDevice,
   type LiveNoteEvent
-} from "../../daw/devices/liveDevice";
+} from "@nodetool-ai/timeline-editor/components/daw/devices/liveDevice";
 
 function param() {
   return { value: 1, setTargetAtTime: jest.fn(), setValueAtTime: jest.fn(), cancelScheduledValues: jest.fn() };
@@ -55,7 +55,7 @@ class FakeDevice implements LiveInstrumentDevice {
 
 let devices: FakeDevice[] = [];
 let release: (() => void) | null = null;
-registerLiveDevice("drum", async () => {
+const makeDrum: LiveDeviceFactory = async () => {
   const device = new FakeDevice();
   devices.push(device);
   if (release === null) return device;
@@ -67,15 +67,15 @@ registerLiveDevice("drum", async () => {
     };
   });
   return device;
-});
+};
 
 // A bass device is ready at once, so it can start before a slow drum device.
 const bassDevices: FakeDevice[] = [];
-registerLiveDevice("bass", async () => {
+const makeBass: LiveDeviceFactory = async () => {
   const device = new FakeDevice();
   bassDevices.push(device);
   return device;
-});
+};
 
 const drum = (gainDb: number): MidiInstrument =>
   ({ type: "drum", baseNote: 36, pads: [], gainDb }) as MidiInstrument;
@@ -108,6 +108,12 @@ const clip = {
   ]
 } as TimelineClip;
 
+function createGraph(ctx: FakeContext): AudioGraph {
+  return new AudioGraph(ctx as unknown as BaseAudioContext, {
+    liveDevices: { drum: makeDrum, bass: makeBass }
+  });
+}
+
 beforeEach(() => {
   devices = [];
   bassDevices.length = 0;
@@ -115,9 +121,26 @@ beforeEach(() => {
 });
 
 describe("AudioGraph live devices", () => {
+  it("uses the instrument factories supplied to each graph independently", async () => {
+    const makeA = jest.fn(async () => new FakeDevice());
+    const makeB = jest.fn(async () => new FakeDevice());
+    const graph = (make: typeof makeA) =>
+      new AudioGraph(new FakeContext() as unknown as BaseAudioContext, {
+        liveDevices: { drum: make }
+      });
+    const a = graph(makeA);
+    const b = graph(makeB);
+    await a.scheduleClips([{ clip, live: { bpm: 120 } }], [track(drum(0))], 500);
+    expect(makeA).toHaveBeenCalledTimes(1);
+    expect(makeB).not.toHaveBeenCalled();
+    await b.scheduleClips([{ clip, live: { bpm: 120 } }], [track(drum(0))], 500);
+    expect(makeA).toHaveBeenCalledTimes(1);
+    expect(makeB).toHaveBeenCalledTimes(1);
+  });
+
   it("schedules a clip's notes on the context clock from the playhead", async () => {
     const ctx = new FakeContext();
-    const graph = new AudioGraph(ctx as unknown as BaseAudioContext);
+    const graph = createGraph(ctx);
     await graph.scheduleClips([{ clip, live: { bpm: 120 } }], [track(drum(0))], 500);
     expect(devices).toHaveLength(1);
     const [{ tag, events }] = devices[0].scheduled;
@@ -134,7 +157,7 @@ describe("AudioGraph live devices", () => {
 
   it("withdraws a stopped clip's notes and clears everything on stopAll", async () => {
     const ctx = new FakeContext();
-    const graph = new AudioGraph(ctx as unknown as BaseAudioContext);
+    const graph = createGraph(ctx);
     await graph.scheduleClips([{ clip, live: { bpm: 120 } }], [track(drum(0))], 0);
     graph.stopClips(["c1"]);
     expect(devices[0].cleared).toEqual(["c1"]);
@@ -145,7 +168,7 @@ describe("AudioGraph live devices", () => {
 
   it("forwards tempo changes to running devices", async () => {
     const ctx = new FakeContext();
-    const graph = new AudioGraph(ctx as unknown as BaseAudioContext);
+    const graph = createGraph(ctx);
     await graph.ensureTrackDevice(track(drum(0)));
     graph.setTempo(90);
     expect(devices[0].tempo.at(-1)?.[0]).toBe(90);
@@ -154,7 +177,7 @@ describe("AudioGraph live devices", () => {
   it("applies an instrument edited while the device was loading", async () => {
     release = () => undefined;
     const ctx = new FakeContext();
-    const graph = new AudioGraph(ctx as unknown as BaseAudioContext);
+    const graph = createGraph(ctx);
     const pending = graph.ensureTrackDevice(track(drum(0)));
     graph.updateTracks([track(drum(-6))]);
     release();
@@ -166,7 +189,7 @@ describe("AudioGraph live devices", () => {
   it("starts every track on one clock reading when a device loads slowly", async () => {
     release = () => undefined;
     const ctx = new FakeContext();
-    const graph = new AudioGraph(ctx as unknown as BaseAudioContext);
+    const graph = createGraph(ctx);
     const bassTrack: TimelineTrack = {
       ...track({ type: "bass" } as MidiInstrument),
       id: "t2",

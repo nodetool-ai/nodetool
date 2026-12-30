@@ -43,10 +43,10 @@ import {
   Text,
   TextInput
 } from "../../ui_primitives";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
-import { useImportNotice } from "../../../hooks/storyboard/useImportNotice";
-import { useImportSource } from "../../../hooks/storyboard/useImportSource";
-import { sceneOrder } from "../../../lib/storyboard/sceneOrder";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
+import { useImportNotice } from "../../../editor_host/storyboard/useImportNotice";
+import { useImportSource } from "../../../editor_host/storyboard/useImportSource";
+import { sceneOrder } from "@nodetool-ai/storyboard-editor/sceneOrder";
 import { PlanReview } from "../PlanReview";
 import ErrorBanner from "../../support/ErrorBanner";
 import {
@@ -60,7 +60,7 @@ import {
   productionAuthoringBlocker,
   productionGenerationBlocker
 } from "../video/productionAuthoring";
-import { productionRequirementsFrom } from "../../../hooks/storyboard/productionContext";
+import { productionRequirementsFrom } from "../../../editor_host/storyboard/productionContext";
 import type { GenerationModel } from "../generationEstimate";
 import {
   forgetPreviousScreenplay,

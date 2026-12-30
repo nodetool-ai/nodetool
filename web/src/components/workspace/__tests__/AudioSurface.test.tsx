@@ -29,7 +29,7 @@ const mockAssetQuery = jest.fn();
 jest.mock("../../../serverState/useAssetById", () => ({
   useAssetById: () => mockAssetQuery()
 }));
-jest.mock("../../audio_editor/AudioSampleEditor", () => ({
+jest.mock("../../../editor_host/AudioSampleEditor", () => ({
   __esModule: true,
   default: function AudioEditorDraft({
     active,

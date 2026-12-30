@@ -1,20 +1,34 @@
 /**
- * Canvas items as React Flow nodes. Items carry no ports, headers or run
- * buttons: an image is just the image, text is just text. Hidden handles exist
- * only so annotation arrows can attach; the arrow path is computed from the
- * item bounds.
+ * Canvas items and `ItemSpec` registry for `@nodetool-ai/canvas-stage`.
+ * Items carry no ports, headers or run buttons: an image is just the image,
+ * text is just text. Annotation arrows compute their path from item bounds in
+ * the raised `edges` slot.
  */
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Handle, NodeResizer, Position, type Node, type NodeProps } from "@xyflow/react";
+import {
+  useStageItems,
+  type CanvasPoint,
+  type ItemRenderContext,
+  type ItemSpec,
+  type Rect,
+  type ResizeHandle,
+  type StageItem,
+  type StageItemsContextValue
+} from "@nodetool-ai/canvas-stage";
 import { useTheme, type Theme } from "@mui/material/styles";
 import CloseIcon from "@mui/icons-material/CloseOutlined";
 import RefreshIcon from "@mui/icons-material/Refresh";
 
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
 import { retryImageUpload } from "./commands";
-import { cancelSlotGeneration, retrySlot } from "./generation";
+import { retrySlot } from "./generation";
 import { isImageUploadActive } from "./imageUploadState";
+import {
+  INK_WIDTH,
+  hitTestInkStroke as hitTestInkCurve,
+  inkPath
+} from "@nodetool-ai/canvas-core/inkCurve";
 import { WORDS_GAP, WORDS_HEIGHT, pinLine, strokeWordsBox, type WordsSide } from "./layout";
 import { isImageUnsynced, useMediaUrl } from "./mediaStore";
 import { useCanvasBoard } from "./useCanvasBoard";
@@ -51,34 +65,22 @@ import {
 import { asResolvedMediaUrl } from "../../utils/resolveMediaUri";
 import { assetLocator } from "../../utils/mediaRef";
 
+export { INK_WIDTH, inkPath };
+
 export type CanvasNodeData = { item: CanvasItem };
-export type CanvasNode = Node<CanvasNodeData>;
+export interface CanvasNodeProps {
+  readonly id: string;
+  readonly data: CanvasNodeData;
+  readonly selected?: boolean;
+  readonly focused?: boolean;
+}
 
-const hiddenHandleSx = {
-  opacity: 0,
-  pointerEvents: "none",
-  top: "50%",
-  left: "50%",
-  width: 1,
-  height: 1,
-  minWidth: 0,
-  minHeight: 0,
-  border: 0
-} as const;
-
-const RESIZE_HANDLE_STYLE = { width: 8, height: 8, borderRadius: BORDER_RADIUS.xs };
-
-const HiddenHandles = (): React.ReactElement => (
-  <>
-    <Handle type="source" position={Position.Top} style={hiddenHandleSx} isConnectable={false} />
-    <Handle type="target" position={Position.Top} style={hiddenHandleSx} isConnectable={false} />
-  </>
-);
-
-const useResizeCommands = (): { onResizeStart: () => void } => {
-  const store = useCreativeCanvasStoreApi();
-  const onResizeStart = useCallback(() => store.getState().checkpoint(), [store]);
-  return { onResizeStart };
+const useOptionalStageItems = (): StageItemsContextValue | null => {
+  try {
+    return useStageItems();
+  } catch {
+    return null;
+  }
 };
 
 /* ---------------------------------------------------------------- image */
@@ -122,12 +124,11 @@ const ShotChoiceBadge = ({
   );
 };
 
-const ImageNodeView = ({ data, selected }: NodeProps<CanvasNode>): React.ReactElement => {
+const ImageNodeView = ({ data }: CanvasNodeProps): React.ReactElement => {
   const item = data.item as ImageItem;
   const theme = useTheme();
   const store = useCreativeCanvasStoreApi();
   const url = useMediaUrl(item.mediaKey);
-  const { onResizeStart } = useResizeCommands();
   const setAside = item.status === "set_aside";
   const picked = item.status === "picked";
   // An image chosen for a shot says so in its own badge.
@@ -144,16 +145,6 @@ const ImageNodeView = ({ data, selected }: NodeProps<CanvasNode>): React.ReactEl
 
   return (
     <Box sx={{ position: "relative", width: "100%", height: "100%" }}>
-      <NodeResizer
-        isVisible={selected}
-        keepAspectRatio
-        minWidth={48}
-        minHeight={48}
-        onResizeStart={onResizeStart}
-        lineStyle={{ borderColor: theme.vars.palette.primary.main }}
-        handleStyle={RESIZE_HANDLE_STYLE}
-      />
-      <HiddenHandles />
       <Box
         sx={{
           width: "100%",
@@ -204,7 +195,7 @@ const ImageNodeView = ({ data, selected }: NodeProps<CanvasNode>): React.ReactEl
       </Box>
       {unsynced && (
         <FlexRow
-          className="nodrag nopan"
+          data-stage-interactive="drag select"
           sx={{
             position: "absolute",
             bottom: SPACING.md,
@@ -352,7 +343,7 @@ const EditableBody = ({ id, content, placeholder, fontSize }: EditableBodyProps)
       <Box
         component="textarea"
         ref={ref}
-        className="nodrag nowheel"
+        data-stage-interactive="drag select wheel keys"
         value={draft}
         placeholder={placeholder}
         onChange={(event: React.ChangeEvent<HTMLTextAreaElement>) => setDraft(event.target.value)}
@@ -387,33 +378,44 @@ const EditableBody = ({ id, content, placeholder, fontSize }: EditableBodyProps)
   );
 };
 
-const TextNodeView = ({ id, data, selected }: NodeProps<CanvasNode>): React.ReactElement => {
+const TextNodeView = ({ id, data }: CanvasNodeProps): React.ReactElement => {
   const item = data.item as TextItem;
   const theme = useTheme();
-  const { onResizeStart } = useResizeCommands();
   return (
     <Box sx={{ width: "100%", color: theme.vars.palette.text.primary }}>
-      <NodeResizer
-        isVisible={selected}
-        minWidth={80}
-        onResizeStart={onResizeStart}
-        lineStyle={{ borderColor: theme.vars.palette.primary.main }}
-        handleStyle={RESIZE_HANDLE_STYLE}
-      />
-      <HiddenHandles />
       <EditableBody id={id} content={item.content} placeholder="Type something" fontSize="var(--fontSizeBig)" />
     </Box>
   );
 };
 
-const NoteNodeView = ({ id, data, selected }: NodeProps<CanvasNode>): React.ReactElement => {
+const NoteNodeView = ({ id, data }: CanvasNodeProps): React.ReactElement => {
   const item = data.item as NoteItem;
   const theme = useTheme();
-  const { onResizeStart } = useResizeCommands();
   const byAgent = item.createdBy === "agent";
-  const parent = useCreativeCanvas((state) =>
+  const stageItems = useOptionalStageItems();
+  const storeParent = useCreativeCanvas((state) =>
     item.pin && item.parentId ? state.itemsById[item.parentId] : undefined
   );
+  const stageParent =
+    item.pin && item.parentId ? stageItems?.itemsById.get(item.parentId) : undefined;
+  const parent =
+    stageParent && storeParent
+      ? {
+          ...storeParent,
+          x: stageParent.x,
+          y: stageParent.y,
+          width: stageParent.width,
+          height: stageParent.height
+        }
+      : stageParent
+        ? ({
+            ...(stageParent.data as CanvasItem),
+            x: stageParent.x,
+            y: stageParent.y,
+            width: stageParent.width,
+            height: stageParent.height
+          } as CanvasItem)
+        : storeParent;
   const line = pinLine(item, parent);
   return (
     <Box
@@ -462,15 +464,6 @@ const NoteNodeView = ({ id, data, selected }: NodeProps<CanvasNode>): React.Reac
           Agent
         </Text>
       )}
-      <NodeResizer
-        isVisible={selected}
-        minWidth={120}
-        minHeight={60}
-        onResizeStart={onResizeStart}
-        lineStyle={{ borderColor: theme.vars.palette.primary.main }}
-        handleStyle={RESIZE_HANDLE_STYLE}
-      />
-      <HiddenHandles />
       <EditableBody id={id} content={item.content} placeholder={item.pin ? "What should change here?" : "Note"} fontSize="var(--fontSizeNormal)" />
     </Box>
   );
@@ -478,10 +471,9 @@ const NoteNodeView = ({ id, data, selected }: NodeProps<CanvasNode>): React.Reac
 
 /* ---------------------------------------------------------------- frame */
 
-const FrameNodeView = ({ id, data, selected }: NodeProps<CanvasNode>): React.ReactElement => {
+const FrameNodeView = ({ id, data, selected }: CanvasNodeProps): React.ReactElement => {
   const item = data.item as FrameItem;
   const theme = useTheme();
-  const { onResizeStart } = useResizeCommands();
   const requests = useCreativeCanvas((state) => state.requests);
   const thread = useMemo(
     () => requests.filter((request) => request.frameId === id),
@@ -500,15 +492,6 @@ const FrameNodeView = ({ id, data, selected }: NodeProps<CanvasNode>): React.Rea
         boxSizing: "border-box"
       }}
     >
-      <NodeResizer
-        isVisible={selected}
-        minWidth={160}
-        minHeight={120}
-        onResizeStart={onResizeStart}
-        lineStyle={{ borderColor: "transparent" }}
-        handleStyle={RESIZE_HANDLE_STYLE}
-      />
-      <HiddenHandles />
       <FlexColumn sx={{ px: SPACING.xl, pt: SPACING.lg, gap: SPACING.micro }}>
         <Text size="normal" weight={500} lineClamp={1} title={item.title}>
           {item.title || "Untitled group"}
@@ -524,26 +507,6 @@ const FrameNodeView = ({ id, data, selected }: NodeProps<CanvasNode>): React.Rea
 };
 
 /* ------------------------------------------------------------------ ink */
-
-export const inkPath = (points: [number, number][]): string => {
-  if (points.length === 0) {
-    return "";
-  }
-  if (points.length < 3) {
-    return `M ${points.map((p) => p.join(" ")).join(" L ")}`;
-  }
-  let d = `M ${points[0][0]} ${points[0][1]}`;
-  for (let i = 1; i < points.length - 1; i++) {
-    const [x, y] = points[i];
-    const [nx, ny] = points[i + 1];
-    d += ` Q ${x} ${y} ${(x + nx) / 2} ${(y + ny) / 2}`;
-  }
-  const last = points[points.length - 1];
-  d += ` L ${last[0]} ${last[1]}`;
-  return d;
-};
-
-export const INK_WIDTH = 4;
 
 const resolveInkStroke = (theme: Theme, color?: InkColor): string => {
   switch (color) {
@@ -620,7 +583,7 @@ const InkWordsActive = ({
   };
   return (
     <FlexRow
-      className="nodrag nopan"
+      data-stage-interactive="drag"
       onDoubleClick={(event: React.MouseEvent) => {
         event.stopPropagation();
         store.getState().setEditing(item.id);
@@ -690,20 +653,21 @@ const InkWords = ({ item, color }: { item: InkItem; color: string }): React.Reac
   return <InkWordsActive item={item} color={color} editing={editing} />;
 };
 
-const InkNodeView = ({ data, selected }: NodeProps<CanvasNode>): React.ReactElement => {
+const InkNodeView = ({ data, selected, focused }: CanvasNodeProps): React.ReactElement => {
   const item = data.item as InkItem;
   const theme = useTheme();
   const d = useMemo(() => inkPath(item.points), [item.points]);
   const strokeColor = resolveInkStroke(theme, item.color);
   return (
-    <Box sx={{ position: "relative", width: item.width, height: item.height }}>
+    <Box sx={{ position: "relative", width: item.width, height: item.height, pointerEvents: "none" }}>
     <svg
       width={item.width}
       height={item.height}
-      style={{ overflow: "visible", display: "block" }}
+      style={{ overflow: "visible", display: "block", pointerEvents: "none" }}
     >
       {selected && (
         <path
+          data-ink-selection-stroke="true"
           d={d}
           fill="none"
           stroke={theme.vars.palette.primary.main}
@@ -713,7 +677,21 @@ const InkNodeView = ({ data, selected }: NodeProps<CanvasNode>): React.ReactElem
           strokeLinejoin="round"
         />
       )}
+      {focused && !selected && (
+        <path
+          data-ink-focus-stroke="true"
+          d={d}
+          fill="none"
+          stroke={theme.vars.palette.primary.main}
+          strokeWidth={INK_WIDTH + 8}
+          strokeOpacity={0.65}
+          strokeDasharray="6 4"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+      )}
       <path
+        className="nt-stage-stroke-path"
         d={d}
         pathLength={1}
         fill="none"
@@ -731,7 +709,7 @@ const InkNodeView = ({ data, selected }: NodeProps<CanvasNode>): React.ReactElem
 
 /* ----------------------------------------------------------------- slot */
 
-const SlotNodeView = ({ id, data }: NodeProps<CanvasNode>): React.ReactElement => {
+const SlotNodeView = ({ id, data }: CanvasNodeProps): React.ReactElement => {
   const item = data.item as SlotItem;
   const theme = useTheme();
   const store = useCreativeCanvasStoreApi();
@@ -746,7 +724,6 @@ const SlotNodeView = ({ id, data }: NodeProps<CanvasNode>): React.ReactElement =
         bgcolor: theme.vars.palette.background.paper
       }}
     >
-      <HiddenHandles />
       {item.error ? (
         <FlexColumn
           sx={{
@@ -758,30 +735,31 @@ const SlotNodeView = ({ id, data }: NodeProps<CanvasNode>): React.ReactElement =
             boxSizing: "border-box"
           }}
         >
-          <ErrorBanner
-            compact
-            className="nodrag nopan"
-            report={{
-              source: "provider-call",
-              summary: "Canvas image generation failed",
-              errorText: item.error
-            }}
-            onRetry={(event) => {
-              event.stopPropagation();
-              retrySlot(store, id);
-            }}
-            retryLabel="Retry"
-            onDismiss={() => store.getState().removeItems([id])}
-            sx={{ width: "100%" }}
-          >
-            {item.error}
-          </ErrorBanner>
+          <Box data-stage-interactive="drag select" sx={{ width: "100%" }}>
+            <ErrorBanner
+              compact
+              report={{
+                source: "provider-call",
+                summary: "Canvas image generation failed",
+                errorText: item.error
+              }}
+              onRetry={(event) => {
+                event.stopPropagation();
+                retrySlot(store, id);
+              }}
+              retryLabel="Retry"
+              onDismiss={() => store.getState().removeItems([id])}
+              sx={{ width: "100%" }}
+            >
+              {item.error}
+            </ErrorBanner>
+          </Box>
         </FlexColumn>
       ) : (
         <>
           <MagicGenerationFill borderRadius={BORDER_RADIUS.sm} />
           <Box
-            className="nodrag nopan"
+            data-stage-interactive="drag select"
             sx={{ position: "absolute", top: SPACING.xs, right: SPACING.xs }}
           >
             <ToolbarIconButton
@@ -791,7 +769,7 @@ const SlotNodeView = ({ id, data }: NodeProps<CanvasNode>): React.ReactElement =
               nodrag
               onClick={(event) => {
                 event.stopPropagation();
-                cancelSlotGeneration(id);
+                store.getState().slotJobs.cancel(id);
                 store.getState().removeItems([id]);
               }}
             />
@@ -822,3 +800,239 @@ export const canvasNodeTypes = {
   "storyboard-shot": StoryboardShotNode,
   take: TakeNode
 };
+
+/* ----------------------------------------------------- ItemSpec registry */
+
+const ALL_HANDLES: readonly ResizeHandle[] = ["n", "ne", "e", "se", "s", "sw", "w", "nw"];
+const HORIZONTAL_HANDLES: readonly ResizeHandle[] = ["e", "w"];
+
+/** Agent items land one after another, once the cursor has reached them. */
+const FRESH_LEAD_MS = 200;
+const FRESH_STAGGER_MS = 90;
+const FRESH_STAGGER_MAX = 8;
+
+const freshDelayStyle = (order: number): React.CSSProperties =>
+  ({
+    "--fresh-delay": `${FRESH_LEAD_MS + Math.min(order, FRESH_STAGGER_MAX) * FRESH_STAGGER_MS}ms`
+  }) as React.CSSProperties;
+
+const hitTestInkStroke = (
+  item: StageItem<CanvasItem>,
+  point: CanvasPoint,
+  absRect: Rect,
+  zoom: number
+): boolean => {
+  const ink = item.data as InkItem;
+  return hitTestInkCurve(
+    ink.points,
+    { x: point.x - absRect.x, y: point.y - absRect.y },
+    INK_WIDTH,
+    zoom
+  );
+};
+
+export interface CreativeCanvasSpecMeta {
+  readonly freshItems: Readonly<Record<string, number>>;
+}
+
+/**
+ * Persistent item wrapper that toggles the agent entrance-animation class and
+ * delay style in place without changing the React element hierarchy, so
+ * expiring freshness never remounts editors or wipes unsaved local drafts.
+ */
+const CanvasItemFrame = ({
+  id,
+  fullHeight,
+  isInk,
+  metaRef,
+  children
+}: {
+  readonly id: string;
+  readonly fullHeight: boolean;
+  readonly isInk: boolean;
+  readonly metaRef?: React.RefObject<CreativeCanvasSpecMeta>;
+  readonly children: React.ReactNode;
+}): React.ReactElement => {
+  const storeFreshOrder = useCreativeCanvas((state) => state.freshItems[id]);
+  const freshOrder = metaRef ? (storeFreshOrder ?? metaRef.current?.freshItems[id]) : storeFreshOrder;
+  return (
+    <Box
+      className={freshOrder !== undefined ? "agent-fresh" : undefined}
+      style={freshOrder !== undefined ? freshDelayStyle(freshOrder) : undefined}
+      sx={{
+        width: "100%",
+        ...(fullHeight ? { height: "100%" } : undefined),
+        ...(isInk ? { pointerEvents: "none" } : undefined)
+      }}
+    >
+      {children}
+    </Box>
+  );
+};
+
+const wrapCanvasItemRender = (
+  Component: React.ComponentType<CanvasNodeProps>,
+  metaRef: React.RefObject<CreativeCanvasSpecMeta> | undefined,
+  fullHeight: boolean
+) =>
+  (ctx: ItemRenderContext<CanvasItem>): React.ReactElement => {
+    const { item, selected, focused } = ctx;
+    const dataItem = item.data;
+    const mergedItem =
+      dataItem.x === item.x &&
+      dataItem.y === item.y &&
+      dataItem.width === item.width &&
+      dataItem.height === item.height
+        ? dataItem
+        : { ...dataItem, x: item.x, y: item.y, width: item.width, height: item.height };
+
+    return (
+      <CanvasItemFrame
+        id={item.id}
+        fullHeight={fullHeight}
+        isInk={mergedItem.type === "ink"}
+        metaRef={metaRef}
+      >
+        <Component
+          id={item.id}
+          data={{ item: mergedItem }}
+          selected={selected}
+          focused={focused}
+        />
+      </CanvasItemFrame>
+    );
+  };
+
+/**
+ * Builds the 11 NodeTool `ItemSpec` registrations for `<CanvasStage>`.
+ * The spec map is referentially stable while per-item freshness animation
+ * state is read inside `CanvasItemFrame` without altering the DOM hierarchy.
+ */
+export const createCreativeCanvasSpecs = (
+  metaRef?: React.RefObject<CreativeCanvasSpecMeta>
+): ReadonlyMap<string, ItemSpec<CanvasItem>> =>
+  new Map<string, ItemSpec<CanvasItem>>([
+    [
+      "image",
+      {
+        type: "image",
+        resize: {
+          handles: ALL_HANDLES,
+          keepAspect: true,
+          min: { width: 48, height: 48 }
+        },
+        canCull: () => false,
+        render: wrapCanvasItemRender(canvasNodeTypes.image, metaRef, true)
+      }
+    ],
+    [
+      "svg",
+      {
+        type: "svg",
+        resize: {
+          handles: ALL_HANDLES,
+          min: { width: 120, height: 90 }
+        },
+        canCull: () => false,
+        render: wrapCanvasItemRender(canvasNodeTypes.svg, metaRef, true)
+      }
+    ],
+    [
+      "text",
+      {
+        type: "text",
+        autoHeight: true,
+        minHeight: 32,
+        resize: {
+          handles: HORIZONTAL_HANDLES,
+          axis: "x",
+          min: { width: 80 }
+        },
+        canCull: () => false,
+        render: wrapCanvasItemRender(canvasNodeTypes.text, metaRef, false)
+      }
+    ],
+    [
+      "note",
+      {
+        type: "note",
+        autoHeight: true,
+        minHeight: 60,
+        resize: {
+          handles: HORIZONTAL_HANDLES,
+          axis: "x",
+          min: { width: 120 }
+        },
+        canCull: () => false,
+        render: wrapCanvasItemRender(canvasNodeTypes.note, metaRef, false)
+      }
+    ],
+    [
+      "frame",
+      {
+        type: "frame",
+        carriesContained: true,
+        resize: {
+          handles: ALL_HANDLES,
+          min: { width: 160, height: 120 }
+        },
+        canCull: () => false,
+        render: wrapCanvasItemRender(canvasNodeTypes.frame, metaRef, true)
+      }
+    ],
+    [
+      "ink",
+      {
+        type: "ink",
+        canCull: () => false,
+        hitTest: hitTestInkStroke,
+        render: wrapCanvasItemRender(canvasNodeTypes.ink, metaRef, false)
+      }
+    ],
+    [
+      "slot",
+      {
+        type: "slot",
+        canCull: () => false,
+        render: wrapCanvasItemRender(canvasNodeTypes.slot, metaRef, true)
+      }
+    ],
+    [
+      "linked",
+      {
+        type: "linked",
+        resize: {
+          handles: ALL_HANDLES,
+          min: { width: 120, height: 80 }
+        },
+        canCull: () => false,
+        render: wrapCanvasItemRender(canvasNodeTypes.linked, metaRef, true)
+      }
+    ],
+    [
+      "storyboard-strip",
+      {
+        type: "storyboard-strip",
+        canCull: () => false,
+        render: wrapCanvasItemRender(canvasNodeTypes["storyboard-strip"], metaRef, true)
+      }
+    ],
+    [
+      "storyboard-shot",
+      {
+        type: "storyboard-shot",
+        canCull: () => false,
+        render: wrapCanvasItemRender(canvasNodeTypes["storyboard-shot"], metaRef, true)
+      }
+    ],
+    [
+      "take",
+      {
+        type: "take",
+        autoHeight: true,
+        minHeight: 200,
+        canCull: () => false,
+        render: wrapCanvasItemRender(canvasNodeTypes.take, metaRef, false)
+      }
+    ]
+  ]);

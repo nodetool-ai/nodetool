@@ -2,31 +2,26 @@
  * Keyboard trims (E, Ctrl+Alt+arrow) honour the source length like the
  * pointer trim does (F18).
  */
-import { describe, it, expect, jest, afterEach } from "@jest/globals";
+import { describe, it, expect, jest } from "@jest/globals";
 import { act, fireEvent, render } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
 import { makeClip } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { TracksRegion } from "../TracksRegion";
-import { TimelineProvider } from "../../../../stores/timeline/TimelineInstance";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
-import { useTimelineUIStore } from "../../../../stores/timeline/TimelineUIStore";
-import { useTimelinePlaybackStore } from "../../../../stores/timeline/TimelinePlaybackStore";
-import {
-  recordSourceDurationMs,
-  resetVideoDurationCache
-} from "../useClipSourceDuration";
-
+import { TracksRegion } from "@nodetool-ai/timeline-editor/views/Tracks/TracksRegion";
+import { createTimelineInstance, TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
+import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
+import { useTimelinePlaybackStore } from "../../../../editor_host/timeline/TimelinePlaybackStore";
 jest.mock("../../../../lib/rest-fetch", () => ({ restFetch: jest.fn() }));
-jest.mock("../../sourceEdit", () => ({ performSourceEdit: jest.fn(() => null) }));
+jest.mock("@nodetool-ai/timeline-editor/components/sourceEdit", () => ({ performSourceEdit: jest.fn(() => null) }));
 
-afterEach(() => resetVideoDurationCache());
 
 const setup = (assetId: string) => {
+  const view = createTimelineInstance();
   render(
     <ThemeProvider theme={mockTheme}>
-      <TimelineProvider>
+      <TimelineProvider instance={view}>
         <TracksRegion heightPx={400} />
       </TimelineProvider>
     </ThemeProvider>
@@ -47,7 +42,7 @@ const setup = (assetId: string) => {
     useTimelineUIStore.getState().setSelectedEdit({ clipId: clip.id, edge: "end" });
     useTimelinePlaybackStore.getState().setTimeMs(5000);
   });
-  return clip;
+  return { ...clip, view };
 };
 
 const durationOf = (id: string) =>
@@ -56,7 +51,7 @@ const durationOf = (id: string) =>
 describe("keyboard end trim source cap", () => {
   it("extends to the playhead only up to the known source length", () => {
     const clip = setup("asset-known");
-    recordSourceDurationMs("asset-known", 3000);
+    clip.view.sourceDurations.resolved.set("asset-known", 3000);
     fireEvent.keyDown(window, { key: "e", code: "KeyE" });
     expect(durationOf(clip.id)).toBe(3000);
   });

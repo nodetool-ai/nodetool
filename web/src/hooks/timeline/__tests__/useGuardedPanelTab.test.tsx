@@ -9,9 +9,9 @@ import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 
 import mockTheme from "../../../__mocks__/themeMock";
-import { TimelineProvider } from "../../../stores/timeline/TimelineInstance";
-import { useTimelineUIStore } from "../../../stores/timeline/TimelineUIStore";
-import { useGuardedPanelTab } from "../useGuardedPanelTab";
+import { TimelineProvider } from "../../../editor_host/timeline/TimelineInstance";
+import { useTimelineUIStore } from "../../../editor_host/timeline/TimelineUIStore";
+import { useGuardedPanelTab } from "../../../editor_host/timeline/hooks/useGuardedPanelTab";
 
 /** Exercises the hook through real DOM controls so the dialog it renders is
  *  actually mounted, not just returned as an unrendered element. */

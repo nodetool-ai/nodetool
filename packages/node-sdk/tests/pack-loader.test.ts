@@ -110,6 +110,27 @@ describe("discoverPacks", () => {
     expect(discoverPacks([nodeModules])).toHaveLength(0);
   });
 
+  it("ignores a layer tag on its own and keeps pack declarations with a layer", () => {
+    writePack(
+      "editor",
+      { name: "editor", main: "index.js", nodetool: { layer: "F3" } },
+      NODE_SOURCE
+    );
+    writePack(
+      "layered-pack",
+      {
+        name: "layered-pack",
+        main: "index.js",
+        nodetool: { layer: "F0", register: "registerNodes" }
+      },
+      NODE_SOURCE
+    );
+
+    expect(discoverPacks([nodeModules])).toMatchObject([
+      { name: "layered-pack", registerExport: "registerNodes" }
+    ]);
+  });
+
   it("discovers scoped packages", () => {
     writePack(
       join("@acme", "nodes"),

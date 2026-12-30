@@ -14,11 +14,12 @@ import {
   useScriptStore,
   useScriptCast,
   useScriptTitle
-} from "../../stores/script/ScriptStore";
-import { redoScript, undoScript } from "../../stores/script/timelineSync";
-import { useScriptServerSync } from "../../hooks/script/useScriptServerSync";
-import { useCloudWindowScriptDrafts } from "../../hooks/script/useCloudWindowScriptDrafts";
-import { useScriptAgentBridge } from "../../hooks/script/useScriptAgentBridge";
+} from "../../editor_host/script/ScriptStore";
+import { redoScript, undoScript } from "../../editor_host/scriptTimelineSync";
+import { ScriptEditor, type ScriptViewProps } from "@nodetool-ai/script-editor";
+import { useWebScriptBinding } from "../../editor_host/script/useScriptServerSync";
+import { useCloudWindowScriptDrafts } from "../../editor_host/script/useCloudWindowScriptDrafts";
+import { useScriptAgentBridge } from "../../editor_host/script/useScriptAgentBridge";
 import { useDocumentUndoShortcuts } from "../../hooks/useDocumentUndoShortcuts";
 import {
   FlexColumn,
@@ -33,9 +34,9 @@ import {
   AssistantToggle
 } from "../ui_primitives";
 import { useDocumentConflicts } from "../../hooks/useDocumentConflicts";
-import ScriptDocumentPane from "../script/ScriptDocumentPane";
-import ScriptCastPanel from "../script/ScriptCastPanel";
-import ScriptAgentPanel from "../script/ScriptAgentPanel";
+import ScriptDocumentPane from "../../editor_host/script/ScriptDocumentPane";
+import ScriptCastPanel from "../../editor_host/script/ScriptCastPanel";
+import ScriptAgentPanel from "../../editor_host/script/ScriptAgentPanel";
 import ResizableSideDock from "../chat/assistant/ResizableSideDock";
 import DocumentLoadStatus from "./DocumentLoadStatus";
 import { SetupFlow } from "../setup/SetupFlow";
@@ -60,23 +61,21 @@ interface ScriptSurfaceProps {
 type DockTab = "cast" | "assistant";
 
 /**
- * Workspace surface for a script tab. `refId` is the script id. Ensures the
- * script exists in the singleton store, mounts the server-sync/autosave hook,
- * registers the agent bridge (registering this script under its id for the
- * ui_script_* tools), keeps the tab label in sync with the title, and lays out
- * the cast rail, the document pane, and the assistant dock side by side. On
- * mobile the cast and assistant share a bottom sheet.
+ * The script tab keeps the script in the workspace store, registers its
+ * `refId` for the ui_script_* tools and syncs the tab label with the title.
+ * On mobile, the cast rail and assistant share a bottom sheet.
  *
  * The document bar spans the surface. The pane fills it with the save status,
  * history and actions; the surface adds the Cast and Assistant toggles.
  */
-const ScriptSurface = ({
+export const ScriptWorkspaceLayout = ({
+  loadState, retry,
   refId,
   mode,
   active,
   tab,
   hideAssistant = false
-}: ScriptSurfaceProps) => {
+}: ScriptSurfaceProps & Pick<ScriptViewProps, "loadState" | "retry">) => {
   const { t } = useTranslation();
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
@@ -103,7 +102,6 @@ const ScriptSurface = ({
     ensureScript(refId);
   }, [ensureScript, refId]);
 
-  const loadState = useScriptServerSync(refId);
   useCloudWindowScriptDrafts(refId);
   useScriptAgentBridge(refId);
 
@@ -117,7 +115,7 @@ const ScriptSurface = ({
   // revert the brief or un-write the script and reset the stage.
   useDocumentUndoShortcuts({
     active,
-    enabled: !readOnly && setupStage === "done",
+    enabled: !readOnly && loadState === "ready" && setupStage === "done",
     onUndo: useCallback(() => undoScript(refId), [refId]),
     onRedo: useCallback(() => redoScript(refId), [refId]),
     menuHeading: t("i18n-next51.script.menuHeading")
@@ -221,6 +219,7 @@ const ScriptSurface = ({
         <DocumentLoadStatus
           state={loadState}
           label={t("i18n-next51.script.label")}
+          onRetry={retry}
         />
       </WithDocumentBar>
     );
@@ -360,4 +359,15 @@ const ScriptSurface = ({
   );
 };
 
-export default ScriptSurface;
+export default function ScriptSurface(props: ScriptSurfaceProps) {
+  const binding = useWebScriptBinding(props.refId, props.mode === "view");
+  return (
+    <ScriptEditor
+      {...binding}
+      slots={{
+        layout: ({ loadState, retry }) =>
+          <ScriptWorkspaceLayout {...props} loadState={loadState} retry={retry} />
+      }}
+    />
+  );
+}

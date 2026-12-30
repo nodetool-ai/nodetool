@@ -1,17 +1,19 @@
 import React from "react";
 import { describe, it, expect, jest, beforeEach } from "@jest/globals";
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
+import { WebTimelineTestBindings } from "../../../../test-utils/WebTimelineTestProvider";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../../__mocks__/themeMock";
 import type { TimelineClip } from "@nodetool-ai/timeline";
-import { ClipContextMenu } from "../ClipContextMenu";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
-import { useTimelineUIStore } from "../../../../stores/timeline/TimelineUIStore";
-import type { ClipMenuActions } from "../useClipMenuActions";
+import { ClipContextMenu } from "@nodetool-ai/timeline-editor/views/Tracks/ClipContextMenu";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
+import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
+import type { ClipMenuActions } from "@nodetool-ai/timeline-editor/components/Tracks/useClipMenuActions";
 
 const mockUseClipMenuActions = jest.fn<() => ClipMenuActions>();
-jest.mock("../useClipMenuActions", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/Tracks/useClipMenuActions", () => ({
   useClipMenuActions: () => mockUseClipMenuActions()
 }));
 
@@ -44,21 +46,23 @@ const renderMenu = (
   props: Partial<React.ComponentProps<typeof ClipContextMenu>> = {}
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
-      <ClipContextMenu
-        clipId="clip-1"
-        position={{ x: 10, y: 10 }}
-        isLinked={false}
-        onUnlink={jest.fn()}
-        onDelete={jest.fn()}
-        onSendToWorkflow={jest.fn()}
-        onClose={jest.fn()}
-        onRequestReplace={jest.fn()}
-        onRequestTransform={jest.fn()}
-        onError={jest.fn()}
-        {...props}
-      />
-    </ThemeProvider>
+    <WebTimelineTestBindings>
+      <ThemeProvider theme={mockTheme}>
+        <ClipContextMenu
+          clipId="clip-1"
+          position={{ x: 10, y: 10 }}
+          isLinked={false}
+          onUnlink={jest.fn()}
+          onDelete={jest.fn()}
+          onSendToWorkflow={jest.fn()}
+          onClose={jest.fn()}
+          onRequestReplace={jest.fn()}
+          onRequestTransform={jest.fn()}
+          onError={jest.fn()}
+          {...props}
+        />
+      </ThemeProvider>
+    </WebTimelineTestBindings>
   );
 
 describe("ClipContextMenu", () => {

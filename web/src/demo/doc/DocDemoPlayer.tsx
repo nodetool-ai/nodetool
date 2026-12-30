@@ -35,6 +35,9 @@ import "../../styles/markdown/github-markdown.css";
 
 import ThemeNodetool from "../../components/themes/ThemeNodetool";
 import AppRuntimeView from "../../components/appbuilder/AppRuntimeView";
+import { createScriptInstance, ScriptProvider } from "@nodetool-ai/script-editor/store";
+import { createStoryboardInstance, StoryboardProvider } from "@nodetool-ai/storyboard-editor/store";
+import { createJsScriptInstance, JsScriptProvider } from "@nodetool-ai/jsscript-editor/store";
 import { JsScriptEditorSurface } from "./JsScriptEditorSurface";
 import { ScriptEditorSurface } from "./ScriptEditorSurface";
 import { StoryboardEditorSurface } from "./StoryboardEditorSurface";
@@ -153,13 +156,17 @@ export function DocDemoPlayer({
     [cast, timeMs, resolveAssetUrl]
   );
 
+  const [jsScript] = useState(createJsScriptInstance);
+  const [script] = useState(createScriptInstance);
+  const [storyboard] = useState(createStoryboardInstance);
+
   // Seed synchronously before paint so each frame's DOM reflects exactly the
   // cast state at `timeMs`, the same way the other two players seek.
   useLayoutEffect(() => {
-    seedDocState(cast, doc, timeMs);
-  }, [cast, doc, timeMs]);
+    seedDocState(cast, doc, timeMs, jsScript.store, script.store, storyboard.store);
+  }, [cast, doc, timeMs, jsScript, script, storyboard]);
 
-  useEffect(() => () => disposeDocState(cast), [cast]);
+  useEffect(() => () => disposeDocState(cast, jsScript.store, script.store, storyboard.store), [cast, jsScript, script, storyboard]);
 
   return (
     // Several surfaces call react-router hooks (navigation to a linked script,
@@ -186,7 +193,13 @@ export function DocDemoPlayer({
                 aria-label={t("i18n-next93.docDemoPlayer.documentSurface")}
                 style={{ flex: 1, minWidth: 0, overflow: "hidden" }}
               >
-                <DocSurfaceView cast={cast} doc={doc} />
+                <JsScriptProvider instance={jsScript}>
+                  <ScriptProvider instance={script}>
+                    <StoryboardProvider instance={storyboard}>
+                      <DocSurfaceView cast={cast} doc={doc} />
+                    </StoryboardProvider>
+                  </ScriptProvider>
+                </JsScriptProvider>
               </div>
               {assistantWidthPx > 0 && (
                 <AssistantDock

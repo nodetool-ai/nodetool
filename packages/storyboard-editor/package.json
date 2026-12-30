@@ -1,0 +1,164 @@
+{
+  "name": "@nodetool-ai/storyboard-editor",
+  "version": "0.8.21",
+  "private": true,
+  "description": "Storyboard shots, ordering and preview for React",
+  "type": "module",
+  "sideEffects": false,
+  "nodetool": {
+    "layer": "F3"
+  },
+  "engines": {
+    "node": "24.22.1"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "nodetool-dev": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./store": {
+      "nodetool-dev": "./src/StoryboardStore.ts",
+      "types": "./dist/StoryboardStore.d.ts",
+      "import": "./dist/StoryboardStore.js",
+      "default": "./dist/StoryboardStore.js"
+    },
+    "./sync": {
+      "nodetool-dev": "./src/sync.ts",
+      "types": "./dist/sync.d.ts",
+      "import": "./dist/sync.js",
+      "default": "./dist/sync.js"
+    },
+    "./merge": {
+      "nodetool-dev": "./src/merge.ts",
+      "types": "./dist/merge.d.ts",
+      "import": "./dist/merge.js",
+      "default": "./dist/merge.js"
+    },
+    "./live": {
+      "nodetool-dev": "./src/storyboardLiveSession.ts",
+      "types": "./dist/storyboardLiveSession.d.ts",
+      "import": "./dist/storyboardLiveSession.js",
+      "default": "./dist/storyboardLiveSession.js"
+    },
+    "./shotDraft": {
+      "nodetool-dev": "./src/shotDraft.ts",
+      "types": "./dist/shotDraft.d.ts",
+      "import": "./dist/shotDraft.js",
+      "default": "./dist/shotDraft.js"
+    },
+    "./shotCameraPresets": {
+      "nodetool-dev": "./src/shotCameraPresets.ts",
+      "types": "./dist/shotCameraPresets.d.ts",
+      "import": "./dist/shotCameraPresets.js",
+      "default": "./dist/shotCameraPresets.js"
+    },
+    "./shotOrder": {
+      "nodetool-dev": "./src/shotOrder.ts",
+      "types": "./dist/shotOrder.d.ts",
+      "import": "./dist/shotOrder.js",
+      "default": "./dist/shotOrder.js"
+    },
+    "./cameraOptions": {
+      "nodetool-dev": "./src/cameraOptions.ts",
+      "types": "./dist/cameraOptions.d.ts",
+      "import": "./dist/cameraOptions.js",
+      "default": "./dist/cameraOptions.js"
+    },
+    "./view": {
+      "nodetool-dev": "./src/view.ts",
+      "types": "./dist/view.d.ts",
+      "import": "./dist/view.js",
+      "default": "./dist/view.js"
+    },
+    "./SceneClipPlaybackStore": {
+      "nodetool-dev": "./src/SceneClipPlaybackStore.ts",
+      "types": "./dist/SceneClipPlaybackStore.d.ts",
+      "import": "./dist/SceneClipPlaybackStore.js",
+      "default": "./dist/SceneClipPlaybackStore.js"
+    },
+    "./StoryboardSaveStatusStore": {
+      "nodetool-dev": "./src/StoryboardSaveStatusStore.ts",
+      "types": "./dist/StoryboardSaveStatusStore.d.ts",
+      "import": "./dist/StoryboardSaveStatusStore.js",
+      "default": "./dist/StoryboardSaveStatusStore.js"
+    },
+    "./scriptStoryboardLink": {
+      "nodetool-dev": "./src/scriptStoryboardLink.ts",
+      "types": "./dist/scriptStoryboardLink.d.ts",
+      "import": "./dist/scriptStoryboardLink.js",
+      "default": "./dist/scriptStoryboardLink.js"
+    },
+    "./sceneOrder": {
+      "nodetool-dev": "./src/sceneOrder.ts",
+      "types": "./dist/sceneOrder.d.ts",
+      "import": "./dist/sceneOrder.js",
+      "default": "./dist/sceneOrder.js"
+    },
+    "./shotModelRef": {
+      "nodetool-dev": "./src/shotModelRef.ts",
+      "types": "./dist/shotModelRef.d.ts",
+      "import": "./dist/shotModelRef.js",
+      "default": "./dist/shotModelRef.js"
+    },
+    "./previewSequence": {
+      "nodetool-dev": "./src/previewSequence.ts",
+      "types": "./dist/previewSequence.d.ts",
+      "import": "./dist/previewSequence.js",
+      "default": "./dist/previewSequence.js"
+    },
+    "./parsers": {
+      "nodetool-dev": "./src/parsers/index.ts",
+      "types": "./dist/parsers/index.d.ts",
+      "import": "./dist/parsers/index.js",
+      "default": "./dist/parsers/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node ../../scripts/build-typescript-workspace.mjs",
+    "test": "node ../../scripts/run-vitest.mjs run",
+    "lint": "node ../../scripts/run-tsc.mjs --noEmit"
+  },
+  "dependencies": {
+    "@nodetool-ai/ui": "*",
+    "@nodetool-ai/editor-kit": "*",
+    "@nodetool-ai/protocol": "*",
+    "@nodetool-ai/document-client": "*",
+    "@nodetool-ai/document-cores-wasm": "*",
+    "@nodetool-ai/presets": "*",
+    "@nodetool-ai/timeline-core": "*",
+    "papaparse": "^5.5.3"
+  },
+  "peerDependencies": {
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "@mui/material": "^7.3.11",
+    "@emotion/react": "^11.14.0",
+    "@emotion/styled": "^11.14.1",
+    "zustand": "^5.0.14",
+    "@tanstack/react-query": "^5.101.0",
+    "i18next": "^26.5.2",
+    "react-i18next": "^17.1.0",
+    "@mui/icons-material": "^7.3.11"
+  },
+  "devDependencies": {
+    "@nodetool-ai/editor-host-memory": "*",
+    "@types/papaparse": "^5.5.2",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "vitest": "^5.0.1"
+  },
+  "peerDependenciesMeta": {
+    "@tanstack/react-query": {
+      "optional": true
+    }
+  }
+}

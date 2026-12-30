@@ -17,7 +17,7 @@ import {
   type TimelineClipNode,
   type TimelineSnapshot,
   type TimelineTrackNode
-} from "../../../components/timeline/timelineAgentBridge";
+} from "../../../editor_host/timeline/timelineAgentBridge";
 import "../builtin/timeline";
 
 const clipNode = (

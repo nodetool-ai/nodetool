@@ -25,30 +25,28 @@ import {
   createTimelineInstance,
   TimelineProvider,
   type TimelineInstance
-} from "../../../../stores/timeline/TimelineInstance";
-import { useTimelineLayoutStore } from "../../../../stores/timeline/TimelineLayoutStore";
-import { PreviewArea } from "../PreviewArea";
+} from "../../../../editor_host/timeline/TimelineInstance";
+import { useTimelineLayoutStore } from "../../../../editor_host/timeline/TimelineLayoutStore";
+import { PreviewArea } from "@nodetool-ai/timeline-editor/views/preview/PreviewArea";
 
 installGlobal("AudioContext", class AudioContext {});
 
-jest.mock("../PreviewCompositor", () => ({
+jest.mock("@nodetool-ai/timeline-editor/views/preview/PreviewCompositor", () => ({
   PreviewCompositor: () =>
     React.createElement("div", { "data-testid": "preview-compositor" })
 }));
 
 const mockGetAsset = jest.fn();
-jest.mock("../../../../stores/AssetStore", () => ({
-  useAssetStore: Object.assign(
-    (selector: (state: { get: typeof mockGetAsset }) => unknown) =>
-      selector({ get: mockGetAsset }),
-    { getState: () => ({ queryClient: null }) }
-  )
-}));
+jest.mock("@nodetool-ai/editor-kit/host", () => {
+  const actual = jest.requireActual<typeof import("@nodetool-ai/editor-kit/host")>("@nodetool-ai/editor-kit/host");
+  const media = { get: (id: string) => mockGetAsset(id) };
+  return { ...actual, useHost: () => ({ ...actual.useHost(), media }) };
+});
 
 const mockScheduleClips = jest.fn().mockResolvedValue(1.0);
 const mockUpdateTracks = jest.fn();
 
-jest.mock("../AudioGraph", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/preview/AudioGraph", () => ({
   AudioGraph: class {
     constructor() {
       const ctx = {

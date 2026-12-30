@@ -22,7 +22,7 @@ import {
   SPACING_PX,
   Text
 } from "../../ui_primitives";
-import { useSketchStore } from "../../sketch/state/useSketchStore";
+import { useSketchStore } from "../../../editor_host/sketch/stores/SketchInstance";
 import GenerationSummary, {
   type GenerationSummaryProps
 } from "../GenerationSummary";

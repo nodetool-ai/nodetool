@@ -48,9 +48,9 @@ import {
   type TextItem
 } from "./types";
 import { createAgentHandlerRegistry } from "../../lib/tools/agentHandlerRegistry";
-import { sceneOrder } from "../../lib/storyboard/sceneOrder";
+import { sceneOrder } from "@nodetool-ai/storyboard-editor/sceneOrder";
 import { useAssetStore } from "../../stores/AssetStore";
-import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore } from "../../editor_host/storyboard/StoryboardStore";
 import { resolveMediaUri } from "../../utils/resolveMediaUri";
 
 export interface CanvasPlacement {

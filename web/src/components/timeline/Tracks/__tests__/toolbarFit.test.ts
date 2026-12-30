@@ -1,4 +1,4 @@
-import { nextToolbarFit, type ToolbarFit } from "../toolbarFit";
+import { nextToolbarFit, type ToolbarFit } from "@nodetool-ai/timeline-editor/components/Tracks/toolbarFit";
 
 const wide: ToolbarFit = { narrow: false, neededWidthPx: 0 };
 

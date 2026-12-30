@@ -14,8 +14,8 @@ import { useQueries } from "@tanstack/react-query";
 import type { ImageRef } from "@nodetool-ai/protocol";
 
 import { trpcClient } from "../trpc/client";
-import { useStoryboards } from "../hooks/storyboard/useStoryboards";
-import { useScripts } from "../hooks/script/useScripts";
+import { useStoryboards } from "../editor_host/storyboard/useStoryboards";
+import { useScripts } from "../editor_host/script/useScripts";
 import { useTimelines } from "../hooks/useTimelineSequence";
 import {
   groupLinkedProjects,

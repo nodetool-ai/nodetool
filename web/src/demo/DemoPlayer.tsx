@@ -33,12 +33,9 @@ import { queryClient } from "../queryClient";
 import { useMediaReadiness, type PendingMediaHandler } from "./mediaReadiness";
 
 // Global side-effect styles so the graph renders identically to the editor.
-// vars.css must come first: it defines --handle_width / --handle_height (used
-// in handle_edge_tooltip.css) and the --c_* tokens base.css/nodes.css read.
-// Without it handles render at zero size (the "thin" look) and the editor
-// background falls back to transparent.
-import "@xyflow/react/dist/style.css";
-import "../styles/vars.css";
+// bootstrap.css establishes canonical @layer order, --nt-* tokens, layered
+// React Flow vendor styles, and vars.css before node-editor stylesheets.
+import "../styles/bootstrap.css";
 import "../styles/base.css";
 import "../styles/nodes.css";
 import "../styles/properties.css";

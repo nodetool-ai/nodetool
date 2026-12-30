@@ -1,6 +1,6 @@
 import type { ActiveLayer, AnimatedLayerProps } from "@nodetool-ai/timeline/render";
 import { stub } from "../../../../test-utils/doubles";
-import { rasterWindowMargin } from "../compositeLayers";
+import { rasterWindowMargin } from "@nodetool-ai/timeline-editor/components/preview/compositeLayers";
 
 const layer = (members: Partial<ActiveLayer> = {}): ActiveLayer => stub<ActiveLayer>({ ...members });
 const anim = (members: Partial<AnimatedLayerProps> = {}): AnimatedLayerProps =>

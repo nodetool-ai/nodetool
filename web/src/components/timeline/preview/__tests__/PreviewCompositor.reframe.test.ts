@@ -2,8 +2,8 @@ import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 import { computeActiveLayers, computeActiveLayersWithHorizon } from "@nodetool-ai/timeline/render";
 import type { ActiveLayer } from "@nodetool-ai/timeline/render";
 
-import { layoutDependsOnAnimatedText, sceneRequiresPerFrameResolution } from "../PreviewCompositor";
-import { buildCompositePrecomposites } from "../compositeLayers";
+import { layoutDependsOnAnimatedText, sceneRequiresPerFrameResolution } from "@nodetool-ai/timeline-editor/views/preview/PreviewCompositor";
+import { buildCompositePrecomposites } from "@nodetool-ai/timeline-editor/components/preview/compositeLayers";
 
 function layer(reframe: boolean): ActiveLayer {
   const clip = makeClip({ id: "shot" });

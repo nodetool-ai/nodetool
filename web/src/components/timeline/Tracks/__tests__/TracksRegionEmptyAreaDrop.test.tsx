@@ -18,16 +18,16 @@ import {
 } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
 
+import { WebTimelineTestProvider } from "../../../../test-utils/WebTimelineTestProvider";
 import mockTheme from "../../../../__mocks__/themeMock";
-import { TracksRegion } from "../TracksRegion";
-import { TRACK_HEADER_WIDTH_VAR } from "../TrackHeader";
+import { TracksRegion } from "@nodetool-ai/timeline-editor/views/Tracks/TracksRegion";
+import { TRACK_HEADER_WIDTH_VAR } from "@nodetool-ai/timeline-editor/views/Tracks/TrackHeader";
 import {
   createTimelineInstance,
-  TimelineProvider,
   type TimelineInstance
-} from "../../../../stores/timeline/TimelineInstance";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
-import { useTimelineUIStore } from "../../../../stores/timeline/TimelineUIStore";
+} from "../../../../editor_host/timeline/TimelineInstance";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
+import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
 import type { Asset } from "../../../../stores/ApiTypes";
 import { makeClip } from "@nodetool-ai/timeline";
 
@@ -80,9 +80,9 @@ function dataTransferFor(asset: Asset): DataTransfer {
 const renderRegion = (instance?: TimelineInstance) =>
   render(
     <ThemeProvider theme={mockTheme}>
-      <TimelineProvider instance={instance}>
+      <WebTimelineTestProvider instance={instance}>
         <TracksRegion heightPx={400} />
-      </TimelineProvider>
+      </WebTimelineTestProvider>
     </ThemeProvider>
   );
 

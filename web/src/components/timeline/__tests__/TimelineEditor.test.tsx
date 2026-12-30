@@ -1,4 +1,3 @@
-import { useLoadTimelineIntoStore } from "../../../hooks/timeline/useLoadTimelineIntoStore";
 /**
  * TimelineEditor shell tests.
  *
@@ -11,10 +10,13 @@ import { act, render, screen, fireEvent, waitFor } from "@testing-library/react"
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import { makeClip, makeSequence } from "@nodetool-ai/timeline";
+import { useTimelineStoreApi } from "@nodetool-ai/timeline-editor/instance";
+import { useLoadTimelineIntoStore } from "@nodetool-ai/timeline-editor/hooks/useLoadTimelineIntoStore";
+import { useTimelineAutosave } from "@nodetool-ai/timeline-editor/hooks/useTimelineAutosave";
 import mockTheme from "../../../__mocks__/themeMock";
-import { TimelineEditor } from "../TimelineEditor";
-import { useTimelineStore } from "../../../stores/timeline/TimelineStore";
-import { useTimelineUIStore } from "../../../stores/timeline/TimelineUIStore";
+import { TimelineEditor } from "../../../editor_host/timeline/components/TimelineEditor";
+import { useTimelineStore } from "../../../editor_host/timeline/TimelineStore";
+import { useTimelineUIStore } from "../../../editor_host/timeline/TimelineUIStore";
 import { useCommandMenuStore } from "../../../stores/CommandMenuStore";
 import { usePanelStore } from "../../../stores/PanelStore";
 import {
@@ -28,29 +30,29 @@ import type { Asset } from "../../../stores/ApiTypes";
 import {
   timelineEditorModeKey,
   useTimelineEditorModeStore
-} from "../../../stores/timeline/TimelineEditorMode";
+} from "../../../editor_host/timeline/TimelineEditorMode";
 import {
   useTimelineFixedLayoutStore
-} from "../../../stores/timeline/TimelineFixedLayoutStore";
+} from "../../../editor_host/timeline/stores/TimelineFixedLayoutStore";
 import { createDockLayoutStore } from "../../../stores/dock/DockLayoutStore";
-import { timelineDockLayoutModel } from "../../../stores/timeline/TimelineDockLayout";
+import { timelineDockLayoutModel } from "@nodetool-ai/timeline-editor/stores/TimelineDockLayout";
 import { browserDockLayoutStorage } from "../../../stores/dock/browserDockLayoutStores";
-import { useTimelineLayoutStore } from "../../../stores/timeline/TimelineLayoutStore";
+import { useTimelineLayoutStore } from "../../../editor_host/timeline/TimelineLayoutStore";
 
 // ── Router mocks ────────────────────────────────────────────────────────────
 
 // The Assistant's composer and the version history query through TanStack
 // Query, which these shell tests do not provide.
-jest.mock("../SourceViewerPanel", () => ({
+jest.mock("../../../editor_host/timeline/components/SourceViewerPanel", () => ({
   SourceViewerPanel: () =>
     React.createElement("div", { "data-testid": "source-panel" }, "Source")
 }));
-jest.mock("../TimelineVersionHistoryPanel", () => ({
+jest.mock("../../../editor_host/timeline/components/TimelineVersionHistoryPanel", () => ({
   __esModule: true,
   default: () =>
     React.createElement("div", { "data-testid": "history-panel" }, "History")
 }));
-jest.mock("../TimelineAgentPanel", () => ({
+jest.mock("../../../editor_host/timeline/components/TimelineAgentPanel", () => ({
   __esModule: true,
   default: () =>
     React.createElement("div", { "data-testid": "assistant-panel" }, "Assistant")
@@ -69,16 +71,18 @@ jest.mock("../../../hooks/useTimelineSequence", () => ({
   useTimelines: jest.fn(),
   useCreateTimeline: jest.fn()
 }));
-jest.mock("../../../hooks/timeline/useWorkflowFreshnessCheck", () => ({
+jest.mock("../../../editor_host/timeline/hooks/useWorkflowFreshnessCheck", () => ({
   useWorkflowFreshnessCheck: jest.fn()
 }));
-jest.mock("../../../hooks/timeline/useGenerateClip", () => ({
+jest.mock("../../../editor_host/timeline/useGenerateClip", () => ({
   useTimelineGenerationSubscriptions: jest.fn()
 }));
-jest.mock("../../../hooks/timeline/useLoadTimelineIntoStore", () => ({
-  useLoadTimelineIntoStore: jest.fn()
+jest.mock("@nodetool-ai/timeline-editor/hooks/useLoadTimelineIntoStore", () => ({
+  useLoadTimelineIntoStore: jest.fn(
+    jest.requireActual("@nodetool-ai/timeline-editor/hooks/useLoadTimelineIntoStore").useLoadTimelineIntoStore
+  )
 }));
-jest.mock("../../../hooks/timeline/useTimelineAutosave", () => ({
+jest.mock("@nodetool-ai/timeline-editor/hooks/useTimelineAutosave", () => ({
   useTimelineAutosave: jest.fn()
 }));
 jest.mock("../../../utils/timelineBundle", () => ({
@@ -86,7 +90,7 @@ jest.mock("../../../utils/timelineBundle", () => ({
   exportTimelinePremiere: jest.fn(),
   exportTimelineZip: jest.fn()
 }));
-jest.mock("../../../stores/timeline/TimelineGenerationStore", () => ({
+jest.mock("../../../editor_host/timeline/TimelineGenerationStore", () => ({
   useGeneratingCount: jest.fn(() => 0),
   useFailedCount: jest.fn(() => 0),
   useGeneratingClipIds: jest.fn(() => []),
@@ -95,7 +99,7 @@ jest.mock("../../../stores/timeline/TimelineGenerationStore", () => ({
 
 // ── TracksRegion mock ────────────────────────────────────────────────────────
 
-jest.mock("../Tracks/TracksRegion", () => ({
+jest.mock("@nodetool-ai/timeline-editor/views/Tracks/TracksRegion", () => ({
   TracksRegion: ({ heightPx }: { heightPx: number }) =>
     React.createElement(
       "div",
@@ -107,7 +111,7 @@ jest.mock("../Tracks/TracksRegion", () => ({
 
 // ── PreviewArea mock ─────────────────────────────────────────────────────────
 
-jest.mock("../preview/PreviewArea", () => ({
+jest.mock("@nodetool-ai/timeline-editor/views/preview/PreviewArea", () => ({
   PreviewArea: () =>
     React.createElement("div", { "data-testid": "preview-area" }, "Preview")
 }));
@@ -115,7 +119,7 @@ jest.mock("../preview/PreviewArea", () => ({
 // The Generate dialog's form pulls in the model pickers, which call TanStack
 // Query. The editor shell tests don't render a QueryClientProvider, so swap
 // it for a no-op.
-jest.mock("../TimelineGeneratePanel", () => ({
+jest.mock("../../../editor_host/timeline/components/TimelineGeneratePanel", () => ({
   TimelineGeneratePanel: () =>
     React.createElement("div", { "data-testid": "topbar-prompt" }, "Prompt")
 }));
@@ -147,8 +151,7 @@ import {
   useTimelines,
   useCreateTimeline
 } from "../../../hooks/useTimelineSequence";
-import { useWorkflowFreshnessCheck } from "../../../hooks/timeline/useWorkflowFreshnessCheck";
-import { useTimelineAutosave } from "../../../hooks/timeline/useTimelineAutosave";
+import { useWorkflowFreshnessCheck } from "../../../editor_host/timeline/hooks/useWorkflowFreshnessCheck";
 import {
   exportTimelineMedia,
   exportTimelinePremiere,
@@ -206,8 +209,13 @@ beforeEach(() => {
   (useNavigate as jest.Mock).mockReturnValue(mockNavigate);
   (useSearchParams as jest.Mock).mockReturnValue([mockSearchParams, jest.fn()]);
   (useWorkflowFreshnessCheck as jest.Mock).mockReturnValue(undefined);
-  (useTimelineAutosave as jest.Mock).mockReturnValue({
-    flush: mockFlushAutosave
+  jest.mocked(useTimelineAutosave).mockImplementation(function useTestAutosave() {
+    const { sync } = useTimelineStoreApi();
+    React.useEffect(() => {
+      sync.save = mockFlushAutosave;
+      return () => { sync.save = undefined; };
+    }, [sync]);
+    return { flush: mockFlushAutosave };
   });
   mockFlushAutosave.mockResolvedValue({
     ok: true,
@@ -564,6 +572,7 @@ describe("TimelineEditor", () => {
         screen.getByRole("button", { name: "More timeline actions" })
       );
       await userEvent.click(await screen.findByText("Export project (.zip)"));
+      expect(mockFlushAutosave).toHaveBeenCalledWith("seq-1");
       expect(exportTimelineZip).not.toHaveBeenCalled();
 
       await act(async () => {

@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { TextCommitField } from "../InspectorMotionFields";
+import { TextCommitField } from "../../../../editor_host/timeline/components/Inspector/InspectorMotionFields";
 
 describe("TextCommitField", () => {
   it("shows the stored value again when the commit is rejected", () => {

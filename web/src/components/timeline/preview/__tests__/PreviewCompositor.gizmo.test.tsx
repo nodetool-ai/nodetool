@@ -5,7 +5,8 @@
  */
 
 import React from "react";
-import { act, render } from "@testing-library/react";
+import { act } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../../__mocks__/themeMock";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
@@ -30,7 +31,7 @@ const track: TimelineTrack = makeTrack({
 let mockClips: TimelineClip[] = [];
 let mockSelected = new Set<string>();
 
-jest.mock("../../../../stores/timeline/TimelineStore", () => {
+jest.mock("@nodetool-ai/timeline-editor/stores/TimelineStore", () => {
   const getState = () => ({
     tracks: [track],
     clips: mockClips,
@@ -42,10 +43,10 @@ jest.mock("../../../../stores/timeline/TimelineStore", () => {
   const useTimelineStore = <T,>(selector: (s: unknown) => T): T =>
     selector(getState());
   useTimelineStore.getState = getState;
-  return { useTimelineStore, useTimelineStoreApi: () => ({ getState }) };
+  return { ...jest.requireActual<typeof import("@nodetool-ai/timeline-editor/stores/TimelineStore")>("@nodetool-ai/timeline-editor/stores/TimelineStore"), useTimelineStore, useTimelineStoreApi: () => ({ getState }) };
 });
 
-jest.mock("../../../../stores/timeline/TimelinePlaybackStore", () => {
+jest.mock("@nodetool-ai/timeline-editor/stores/TimelinePlaybackStore", () => {
   const getState = () => ({
     currentTimeMs: PLAYHEAD_MS,
     isPlaying: false,
@@ -56,32 +57,28 @@ jest.mock("../../../../stores/timeline/TimelinePlaybackStore", () => {
   const useTimelinePlaybackStore = <T,>(selector: (s: unknown) => T): T =>
     selector(getState());
   useTimelinePlaybackStore.getState = getState;
-  return { useTimelinePlaybackStore };
+  return { ...jest.requireActual<typeof import("@nodetool-ai/timeline-editor/stores/TimelinePlaybackStore")>("@nodetool-ai/timeline-editor/stores/TimelinePlaybackStore"), useTimelinePlaybackStore };
 });
 
-jest.mock("../../../../stores/timeline/TimelineUIStore", () => {
+jest.mock("@nodetool-ai/timeline-editor/stores/TimelineUIStore", () => {
   const getState = () => ({ selectedClipIds: mockSelected });
   const useTimelineUIStore = <T,>(selector: (s: unknown) => T): T =>
     selector(getState());
   useTimelineUIStore.getState = getState;
-  return { useTimelineUIStore };
+  return { ...jest.requireActual<typeof import("@nodetool-ai/timeline-editor/stores/TimelineUIStore")>("@nodetool-ai/timeline-editor/stores/TimelineUIStore"), useTimelineUIStore };
 });
 
-jest.mock("../../../../stores/timeline/useTimelineHistoryBatch", () => ({
+jest.mock("@nodetool-ai/timeline-editor/stores/useTimelineHistoryBatch", () => ({
   useTimelineHistoryBatch: () => ({ begin: jest.fn(), end: jest.fn() })
 }));
 
-jest.mock("../../../../stores/AssetStore", () => {
-  const getState = () => ({
-    get: async (id: string) => ({ id, get_url: `blob:${id}` })
-  });
-  const useAssetStore = <T,>(selector: (s: unknown) => T): T =>
-    selector(getState());
-  useAssetStore.getState = getState;
-  return { useAssetStore };
+jest.mock("@nodetool-ai/editor-kit/host", () => {
+  const actual = jest.requireActual<typeof import("@nodetool-ai/editor-kit/host")>("@nodetool-ai/editor-kit/host");
+  const media = { get: async (id: string) => ({ id, get_url: "blob:" + id }) };
+  return { ...actual, useHost: () => ({ ...actual.useHost(), media }) };
 });
 
-jest.mock("../gpu/createCompositor", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/preview/gpu/createCompositor", () => ({
   createCompositor: jest.fn().mockResolvedValue({
     backend: "canvas2d",
     init: { ok: true },
@@ -99,18 +96,18 @@ jest.mock("../gpu/createCompositor", () => ({
 
 let gizmoProps: Array<{ clipId: string; displayTransform?: unknown }> = [];
 
-jest.mock("../TransformGizmoOverlay", () => ({
+jest.mock("@nodetool-ai/timeline-editor/views/preview/TransformGizmoOverlay", () => ({
   TransformGizmoOverlay: (props: { clipId: string; displayTransform?: unknown }) => {
     gizmoProps.push(props);
     return null;
   }
 }));
 
-jest.mock("../Model3DOrbitOverlay", () => ({
+jest.mock("@nodetool-ai/timeline-editor/views/preview/Model3DOrbitOverlay", () => ({
   Model3DOrbitOverlay: () => null
 }));
 
-jest.mock("../Model3DLayerSource", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/preview/Model3DLayerSource", () => ({
   Model3DLayerSource: jest.fn().mockImplementation(() => ({
     revive: jest.fn(),
     frame: () => null,
@@ -127,11 +124,11 @@ const rasterizer = () =>
     dispose: jest.fn()
   }));
 
-jest.mock("../captionRender", () => ({ CaptionRasterizer: rasterizer() }));
-jest.mock("../textRender", () => ({ TextRasterizer: rasterizer() }));
-jest.mock("../shapeRender", () => ({ ShapeRasterizer: rasterizer() }));
+jest.mock("@nodetool-ai/timeline-editor/components/preview/captionRender", () => ({ CaptionRasterizer: rasterizer() }));
+jest.mock("@nodetool-ai/timeline-editor/components/preview/textRender", () => ({ TextRasterizer: rasterizer() }));
+jest.mock("@nodetool-ai/timeline-editor/components/preview/shapeRender", () => ({ ShapeRasterizer: rasterizer() }));
 
-import { PreviewCompositor } from "../PreviewCompositor";
+import { PreviewCompositor } from "@nodetool-ai/timeline-editor/views/preview/PreviewCompositor";
 
 describe("PreviewCompositor — the transform gizmo", () => {
   const naturalWidth = Object.getOwnPropertyDescriptor(
@@ -146,6 +143,8 @@ describe("PreviewCompositor — the transform gizmo", () => {
   const src = Object.getOwnPropertyDescriptor(HTMLImageElement.prototype, "src");
 
   beforeAll(() => {
+    jest.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
+    jest.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => undefined);
     // jsdom fetches no images: report each one decoded instead.
     Object.defineProperty(HTMLImageElement.prototype, "src", {
       configurable: true,
@@ -173,6 +172,7 @@ describe("PreviewCompositor — the transform gizmo", () => {
   });
 
   afterAll(() => {
+    jest.restoreAllMocks();
     if (src) Object.defineProperty(HTMLImageElement.prototype, "src", src);
     delete (HTMLImageElement.prototype as { complete?: boolean }).complete;
     if (naturalWidth) {

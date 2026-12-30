@@ -7,6 +7,7 @@
 // `lint:eslint` carries. See eslint.design.mjs for the shared rule definitions.
 
 import tsParser from "@typescript-eslint/parser";
+import { editorBoundaries } from "./editor-boundaries.eslint.mjs";
 import {
   designTokenIgnores,
   designTokensPlugin,
@@ -26,6 +27,41 @@ const noopRule = { create: () => ({}) };
 const directiveStubs = {
   "react-hooks": { rules: { "exhaustive-deps": noopRule } },
   "@typescript-eslint": { rules: { "no-require-imports": noopRule } },
+};
+
+export const primitiveTokenConfig = {
+  // The primitive layer: every token rule above, without the raw-MUI and
+  // barrel-import rules, since primitives wrap MUI and import each other.
+  files: primitiveTokenFiles,
+  ignores: primitiveTokenIgnores,
+  plugins: { ...directiveStubs, "design-tokens": designTokensPlugin },
+  linterOptions: {
+    reportUnusedDisableDirectives: "off",
+  },
+  languageOptions: {
+    parser: tsParser,
+    ecmaVersion: 2021,
+    sourceType: "module",
+    parserOptions: {
+      ecmaFeatures: { jsx: true },
+      project: null,
+    },
+  },
+  rules: {
+    "react-hooks/exhaustive-deps": "off",
+    "@typescript-eslint/no-require-imports": "off",
+    "no-restricted-syntax": noRestrictedSyntax,
+    "design-tokens/spacing-tokens": "error",
+    "design-tokens/font-size-tokens": "error",
+    "design-tokens/color-tokens": "error",
+    "design-tokens/font-family-tokens": "error",
+    "design-tokens/shadow-tokens": "error",
+    "design-tokens/border-radius-tokens": "error",
+    "design-tokens/zindex-tokens": "error",
+    "design-tokens/motion-tokens": "error",
+    "design-tokens/no-unresolved-media-src": "error",
+    "design-tokens/static-palette": "warn",
+  },
 };
 
 export default [
@@ -93,38 +129,10 @@ export default [
       "design-tokens/static-palette": "warn",
     },
   },
-  {
-    // The primitive layer: every token rule above, without the raw-MUI and
-    // barrel-import rules, since primitives wrap MUI and import each other.
-    files: primitiveTokenFiles,
-    ignores: primitiveTokenIgnores,
-    plugins: { ...directiveStubs, "design-tokens": designTokensPlugin },
-    linterOptions: {
-      reportUnusedDisableDirectives: "off",
-    },
-    languageOptions: {
-      parser: tsParser,
-      ecmaVersion: 2021,
-      sourceType: "module",
-      parserOptions: {
-        ecmaFeatures: { jsx: true },
-        project: null,
-      },
-    },
-    rules: {
-      "react-hooks/exhaustive-deps": "off",
-      "@typescript-eslint/no-require-imports": "off",
-      "no-restricted-syntax": noRestrictedSyntax,
-      "design-tokens/spacing-tokens": "error",
-      "design-tokens/font-size-tokens": "error",
-      "design-tokens/color-tokens": "error",
-      "design-tokens/font-family-tokens": "error",
-      "design-tokens/shadow-tokens": "error",
-      "design-tokens/border-radius-tokens": "error",
-      "design-tokens/zindex-tokens": "error",
-      "design-tokens/motion-tokens": "error",
-      "design-tokens/no-unresolved-media-src": "error",
-      "design-tokens/static-palette": "warn",
-    },
-  },
+  primitiveTokenConfig,
+  ...editorBoundaries.map((config) => ({
+    ...config,
+    plugins: directiveStubs,
+    linterOptions: { reportUnusedDisableDirectives: "off" },
+  })),
 ];

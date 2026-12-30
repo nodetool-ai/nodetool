@@ -34,10 +34,10 @@ import LazyModel3DViewer from "../../asset_viewer/LazyModel3DViewer";
 import ResourceChip from "./ResourceChip";
 
 const LazySketchRenderer = React.lazy(
-  () => import("../../sketch/SketchRenderer")
+  () => import("../../../editor_host/sketch/components/SketchRenderer")
 );
 const LazyTimelineRenderer = React.lazy(
-  () => import("../../timeline/TimelineRenderer")
+  () => import("../../../editor_host/timeline/components/TimelineRenderer")
 );
 const LazySavedGamePlayer = React.lazy(() =>
   import("../../game/GamePlayerPage").then((module) => ({

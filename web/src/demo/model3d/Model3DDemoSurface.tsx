@@ -23,7 +23,7 @@ import { queryClient } from "../../queryClient";
 import { TRPCProvider } from "../../trpc/Provider";
 import Model3DEditor, {
   type Model3DCameraPose
-} from "../../components/model_editor/Model3DEditor";
+} from "@nodetool-ai/model3d-editor/Model3DEditor";
 
 export interface Model3DDemoSurfaceProps {
   /** URL of the `.gltf`/`.glb` the editor loads. */

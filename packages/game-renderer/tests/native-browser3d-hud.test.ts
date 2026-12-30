@@ -95,7 +95,11 @@ it("paints original BLACKSITE widgets with verified TTFs inside the native outpu
     const directory=await mkdtemp(join(tmpdir(),"native-browser3d-hud-"));
     await writeFile(join(directory,"actual.png"),Buffer.from(result.actual.split(",")[1],"base64"));await writeFile(join(directory,"reference.png"),Buffer.from(result.expected.split(",")[1],"base64"));
     const {actual:_actual,expected:_expected,...metrics}=result;await writeFile(join(directory,"metrics.json"),JSON.stringify(metrics,null,2));
-    expect(result.mean).toBeLessThan(0.05);expect(result.dprMean).toBeLessThan(0.05);expect(result.maximum).toBeLessThanOrEqual(2);expect(result.changed).toBe(0);expect(Math.abs(result.brandWidth-111)).toBeLessThan(1);
+    expect(result.mean).toBeLessThan(0.05);expect(result.dprMean).toBeLessThan(0.05);expect(result.maximum).toBeLessThanOrEqual(2);expect(result.changed).toBe(0);
+    // The BLACKSITE fixture's Bebas Neue advances total 3232 units per 1000 em.
+    // Chromium on macOS keeps fractional advances. Rounding each glyph gives 111px.
+    const fractionalWidth = 3232 * 34 / 1000;
+    expect(Math.abs(result.brandWidth - 111) < 1 || Math.abs(result.brandWidth - fractionalWidth) < 0.001).toBe(true);
     expect(result).toMatchObject({drawingBufferSized:true,stateRestored:true,noUiDraws:0,unchangedTextureVersion:true,restoredTextureVersion:true,targetRestored:true,loadedFonts:["loaded","loaded"],fontsDisposed:true,disposed:true,failed:true,partialFontCleanup:true,reads:2,badReads:3});
     expect([...requested].filter(path=>path!=="/favicon.ico").sort()).toEqual(["/","/font-display.ttf","/font-ui.ttf","/owner.js"]);
   }finally{await browser?.close();await new Promise<void>((resolve)=>server.close(()=>resolve()));}

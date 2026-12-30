@@ -45,6 +45,22 @@
       ],
       "outputs": ["dist/**", "tsconfig.tsbuildinfo"]
     },
+    // esbuild follows the web entry and the editor's source exports to
+    // produce the single module served by the headless Timeline renderer.
+    "@nodetool-ai/video-nodes#build": {
+      "dependsOn": ["^build"],
+      "inputs": [
+        "src/**", "scripts/**", "tsconfig*.json", "package.json", "catalog.json",
+        "$TURBO_ROOT$/web/src/components/timeline/render/headless/**",
+        "$TURBO_ROOT$/web/src/editor_host/timeline/components/render/headless/**",
+        "$TURBO_ROOT$/web/vite-node-stubs/**",
+        "$TURBO_ROOT$/packages/timeline-editor/src/**",
+        "$TURBO_ROOT$/packages/timeline-editor/package.json",
+        "$TURBO_ROOT$/packages/editor-kit/src/**",
+        "$TURBO_ROOT$/packages/editor-kit/package.json"
+      ],
+      "outputs": ["dist/**", "tsconfig.tsbuildinfo"]
+    },
     // Native binaries are staged by a separate compiler profile. A TypeScript
     // cache hit must preserve the caller's staged binary, not restore another one.
     "@nodetool-ai/game-runtime#build": {
@@ -173,6 +189,20 @@
         "$TURBO_ROOT$/packages/base-nodes/nodetool/examples/**",
         // The sandbox guest packs. node-sdk's pack loader reads them at run
         // time, so every package above it can observe a change.
+        "$TURBO_ROOT$/packages/sandbox-packs/**"
+      ],
+      "outputs": [],
+      "env": ["NODETOOL_LOG_LEVEL"]
+    },
+    // The host-engine audit reads the web implementation as text. A package
+    // dependency here would put Timeline's browser consumer below its engine.
+    "@nodetool-ai/timeline#test": {
+      "dependsOn": ["^build", "build"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/web/src/editor_host/timeline/useTimelineAgentBridge.ts",
+        "$TURBO_ROOT$/examples/workflows/**",
+        "$TURBO_ROOT$/packages/base-nodes/nodetool/examples/**",
         "$TURBO_ROOT$/packages/sandbox-packs/**"
       ],
       "outputs": [],

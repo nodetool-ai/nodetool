@@ -9,13 +9,14 @@ import {
   type WorkspaceTab,
   type WorkspaceTabMode
 } from "../../stores/WorkspaceTabsStore";
-import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
-import { useStoryboardGenerationSubscriptions } from "../../stores/storyboard/StoryboardGenerationStore";
-import { useStoryboardAgentBridge } from "../../hooks/storyboard/useStoryboardAgentBridge";
-import { useDirectScreenplay } from "../../hooks/storyboard/useDirectScreenplay";
-import { useStoryboardServerSync } from "../../hooks/storyboard/useStoryboardServerSync";
-import { useCloudWindowStoryboardDrafts } from "../../hooks/storyboard/useCloudWindowStoryboardDrafts";
-import { useAssembleTimeline } from "../../hooks/storyboard/useAssembleTimeline";
+import { useStoryboardStore } from "../../editor_host/storyboard/StoryboardStore";
+import { useStoryboardGenerationSubscriptions } from "../../editor_host/storyboard/StoryboardGenerationStore";
+import { useStoryboardAgentBridge } from "../../editor_host/storyboard/useStoryboardAgentBridge";
+import { useDirectScreenplay } from "../../editor_host/storyboard/useDirectScreenplay";
+import { StoryboardEditor, type StoryboardViewProps } from "@nodetool-ai/storyboard-editor";
+import { useWebStoryboardBinding } from "../../editor_host/storyboard/useStoryboardServerSync";
+import { useCloudWindowStoryboardDrafts } from "../../editor_host/storyboard/useCloudWindowStoryboardDrafts";
+import { useAssembleTimeline } from "../../editor_host/storyboard/useAssembleTimeline";
 import { useDocumentUndoShortcuts } from "../../hooks/useDocumentUndoShortcuts";
 import { useContextCommands } from "../../hooks/useContextCommands";
 import type { ContextCommand } from "../../stores/CommandMenuStore";
@@ -29,10 +30,10 @@ import {
   SPACING
 } from "../ui_primitives";
 import { useDocumentConflicts } from "../../hooks/useDocumentConflicts";
-import StoryboardBoard from "../storyboard/StoryboardBoard";
-import type { StoryboardReviewRequest } from "../storyboard/StoryboardBoard";
-import StoryboardQueueOverlay from "../storyboard/StoryboardQueueOverlay";
-import StoryboardAgentPanel from "../storyboard/StoryboardAgentPanel";
+import StoryboardBoard from "../../editor_host/storyboard/StoryboardBoard";
+import type { StoryboardReviewRequest } from "../../editor_host/storyboard/StoryboardBoard";
+import StoryboardQueueOverlay from "../../editor_host/storyboard/StoryboardQueueOverlay";
+import StoryboardAgentPanel from "../../editor_host/storyboard/StoryboardAgentPanel";
 import ResizableSideDock from "../chat/assistant/ResizableSideDock";
 import DocumentLoadStatus from "./DocumentLoadStatus";
 import { WithDocumentBar, useDocumentBarHost } from "./documentBarParts";
@@ -63,7 +64,7 @@ const isMobilePane = (value: string): value is MobilePane =>
 
 /**
  * Workspace surface for a storyboard tab. `refId` is the board id. Ensures the
- * board exists in the singleton store, mounts the agent bridge (registering this
+ * board exists in the workspace store, mounts the agent bridge (registering this
  * board under its id for the ui_storyboard_* tools) and the generation
  * subscriptions, and renders the board read-only in view mode.
  *
@@ -74,13 +75,15 @@ const isMobilePane = (value: string): value is MobilePane =>
  *
  * The document bar spans the board and the assistant. The board fills it.
  */
-const StoryboardSurface = ({
+export const StoryboardWorkspaceLayout = ({
+  loadState,
+  retry,
   refId,
   mode,
   active,
   tab,
   hideAssistant = false
-}: StoryboardSurfaceProps) => {
+}: StoryboardSurfaceProps & Pick<StoryboardViewProps, "loadState" | "retry">) => {
   const { t } = useTranslation();
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
@@ -104,8 +107,6 @@ const StoryboardSurface = ({
     ensureBoard(refId);
   }, [ensureBoard, refId]);
 
-  const [retryToken, setRetryToken] = useState(0);
-  const loadState = useStoryboardServerSync(refId, retryToken);
   useCloudWindowStoryboardDrafts(refId);
 
   useDocumentUndoShortcuts({
@@ -251,7 +252,7 @@ const StoryboardSurface = ({
         <DocumentLoadStatus
           state={loadState}
           label={t("i18n-next51.storyboard.label")}
-          onRetry={() => setRetryToken((value) => value + 1)}
+          onRetry={retry}
         />
       </WithDocumentBar>
     );
@@ -351,4 +352,15 @@ const StoryboardSurface = ({
   );
 };
 
-export default StoryboardSurface;
+export default function StoryboardSurface(props: StoryboardSurfaceProps) {
+  const binding = useWebStoryboardBinding(props.refId, props.mode === "view");
+  return (
+    <StoryboardEditor
+      {...binding}
+      slots={{
+        layout: ({ loadState, retry }) =>
+          <StoryboardWorkspaceLayout {...props} loadState={loadState} retry={retry} />
+      }}
+    />
+  );
+}

@@ -23,18 +23,18 @@ import {
   AlertBanner,
   STUDIO_ASSISTANT_WIDTH
 } from "../components/ui_primitives";
-import StoryboardBoard from "../components/storyboard/StoryboardBoard";
-import type { StoryboardReviewRequest } from "../components/storyboard/StoryboardBoard";
-import StoryboardAgentPanel from "../components/storyboard/StoryboardAgentPanel";
-import StoryboardQueueOverlay from "../components/storyboard/StoryboardQueueOverlay";
-import { useStoryboardStore } from "../stores/storyboard/StoryboardStore";
-import { useStoryboardGenerationSubscriptions } from "../stores/storyboard/StoryboardGenerationStore";
-import { useStoryboardServerSync } from "../hooks/storyboard/useStoryboardServerSync";
+import StoryboardBoard from "../editor_host/storyboard/StoryboardBoard";
+import type { StoryboardReviewRequest } from "../editor_host/storyboard/StoryboardBoard";
+import StoryboardAgentPanel from "../editor_host/storyboard/StoryboardAgentPanel";
+import StoryboardQueueOverlay from "../editor_host/storyboard/StoryboardQueueOverlay";
+import { useStoryboardStore } from "../editor_host/storyboard/StoryboardStore";
+import { useStoryboardGenerationSubscriptions } from "../editor_host/storyboard/StoryboardGenerationStore";
+import { useStoryboardServerSync } from "../editor_host/storyboard/useStoryboardServerSync";
 import { useDocumentUndoShortcuts } from "../hooks/useDocumentUndoShortcuts";
-import { useStoryboardAgentBridge } from "../hooks/storyboard/useStoryboardAgentBridge";
-import { useExtractScriptFromBoard } from "../hooks/storyboard/useExtractScriptFromBoard";
-import { useDirectScreenplay } from "../hooks/storyboard/useDirectScreenplay";
-import { useAssembleTimeline } from "../hooks/storyboard/useAssembleTimeline";
+import { useStoryboardAgentBridge } from "../editor_host/storyboard/useStoryboardAgentBridge";
+import { useExtractScriptFromBoard } from "../editor_host/storyboard/useExtractScriptFromBoard";
+import { useDirectScreenplay } from "../editor_host/storyboard/useDirectScreenplay";
+import { useAssembleTimeline } from "../editor_host/storyboard/useAssembleTimeline";
 import { SetupFlow } from "../components/setup/SetupFlow";
 import {
   useStoryboardSetupFlow,

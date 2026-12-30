@@ -1,5 +1,6 @@
 {
   "name": "@nodetool-ai/document-cores-wasm",
+  "nodetool": { "layer": "F0" },
   "version": "0.8.21",
   "description": "WebAssembly build and JS handle wrapper for NodeTool Qt-free C++20 document cores",
   "type": "module",
@@ -8,12 +9,61 @@
   },
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
+  "imports": {
+    "#read-wasm": {
+      "browser": {
+        "nodetool-dev": "./src/readWasm.ts",
+        "default": "./dist/readWasm.js"
+      },
+      "node": {
+        "nodetool-dev": "./src/readWasmNode.ts",
+        "default": "./dist/readWasmNode.js"
+      },
+      "default": "./dist/readWasm.js"
+    }
+  },
   "exports": {
     ".": {
       "nodetool-dev": "./src/index.ts",
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./smoke": {
+      "nodetool-dev": "./src/smoke.ts",
+      "types": "./dist/smoke.d.ts",
+      "import": "./dist/smoke.js",
+      "default": "./dist/smoke.js"
+    },
+    "./workflow": {
+      "nodetool-dev": "./src/workflow.ts",
+      "types": "./dist/workflow.d.ts",
+      "import": "./dist/workflow.js",
+      "default": "./dist/workflow.js"
+    },
+    "./script": {
+      "nodetool-dev": "./src/script.ts",
+      "types": "./dist/script.d.ts",
+      "import": "./dist/script.js",
+      "default": "./dist/script.js"
+    },
+    "./storyboard": {
+      "nodetool-dev": "./src/storyboard.ts",
+      "types": "./dist/storyboard.d.ts",
+      "import": "./dist/storyboard.js",
+      "default": "./dist/storyboard.js"
+    },
+    "./timeline": {
+      "nodetool-dev": "./src/timeline.ts",
+      "types": "./dist/timeline.d.ts",
+      "import": "./dist/timeline.js",
+      "default": "./dist/timeline.js"
+    },
+    "./extras": {
+      "nodetool-dev": "./src/extras.ts",
+      "types": "./dist/extras.d.ts",
+      "import": "./dist/extras.js",
+      "default": "./dist/extras.js"
     },
     "./package.json": "./package.json"
   },

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import { validateTimelinePerfReport, type TimelinePerfReport } from "../report";
+import { validateTimelinePerfReport, type TimelinePerfReport } from "../../../../editor_host/timeline/components/perf/report";
 
 const validReport: TimelinePerfReport = {
   schemaVersion: 2,

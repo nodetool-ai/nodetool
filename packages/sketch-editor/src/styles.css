@@ -1,0 +1,379 @@
+@layer nt.editors {
+  /* ── SketchEditor ──────────────────────────────────────────────────────── */
+
+  .nt-sketch-editor {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    position: relative;
+    background-color: var(--nt-color-bg);
+    overflow: hidden;
+  }
+
+  /* ── SketchRenderer ────────────────────────────────────────────────────── */
+
+  .nt-sketch-renderer {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    border-radius: var(--nt-radius-sm);
+    border: 1px solid var(--nt-color-divider);
+    background-color: var(--nt-color-bg);
+    background-image: radial-gradient(var(--nt-color-divider) 1px, transparent 1px);
+    background-size: var(--nt-space-lg) var(--nt-space-lg);
+  }
+
+  .nt-sketch-renderer .sketch-renderer__canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    object-position: center;
+    image-rendering: auto;
+    pointer-events: none;
+  }
+
+  .nt-sketch-renderer .sketch-renderer__canvas--hidden {
+    visibility: hidden;
+  }
+
+  .nt-sketch-renderer .sketch-renderer__canvas--transparent {
+    opacity: 0;
+  }
+
+  .nt-sketch-renderer .sketch-renderer__meta {
+    position: absolute;
+    right: var(--nt-space-xs);
+    bottom: var(--nt-space-xs);
+    pointer-events: none;
+    background-color: color-mix(in srgb, var(--nt-color-bg) 72%, transparent);
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-sm);
+    color: var(--nt-color-text-secondary);
+  }
+
+  /* ── SketchCanvasResizeHandles ─────────────────────────────────────────── */
+
+  .nt-sketch-resize-handles {
+    position: absolute;
+    pointer-events: none;
+    z-index: 6;
+  }
+
+  .nt-sketch-resize-handle {
+    position: absolute;
+    pointer-events: auto;
+    touch-action: none;
+    background-color: var(--nt-color-overlay-strong);
+    border: 1px solid var(--nt-color-scrim-soft);
+    border-radius: var(--nt-radius-xs);
+    transition: background-color var(--nt-motion-fast) ease;
+    box-sizing: border-box;
+  }
+
+  .nt-sketch-resize-handle:hover,
+  .nt-sketch-resize-handle.active {
+    background-color: color-mix(in srgb, var(--nt-color-info) 35%, transparent);
+  }
+
+  /* ── SketchCanvasPresentation ──────────────────────────────────────────── */
+
+  .nt-sketch-canvas {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    background-color: var(--nt-color-bg);
+    background-image: radial-gradient(var(--nt-color-divider) 1px, transparent 1px);
+    background-size: 25px 25px;
+    touch-action: none;
+    overscroll-behavior-x: none;
+    overscroll-behavior-y: contain;
+  }
+
+  .nt-sketch-canvas canvas {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    image-rendering: pixelated;
+    touch-action: none;
+  }
+
+  .nt-sketch-canvas .sketch-canvas__doc-stack {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+  }
+
+  .nt-sketch-canvas .cursor-overlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    z-index: 10;
+    image-rendering: auto;
+  }
+
+  /* ── SketchToolbar ─────────────────────────────────────────────────────── */
+
+  .nt-sketch-toolbar {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-sm);
+    padding: var(--nt-space-md) var(--nt-space-xs);
+    background-color: var(--nt-color-surface);
+    border-right: 1px solid var(--nt-color-divider);
+    width: calc(var(--nt-control-height-md) + var(--nt-space-md) + 2px);
+    overflow-y: auto;
+    flex-shrink: 0;
+    user-select: none;
+  }
+
+  .nt-sketch-toolbar .tool-sections {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-sm);
+  }
+
+  .nt-sketch-toolbar .tool-section {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .nt-sketch-toolbar .tool-section + .tool-section {
+    border-top: 1px solid var(--nt-color-divider);
+    padding-top: var(--nt-space-sm);
+  }
+
+  .nt-sketch-toolbar .MuiToggleButtonGroup-root {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--nt-space-xs);
+    width: 100%;
+  }
+
+  .nt-sketch-toolbar .MuiToggleButton-root {
+    padding: var(--nt-space-xs);
+    width: var(--nt-control-height-md);
+    height: var(--nt-control-height-md);
+    min-width: var(--nt-control-height-md);
+    min-height: var(--nt-control-height-md);
+    border: none;
+    border-radius: var(--nt-radius-lg) !important;
+    color: var(--nt-color-text-secondary);
+    transition: background-color var(--nt-motion-fast) ease, color var(--nt-motion-fast) ease;
+  }
+
+  .nt-sketch-toolbar .MuiToggleButton-root:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .nt-sketch-toolbar .MuiToggleButton-root.Mui-selected {
+    background-color: var(--nt-color-action-selected);
+    color: var(--nt-color-primary);
+  }
+
+  .nt-sketch-toolbar .MuiToggleButton-root.Mui-selected:hover {
+    background-color: var(--nt-color-action-selected);
+  }
+
+  .nt-sketch-toolbar .MuiToggleButton-root:hover {
+    background-color: var(--nt-color-action-hover);
+    color: var(--nt-color-text);
+  }
+
+  .nt-sketch-toolbar .MuiDivider-root {
+    border-color: var(--nt-color-divider);
+    margin-inline: var(--nt-space-micro);
+  }
+
+  /* ── SketchLayersPanel ─────────────────────────────────────────────────── */
+
+  .nt-sketch-layers-panel {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-md);
+    padding: var(--nt-space-md) var(--nt-space-lg) var(--nt-space-lg);
+    background-color: var(--nt-color-surface);
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+    flex-shrink: 0;
+    min-height: 0;
+    max-height: 100%;
+    overflow-y: auto;
+  }
+
+  .nt-sketch-layers-panel .section-label {
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-semibold);
+    text-transform: uppercase;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-sketch-layers-panel .layer-item {
+    font-size: var(--nt-font-size-label);
+    min-height: var(--nt-control-height-md);
+  }
+
+  .nt-sketch-layers-panel .layer-item.active {
+    background-color: var(--nt-color-action-selected);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--nt-color-primary) 70%, transparent);
+  }
+
+  .nt-sketch-layers-panel .layer-item.selected-secondary {
+    background-color: var(--nt-color-action-selected);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--nt-color-primary) 55%, var(--nt-color-text));
+  }
+
+  .nt-sketch-layers-panel .layer-item.mask-layer {
+    outline: 2px solid var(--nt-color-warning);
+    outline-offset: -2px;
+  }
+
+  .nt-sketch-layers-panel .layer-item.isolated {
+    outline: 1px solid var(--nt-color-warning);
+    outline-offset: -1px;
+  }
+
+  .nt-sketch-layers-panel .layer-item.mask-layer.isolated {
+    outline: 2px solid var(--nt-color-warning);
+    outline-offset: -2px;
+  }
+
+  .nt-sketch-layers-panel .layer-item.alpha-lock {
+    box-shadow: inset 3px 0 0 0 var(--nt-color-info);
+    background-color: color-mix(in srgb, var(--nt-color-info) 10%, transparent);
+  }
+
+  .nt-sketch-layers-panel .layer-item.alpha-lock:hover {
+    background-color: color-mix(in srgb, var(--nt-color-info) 18%, transparent);
+  }
+
+  .nt-sketch-layers-panel .layer-item.alpha-lock.active {
+    background-color: var(--nt-color-action-selected);
+    box-shadow: inset 3px 0 0 0 var(--nt-color-info),
+      inset 0 0 0 1px color-mix(in srgb, var(--nt-color-primary) 70%, transparent);
+  }
+
+  .nt-sketch-layers-panel .layer-item.alpha-lock.selected-secondary {
+    background-color: var(--nt-color-action-selected);
+    box-shadow: inset 3px 0 0 0 var(--nt-color-info),
+      inset 0 0 0 1px color-mix(in srgb, var(--nt-color-primary) 55%, var(--nt-color-text));
+  }
+
+  .nt-sketch-layers-panel .layer-item.alpha-lock.selected-secondary:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-sketch-layers-panel .layer-item.group-layer {
+    min-height: unset;
+    gap: var(--nt-space-xs);
+    padding-top: 0;
+    padding-bottom: 0;
+    background-color: color-mix(in srgb, var(--nt-color-text) 4%, transparent);
+  }
+
+  .nt-sketch-layers-panel .layer-item.group-layer:hover {
+    background-color: color-mix(in srgb, var(--nt-color-text) 7.5%, transparent);
+  }
+
+  .nt-sketch-layers-panel .layer-thumbnail,
+  .nt-sketch-layers-panel .layer-thumbnail-empty {
+    width: var(--nt-control-height-md);
+    height: var(--nt-control-height-md);
+    border-radius: var(--nt-radius-xs);
+    border: 1px solid var(--nt-color-divider);
+    background-image: repeating-conic-gradient(
+      var(--nt-color-overlay-subtle) 0% 25%,
+      var(--nt-color-bg) 0% 50%
+    );
+    background-size: var(--nt-space-md) var(--nt-space-md);
+    flex-shrink: 0;
+  }
+
+  .nt-sketch-layers-panel .layer-thumbnail {
+    object-fit: contain;
+    image-rendering: pixelated;
+  }
+
+  .nt-sketch-layers-panel .layer-thumbnail-empty {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-disabled);
+  }
+
+  .nt-sketch-layers-panel .layer-visibility-cell {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-sizing: border-box;
+    width: var(--nt-control-height-md);
+    min-height: var(--nt-control-height-md);
+    flex-shrink: 0;
+    align-self: center;
+  }
+
+  .nt-sketch-layers-panel .layer-visibility-cell .MuiIconButton-root {
+    padding: var(--nt-space-xs);
+  }
+
+  .nt-sketch-layers-panel .layer-name {
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .nt-sketch-layers-panel .layer-item.group-layer .layer-name {
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-semibold);
+    letter-spacing: 0.02em;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-sketch-layers-panel .layer-item.group-layer.active .layer-name {
+    color: inherit;
+  }
+
+  .nt-sketch-layers-panel .layer-item.layer-hidden .layer-name,
+  .nt-sketch-layers-panel .layer-item.active.layer-hidden .layer-name {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-sketch-layers-panel .layer-actions {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--nt-space-md);
+  }
+
+  .nt-sketch-layers-panel .opacity-row {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-lg);
+    padding: 0;
+  }
+
+  .nt-sketch-layers-panel .opacity-row .MuiSlider-root {
+    flex: 1;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-sketch-resize-handle,
+    .nt-sketch-toolbar .MuiToggleButton-root {
+      transition: none;
+    }
+  }
+}

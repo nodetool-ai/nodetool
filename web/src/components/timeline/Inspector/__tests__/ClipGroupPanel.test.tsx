@@ -1,11 +1,12 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, screen } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
-import { ClipGroupPanel } from "../ClipGroupPanel";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
+import { ClipGroupPanel } from "../../../../editor_host/timeline/components/Inspector/ClipGroupPanel";
 
 const track = makeTrack({ type: "video", name: "V1" });
 

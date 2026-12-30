@@ -63,13 +63,13 @@ jest.mock("../../../../trpc/client", () => ({
 // The real renderers composite layers onto a canvas / mount the preview
 // compositor — neither runs under jsdom, and neither is what these tests are
 // about. Stub them down to what they were handed.
-jest.mock("../../../sketch/SketchRenderer", () => ({
+jest.mock("../../../../editor_host/sketch/components/SketchRenderer", () => ({
   __esModule: true,
   default: ({ document }: { document: { canvas: { width: number } } }) => (
     <div data-testid="sketch-renderer">sketch {document.canvas.width}</div>
   )
 }));
-jest.mock("../../../timeline/TimelineRenderer", () => ({
+jest.mock("../../../../editor_host/timeline/components/TimelineRenderer", () => ({
   __esModule: true,
   default: ({ sequence }: { sequence: { name: string } }) => (
     <div data-testid="timeline-renderer">timeline {sequence.name}</div>

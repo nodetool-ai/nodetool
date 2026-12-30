@@ -3,12 +3,6 @@ import { ThemeProvider } from "@mui/material/styles";
 import { DialogActionButtons } from "../DialogActionButtons";
 import mockTheme from "../../../__mocks__/themeMock";
 
-// Mock LoadingSpinner
-jest.mock("../LoadingSpinner", () => ({
-  __esModule: true,
-  LoadingSpinner: () => <span data-testid="loading-spinner" />
-}));
-
 describe("DialogActionButtons", () => {
   const mockOnConfirm = jest.fn();
   const mockOnCancel = jest.fn();
@@ -87,7 +81,7 @@ describe("DialogActionButtons", () => {
     );
 
     const confirm = screen.getByRole("button", { name: "Confirm" });
-    expect(confirm).toContainElement(screen.getByTestId("loading-spinner"));
+    expect(confirm).toContainElement(screen.getByRole("progressbar"));
     expect(confirm).toBeDisabled();
     expect(confirm).toHaveAttribute("aria-busy", "true");
   });

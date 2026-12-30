@@ -3,8 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 
 import mockTheme from "../../../__mocks__/themeMock";
-import { SceneClipBracket } from "../SceneClipBracket";
-import type { SceneClipBracketProps } from "../SceneClipBracket";
+import { SceneClipBracket } from "../../../editor_host/storyboard/SceneClipBracket";
+import type { SceneClipBracketProps } from "../../../editor_host/storyboard/SceneClipBracket";
 
 const renderBracket = (props: Partial<SceneClipBracketProps> = {}) => {
   const callbacks = {

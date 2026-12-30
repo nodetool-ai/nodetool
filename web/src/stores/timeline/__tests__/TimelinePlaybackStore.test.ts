@@ -1,5 +1,5 @@
 import { act } from "@testing-library/react";
-import { useTimelinePlaybackStore } from "../TimelinePlaybackStore";
+import { useTimelinePlaybackStore } from "../../../editor_host/timeline/TimelinePlaybackStore";
 
 describe("TimelinePlaybackStore", () => {
   beforeEach(() => {

@@ -10,8 +10,8 @@ import { ThemeProvider } from "@mui/material/styles";
 import type { Shot } from "@nodetool-ai/protocol";
 import mockTheme from "../../../../__mocks__/themeMock";
 
-import { useStoryboardStore } from "../../../../stores/storyboard/StoryboardStore";
-import TimelineShotForm from "../TimelineShotForm";
+import { useStoryboardStore } from "../../../../editor_host/storyboard/StoryboardStore";
+import TimelineShotForm from "../../../../editor_host/timeline/components/shot/TimelineShotForm";
 
 const BOARD = "board-shot-form";
 

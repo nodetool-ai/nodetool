@@ -6,9 +6,9 @@ import type { TimelineClip } from "@nodetool-ai/timeline";
 import { createMediaEditRequest } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import AIEditClipPanel, { getMediaEditEligibility } from "../AIEditClipPanel";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
-import { useDirectGenPendingStore } from "../../../../hooks/timeline/directGenPending";
+import AIEditClipPanel, { getMediaEditEligibility } from "../../../../editor_host/timeline/components/Inspector/AIEditClipPanel";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
+import { useDirectGenPendingStore } from "../../../../editor_host/timeline/hooks/directGenPending";
 
 const mockUseVideoModelsByProvider = jest.fn();
 const mockStartEdit = jest.fn<() => Promise<string | null>>();
@@ -18,7 +18,7 @@ jest.mock("../../../../hooks/useModelsByProvider", () => ({
   useVideoModelsByProvider: () => mockUseVideoModelsByProvider()
 }));
 
-jest.mock("../../../../hooks/timeline/useTimelineDirectGenJob", () => ({
+jest.mock("../../../../editor_host/timeline/useTimelineDirectGenJob", () => ({
   useTimelineDirectGenJob: () => ({
     startEdit: mockStartEdit,
     cancel: mockCancel,

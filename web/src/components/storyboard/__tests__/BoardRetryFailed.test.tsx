@@ -11,7 +11,7 @@ import mockTheme from "../../../__mocks__/themeMock";
 
 const mockRetryFailedRequest = jest.fn().mockResolvedValue(undefined);
 
-jest.mock("../../../hooks/storyboard/useGenerateShot", () => ({
+jest.mock("../../../editor_host/storyboard/useGenerateShot", () => ({
   useGenerateShot: () => ({
     generateKeyframe: jest.fn(),
     generateClip: jest.fn(),
@@ -20,13 +20,13 @@ jest.mock("../../../hooks/storyboard/useGenerateShot", () => ({
   })
 }));
 
-import BoardRetryFailed from "../BoardRetryFailed";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import BoardRetryFailed from "../../../editor_host/storyboard/BoardRetryFailed";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 import {
   useStoryboardGenerationStore,
   type ShotJobState,
   type ShotRequestRecord
-} from "../../../stores/storyboard/StoryboardGenerationStore";
+} from "../../../editor_host/storyboard/StoryboardGenerationStore";
 
 const BOARD = "board-retry";
 

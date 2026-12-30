@@ -2,7 +2,7 @@ import { readFileSync } from "fs";
 import { join } from "path";
 import { render, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import type { runJsScript } from "../../jsScript/runJsScript";
+import type { runJsScript } from "../../../editor_host/jsScript/runJsScript";
 import { stub } from "../../../test-utils/doubles";
 import ExampleAppUseView from "../ExampleAppUseView";
 

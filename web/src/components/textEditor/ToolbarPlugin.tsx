@@ -15,7 +15,7 @@ import { $patchStyleText } from "@lexical/selection";
 import { FloatingToolbar, ToolbarIconButton } from "../ui_primitives";
 import { isMac } from "../../utils/platform";
 import { copyAsMarkdown } from "./exportMarkdown";
-import { INSERT_HORIZONTAL_RULE_COMMAND } from "./horizontalRuleCommand";
+import { INSERT_HORIZONTAL_RULE_COMMAND } from "@nodetool-ai/document-editor/text";
 
 const MOD_KEY = isMac() ? "⌘" : "Ctrl";
 

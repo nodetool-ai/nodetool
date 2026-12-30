@@ -34,10 +34,8 @@ import type {
   TakeItem,
   TextItem
 } from "./types";
-import {
-  useStoryboardStore,
-  type StoryboardBoard
-} from "../../stores/storyboard/StoryboardStore";
+import type { StoryboardBoard } from "@nodetool-ai/storyboard-editor/store";
+import { useStoryboardStore } from "../../editor_host/storyboard/StoryboardStore";
 import { assetIdFromLocator } from "../../utils/mediaRef";
 
 const WORDS_WIDTH = 240;

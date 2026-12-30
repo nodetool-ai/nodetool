@@ -44,6 +44,7 @@ const canvasItemBaseShape = {
   width: nonNegativeNumber,
   height: nonNegativeNumber,
   parentId: z.string().min(1).optional(),
+  locked: z.boolean().optional(),
   createdBy: createdBySchema
 };
 

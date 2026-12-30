@@ -33,7 +33,8 @@
     "meshoptimizer": "^1.1.1",
     "playwright": "1.60.0",
     "three": "^0.185.1",
-    "@nodetool-ai/presets": "*"
+    "@nodetool-ai/presets": "*",
+    "@nodetool-ai/model3d": "*"
   },
   "devDependencies": {
     "@types/chrome-remote-interface": "^0.33.0",

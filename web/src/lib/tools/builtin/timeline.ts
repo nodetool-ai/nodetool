@@ -35,7 +35,7 @@ import {
   getTimelineAgentHandler,
   type ClipAnimationInput,
   type MidiNoteInput
-} from "../../../components/timeline/timelineAgentBridge";
+} from "../../../editor_host/timeline/timelineAgentBridge";
 import { docUrl } from "./resourceLinks";
 
 /**

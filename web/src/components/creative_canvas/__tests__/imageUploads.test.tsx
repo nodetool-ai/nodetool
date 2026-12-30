@@ -3,12 +3,11 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import type { NodeProps } from "@xyflow/react";
 
 import mockTheme from "../../../__mocks__/themeMock";
 import { parseCanvasDocument } from "../canvasPersistence";
 import { addImageFiles, retryImageUpload } from "../commands";
-import { canvasNodeTypes, type CanvasNode } from "../CanvasNodes";
+import { canvasNodeTypes, type CanvasNodeProps } from "../CanvasNodes";
 import { CanvasToolbar } from "../CanvasToolbar";
 import {
   CreativeCanvasStoreContext,
@@ -26,13 +25,6 @@ import type { ImageItem } from "../types";
 import { useAssetStore } from "../../../stores/AssetStore";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 import { asMock } from "../../../test-utils/doubles";
-
-jest.mock("@xyflow/react", () => ({
-  Handle: () => null,
-  NodeResizer: () => null,
-  Position: { Top: "top" },
-  useReactFlow: () => ({ fitView: jest.fn() })
-}));
 
 jest.mock("../mediaStore", () => {
   const actual = jest.requireActual(
@@ -169,7 +161,7 @@ describe("canvas image upload failure tracking & retry (F24)", () => {
               type: "image",
               data: { item: failedImage },
               selected: false
-            } as unknown as NodeProps<CanvasNode>)}
+            } as CanvasNodeProps)}
           />
         </CreativeCanvasStoreContext.Provider>
       </ThemeProvider>
@@ -227,7 +219,7 @@ describe("canvas image upload failure tracking & retry (F24)", () => {
               type: "image",
               data: { item: orphanLocalImage },
               selected: false
-            } as unknown as NodeProps<CanvasNode>)}
+            } as CanvasNodeProps)}
           />
         </CreativeCanvasStoreContext.Provider>
       </ThemeProvider>
@@ -300,7 +292,7 @@ describe("canvas image upload failure tracking & retry (F24)", () => {
                 type: "image",
                 data: { item: store.getState().itemsById[reloadedItem.id] },
                 selected: false
-              } as unknown as NodeProps<CanvasNode>)}
+              } as CanvasNodeProps)}
             />
           </CreativeCanvasStoreContext.Provider>
         </ThemeProvider>

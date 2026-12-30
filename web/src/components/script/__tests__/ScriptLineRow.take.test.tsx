@@ -1,23 +1,23 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
-import ScriptLineRow from "../ScriptLineRow";
+import ScriptLineRow from "../../../editor_host/script/ScriptLineRow";
 import {
   useScriptStore,
   type ScriptLine,
   type ScriptSpeaker,
   type ScriptTake
-} from "../../../stores/script/ScriptStore";
+} from "../../../editor_host/script/ScriptStore";
 
-jest.mock("../../timeline/Tracks/useAssetUrl", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/Tracks/useAssetUrl", () => ({
   useAssetUrl: () => undefined
 }));
 
 const mockVoiceLine = jest.fn((_scriptId: string, _lineId: string) =>
   Promise.resolve()
 );
-jest.mock("../../../stores/script/scriptVoicing", () => ({
-  ...jest.requireActual("../../../stores/script/scriptVoicing"),
+jest.mock("../../../editor_host/script/scriptVoicing", () => ({
+  ...jest.requireActual("../../../editor_host/script/scriptVoicing"),
   voiceLine: (scriptId: string, lineId: string) =>
     mockVoiceLine(scriptId, lineId)
 }));

@@ -20,7 +20,7 @@ import {
   GAP,
   Text
 } from "../../ui_primitives";
-import type { ShotlistReportEntry } from "../../../lib/storyboard/parseShotlistCsv";
+import type { ShotlistReportEntry } from "@nodetool-ai/storyboard-editor/parsers";
 
 export interface ShotlistReportProps {
   open: boolean;

@@ -3,20 +3,19 @@
  *
  * Subscribes to `useStoryboardStore` for live two-way sync with open storyboard
  * tabs, hydrates from `trpcClient.storyboards.get` when the board is not yet in
- * the store, renders the storyboard header and per-scene headers with empty row
- * lanes, and reconciles each visible shot as a first-class child React Flow
- * `StoryboardShotItem` node via `syncStoryboardShots`.
+ * the store, and renders the storyboard header and per-scene headers with empty
+ * row lanes. Child `StoryboardShotItem` reconciliation runs outside the item
+ * layer in `CanvasLinkedStoryboards` (`CreativeCanvas.tsx`) so culled strips
+ * stay synced.
  */
 
 import React, {
   memo,
   Suspense,
   useCallback,
-  useEffect,
   useMemo,
   useState
 } from "react";
-import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { useTheme } from "@mui/material/styles";
 import AddIcon from "@mui/icons-material/AddOutlined";
 import ExpandLessIcon from "@mui/icons-material/ExpandLess";
@@ -26,24 +25,19 @@ import OpenInNewIcon from "@mui/icons-material/OpenInNew";
 import WbSunnyOutlinedIcon from "@mui/icons-material/WbSunnyOutlined";
 
 import { useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
-import type { CanvasNode } from "./CanvasNodes";
+import type { CanvasNodeProps } from "./CanvasNodes";
 import type { CanvasItem, StoryboardShotItem, StoryboardStripItem } from "./types";
-import {
-  useStoryboardStore,
-  type StoryboardBoard
-} from "../../stores/storyboard/StoryboardStore";
-import { useStoryboardGenerationSubscriptions } from "../../stores/storyboard/StoryboardGenerationStore";
+import type { StoryboardBoard } from "@nodetool-ai/storyboard-editor/store";
 import {
   boardToDocument,
-  responseToBoard,
-  useStoryboardServerSync
-} from "../../hooks/storyboard/useStoryboardServerSync";
+  responseToBoard
+} from "@nodetool-ai/storyboard-editor/sync";
+import { useStoryboardStore } from "../../editor_host/storyboard/StoryboardStore";
 import {
   flushStoryboardSave,
-  hasStoryboardSaver,
-  subscribeStoryboardSavers
-} from "../../hooks/storyboard/storyboardSaveRegistry";
-import { sceneOrder, type SceneGroup } from "../../lib/storyboard/sceneOrder";
+  hasStoryboardSaver
+} from "../../editor_host/storyboard/storyboardSaveRegistry";
+import { sceneOrder, type SceneGroup } from "@nodetool-ai/storyboard-editor/sceneOrder";
 import { useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
 import { trpcClient } from "../../trpc/client";
 import { queryClient } from "../../queryClient";
@@ -67,35 +61,23 @@ import {
   SceneClipBracket,
   SceneClipGroupHint,
   SCENE_CLIP_BRACKET_HEIGHT
-} from "../storyboard/SceneClipBracket";
-import SceneClipStage from "../storyboard/SceneClipStage";
+} from "../../editor_host/storyboard/SceneClipBracket";
+import SceneClipStage from "../../editor_host/storyboard/SceneClipStage";
 import {
   useSceneClipBrackets,
   type SceneClipBrackets,
   type SceneClipDraft
-} from "../storyboard/useSceneClipBrackets";
+} from "../../editor_host/storyboard/useSceneClipBrackets";
 import { SHOT_STILL_HEIGHT } from "./layout";
 import { useCanvasBoard } from "./useCanvasBoard";
 import { useShowTakes } from "./useShowTakes";
 
 const SceneClipDialog = React.lazy(
-  () => import("../storyboard/SceneClipDialog")
+  () => import("../../editor_host/storyboard/SceneClipDialog")
 );
 
 /** The strip and lane borders a child shot node does not sit inside. */
 const LANE_BORDER_OFFSET = 2;
-
-const hiddenHandleSx = {
-  opacity: 0,
-  pointerEvents: "none",
-  top: "50%",
-  left: "50%",
-  width: 1,
-  height: 1,
-  minWidth: 0,
-  minHeight: 0,
-  border: 0
-} as const;
 
 export const UNSCENED_KEY = "__unscened__";
 export const STRIP_HEADER_HEIGHT = 44;
@@ -324,7 +306,7 @@ const SceneLaneHeader = memo(
         }}
       >
         <FlexRow
-          className="nodrag nopan"
+          data-stage-interactive="drag select"
           sx={{
             height: SCENE_HEADER_HEIGHT,
             flexShrink: 0,
@@ -440,9 +422,9 @@ const SceneLaneHeader = memo(
                 <React.Fragment key={shot.id}>
                   {(cell || groupShot) && (
                     <Box
-                      data-bracket-shot-id={shot.id}
-                      className="nodrag nopan"
-                      sx={{
+                    data-bracket-shot-id={shot.id}
+                    data-stage-interactive="drag select"
+                    sx={{
                         position: "absolute",
                         left,
                         top: SCENE_LANE_PADDING_Y + SHOT_HEIGHT,
@@ -498,7 +480,7 @@ const StoryboardStripNodeInner = ({
   id,
   data,
   selected
-}: NodeProps<CanvasNode>): React.ReactElement => {
+}: CanvasNodeProps): React.ReactElement => {
   const item = data.item as StoryboardStripItem;
   const theme = useTheme();
   const canvasStore = useCreativeCanvasStoreApi();
@@ -564,31 +546,6 @@ const StoryboardStripNodeInner = ({
     onChange: persistSceneClips
   });
 
-  // Reconcile child `StoryboardShotItem` nodes and strip bounds whenever the
-  // board, scene collapse state, or visible shots change.
-  useEffect(() => {
-    if (!board) {
-      return;
-    }
-    canvasStore.getState().syncStoryboardShots(
-      id,
-      layout.shots,
-      {
-        width: layout.width,
-        height: layout.height
-      },
-      layout.hiddenShotIds
-    );
-  }, [
-    board,
-    canvasStore,
-    id,
-    layout.hiddenShotIds,
-    layout.height,
-    layout.shots,
-    layout.width
-  ]);
-
   const handleToggleCollapse = useCallback(
     (sceneKey: string) => {
       const next = new Set(item.collapsedSceneIds ?? []);
@@ -647,9 +604,6 @@ const StoryboardStripNodeInner = ({
       data-testid={`storyboard-strip-node-${item.storyboardId}`}
       sx={{ position: "relative", width: "100%", height: "100%" }}
     >
-      <Handle type="source" position={Position.Top} style={hiddenHandleSx} isConnectable={false} />
-      <Handle type="target" position={Position.Top} style={hiddenHandleSx} isConnectable={false} />
-
       <FlexColumn
         sx={{
           width: "100%",
@@ -684,7 +638,7 @@ const StoryboardStripNodeInner = ({
           <Caption color="secondary" sx={{ whiteSpace: "nowrap" }}>
             {`${allGroups.length} scene${allGroups.length === 1 ? "" : "s"} · ${totalShots} shot${totalShots === 1 ? "" : "s"}`}
           </Caption>
-          <FlexRow className="nodrag nopan" sx={{ alignItems: "center", gap: SPACING.xs }}>
+          <FlexRow data-stage-interactive="drag select" sx={{ alignItems: "center", gap: SPACING.xs }}>
             {!item.sceneId && (
               <Box
                 component="button"
@@ -769,7 +723,7 @@ const StoryboardStripNodeInner = ({
             </FlexRow>
           ) : effectiveError ? (
             <FlexRow
-              className="nodrag nopan"
+              data-stage-interactive="drag select"
               sx={{
                 flex: 1,
                 alignItems: "center",
@@ -822,7 +776,7 @@ const StoryboardStripNodeInner = ({
       {sceneClipDraft && (
         // A portal's events still bubble to the node through React.
         <Box
-          className="nodrag nopan"
+          data-stage-interactive="drag select wheel keys"
           onClick={(event) => event.stopPropagation()}
           onDoubleClick={(event) => event.stopPropagation()}
           onKeyDown={(event) => event.stopPropagation()}
@@ -848,54 +802,3 @@ const StoryboardStripNodeInner = ({
 
 export const StoryboardStripNode = memo(StoryboardStripNodeInner);
 StoryboardStripNode.displayName = "StoryboardStripNode";
-
-const CanvasBoardWriter = ({ boardId }: { boardId: string }): null => {
-  useStoryboardServerSync(boardId);
-  // Renders that were running before a reload land on the canvas too.
-  useStoryboardGenerationSubscriptions(boardId);
-  return null;
-};
-
-const CanvasBoardSyncSession = ({
-  boardId
-}: {
-  boardId: string;
-}): React.ReactElement | null => {
-  // Only take sync ownership once the board is known to exist on the server,
-  // so a deleted board is never recreated empty.
-  const hasServerRevision = useStoryboardStore((state) =>
-    Boolean(state.serverRevisions[boardId])
-  );
-  const [writer, setWriter] = useState(() => !hasStoryboardSaver(boardId));
-
-  useEffect(() => {
-    if (writer) {
-      return;
-    }
-    const takeOverWhenFree = (): void => {
-      if (!hasStoryboardSaver(boardId)) {
-        setWriter(true);
-      }
-    };
-    takeOverWhenFree();
-    return subscribeStoryboardSavers(takeOverWhenFree);
-  }, [writer, boardId]);
-
-  return writer && hasServerRevision ? <CanvasBoardWriter boardId={boardId} /> : null;
-};
-
-/**
- * Keeps every storyboard behind a strip or a take on this canvas synced
- * with server updates (such as agent edits) when no storyboard tab already
- * owns that board's saver.
- */
-export const CanvasLinkedStoryboards = memo(
-  ({ boardIds }: { boardIds: readonly string[] }): React.ReactElement => (
-    <>
-      {boardIds.map((boardId) => (
-        <CanvasBoardSyncSession key={boardId} boardId={boardId} />
-      ))}
-    </>
-  )
-);
-CanvasLinkedStoryboards.displayName = "CanvasLinkedStoryboards";

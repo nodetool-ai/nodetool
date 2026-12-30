@@ -30,19 +30,19 @@ jest.mock("../../../lib/websocket/rpcRequest", () => ({
   rpcRequest: (...args: unknown[]) => pendingRpc(...(args as [])),
   randomRequestId: () => "req-test"
 }));
-jest.mock("../timelineSync", () => ({
+jest.mock("../../../editor_host/scriptTimelineSync", () => ({
   syncLineClipToTimeline: jest.fn(async () => undefined)
 }));
 
-let voicing: typeof import("../scriptVoicing");
-let store: typeof import("../ScriptStore");
+let voicing: typeof import("../../../editor_host/script/scriptVoicing");
+let store: typeof import("../../../editor_host/script/ScriptStore");
 let otherTab: FakeChannel;
 const heard: unknown[] = [];
 
 beforeAll(async () => {
   (globalThis as { BroadcastChannel?: unknown }).BroadcastChannel = FakeChannel;
-  voicing = await import("../scriptVoicing");
-  store = await import("../ScriptStore");
+  voicing = await import("../../../editor_host/script/scriptVoicing");
+  store = await import("../../../editor_host/script/ScriptStore");
   otherTab = new FakeChannel("nodetool-script-voicing");
   otherTab.addEventListener("message", (event) => heard.push(event.data));
 });

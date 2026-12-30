@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { FrontendToolRegistry } from "../frontendTools";
-import { getScriptAgentHandler } from "../../../components/script/scriptAgentBridge";
+import { getScriptAgentHandler } from "../../../editor_host/script/scriptAgentBridge";
 import { docUrl } from "./resourceLinks";
 
 /**

@@ -1,0 +1,3 @@
+/* Tabulator vendor stylesheets assigned to @layer vendor (B3). */
+@import "tabulator-tables/dist/css/tabulator.min.css" layer(vendor);
+@import "tabulator-tables/dist/css/tabulator_midnight.css" layer(vendor);

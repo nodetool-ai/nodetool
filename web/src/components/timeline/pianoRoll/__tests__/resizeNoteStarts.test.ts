@@ -1,6 +1,6 @@
 import type { MidiNote } from "@nodetool-ai/timeline";
 
-import { lengthText, resizeNoteStarts, semitoneText } from "../pianoRollTools";
+import { lengthText, resizeNoteStarts, semitoneText } from "../../../../editor_host/timeline/components/pianoRoll/pianoRollTools";
 
 const note = (id: string, startTick: number, durationTick: number): MidiNote => ({
   id,

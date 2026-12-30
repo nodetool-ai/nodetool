@@ -40,13 +40,13 @@ jest.mock("../../assets/AssetViewer", () => ({
 }));
 
 const syncShotClipToTimelineMock = jest.fn();
-jest.mock("../../../stores/storyboard/timelineSync", () => ({
+jest.mock("../../../editor_host/storyboardTimelineSync", () => ({
   syncShotClipToTimeline: (...args: unknown[]) =>
     syncShotClipToTimelineMock(...args)
 }));
 
-import ShotTakesGallery from "../ShotTakesGallery";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import ShotTakesGallery from "../../../editor_host/storyboard/ShotTakesGallery";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 
 const BOARD = "board-gallery";
 

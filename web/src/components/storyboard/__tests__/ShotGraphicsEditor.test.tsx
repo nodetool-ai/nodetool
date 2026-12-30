@@ -3,8 +3,8 @@ import { fireEvent, render, screen } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
 import type { Shot } from "@nodetool-ai/protocol";
 import mockTheme from "../../../__mocks__/themeMock";
-import ShotGraphicsEditor from "../ShotGraphicsEditor";
-import { draftFromShot, shotPatchFromChangedDraft } from "../shotDraft";
+import ShotGraphicsEditor from "../../../editor_host/storyboard/ShotGraphicsEditor";
+import { draftFromShot, shotPatchFromChangedDraft } from "@nodetool-ai/storyboard-editor/shotDraft";
 
 const shot: Shot = {
   type: "shot",

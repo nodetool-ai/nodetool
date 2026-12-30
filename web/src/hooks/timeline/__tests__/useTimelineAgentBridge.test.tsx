@@ -28,19 +28,19 @@ import {
   createTimelineStore,
   timelineTemporalOf,
   type TimelineStoreApi
-} from "../../../stores/timeline/TimelineStore";
+} from "../../../editor_host/timeline/TimelineStore";
 import {
   createTimelineUIStore,
   type TimelineUIStoreApi
-} from "../../../stores/timeline/TimelineUIStore";
+} from "../../../editor_host/timeline/TimelineUIStore";
 import {
   createTimelinePlaybackStore,
   type TimelinePlaybackStoreApi
-} from "../../../stores/timeline/TimelinePlaybackStore";
-import { getTimelineAgentHandler } from "../../../components/timeline/timelineAgentBridge";
-import { useTimelineAgentBridge } from "../useTimelineAgentBridge";
+} from "../../../editor_host/timeline/TimelinePlaybackStore";
+import { getTimelineAgentHandler } from "../../../editor_host/timeline/timelineAgentBridge";
+import { useTimelineAgentBridge } from "../../../editor_host/timeline/useTimelineAgentBridge";
 import { useLastModelStore } from "../../../stores/lastModelStore";
-import { DEFAULT_TIMELINE_INSTRUMENT } from "../../../stores/timeline/instrumentPresets";
+import { DEFAULT_TIMELINE_INSTRUMENT } from "@nodetool-ai/timeline-editor/stores/instrumentPresets";
 /** The waveform of a voice, when the voice is the built-in synth. */
 const waveformOf = (instrument: MidiInstrument | undefined) =>
   instrument?.type === "subtractive" ? instrument.waveform : undefined;
@@ -50,34 +50,34 @@ let mockPlayback: TimelinePlaybackStoreApi;
 const mockStartEdit = jest.fn();
 const mockAssetGet = jest.fn();
 const mockDecodeAssetAudio = jest.fn();
-jest.mock("../useDetectClipBeats", () => ({
-  ...jest.requireActual("../useDetectClipBeats"),
+jest.mock("../../../editor_host/timeline/hooks/useDetectClipBeats", () => ({
+  ...jest.requireActual("../../../editor_host/timeline/hooks/useDetectClipBeats"),
   decodeAssetAudio: (assetId: string) => mockDecodeAssetAudio(assetId)
 }));
 // The hook reads its three stores off the surrounding editor's contexts; a test
 // hands it standalone instances instead of mounting a whole TimelineEditor.
-jest.mock("../../../stores/timeline/TimelineStore", () => ({
-  ...jest.requireActual("../../../stores/timeline/TimelineStore"),
+jest.mock("../../../editor_host/timeline/TimelineStore", () => ({
+  ...jest.requireActual("../../../editor_host/timeline/TimelineStore"),
   useTimelineStoreApi: () => mockDoc
 }));
-jest.mock("../../../stores/timeline/TimelineUIStore", () => ({
-  ...jest.requireActual("../../../stores/timeline/TimelineUIStore"),
+jest.mock("../../../editor_host/timeline/TimelineUIStore", () => ({
+  ...jest.requireActual("../../../editor_host/timeline/TimelineUIStore"),
   useTimelineUIStoreApi: () => mockUi
 }));
-jest.mock("../../../stores/timeline/TimelinePlaybackStore", () => ({
-  ...jest.requireActual("../../../stores/timeline/TimelinePlaybackStore"),
+jest.mock("../../../editor_host/timeline/TimelinePlaybackStore", () => ({
+  ...jest.requireActual("../../../editor_host/timeline/TimelinePlaybackStore"),
   useTimelinePlaybackStoreApi: () => mockPlayback
 }));
-jest.mock("../useTimelineDirectGenJob", () => ({
-  ...jest.requireActual("../useTimelineDirectGenJob"),
+jest.mock("../../../editor_host/timeline/useTimelineDirectGenJob", () => ({
+  ...jest.requireActual("../../../editor_host/timeline/useTimelineDirectGenJob"),
   useTimelineDirectGenJob: () => ({
     start: jest.fn(),
     startEdit: mockStartEdit
   })
 }));
 const mockRenderReferenceAsset = jest.fn();
-jest.mock("../useBlockoutReference", () => ({
-  ...jest.requireActual("../useBlockoutReference"),
+jest.mock("../../../editor_host/timeline/hooks/useBlockoutReference", () => ({
+  ...jest.requireActual("../../../editor_host/timeline/hooks/useBlockoutReference"),
   useBlockoutReference: () => ({
     renderReference: jest.fn(),
     ensureReference: jest.fn(),
@@ -86,8 +86,8 @@ jest.mock("../useBlockoutReference", () => ({
   })
 }));
 const { landMediaEdit } = jest.requireActual<
-  typeof import("../useTimelineDirectGenJob")
->("../useTimelineDirectGenJob");
+  typeof import("../../../editor_host/timeline/useTimelineDirectGenJob")
+>("../../../editor_host/timeline/useTimelineDirectGenJob");
 const SEQ_ID = "seq-1";
 const clipById = (id: string): TimelineClip => {
   const clip = mockDoc.getState().clips.find((c) => c.id === id);
@@ -492,7 +492,7 @@ describe("useTimelineAgentBridge setTimeRemap", () => {
 // The frame extractor and the asset lookup are the two things a frame grab
 // touches outside the store; both are stubbed so the test is about which
 // times the bridge asks for.
-jest.mock("../../../components/timeline/Tracks/clipThumbnails", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/Tracks/clipThumbnails", () => ({
   extractVideoFrames: jest.fn(
     async (_url: string, timesSec: number[], width: number) =>
       timesSec.map((time) => ({

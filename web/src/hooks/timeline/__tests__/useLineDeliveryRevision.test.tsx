@@ -13,10 +13,10 @@ jest.mock("../../../lib/websocket/GlobalWebSocketManager", () => ({
     })
   }
 }));
-jest.mock("../useTimelineDirectGenJob", () => ({
+jest.mock("../../../editor_host/timeline/useTimelineDirectGenJob", () => ({
   subscribeDirectGen: jest.fn(() => () => undefined)
 }));
-jest.mock("../../../stores/script/ScriptStore", () => ({
+jest.mock("../../../editor_host/script/ScriptStore", () => ({
   useScriptStore: {
     getState: () => ({
       getScript: () => ({
@@ -48,9 +48,9 @@ jest.mock("@nodetool-ai/timeline", () => {
 import {
   createTimelineInstance,
   TimelineProvider
-} from "../../../stores/timeline/TimelineInstance";
-import { useDirectGenPendingStore } from "../directGenPending";
-import { useLineDeliveryRevision } from "../useLineDeliveryRevision";
+} from "../../../editor_host/timeline/TimelineInstance";
+import { useDirectGenPendingStore } from "../../../editor_host/timeline/hooks/directGenPending";
+import { useLineDeliveryRevision } from "../../../editor_host/timeline/hooks/useLineDeliveryRevision";
 
 describe("useLineDeliveryRevision", () => {
   it("settles only its own request when the send fails", async () => {

@@ -2,7 +2,7 @@ import React from "react";
 import { render, screen } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
-import EntityStillModelWarning from "../EntityStillModelWarning";
+import EntityStillModelWarning from "../../../editor_host/storyboard/EntityStillModelWarning";
 
 const models = [
   { id: "shared", provider: "editor", supported_tasks: ["image_to_image"] },

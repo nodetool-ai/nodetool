@@ -11,7 +11,7 @@
 import {
   createTimelineInstance,
   type TimelineInstance
-} from "../../stores/timeline/TimelineInstance";
+} from "../../editor_host/timeline/TimelineInstance";
 import { useAssetStore } from "../../stores/AssetStore";
 import type { TimelineClip } from "@nodetool-ai/timeline";
 import type { TimelineCastAsset, TimelineCastEvent, TimelineDemoCast } from "./timelineCastTypes";

@@ -1,7 +1,7 @@
 import {
   deterministicFingerprint,
   readProductionRequirements
-} from "../productionContext";
+} from "../../../editor_host/storyboard/productionContext";
 
 describe("readProductionRequirements", () => {
   it("preserves speech, duration, and reference inputs used by fingerprints", () => {

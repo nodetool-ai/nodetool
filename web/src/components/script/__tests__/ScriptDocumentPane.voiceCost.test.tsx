@@ -11,7 +11,7 @@ import {
   useScriptStore,
   type ScriptTake,
   type VoiceBinding
-} from "../../../stores/script/ScriptStore";
+} from "../../../editor_host/script/ScriptStore";
 
 jest.mock("../../../trpc/client", () => ({
   trpc: {
@@ -20,7 +20,7 @@ jest.mock("../../../trpc/client", () => ({
   trpcClient: {}
 }));
 
-jest.mock("../StoryboardLinkControl", () =>
+jest.mock("../../../editor_host/script/StoryboardLinkControl", () =>
   jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
 );
 
@@ -29,7 +29,7 @@ jest.mock("../../../utils/modelUnitPricing", () => ({
   getModelUnitPrice: (...args: unknown[]) => mockPrice(...args)
 }));
 
-import ScriptDocumentPane from "../ScriptDocumentPane";
+import ScriptDocumentPane from "../../../editor_host/script/ScriptDocumentPane";
 
 const SCRIPT_ID = "script-voice-cost";
 const VOICE: VoiceBinding = {

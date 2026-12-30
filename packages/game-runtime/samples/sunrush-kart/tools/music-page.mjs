@@ -1,5 +1,5 @@
-import { renderTimelineAudio } from "../../../../../web/src/components/timeline/render/renderAudio.ts";
-import { encodeWav, arrayBufferToBase64 } from "../../../../../web/src/components/audio_editor/audioSample.ts";
+import { renderTimelineAudio } from "@nodetool-ai/timeline-editor/components/render/encodeAudio";
+import { encodeWav, arrayBufferToBase64 } from "@nodetool-ai/editor-kit/audioSample";
 
 window.renderScore = async (sequence, durationSeconds) => {
   const buffer = await renderTimelineAudio({

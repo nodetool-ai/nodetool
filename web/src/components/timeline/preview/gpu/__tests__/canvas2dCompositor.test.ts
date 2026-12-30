@@ -15,8 +15,8 @@ import type {
 } from "@nodetool-ai/timeline/render";
 
 import { stub } from "../../../../../test-utils/doubles";
-import { Canvas2DCompositor } from "../canvas2dCompositor";
-import type { CompositeSource } from "../types";
+import { Canvas2DCompositor } from "@nodetool-ai/timeline-editor/components/preview/gpu/canvas2dCompositor";
+import type { CompositeSource } from "@nodetool-ai/timeline-editor/components/preview/gpu/types";
 
 /** The members the shared draw rules touch, recording what each draw drew. */
 class RecordingContext implements CompositeContext2D<CompositeSource> {

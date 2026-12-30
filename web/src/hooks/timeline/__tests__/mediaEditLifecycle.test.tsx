@@ -28,19 +28,19 @@ jest.mock("../../../lib/websocket/lookupGenerations", () => ({
   lookupGenerations: (ids: readonly string[]) => lookupMock(ids)
 }));
 
-import { createTimelineInstance, TimelineProvider } from "../../../stores/timeline/TimelineInstance";
-import type { TimelineStoreApi } from "../../../stores/timeline/TimelineStore";
-import { createTimelineStore } from "../../../stores/timeline/TimelineStore";
+import { createTimelineInstance, TimelineProvider } from "../../../editor_host/timeline/TimelineInstance";
+import type { TimelineStoreApi } from "../../../editor_host/timeline/TimelineStore";
+import { createTimelineStore } from "../../../editor_host/timeline/TimelineStore";
 import {
   acknowledgePersistedMediaEdits,
   useDirectGenPendingStore
-} from "../directGenPending";
+} from "../../../editor_host/timeline/hooks/directGenPending";
 import {
   landMediaEdit,
   reattachSequenceJobs,
   subscribeDirectGen,
   useTimelineDirectGenJob
-} from "../useTimelineDirectGenJob";
+} from "../../../editor_host/timeline/useTimelineDirectGenJob";
 import {
   composeGenerativeTakePatch,
   createMediaEditRequest
@@ -48,7 +48,7 @@ import {
 import type { MediaEditRequest } from "@nodetool-ai/timeline";
 import { __resetGenerationWatchesForTests } from "../../../lib/websocket/generationWatch";
 import { useNotificationStore } from "../../../stores/NotificationStore";
-import { __resetGenerationCompletionNoticeForTests } from "../generationCompletionNotice";
+import { __resetGenerationCompletionNoticeForTests } from "../../../editor_host/timeline/hooks/generationCompletionNotice";
 
 const sourceContext = {
   sequenceId: "seq-1",

@@ -12,7 +12,7 @@ jest.mock("../../../lib/websocket/GlobalWebSocketManager", () => ({
 }));
 
 const mockRetryFailedRequest = jest.fn().mockResolvedValue(undefined);
-jest.mock("../../../hooks/storyboard/useGenerateShot", () => ({
+jest.mock("../../../editor_host/storyboard/useGenerateShot", () => ({
   useGenerateShot: () => ({
     generateKeyframe: jest.fn(),
     generateClip: jest.fn(),
@@ -21,9 +21,9 @@ jest.mock("../../../hooks/storyboard/useGenerateShot", () => ({
   })
 }));
 
-import StoryboardQueueOverlay from "../StoryboardQueueOverlay";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
-import { useStoryboardGenerationStore } from "../../../stores/storyboard/StoryboardGenerationStore";
+import StoryboardQueueOverlay from "../../../editor_host/storyboard/StoryboardQueueOverlay";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
+import { useStoryboardGenerationStore } from "../../../editor_host/storyboard/StoryboardGenerationStore";
 
 const BOARD = "qo-board";
 

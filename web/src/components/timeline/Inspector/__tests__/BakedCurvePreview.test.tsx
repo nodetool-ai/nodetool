@@ -12,7 +12,7 @@ import { render, screen } from "@testing-library/react";
 import {
   BakedCurvePreview,
   bakedCurvePolyline
-} from "../BakedCurvePreview";
+} from "../../../../editor_host/timeline/components/Inspector/BakedCurvePreview";
 
 const points = (pairs: [number, number][]) =>
   pairs.map(([timeMs, value]) => ({ timeMs, value }));

@@ -25,7 +25,7 @@ jest.mock("../../trpc/client", () => ({
   }
 }));
 
-jest.mock("../../components/timeline/Tracks/clipThumbnails", () => {
+jest.mock("@nodetool-ai/timeline-editor/components/Tracks/clipThumbnails", () => {
   const thumbs = new Map<string, Array<{ time: number; dataUrl: string }>>();
   const subs = new Map<string, Set<() => void>>();
   return {

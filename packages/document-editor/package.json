@@ -1,0 +1,102 @@
+{
+  "name": "@nodetool-ai/document-editor",
+  "version": "0.8.21",
+  "private": true,
+  "description": "Visual and source text editing for React",
+  "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "nodetool": {
+    "layer": "F3"
+  },
+  "engines": {
+    "node": "24.22.1"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "nodetool-dev": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./session": {
+      "nodetool-dev": "./src/MarkdownSession.ts",
+      "types": "./dist/MarkdownSession.d.ts",
+      "import": "./dist/MarkdownSession.js",
+      "default": "./dist/MarkdownSession.js"
+    },
+    "./lexical": {
+      "nodetool-dev": "./src/lexical.ts",
+      "types": "./dist/lexical.d.ts",
+      "import": "./dist/lexical.js",
+      "default": "./dist/lexical.js"
+    },
+    "./text": {
+      "nodetool-dev": "./src/text.ts",
+      "types": "./dist/text.d.ts",
+      "import": "./dist/text.js",
+      "default": "./dist/text.js"
+    },
+    "./styles.css": {
+      "nodetool-dev": "./src/styles.css",
+      "types": "./dist/styles.css.d.ts",
+      "default": "./dist/styles.css"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node ../../scripts/build-typescript-workspace.mjs && node ../../scripts/build-package-css.mjs",
+    "test": "node ../../scripts/run-vitest.mjs run",
+    "lint": "node ../../scripts/run-tsc.mjs --noEmit"
+  },
+  "dependencies": {
+    "@nodetool-ai/ui": "*",
+    "@nodetool-ai/editor-kit": "*",
+    "@nodetool-ai/protocol": "*",
+    "@nodetool-ai/document-client": "*"
+  },
+  "peerDependencies": {
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "@mui/material": "^7.3.11",
+    "@emotion/react": "^11.14.0",
+    "@emotion/styled": "^11.14.1",
+    "zustand": "^5.0.14",
+    "@tanstack/react-query": "^5.101.0",
+    "i18next": "^26.5.2",
+    "react-i18next": "^17.1.0",
+    "@lexical/code-core": "^0.46.0",
+    "@lexical/link": "^0.46.0",
+    "@lexical/list": "^0.46.0",
+    "@lexical/markdown": "^0.46.0",
+    "@lexical/react": "^0.46.0",
+    "@lexical/rich-text": "^0.46.0",
+    "@lexical/selection": "^0.46.0",
+    "@lexical/table": "^0.46.0",
+    "@lexical/utils": "^0.46.0",
+    "lexical": "^0.46.0",
+    "@mui/icons-material": "^7.3.11"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "vitest": "^5.0.1",
+    "@nodetool-ai/editor-host-memory": "*",
+    "jsdom": "^26.1.0",
+    "@testing-library/react": "^16.3.2",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@nodetool-ai/document-cores-wasm": "*"
+  },
+  "peerDependenciesMeta": {
+    "@tanstack/react-query": {
+      "optional": true
+    }
+  }
+}

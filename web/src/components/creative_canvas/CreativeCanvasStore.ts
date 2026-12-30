@@ -8,6 +8,14 @@
  */
 
 import { createContext, useContext } from "react";
+import {
+  applyCanvasCommand,
+  assignCanvasTags,
+  emptyDocument,
+  positionCanvasItems,
+  resizeCanvasItem,
+  type CanvasCommand
+} from "@nodetool-ai/canvas-core";
 import { createStore, useStore, type StoreApi } from "zustand";
 
 import type {
@@ -26,27 +34,32 @@ import { newId, placeItemBeside } from "./layout";
 export const INTERRUPTED_SLOT_ERROR =
   "Generation interrupted. Click Retry to run again.";
 
-/** Active in-flight slot generation ids for this session (real or simulated). */
-const activeGeneratingSlotIds = new Set<string>();
-
-/** Mark a slot generation as actively running in this session. */
-export const beginSlotGeneration = (slotId: string): void => {
-  activeGeneratingSlotIds.add(slotId);
-};
-
-/** Clear active tracking for a slot generation once it settles, aborts, or cancels. */
-export const endSlotGeneration = (slotId: string): void => {
-  activeGeneratingSlotIds.delete(slotId);
-};
-
-/** Whether a generation request is actively running for `slotId` in this session. */
-export const isSlotGenerationActive = (slotId: string): boolean =>
-  activeGeneratingSlotIds.has(slotId);
-
-/** Reset active slot tracking (used in tests). */
-export const resetActiveSlotGenerations = (): void => {
-  activeGeneratingSlotIds.clear();
-};
+/** An open view owns its jobs, even when a sibling restores the same slot IDs. */
+function createSlotJobs() {
+  const running = new Map<string, AbortController>();
+  return {
+    activeIds: (): string[] => Array.from(running.keys()),
+    isActive: (id: string): boolean => running.has(id),
+    start(id: string): AbortController | null {
+      if (running.has(id)) {
+        return null;
+      }
+      const controller = new AbortController();
+      running.set(id, controller);
+      return controller;
+    },
+    finish(id: string, controller: AbortController): void {
+      if (running.get(id) === controller) {
+        running.delete(id);
+      }
+    },
+    cancel(id: string): void {
+      const controller = running.get(id);
+      running.delete(id);
+      controller?.abort();
+    }
+  };
+}
 
 /**
  * Whether `item` is currently hidden because its parent (or an ancestor) is
@@ -125,6 +138,7 @@ export interface AgentView {
 }
 
 export interface CreativeCanvasState extends CanvasDocument {
+  readonly slotJobs: ReturnType<typeof createSlotJobs>;
   selectedIds: string[];
   tool: CanvasTool;
   editingId: string | null;
@@ -191,6 +205,8 @@ export interface CreativeCanvasState extends CanvasDocument {
   past: Snapshot[];
   future: Snapshot[];
 
+  /** Commit a portable edit as one history entry, including new tags. */
+  runCommand: (command: CanvasCommand) => boolean;
   /** Push the current document onto the undo stack. */
   checkpoint: () => void;
   /** Restore dragged positions and pop the matching drag checkpoint without adding an undo step. */
@@ -200,6 +216,19 @@ export interface CreativeCanvasState extends CanvasDocument {
   /** Apply live position changes during a drag; call `checkpoint` first. */
   setPositions: (positions: Record<string, { x: number; y: number }>) => void;
   setSize: (id: string, width: number, height: number) => void;
+  /**
+   * Atomically update an item's position and size in one store mutation and
+   * one revision bump. When `checkpoint` is true, records a single undo
+   * snapshot preserving `baseRect` as the pre-gesture geometry.
+   */
+  setItemGeometry: (
+    id: string,
+    rect: { x: number; y: number; width: number; height: number },
+    options?: {
+      checkpoint?: boolean;
+      baseRect?: { x: number; y: number; width: number; height: number };
+    }
+  ) => boolean;
   /** Sync measured DOM height for auto-sized items without history or revision bump. */
   setMeasuredHeight: (id: string, height: number) => void;
   removeItems: (ids: string[]) => void;
@@ -279,19 +308,7 @@ const HISTORY_LIMIT = 100;
 const joinDrafts = (parts: string[]): string =>
   parts.map((part) => part.trim()).filter(Boolean).join("\n");
 
-export const emptyDocument = (id: string, projectId?: string): CanvasDocument => ({
-  id,
-  title: "Untitled canvas",
-  revision: 0,
-  projectId,
-  updatedAt: new Date().toISOString(),
-  items: [],
-  relationships: [],
-  requests: [],
-  tags: {},
-  nextTag: 1,
-  viewport: { x: 0, y: 0, zoom: 1 }
-});
+export { emptyDocument };
 
 export const serializeDocument = (state: CreativeCanvasState): CanvasDocument => {
   const doc: CanvasDocument = {
@@ -471,6 +488,7 @@ const reconcileCompletedSlots = (
  */
 const reconcileOrphanedSlots = (
   items: CanvasItem[],
+  jobs: CreativeCanvasState["slotJobs"],
   completedSlots?: Readonly<Record<string, SlotCompletion>>
 ): CanvasItem[] => {
   let changed = false;
@@ -479,7 +497,7 @@ const reconcileOrphanedSlots = (
       item.type !== "slot" ||
       item.error ||
       (completedSlots && completedSlots[item.id] !== undefined) ||
-      isSlotGenerationActive(item.id)
+      jobs.isActive(item.id)
     ) {
       return item;
     }
@@ -487,27 +505,6 @@ const reconcileOrphanedSlots = (
     return { ...item, error: INTERRUPTED_SLOT_ERROR };
   });
   return changed ? next : items;
-};
-
-/** Give a number to every item and arrow that has none. Null when none do. */
-const assignTags = (
-  state: Pick<CanvasDocument, "items" | "relationships" | "tags" | "nextTag">
-): Pick<CanvasDocument, "tags" | "nextTag"> | null => {
-  let tags: Record<string, number> | null = null;
-  let nextTag = state.nextTag;
-  for (const item of state.items) {
-    if (state.tags[item.id] === undefined) {
-      tags ??= { ...state.tags };
-      tags[item.id] = nextTag++;
-    }
-  }
-  for (const rel of state.relationships) {
-    if (rel.type === "annotation" && state.tags[rel.id] === undefined) {
-      tags ??= { ...state.tags };
-      tags[rel.id] = nextTag++;
-    }
-  }
-  return tags ? { tags, nextTag } : null;
 };
 
 /** Ids plus every ink item attached to them, recursively. */
@@ -529,7 +526,8 @@ const withAttached = (items: CanvasItem[], ids: string[]): Set<string> => {
 export const createCreativeCanvasStore = (
   doc: CanvasDocument
 ): StoreApi<CreativeCanvasState> => {
-  const initialItems = reconcileOrphanedSlots(reconcileImageUploadItems(doc.items));
+  const slotJobs = createSlotJobs();
+  const initialItems = reconcileOrphanedSlots(reconcileImageUploadItems(doc.items), slotJobs);
   const initialItemIds = new Set(initialItems.map((item) => item.id));
   const initialRecoverable = (doc.recoverableCompletions ?? []).filter(
     (entry) => !initialItemIds.has(entry.slotId)
@@ -663,7 +661,8 @@ export const createCreativeCanvasStore = (
 
     return {
       ...initialDoc,
-      ...assignTags(initialDoc),
+      ...assignCanvasTags(initialDoc),
+      slotJobs,
       selectedIds: [],
       tool: "select",
       editingId: null,
@@ -692,6 +691,21 @@ export const createCreativeCanvasStore = (
       recoverableCompletions: initialRecoverable,
       past: [],
       future: [],
+
+      runCommand: (command) => {
+        const current = get();
+        const next = applyCanvasCommand(current, command);
+        if (next === current) {
+          return false;
+        }
+        commit({
+          ...(next.items !== current.items && { items: next.items }),
+          ...(next.relationships !== current.relationships && { relationships: next.relationships }),
+          tags: next.tags,
+          nextTag: next.nextTag
+        });
+        return true;
+      },
 
       checkpoint: () =>
         set((state) => {
@@ -756,27 +770,15 @@ export const createCreativeCanvasStore = (
       setPositions: (positions) =>
         runGeometryUpdate(() => {
           set((state) => {
-            let changed = false;
-            let nextById: Record<string, CanvasItem> | null = null;
-            const items = state.items.map((item) => {
-              const next = positions[item.id];
-              if (!next || (item.x === next.x && item.y === next.y)) {
-                return item;
-              }
-              changed = true;
-              const moved = { ...item, x: next.x, y: next.y };
-              nextById ??= { ...state.itemsById };
-              nextById[item.id] = moved;
-              return moved;
-            });
-            if (!changed) {
+            const moved = positionCanvasItems(state.items, positions);
+            if (!moved) {
               return state;
             }
-            return {
-              revision: state.revision + 1,
-              items,
-              itemsById: nextById ?? state.itemsById
-            };
+            const itemsById = { ...state.itemsById };
+            for (const item of moved.changed) {
+              itemsById[item.id] = item;
+            }
+            return { revision: state.revision + 1, items: moved.items, itemsById };
           });
         }),
 
@@ -784,10 +786,10 @@ export const createCreativeCanvasStore = (
         runGeometryUpdate(() => {
           set((state) => {
             const current = state.itemsById[id];
-            if (!current || (current.width === width && current.height === height)) {
+            const resized = current && resizeCanvasItem(current, width, height);
+            if (!resized || resized === current) {
               return state;
             }
-            const resized = { ...current, width, height };
             return {
               revision: state.revision + 1,
               items: state.items.map((item) => (item.id === id ? resized : item)),
@@ -795,6 +797,163 @@ export const createCreativeCanvasStore = (
             };
           });
         }),
+
+      setItemGeometry: (id, rect, options) => {
+        if (
+          !Number.isFinite(rect.x) ||
+          !Number.isFinite(rect.y) ||
+          !Number.isFinite(rect.width) ||
+          !Number.isFinite(rect.height) ||
+          rect.width <= 0 ||
+          rect.height <= 0
+        ) {
+          return false;
+        }
+        const GEOMETRY_EPSILON = 1e-6;
+        const sameRect = (
+          a: { x: number; y: number; width: number; height: number },
+          b: { x: number; y: number; width: number; height: number }
+        ): boolean =>
+          Math.abs(a.x - b.x) <= GEOMETRY_EPSILON &&
+          Math.abs(a.y - b.y) <= GEOMETRY_EPSILON &&
+          Math.abs(a.width - b.width) <= GEOMETRY_EPSILON &&
+          Math.abs(a.height - b.height) <= GEOMETRY_EPSILON;
+
+        const baseRect =
+          options?.baseRect &&
+          Number.isFinite(options.baseRect.x) &&
+          Number.isFinite(options.baseRect.y) &&
+          Number.isFinite(options.baseRect.width) &&
+          Number.isFinite(options.baseRect.height) &&
+          options.baseRect.width > 0 &&
+          options.baseRect.height > 0
+            ? options.baseRect
+            : undefined;
+
+        let applied = false;
+        runGeometryUpdate(() => {
+          set((state) => {
+            const current = state.itemsById[id];
+            if (!current) {
+              return state;
+            }
+
+            const isAutoHeight =
+              current.type === "text" ||
+              current.type === "note" ||
+              current.type === "take";
+
+            let targetRect = rect;
+            let reconcileAutoHeightSnapshot = false;
+
+            if (baseRect) {
+              const xywMatch =
+                Math.abs(current.x - baseRect.x) <= GEOMETRY_EPSILON &&
+                Math.abs(current.y - baseRect.y) <= GEOMETRY_EPSILON &&
+                Math.abs(current.width - baseRect.width) <= GEOMETRY_EPSILON;
+              const heightMatches =
+                Math.abs(current.height - baseRect.height) <= GEOMETRY_EPSILON;
+
+              if (xywMatch && !heightMatches && isAutoHeight) {
+                // Only provisional autoHeight measurement drifted since gesture
+                // start: keep exact rect and restore pre-gesture height in the
+                // undo snapshot.
+                reconcileAutoHeightSnapshot = true;
+              } else if (!xywMatch || (!heightMatches && !isAutoHeight)) {
+                // An intervening committed edit changed x/y/width (or fixed
+                // height) while the resize gesture was in flight. Rebase the
+                // gesture delta onto `current` and preserve `state.items`
+                // verbatim in undo history so the intervening edit is never
+                // overwritten or lost.
+                const rebasedX = current.x + (rect.x - baseRect.x);
+                const rebasedY = current.y + (rect.y - baseRect.y);
+                const rebasedWidth = current.width + (rect.width - baseRect.width);
+                const rebasedHeight = isAutoHeight
+                  ? rect.height
+                  : current.height + (rect.height - baseRect.height);
+                if (
+                  !Number.isFinite(rebasedX) ||
+                  !Number.isFinite(rebasedY) ||
+                  !Number.isFinite(rebasedWidth) ||
+                  !Number.isFinite(rebasedHeight) ||
+                  rebasedWidth <= 0 ||
+                  rebasedHeight <= 0
+                ) {
+                  return state;
+                }
+                targetRect = {
+                  x: rebasedX,
+                  y: rebasedY,
+                  width: rebasedWidth,
+                  height: rebasedHeight
+                };
+              }
+            }
+
+            if (
+              sameRect(current, targetRect) &&
+              (!reconcileAutoHeightSnapshot || !baseRect || sameRect(baseRect, targetRect))
+            ) {
+              return state;
+            }
+
+            const updated: CanvasItem = {
+              ...current,
+              x: targetRect.x,
+              y: targetRect.y,
+              width: targetRect.width,
+              height: targetRect.height
+            };
+            const nextItems = state.items.map((item) =>
+              item.id === id ? updated : item
+            );
+            const nextItemsById = { ...state.itemsById, [id]: updated };
+            applied = true;
+
+            if (!options?.checkpoint) {
+              return {
+                revision: state.revision + 1,
+                items: nextItems,
+                itemsById: nextItemsById
+              };
+            }
+
+            const snapshotItems =
+              reconcileAutoHeightSnapshot && baseRect
+                ? state.items.map((item) =>
+                    item.id === id
+                      ? { ...item, height: baseRect.height }
+                      : item
+                  )
+                : state.items;
+            const nextPast = [
+              ...state.past,
+              {
+                items: snapshotItems,
+                relationships: state.relationships,
+                requests: state.requests
+              }
+            ].slice(-HISTORY_LIMIT);
+            const nextRecoverable = promoteOrphanedCompletions(
+              state,
+              nextItems,
+              nextPast,
+              state.recoverableCompletions
+            );
+            return {
+              past: nextPast,
+              future: [],
+              revision: state.revision + 1,
+              items: nextItems,
+              itemsById: nextItemsById,
+              ...(nextRecoverable !== state.recoverableCompletions
+                ? { recoverableCompletions: nextRecoverable }
+                : undefined)
+            };
+          });
+        });
+        return applied;
+      },
 
       setMeasuredHeight: (id, height) => {
         const measured = Math.ceil(height);
@@ -1418,6 +1577,7 @@ export const createCreativeCanvasStore = (
           const items = reconcileImageUploadItems(
             reconcileOrphanedSlots(
               reconcileCompletedSlots(previous.items, state.completedSlots),
+              slotJobs,
               state.completedSlots
             )
           );
@@ -1473,6 +1633,7 @@ export const createCreativeCanvasStore = (
           const items = reconcileImageUploadItems(
             reconcileOrphanedSlots(
               reconcileCompletedSlots(next.items, state.completedSlots),
+              slotJobs,
               state.completedSlots
             )
           );
@@ -1517,7 +1678,7 @@ export const createCreativeCanvasStore = (
       patch.itemsById = indexItems(state.items);
       patch.structureVersion = state.structureVersion + 1;
     }
-    const assigned = assignTags(state);
+    const assigned = assignCanvasTags(state);
     if (assigned) {
       patch.tags = assigned.tags;
       patch.nextTag = assigned.nextTag;

@@ -4,10 +4,10 @@ import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 
 import { installGlobal } from "../../../../test-utils/doubles";
 import mockTheme from "../../../../__mocks__/themeMock";
-import { TimelineProvider } from "../../../../stores/timeline/TimelineInstance";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
-import { useTimelineUIStore } from "../../../../stores/timeline/TimelineUIStore";
-import { TracksRegion } from "../TracksRegion";
+import { TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
+import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
+import { TracksRegion } from "@nodetool-ai/timeline-editor/views/Tracks/TracksRegion";
 
 if (typeof window !== "undefined" && !window.PointerEvent) {
   installGlobal(
@@ -23,7 +23,7 @@ if (typeof window !== "undefined" && !window.PointerEvent) {
   );
 }
 
-jest.mock("../Clip", () => ({
+jest.mock("@nodetool-ai/timeline-editor/views/Tracks/Clip", () => ({
   Clip: ({ clipId }: { clipId: string }) => (
     <div data-testid={`clip-${clipId}`} data-timeline-clip-id={clipId} />
   )

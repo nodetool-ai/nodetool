@@ -11,12 +11,12 @@ jest.mock("../../../lib/websocket/rpcRequest", () => ({
   rpcRequest: (...args: unknown[]) => rpcRequest(...args),
   randomRequestId: () => "req-test"
 }));
-jest.mock("../timelineSync", () => ({
+jest.mock("../../../editor_host/scriptTimelineSync", () => ({
   syncLineClipToTimeline: jest.fn(async () => undefined)
 }));
 
-import { useScriptStore } from "../ScriptStore";
-import { readVoicingRun, voiceAll, voiceLine } from "../scriptVoicing";
+import { useScriptStore } from "../../../editor_host/script/ScriptStore";
+import { readVoicingRun, voiceAll, voiceLine } from "../../../editor_host/script/scriptVoicing";
 
 const SCRIPT = "sc-inflight";
 const VOICE = { provider: "openai", model: "tts-1", voice: "alloy" };

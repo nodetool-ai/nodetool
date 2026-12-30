@@ -6,28 +6,28 @@
  * `colorSchemes` the plain values, and the recorded fillStyles must be plain.
  */
 
-import { render } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
 import { ThemeProvider } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import type { TimelineClip } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../../__mocks__/themeMock";
 
-jest.mock("../useClipThumbnails", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/Tracks/useClipThumbnails", () => ({
   useClipThumbnails: () => null
 }));
-jest.mock("../useAudioPeaks", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/Tracks/useAudioPeaks", () => ({
   useAudioPeaks: () => ({
     peaks: new Float32Array([0.2, 0.8, 0.5, 0.9]),
     durationMs: 4000
   })
 }));
-jest.mock("../useAssetUrl", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/Tracks/useAssetUrl", () => ({
   useAssetUrl: (id: string | undefined) => (id ? `blob:${id}` : undefined)
 }));
 
-import { ClipBody, CLIP_STATUS_MAP } from "../ClipBody";
-import { MidiNotesCanvas } from "../MidiNotesCanvas";
+import { ClipBody, CLIP_STATUS_MAP } from "@nodetool-ai/timeline-editor/views/Tracks/ClipBody";
+import { MidiNotesCanvas } from "@nodetool-ai/timeline-editor/views/Tracks/MidiNotesCanvas";
 
 const PRIMARY = "#77b4e6";
 const SUCCESS = "#4caf50";

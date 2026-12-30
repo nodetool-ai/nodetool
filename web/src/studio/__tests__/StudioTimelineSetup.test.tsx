@@ -16,7 +16,7 @@ jest.mock("../StudioShell", () => ({
   __esModule: true,
   default: ({ children }: { children: React.ReactNode }) => <>{children}</>
 }));
-jest.mock("../../components/timeline/TimelineEditor", () => ({
+jest.mock("../../editor_host/timeline/components/TimelineEditor", () => ({
   __esModule: true,
   default: () => <div data-testid="timeline-editor" />
 }));

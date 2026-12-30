@@ -1,5 +1,5 @@
-import { OffscreenVideoPool, describeMediaError } from "../OffscreenVideoPool";
-import { SequentialVideoSource } from "../SequentialVideoSource";
+import { OffscreenVideoPool, describeMediaError } from "@nodetool-ai/timeline-editor/components/render/OffscreenVideoPool";
+import { SequentialVideoSource } from "@nodetool-ai/timeline-editor/components/render/SequentialVideoSource";
 
 /**
  * jsdom implements no media pipeline: `load()` is a stub and `currentTime`

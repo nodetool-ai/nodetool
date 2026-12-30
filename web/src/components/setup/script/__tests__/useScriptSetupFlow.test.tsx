@@ -32,7 +32,7 @@ const clearError = jest.fn(() => {
   writeError = null;
   writeErrorRef.current = null;
 });
-jest.mock("../../../../hooks/script/useWriteScript", () => ({
+jest.mock("../../../../editor_host/script/useWriteScript", () => ({
   useWriteScript: () => ({
     write,
     get writing() {
@@ -49,8 +49,8 @@ jest.mock("../../../../hooks/script/useWriteScript", () => ({
 
 // A run the agent or another tab is voicing, which a test can switch on.
 let voicingLive = false;
-jest.mock("../../../../stores/script/scriptVoicing", () => {
-  const actual = jest.requireActual("../../../../stores/script/scriptVoicing");
+jest.mock("../../../../editor_host/script/scriptVoicing", () => {
+  const actual = jest.requireActual("../../../../editor_host/script/scriptVoicing");
   return {
     ...actual,
     isVoicingLive: () => voicingLive,
@@ -74,8 +74,8 @@ jest.mock("../VoicesStep", () => ({ VoicesStep: () => null }));
 import {
   setScriptAgentHandler,
   type ScriptAgentHandler
-} from "../../../../components/script/scriptAgentBridge";
-import { useScriptStore } from "../../../../stores/script/ScriptStore";
+} from "../../../../editor_host/script/scriptAgentBridge";
+import { useScriptStore } from "../../../../editor_host/script/ScriptStore";
 import { SetupFlow } from "../../SetupFlow";
 
 // The review step's writer-model picker reads the model catalog. This suite is
@@ -96,8 +96,8 @@ import { readScriptSetupContext } from "../scriptSetupContext";
 import {
   writerSignature,
   writerSignaturePatch
-} from "../../../../hooks/script/scriptWriteSignature";
-import { readVoicingRun } from "../../../../stores/script/scriptVoicing";
+} from "../../../../editor_host/script/scriptWriteSignature";
+import { readVoicingRun } from "../../../../editor_host/script/scriptVoicing";
 import {
   formatCost,
   newScriptSetupDocument,

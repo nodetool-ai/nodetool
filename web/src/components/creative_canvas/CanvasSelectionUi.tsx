@@ -5,7 +5,7 @@
  */
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { NodeToolbar, Position, useViewport } from "@xyflow/react";
+import type { StageSlotContext } from "@nodetool-ai/canvas-stage";
 import { useTheme } from "@mui/material/styles";
 import AspectRatioIcon from "@mui/icons-material/CropOriginal";
 import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
@@ -50,7 +50,6 @@ import {
   setDecision
 } from "./commands";
 import {
-  cancelCanvasGenerations,
   isVisualGenerationInput,
   runImageGeneration,
   type GenerateImageModel
@@ -72,7 +71,7 @@ import useMediaGenerationStore, {
 import useModelPreferencesStore from "../../stores/ModelPreferencesStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { openProviderOnboarding } from "../../stores/ProviderOnboardingStore";
-import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore } from "../../editor_host/storyboard/StoryboardStore";
 import { useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
 import { getErrorMessage } from "../../utils/errorHandling";
 import { clipTakesOf, isModelSelected } from "@nodetool-ai/protocol";
@@ -326,12 +325,14 @@ const CanvasImageModelSeeder = ({ hasVisualInputs }: { hasVisualInputs: boolean 
 
 interface SelectionBarProps {
   onOpenComposer: (prefill?: { prompt: string; count: number }) => void;
+  slot?: StageSlotContext;
 }
 
 const ActiveSelectionBar = ({
   selectedIds,
   onOpenComposer,
-  onUseInShot
+  onUseInShot,
+  slot
 }: SelectionBarProps & {
   selectedIds: string[];
   onUseInShot: (image: ImageItem) => void;
@@ -340,6 +341,8 @@ const ActiveSelectionBar = ({
   const items = useCreativeCanvas((state) => state.items);
   const itemsById = useCreativeCanvas((state) => state.itemsById);
   const relationships = useCreativeCanvas((state) => state.relationships);
+  const storeViewport = useCreativeCanvas((state) => state.viewport);
+  const frame = useCreativeCanvas((state) => state.frame);
   const hasImageModel = useMediaGenerationStore((state) => state.image.model !== null);
   const hasEditModel = useMediaGenerationStore((state) => state.imageEdit.model !== null);
   const [makingStoryboard, setMakingStoryboard] = useState(false);
@@ -471,12 +474,44 @@ const ActiveSelectionBar = ({
   const canSeedIllustrate =
     !hasImageModel && Boolean(single && (single.type === "text" || single.type === "note"));
 
+  const camera = slot?.camera ?? storeViewport;
+  const viewWidth = slot && slot.size.width > 0 ? slot.size.width : frame.width;
+  const selectionBounds = boundsOf(
+    visibleIds
+      .map((id) => {
+        const fromSlot = slot?.absoluteRects.get(id);
+        if (fromSlot) {
+          return fromSlot;
+        }
+        const item = itemsById[id];
+        return item ? absoluteRect(item, items) : undefined;
+      })
+      .filter((rect): rect is Rect => rect !== undefined)
+  );
+
+  const barLeft = selectionBounds
+    ? (selectionBounds.x + selectionBounds.width / 2) * camera.zoom + camera.x
+    : viewWidth / 2;
+  const barTop = selectionBounds
+    ? Math.max(56, selectionBounds.y * camera.zoom + camera.y - (TAG_HEIGHT + 8))
+    : 72;
+
   return (
     <>
       {canSeedVary && <CanvasImageModelSeeder hasVisualInputs />}
       {canSeedIllustrate && <CanvasImageModelSeeder hasVisualInputs={false} />}
-      <NodeToolbar nodeId={visibleIds} isVisible position={Position.Top} offset={TAG_HEIGHT + 8}>
-      <FloatingToolbar aria-label="Selection actions" className="nodrag nopan">
+      <Box
+        data-stage-interactive="drag select wheel keys"
+        sx={{
+          position: "absolute",
+          top: 0,
+          left: 0,
+          transform: `translate(${Math.round(barLeft)}px, ${Math.round(barTop)}px) translate(-50%, -100%)`,
+          pointerEvents: "auto",
+          zIndex: Z_INDEX.sticky
+        }}
+      >
+      <FloatingToolbar aria-label="Selection actions">
         <ToolbarIconButton
           icon={<AutoAwesomeIcon />}
           tooltip="Generate image"
@@ -656,7 +691,7 @@ const ActiveSelectionBar = ({
             tooltip="Delete"
             shortcut={["Delete"]}
             onClick={() => {
-              cancelCanvasGenerations(deletableIds);
+              deletableIds.forEach(store.getState().slotJobs.cancel);
               store.getState().removeItems(deletableIds);
             }}
           />
@@ -664,12 +699,12 @@ const ActiveSelectionBar = ({
       </FloatingToolbar>
       {(single?.type === "image" || single?.type === "svg") &&
         single.status === "picked" && <ReasonField item={single} />}
-      </NodeToolbar>
+      </Box>
     </>
   );
 };
 
-export const SelectionBar = memo(({ onOpenComposer }: SelectionBarProps): React.ReactElement | null => {
+export const SelectionBar = memo(({ onOpenComposer, slot }: SelectionBarProps): React.ReactElement | null => {
   const selectedIds = useCreativeCanvas((state) => state.selectedIds);
   const tool = useCreativeCanvas((state) => state.tool);
   const editingId = useCreativeCanvas((state) => state.editingId);
@@ -683,6 +718,7 @@ export const SelectionBar = memo(({ onOpenComposer }: SelectionBarProps): React.
           selectedIds={selectedIds}
           onOpenComposer={onOpenComposer}
           onUseInShot={setUseInShotImage}
+          slot={slot}
         />
       )}
       {useInShotImage && (
@@ -820,7 +856,7 @@ const ReasonField = ({
   return (
     <Box
       component="input"
-      className="nodrag nopan"
+      data-stage-interactive="drag select keys"
       value={draft}
       placeholder="Why this one? (optional)"
       onChange={(event: React.ChangeEvent<HTMLInputElement>) => setDraft(event.target.value)}
@@ -964,6 +1000,7 @@ const InputChip = ({
 interface ComposerProps {
   prefill: { prompt: string; count: number } | null;
   onClose: () => void;
+  slot?: StageSlotContext;
 }
 
 const ComposerBody = ({ prefill, onClose, selection }: ComposerProps & { selection: CanvasItem[] }): React.ReactElement => {
@@ -1032,7 +1069,7 @@ const ComposerBody = ({ prefill, onClose, selection }: ComposerProps & { selecti
 
   return (
     <FlexColumn
-      className="nodrag nopan nowheel"
+      data-stage-interactive="drag select wheel keys"
       sx={{
         width: 460,
         gap: SPACING.md,
@@ -1189,16 +1226,19 @@ const ComposerBody = ({ prefill, onClose, selection }: ComposerProps & { selecti
  */
 const AnchoredComposer = ({
   selection,
+  slot,
   children
 }: {
   selection: CanvasItem[];
+  slot?: StageSlotContext;
   children: React.ReactNode;
 }): React.ReactElement => {
   const items = useCreativeCanvas((state) => state.items);
   const relationships = useCreativeCanvas((state) => state.relationships);
   const tags = useCreativeCanvas((state) => state.tags);
   const frame = useCreativeCanvas((state) => state.frame);
-  const { x, y, zoom } = useViewport();
+  const storeViewport = useCreativeCanvas((state) => state.viewport);
+  const { x, y, zoom } = slot?.camera ?? storeViewport;
   const ref = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ width: number; height: number } | null>(null);
   const [place, setPlace] = useState<number | null>(null);
@@ -1216,7 +1256,7 @@ const AnchoredComposer = ({
   }, []);
 
   const toScreen = (item: CanvasItem): Rect => {
-    const rect = absoluteRect(item, items);
+    const rect = slot?.absoluteRects.get(item.id) ?? absoluteRect(item, items);
     const caption = "caption" in item && item.caption ? CAPTION_SPACE : 0;
     return {
       x: rect.x * zoom + x,
@@ -1245,11 +1285,13 @@ const AnchoredComposer = ({
   return (
     <Box
       ref={ref}
+      data-stage-interactive="drag select wheel keys"
       sx={{
         position: "absolute",
         top: 0,
         left: 0,
         zIndex: Z_INDEX.sticky,
+        pointerEvents: "auto",
         opacity: at ? 1 : 0
       }}
       style={{ transform: at ? `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px)` : undefined }}
@@ -1259,32 +1301,42 @@ const AnchoredComposer = ({
   );
 };
 
-const OpenPromptComposer = ({ prefill, onClose }: ComposerProps): React.ReactElement => {
+const OpenPromptComposer = ({ prefill, onClose, slot }: ComposerProps): React.ReactElement => {
   const selectedIds = useCreativeCanvas((state) => state.selectedIds);
   const itemsById = useCreativeCanvas((state) => state.itemsById);
   const selection = useMemo(() => usableSelection(itemsById, selectedIds), [itemsById, selectedIds]);
   const key = `${selectedIds.join(",")}:${prefill?.prompt ?? ""}`;
   if (selection.length === 0) {
     return (
-      <Box sx={{ position: "absolute", left: "50%", bottom: 32, transform: "translateX(-50%)", zIndex: Z_INDEX.sticky }}>
+      <Box
+        data-stage-interactive="drag select wheel keys"
+        sx={{
+          position: "absolute",
+          left: "50%",
+          bottom: 32,
+          transform: "translateX(-50%)",
+          zIndex: Z_INDEX.sticky,
+          pointerEvents: "auto"
+        }}
+      >
         <ComposerBody key={key} prefill={prefill} onClose={onClose} selection={[]} />
       </Box>
     );
   }
   return (
-    <AnchoredComposer key={key} selection={selection}>
+    <AnchoredComposer key={key} selection={selection} slot={slot}>
       <ComposerBody prefill={prefill} onClose={onClose} selection={selection} />
     </AnchoredComposer>
   );
 };
 
 /** Composer beside the selection, or docked when nothing is selected. */
-export const PromptComposer = memo(({ prefill, onClose }: ComposerProps): React.ReactElement | null => {
+export const PromptComposer = memo(({ prefill, onClose, slot }: ComposerProps): React.ReactElement | null => {
   const open = useCreativeCanvas((state) => state.composerOpen);
   if (!open) {
     return null;
   }
-  return <OpenPromptComposer prefill={prefill} onClose={onClose} />;
+  return <OpenPromptComposer prefill={prefill} onClose={onClose} slot={slot} />;
 });
 PromptComposer.displayName = "PromptComposer";
 
@@ -1333,7 +1385,7 @@ export const CanvasBottomComposer = memo((): React.ReactElement | null => {
 
   return (
     <FlexColumn
-      className="nodrag nopan nowheel"
+      data-stage-interactive="drag select wheel keys"
       sx={{
         position: "absolute",
         left: "50%",

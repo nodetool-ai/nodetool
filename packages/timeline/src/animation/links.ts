@@ -4,30 +4,9 @@ import { clipSteppedTime } from "../render/temporal.js";
 import { resolveBeatAnimations } from "./beat.js";
 import { compileClipAnimations, type CompiledAnimation } from "./compile.js";
 import { sampleAnimations, type AnimationSample } from "./sample.js";
+import type { AnimationLink, LinkChannel, LinkedChannels } from "./types.js";
 
-export type LinkChannel = "positionX" | "positionY" | "scale" | "rotation" | "opacity";
-
-export type AnimationLink = {
-  target: LinkChannel;
-  sourceClipId: string;
-  source: LinkChannel;
-  /** Shift the source animation clock before sampling. */
-  timeOffsetMs?: number;
-  /** Repeat the source animation over its clip duration. */
-  loop?: boolean;
-  scale?: number;
-  offset?: number;
-} | {
-  target: LinkChannel;
-  kind: "wiggle";
-  amplitude: number;
-  /** Clip-local amplitude envelope. Values interpolate linearly. */
-  amplitudeKeyframes?: { timeMs: number; value: number }[];
-  frequencyHz: number;
-  seed?: number;
-};
-
-export type LinkedChannels = Partial<Record<LinkChannel, number>>;
+export type { AnimationLink, LinkChannel, LinkedChannels } from "./types.js";
 
 interface SourceCompilation {
   clip: TimelineClip;

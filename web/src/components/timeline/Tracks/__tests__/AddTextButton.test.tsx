@@ -1,14 +1,15 @@
 import React from "react";
 import { describe, it, expect, beforeEach } from "@jest/globals";
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../../__mocks__/themeMock";
 import type { TimelineTrack } from "@nodetool-ai/timeline";
-import { AddTextButton } from "../AddTextButton";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
-import { useTimelinePlaybackStore } from "../../../../stores/timeline/TimelinePlaybackStore";
-import { useTimelineUIStore } from "../../../../stores/timeline/TimelineUIStore";
+import { AddTextButton } from "@nodetool-ai/timeline-editor/views/Tracks/AddTextButton";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
+import { useTimelinePlaybackStore } from "../../../../editor_host/timeline/TimelinePlaybackStore";
+import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
 
 const track = (id: string, type: TimelineTrack["type"], index: number) =>
   ({ id, name: id, type, index, visible: true, locked: false }) as TimelineTrack;

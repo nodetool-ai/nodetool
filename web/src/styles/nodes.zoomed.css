@@ -1,3 +1,4 @@
+@layer app {
 /* NODE ZOOMED-OUT STYLES */
 
 /* --------------------------------------------- */
@@ -140,4 +141,5 @@
 .react-flow.zoomed-out .react-flow__node.selected {
   box-shadow: 0 0 0 4px var(--node-primary-color, var(--palette-text-primary)),
     0 2px 8px rgba(0, 0, 0, 0.4) !important;
+}
 }

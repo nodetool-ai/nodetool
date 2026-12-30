@@ -4,7 +4,7 @@
  * The script merge adapter's handling of the guided setup: a server-side
  * change to it lands in a dirty draft, and a contested one is listed.
  */
-import { mergeScriptDocuments, type ScriptMergeDoc } from "../merge";
+import { mergeScriptDocuments, type ScriptMergeDoc } from "@nodetool-ai/script-editor/merge";
 
 const doc = (setup: unknown, title = "Film"): ScriptMergeDoc => ({
   title,

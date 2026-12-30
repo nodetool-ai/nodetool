@@ -21,8 +21,8 @@ import { shotSources } from "@nodetool-ai/timeline";
 import {
   sceneOrder,
   scenesAreContiguous
-} from "../../../lib/storyboard/sceneOrder";
-import { useStoryboardStore } from "../StoryboardStore";
+} from "@nodetool-ai/storyboard-editor/sceneOrder";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 
 const BOARD = "board-versions";
 const SHOT = "shot-1";

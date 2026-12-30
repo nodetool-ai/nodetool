@@ -6,10 +6,10 @@ import type { Asset } from "../../../stores/ApiTypes";
 
 const save = jest.fn<Promise<boolean>, []>();
 
-jest.mock("../../../hooks/sketch/useSaveSketchToAsset", () => ({
+jest.mock("../../../editor_host/sketch/hooks/useSaveSketchToAsset", () => ({
   useSaveSketchToAsset: () => ({ save, saving: false })
 }));
-jest.mock("../../sketch/StandaloneSketchEditor", () => ({
+jest.mock("../../../editor_host/sketch/components/StandaloneSketchEditor", () => ({
   __esModule: true,
   default: ({ headerActions }: { headerActions: React.ReactNode }) => (
     <div>{headerActions}</div>

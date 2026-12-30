@@ -26,9 +26,9 @@ import {
   TimelineProvider,
   createTimelineInstance,
   type TimelineInstance
-} from "../stores/timeline/TimelineInstance";
-import { timelineTemporalOf } from "../stores/timeline/TimelineStore";
-import { PianoRollPanel } from "../components/timeline/pianoRoll/PianoRollPanel";
+} from "../editor_host/timeline/TimelineInstance";
+import { timelineTemporalOf } from "../editor_host/timeline/TimelineStore";
+import { PianoRollPanel } from "../editor_host/timeline/components/pianoRoll/PianoRollPanel";
 
 export const CLIP_ID = "clip-pattern";
 

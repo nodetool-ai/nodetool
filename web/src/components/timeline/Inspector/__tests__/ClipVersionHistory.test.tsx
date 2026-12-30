@@ -11,12 +11,12 @@ import { ThemeProvider } from "@mui/material/styles";
 import { makeClip } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { ClipVersionHistory } from "../ClipVersionHistory";
+import { ClipVersionHistory } from "../../../../editor_host/timeline/components/Inspector/ClipVersionHistory";
 import {
   getTimelineTemporal,
   useTimelineStore
-} from "../../../../stores/timeline/TimelineStore";
-import { useTimelineUIStore } from "../../../../stores/timeline/TimelineUIStore";
+} from "../../../../editor_host/timeline/TimelineStore";
+import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
 
 jest.mock("../../../../stores/AssetStore", () => ({
   useAssetStore: (selector: (state: { get: () => Promise<never> }) => unknown) =>

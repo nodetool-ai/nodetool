@@ -26,8 +26,8 @@ import {
 } from "../../ui_primitives";
 import LanguageModelSelect from "../../properties/LanguageModelSelect";
 import { useInStudio } from "../../../studio/StudioContext";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
-import { useDefaultDirectorModel } from "../../../hooks/storyboard/useDefaultDirectorModel";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
+import { useDefaultDirectorModel } from "../../../editor_host/storyboard/useDefaultDirectorModel";
 import { useLanguageModelsByProvider } from "../../../hooks/useModelsByProvider";
 import type { LanguageModelValue } from "../../../stores/ApiTypes";
 import { SetupFooterField } from "../SetupFooterField";

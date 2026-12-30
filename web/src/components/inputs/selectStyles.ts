@@ -1,6 +1,7 @@
 /** @jsxImportSource @emotion/react */
 import { css } from "@emotion/react";
 import type { Theme } from "@mui/material/styles";
+import { OVERLAY_STACK_BASE_Z_INDEX } from "@nodetool-ai/ui";
 import {
   MOTION,
   BORDER_RADIUS,
@@ -8,6 +9,9 @@ import {
   SPACING,
   getSpacingPx
 } from "../ui_primitives";
+
+/** Keep custom Select dropdowns above managed dialogs (UI-OPUS-3). */
+export const SELECT_DROPDOWN_Z_INDEX = OVERLAY_STACK_BASE_Z_INDEX + 1000;
 
 /**
  * Styles for the Select component.
@@ -43,7 +47,7 @@ export const selectStyles = (theme: Theme) =>
       border: `1px solid ${theme.vars.palette.divider}`,
       boxShadow: SHADOW(theme).lg,
       borderRadius: BORDER_RADIUS.lg,
-      zIndex: theme.zIndex.popover
+      zIndex: SELECT_DROPDOWN_Z_INDEX
     },
 
     ".options-list .option:first-of-type": {
@@ -164,7 +168,7 @@ export const portalOptionsStyles = (theme: Theme) =>
       border: `1px solid ${theme.vars.palette.divider}`,
       boxShadow: SHADOW(theme).lg,
       borderRadius: BORDER_RADIUS.lg,
-      zIndex: theme.zIndex.popover
+      zIndex: SELECT_DROPDOWN_Z_INDEX
     },
 
     ".option:first-of-type": {

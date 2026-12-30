@@ -5,7 +5,7 @@
  * keep the requests the other remembered.
  */
 import { beforeEach, describe, expect, it } from "@jest/globals";
-import { useDirectGenPendingStore } from "../directGenPending";
+import { useDirectGenPendingStore } from "../../../editor_host/timeline/hooks/directGenPending";
 
 const STORAGE_KEY = "nodetool-timeline-directgen-pending";
 

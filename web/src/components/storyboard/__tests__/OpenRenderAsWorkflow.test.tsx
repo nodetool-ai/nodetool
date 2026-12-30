@@ -1,7 +1,7 @@
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
-import OpenRenderAsWorkflow from "../OpenRenderAsWorkflow";
+import OpenRenderAsWorkflow from "../../../editor_host/storyboard/OpenRenderAsWorkflow";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 const mockCreate = jest
   .fn()

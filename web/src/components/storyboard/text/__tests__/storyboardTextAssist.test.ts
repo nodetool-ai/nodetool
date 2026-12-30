@@ -1,4 +1,4 @@
-import { buildAssistPrompt, buildFollowUp, parseAssistReply, type AssistSelection } from "../storyboardTextAssist";
+import { buildAssistPrompt, buildFollowUp, parseAssistReply, type AssistSelection } from "../../../../editor_host/storyboard/text/storyboardTextAssist";
 
 const selection: AssistSelection = {
   mode: "single",

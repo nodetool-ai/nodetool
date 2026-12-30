@@ -11,6 +11,7 @@
  * - `checkpoint` flushing pending edits
  * - idempotent `dispose()` across React StrictMode remounts
  */
+import { webDocumentFeed, publishResourceChange } from "../../../editor_host/documentFeed";
 import {
   type ApplyDocumentBatchRequest,
   type ApplyDocumentOpRequest,
@@ -27,17 +28,15 @@ import type { DocumentBackend } from "@nodetool-ai/document-services/backend";
 import { loadScriptWasmCore } from "@nodetool-ai/document-cores-wasm";
 import type { ResourceChangeUpdate } from "../../ApiTypes";
 import { handleResourceChange } from "../../resourceChangeHandler";
-import { useScriptStore } from "../ScriptStore";
+import { useScriptStore } from "../../../editor_host/script/ScriptStore";
 import {
   WasmScriptOptimisticHandle,
   createScriptLiveSession,
-  dispatchScriptLiveResourceChange,
-  getScriptLiveSession,
   resourceChangeToScriptChangeEvent,
   scriptDraftToLiveDocument,
   type ScriptLiveDocument,
   type ScriptLiveSession
-} from "../scriptLiveSession";
+} from "../../../editor_host/script/scriptLiveSession";
 
 interface Deferred<T> {
   promise: Promise<T>;
@@ -564,7 +563,7 @@ describe("scriptLiveSession + ScriptStore (real script.wasm)", () => {
     expect(session.isDisposed()).toBe(true);
 
     // Disposing unregisters from WS dispatch
-    const handled = dispatchScriptLiveResourceChange({
+    const handled = publishResourceChange({
       type: "resource_change",
       event: "updated",
       resource_type: "script",
@@ -638,13 +637,13 @@ describe("scriptLiveSession + ScriptStore (real script.wasm)", () => {
     failed.applyOp({ op: "setScriptMeta", name: "Buffered" });
     await expect(failed.ready).rejects.toThrow("WASM download failed");
     expect(failed.isDisposed()).toBe(true);
-    expect(getScriptLiveSession(SCRIPT_ID)).toBeUndefined();
+    expect(webDocumentFeed.has("script", SCRIPT_ID)).toBe(false);
     expect(onInitError).toHaveBeenCalledTimes(1);
     expect(onInitError.mock.calls[0]?.[1]).toHaveLength(1);
 
     // Retry succeeds and registers a live session again.
     const retried = await mountLiveScript(backend);
-    expect(getScriptLiveSession(SCRIPT_ID)).toBe(retried);
+    expect(webDocumentFeed.has("script", SCRIPT_ID)).toBe(true);
     retried.dispose();
   });
 
@@ -688,7 +687,7 @@ describe("scriptLiveSession + ScriptStore (real script.wasm)", () => {
 
   it("ASTRA-DOC-WEB-48: preserves existing title when initial snapshot omits column-backed name", async () => {
     const bareBackend = new MockLiveScriptBackend();
-    bareBackend.init({ cast: [], sections: [] });
+    await bareBackend.init({ cast: [], sections: [] });
     useScriptStore.getState().loadScript(SCRIPT_ID, {
       title: "Pilot",
       cast: [],

@@ -20,20 +20,20 @@ import { currentRenderInputs, stampRenderInputs } from "@nodetool-ai/protocol";
 const generateKeyframe = jest.fn(async (_boardId: string, _shot: Shot) => {});
 const generateClip = jest.fn(async (_boardId: string, _shot: Shot) => {});
 const generateRevisedClip = jest.fn(async () => {});
-jest.mock("../../../../hooks/storyboard/useGenerateShot", () => ({
+jest.mock("../../../../editor_host/storyboard/useGenerateShot", () => ({
   useGenerateShot: () => ({
     generateKeyframe,
     generateClip,
     generateRevisedClip
   })
 }));
-jest.mock("../../../../hooks/storyboard/useAssembleTimeline", () => ({
+jest.mock("../../../../editor_host/storyboard/useAssembleTimeline", () => ({
   useAssembleTimeline: () => ({ assemble: jest.fn() })
 }));
-jest.mock("../../../../hooks/storyboard/useExtractScriptFromBoard", () => ({
+jest.mock("../../../../editor_host/storyboard/useExtractScriptFromBoard", () => ({
   useExtractScriptFromBoard: () => ({ extract: jest.fn() })
 }));
-jest.mock("../../../../hooks/storyboard/useReprojectShots", () => ({
+jest.mock("../../../../editor_host/storyboard/useReprojectShots", () => ({
   useReprojectShots: () => ({ reproject: jest.fn() })
 }));
 
@@ -72,11 +72,11 @@ jest.mock("../../../websocket/rpcRequest", () => ({
 
 import { FrontendToolRegistry } from "../../frontendTools";
 import type { FrontendToolState } from "../../frontendTools";
-import { useStoryboardAgentBridge } from "../../../../hooks/storyboard/useStoryboardAgentBridge";
+import { useStoryboardAgentBridge } from "../../../../editor_host/storyboard/useStoryboardAgentBridge";
 import {
   useStoryboardStore,
   type StoryboardBoard
-} from "../../../../stores/storyboard/StoryboardStore";
+} from "../../../../editor_host/storyboard/StoryboardStore";
 import "../storyboard";
 
 const BOARD = "board-doc";

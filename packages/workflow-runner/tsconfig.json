@@ -15,6 +15,7 @@
     { "path": "../agents" },
     { "path": "../base-nodes" },
     { "path": "../code-nodes" },
+    { "path": "../editor-host-memory" },
     { "path": "../gpu" }
   ]
 }

@@ -13,8 +13,8 @@ import {
   writeWorkflowSetup
 } from "@nodetool-ai/protocol/api-schemas/workflows.js";
 
-import { useCreateStoryboard } from "../../hooks/storyboard/useStoryboards";
-import { useCreateScript } from "../../hooks/script/useScripts";
+import { useCreateStoryboard } from "../../editor_host/storyboard/useStoryboards";
+import { useCreateScript } from "../../editor_host/script/useScripts";
 import { useWorkflowManager } from "../../contexts/WorkflowManagerContext";
 import { useEntityLibraryStore } from "../../stores/EntityLibraryStore";
 import { useNotificationStore } from "../../stores/NotificationStore";

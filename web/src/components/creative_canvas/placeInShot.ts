@@ -26,17 +26,17 @@ import { trpcClient } from "../../trpc/client";
 import { queryClient } from "../../queryClient";
 import {
   sameMediaRef,
-  useStoryboardStore,
   type StoryboardBoard
-} from "../../stores/storyboard/StoryboardStore";
+} from "@nodetool-ai/storyboard-editor/store";
 import {
   boardToDocument,
   responseToBoard
-} from "../../hooks/storyboard/useStoryboardServerSync";
+} from "@nodetool-ai/storyboard-editor/sync";
+import { useStoryboardStore } from "../../editor_host/storyboard/StoryboardStore";
 import {
   flushStoryboardSave,
   hasStoryboardSaver
-} from "../../hooks/storyboard/storyboardSaveRegistry";
+} from "../../editor_host/storyboard/storyboardSaveRegistry";
 import { useAssetStore } from "../../stores/AssetStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { getErrorMessage } from "../../utils/errorHandling";

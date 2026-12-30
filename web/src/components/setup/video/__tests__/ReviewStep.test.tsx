@@ -9,7 +9,7 @@ import { ThemeProvider } from "@mui/material/styles";
 
 import { createAppI18n } from "../../../../i18n/i18n";
 import mockTheme from "../../../../__mocks__/themeMock";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 import type { TimelineBeat } from "@nodetool-ai/timeline";
 import { KNOWN_TRANSITION_TYPE_LIST } from "@nodetool-ai/protocol/api-schemas/timeline.js";
 import { ReviewStep, formatSeconds, secondsText } from "../ReviewStep";

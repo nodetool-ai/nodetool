@@ -23,8 +23,8 @@ import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
 import StopIcon from "@mui/icons-material/Stop";
 
 import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
-import { useStoryboardGenerationStore } from "../../../stores/storyboard/StoryboardGenerationStore";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
+import { useStoryboardGenerationStore } from "../../../editor_host/storyboard/StoryboardGenerationStore";
 import type {
   GenerationActivity,
   GenerationActivityStatus,

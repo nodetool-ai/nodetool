@@ -13,10 +13,10 @@ import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 import type { ClipShapeStyle, TimelineClip } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { TimelineMotionPanel } from "../TimelineClipPanels";
-import { TimelineProvider } from "../../../../stores/timeline/TimelineInstance";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
-import { useTimelineUIStore } from "../../../../stores/timeline/TimelineUIStore";
+import { TimelineMotionPanel } from "../../../../editor_host/timeline/components/Inspector/TimelineClipPanels";
+import { TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
+import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
 
 const renderInspector = () =>
   render(

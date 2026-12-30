@@ -26,7 +26,7 @@ import {
   rowKeyframeTimesMs,
   toggleRowKeyframeAt,
   toggleRowStopwatch
-} from "../keyframeRows";
+} from "@nodetool-ai/timeline-editor/components/Inspector/keyframeRows";
 
 const TRANSFORM = {
   position: { x: 100, y: 50 },

@@ -10,11 +10,11 @@ import type { ClipAudioEffect, TimelineClip } from "@nodetool-ai/timeline";
 import { makeClip } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { ClipAudioEffects } from "../ClipAudioEffects";
-import { openPersistedFold } from "../usePersistedFold";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
+import { ClipAudioEffects } from "../../../../editor_host/timeline/components/Inspector/ClipAudioEffects";
+import { openPersistedFold } from "@nodetool-ai/timeline-editor/components/Inspector/usePersistedFold";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 
-jest.mock("../ClipAudioEditorDialog", () => ({
+jest.mock("../../../../editor_host/ClipAudioEditorDialog", () => ({
   __esModule: true,
   default: (props: { assetId: string; sourceWindow: { start: number; end: number } }) => (
     <div data-testid="audio-editor">

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@jest/globals";
 import { makeTrack } from "@nodetool-ai/timeline";
 
-import { layoutTrackRows } from "../trackWindow";
+import { layoutTrackRows } from "@nodetool-ai/timeline-editor/components/Tracks/trackWindow";
 
 describe("track folder layout", () => {
   it("groups rows and collapses their lanes without changing track indices", () => {

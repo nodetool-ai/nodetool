@@ -9,7 +9,7 @@ import {
   dr1PadNames,
   dr1ParamDiff,
   dr1ParamsFromInstrument
-} from "../dr1Params";
+} from "@nodetool-ai/timeline-editor/components/daw/devices/dr1Params";
 
 function trVoid(): DrumMidiInstrument {
   const preset = findInstrumentPreset("dr1-tr-void");

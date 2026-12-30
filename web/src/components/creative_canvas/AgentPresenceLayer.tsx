@@ -8,10 +8,11 @@
 
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { css, keyframes } from "@emotion/react";
-import { ViewportPortal, useReactFlow, useStore, useViewport } from "@xyflow/react";
+import type { StageSlotContext } from "@nodetool-ai/canvas-stage";
 import { useTheme } from "@mui/material/styles";
 import NearMeIcon from "@mui/icons-material/NearMe";
 
+import { useCanvasStageHandleRef } from "./CanvasStageContext";
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
 import { FRAME_HEADER, absoluteRect, boundsOf, placeGroupBeside, type Rect } from "./layout";
 import { isThreadBusy, useAgentActivity } from "./useAgentActivity";
@@ -92,36 +93,65 @@ const usePendingMedia = (isWorking: boolean, startedIds: string[]): number => {
   return isWorking ? slots.ids.length : 0;
 };
 
-const AgentPresenceActive = (): React.ReactElement | null => {
-  const theme = useTheme();
+interface AgentPresenceComputed {
+  readonly isWorking: boolean;
+  readonly needsInput: boolean;
+  readonly headline: string;
+  readonly targets: ReadonlyArray<{ id: string; rect: Rect }>;
+  readonly freshItems: Readonly<Record<string, number>>;
+  readonly ghosts: readonly Rect[];
+  readonly predictionCount: number;
+  readonly rect: Rect | null;
+  readonly tip: { x: number; y: number } | null;
+  readonly screen: { left: number; top: number; right: number; bottom: number } | null;
+  readonly width: number;
+  readonly usableHeight: number;
+  readonly outside: boolean;
+  readonly x: number;
+  readonly y: number;
+  readonly zoom: number;
+  readonly goTo: (target: Rect) => void;
+}
+
+const useAgentPresenceData = (
+  slot: StageSlotContext | undefined,
+  enableAutoFollow: boolean
+): AgentPresenceComputed => {
   const store = useCreativeCanvasStoreApi();
+  const stageRef = useCanvasStageHandleRef();
   const { isWorking, needsInput, headline, activity, runtime } = useAgentActivity();
   const items = useCreativeCanvas((state) => state.items);
   const targetIds = useCreativeCanvas((state) => state.agentTargetIds);
   const freshItems = useCreativeCanvas((state) => state.freshItems);
   const follow = useCreativeCanvas((state) => state.followAgent);
-  const { setViewport } = useReactFlow();
-  const { x, y, zoom } = useViewport();
-  const width = useStore((state) => state.width);
-  const height = useStore((state) => state.height);
+  const storeViewport = useCreativeCanvas((state) => state.viewport);
+  const frame = useCreativeCanvas((state) => state.frame);
   const lastRect = useRef<Rect | null>(null);
+
+  const camera = slot?.camera ?? storeViewport;
+  const { x, y, zoom } = camera;
+  const width = slot && slot.size.width > 0 ? slot.size.width : frame.width;
+  const height = slot && slot.size.height > 0 ? slot.size.height : frame.height;
 
   // Server tools never pass the canvas bridge; their arguments still name the
   // storyboard, document or asset whose card is on the board.
   const runningStep = [...activity.steps].reverse().find((step) => step.status === "running");
   const runningKey = runningStep?.itemIds.join(",") ?? "";
   useEffect(() => {
-    if (runningKey) {
+    if (enableAutoFollow && runningKey) {
       store.getState().setAgentTarget(runningKey.split(","));
     }
-  }, [store, runningKey]);
+  }, [enableAutoFollow, store, runningKey]);
 
   const targets = useMemo(() => {
     const ids = new Set(targetIds);
     return items
       .filter((item) => ids.has(item.id) && item.type !== "ink")
-      .map((item) => ({ id: item.id, rect: absoluteRect(item, items) }));
-  }, [items, targetIds]);
+      .map((item) => ({
+        id: item.id,
+        rect: slot?.absoluteRects.get(item.id) ?? absoluteRect(item, items)
+      }));
+  }, [items, slot?.absoluteRects, targetIds]);
   const targetRect = useMemo(() => boundsOf(targets.map((target) => target.rect)), [targets]);
 
   const predictionIds = (runtime.activePredictions ?? [])
@@ -142,7 +172,6 @@ const AgentPresenceActive = (): React.ReactElement | null => {
   } else if (!isWorking) {
     lastRect.current = null;
   }
-  // Removed items leave the cursor where they were rather than blinking it out.
   const rect = live ?? lastRect.current;
 
   const tip = rect ? { x: rect.x + rect.width, y: rect.y } : null;
@@ -164,8 +193,6 @@ const AgentPresenceActive = (): React.ReactElement | null => {
     screen !== null &&
     (screen.left < 0 || screen.right > width || screen.top < 0 || screen.bottom > usableHeight);
 
-  // Pan no further than needed, so what the work is based on stays in view.
-  // Zoom out only when the work does not fit.
   const goTo = (target: Rect): void => {
     const roomX = Math.max(1, width - VIEW_MARGIN * 2);
     const roomY = Math.max(1, usableHeight - VIEW_MARGIN * 2);
@@ -181,7 +208,7 @@ const AgentPresenceActive = (): React.ReactElement | null => {
       }
       return Math.min(0, VIEW_MARGIN + room - to);
     };
-    void setViewport(
+    stageRef?.current?.setCamera(
       {
         x: x + shift(target.x, target.width, x, roomX),
         y: y + shift(target.y, target.height, y, roomY),
@@ -191,11 +218,9 @@ const AgentPresenceActive = (): React.ReactElement | null => {
     );
   };
 
-  // Only a new place moves the view, so a pan is never fought. Someone typing
-  // on the board or filling in the composer keeps their view too.
   const followed = useRef("");
   useEffect(() => {
-    if (!isWorking || !rect || followed.current === rectKey) {
+    if (!enableAutoFollow || !isWorking || !rect || followed.current === rectKey) {
       return;
     }
     followed.current = rectKey;
@@ -205,12 +230,36 @@ const AgentPresenceActive = (): React.ReactElement | null => {
     }
   });
 
-  if (!isWorking || !rect || !tip) {
-    return null;
-  }
+  return {
+    isWorking,
+    needsInput,
+    headline,
+    targets,
+    freshItems,
+    ghosts,
+    predictionCount: predictionIds.length,
+    rect,
+    tip,
+    screen,
+    width,
+    usableHeight,
+    outside,
+    x,
+    y,
+    zoom,
+    goTo
+  };
+};
 
-  const agentColor = theme.vars.palette.primary.main;
-  const label = (
+const AgentPresenceLabel = ({
+  needsInput,
+  headline
+}: {
+  needsInput: boolean;
+  headline: string;
+}): React.ReactElement => {
+  const theme = useTheme();
+  return (
     <FlexRow
       sx={{
         alignItems: "center",
@@ -218,7 +267,7 @@ const AgentPresenceActive = (): React.ReactElement | null => {
         px: SPACING.md,
         py: SPACING.xs,
         borderRadius: BORDER_RADIUS.pill,
-        bgcolor: needsInput ? theme.vars.palette.warning.main : agentColor,
+        bgcolor: needsInput ? theme.vars.palette.warning.main : theme.vars.palette.primary.main,
         color: needsInput
           ? theme.vars.palette.warning.contrastText
           : theme.vars.palette.primary.contrastText,
@@ -231,141 +280,199 @@ const AgentPresenceActive = (): React.ReactElement | null => {
       </Text>
     </FlexRow>
   );
+};
 
-  const inverse = 1 / zoom;
-  const labelFlips = tip.x * zoom + x > width - LABEL_MAX_WIDTH;
-  const centerX = screen ? (screen.left + screen.right) / 2 : 0;
-  // Hug the edge the agent is behind, whatever the label length.
-  const chipSide = centerX > width ? { right: EDGE_INSET / 4 } : centerX < 0 ? { left: EDGE_INSET } : { left: centerX };
+const AgentPresenceCanvasActive = ({
+  slot
+}: {
+  slot?: StageSlotContext;
+}): React.ReactElement | null => {
+  const theme = useTheme();
+  const data = useAgentPresenceData(slot, true);
+  if (!data.isWorking || !data.rect || !data.tip) {
+    return null;
+  }
+
+  const agentColor = theme.vars.palette.primary.main;
+  const inverse = 1 / data.zoom;
+  const labelFlips = data.tip.x * data.zoom + data.x > data.width - LABEL_MAX_WIDTH;
+
   return (
     <>
-      <ViewportPortal>
-        {targets
-          .filter((target) => freshItems[target.id] === undefined)
-          .map((target) => (
-            <span
-              key={target.id}
-              aria-hidden
-              css={ringCss}
-              style={{
-                left: target.rect.x - 6,
-                top: target.rect.y - 6,
-                width: target.rect.width + 12,
-                height: target.rect.height + 12,
-                border: `${2 * inverse}px solid ${agentColor}`,
-                zIndex: Z_INDEX.dropdown
-              }}
-            />
-          ))}
-        {ghosts.map((ghost, index) => (
-          <Box
-            key={index}
+      {data.targets
+        .filter((target) => data.freshItems[target.id] === undefined)
+        .map((target) => (
+          <span
+            key={target.id}
             aria-hidden
-            sx={{
-              position: "absolute",
-              left: ghost.x,
-              top: ghost.y,
-              width: ghost.width,
-              height: ghost.height,
-              overflow: "hidden",
-              pointerEvents: "none",
-              borderRadius: BORDER_RADIUS.sm,
-              border: `1px dashed ${agentColor}`,
-              bgcolor: theme.vars.palette.background.paper
-            }}
-          >
-            <MagicGenerationFill borderRadius={BORDER_RADIUS.sm} />
-            <Box sx={{ position: "absolute", left: getSpacingPx(SPACING.lg), bottom: getSpacingPx(SPACING.md) }}>
-              <Text size="smaller" color="secondary">
-                <ShimmerText>{index < predictionIds.length ? "Generating…" : "Placing…"}</ShimmerText>
-              </Text>
-            </Box>
-          </Box>
-        ))}
-        {!outside && (
-          <div
-            aria-hidden
-            css={cursorCss}
-            style={{ transform: `translate(${tip.x}px, ${tip.y}px)`, zIndex: Z_INDEX.sticky }}
-          >
-            {/* Counter-scaled, so the cursor stays readable at any zoom. */}
-            <div style={{ transform: `scale(${inverse})`, transformOrigin: "0 0" }}>
-              <NearMeIcon
-                sx={{ display: "block", fontSize: ICON_SIZE, color: agentColor, transform: "scaleX(-1)" }}
-              />
-              <Box
-                sx={{
-                  width: "max-content",
-                  ml: SPACING.lg,
-                  // Near the right edge the label hangs to the left instead.
-                  transform: labelFlips ? "translateX(-100%)" : "none"
-                }}
-              >
-                {label}
-              </Box>
-            </div>
-          </div>
-        )}
-      </ViewportPortal>
-      {outside && screen && (
-        <Box
-          component="button"
-          type="button"
-          className="nodrag nopan"
-          aria-label={`Go to the agent: ${headline}`}
-          onClick={() => {
-            store.getState().setFollowAgent(true);
-            goTo(rect);
-          }}
-          sx={{
-            position: "absolute",
-            ...chipSide,
-            top: Math.min(Math.max((screen.top + screen.bottom) / 2, EDGE_INSET), usableHeight - EDGE_INSET / 2),
-            transform: "translateY(-50%)",
-            zIndex: Z_INDEX.sticky,
-            display: "inline-flex",
-            alignItems: "center",
-            gap: getSpacingPx(SPACING.sm),
-            p: 0,
-            border: "none",
-            background: "transparent",
-            font: "inherit",
-            cursor: "pointer"
-          }}
-        >
-          <NearMeIcon
-            aria-hidden
-            sx={{
-              fontSize: ICON_SIZE,
-              color: agentColor,
-              // The glyph points up and to the right at rest.
-              transform: `rotate(${
-                Math.atan2(
-                  (screen.top + screen.bottom) / 2 - usableHeight / 2,
-                  (screen.left + screen.right) / 2 - width / 2
-                ) + Math.PI / 4
-              }rad)`
+            css={ringCss}
+            style={{
+              left: target.rect.x - 6,
+              top: target.rect.y - 6,
+              width: target.rect.width + 12,
+              height: target.rect.height + 12,
+              border: `${2 * inverse}px solid ${agentColor}`,
+              zIndex: Z_INDEX.dropdown
             }}
           />
-          {label}
+        ))}
+      {data.ghosts.map((ghost, index) => (
+        <Box
+          key={index}
+          aria-hidden
+          sx={{
+            position: "absolute",
+            left: ghost.x,
+            top: ghost.y,
+            width: ghost.width,
+            height: ghost.height,
+            overflow: "hidden",
+            pointerEvents: "none",
+            borderRadius: BORDER_RADIUS.sm,
+            border: `1px dashed ${agentColor}`,
+            bgcolor: theme.vars.palette.background.paper
+          }}
+        >
+          <MagicGenerationFill borderRadius={BORDER_RADIUS.sm} />
+          <Box sx={{ position: "absolute", left: getSpacingPx(SPACING.lg), bottom: getSpacingPx(SPACING.md) }}>
+            <Text size="smaller" color="secondary">
+              <ShimmerText>{index < data.predictionCount ? "Generating…" : "Placing…"}</ShimmerText>
+            </Text>
+          </Box>
         </Box>
+      ))}
+      {!data.outside && (
+        <div
+          aria-hidden
+          css={cursorCss}
+          style={{ transform: `translate(${data.tip.x}px, ${data.tip.y}px)`, zIndex: Z_INDEX.sticky }}
+        >
+          {/* Counter-scaled, so the cursor stays readable at any zoom. */}
+          <div style={{ transform: `scale(${inverse})`, transformOrigin: "0 0" }}>
+            <NearMeIcon
+              sx={{ display: "block", fontSize: ICON_SIZE, color: agentColor, transform: "scaleX(-1)" }}
+            />
+            <Box
+              sx={{
+                width: "max-content",
+                ml: SPACING.lg,
+                // Near the right edge the label hangs to the left instead.
+                transform: labelFlips ? "translateX(-100%)" : "none"
+              }}
+            >
+              <AgentPresenceLabel needsInput={data.needsInput} headline={data.headline} />
+            </Box>
+          </div>
+        </div>
       )}
     </>
   );
 };
 
-/**
- * Outer presence gate: skips `useViewport()`, `useStore()`, and item
- * subscriptions entirely while the agent is idle so pan/zoom/drag stay free
- * of presence re-renders.
- */
-export const AgentPresenceLayer = memo((): React.ReactElement | null => {
-  const threadId = useCreativeCanvas((state) => state.agentThreadId);
-  const hasTurn = useCreativeCanvas((state) => state.agentTurn !== null);
-  const runtime = useThreadRuntime(threadId);
-  if (!hasTurn && !isThreadBusy(runtime.status)) {
+const AgentPresenceChipActive = ({
+  slot
+}: {
+  slot?: StageSlotContext;
+}): React.ReactElement | null => {
+  const theme = useTheme();
+  const store = useCreativeCanvasStoreApi();
+  const data = useAgentPresenceData(slot, false);
+  if (!data.isWorking || !data.rect || !data.outside || !data.screen) {
     return null;
   }
-  return <AgentPresenceActive />;
-});
+
+  const agentColor = theme.vars.palette.primary.main;
+  const centerX = (data.screen.left + data.screen.right) / 2;
+  const chipSide =
+    centerX > data.width
+      ? { right: EDGE_INSET / 4 }
+      : centerX < 0
+        ? { left: EDGE_INSET }
+        : { left: centerX };
+
+  return (
+    <Box
+      component="button"
+      type="button"
+      data-stage-interactive="drag select wheel keys"
+      aria-label={`Go to the agent: ${data.headline}`}
+      onClick={() => {
+        store.getState().setFollowAgent(true);
+        data.goTo(data.rect!);
+      }}
+      sx={{
+        position: "absolute",
+        ...chipSide,
+        top: Math.min(
+          Math.max((data.screen.top + data.screen.bottom) / 2, EDGE_INSET),
+          data.usableHeight - EDGE_INSET / 2
+        ),
+        transform: "translateY(-50%)",
+        zIndex: Z_INDEX.sticky,
+        pointerEvents: "auto",
+        display: "inline-flex",
+        alignItems: "center",
+        gap: getSpacingPx(SPACING.sm),
+        p: 0,
+        border: "none",
+        background: "transparent",
+        font: "inherit",
+        cursor: "pointer"
+      }}
+    >
+      <NearMeIcon
+        aria-hidden
+        sx={{
+          fontSize: ICON_SIZE,
+          color: agentColor,
+          transform: `rotate(${
+            Math.atan2(
+              (data.screen.top + data.screen.bottom) / 2 - data.usableHeight / 2,
+              (data.screen.left + data.screen.right) / 2 - data.width / 2
+            ) + Math.PI / 4
+          }rad)`
+        }}
+      />
+      <AgentPresenceLabel needsInput={data.needsInput} headline={data.headline} />
+    </Box>
+  );
+};
+
+/** Canvas-space presence markers (pulse rings, generation ghosts, counter-scaled cursor). */
+export const AgentPresenceOverlay = memo(
+  ({ slot }: { slot?: StageSlotContext }): React.ReactElement | null => {
+    const threadId = useCreativeCanvas((state) => state.agentThreadId);
+    const hasTurn = useCreativeCanvas((state) => state.agentTurn !== null);
+    const runtime = useThreadRuntime(threadId);
+    if (!hasTurn && !isThreadBusy(runtime.status)) {
+      return null;
+    }
+    return <AgentPresenceCanvasActive slot={slot} />;
+  }
+);
+AgentPresenceOverlay.displayName = "AgentPresenceOverlay";
+
+/** Unscaled screen-space off-screen edge chip mounted in `<CanvasStage screenOverlay={...}>`. */
+export const AgentPresenceScreenChip = memo(
+  ({ slot }: { slot?: StageSlotContext }): React.ReactElement | null => {
+    const threadId = useCreativeCanvas((state) => state.agentThreadId);
+    const hasTurn = useCreativeCanvas((state) => state.agentTurn !== null);
+    const runtime = useThreadRuntime(threadId);
+    if (!hasTurn && !isThreadBusy(runtime.status)) {
+      return null;
+    }
+    return <AgentPresenceChipActive slot={slot} />;
+  }
+);
+AgentPresenceScreenChip.displayName = "AgentPresenceScreenChip";
+
+/** Combined presence layer kept for tests/callers mounting outside stage slots. */
+export const AgentPresenceLayer = memo(
+  ({ slot }: { slot?: StageSlotContext } = {}): React.ReactElement | null => (
+    <>
+      <AgentPresenceOverlay slot={slot} />
+      <AgentPresenceScreenChip slot={slot} />
+    </>
+  )
+);
 AgentPresenceLayer.displayName = "AgentPresenceLayer";

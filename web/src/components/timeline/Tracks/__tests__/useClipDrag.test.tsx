@@ -1,11 +1,12 @@
-import { act, renderHook, fireEvent } from "@testing-library/react";
+import { act, fireEvent } from "@testing-library/react";
+import { renderHook } from "../../../../test-utils/renderTimeline";
 import { installGlobal } from "../../../../test-utils/doubles";
-import { useClipDrag } from "../useClipDrag";
+import { useClipDrag } from "@nodetool-ai/timeline-editor/components/Tracks/useClipDrag";
 import {
   getTimelineTemporal,
   useTimelineStore
-} from "../../../../stores/timeline/TimelineStore";
-import { useTimelineUIStore } from "../../../../stores/timeline/TimelineUIStore";
+} from "../../../../editor_host/timeline/TimelineStore";
+import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
 
 if (!window.PointerEvent) {
   installGlobal(

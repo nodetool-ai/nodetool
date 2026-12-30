@@ -6,6 +6,10 @@ persistence models and runtime contracts, without the HTTP application.
 
 Import `documentModelInterfaces` from `@nodetool-ai/document-services`.
 
+The server `/backend` entry extends the [live client](../document-client/README.md)
+with `saveLegacy`. The `/optimistic` entry re-exports the client's session
+and errors for existing callers.
+
 `saveDocument` (`/save`) and `createDocument` and `removeDocument`
 (`/lifecycle`) write workflows, timelines, storyboards, scripts, sketches,
 applications and JS scripts. The tRPC routers call them. A save that names a

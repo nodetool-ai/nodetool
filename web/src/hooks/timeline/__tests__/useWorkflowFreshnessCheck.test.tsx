@@ -15,10 +15,10 @@ import { mockWorkflowsGet } from "../../../__mocks__/trpcClientMock";
 import {
   useTimelineStore,
   useTimelineStoreApi
-} from "../../../stores/timeline/TimelineStore";
-import type { TimelineStoreApi } from "../../../stores/timeline/TimelineStore";
-import { TimelineProvider } from "../../../stores/timeline/TimelineInstance";
-import { useWorkflowFreshnessCheck } from "../useWorkflowFreshnessCheck";
+} from "../../../editor_host/timeline/TimelineStore";
+import type { TimelineStoreApi } from "../../../editor_host/timeline/TimelineStore";
+import { TimelineProvider } from "../../../editor_host/timeline/TimelineInstance";
+import { useWorkflowFreshnessCheck } from "../../../editor_host/timeline/hooks/useWorkflowFreshnessCheck";
 
 const BASE_UPDATED_AT = "2026-01-01T10:00:00.000Z";
 const NEWER_UPDATED_AT = "2026-01-02T10:00:00.000Z";

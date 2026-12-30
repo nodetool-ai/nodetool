@@ -49,7 +49,7 @@ jest.mock("../../assets/AssetViewer", () => ({
 
 // The shot's toolbar is the card's own; here only which shot it is for, and
 // what its edit and delete do to the viewer, matter.
-jest.mock("../ShotActions", () => ({
+jest.mock("../../../editor_host/storyboard/ShotActions", () => ({
   __esModule: true,
   default: ({
     shot,
@@ -83,12 +83,12 @@ jest.mock("../ShotActions", () => ({
 const board = { shots: [] as Shot[] };
 
 // The gallery reads the board only for its shots.
-jest.mock("../../../stores/storyboard/StoryboardStore", () => ({
-  ...jest.requireActual("../../../stores/storyboard/StoryboardStore"),
+jest.mock("../../../editor_host/storyboard/StoryboardStore", () => ({
+  ...jest.requireActual("../../../editor_host/storyboard/StoryboardStore"),
   useBoard: (id: string) => ({ shots: id === "board-1" ? board.shots : [] })
 }));
 
-import ShotMediaViewer from "../ShotMediaViewer";
+import ShotMediaViewer from "../../../editor_host/storyboard/ShotMediaViewer";
 
 const image = (id: string): ImageRef => ({
   type: "image",

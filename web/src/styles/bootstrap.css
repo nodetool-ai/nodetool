@@ -1,0 +1,6 @@
+/* Shared web stylesheet bootstrap.
+ * Loads @nodetool-ai/ui/styles.css (canonical @layer order, --nt-* tokens, and
+ * shared primitives) before ./app.css (layered vendor and app sheets) so every
+ * entrypoint, embed, harness, and Storybook evaluates the same cascade. */
+@import "@nodetool-ai/ui/styles.css";
+@import "./app.css";

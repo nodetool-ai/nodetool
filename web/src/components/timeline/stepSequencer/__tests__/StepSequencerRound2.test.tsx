@@ -12,20 +12,17 @@ import userEvent from "@testing-library/user-event";
 import type { StepRow } from "@nodetool-ai/timeline";
 
 import { x, stepsOf, setup } from "../../../../test-utils/stepSequencerHarness";
-import { paintStrip } from "../stepStripPaint";
+import { paintStrip } from "../../../../editor_host/timeline/components/stepSequencer/stepStripPaint";
 
-jest.mock("../../preview/audition", () => ({
+jest.mock("../../../../editor_host/timeline/components/preview/audition", () => ({
   playAuditionNote: jest.fn(() => Promise.resolve()),
   AUDITION_NOTE_MS: 600,
   AUDITION_DEFAULT_PITCH: 60
 }));
-jest.mock("../stepStripPaint", () => {
-  const actual = jest.requireActual("../stepStripPaint");
+jest.mock("../../../../editor_host/timeline/components/stepSequencer/stepStripPaint", () => {
+  const actual = jest.requireActual("../../../../editor_host/timeline/components/stepSequencer/stepStripPaint");
   return { ...actual, paintStrip: jest.fn() };
 });
-jest.mock("../../../../hooks/timeline/useTimelineAgentBridge", () => ({
-  createBrowserStepPatternLibrary: () => ({ list: async () => [], save: async () => ({ id: "u1" }) })
-}));
 
 const ctxStub = new Proxy({}, { get: (_t, k) => (k === "measureText" ? () => ({ width: 0 }) : () => undefined), set: () => true });
 class TestPointerEvent extends MouseEvent {
@@ -154,7 +151,7 @@ describe("Step Sequencer review round 2", () => {
     const fs = require("fs") as typeof import("fs");
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const path = require("path") as typeof import("path");
-    const dir = path.join(__dirname, "..");
+    const dir = path.resolve(__dirname, "../../../../editor_host/timeline/components/stepSequencer");
     const files = fs.readdirSync(dir).filter((f) => f.endsWith(".tsx"));
     expect(files.length).toBeGreaterThan(3);
     const filled = files.flatMap((f) =>

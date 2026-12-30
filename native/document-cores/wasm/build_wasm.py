@@ -244,7 +244,10 @@ def build_target(
         *COMPILE_FLAGS,
         "-sMODULARIZE=1",
         "-sEXPORT_ES6=1",
-        "-sENVIRONMENT=web,worker,node",
+        # The TypeScript loader supplies wasmBinary in Node as well as the browser.
+        # Emscripten's Node file loader imports node:module into browser bundles.
+        "-sENVIRONMENT=web,worker",
+        '-sINCOMING_MODULE_JS_API=["wasmBinary","instantiateWasm"]',
         "-sALLOW_MEMORY_GROWTH=1",
         "-sINITIAL_MEMORY=16777216",
         "-sSTACK_SIZE=262144",

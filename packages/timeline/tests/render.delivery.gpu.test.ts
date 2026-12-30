@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { getNodeGPUDevice } from "@nodetool-ai/gpu/node";
-import { FULLSCREEN_QUAD_VERTEX, UNPREMULTIPLY_FRAGMENT } from "@nodetool-ai/gpu/webgpu";
+import { FULLSCREEN_QUAD_VERTEX, UNPREMULTIPLY_BLUR_FRAGMENT, UNPREMULTIPLY_RGBA8_FRAGMENT } from "@nodetool-ai/gpu/webgpu";
 import { HeadlessFrameCompositor, type FrameLayer } from "../src/render/frameCompositor.js";
 import { workingValues } from "./workingCapture.js";
 
@@ -64,7 +64,68 @@ it("quantizes resolved RGB with a stable unbiased delivery tile and undithered a
 });
 
 
-it("keeps the resolved byte shader and delivery unchanged when FP16 is off", async () => {
+it("rounds every RGBA8 channel and alpha pair like the CPU before video encoding", async () => {
+  const size = 256;
+  const renderer = new HeadlessFrameCompositor(await getNodeGPUDevice(), size, size, {
+    workingFormat: "rgba8unorm"
+  });
+  const rgba = new Uint8Array(size * size * 4);
+  for (let alpha = 0; alpha < size; alpha++) {
+    for (let value = 0; value < size; value++) {
+      rgba.set([value, 255 - value, (value + 99) % size, alpha], (alpha * size + value) * 4);
+    }
+  }
+  const layers: FrameLayer[] = [{
+    id: "alpha-ramp",
+    source: { rgba, width: size, height: size },
+    opacity: 1,
+    blendMode: "normal",
+    zIndex: 0
+  }];
+  try {
+    const frame = await renderer.renderWorkingFrame(layers, [], { alpha: true });
+    if (frame.representation !== "rgba8unorm") {
+      throw new Error("Missing byte capture before alpha resolve");
+    }
+    const delivered = await renderer.renderFrame(layers, [], { alpha: true });
+    const expected = new Uint8Array(frame.data);
+    for (let i = 0; i < expected.length; i += 4) {
+      const alpha = frame.data[i + 3]!;
+      for (let channel = 0; channel < 3; channel++) {
+        const color = frame.data[i + channel]!;
+        expected[i + channel] = alpha ? Math.min(255, Math.round((color * 255) / alpha)) : 0;
+      }
+    }
+    const mismatch = expected.findIndex((value, i) => value !== delivered[i]);
+    expect(mismatch, "first mismatched output byte").toBe(-1);
+  } finally {
+    renderer.dispose();
+  }
+});
+
+it("rounds identical half-intensity motion samples like a single byte frame", async () => {
+  const size = 127;
+  const renderer = new HeadlessFrameCompositor(await getNodeGPUDevice(), size, 1);
+  const rgba = new Uint8Array(size * 4);
+  for (let k = 1; k <= size; k++) {
+    rgba.set([128, 0, 0, 2 * k], (k - 1) * 4);
+  }
+  const layers: FrameLayer[] = [{
+    id: "static",
+    source: { rgba, width: size, height: 1 },
+    opacity: 1, blendMode: "normal", zIndex: 0
+  }];
+  try {
+    const single = await renderer.renderFrame(layers, [], { alpha: true });
+    const repeated = await renderer.renderFrameSamples([{ layers }, { layers }], { alpha: true });
+    const difference = single.findIndex((value, i) => value !== repeated[i]);
+    expect(difference, "first mismatched output byte").toBe(-1);
+  } finally {
+    renderer.dispose();
+  }
+});
+
+it("keeps fractional blur samples between byte frames with FP16 delivery off", async () => {
   const device = await getNodeGPUDevice();
   const shaders = vi.spyOn(device, "createShaderModule");
   const renderer = new HeadlessFrameCompositor(device, 8, 8);
@@ -76,8 +137,26 @@ it("keeps the resolved byte shader and delivery unchanged when FP16 is off", asy
     for (let i = 0; i < result.length; i += 4) {
       expect(Array.from(result.slice(i, i + 4))).toEqual([80, 40, 20, 255]);
     }
-    expect(shaders.mock.calls.find(([d]) => d.label === "timeline-headless-resolve")?.[0].code)
-      .toBe(`${FULLSCREEN_QUAD_VERTEX}\n${UNPREMULTIPLY_FRAGMENT}`);
+    // The accumulation target is float even with byte delivery. Its fractional
+    // red channel is lost if the renderer reuses the byte-only pipeline.
+    const layer: FrameLayer = {
+      id: "blurred",
+      source: { rgba: new Uint8Array([64, 0, 0, 4]), width: 1, height: 1 },
+      opacity: 1, blendMode: "normal", zIndex: 0
+    };
+    const blurred = await renderer.renderFrameSamples(
+      [{ layers: [layer] }, { layers: [] }, { layers: [] }], { alpha: true }
+    );
+    expect(Array.from(blurred.slice(0, 4))).toEqual([64, 0, 0, 1]);
+    const delivered = await renderer.renderFrame([layer], [], { alpha: true });
+    expect(Array.from(delivered.slice(0, 4))).toEqual([64, 0, 0, 4]);
+    const resolves = shaders.mock.calls
+      .filter(([descriptor]) => descriptor.label === "timeline-headless-resolve")
+      .map(([descriptor]) => descriptor.code);
+    expect(resolves).toEqual([
+      `${FULLSCREEN_QUAD_VERTEX}\n${UNPREMULTIPLY_RGBA8_FRAGMENT}`,
+      `${FULLSCREEN_QUAD_VERTEX}\n${UNPREMULTIPLY_BLUR_FRAGMENT}`
+    ]);
   } finally {
     renderer.dispose(); shaders.mockRestore();
   }

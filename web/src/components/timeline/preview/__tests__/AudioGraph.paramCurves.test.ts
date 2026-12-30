@@ -2,7 +2,7 @@
  * Keyed Volume (the `volumeDb` param curve): a gain node in front of the
  * clip's own ramps in dB from the play position, as the native mixer does.
  */
-import { AudioGraph } from "../AudioGraph";
+import { AudioGraph } from "@nodetool-ai/timeline-editor/components/preview/AudioGraph";
 
 interface GainParam {
   value: number;

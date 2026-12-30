@@ -22,51 +22,51 @@ import "../../../lib/tools/builtin/timeline";
 import {
   createTimelineInstance,
   TimelineProvider
-} from "../../../stores/timeline/TimelineInstance";
+} from "../../../editor_host/timeline/TimelineInstance";
 import {
   createTimelineStore,
   timelineTemporalOf,
   type TimelineStoreApi
-} from "../../../stores/timeline/TimelineStore";
+} from "../../../editor_host/timeline/TimelineStore";
 import {
   createTimelineUIStore,
   type TimelineUIStoreApi
-} from "../../../stores/timeline/TimelineUIStore";
+} from "../../../editor_host/timeline/TimelineUIStore";
 import {
   createTimelinePlaybackStore,
   type TimelinePlaybackStoreApi
-} from "../../../stores/timeline/TimelinePlaybackStore";
-import { DEFAULT_TIMELINE_INSTRUMENT } from "../../../stores/timeline/instrumentPresets";
+} from "../../../editor_host/timeline/TimelinePlaybackStore";
+import { DEFAULT_TIMELINE_INSTRUMENT } from "@nodetool-ai/timeline-editor/stores/instrumentPresets";
 import { useAssetStore } from "../../../stores/AssetStore";
-import { useTimelineAgentBridge } from "../useTimelineAgentBridge";
-import { useStepPatternOps } from "../../../components/timeline/stepSequencer/useStepPatternOps";
-import { patternDropOps } from "../../../components/timeline/Tracks/stepPatternDrop";
+import { useTimelineAgentBridge } from "../../../editor_host/timeline/useTimelineAgentBridge";
+import { useStepPatternOps } from "@nodetool-ai/timeline-editor/components/stepSequencer/useStepPatternOps";
+import { patternDropOps } from "@nodetool-ai/timeline-editor/components/Tracks/stepPatternDrop";
 
 let mockDoc: TimelineStoreApi;
 let mockUi: TimelineUIStoreApi;
 let mockPlayback: TimelinePlaybackStoreApi;
 
-jest.mock("../../../stores/timeline/TimelineStore", () => ({
-  ...jest.requireActual("../../../stores/timeline/TimelineStore"),
+jest.mock("../../../editor_host/timeline/TimelineStore", () => ({
+  ...jest.requireActual("../../../editor_host/timeline/TimelineStore"),
   useTimelineStoreApi: () => mockDoc
 }));
-jest.mock("../../../stores/timeline/TimelineUIStore", () => ({
-  ...jest.requireActual("../../../stores/timeline/TimelineUIStore"),
+jest.mock("../../../editor_host/timeline/TimelineUIStore", () => ({
+  ...jest.requireActual("../../../editor_host/timeline/TimelineUIStore"),
   useTimelineUIStoreApi: () => mockUi
 }));
-jest.mock("../../../stores/timeline/TimelinePlaybackStore", () => ({
-  ...jest.requireActual("../../../stores/timeline/TimelinePlaybackStore"),
+jest.mock("../../../editor_host/timeline/TimelinePlaybackStore", () => ({
+  ...jest.requireActual("../../../editor_host/timeline/TimelinePlaybackStore"),
   useTimelinePlaybackStoreApi: () => mockPlayback
 }));
-jest.mock("../useTimelineDirectGenJob", () => ({
-  ...jest.requireActual("../useTimelineDirectGenJob"),
+jest.mock("../../../editor_host/timeline/useTimelineDirectGenJob", () => ({
+  ...jest.requireActual("../../../editor_host/timeline/useTimelineDirectGenJob"),
   useTimelineDirectGenJob: () => ({
     start: jest.fn(),
     startEdit: jest.fn()
   })
 }));
-jest.mock("../useModel3DBake", () => ({
-  ...jest.requireActual("../useModel3DBake"),
+jest.mock("../../../editor_host/timeline/hooks/useModel3DBake", () => ({
+  ...jest.requireActual("../../../editor_host/timeline/hooks/useModel3DBake"),
   useModel3DBake: () => ({ bakeClip: jest.fn() })
 }));
 

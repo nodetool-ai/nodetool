@@ -8,13 +8,10 @@ import { act, screen, within } from "@testing-library/react";
 
 import { setup } from "../../../../test-utils/stepSequencerHarness";
 
-jest.mock("../../preview/audition", () => ({
+jest.mock("../../../../editor_host/timeline/components/preview/audition", () => ({
   playAuditionNote: jest.fn(() => Promise.resolve()),
   AUDITION_NOTE_MS: 600,
   AUDITION_DEFAULT_PITCH: 60
-}));
-jest.mock("../../../../hooks/timeline/useTimelineAgentBridge", () => ({
-  createBrowserStepPatternLibrary: () => ({ list: async () => [], save: async () => ({ id: "u1" }) })
 }));
 
 it.each(["pianoRoll", "stepEditor"] as const)("shows the expanded notes read-only on the %s tab (F21)", (tab) => {

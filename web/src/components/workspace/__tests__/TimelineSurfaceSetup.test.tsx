@@ -15,7 +15,7 @@ import mockTheme from "../../../__mocks__/themeMock";
 
 /** Sequence ids of editor instances that unmounted. */
 const mockUnmountedEditors: string[] = [];
-jest.mock("../../timeline/TimelineEditor", () => {
+jest.mock("../../../editor_host/timeline/components/TimelineEditor", () => {
   const { useEffect, useRef } =
     jest.requireActual<typeof import("react")>("react");
   const MockEditor = ({ sequenceId }: { sequenceId: string }) => {
@@ -32,7 +32,7 @@ jest.mock("../../timeline/TimelineEditor", () => {
   };
   return { __esModule: true, default: MockEditor };
 });
-jest.mock("../../timeline/TimelinePlayer", () => ({
+jest.mock("../../../editor_host/timeline/components/TimelinePlayer", () => ({
   __esModule: true,
   default: () => <div data-testid="timeline-player" />
 }));

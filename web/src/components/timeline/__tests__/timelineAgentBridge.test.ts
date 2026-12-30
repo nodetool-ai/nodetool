@@ -1,10 +1,12 @@
+import { createTimelineStore } from "../../../editor_host/timeline/TimelineStore";
 import {
   setTimelineAgentHandler,
+  bindTimelineAgentHandler,
   hasTimelineAgentHandler,
   getTimelineAgentHandler,
   listOpenTimelineSequenceIds
-} from "../timelineAgentBridge";
-import type { TimelineAgentHandler } from "../timelineAgentBridge";
+} from "../../../editor_host/timeline/timelineAgentBridge";
+import type { TimelineAgentHandler } from "../../../editor_host/timeline/timelineAgentBridge";
 
 const makeMockHandler = (): TimelineAgentHandler => ({
   applyOp: jest.fn(),
@@ -160,4 +162,21 @@ describe("timelineAgentBridge", () => {
       expect(listOpenTimelineSequenceIds()).toEqual(["seq-2"]);
     });
   });
+});
+
+it("binds tools to a specific editor and restores the earlier ID registration when a duplicate closes", () => {
+  const first = createTimelineStore();
+  const second = createTimelineStore();
+  const primary = makeMockHandler();
+  const secondary = makeMockHandler();
+  const releaseFirst = bindTimelineAgentHandler("shared", first, primary);
+  const releaseSecond = bindTimelineAgentHandler("shared", second, secondary);
+  expect(getTimelineAgentHandler(first)).toBe(primary);
+  expect(getTimelineAgentHandler(second)).toBe(secondary);
+  expect(getTimelineAgentHandler("shared")).toBe(secondary);
+  releaseSecond();
+  expect(() => getTimelineAgentHandler(second)).toThrow(/open/);
+  expect(getTimelineAgentHandler("shared")).toBe(primary);
+  releaseFirst();
+  expect(hasTimelineAgentHandler("shared")).toBe(false);
 });

@@ -13,22 +13,19 @@ import { DEFAULT_MIDI_INSTRUMENT, makeTrack, normalizePattern } from "@nodetool-
 import type { MidiInstrument, StepPattern, StepRow, TimelineClip, TrackEffect } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { TimelineProvider, createTimelineInstance, type TimelineInstance } from "../../../../stores/timeline/TimelineInstance";
-import { timelineTemporalOf } from "../../../../stores/timeline/TimelineStore";
-import { PianoRollPanel } from "../../pianoRoll/PianoRollPanel";
+import { TimelineProvider, createTimelineInstance, type TimelineInstance } from "../../../../editor_host/timeline/TimelineInstance";
+import { timelineTemporalOf } from "../../../../editor_host/timeline/TimelineStore";
+import { PianoRollPanel } from "../../../../editor_host/timeline/components/pianoRoll/PianoRollPanel";
 
-jest.mock("../../preview/audition", () => ({
+jest.mock("../../../../editor_host/timeline/components/preview/audition", () => ({
   playAuditionNote: jest.fn(() => Promise.resolve()),
   AUDITION_NOTE_MS: 600,
   AUDITION_DEFAULT_PITCH: 60
 }));
-jest.mock("../stepStripPaint", () => {
-  const actual = jest.requireActual("../stepStripPaint");
+jest.mock("../../../../editor_host/timeline/components/stepSequencer/stepStripPaint", () => {
+  const actual = jest.requireActual("../../../../editor_host/timeline/components/stepSequencer/stepStripPaint");
   return { ...actual, paintStrip: jest.fn() };
 });
-jest.mock("../../../../hooks/timeline/useTimelineAgentBridge", () => ({
-  createBrowserStepPatternLibrary: () => ({ list: async () => [], save: async () => ({ id: "u1" }) })
-}));
 
 const CLIP_ID = "clip-pattern";
 type RowSeed = Partial<StepRow> & Pick<StepRow, "id" | "assignment">;

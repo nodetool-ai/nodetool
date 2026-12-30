@@ -7,7 +7,7 @@
  * not read off the implementation, and the plain-clip case pins that a clip
  * with no remap is scheduled exactly as it was before the curve existed.
  */
-import { AudioGraph } from "../AudioGraph";
+import { AudioGraph } from "@nodetool-ai/timeline-editor/components/preview/AudioGraph";
 
 interface StartedSource {
   playbackRate: number;

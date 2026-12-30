@@ -29,7 +29,7 @@ import {
 import {
   trackTypeAccent,
   trackTypeMeta
-} from "../timeline/Tracks/trackVisuals";
+} from "@nodetool-ai/timeline-editor/components/Tracks/trackVisuals";
 import useMetadataStore from "../../stores/MetadataStore";
 import { colorForType } from "../../config/data_types";
 import { TYPE_COLOR, TYPE_GLYPH } from "../workspace/tabTypeIdentity";

@@ -6,8 +6,8 @@
  * `sketch`, `sequence`, `timeline`, or `{ type, data }` envelopes). Extracted
  * from OutputRenderer.tsx so the component file stays focused on rendering.
  */
-import { fromPersistedSketchEditorState } from "../../stores/sketch/persistence";
-import type { SketchDocument } from "../sketch/types";
+import { fromPersistedSketchEditorState } from "@nodetool-ai/sketch-editor/session";
+import type { SketchDocument } from "@nodetool-ai/sketch-editor/model";
 import type { TimelineSequence } from "@nodetool-ai/timeline";
 
 import {

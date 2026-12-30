@@ -10,7 +10,7 @@ import { makeClip } from "@nodetool-ai/timeline";
 import {
   useTimelineStore,
   useTimelineStoreApi
-} from "../../../../stores/timeline/TimelineStore";
+} from "../../../../editor_host/timeline/TimelineStore";
 import type { TimelineSetupStage } from "@nodetool-ai/timeline";
 import { newVideoSetupDocument, useVideoSetupFlow } from "../useVideoSetupFlow";
 import { readVideoSetupContext } from "../setupContext";
@@ -18,12 +18,12 @@ import { rpcRequest } from "../../../../lib/websocket/rpcRequest";
 import {
   beginPlanRun,
   PLAN_INPUTS_CHANGED
-} from "../../../../hooks/timeline/usePlanBeats";
+} from "../../../../editor_host/timeline/hooks/usePlanBeats";
 
 jest.mock("../../../../lib/websocket/rpcRequest", () => ({
   rpcRequest: jest.fn(async () => ({}))
 }));
-jest.mock("../../../../hooks/storyboard/useStoryboards", () => ({
+jest.mock("../../../../editor_host/storyboard/useStoryboards", () => ({
   useExampleStoryboards: () => ({ data: [] })
 }));
 // The look step reads the configured providers' catalogs through TanStack

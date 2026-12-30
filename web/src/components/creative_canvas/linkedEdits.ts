@@ -15,8 +15,8 @@ import type { LinkedItem } from "./types";
 import { renameOpenCanvas } from "./canvasRenameRegistry";
 import { trpcClient } from "../../trpc/client";
 import { queryClient } from "../../queryClient";
-import { getActiveSketchInstance } from "../../stores/sketch/SketchInstance";
-import { renameSketchDocument } from "../../stores/sketch/SketchSessionStore";
+import { getActiveSketchInstance } from "../../editor_host/sketch/stores/SketchInstance";
+import { renameSketchDocument } from "../../editor_host/sketch/stores/SketchSessionStore";
 import {
   useWorkspaceTabsStore,
   type WorkspaceTabType

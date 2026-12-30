@@ -15,7 +15,7 @@ import { getStoryboardId, ReadOnlyBoardLoader } from "./StoryboardWidget";
 import { useWidgetRuntime } from "./useWidgetRuntime";
 
 const LazyStoryboardPreview = React.lazy(
-  () => import("../../storyboard/StoryboardPreview")
+  () => import("../../../editor_host/storyboard/StoryboardPreview")
 );
 
 interface StoryboardPreviewWidgetProps {

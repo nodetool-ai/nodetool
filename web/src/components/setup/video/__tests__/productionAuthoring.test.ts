@@ -2,9 +2,9 @@ import { productionRequirement } from "@nodetool-ai/protocol";
 import { timelineSetup } from "@nodetool-ai/protocol/api-schemas/timeline.js";
 import { storyboardDocument } from "@nodetool-ai/protocol/api-schemas/storyboards.js";
 import { createAppI18n } from "../../../../i18n/i18n";
-import { createTimelineStore } from "../../../../stores/timeline/TimelineStore";
+import { createTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 import { readVideoSetupContext } from "../setupContext";
-import { useStoryboardStore } from "../../../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore } from "../../../../editor_host/storyboard/StoryboardStore";
 import {
   productionFields,
   productionPatch,

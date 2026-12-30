@@ -83,11 +83,22 @@
     "@nodetool-ai/pack-core": "*"
   },
   "devDependencies": {
+    "@nodetool-ai/document-client": "*",
+    "@nodetool-ai/editor-host-server": "*",
+    "@nodetool-ai/editor-host-memory": "*",
+    "@nodetool-ai/jsscript-editor": "*",
+    "@nodetool-ai/script-editor": "*",
+    "@nodetool-ai/storyboard-editor": "*",
     "@nodetool-ai/service-runtime": "*",
     "@types/node": "^22.0.0",
     "jose": "^6.2.3",
     "typescript": "npm:@typescript/typescript6@6.0.2",
-    "vitest": "^5.0.1"
+    "vitest": "^5.0.1",
+    "@nodetool-ai/document-editor": "*",
+    "@nodetool-ai/timeline-editor": "*",
+    "@nodetool-ai/model3d-editor": "*",
+    "@nodetool-ai/audio-editor": "*",
+    "@nodetool-ai/sketch-editor": "*"
   },
   "exports": {
     "./server": {

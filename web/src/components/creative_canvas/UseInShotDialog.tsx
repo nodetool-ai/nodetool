@@ -31,8 +31,8 @@ import {
 } from "../ui_primitives";
 import ErrorBanner from "../support/ErrorBanner";
 import { trpc, trpcClient } from "../../trpc/client";
-import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
-import { responseToBoard } from "../../hooks/storyboard/useStoryboardServerSync";
+import { responseToBoard } from "@nodetool-ai/storyboard-editor/sync";
+import { useStoryboardStore } from "../../editor_host/storyboard/StoryboardStore";
 import { assetLocator } from "../../utils/mediaRef";
 import { asResolvedMediaUrl } from "../../utils/resolveMediaUri";
 import { getErrorMessage } from "../../utils/errorHandling";

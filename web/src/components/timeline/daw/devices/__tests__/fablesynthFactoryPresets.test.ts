@@ -1,10 +1,10 @@
 import { describe, expect, it } from "@jest/globals";
 import { findInstrumentPreset } from "@nodetool-ai/timeline";
 
-import { buildFablesynthFactoryPresets } from "../fablesynthFactoryPresets";
-import { FACTORY_PRESETS } from "../../fablesynth/presets";
-import { FACTORY_PATCHES } from "../../fablesynth/bass/patches";
-import { FACTORY_KITS } from "../../fablesynth/drum/kits";
+import { buildFablesynthFactoryPresets } from "../../../../../editor_host/timeline/components/daw/devices/fablesynthFactoryPresets";
+import { FACTORY_PRESETS } from "@nodetool-ai/timeline-editor/components/daw/fablesynth/presets";
+import { FACTORY_PATCHES } from "@nodetool-ai/timeline-editor/components/daw/fablesynth/bass/patches";
+import { FACTORY_KITS } from "@nodetool-ai/timeline-editor/components/daw/fablesynth/drum/kits";
 
 /** Ids a handwritten timeline preset already holds. */
 const HANDWRITTEN = new Set(["dr1-tr-void"]);

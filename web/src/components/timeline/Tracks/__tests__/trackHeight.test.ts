@@ -5,8 +5,8 @@ import {
   DAW_COLLAPSED_TRACK_HEIGHT_PX,
   DEFAULT_TRACK_HEIGHT_PX,
   trackRowHeightPx
-} from "../trackHeight";
-import { layoutTrackRows } from "../trackWindow";
+} from "@nodetool-ai/timeline-editor/components/Tracks/trackHeight";
+import { layoutTrackRows } from "@nodetool-ai/timeline-editor/components/Tracks/trackWindow";
 
 describe("trackRowHeightPx", () => {
   it("keeps the authored height outside DAW mode", () => {

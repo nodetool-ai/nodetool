@@ -15,7 +15,7 @@ import { ThemeProvider } from "@mui/material/styles";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../__mocks__/themeMock";
-import type { TimelineInstance } from "../../../stores/timeline/TimelineInstance";
+import type { TimelineInstance } from "../../../editor_host/timeline/TimelineInstance";
 
 type FakeGeneration = {
   request_id: string;
@@ -117,8 +117,8 @@ jest.mock("../../../components/properties/curated/CuratedModelSelect", () => {
   return { __esModule: true, default: FakeCuratedModelSelect };
 });
 
-jest.mock("../../../components/timeline/Inspector/AIEditClipPanel", () =>
-  jest.requireActual("../../../components/timeline/Inspector/AIEditClipPanel")
+jest.mock("../../../editor_host/timeline/components/Inspector/AIEditClipPanel", () =>
+  jest.requireActual("../../../editor_host/timeline/components/Inspector/AIEditClipPanel")
 );
 
 const renderTimelineMock = jest.fn<
@@ -135,7 +135,7 @@ const renderTimelineMock = jest.fn<
   degradations: []
 }));
 
-jest.mock("../../../components/timeline/render/TimelineRenderer", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/render/TimelineRenderer", () => ({
   renderTimeline: (options: unknown) => renderTimelineMock(options)
 }));
 
@@ -153,8 +153,8 @@ jest.mock("../../../stores/AssetStore", () => ({
 }));
 
 const { TimelineProvider, createTimelineInstance } = require(
-  "../../../stores/timeline/TimelineInstance"
-) as typeof import("../../../stores/timeline/TimelineInstance");
+  "../../../editor_host/timeline/TimelineInstance"
+) as typeof import("../../../editor_host/timeline/TimelineInstance");
 
 jest.spyOn(
   require("../../../hooks/useModelsByProvider"),
@@ -167,20 +167,20 @@ jest.spyOn(
 });
 
 const { TimelineInspector } = require(
-  "../../../components/timeline/Inspector/TimelineInspector"
-) as typeof import("../../../components/timeline/Inspector/TimelineInspector");
+  "../../../editor_host/timeline/components/Inspector/TimelineInspector"
+) as typeof import("../../../editor_host/timeline/components/Inspector/TimelineInspector");
 const { TimelineAiPanel } = require(
-  "../../../components/timeline/Inspector/TimelineClipPanels"
-) as typeof import("../../../components/timeline/Inspector/TimelineClipPanels");
-const { useDirectGenPendingStore } = require("../directGenPending") as typeof import("../directGenPending");
-const { reattachSequenceJobs } = require("../useTimelineDirectGenJob") as typeof import("../useTimelineDirectGenJob");
-const { useTimelineExport } = require("../useTimelineExport") as typeof import("../useTimelineExport");
+  "../../../editor_host/timeline/components/Inspector/TimelineClipPanels"
+) as typeof import("../../../editor_host/timeline/components/Inspector/TimelineClipPanels");
+const { useDirectGenPendingStore } = require("../../../editor_host/timeline/hooks/directGenPending") as typeof import("../../../editor_host/timeline/hooks/directGenPending");
+const { reattachSequenceJobs } = require("../../../editor_host/timeline/useTimelineDirectGenJob") as typeof import("../../../editor_host/timeline/useTimelineDirectGenJob");
+const { useTimelineExport } = require("@nodetool-ai/timeline-editor/hooks/useTimelineExport") as typeof import("@nodetool-ai/timeline-editor/hooks/useTimelineExport");
 const { timelineTemporalOf } = require(
-  "../../../stores/timeline/TimelineStore"
-) as typeof import("../../../stores/timeline/TimelineStore");
+  "../../../editor_host/timeline/TimelineStore"
+) as typeof import("../../../editor_host/timeline/TimelineStore");
 const { useStoryboardStore } = require(
-  "../../../stores/storyboard/StoryboardStore"
-) as typeof import("../../../stores/storyboard/StoryboardStore");
+  "../../../editor_host/storyboard/StoryboardStore"
+) as typeof import("../../../editor_host/storyboard/StoryboardStore");
 
 const SEQUENCE_ID = "sequence-acceptance";
 const CLIP_ID = "clip-imported-trimmed";
@@ -230,7 +230,10 @@ const makeAcceptanceInstance = (): TimelineInstance => {
 const clipFrom = (instance: TimelineInstance, id: string) =>
   instance.doc.getState().clips.find((clip) => clip.id === id)!;
 
+const { useReattachSequenceJobs } = require("../../../editor_host/timeline/hooks/useReattachSequenceJobs") as typeof import("../../../editor_host/timeline/hooks/useReattachSequenceJobs");
+
 const AcceptanceDriver = () => {
+  useReattachSequenceJobs(SEQUENCE_ID);
   const { exportVideo } = useTimelineExport();
 
   return (

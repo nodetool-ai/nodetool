@@ -82,13 +82,13 @@ Construct outputs with the `videoRef` helper (raw base64 `data`, `type: "video"`
 
 ## RenderTimeline renders in headless Chromium
 
-`RenderTimeline` runs the editor's own exporter (`renderTimeline` in
-`web/src/components/timeline/render/TimelineRenderer.ts`) in a Playwright
-Chromium, so a server render is the export the user previewed. The page is
-`web/src/components/timeline/render/headless/renderPage.ts`, bundled into
-this package by `scripts/bundle-timeline-render-page.mjs`. The driver is
-`src/nodes/timeline/browserRender.ts`, and it never duplicates compositor
-logic: a rule belongs in `@nodetool-ai/timeline` or the web exporter.
+`RenderTimeline` runs the [Timeline exporter](../timeline-editor/src/components/render/TimelineRenderer.ts)
+in Chromium through Playwright. [The build script](scripts/bundle-timeline-render-page.mjs)
+bundles the [web entry](../../web/src/editor_host/timeline/components/render/headless/renderPage.ts)
+with its drum samples and audio worklets in a single ES module. Keep
+compositor rules in `@nodetool-ai/timeline` or the exporter. The
+[browser driver](src/nodes/timeline/browserRender.ts) serves the page
+and handles its result.
 
 - **Browser order.** `CHROME_PATH`, then installed Google Chrome
   (`channel: "chrome"`), then the Chrome for Testing build the Package Manager

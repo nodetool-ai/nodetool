@@ -11,8 +11,8 @@ import {
   SKETCH_FORMAT_VERSION,
   type Layer,
   type SketchDocument
-} from "../../components/sketch/types";
-import type { ScriptLine, ScriptSection } from "../../stores/script/ScriptStore";
+} from "@nodetool-ai/sketch-editor/model";
+import type { ScriptLine, ScriptSection } from "../../editor_host/script/ScriptStore";
 import type {
   DocCastEvent,
   SketchCastDoc,

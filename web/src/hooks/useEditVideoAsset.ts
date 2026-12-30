@@ -19,7 +19,7 @@ import {
   creationProjectId
 } from "../stores/WorkspaceTabsStore";
 import { useNotificationStore } from "../stores/NotificationStore";
-import { assetToClip } from "../components/timeline/dnd/assetToClipAdapter";
+import { assetToClip } from "@nodetool-ai/timeline-editor/components/dnd/assetToClipAdapter";
 import { newDocumentId } from "../lib/newDocumentId";
 
 const WRAP_TIMELINES_KEY = "nodetool-video-edit-timelines";

@@ -25,9 +25,9 @@ jest.mock("../../../../utils/timelineAudioBake", () => ({
 }));
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { ClipAudioDrive } from "../ClipAudioDrive";
-import { TimelineProvider } from "../../../../stores/timeline/TimelineInstance";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
+import { ClipAudioDrive } from "../../../../editor_host/timeline/components/Inspector/ClipAudioDrive";
+import { TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 import { mockTimelineGet } from "../../../../__mocks__/trpcClientMock";
 import { bakeAudioAnimation } from "../../../../utils/timelineAudioBake";
 

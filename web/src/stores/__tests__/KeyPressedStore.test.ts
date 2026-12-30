@@ -811,6 +811,200 @@ describe("KeyPressedStore", () => {
       unregisterComboCallback("1+meta");
     });
 
+    it("ASTRA-27: releasing Shift before Z after Ctrl+Shift+Z or Meta+Shift+Z does not dispatch Undo", () => {
+      const undoCtrl = jest.fn();
+      const redoCtrl = jest.fn();
+      const undoMeta = jest.fn();
+      const redoMeta = jest.fn();
+      const disposeUndoCtrl = registerComboCallback("control+z", {
+        callback: undoCtrl,
+        preventDefault: false
+      });
+      const disposeRedoCtrl = registerComboCallback("control+shift+z", {
+        callback: redoCtrl,
+        preventDefault: false
+      });
+      const disposeUndoMeta = registerComboCallback("meta+z", {
+        callback: undoMeta,
+        preventDefault: false
+      });
+      const disposeRedoMeta = registerComboCallback("meta+shift+z", {
+        callback: redoMeta,
+        preventDefault: false
+      });
+      const releaseListeners = initKeyListeners();
+      document.body.focus();
+
+      try {
+        // Ctrl+Shift+Z followed by releasing Shift BEFORE Z (quick Redo).
+        act(() => {
+          window.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key: "Control",
+              ctrlKey: true,
+              bubbles: true
+            })
+          );
+          window.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key: "Shift",
+              ctrlKey: true,
+              shiftKey: true,
+              bubbles: true
+            })
+          );
+          window.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key: "Z",
+              ctrlKey: true,
+              shiftKey: true,
+              bubbles: true
+            })
+          );
+          window.dispatchEvent(
+            new KeyboardEvent("keyup", {
+              key: "Shift",
+              ctrlKey: true,
+              shiftKey: false,
+              bubbles: true
+            })
+          );
+          window.dispatchEvent(
+            new KeyboardEvent("keyup", {
+              key: "z",
+              ctrlKey: true,
+              shiftKey: false,
+              bubbles: true
+            })
+          );
+          window.dispatchEvent(
+            new KeyboardEvent("keyup", {
+              key: "Control",
+              ctrlKey: false,
+              shiftKey: false,
+              bubbles: true
+            })
+          );
+        });
+
+        expect(redoCtrl).toHaveBeenCalledTimes(1);
+        expect(undoCtrl).not.toHaveBeenCalled();
+
+        // Meta+Shift+Z followed by releasing Shift BEFORE Z (macOS Redo).
+        act(() => {
+          window.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key: "Meta",
+              metaKey: true,
+              bubbles: true
+            })
+          );
+          window.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key: "Shift",
+              metaKey: true,
+              shiftKey: true,
+              bubbles: true
+            })
+          );
+          window.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key: "Z",
+              metaKey: true,
+              shiftKey: true,
+              bubbles: true
+            })
+          );
+          window.dispatchEvent(
+            new KeyboardEvent("keyup", {
+              key: "Shift",
+              metaKey: true,
+              shiftKey: false,
+              bubbles: true
+            })
+          );
+          window.dispatchEvent(
+            new KeyboardEvent("keyup", {
+              key: "z",
+              metaKey: true,
+              shiftKey: false,
+              bubbles: true
+            })
+          );
+          window.dispatchEvent(
+            new KeyboardEvent("keyup", {
+              key: "Meta",
+              metaKey: false,
+              shiftKey: false,
+              bubbles: true
+            })
+          );
+        });
+
+        expect(redoMeta).toHaveBeenCalledTimes(1);
+        expect(undoMeta).not.toHaveBeenCalled();
+
+        // Pressing Shift while Ctrl+Z is still held must not fire Redo on modifier keydown.
+        act(() => {
+          window.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key: "Control",
+              ctrlKey: true,
+              bubbles: true
+            })
+          );
+          window.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key: "z",
+              ctrlKey: true,
+              bubbles: true
+            })
+          );
+          window.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key: "Shift",
+              ctrlKey: true,
+              shiftKey: true,
+              bubbles: true
+            })
+          );
+          window.dispatchEvent(
+            new KeyboardEvent("keyup", {
+              key: "Shift",
+              ctrlKey: true,
+              shiftKey: false,
+              bubbles: true
+            })
+          );
+          window.dispatchEvent(
+            new KeyboardEvent("keyup", {
+              key: "z",
+              ctrlKey: true,
+              shiftKey: false,
+              bubbles: true
+            })
+          );
+          window.dispatchEvent(
+            new KeyboardEvent("keyup", {
+              key: "Control",
+              ctrlKey: false,
+              shiftKey: false,
+              bubbles: true
+            })
+          );
+        });
+
+        expect(undoCtrl).toHaveBeenCalledTimes(1);
+        expect(redoCtrl).toHaveBeenCalledTimes(1);
+      } finally {
+        releaseListeners();
+        disposeUndoCtrl();
+        disposeRedoCtrl();
+        disposeUndoMeta();
+        disposeRedoMeta();
+      }
+    });
+
     it("allows backspace callback when canvas is focused", () => {
       const callback = jest.fn();
       registerComboCallback("backspace", { callback, preventDefault: true });
@@ -1083,6 +1277,56 @@ describe("KeyPressedStore", () => {
 
       dispose();
       document.body.removeChild(renderer);
+    });
+
+    it("does not treat a focused canvas-stage tile as a blocking widget for canvas combos", () => {
+      const enterCb = jest.fn();
+      const deleteCb = jest.fn();
+      const disposeEnter = registerComboCallback("enter", {
+        scope: "canvas",
+        callback: enterCb
+      });
+      const disposeDelete = registerComboCallback("delete", {
+        scope: "canvas",
+        callback: deleteCb
+      });
+
+      const host = document.createElement("div");
+      host.setAttribute("data-workflow-editor", "true");
+      const tile = document.createElement("div");
+      tile.setAttribute("data-stage-item-id", "item-1");
+      tile.tabIndex = 0;
+      const innerBtn = document.createElement("button");
+      innerBtn.type = "button";
+      tile.appendChild(innerBtn);
+      host.appendChild(tile);
+      document.body.appendChild(host);
+
+      tile.focus();
+      expect(document.activeElement).toBe(tile);
+
+      const press = (key: string, target: HTMLElement) => {
+        const down = new KeyboardEvent("keydown", { key, bubbles: true });
+        Object.defineProperty(down, "target", { value: target });
+        act(() => {
+          useKeyPressedStore.getState().setKeysPressed({ [key.toLowerCase()]: true }, down);
+          useKeyPressedStore.getState().setKeysPressed({ [key.toLowerCase()]: false });
+        });
+      };
+
+      press("Enter", tile);
+      press("Delete", tile);
+      expect(enterCb).toHaveBeenCalledTimes(1);
+      expect(deleteCb).toHaveBeenCalledTimes(1);
+
+      // A focused button inside the tile still owns its activation key (Enter).
+      innerBtn.focus();
+      press("Enter", innerBtn);
+      expect(enterCb).toHaveBeenCalledTimes(1);
+
+      disposeEnter();
+      disposeDelete();
+      document.body.removeChild(host);
     });
   });
 

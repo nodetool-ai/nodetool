@@ -12,7 +12,7 @@ import {
   parseNumberList,
   parseTimecode,
   parseSeconds
-} from "../InspectorPrimitives.helpers";
+} from "@nodetool-ai/timeline-editor/components/Inspector/InspectorPrimitives.helpers";
 
 describe("formatTimecode", () => {
   it("formats 0ms as 00:00:00:00", () => {

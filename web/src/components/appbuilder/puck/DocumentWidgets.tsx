@@ -33,12 +33,12 @@ import {
   resolveSketchDocument,
   resolveTimelineSequence
 } from "../../node/outputValueResolvers";
-import SketchRenderer from "../../sketch/SketchRenderer";
+import SketchRenderer from "../../../editor_host/sketch/components/SketchRenderer";
 import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
 import { useWidgetRuntime } from "./useWidgetRuntime";
 
 const LazyTimelineRenderer = React.lazy(async () => ({
-  default: (await import("../../timeline/TimelineRenderer")).default
+  default: (await import("../../../editor_host/timeline/components/TimelineRenderer")).default
 }));
 
 interface DocumentWidgetProps {

@@ -5,12 +5,12 @@
  * clear on pointerup.
  */
 
-jest.mock("../useClipThumbnails", () =>
+jest.mock("@nodetool-ai/timeline-editor/components/Tracks/useClipThumbnails", () =>
   jest
     .requireActual("../../../../test-utils/timelineClipMocks")
     .clipThumbnailsMock()
 );
-jest.mock("../useAudioPeaks", () =>
+jest.mock("@nodetool-ai/timeline-editor/components/Tracks/useAudioPeaks", () =>
   jest
     .requireActual("../../../../test-utils/timelineClipMocks")
     .audioPeaksMock()
@@ -30,7 +30,7 @@ jest.mock("../../../../stores/ErrorStore", () =>
     .requireActual("../../../../test-utils/timelineClipMocks")
     .errorStoreMock()
 );
-jest.mock("../../../../stores/timeline/TimelineGenerationStore", () =>
+jest.mock("../../../../editor_host/timeline/TimelineGenerationStore", () =>
   jest
     .requireActual("../../../../test-utils/timelineClipMocks")
     .timelineGenerationStoreMock()
@@ -52,7 +52,7 @@ import {
   moveHandle,
   releaseHandle
 } from "../../../../test-utils/timelineClipHarness";
-import { useTimelineUIStore } from "../../../../stores/timeline/TimelineUIStore";
+import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
 
 beforeAll(installPointerEvent);
 

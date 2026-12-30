@@ -1,0 +1,146 @@
+{
+  "name": "@nodetool-ai/jsscript-editor",
+  "version": "0.8.21",
+  "private": true,
+  "description": "JavaScript source, typed ports and script settings for React",
+  "type": "module",
+  "sideEffects": false,
+  "nodetool": {
+    "layer": "F3"
+  },
+  "engines": {
+    "node": "24.22.1"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "nodetool-dev": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./store": {
+      "nodetool-dev": "./src/JsScriptStore.ts",
+      "types": "./dist/JsScriptStore.d.ts",
+      "import": "./dist/JsScriptStore.js",
+      "default": "./dist/JsScriptStore.js"
+    },
+    "./merge": {
+      "nodetool-dev": "./src/merge.ts",
+      "types": "./dist/merge.d.ts",
+      "import": "./dist/merge.js",
+      "default": "./dist/merge.js"
+    },
+    "./live": {
+      "nodetool-dev": "./src/jsScriptLiveSession.ts",
+      "types": "./dist/jsScriptLiveSession.d.ts",
+      "import": "./dist/jsScriptLiveSession.js",
+      "default": "./dist/jsScriptLiveSession.js"
+    },
+    "./sync": {
+      "nodetool-dev": "./src/sync.ts",
+      "types": "./dist/sync.d.ts",
+      "import": "./dist/sync.js",
+      "default": "./dist/sync.js"
+    },
+    "./locales": {
+      "nodetool-dev": "./src/locales.ts",
+      "types": "./dist/locales.d.ts",
+      "import": "./dist/locales.js",
+      "default": "./dist/locales.js"
+    },
+    "./withTypingSafeValue": {
+      "nodetool-dev": "./src/withTypingSafeValue.tsx",
+      "types": "./dist/withTypingSafeValue.d.ts",
+      "import": "./dist/withTypingSafeValue.js",
+      "default": "./dist/withTypingSafeValue.js"
+    },
+    "./JsScriptEditorPane": {
+      "nodetool-dev": "./src/JsScriptEditorPane.tsx",
+      "types": "./dist/JsScriptEditorPane.d.ts",
+      "import": "./dist/JsScriptEditorPane.js",
+      "default": "./dist/JsScriptEditorPane.js"
+    },
+    "./JsScriptSettingsPanel": {
+      "nodetool-dev": "./src/JsScriptSettingsPanel.tsx",
+      "types": "./dist/JsScriptSettingsPanel.d.ts",
+      "import": "./dist/JsScriptSettingsPanel.js",
+      "default": "./dist/JsScriptSettingsPanel.js"
+    },
+    "./JsScriptPortsEditor": {
+      "nodetool-dev": "./src/JsScriptPortsEditor.tsx",
+      "types": "./dist/JsScriptPortsEditor.d.ts",
+      "import": "./dist/JsScriptPortsEditor.js",
+      "default": "./dist/JsScriptPortsEditor.js"
+    },
+    "./JsScriptSecretsEditor": {
+      "nodetool-dev": "./src/JsScriptSecretsEditor.tsx",
+      "types": "./dist/JsScriptSecretsEditor.d.ts",
+      "import": "./dist/JsScriptSecretsEditor.js",
+      "default": "./dist/JsScriptSecretsEditor.js"
+    },
+    "./gradeJsScriptTests": {
+      "nodetool-dev": "./src/gradeJsScriptTests.ts",
+      "types": "./dist/gradeJsScriptTests.d.ts",
+      "import": "./dist/gradeJsScriptTests.js",
+      "default": "./dist/gradeJsScriptTests.js"
+    },
+    "./jsScriptBodyContract": {
+      "nodetool-dev": "./src/jsScriptBodyContract.ts",
+      "types": "./dist/jsScriptBodyContract.d.ts",
+      "import": "./dist/jsScriptBodyContract.js",
+      "default": "./dist/jsScriptBodyContract.js"
+    },
+    "./jsScriptRunGates": {
+      "nodetool-dev": "./src/jsScriptRunGates.ts",
+      "types": "./dist/jsScriptRunGates.d.ts",
+      "import": "./dist/jsScriptRunGates.js",
+      "default": "./dist/jsScriptRunGates.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node ../../scripts/build-typescript-workspace.mjs",
+    "test": "node ../../scripts/run-vitest.mjs run",
+    "lint": "node ../../scripts/run-tsc.mjs --noEmit"
+  },
+  "dependencies": {
+    "@nodetool-ai/ui": "*",
+    "@nodetool-ai/editor-kit": "*",
+    "@nodetool-ai/protocol": "*",
+    "@nodetool-ai/document-client": "*"
+  },
+  "peerDependencies": {
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "@mui/material": "^7.3.11",
+    "@emotion/react": "^11.14.0",
+    "@emotion/styled": "^11.14.1",
+    "zustand": "^5.0.14",
+    "@tanstack/react-query": "^5.101.0",
+    "i18next": "^26.5.2",
+    "react-i18next": "^17.1.0",
+    "@mui/icons-material": "^7.3.11",
+    "@monaco-editor/react": "^4.7.0",
+    "monaco-editor": "^0.55.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "vitest": "^5.0.1",
+    "@testing-library/react": "^16.3.2",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@nodetool-ai/editor-host-memory": "*",
+    "@nodetool-ai/editor-host-server": "*"
+  },
+  "peerDependenciesMeta": {
+    "@tanstack/react-query": {
+      "optional": true
+    }
+  }
+}

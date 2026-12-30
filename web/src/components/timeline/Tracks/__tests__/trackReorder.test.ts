@@ -1,6 +1,6 @@
 import { describe, it, expect } from "@jest/globals";
 import type { TimelineTrack } from "@nodetool-ai/timeline";
-import { computeReorderedTrackIds } from "../trackReorder";
+import { computeReorderedTrackIds } from "@nodetool-ai/timeline-editor/components/Tracks/trackReorder";
 
 type T = Pick<TimelineTrack, "id" | "type">;
 

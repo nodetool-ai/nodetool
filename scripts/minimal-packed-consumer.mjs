@@ -163,6 +163,10 @@ export async function packedConsumer(packageName, output, { guard = true, baseli
   }
   return report;
 }
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+const main = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (main && process.argv[2] === "--editor") {
+  const { editorPackedConsumer } = await import("./editor-packed-consumer.mjs");
+  await editorPackedConsumer(process.argv.slice(3));
+} else if (main) {
   process.stdout.write(`${JSON.stringify(await packedConsumer(process.argv[2] ?? "@nodetool-ai/server-minimal", resolve(process.argv[3] ?? mkdtempSync(join(tmpdir(), "nodetool-minimal-"))), { guard: !process.argv.includes("--baseline"), exerciseRemoval: process.argv.includes("--exercise-removal"), installPacks: process.argv.flatMap((arg, index) => arg === "--install-pack" ? [process.argv[index + 1]] : []), features: process.argv.flatMap((arg, index) => arg === "--feature" ? [process.argv[index + 1]] : []), baselineReport: process.argv.includes("--baseline-report") ? process.argv[process.argv.indexOf("--baseline-report") + 1] : undefined }), null, 2)}\n`);
 }

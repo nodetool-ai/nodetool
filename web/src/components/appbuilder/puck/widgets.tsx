@@ -49,7 +49,7 @@ import { useWidgetRuntime, WidgetBindingMode } from "./useWidgetRuntime";
 import { useBindingRef, useBindingValue } from "../runtime/AppRuntimeContext";
 import TemplateTextInput from "./TemplateTextInput";
 import { useResolvedMediaUri } from "../../../hooks/useResolvedMediaUri";
-import { downloadResolvedMedia } from "../../storyboard/shotMediaDownload";
+import { downloadResolvedMedia } from "../../../editor_host/storyboard/shotMediaDownload";
 import {
   isNumber,
   isObjectLike,

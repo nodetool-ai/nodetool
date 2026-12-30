@@ -14,8 +14,8 @@ import mockTheme from "../../../../../__mocks__/themeMock";
 import {
   TimelineProvider,
   createTimelineInstance
-} from "../../../../../stores/timeline/TimelineInstance";
-import { HarmonyPanel } from "../HarmonyPanel";
+} from "../../../../../editor_host/timeline/TimelineInstance";
+import { HarmonyPanel } from "../../../../../editor_host/timeline/components/daw/harmony/HarmonyPanel";
 
 jest.mock("../harmony.css", () => ({}));
 

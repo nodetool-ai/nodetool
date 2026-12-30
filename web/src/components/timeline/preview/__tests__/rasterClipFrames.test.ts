@@ -1,8 +1,8 @@
 import { DEFAULT_MODEL3D_STYLE, makeClip } from "@nodetool-ai/timeline";
 
 import { stub } from "../../../../test-utils/doubles";
-import type { Model3DFrameRequest } from "../../Tracks/model3dClipFrames";
-import { BitmapFrameScope } from "../BitmapFrameScope";
+import type { Model3DFrameRequest } from "@nodetool-ai/timeline-editor/components/Tracks/model3dClipFrames";
+import { BitmapFrameScope } from "@nodetool-ai/timeline-editor/components/preview/BitmapFrameScope";
 
 const setLayers = jest.fn();
 const render = jest.fn();
@@ -32,7 +32,7 @@ const resolveAnimatedLayerProps = jest.fn(
   })
 );
 
-jest.mock("../gpu/canvas2dCompositor", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/preview/gpu/canvas2dCompositor", () => ({
   Canvas2DCompositor: jest.fn().mockImplementation(() => ({
     init: jest.fn().mockResolvedValue({ ok: true }),
     resize: jest.fn(),
@@ -49,14 +49,14 @@ jest.mock("@nodetool-ai/timeline/render", () => ({
   resolveTextStaggerContext: jest.fn(() => null)
 }));
 
-jest.mock("../textRender", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/preview/textRender", () => ({
   TextRasterizer: jest.fn().mockImplementation(() => ({
     rasterize: rasterizeText,
     dispose: jest.fn()
   }))
 }));
 
-jest.mock("../shapeRender", () =>
+jest.mock("@nodetool-ai/timeline-editor/components/preview/shapeRender", () =>
   jest
     .requireActual("../../../../test-utils/timelineRasterizerMocks")
     .shapeRasterizerMock()
@@ -73,14 +73,14 @@ const drawModel3DClipFrames = jest.fn(
   ) => frames.map((_frame, index) => draw(model3dCanvas, index))
 );
 
-jest.mock("../../Tracks/model3dClipFrames", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/Tracks/model3dClipFrames", () => ({
   drawModel3DClipFrames: (...args: unknown[]) =>
     (drawModel3DClipFrames as unknown as (...a: unknown[]) => unknown)(...args),
   model3dSourceTimeSec: (_clip: unknown, timelineTimeMs: number) =>
     timelineTimeMs / 1000
 }));
 
-import { renderRasterClipFrames } from "../rasterClipFrames";
+import { renderRasterClipFrames } from "../../../../editor_host/timeline/components/preview/rasterClipFrames";
 
 describe("renderRasterClipFrames", () => {
   beforeEach(() => {

@@ -11,7 +11,7 @@ import React, { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
 import { FlexColumn, GAP, Text } from "../../ui_primitives";
-import { useSketchStore } from "../../sketch/state/useSketchStore";
+import { useSketchStore } from "../../../editor_host/sketch/stores/SketchInstance";
 import { OptionCardGrid } from "../OptionCardGrid";
 import { USE_CASE_CARDS, findUseCase } from "./useCases";
 

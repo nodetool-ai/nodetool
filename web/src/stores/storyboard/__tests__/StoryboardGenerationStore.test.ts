@@ -19,7 +19,7 @@ jest.mock("../../../lib/websocket/GlobalWebSocketManager", () => ({
   }
 }));
 
-jest.mock("../timelineSync", () => ({
+jest.mock("../../../editor_host/storyboardTimelineSync", () => ({
   syncShotClipToTimeline: jest.fn().mockResolvedValue(false)
 }));
 
@@ -31,21 +31,21 @@ import {
   __handleShotJobMessageForTests,
   __resetStoryboardSubscriptionsForTests,
   type DirectShotJobContext
-} from "../StoryboardGenerationStore";
+} from "../../../editor_host/storyboard/StoryboardGenerationStore";
 import { asMock } from "../../../test-utils/doubles";
 import { globalWebSocketManager } from "../../../lib/websocket/GlobalWebSocketManager";
 import {
   __resetRenderBatchQueueForTests,
   runRenderBatch
-} from "../../../hooks/storyboard/renderBatchQueue";
+} from "../../../editor_host/storyboard/renderBatchQueue";
 import type { BoardRenderContext, Shot } from "@nodetool-ai/protocol";
 import { isVersionStale } from "@nodetool-ai/protocol";
 import {
   compileProductionCandidates,
   type CompiledProductionCandidate
 } from "@nodetool-ai/timeline";
-import { useStoryboardStore } from "../StoryboardStore";
-import { syncShotClipToTimeline } from "../timelineSync";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
+import { syncShotClipToTimeline } from "../../../editor_host/storyboardTimelineSync";
 import { useNotificationStore } from "../../NotificationStore";
 
 const BOARD = "board-t";

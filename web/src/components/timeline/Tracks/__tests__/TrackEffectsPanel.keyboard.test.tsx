@@ -7,8 +7,8 @@ import mockTheme from "../../../../__mocks__/themeMock";
 import {
   TimelineProvider,
   createTimelineInstance
-} from "../../../../stores/timeline/TimelineInstance";
-import { TrackEffectsPanel } from "../TrackEffectsPanel";
+} from "../../../../editor_host/timeline/TimelineInstance";
+import { TrackEffectsPanel } from "@nodetool-ai/timeline-editor/views/Tracks/TrackEffectsPanel";
 
 function setup() {
   const instance = createTimelineInstance();

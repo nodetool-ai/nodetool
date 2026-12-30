@@ -28,12 +28,12 @@ jest.mock("../../../../trpc/client", () => ({
   }
 }));
 
-jest.mock("../../../sketch/SketchRenderer", () => ({
+jest.mock("../../../../editor_host/sketch/components/SketchRenderer", () => ({
   __esModule: true,
   default: () => <div data-testid="sketch-renderer" />
 }));
 
-jest.mock("../../../timeline/TimelineRenderer", () => ({
+jest.mock("../../../../editor_host/timeline/components/TimelineRenderer", () => ({
   __esModule: true,
   default: () => <div data-testid="timeline-renderer" />
 }));

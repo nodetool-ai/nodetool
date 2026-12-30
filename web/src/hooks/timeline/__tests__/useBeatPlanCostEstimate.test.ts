@@ -5,7 +5,7 @@ import { STUDIO_CLIP_MODELS } from "../../../studio/curatedModels";
 import {
   plannedClipFields,
   summarizeBeatPlanCost
-} from "../useBeatPlanCostEstimate";
+} from "../../../editor_host/timeline/hooks/useBeatPlanCostEstimate";
 
 /**
  * PRD § 8.3: the cost line beside `Generate` prices the click that has not

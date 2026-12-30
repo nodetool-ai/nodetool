@@ -3,15 +3,15 @@ import { act } from "react";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 import type { TimelineClip } from "@nodetool-ai/timeline";
 import type { Shot } from "@nodetool-ai/protocol";
-import { useAssembleTimeline } from "../useAssembleTimeline";
+import { useAssembleTimeline } from "../../../editor_host/storyboard/useAssembleTimeline";
 import {
   useStoryboardStore,
   type StoryboardBoard
-} from "../../../stores/storyboard/StoryboardStore";
+} from "../../../editor_host/storyboard/StoryboardStore";
 import {
   useScriptStore,
   type ScriptTake
-} from "../../../stores/script/ScriptStore";
+} from "../../../editor_host/script/ScriptStore";
 import {
   useWorkspaceTabsStore,
   isTabInScope

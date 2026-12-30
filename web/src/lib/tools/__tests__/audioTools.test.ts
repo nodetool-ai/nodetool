@@ -8,8 +8,8 @@ import {
   setAudioAgentHandler,
   type AudioAgentHandler,
   type AudioSnapshot
-} from "../../../components/audio_editor/audioAgentBridge";
-import { AUDIO_EFFECTS } from "../../../components/audio_editor/audioEffects";
+} from "../../../editor_host/audioAgentBridge";
+import { AUDIO_EFFECTS } from "@nodetool-ai/audio-editor/audioEffects";
 import "../builtin/audio";
 
 const ASSET_ID = "audio-1";

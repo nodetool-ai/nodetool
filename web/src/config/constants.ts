@@ -18,8 +18,7 @@ export const BUILD_NUMBER =
 // One hover delay for every tooltip in the app. The theme applies it to every
 // MUI Tooltip (see ThemeNodetool), so a tooltip passes a delay only to wait
 // longer, as a long description does (TOOLTIP_DESCRIPTION_DELAY).
-export const TOOLTIP_ENTER_DELAY = 500;
-export const TOOLTIP_ENTER_NEXT_DELAY = 100;
+export { TOOLTIP_ENTER_DELAY, TOOLTIP_ENTER_NEXT_DELAY } from "@nodetool-ai/ui/tokens";
 export const TOOLTIP_DESCRIPTION_DELAY = 1000;
 
 // NOTIFICATIONS

@@ -3,7 +3,7 @@ import CodeOutlinedIcon from "@mui/icons-material/CodeOutlined";
 
 import isEqual from "../../utils/isEqual";
 import type { PropertyProps } from "../node/PropertyInput.types";
-import { useJsScripts } from "../../hooks/jsScript/useJsScripts";
+import { useJsScripts } from "../../editor_host/jsScript/useJsScripts";
 import DocumentPickerProperty from "./DocumentPickerProperty";
 
 const useAllJsScripts = () => useJsScripts();

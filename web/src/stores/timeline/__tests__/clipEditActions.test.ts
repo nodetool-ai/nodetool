@@ -2,7 +2,7 @@
  * Clip edit actions: scene merge, move clamp, duplicate, roll lock checks.
  */
 
-import { createTimelineStore } from "../TimelineStore";
+import { createTimelineStore } from "../../../editor_host/timeline/TimelineStore";
 import { makeClip, makeTrack, splitClip } from "@nodetool-ai/timeline";
 
 const track = (id: string, type: "video" | "audio", locked = false) => ({

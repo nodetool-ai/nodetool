@@ -942,6 +942,9 @@ describe("DaemonClient start on demand", () => {
     const error = await failure(DaemonClient.connect({ dataDir, identity: { kind: "trusted", name: "sidecar" }, daemonPath: binary }));
     expect(error.code).toBe(code);
     expect(error.details).toEqual(details);
+    if (code === "schema_too_new") {
+      expect(error.message).toContain(`(daemon: ${binary})`);
+    }
   });
 
   it("gives up with start_failed after five launches that report nothing", async () => {

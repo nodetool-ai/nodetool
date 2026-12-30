@@ -8,7 +8,8 @@
  */
 
 import React from "react";
-import { act, render } from "@testing-library/react";
+import { act } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../../__mocks__/themeMock";
 import { DEFAULT_MODEL3D_STYLE, makeClip, makeTrack } from "@nodetool-ai/timeline";
@@ -49,7 +50,7 @@ function modelClip(id: string, mediaType: "model3d" | "video"): TimelineClip {
 let mockClips: TimelineClip[] = [];
 let mockSelected = new Set<string>();
 
-jest.mock("../../../../stores/timeline/TimelineStore", () => {
+jest.mock("@nodetool-ai/timeline-editor/stores/TimelineStore", () => {
   const getState = () => ({
     tracks: [track],
     clips: mockClips,
@@ -61,10 +62,10 @@ jest.mock("../../../../stores/timeline/TimelineStore", () => {
   const useTimelineStore = <T,>(selector: (s: unknown) => T): T =>
     selector(getState());
   useTimelineStore.getState = getState;
-  return { useTimelineStore, useTimelineStoreApi: () => ({ getState }) };
+  return { ...jest.requireActual<typeof import("@nodetool-ai/timeline-editor/stores/TimelineStore")>("@nodetool-ai/timeline-editor/stores/TimelineStore"), useTimelineStore, useTimelineStoreApi: () => ({ getState }) };
 });
 
-jest.mock("../../../../stores/timeline/TimelinePlaybackStore", () => {
+jest.mock("@nodetool-ai/timeline-editor/stores/TimelinePlaybackStore", () => {
   const getState = () => ({
     currentTimeMs: 0,
     isPlaying: false,
@@ -74,32 +75,28 @@ jest.mock("../../../../stores/timeline/TimelinePlaybackStore", () => {
   const useTimelinePlaybackStore = <T,>(selector: (s: unknown) => T): T =>
     selector(getState());
   useTimelinePlaybackStore.getState = getState;
-  return { useTimelinePlaybackStore };
+  return { ...jest.requireActual<typeof import("@nodetool-ai/timeline-editor/stores/TimelinePlaybackStore")>("@nodetool-ai/timeline-editor/stores/TimelinePlaybackStore"), useTimelinePlaybackStore };
 });
 
-jest.mock("../../../../stores/timeline/TimelineUIStore", () => {
+jest.mock("@nodetool-ai/timeline-editor/stores/TimelineUIStore", () => {
   const getState = () => ({ selectedClipIds: mockSelected });
   const useTimelineUIStore = <T,>(selector: (s: unknown) => T): T =>
     selector(getState());
   useTimelineUIStore.getState = getState;
-  return { useTimelineUIStore };
+  return { ...jest.requireActual<typeof import("@nodetool-ai/timeline-editor/stores/TimelineUIStore")>("@nodetool-ai/timeline-editor/stores/TimelineUIStore"), useTimelineUIStore };
 });
 
-jest.mock("../../../../stores/timeline/useTimelineHistoryBatch", () => ({
+jest.mock("@nodetool-ai/timeline-editor/stores/useTimelineHistoryBatch", () => ({
   useTimelineHistoryBatch: () => ({ begin: jest.fn(), end: jest.fn() })
 }));
 
-jest.mock("../../../../stores/AssetStore", () => {
-  const getState = () => ({
-    get: async (id: string) => ({ id, get_url: `blob:${id}` })
-  });
-  const useAssetStore = <T,>(selector: (s: unknown) => T): T =>
-    selector(getState());
-  useAssetStore.getState = getState;
-  return { useAssetStore };
+jest.mock("@nodetool-ai/editor-kit/host", () => {
+  const actual = jest.requireActual<typeof import("@nodetool-ai/editor-kit/host")>("@nodetool-ai/editor-kit/host");
+  const media = { get: async (id: string) => ({ id, get_url: "blob:" + id }) };
+  return { ...actual, useHost: () => ({ ...actual.useHost(), media }) };
 });
 
-jest.mock("../gpu/createCompositor", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/preview/gpu/createCompositor", () => ({
   createCompositor: jest.fn().mockResolvedValue({
     backend: "canvas2d",
     init: { ok: true },
@@ -115,7 +112,7 @@ jest.mock("../gpu/createCompositor", () => ({
   })
 }));
 
-jest.mock("../TransformGizmoOverlay", () => ({
+jest.mock("@nodetool-ai/timeline-editor/views/preview/TransformGizmoOverlay", () => ({
   TransformGizmoOverlay: () => null
 }));
 
@@ -126,7 +123,7 @@ jest.mock("../TransformGizmoOverlay", () => ({
 let overlayMounts: Array<{ clipId: string; frameHeight: number }> = [];
 let publishPose: ((camera: ClipModel3DCamera | null) => void) | null = null;
 
-jest.mock("../Model3DOrbitOverlay", () => ({
+jest.mock("@nodetool-ai/timeline-editor/views/preview/Model3DOrbitOverlay", () => ({
   Model3DOrbitOverlay: (props: {
     clip: TimelineClip;
     frameHeight: number;
@@ -144,7 +141,7 @@ jest.mock("../Model3DOrbitOverlay", () => ({
 /** Records the style each frame() call is asked to draw. */
 const framedCameras: ClipModel3DCamera[] = [];
 
-jest.mock("../Model3DLayerSource", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/preview/Model3DLayerSource", () => ({
   Model3DLayerSource: jest.fn().mockImplementation(() => ({
     revive: jest.fn(),
     frame: (layer: { model3dStyle?: { camera: ClipModel3DCamera } }) => {
@@ -164,11 +161,11 @@ const rasterizer = () =>
     dispose: jest.fn()
   }));
 
-jest.mock("../captionRender", () => ({ CaptionRasterizer: rasterizer() }));
-jest.mock("../textRender", () => ({ TextRasterizer: rasterizer() }));
-jest.mock("../shapeRender", () => ({ ShapeRasterizer: rasterizer() }));
+jest.mock("@nodetool-ai/timeline-editor/components/preview/captionRender", () => ({ CaptionRasterizer: rasterizer() }));
+jest.mock("@nodetool-ai/timeline-editor/components/preview/textRender", () => ({ TextRasterizer: rasterizer() }));
+jest.mock("@nodetool-ai/timeline-editor/components/preview/shapeRender", () => ({ ShapeRasterizer: rasterizer() }));
 
-import { PreviewCompositor } from "../PreviewCompositor";
+import { PreviewCompositor } from "@nodetool-ai/timeline-editor/views/preview/PreviewCompositor";
 
 async function mountPreview() {
   const view = render(
@@ -184,6 +181,15 @@ async function mountPreview() {
 }
 
 describe("PreviewCompositor — the orbit overlay", () => {
+  beforeAll(() => {
+    jest.spyOn(HTMLMediaElement.prototype, "pause").mockImplementation(() => undefined);
+    jest.spyOn(HTMLMediaElement.prototype, "load").mockImplementation(() => undefined);
+  });
+
+  afterAll(() => {
+    jest.restoreAllMocks();
+  });
+
   beforeEach(() => {
     overlayMounts = [];
     framedCameras.length = 0;

@@ -12,7 +12,7 @@ import {
   HorizontalRuleNode,
   $createHorizontalRuleNode,
   $isHorizontalRuleNode
-} from "../HorizontalRuleNode";
+} from "@nodetool-ai/document-editor/text";
 
 const makeEditor = (): LexicalEditor =>
   createEditor({

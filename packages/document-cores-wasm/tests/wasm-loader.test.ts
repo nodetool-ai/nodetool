@@ -148,6 +148,28 @@ describe("document-cores-wasm stateless evaluators (ASTRA-DOC-BE-54)", () => {
 });
 
 describe("document-cores-wasm transient load failure recovery (ASTRA-DOC-BE-55)", () => {
+  it("shares the default loader between root and kind imports without caching private bytes", async () => {
+    const bytes = readFileSync(resolve(WASM_DIR, "script.wasm"));
+    const readFile = vi.fn(async () => bytes);
+    vi.doMock("node:fs/promises", () => ({ readFile }));
+    try {
+      const script = await import("../src/script.js");
+      const root = await import("../src/index.js");
+      expect(script.loadScriptWasmCore).toBe(root.loadScriptWasmCore);
+      expect(script.NT_DOC_STATUS).toBe(root.NT_DOC_STATUS);
+      expect(readFile).not.toHaveBeenCalled();
+
+      const privateCore = await script.loadScriptWasmCore({ wasmBinary: bytes });
+      expect(privateCore.backend).toBe("wasm");
+      expect(readFile).not.toHaveBeenCalled();
+      await Promise.all([script.loadScriptWasmCore(), root.loadScriptWasmCore()]);
+      await script.loadScriptWasmCore();
+      expect(readFile).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.doUnmock("node:fs/promises");
+    }
+  });
+
   it.skipIf(!hasWasm("smoke"))(
     "clears cached loader promise after rejection so the next retry succeeds",
     async () => {

@@ -10,7 +10,7 @@ jest.mock("../../../trpc/client", () => ({
   trpcClient: {}
 }));
 
-import BoardLineageChip from "../BoardLineageChip";
+import BoardLineageChip from "../../../editor_host/storyboard/BoardLineageChip";
 import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
 
 /** Answer each `storyboards.get` by id, so the chip's two queries differ. */

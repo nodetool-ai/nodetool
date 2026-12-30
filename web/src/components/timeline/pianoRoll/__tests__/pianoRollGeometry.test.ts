@@ -21,7 +21,7 @@ import {
   xToTick,
   yToPitch,
   type PianoRollGeometry
-} from "../pianoRollGeometry";
+} from "../../../../editor_host/timeline/components/pianoRoll/pianoRollGeometry";
 
 const geometry: PianoRollGeometry = {
   pxPerTick: 0.1,

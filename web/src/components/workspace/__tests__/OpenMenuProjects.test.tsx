@@ -37,7 +37,7 @@ jest.mock("../newDocumentCatalog", () => ({
   })
 }));
 
-jest.mock("../../../hooks/storyboard/useStoryboards", () => ({
+jest.mock("../../../editor_host/storyboard/useStoryboards", () => ({
   useExampleStoryboards: () => ({ data: undefined, isLoading: false })
 }));
 

@@ -23,7 +23,7 @@ import {
 } from "../ui_primitives";
 import type { DocumentBarRender } from "../ui_primitives";
 import { DocumentSaveButton, explicitSaveStatus } from "./documentBarParts";
-import { arrayBufferToBase64 } from "../audio_editor/audioSample";
+import { arrayBufferToBase64 } from "@nodetool-ai/editor-kit/audioSample";
 import { isMac } from "../../utils/platform";
 import isEqual from "../../utils/isEqual";
 import {

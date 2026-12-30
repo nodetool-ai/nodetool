@@ -11,7 +11,7 @@ import {
   useScriptStore,
   type ScriptTake,
   type VoiceBinding
-} from "../../../stores/script/ScriptStore";
+} from "../../../editor_host/script/ScriptStore";
 import type { DocumentBarRender } from "../../ui_primitives";
 
 jest.mock("../../../trpc/client", () => ({
@@ -21,11 +21,11 @@ jest.mock("../../../trpc/client", () => ({
   trpcClient: {}
 }));
 
-jest.mock("../StoryboardLinkControl", () =>
+jest.mock("../../../editor_host/script/StoryboardLinkControl", () =>
   jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
 );
 
-import ScriptDocumentPane from "../ScriptDocumentPane";
+import ScriptDocumentPane from "../../../editor_host/script/ScriptDocumentPane";
 
 const SCRIPT_ID = "script-primary-action";
 const VOICE: VoiceBinding = {

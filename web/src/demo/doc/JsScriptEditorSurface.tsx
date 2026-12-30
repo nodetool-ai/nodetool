@@ -4,9 +4,9 @@ import {
   FlexRow,
   SPACING
 } from "../../components/ui_primitives";
-import JsScriptEditorPane from "../../components/jsScript/JsScriptEditorPane";
-import JsScriptRunConsole from "../../components/jsScript/JsScriptRunConsole";
-import JsScriptSettingsPanel from "../../components/jsScript/JsScriptSettingsPanel";
+import JsScriptEditorPane from "@nodetool-ai/jsscript-editor/JsScriptEditorPane";
+import JsScriptRunConsole from "../../editor_host/jsScript/JsScriptRunConsole";
+import JsScriptSettingsPanel from "@nodetool-ai/jsscript-editor/JsScriptSettingsPanel";
 
 interface JsScriptEditorSurfaceProps {
   scriptId: string;

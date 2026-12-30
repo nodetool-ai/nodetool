@@ -19,6 +19,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const SRC = join(__dirname, "..");
+const UI = join(SRC, "../../packages/ui/src/ui_primitives");
 
 /** The primitives that take a locator and resolve it before setting `src`. */
 const LOCATOR_PRIMITIVES = ["ResponsiveImage", "VideoPlayer", "AudioPlayback"];
@@ -58,14 +59,14 @@ const INVENTORY: Surface[] = [
   { surface: "chat media", file: "components/chat/composer/FilePreview.tsx", via: "locator" },
   { surface: "chat media", file: "components/chat/message/toolResults/SearchResults.tsx", via: "locator" },
   // Storyboard cards
-  { surface: "storyboard cards", file: "components/storyboard/ShotCard.tsx", via: "locator" },
-  { surface: "storyboard cards", file: "components/storyboard/ShotTakesGallery.tsx", via: "locator" },
-  { surface: "storyboard cards", file: "components/storyboard/EntityTilesField.tsx", via: "locator" },
-  { surface: "storyboard cards", file: "components/storyboard/BeatReferenceCard.tsx", via: "locator" },
+  { surface: "storyboard cards", file: "editor_host/storyboard/ShotCard.tsx", via: "locator" },
+  { surface: "storyboard cards", file: "editor_host/storyboard/ShotTakesGallery.tsx", via: "locator" },
+  { surface: "storyboard cards", file: "editor_host/storyboard/EntityTilesField.tsx", via: "locator" },
+  { surface: "storyboard cards", file: "editor_host/storyboard/BeatReferenceCard.tsx", via: "locator" },
   // Sketch layers
-  { surface: "sketch layers", file: "components/sketch/LayerItem.tsx", via: "locator" },
+  { surface: "sketch layers", file: "../../packages/sketch-editor/src/components/LayerItem.tsx", via: "resolver" },
   // Script shot chips
-  { surface: "script shot chips", file: "components/script/ScriptShotChip.tsx", via: "locator" },
+  { surface: "script shot chips", file: "../../packages/script-editor/src/ScriptShotChip.tsx", via: "resolver" },
   // Node previews
   { surface: "node previews", file: "components/node/ImageRefPreview.tsx", via: "resolver" },
   { surface: "node previews", file: "components/node_types/ContentCardBody.tsx", via: "resolver" },
@@ -107,6 +108,13 @@ describe("media resolution boundary", () => {
     } else {
       const usesResolver = RESOLVERS.some((name) => source.includes(name));
       expect(usesResolver).toBe(true);
+      if (file.startsWith("../../packages/")) {
+        expect(source).toContain("@nodetool-ai/editor-kit/media");
+        const resolved = source.match(/const (\w+) = useResolvedMediaUri\(/);
+        expect(resolved).not.toBeNull();
+        expect(source).toContain("<ResponsiveImage");
+        expect(source).toContain(`src={${resolved?.[1]}}`);
+      }
     }
   });
 
@@ -128,9 +136,11 @@ describe("locator-aware primitives", () => {
       const source = read(`components/ui_primitives/${name}.tsx`);
       expect(source).toContain("useResolvedMediaUri");
       expect(source).toContain("locator");
-      // `src` is branded, so a caller cannot slip a raw locator past the
-      // compiler on the non-locator branch.
-      expect(source).toContain("ResolvedMediaUrl");
+      expect(source).toContain("@nodetool-ai/ui/media");
+      const primitive = readFileSync(join(UI, name + ".tsx"), "utf8");
+      expect(primitive).toContain("src?: ResolvedMediaUrl");
+      expect(primitive).not.toContain("locator?:");
+      expect(primitive).not.toContain("useResolvedMediaUri");
     }
   );
 });

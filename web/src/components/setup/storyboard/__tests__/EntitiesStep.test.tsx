@@ -59,7 +59,7 @@ jest.mock("../../../../lib/websocket/rpcRequest", () => ({
 jest.mock("../../../../utils/modelUnitPricing", () => ({
   getModelUnitPrice: (...args: unknown[]) => getModelUnitPrice(...args)
 }));
-jest.mock("../../../../hooks/storyboard/useDefaultStillModel", () => ({
+jest.mock("../../../../editor_host/storyboard/useDefaultStillModel", () => ({
   useDefaultStillModel: jest.fn()
 }));
 const imageModels: unknown[] = [];
@@ -122,7 +122,7 @@ jest.mock("../../../assets/AssetViewer", () => ({
   )
 }));
 
-import { useStoryboardStore } from "../../../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore } from "../../../../editor_host/storyboard/StoryboardStore";
 import { EntitiesStep, shotTitle } from "../EntitiesStep";
 import { MediaGalleryProvider } from "../../MediaGallery";
 import { clearSetupReports } from "../setupChoices";

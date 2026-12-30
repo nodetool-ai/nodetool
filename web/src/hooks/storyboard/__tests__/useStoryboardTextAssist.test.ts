@@ -1,9 +1,9 @@
 import { act, renderHook } from "@testing-library/react";
 
 import useGlobalChatStore from "../../../stores/GlobalChatStore";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
-import { useStoryboardTextAssist } from "../useStoryboardTextAssist";
-import type { AssistRequest } from "../../../components/storyboard/text/storyboardTextAssist";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
+import { useStoryboardTextAssist } from "../../../editor_host/storyboard/useStoryboardTextAssist";
+import type { AssistRequest } from "../../../editor_host/storyboard/text/storyboardTextAssist";
 
 const mockRpcRequest = jest.fn();
 jest.mock("../../../lib/websocket/rpcRequest", () => ({

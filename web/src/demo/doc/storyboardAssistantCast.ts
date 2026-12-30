@@ -16,7 +16,7 @@
  */
 import type { Screenplay, Shot } from "@nodetool-ai/protocol";
 
-import { blankStoryboardFields } from "../../stores/storyboard/StoryboardStore";
+import { blankStoryboardFields } from "../../editor_host/storyboard/StoryboardStore";
 import { PROVIDER_IDS } from "../../stores/ApiTypes";
 import { STORYBOARD_STILLS } from "../assets/storyboardStills";
 import {

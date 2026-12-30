@@ -10,7 +10,7 @@ import type {
 import { tabId, useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
 import { useAssetById } from "../../serverState/useAssetById";
 import AudioViewer from "../asset_viewer/AudioViewer";
-import AudioSampleEditor from "../audio_editor/AudioSampleEditor";
+import AudioSampleEditor from "../../editor_host/AudioSampleEditor";
 import {
   Box,
   FlexColumn,

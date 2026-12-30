@@ -3,9 +3,9 @@
  */
 import React from "react";
 import { act, renderHook } from "@testing-library/react";
-import type { ScriptTake } from "../../../stores/script/ScriptStore";
+import type { ScriptTake } from "../../../editor_host/script/ScriptStore";
 
-jest.mock("../../script/useScriptServerSync", () => ({
+jest.mock("../../../editor_host/script/useScriptServerSync", () => ({
   useScriptServerSync: () => "ready"
 }));
 jest.mock("../../../trpc/client", () => ({
@@ -17,14 +17,14 @@ jest.mock("../../../trpc/client", () => ({
   trpcClient: {}
 }));
 
-import { useScriptStore } from "../../../stores/script/ScriptStore";
+import { useScriptStore } from "../../../editor_host/script/ScriptStore";
 import {
   createTimelineInstance,
   TimelineProvider
-} from "../../../stores/timeline/TimelineInstance";
-import { timelineTemporalOf } from "../../../stores/timeline/TimelineStore";
-import { isTimelineReconciledLive } from "../../../stores/script/liveTimelineLinks";
-import { useLinkedScriptId, useLinkedScriptSync } from "../useLinkedScript";
+} from "../../../editor_host/timeline/TimelineInstance";
+import { timelineTemporalOf } from "../../../editor_host/timeline/TimelineStore";
+import { isTimelineReconciledLive } from "../../../editor_host/script/liveTimelineLinks";
+import { useLinkedScriptId, useLinkedScriptSync } from "../../../editor_host/timelineScript";
 
 const take = (id: string, durationMs: number, text: string): ScriptTake => ({
   id,

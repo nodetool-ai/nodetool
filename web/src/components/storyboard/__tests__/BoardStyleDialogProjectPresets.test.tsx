@@ -6,7 +6,7 @@ import { ThemeProvider } from "@mui/material/styles";
 import type { Entity } from "@nodetool-ai/protocol";
 
 import mockTheme from "../../../__mocks__/themeMock";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 
 const projectEntities: Entity[] = [
   {
@@ -37,7 +37,7 @@ jest.mock("../../../serverState/useStylePresets", () => ({
   })
 }));
 
-import BoardStyleDialog from "../BoardStyleDialog";
+import BoardStyleDialog from "../../../editor_host/storyboard/BoardStyleDialog";
 
 const BOARD_ID = "board-a";
 

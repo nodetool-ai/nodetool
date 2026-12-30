@@ -10,11 +10,11 @@ jest.mock("../useWidgetRuntime", () => ({
   useWidgetRuntime: () => ({ value: boundValue, designMode: false })
 }));
 
-jest.mock("../../../../hooks/storyboard/useStoryboardServerSync", () => ({
+jest.mock("../../../../editor_host/storyboard/useStoryboardServerSync", () => ({
   useStoryboardServerSync: () => "ready"
 }));
 
-jest.mock("../../../storyboard/StoryboardBoard", () => ({
+jest.mock("../../../../editor_host/storyboard/StoryboardBoard", () => ({
   __esModule: true,
   default: ({ boardId, readOnly }: { boardId: string; readOnly?: boolean }) => (
     <div data-testid="board">{`${boardId}:${String(readOnly)}`}</div>

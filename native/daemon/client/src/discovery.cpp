@@ -746,7 +746,7 @@ Result<Connected> discover(const DiscoveryInput& input) {
         if (kind == "schema_too_new") {
             return Error{Errc::SchemaMismatch,
                          "Update this app. The database is at " + text(result, "database") + " and this app writes " +
-                             text(result, "daemon") + ".",
+                             text(result, "daemon") + " (daemon: " + binary.value().string() + ").",
                          "schema_too_new"};
         }
         if (kind == "migration_failed") {

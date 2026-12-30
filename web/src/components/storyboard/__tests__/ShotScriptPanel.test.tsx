@@ -18,7 +18,7 @@ const reprojectMock = jest.fn().mockResolvedValue({
   reprojectedShotIds: ["shot-1"],
   driftedShotIds: ["shot-1"]
 });
-jest.mock("../../../hooks/storyboard/useReprojectShots", () => ({
+jest.mock("../../../editor_host/storyboard/useReprojectShots", () => ({
   useReprojectShots: () => ({
     reproject: reprojectMock,
     reprojecting: false,
@@ -26,9 +26,9 @@ jest.mock("../../../hooks/storyboard/useReprojectShots", () => ({
   })
 }));
 
-import ShotScriptPanel from "../ShotScriptPanel";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
-import { useScriptStore } from "../../../stores/script/ScriptStore";
+import ShotScriptPanel from "../../../editor_host/ShotScriptPanel";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
+import { useScriptStore } from "../../../editor_host/script/ScriptStore";
 
 const BOARD = "board-1";
 const SCRIPT = "script-1";

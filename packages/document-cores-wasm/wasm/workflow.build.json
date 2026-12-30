@@ -18,6 +18,6 @@
     "workflow/workflow_core.cpp",
     "workflow/workflow_c_abi.cpp"
   ],
-  "wasmBytes": 765785,
-  "jsBytes": 16791
+  "wasmBytes": 766916,
+  "jsBytes": 15077
 }

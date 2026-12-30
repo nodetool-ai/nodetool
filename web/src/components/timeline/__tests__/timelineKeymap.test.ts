@@ -7,7 +7,7 @@ import {
   TIMELINE_KEYMAPS,
   TIMELINE_KEYBOARD_PRESETS,
   type KeyEventLike
-} from "../timelineKeymap";
+} from "@nodetool-ai/timeline-editor/components/timelineKeymap";
 
 const ev = (key: string, mods: Partial<KeyEventLike> = {}): KeyEventLike => ({
   key,

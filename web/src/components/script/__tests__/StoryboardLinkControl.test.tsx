@@ -9,7 +9,7 @@ jest.mock("../../../trpc/client", () => ({
   trpcClient: {}
 }));
 
-jest.mock("../../../hooks/script/useDeriveStoryboard", () => ({
+jest.mock("../../../editor_host/useDeriveStoryboard", () => ({
   useDeriveStoryboard: () => ({
     derive: jest.fn().mockResolvedValue({}),
     deriving: false,
@@ -17,8 +17,8 @@ jest.mock("../../../hooks/script/useDeriveStoryboard", () => ({
   })
 }));
 
-import StoryboardLinkControl from "../StoryboardLinkControl";
-import { useScriptStore } from "../../../stores/script/ScriptStore";
+import StoryboardLinkControl from "../../../editor_host/script/StoryboardLinkControl";
+import { useScriptStore } from "../../../editor_host/script/ScriptStore";
 
 const SCRIPT = "link-script";
 

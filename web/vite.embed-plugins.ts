@@ -1,9 +1,6 @@
 /**
- * Build plugins shared by the static demo pages the marketing site embeds
- * (vite.timeline-embed.config.ts, vite.node-editor-embed.config.ts). Each demo imports a slice of the app
- * whose static import graph reaches most of it, so a plain build writes
- * every lazy chunk the app has. These plugins keep the output to what the
- * demo loads.
+ * The node editor demo imports app modules that reach unrelated lazy chunks.
+ * Its Vite config uses these plugins to keep the static demo small.
  */
 import type { Plugin, Rollup } from "vite";
 

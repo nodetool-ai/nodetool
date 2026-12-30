@@ -13,7 +13,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { bundledFontFaceCss, BUNDLED_FONTS } from "@nodetool-ai/timeline";
 
-const CSS_PATH = join(__dirname, "..", "fonts.css");
+const CSS_PATH = join(__dirname, "..", "..", "..", "..", "..", "packages", "timeline-editor", "src", "fonts.css");
 
 describe("timeline fonts.css", () => {
   const css = readFileSync(CSS_PATH, "utf8");

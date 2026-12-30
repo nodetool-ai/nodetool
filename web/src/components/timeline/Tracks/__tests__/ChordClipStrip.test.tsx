@@ -9,9 +9,9 @@ import mockTheme from "../../../../__mocks__/themeMock";
 import {
   TimelineProvider,
   createTimelineInstance
-} from "../../../../stores/timeline/TimelineInstance";
-import { useTimelineLayoutStore } from "../../../../stores/timeline/TimelineLayoutStore";
-import { ChordClipStrip } from "../../daw/harmony/ChordClipStrip";
+} from "../../../../editor_host/timeline/TimelineInstance";
+import { useTimelineLayoutStore } from "../../../../editor_host/timeline/TimelineLayoutStore";
+import { ChordClipStrip } from "@nodetool-ai/timeline-editor/views/daw/harmony/ChordClipStrip";
 
 jest.mock("../../daw/harmony/harmony.css", () => ({}));
 

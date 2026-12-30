@@ -1,9 +1,9 @@
-import type { ClipThumbnail } from "../clipThumbnails";
+import type { ClipThumbnail } from "@nodetool-ai/timeline-editor/components/Tracks/clipThumbnails";
 import {
   beyondSourceFraction,
   clipSourceWindow,
   selectFilmstripCells
-} from "../filmstripCells";
+} from "@nodetool-ai/timeline-editor/components/Tracks/filmstripCells";
 
 /** 24 samples spread uniformly over a 23 s source: frame k at k seconds. */
 const thumbnails: ClipThumbnail[] = Array.from({ length: 24 }, (_, k) => ({

@@ -15,7 +15,7 @@ import {
   createDefaultLayer,
   type Layer,
   type SketchDocument
-} from "../../sketch/types";
+} from "@nodetool-ai/sketch-editor/model";
 import { isObjectLike, isString } from "../../../utils/typePredicates";
 import type { SketchPadBackground } from "./sketchPadOptions";
 

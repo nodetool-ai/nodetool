@@ -2,9 +2,9 @@ import {
   __setJobContextForTests,
   __resetGenerateClipSubscriptionsForTests,
   handleJobMessage
-} from "../useGenerateClip";
-import { useTimelineGenerationStore } from "../../../stores/timeline/TimelineGenerationStore";
-import { useTimelineStore } from "../../../stores/timeline/TimelineStore";
+} from "../../../editor_host/timeline/useGenerateClip";
+import { useTimelineGenerationStore } from "../../../editor_host/timeline/TimelineGenerationStore";
+import { useTimelineStore } from "../../../editor_host/timeline/TimelineStore";
 
 const makeClip = (id: string) => ({
   id,
@@ -33,10 +33,35 @@ describe("useGenerateClip concurrent resolution", () => {
     });
   });
 
+  it("does not clear a replacement job when a superseded subscription completes", async () => {
+    const store = useTimelineGenerationStore.getState();
+    const context = {
+      sequenceId: "seq-1",
+      clipId: "clip1",
+      workflowId: "wf",
+      selectedOutputNodeId: "out"
+    };
+    store.registerJob("clip1", "first", "wf", { timeline: useTimelineStore });
+    __setJobContextForTests("first", context);
+    await handleJobMessage("first", {
+      type: "output_update",
+      node_id: "out",
+      value: { asset_id: "superseded" },
+      job_id: "first",
+      workflow_id: "wf"
+    });
+    store.registerJob("clip1", "next", "wf", { timeline: useTimelineStore });
+    await handleJobMessage("first", {
+      type: "job_update", status: "completed", job_id: "first", workflow_id: "wf"
+    });
+    expect(store.getClipJobState("clip1", "seq-1")?.jobId).toBe("next");
+    expect(useTimelineStore.getState().clips[0]?.currentAssetId).toBeUndefined();
+  });
+
   it("resolves each concurrent job's own output asset and applies it to the clip", async () => {
     const store = useTimelineGenerationStore.getState();
-    store.registerJob("clip1", "A", "wf");
-    store.registerJob("clip2", "B", "wf");
+    store.registerJob("clip1", "A", "wf", { timeline: useTimelineStore });
+    store.registerJob("clip2", "B", "wf", { timeline: useTimelineStore });
     __setJobContextForTests("A", { clipId: "clip1", workflowId: "wf", selectedOutputNodeId: "out" });
     __setJobContextForTests("B", { clipId: "clip2", workflowId: "wf", selectedOutputNodeId: "out" });
 

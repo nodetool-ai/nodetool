@@ -1,3 +1,4 @@
+@layer vendor {
 .markdown-body {
   --base-size-4: 0.25rem;
   --base-size-8: 0.5rem;
@@ -1257,4 +1258,5 @@
 
 .markdown-body .highlight pre:has(+ .zeroclipboard-container) {
   min-height: 52px;
+}
 }

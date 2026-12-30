@@ -16,7 +16,7 @@ const sketchState = {
   document: { setup: { brief: "" } },
   setSetup: jest.fn()
 };
-jest.mock("../../sketch/state/useSketchStore", () => ({
+jest.mock("../../../editor_host/sketch/stores/SketchInstance", () => ({
   useSketchStore: (selector: (state: unknown) => unknown) =>
     selector(sketchState)
 }));

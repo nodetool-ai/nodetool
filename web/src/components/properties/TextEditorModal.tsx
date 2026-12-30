@@ -83,8 +83,8 @@ import {
   type VariableSyntax
 } from "../textEditor/templateVariables";
 
-import { codeHighlightTheme } from "../textEditor/codeHighlightTheme";
-import { codeHighlightTokenStyles } from "../textEditor/codeHighlightStyles";
+import { codeHighlightTheme } from "@nodetool-ai/document-editor/text";
+import { codeHighlightTokenStyles } from "@nodetool-ai/document-editor/text";
 
 const initialConfigTemplate = {
   namespace: "TextEditorModal",

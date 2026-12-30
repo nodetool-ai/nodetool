@@ -13,7 +13,7 @@ const mockAddFrame = jest.fn().mockResolvedValue(undefined);
 const mockCloseVideo = jest.fn();
 const mockSeekVideo = jest.fn().mockResolvedValue({ width: 1920, height: 1080 });
 
-jest.mock("../OffscreenVideoPool", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/render/OffscreenVideoPool", () => ({
   OffscreenVideoPool: jest.fn().mockImplementation(() => ({
     seek: mockSeekVideo,
     release: jest.fn(),
@@ -23,7 +23,7 @@ jest.mock("../OffscreenVideoPool", () => ({
 
 let reportFailure: ((failure: { stage: string; error: unknown }) => void) | undefined;
 
-jest.mock("../../preview/gpu/createCompositor", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/preview/gpu/createCompositor", () => ({
   createCompositor: jest.fn(
     async (
       _canvas: unknown,
@@ -81,7 +81,7 @@ jest.mock("mediabunny", () => {
   };
 });
 
-jest.mock("../renderAudio", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/render/renderAudio", () => ({
   renderTimelineAudio: jest.fn().mockResolvedValue(null)
 }));
 
@@ -93,7 +93,7 @@ const textBitmap = {
 
 const mockTextRasterize = jest.fn((..._args: unknown[]) => textBitmap);
 
-jest.mock("../../preview/textRender", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/preview/textRender", () => ({
   TextRasterizer: jest.fn().mockImplementation(() => ({
     rasterize: mockTextRasterize,
     windowOf: () => ({ x: 64, y: 32, width: 640, height: 128 }),
@@ -101,19 +101,19 @@ jest.mock("../../preview/textRender", () => ({
   }))
 }));
 
-jest.mock("../../preview/captionRender", () =>
+jest.mock("@nodetool-ai/timeline-editor/components/preview/captionRender", () =>
   jest
     .requireActual("../../../../test-utils/timelineRasterizerMocks")
     .captionRasterizerMock()
 );
 
-jest.mock("../../preview/shapeRender", () =>
+jest.mock("@nodetool-ai/timeline-editor/components/preview/shapeRender", () =>
   jest
     .requireActual("../../../../test-utils/timelineRasterizerMocks")
     .shapeRasterizerMock()
 );
 
-import { renderTimeline } from "../TimelineRenderer";
+import { renderTimeline } from "@nodetool-ai/timeline-editor/components/render/TimelineRenderer";
 
 function titleClip() {
   const track = makeTrack({ id: "titles", type: "overlay", index: 0 });

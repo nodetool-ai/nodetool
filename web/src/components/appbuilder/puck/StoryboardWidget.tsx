@@ -9,8 +9,11 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
+import { editorHostKey } from "@nodetool-ai/editor-kit/host";
+import { createStoryboardInstance, StoryboardProvider } from "@nodetool-ai/storyboard-editor/store";
 
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
+import { useWebEditorHost } from "../../../editor_host/webEditorHost";
 import DocumentLoadStatus from "../../workspace/DocumentLoadStatus";
 import {
   Box,
@@ -21,13 +24,13 @@ import {
   BORDER_RADIUS,
   SPACING
 } from "../../ui_primitives";
-import { useStoryboardServerSync } from "../../../hooks/storyboard/useStoryboardServerSync";
+import { useStoryboardServerSync } from "../../../editor_host/storyboard/useStoryboardServerSync";
 import { isString } from "../../../utils/typePredicates";
 import { AppEvent } from "../types";
 import { useWidgetRuntime } from "./useWidgetRuntime";
 
 const LazyStoryboardBoard = React.lazy(
-  () => import("../../storyboard/StoryboardBoard")
+  () => import("../../../editor_host/storyboard/StoryboardBoard")
 );
 
 interface StoryboardWidgetProps {
@@ -54,14 +57,23 @@ export const getStoryboardId = (value: unknown): string | null => {
   return null;
 };
 
-/**
- * Loads a board for display and follows external writes, without ever saving
- * it. Renders `children` once the board is ready.
- */
-export const ReadOnlyBoardLoader: React.FC<{
+interface BoardLoaderProps {
   boardId: string;
   children: React.ReactNode;
-}> = ({ boardId, children }) => {
+}
+
+/** A published preview must neither read nor replace an open editor's draft. */
+export const ReadOnlyBoardLoader: React.FC<BoardLoaderProps> = (props) => {
+  const key = editorHostKey(useWebEditorHost(), props.boardId);
+  const view = useMemo(() => ({ key, instance: createStoryboardInstance() }), [key]);
+  return (
+    <StoryboardProvider instance={view.instance}>
+      <LoadBoard key={view.key} {...props} />
+    </StoryboardProvider>
+  );
+};
+
+const LoadBoard: React.FC<BoardLoaderProps> = ({ boardId, children }) => {
   const { t } = useTranslation();
   const ensureBoard = useStoryboardStore((state) => state.ensureBoard);
   useEffect(() => {

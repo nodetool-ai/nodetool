@@ -1,7 +1,7 @@
 import { Box, FlexColumn, SPACING } from "../../components/ui_primitives";
-import { StoryboardBoard } from "../../components/storyboard/StoryboardBoard";
-import { ShotEditTable } from "../../components/storyboard/ShotEditTable";
-import { draftFromShot } from "../../components/storyboard/shotDraft";
+import { StoryboardBoard } from "../../editor_host/storyboard/StoryboardBoard";
+import { ShotEditTable } from "../../editor_host/storyboard/ShotEditTable";
+import { draftFromShot } from "@nodetool-ai/storyboard-editor/shotDraft";
 import type { StoryboardCastDoc } from "./docCastTypes";
 
 /** Keeps the board and its first shot's real direction fields visible together. */

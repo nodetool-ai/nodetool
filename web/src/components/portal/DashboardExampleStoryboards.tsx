@@ -6,7 +6,7 @@ import { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
 import type { ExampleStoryboardSummary } from "@nodetool-ai/protocol/api-schemas/storyboards.js";
-import { useExampleStoryboards, useInstallExampleStoryboard } from "../../hooks/storyboard/useStoryboards";
+import { useExampleStoryboards, useInstallExampleStoryboard } from "../../editor_host/storyboard/useStoryboards";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { BASE_URL } from "../../stores/BASE_URL";
 import { creationProjectId, useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";

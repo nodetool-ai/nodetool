@@ -43,7 +43,7 @@ jest.mock("../../../../hooks/useModelsByProvider", () => ({
 const mockGenerateVariations = jest.fn(
   async (_request: { prompt: string }) => [] as { layerId: string }[]
 );
-jest.mock("../../../../hooks/sketch/useGenerateVariations", () => ({
+jest.mock("../../../../editor_host/sketch/hooks/useGenerateVariations", () => ({
   useGenerateVariations: () => ({
     generateVariations: (request: { prompt: string }) =>
       mockGenerateVariations(request)
@@ -53,8 +53,8 @@ jest.mock("../../../../hooks/sketch/useGenerateVariations", () => ({
 import { LookStep, useLookStep, type LookStepControls } from "../LookStep";
 import mockTheme from "../../../../__mocks__/themeMock";
 import { useProviderOnboardingStore } from "../../../../stores/ProviderOnboardingStore";
-import { useSketchStore } from "../../../sketch/state/useSketchStore";
-import { createDefaultDocument } from "../../../sketch/types";
+import { useSketchStore } from "../../../../editor_host/sketch/stores/SketchInstance";
+import { createDefaultDocument } from "@nodetool-ai/sketch-editor/model";
 import useModelPreferencesStore from "../../../../stores/ModelPreferencesStore";
 
 beforeEach(() => {

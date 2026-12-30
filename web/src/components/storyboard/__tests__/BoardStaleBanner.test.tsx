@@ -37,7 +37,7 @@ jest.mock("../../../trpc/client", () => ({
   trpcClient: {}
 }));
 
-jest.mock("../../../hooks/storyboard/useGenerateShot", () => ({
+jest.mock("../../../editor_host/storyboard/useGenerateShot", () => ({
   useGenerateShot: () => ({
     generateKeyframe: mockGenerateKeyframe,
     generateClip: mockGenerateClip,
@@ -45,8 +45,8 @@ jest.mock("../../../hooks/storyboard/useGenerateShot", () => ({
   })
 }));
 
-import BoardStaleBanner, { staleBannerMessage } from "../BoardStaleBanner";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import BoardStaleBanner, { staleBannerMessage } from "../../../editor_host/storyboard/BoardStaleBanner";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 
 const BOARD = "board-stale";
 

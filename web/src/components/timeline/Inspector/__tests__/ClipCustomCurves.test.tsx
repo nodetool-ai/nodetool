@@ -1,4 +1,5 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
 import { jest } from "@jest/globals";
 import { ThemeProvider } from "@mui/material/styles";
 import {
@@ -8,7 +9,7 @@ import {
 } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { ClipCustomCurves } from "../ClipCustomCurves";
+import { ClipCustomCurves } from "../../../../editor_host/timeline/components/Inspector/ClipCustomCurves";
 
 const renderCurves = (
   custom: CustomClipAnimation,

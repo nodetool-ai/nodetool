@@ -3,7 +3,7 @@ import { FrontendToolRegistry } from "../frontendTools";
 import {
   getJsScriptAgentHandler,
   type JsScriptIssue
-} from "../../../components/jsScript/jsScriptAgentBridge";
+} from "../../../editor_host/jsScript/jsScriptAgentBridge";
 
 /**
  * Frontend tools that let the agent author the open JS script document — its

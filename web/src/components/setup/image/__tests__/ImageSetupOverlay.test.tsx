@@ -128,13 +128,13 @@ jest.mock("../../../../stores/AssetStore", () => ({
 }));
 
 import * as imageSetupFlow from "../useImageSetupFlow";
-import * as generateVariationsModule from "../../../../hooks/sketch/useGenerateVariations";
+import * as generateVariationsModule from "../../../../editor_host/sketch/hooks/useGenerateVariations";
 import { useOnboardingStore } from "../../../../stores/OnboardingStore";
-import { useSketchSessionStore } from "../../../../stores/sketch/SketchSessionStore";
+import { useSketchSessionStore } from "../../../../editor_host/sketch/stores/SketchSessionStore";
 import mockTheme from "../../../../__mocks__/themeMock";
 import { ImageSetupOverlay } from "../ImageSetupOverlay";
-import { useSketchStore } from "../../../sketch/state/useSketchStore";
-import { createDefaultDocument } from "../../../sketch/types";
+import { useSketchStore } from "../../../../editor_host/sketch/stores/SketchInstance";
+import { createDefaultDocument } from "@nodetool-ai/sketch-editor/model";
 import type { SketchSetup } from "@nodetool-ai/protocol/api-schemas/sketch.js";
 import useGlobalChatStore from "../../../../stores/GlobalChatStore";
 import { rpcRequest } from "../../../../lib/websocket/rpcRequest";

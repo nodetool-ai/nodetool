@@ -9,8 +9,8 @@
 import React, { Suspense, lazy, memo } from "react";
 import { useTranslation } from "react-i18next";
 
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
-import StoryboardBeatSheetView from "../../storyboard/StoryboardBeatSheetView";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
+import StoryboardBeatSheetView from "../../../editor_host/storyboard/StoryboardBeatSheetView";
 import ErrorBanner from "../../support/ErrorBanner";
 import {
   AlertBanner,

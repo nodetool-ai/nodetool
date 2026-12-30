@@ -1,9 +1,35 @@
 /* NODE EDITOR BASE STYLES */
 
-ul li {
-  list-style-type: square;
+@layer reset {
+  ul li {
+    list-style-type: square;
+  }
+
+  /* keyboard keys */
+  kbd {
+    color: var(--palette-grey-100);
+    background-color: var(--palette-grey-700);
+    padding: 0.2em 0.25em;
+    margin: .1em 0.25em .1em 0;
+    border: 1px solid var(--palette-grey-500);
+    border-radius: var(--rounded-sm);
+    display: inline-block;
+    font-size: var(--fontSizeSmaller);
+    font-family: var(--fontFamily2);
+    letter-spacing: 0.05em;
+    line-height: 1.1;
+    box-shadow: 1px 1px 0 0px var(--palette-grey-300);
+  }
 }
 
+@layer nt.overrides {
+  #root .MuiGrid2-root.MuiGrid2-container {
+    width: 100%;
+    margin: 0;
+  }
+}
+
+@layer app {
 /* Main container */
 #root {
   width: 100%;
@@ -20,11 +46,6 @@ ul li {
   height: 100%;
   overflow: hidden;
   display: block;
-}
-
-#root .MuiGrid2-root.MuiGrid2-container {
-  width: 100%;
-  margin: 0;
 }
 
 /* ReactFlow wrapper */
@@ -124,22 +145,6 @@ span.tooltip-small {
   padding:.5em;
 }
 
-/* keyboard keys */
-kbd {
-  color: var(--palette-grey-100);
-  background-color: var(--palette-grey-700);
-  padding: 0.2em 0.25em;
-  margin: .1em 0.25em .1em 0;
-  border: 1px solid var(--palette-grey-500);
-  border-radius: var(--rounded-sm);
-  display: inline-block;
-  font-size: var(--fontSizeSmaller);
-  font-family: var(--fontFamily2);
-  letter-spacing: 0.05em;
-  line-height: 1.1;
-  box-shadow: 1px 1px 0 0px var(--palette-grey-300);
-}
-
 /* Status message animations */
 @keyframes status-color-cycle {
   0% {
@@ -182,4 +187,5 @@ kbd {
 .status-message.animating {
   animation: status-color-cycle var(--motion-spin) linear infinite,
     status-slide-in var(--motion-slow) ease-out;
+}
 }

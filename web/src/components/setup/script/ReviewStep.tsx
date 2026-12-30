@@ -35,14 +35,14 @@ import useGlobalChatStore from "../../../stores/GlobalChatStore";
 import {
   useScriptStore,
   useScriptSetup
-} from "../../../stores/script/ScriptStore";
+} from "../../../editor_host/script/ScriptStore";
 import type {
   ScriptLine,
   ScriptSection,
   ScriptSpeaker
-} from "../../../stores/script/ScriptStore";
-import { getScriptAgentHandler } from "../../../components/script/scriptAgentBridge";
-import { ScriptSpeakerPicker } from "../../../components/script/ScriptSpeakerPicker";
+} from "../../../editor_host/script/ScriptStore";
+import { getScriptAgentHandler } from "../../../editor_host/script/scriptAgentBridge";
+import { ScriptSpeakerPicker } from "../../../editor_host/script/ScriptSpeakerPicker";
 import LanguageModelSelect from "../../properties/LanguageModelSelect";
 import ReportBugButton from "../../support/ReportBugButton";
 import {

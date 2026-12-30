@@ -51,7 +51,7 @@ jest.mock("../../../components/setup/storyboard/BeatSheetStep", () => ({
 // Counts board mounts, so a test can tell a re-render from a remount.
 let mockBoardMounts = 0;
 
-jest.mock("../../storyboard/StoryboardBoard", () => {
+jest.mock("../../../editor_host/storyboard/StoryboardBoard", () => {
   const { useEffect } = jest.requireActual<typeof import("react")>("react");
   const MockBoard = ({
     reviewRequest,
@@ -85,11 +85,11 @@ jest.mock("../../storyboard/StoryboardBoard", () => {
   };
   return { __esModule: true, default: MockBoard };
 });
-jest.mock("../../storyboard/StoryboardAgentPanel", () => ({
+jest.mock("../../../editor_host/storyboard/StoryboardAgentPanel", () => ({
   __esModule: true,
   default: () => <div data-testid="agent-panel" />
 }));
-jest.mock("../../storyboard/StoryboardQueueOverlay", () => ({
+jest.mock("../../../editor_host/storyboard/StoryboardQueueOverlay", () => ({
   __esModule: true,
   default: ({
     onReviewCompleted
@@ -116,16 +116,13 @@ jest.mock("../../chat/assistant/ResizableSideDock", () => ({
   )
 }));
 
-jest.mock("../../../hooks/storyboard/useStoryboardServerSync", () => ({
-  useStoryboardServerSync: () => "ready"
-}));
-jest.mock("../../../hooks/storyboard/useStoryboardAgentBridge", () => ({
+jest.mock("../../../editor_host/storyboard/useStoryboardAgentBridge", () => ({
   useStoryboardAgentBridge: jest.fn()
 }));
-jest.mock("../../../stores/storyboard/StoryboardGenerationStore", () => ({
+jest.mock("../../../editor_host/storyboard/StoryboardGenerationStore", () => ({
   useStoryboardGenerationSubscriptions: jest.fn()
 }));
-jest.mock("../../../hooks/storyboard/useDirectScreenplay", () => ({
+jest.mock("../../../editor_host/storyboard/useDirectScreenplay", () => ({
   useDirectScreenplay: () => ({
     direct: jest.fn(),
     directing: false,
@@ -135,7 +132,7 @@ jest.mock("../../../hooks/storyboard/useDirectScreenplay", () => ({
     acceptFallback: jest.fn()
   })
 }));
-jest.mock("../../../hooks/storyboard/useGenerateBeatSheet", () => ({
+jest.mock("../../../editor_host/storyboard/useGenerateBeatSheet", () => ({
   useGenerateBeatSheet: () => ({
     generate: jest.fn(),
     generating: false,
@@ -145,7 +142,7 @@ jest.mock("../../../hooks/storyboard/useGenerateBeatSheet", () => ({
     acceptFallback: jest.fn()
   })
 }));
-jest.mock("../../../hooks/storyboard/useAssembleTimeline", () => ({
+jest.mock("../../../editor_host/storyboard/useAssembleTimeline", () => ({
   useAssembleTimeline: () => ({
     assemble: jest.fn(),
     assembling: false,
@@ -160,7 +157,7 @@ jest.mock("../../../hooks/useDocumentUndoShortcuts", () => ({
 }));
 // The idea step offers the shipped boards' loglines, and the genre step draws
 // `package://` stills — neither is what this suite is asking about.
-jest.mock("../../../hooks/storyboard/useStoryboards", () => ({
+jest.mock("../../../editor_host/storyboard/useStoryboards", () => ({
   useExampleStoryboards: () => ({ data: [], isLoading: false })
 }));
 jest.mock("../../../hooks/useResolvedMediaUri");
@@ -182,8 +179,8 @@ import type { StoryboardSetupStage } from "@nodetool-ai/protocol/api-schemas/sto
 import {
   useStoryboardStore,
   type StoryboardBoard
-} from "../../../stores/storyboard/StoryboardStore";
-import StoryboardSurface from "../StoryboardSurface";
+} from "../../../editor_host/storyboard/StoryboardStore";
+import { StoryboardWorkspaceLayout } from "../StoryboardSurface";
 
 const BOARD_ID = "b1";
 
@@ -210,7 +207,7 @@ const seedLegacyBoard = () => {
 const renderSurface = (mode: "edit" | "view" = "edit") =>
   render(
     <ThemeProvider theme={mockTheme}>
-      <StoryboardSurface refId={BOARD_ID} mode={mode} active tab={boardTab} />
+      <StoryboardWorkspaceLayout loadState="ready" retry={jest.fn()} refId={BOARD_ID} mode={mode} active tab={boardTab} />
     </ThemeProvider>
   );
 
@@ -326,7 +323,7 @@ describe("StoryboardSurface setup stages", () => {
 
     const surface = (
       <ThemeProvider theme={mockTheme}>
-        <StoryboardSurface refId={BOARD_ID} mode="edit" active tab={boardTab} />
+        <StoryboardWorkspaceLayout loadState="ready" retry={jest.fn()} refId={BOARD_ID} mode="edit" active tab={boardTab} />
       </ThemeProvider>
     );
     mockMobile = true;

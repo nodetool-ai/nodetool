@@ -1,5 +1,6 @@
 {
   "name": "nodetool-electron",
+  "nodetool": { "layer": "F5" },
   "version": "0.8.21",
   "private": true,
   "description": "Open-source agent-first creative workspace",

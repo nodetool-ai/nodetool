@@ -14,7 +14,7 @@ import {
   tieOp,
   tieSpans,
   valueFromFraction
-} from "../stepSequencerModel";
+} from "@nodetool-ai/timeline-editor/components/stepSequencer/stepSequencerModel";
 
 const row = (partial: Partial<StepRow> & Pick<StepRow, "id" | "assignment">): StepRow =>
   normalizePattern({ lengthSteps: 64, rows: [partial as StepRow] }).rows[0]!;
@@ -134,7 +134,7 @@ describe("stepSequencerModel", () => {
 
 describe("stepAtX matches painted cells (F47)", () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { stepAtX, stepX } = require("../stepStripPaint") as typeof import("../stepStripPaint");
+  const { stepAtX, stepX } = require("../../../../editor_host/timeline/components/stepSequencer/stepStripPaint") as typeof import("../../../../editor_host/timeline/components/stepSequencer/stepStripPaint");
   it("resolves the left edge of each painted cell to its own step", () => {
     for (let s = 1; s < 16; s++) expect(stepAtX(stepX(s, 40) + 1, 16, 40)).toBe(s);
   });

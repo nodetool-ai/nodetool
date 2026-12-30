@@ -13,13 +13,10 @@ import { STEP_RATES } from "@nodetool-ai/timeline";
 
 import { CLIP_ID, x, y, patternOf, rowOf, stepsOf, undoDepth, setup, type RowSeed } from "../../../../test-utils/stepSequencerHarness";
 
-jest.mock("../../preview/audition", () => ({
+jest.mock("../../../../editor_host/timeline/components/preview/audition", () => ({
   playAuditionNote: jest.fn(() => Promise.resolve()),
   AUDITION_NOTE_MS: 600,
   AUDITION_DEFAULT_PITCH: 60
-}));
-jest.mock("../../../../hooks/timeline/useTimelineAgentBridge", () => ({
-  createBrowserStepPatternLibrary: () => ({ list: async () => [], save: async () => ({ id: "u1" }) })
 }));
 
 beforeAll(() => {
@@ -312,7 +309,7 @@ describe("Step Sequencer review round 1", () => {
   });
 
   it("F31: MIDI Out auditions the step's own pitch and velocity", async () => {
-    const { playAuditionNote } = jest.requireMock("../../preview/audition") as { playAuditionNote: jest.Mock };
+    const { playAuditionNote } = jest.requireMock("../../../../editor_host/timeline/components/preview/audition") as { playAuditionNote: jest.Mock };
     playAuditionNote.mockClear();
     const user = userEvent.setup();
     setup([{ id: "kick", assignment: { type: "note", pitch: 36 }, steps: [{ note: 2, velocity: 50 }] } as RowSeed]);

@@ -14,7 +14,7 @@ jest.mock("../../../lib/websocket/rpcRequest", () => ({
   randomRequestId: () => "req-test"
 }));
 
-import { resetVoiceSamples, useVoiceSamples } from "../useVoiceSamples";
+import { resetVoiceSamples, useVoiceSamples } from "../../../editor_host/script/useVoiceSamples";
 
 const RACHEL = { provider: "elevenlabs", model: "eleven_v3", voice: "rachel" };
 const ADAM = { provider: "elevenlabs", model: "eleven_v3", voice: "adam" };

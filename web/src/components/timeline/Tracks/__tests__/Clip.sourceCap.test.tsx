@@ -3,21 +3,21 @@
  * source; clips with no source length (image) are not capped.
  */
 
-jest.mock("../useClipThumbnails", () =>
+jest.mock("@nodetool-ai/timeline-editor/components/Tracks/useClipThumbnails", () =>
   jest
     .requireActual("../../../../test-utils/timelineClipMocks")
     .clipThumbnailsMock()
 );
-jest.mock("../useAudioPeaks", () =>
+jest.mock("@nodetool-ai/timeline-editor/components/Tracks/useAudioPeaks", () =>
   jest
     .requireActual("../../../../test-utils/timelineClipMocks")
     .audioPeaksMock()
 );
-jest.mock("../useAssetUrl", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/Tracks/useAssetUrl", () => ({
   useAssetUrl: (assetId: string | undefined) =>
     assetId ? `blob:${assetId}` : undefined
 }));
-jest.mock("../../../../utils/probeMediaDuration", () => ({
+jest.mock("@nodetool-ai/timeline-editor/probeMediaDuration", () => ({
   probeMediaDurationMs: jest.fn()
 }));
 jest.mock("../../../../stores/WorkflowRunsStore", () =>
@@ -30,7 +30,7 @@ jest.mock("../../../../stores/ErrorStore", () =>
     .requireActual("../../../../test-utils/timelineClipMocks")
     .errorStoreMock()
 );
-jest.mock("../../../../stores/timeline/TimelineGenerationStore", () =>
+jest.mock("../../../../editor_host/timeline/TimelineGenerationStore", () =>
   jest
     .requireActual("../../../../test-utils/timelineClipMocks")
     .timelineGenerationStoreMock()
@@ -41,14 +41,13 @@ import {
   installPointerEvent,
   makeTrack,
   makeClip,
-  seedTimeline,
-  renderLanes,
+  createLaneFixture,
   clipState,
   dragHandle
 } from "../../../../test-utils/timelineClipHarness";
-import { probeMediaDurationMs } from "../../../../utils/probeMediaDuration";
-import { resetVideoDurationCache } from "../useClipSourceDuration";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
+import { createTimelineInstance } from "../../../../editor_host/timeline/TimelineInstance";
+import { probeMediaDurationMs } from "@nodetool-ai/timeline-editor/probeMediaDuration";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 
 const probe = probeMediaDurationMs as jest.MockedFunction<
   typeof probeMediaDurationMs
@@ -56,8 +55,9 @@ const probe = probeMediaDurationMs as jest.MockedFunction<
 
 beforeAll(installPointerEvent);
 
+let fixture: ReturnType<typeof createLaneFixture>;
 beforeEach(() => {
-  resetVideoDurationCache();
+  fixture = createLaneFixture(createTimelineInstance());
   probe.mockReset();
 });
 
@@ -73,11 +73,11 @@ const flushProbe = () =>
 describe("trim-end source cap", () => {
   it("caps a video clip at the probed source duration", async () => {
     probe.mockResolvedValue(1200);
-    seedTimeline(
+    fixture.seedTimeline(
       [makeTrack("t1", 0)],
       [makeClip("v1", "t1", 2000, 1000, { currentAssetId: "vid" })]
     );
-    renderLanes();
+    fixture.renderLanes();
     await waitFor(() =>
       expect(probe).toHaveBeenCalledWith("blob:vid", "video")
     );
@@ -89,7 +89,7 @@ describe("trim-end source cap", () => {
 
   it("probes once per URL across clips sharing an asset", async () => {
     probe.mockResolvedValue(5000);
-    seedTimeline(
+    fixture.seedTimeline(
       [makeTrack("t1", 0)],
       [
         makeClip("v1", "t1", 0, 1000, { currentAssetId: "vid" }),
@@ -97,14 +97,14 @@ describe("trim-end source cap", () => {
         makeClip("v3", "t1", 6000, 1000, { currentAssetId: "vid" })
       ]
     );
-    renderLanes();
+    fixture.renderLanes();
     await waitFor(() => expect(probe).toHaveBeenCalled());
     await flushProbe();
     expect(probe).toHaveBeenCalledTimes(1);
   });
 
   it("leaves an image clip uncapped and never probes it", async () => {
-    seedTimeline(
+    fixture.seedTimeline(
       [makeTrack("t1", 0)],
       [
         makeClip("i1", "t1", 2000, 1000, {
@@ -113,7 +113,7 @@ describe("trim-end source cap", () => {
         })
       ]
     );
-    renderLanes();
+    fixture.renderLanes();
     await flushProbe();
     dragHandle("i1", "end", 200, 200 + GROW_PX);
     expect(clipState("i1").durationMs).toBe(1300);
@@ -124,7 +124,7 @@ describe("trim-end source cap", () => {
 describe("trim-end cap without a probed length", () => {
   it("caps a video clip at its out-point while the probe is pending", async () => {
     probe.mockReturnValue(new Promise<number | null>(() => undefined));
-    seedTimeline(
+    fixture.seedTimeline(
       [makeTrack("t1", 0)],
       [
         makeClip("v1", "t1", 2000, 1000, {
@@ -134,7 +134,7 @@ describe("trim-end cap without a probed length", () => {
         })
       ]
     );
-    renderLanes();
+    fixture.renderLanes();
     await waitFor(() => expect(probe).toHaveBeenCalled());
     dragHandle("v1", "end", 300, 300 + GROW_PX);
     expect(clipState("v1").durationMs).toBe(1000);
@@ -142,7 +142,7 @@ describe("trim-end cap without a probed length", () => {
 
   it("caps at the out-point after a failed probe and probes again on the next mount", async () => {
     probe.mockResolvedValue(null);
-    seedTimeline(
+    fixture.seedTimeline(
       [makeTrack("t1", 0)],
       [
         makeClip("v1", "t1", 2000, 1000, {
@@ -152,20 +152,20 @@ describe("trim-end cap without a probed length", () => {
         })
       ]
     );
-    const first = renderLanes();
+    const first = fixture.renderLanes();
     await waitFor(() => expect(probe).toHaveBeenCalledTimes(1));
     await flushProbe();
     dragHandle("v1", "end", 300, 300 + GROW_PX);
     expect(clipState("v1").durationMs).toBe(1000);
 
     first.unmount();
-    renderLanes();
+    fixture.renderLanes();
     await waitFor(() => expect(probe).toHaveBeenCalledTimes(2));
   });
 
   it("lets a shortened clip grow back to its earlier out-point", async () => {
     probe.mockReturnValue(new Promise<number | null>(() => undefined));
-    seedTimeline(
+    fixture.seedTimeline(
       [makeTrack("t1", 0)],
       [
         makeClip("v1", "t1", 2000, 1000, {
@@ -175,7 +175,7 @@ describe("trim-end cap without a probed length", () => {
         })
       ]
     );
-    renderLanes();
+    fixture.renderLanes();
     await waitFor(() => expect(probe).toHaveBeenCalled());
     dragHandle("v1", "end", 300, 300 - GROW_PX);
     expect(clipState("v1").durationMs).toBe(700);
@@ -187,7 +187,7 @@ describe("trim-end cap without a probed length", () => {
 describe("start-edge roll source cap", () => {
   /** a | b back to back; a plays source 0..1000 of asset "va". */
   const seedCut = () =>
-    seedTimeline(
+    fixture.seedTimeline(
       [makeTrack("t1", 0)],
       [
         makeClip("a", "t1", 0, 1000, {
@@ -224,7 +224,7 @@ describe("start-edge roll source cap", () => {
       Promise.resolve(url === "blob:va" ? 1100 : 5000)
     );
     seedCut();
-    renderLanes();
+    fixture.renderLanes();
     await waitFor(() => expect(probe).toHaveBeenCalledTimes(2));
     await flushProbe();
     rollStart("b", 100, 100 + GROW_PX);
@@ -235,7 +235,7 @@ describe("start-edge roll source cap", () => {
   it("does not grow the left neighbour past its out-point while its probe is pending", async () => {
     probe.mockReturnValue(new Promise<number | null>(() => undefined));
     seedCut();
-    renderLanes();
+    fixture.renderLanes();
     await waitFor(() => expect(probe).toHaveBeenCalled());
     rollStart("b", 100, 100 + GROW_PX);
     expect(clip("a").durationMs).toBe(1000);

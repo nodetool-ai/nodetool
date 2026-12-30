@@ -1,3 +1,4 @@
+@layer app {
 /*
  * Styles for the custom on-screen keyboard (OnScreenKeyboard.tsx). The class
  * names (.hg-theme-default, .hg-row, .hg-button, data-skbtn, hg-pressed) keep
@@ -118,4 +119,4 @@
   flex: 1 0 320px;
   max-width: none;
 }
-
+}

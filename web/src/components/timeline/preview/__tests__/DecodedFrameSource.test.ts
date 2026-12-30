@@ -9,8 +9,8 @@ import {
   openDecodedFrameCount,
   type FrameSample,
   type FrameSampleSink
-} from "../DecodedFrameSource";
-import { selectFrameIndex } from "../../render/clipDecoder";
+} from "@nodetool-ai/timeline-editor/components/preview/DecodedFrameSource";
+import { selectFrameIndex } from "@nodetool-ai/timeline-editor/components/render/clipDecoder";
 
 const FPS = 30;
 

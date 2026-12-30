@@ -125,13 +125,13 @@ jest.mock("../../model_menu/VideoModelMenuDialog", () => ({
   )
 }));
 
-import { landDirectGen } from "../../../hooks/timeline/useTimelineDirectGenJob";
-import { TimelineGeneratePanel } from "../TimelineGeneratePanel";
+import { landDirectGen } from "../../../editor_host/timeline/useTimelineDirectGenJob";
+import { TimelineGeneratePanel } from "../../../editor_host/timeline/components/TimelineGeneratePanel";
 import {
   createTimelineInstance,
   TimelineProvider,
   type TimelineInstance
-} from "../../../stores/timeline/TimelineInstance";
+} from "../../../editor_host/timeline/TimelineInstance";
 import { useLastModelStore } from "../../../stores/lastModelStore";
 import { useAssetStore } from "../../../stores/AssetStore";
 import { __resetGenerationWatchesForTests } from "../../../lib/websocket/generationWatch";

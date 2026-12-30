@@ -23,9 +23,9 @@ jest.mock("../../assets/AssetViewer", () => ({
 }));
 
 // The card reads the board only to time a shot against the linked script.
-jest.mock("../../../stores/storyboard/StoryboardStore", () => {
+jest.mock("../../../editor_host/storyboard/StoryboardStore", () => {
   const actual = jest.requireActual(
-    "../../../stores/storyboard/StoryboardStore"
+    "../../../editor_host/storyboard/StoryboardStore"
   );
   return {
     ...actual,
@@ -45,7 +45,7 @@ jest.mock("../../../trpc/client", () => ({
 
 // The card's cast chips read the entity library; the actions the card offers
 // are covered in ShotCardActions.test.tsx, so here it is simply empty.
-jest.mock("../ShotRenderDialog", () => ({
+jest.mock("../../../editor_host/storyboard/ShotRenderDialog", () => ({
   __esModule: true,
   default: ({ step }: { step: string }) => (
     <div data-testid="shot-render-dialog" data-step={step} />
@@ -64,7 +64,7 @@ const generateKeyframeMock = jest.fn(async () => undefined);
 const generateClipMock = jest.fn(async () => undefined);
 const generateRevisedClipMock = jest.fn(async () => undefined);
 const retryFailedRequestMock = jest.fn(async () => undefined);
-jest.mock("../../../hooks/storyboard/useGenerateShot", () => ({
+jest.mock("../../../editor_host/storyboard/useGenerateShot", () => ({
   useGenerateShot: () => ({
     generateKeyframe: generateKeyframeMock,
     generateClip: generateClipMock,
@@ -73,9 +73,9 @@ jest.mock("../../../hooks/storyboard/useGenerateShot", () => ({
   })
 }));
 
-import ShotCard from "../ShotCard";
-import { useStoryboardGenerationStore } from "../../../stores/storyboard/StoryboardGenerationStore";
-import { useStoryboardViewStore } from "../../../stores/storyboard/StoryboardViewStore";
+import ShotCard from "../../../editor_host/storyboard/ShotCard";
+import { useStoryboardGenerationStore } from "../../../editor_host/storyboard/StoryboardGenerationStore";
+import { useStoryboardViewStore } from "../../../editor_host/storyboard/StoryboardViewStore";
 
 // The manual mock the card sees: reaching it by its own path would hand this
 // suite a second copy, whose state the card never reads.

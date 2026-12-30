@@ -13,14 +13,14 @@ import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 import { VIDEO_FORMATS } from "../formats";
 import { FormatStep } from "../FormatStep";
 
 jest.mock("../../../../hooks/useResolvedMediaUri");
 
 const save = jest.fn(async () => undefined);
-jest.mock("../../../../hooks/timeline/useTimelineProjectSettings", () => ({
+jest.mock("../../../../editor_host/timeline/hooks/useTimelineProjectSettings", () => ({
   useTimelineProjectSettings: () => ({ save, isSaving: false })
 }));
 

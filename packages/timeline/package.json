@@ -1,5 +1,6 @@
 {
   "name": "@nodetool-ai/timeline",
+  "nodetool": { "layer": "F0" },
   "version": "0.8.21",
   "description": "Core timeline types and status models for the NodeTool timeline feature",
   "type": "module",
@@ -17,6 +18,8 @@
   "dependencies": {
     "@nodetool-ai/gpu": "*",
     "@nodetool-ai/protocol": "*",
+    "@nodetool-ai/timeline-core": "*",
+    "typegpu": "^0.11.6",
     "yoga-layout": "~3.2.1",
     "zod": "^4.0.0"
   },

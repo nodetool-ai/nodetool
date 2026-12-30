@@ -1,5 +1,8 @@
 {
   "name": "@nodetool-ai/protocol",
+  "nodetool": {
+    "layer": "F0"
+  },
   "version": "0.8.21",
   "description": "Shared message types and protocol definitions for the NodeTool workflow runtime",
   "type": "module",
@@ -167,6 +170,12 @@
       "types": "./dist/code-body.d.ts",
       "import": "./dist/code-body.js",
       "default": "./dist/code-body.js"
+    },
+    "./mediaUrl": {
+      "nodetool-dev": "./src/mediaUrl.ts",
+      "types": "./dist/mediaUrl.d.ts",
+      "import": "./dist/mediaUrl.js",
+      "default": "./dist/mediaUrl.js"
     }
   },
   "license": "MIT",

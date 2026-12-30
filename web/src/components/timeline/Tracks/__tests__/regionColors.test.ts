@@ -6,7 +6,7 @@ import {
   regionColors,
   resolveRegionBaseColor,
   trackRegionColor
-} from "../regionColors";
+} from "@nodetool-ai/timeline-editor/components/Tracks/regionColors";
 
 describe("regionColors", () => {
   it("mixes two hex colors", () => {

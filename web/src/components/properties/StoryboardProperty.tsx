@@ -4,7 +4,7 @@ import type { StoryboardRef } from "@nodetool-ai/protocol";
 
 import isEqual from "../../utils/isEqual";
 import type { PropertyProps } from "../node/PropertyInput.types";
-import { useStoryboards } from "../../hooks/storyboard/useStoryboards";
+import { useStoryboards } from "../../editor_host/storyboard/useStoryboards";
 import DocumentPickerProperty from "./DocumentPickerProperty";
 
 /**

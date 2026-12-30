@@ -40,7 +40,7 @@ jest.mock("../../../serverState/useAssetUpload", () => ({
     selector({ uploadAsset: mockUploadAsset })
 }));
 
-jest.mock("../../../hooks/storyboard/useGenerateShot", () => ({
+jest.mock("../../../editor_host/storyboard/useGenerateShot", () => ({
   useGenerateShot: () => ({
     generateKeyframe: jest.fn(async () => undefined),
     generateClip: jest.fn(async () => undefined),
@@ -49,8 +49,8 @@ jest.mock("../../../hooks/storyboard/useGenerateShot", () => ({
   })
 }));
 
-import ShotCard from "../ShotCard";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import ShotCard from "../../../editor_host/storyboard/ShotCard";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 
 const BOARD = "board-actions";
 

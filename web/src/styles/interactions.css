@@ -4,6 +4,33 @@
  * Styles for interactions in the node editor
  */
 
+@layer reset {
+  /* Mouse/touch focus stays clean — no ring unless :focus-visible matches. */
+  :where(a, button, input, textarea, select, summary, [role="button"], [tabindex]):focus:not(:focus-visible) {
+    outline: none;
+  }
+}
+
+@layer nt.overrides {
+  /* Keyboard focus baseline. Placed in nt.overrides so `outline: none` in
+     Emotion (@layer mui) or lower layers cannot strip the keyboard ring
+     (UI-OPUS-9 / UI-OPUS2-1). Scoped to links, buttons, summary, and
+     [role="button"] so inputs, textareas, selects, and surfaces with tabindex
+     (such as MUI TextInput inner <input> and Dialog paper) keep their own
+     focus chrome without spurious inner/outer rings. */
+  :where(a, button, summary, [role="button"]):focus-visible {
+    outline: 2px solid var(--palette-primary-main);
+    outline-offset: 2px;
+  }
+
+  /* React Flow canvas internals keep their own selection visuals (see the
+     selection-rect rules below) — no baseline ring on pane, nodes, or edges. */
+  .react-flow :where(.react-flow__pane, .react-flow__node, .react-flow__edge, .react-flow__nodesselection-rect):focus-visible {
+    outline: none;
+  }
+}
+
+@layer app {
 /* Node selection */
 .react-flow__selection,
 .react-flow .react-flow__nodesselection-rect,
@@ -32,22 +59,4 @@
 .react-flow .react-flow__pane.dragging {
   cursor: grabbing !important;
 }
-
-/* Keyboard focus baseline. Elements that strip the native outline still show a
-   visible ring when focus comes from the keyboard. :where() keeps specificity
-   at a single pseudo-class so component-level focus styles can override. */
-:where(a, button, input, textarea, select, summary, [role="button"], [tabindex]):focus-visible {
-  outline: 2px solid var(--palette-primary-main);
-  outline-offset: 2px;
-}
-
-/* Mouse/touch focus stays clean — no ring unless :focus-visible matches. */
-:where(a, button, input, textarea, select, summary, [role="button"], [tabindex]):focus:not(:focus-visible) {
-  outline: none;
-}
-
-/* React Flow canvas internals keep their own selection visuals (see the
-   selection-rect rules above) — no baseline ring on pane, nodes, or edges. */
-.react-flow :where(.react-flow__pane, .react-flow__node, .react-flow__edge, .react-flow__nodesselection-rect):focus-visible {
-  outline: none;
 }

@@ -3,7 +3,7 @@
  * on removal, merge the halves back into the original clip.
  */
 
-import { createTimelineStore } from "../TimelineStore";
+import { createTimelineStore } from "../../../editor_host/timeline/TimelineStore";
 import { makeClip, splitClip } from "@nodetool-ai/timeline";
 
 describe("mergeClipsAt", () => {

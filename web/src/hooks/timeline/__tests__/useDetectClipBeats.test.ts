@@ -5,12 +5,12 @@ import {
   createTimelineStore,
   timelineTemporalOf,
   type TimelineStoreApi
-} from "../../../stores/timeline/TimelineStore";
+} from "../../../editor_host/timeline/TimelineStore";
 import {
   canDetectClipBeats,
   detectClipBeats,
   type DecodeClipAudio
-} from "../useDetectClipBeats";
+} from "../../../editor_host/timeline/hooks/useDetectClipBeats";
 
 const SAMPLE_RATE = 22050;
 

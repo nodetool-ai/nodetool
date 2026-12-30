@@ -73,7 +73,7 @@ import { runBrowserGraphJob } from "../../../lib/workflow/browserWorkflowRunner"
 import useMetadataStore from "../../../stores/MetadataStore";
 import { useWorkflowManager } from "../../../contexts/WorkflowManagerContext";
 import { trpcClient } from "../../../trpc/client";
-import { runJsScript } from "../../jsScript/runJsScript";
+import { runJsScript } from "../../../editor_host/jsScript/runJsScript";
 import { useOperationScripts } from "../useOperationScripts";
 import { extractScriptIO, extractWorkflowIO, WorkflowIO } from "../workflowIO";
 import { extractVariableNames } from "../workflowState";

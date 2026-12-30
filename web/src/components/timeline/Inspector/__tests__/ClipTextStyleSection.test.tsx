@@ -1,4 +1,5 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, screen } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -8,8 +9,8 @@ import mockTheme from "../../../../__mocks__/themeMock";
 import {
   getTimelineTemporal,
   useTimelineStore
-} from "../../../../stores/timeline/TimelineStore";
-import { ClipTextStyleSection } from "../ClipTextStyleSection";
+} from "../../../../editor_host/timeline/TimelineStore";
+import { ClipTextStyleSection } from "../../../../editor_host/timeline/components/Inspector/ClipTextStyleSection";
 
 jest.mock("../../../../trpc/client", () => ({
   trpcClient: { fonts: { list: { query: async () => [] } } }

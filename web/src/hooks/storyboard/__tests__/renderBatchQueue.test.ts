@@ -1,11 +1,11 @@
 import {
   __resetRenderBatchQueueForTests,
   runRenderBatch
-} from "../renderBatchQueue";
+} from "../../../editor_host/storyboard/renderBatchQueue";
 import {
   useStoryboardGenerationStore,
   type ShotJobState
-} from "../../../stores/storyboard/StoryboardGenerationStore";
+} from "../../../editor_host/storyboard/StoryboardGenerationStore";
 
 const setJob = (shotId: string, status: ShotJobState["status"]): void => {
   useStoryboardGenerationStore.setState((state) => ({

@@ -43,7 +43,7 @@ const styles = (theme: Theme) =>
     backgroundColor: rerouteBackground(theme, 0.8),
     backdropFilter: theme.vars.palette.glass.blur,
     WebkitBackdropFilter: theme.vars.palette.glass.blur,
-    borderRadius: BORDER_RADIUS.circle,
+    borderRadius: BORDER_RADIUS.lg,
     cursor: "grab",
     transition: MOTION.all
   });

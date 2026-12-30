@@ -2,10 +2,10 @@ import React, { useState } from "react";
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
-import ShotLookField from "../ShotLookField";
-import { BoardStyleDialog } from "../BoardStyleDialog";
-import { draftFromShot } from "../shotDraft";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import ShotLookField from "../../../editor_host/storyboard/ShotLookField";
+import { BoardStyleDialog } from "../../../editor_host/storyboard/BoardStyleDialog";
+import { draftFromShot } from "@nodetool-ai/storyboard-editor/shotDraft";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 
 jest.mock("../../../serverState/useEntities", () => ({
   useEntities: () => ({ data: [] })

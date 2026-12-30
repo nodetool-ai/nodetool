@@ -12,7 +12,7 @@ import { ThemeProvider } from "@mui/material/styles";
 
 import mockTheme from "../../../../__mocks__/themeMock";
 import type { VideoSetupFlowOptions } from "../useVideoSetupFlow";
-import type { TimelineStoreApi } from "../../../../stores/timeline/TimelineStore";
+import type { TimelineStoreApi } from "../../../../editor_host/timeline/TimelineStore";
 
 const mockFlush = jest.fn();
 const mockSetData = jest.fn();
@@ -22,6 +22,7 @@ let mockOptions: VideoSetupFlowOptions = {};
 let mockStore: TimelineStoreApi | null = null;
 
 jest.mock("../../../../trpc/client", () => ({
+  trpcClient: { documents: {} },
   trpc: {
     timeline: {
       get: {
@@ -31,16 +32,16 @@ jest.mock("../../../../trpc/client", () => ({
     useUtils: () => ({ timeline: { get: { setData: mockSetData } } })
   }
 }));
-jest.mock("../../../../hooks/timeline/useTimelineAutosave", () => ({
+jest.mock("@nodetool-ai/timeline-editor/hooks/useTimelineAutosave", () => ({
   useTimelineAutosave: () => ({ flush: mockFlush }),
   markTimelineLoadMigrated: () => undefined
 }));
-jest.mock("../../../../hooks/timeline/useTimelineAgentBridge", () => ({
+jest.mock("../../../../editor_host/timeline/useTimelineAgentBridge", () => ({
   useTimelineAgentBridge: () => undefined
 }));
 jest.mock("../useVideoSetupFlow", () => {
   const { useTimelineStoreApi } = jest.requireActual(
-    "../../../../stores/timeline/TimelineStore"
+    "../../../../editor_host/timeline/TimelineStore"
   );
   return {
     useVideoSetupFlow: (options: VideoSetupFlowOptions) => {

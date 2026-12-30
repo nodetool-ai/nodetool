@@ -5,15 +5,15 @@ import { trpcClient } from "../../../trpc/client";
 import { ThemeProvider } from "@mui/material/styles";
 import type { Shot } from "@nodetool-ai/protocol";
 import mockTheme from "../../../__mocks__/themeMock";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
-import ShotDesignFrame from "../ShotDesignFrame";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
+import ShotDesignFrame from "../../../editor_host/ShotDesignFrame";
 
 jest.mock("../../../trpc/client", () => ({
   trpcClient: {assets: {get: {query: jest.fn()}, search: {query: jest.fn()}}}
 }));
-jest.mock("../../timeline/preview/PreviewCompositor", () => {
+jest.mock("@nodetool-ai/timeline-editor/views/preview/PreviewCompositor", () => {
   const { useTimelineStore, useTimelinePlaybackStore } = jest.requireActual(
-    "../../../stores/timeline/TimelineInstance"
+    "../../../editor_host/timeline/TimelineInstance"
   );
   return {
     PreviewCompositor: () => {

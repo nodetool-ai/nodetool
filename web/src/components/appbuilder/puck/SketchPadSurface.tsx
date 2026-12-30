@@ -45,8 +45,8 @@ import {
   useSketchStore,
   useToolChromeActions,
   type SketchTool
-} from "../../sketch";
-import { SketchProvider } from "../../../stores/sketch/SketchInstance";
+} from "../../../editor_host/sketch/components";
+import { SketchProvider } from "../../../editor_host/sketch/stores/SketchInstance";
 import { useWidgetRuntime } from "./useWidgetRuntime";
 import type { SketchPadWidgetProps } from "./SketchPadWidget";
 import {

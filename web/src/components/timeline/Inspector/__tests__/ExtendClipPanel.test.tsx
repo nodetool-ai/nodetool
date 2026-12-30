@@ -13,9 +13,9 @@ import {
   landExtensionCandidate
 } from "@nodetool-ai/timeline";
 import mockTheme from "../../../../__mocks__/themeMock";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
-import ExtendClipPanel from "../ExtendClipPanel";
-import { useExtensionJobsStore } from "../../../../hooks/timeline/useTimelineExtension";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
+import ExtendClipPanel from "../../../../editor_host/timeline/components/Inspector/ExtendClipPanel";
+import { useExtensionJobsStore } from "../../../../editor_host/timeline/useTimelineExtension";
 
 const mockStart = jest.fn<(...args: unknown[]) => Promise<void>>();
 const mockApply = jest.fn();
@@ -28,10 +28,10 @@ jest.mock("../../../../lib/env", () => ({
 jest.mock("../../../../hooks/useModelsByProvider", () => ({
   useVideoModelsByProvider: () => mockModels()
 }));
-jest.mock("../../../../hooks/timeline/useTimelineExtension", () => {
+jest.mock("../../../../editor_host/timeline/useTimelineExtension", () => {
   const original = jest.requireActual<
-    typeof import("../../../../hooks/timeline/useTimelineExtension")
-  >("../../../../hooks/timeline/useTimelineExtension");
+    typeof import("../../../../editor_host/timeline/useTimelineExtension")
+  >("../../../../editor_host/timeline/useTimelineExtension");
   return {
     ...original,
     useTimelineExtension: () => ({

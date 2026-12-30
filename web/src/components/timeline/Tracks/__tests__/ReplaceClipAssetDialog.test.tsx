@@ -6,11 +6,11 @@ import { ThemeProvider } from "@mui/material/styles";
 import type { TimelineClip, TimelineTrack } from "@nodetool-ai/timeline";
 import mockTheme from "../../../../__mocks__/themeMock";
 import type { Asset } from "../../../../stores/ApiTypes";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 import {
   ReplaceClipAssetDialog,
   replacementContentType
-} from "../ReplaceClipAssetDialog";
+} from "../../../../editor_host/timeline/components/Tracks/ReplaceClipAssetDialog";
 
 const mockSearch = jest.fn<
   (

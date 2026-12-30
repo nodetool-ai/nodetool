@@ -1,0 +1,2 @@
+/* Prism vendor theme stylesheet assigned to @layer vendor (B3). */
+@import "prismjs/themes/prism-tomorrow.css" layer(vendor);

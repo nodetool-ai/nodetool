@@ -1,0 +1,183 @@
+name: Editor package boundaries and browser installs
+
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/editor-packed.yml"
+      - ".github/actions/setup-build/**"
+      - "package*.json"
+      - "tsconfig*.json"
+      - "examples/jsscript-editor/**"
+      - "packages/**"
+      - "plugins/pi-roam-canvas/**"
+      - "web/package.json"
+      - "web/src/**"
+      - "web/editor-boundary-baseline.json"
+      - "web/editor-boundaries.eslint.mjs"
+      - "eslint.design.editors.config.mjs"
+      - "scripts/**/*editor*.mjs"
+      - "scripts/**/*pi-roam-canvas*.mjs"
+      - "scripts/editor-architecture-baseline.json"
+      - "scripts/package-css-baseline.json"
+      - "scripts/lint-package-css.mjs"
+      - "scripts/migrate-*.mjs"
+      - "scripts/__tests__/lint-package-css.test.mjs"
+      - "scripts/__tests__/migrate-*.test.mjs"
+      - "scripts/build-typescript-workspace.mjs"
+      - "scripts/resolve-tsc.mjs"
+      - "scripts/run-tsc.mjs"
+      - "scripts/run-vitest.mjs"
+      - "vitest.config.ts"
+      - "scripts/minimal-dependency-guard.mjs"
+      - "scripts/minimal-packed-consumer.mjs"
+      - "scripts/package-manager.mjs"
+      - "scripts/fixtures/**"
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: editor-packed-${{ github.event_name }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  browser:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: ./.github/actions/setup-build
+        with:
+          build-packages: "false"
+          package-media: "false"
+          cache: read-only
+      - name: Select affected editors, hosts and the Pi plugin
+        id: profiles
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          mkdir -p editor-reports
+          # A PR checks out the merge commit. A new or rewritten main needs every profile.
+          base=""
+          if test "$GITHUB_EVENT_NAME" = pull_request; then
+            base=$(git rev-parse --verify HEAD^1)
+          elif git merge-base --is-ancestor "$BEFORE" HEAD 2>/dev/null; then
+            base="$BEFORE"
+          fi
+          echo "BASE_SHA=$base" >> "$GITHUB_ENV"
+          node scripts/minimal-packed-consumer.mjs --editor --list ${base:+--base="$base"} > editor-reports/profiles.txt
+          if test -s editor-reports/profiles.txt; then
+            echo "selected=true" >> "$GITHUB_OUTPUT"
+          fi
+          if test -n "$base"; then
+            git diff --name-only "$base" HEAD -- .github/workflows/editor-packed.yml .github/actions/setup-build \
+              package.json package-lock.json 'tsconfig*.json' vitest.config.ts packages/canvas-core packages/canvas-stage plugins/pi-roam-canvas \
+              web/src/components/creative_canvas \
+              scripts/build-typescript-workspace.mjs scripts/resolve-tsc.mjs scripts/run-tsc.mjs scripts/run-vitest.mjs \
+              scripts/package-manager.mjs scripts/setup-pi-roam-canvas.mjs 'scripts/__tests__/*pi-roam-canvas*.mjs' \
+              > editor-reports/canvas-changes.txt
+          fi
+          if test -z "$base" || test -s editor-reports/canvas-changes.txt; then
+            node -p '"pi_node=" + require("./plugins/pi-roam-canvas/package.json").engines.node.replace(/^>=/, "")' >> "$GITHUB_OUTPUT"
+          fi
+      - name: Check import edges, architecture, and CSS baselines against the merge base
+        run: |
+          set -o pipefail
+          npm run check:editor-boundaries -- --report --base "${BASE_SHA:-HEAD}" | tee editor-reports/imports.txt
+          node scripts/audit-editor-decoupling.mjs --check-baseline --base "${BASE_SHA:-HEAD}"
+          node scripts/lint-package-css.mjs --check-baseline --base "${BASE_SHA:-HEAD}"
+      - name: Test the Canvas core and stage an offline Pi Roam install
+        run: |
+          npm run build --workspace=packages/canvas-core
+          npm run test --workspace=packages/canvas-core
+          npm run build --workspace=packages/canvas-stage
+          npm run test --workspace=packages/canvas-stage
+          node scripts/run-vitest.mjs run --config vitest.config.ts \
+            scripts/__tests__/pi-roam-canvas.test.mjs scripts/__tests__/setup-pi-roam-canvas.test.mjs
+          npm_config_offline=true npm_config_cache="$RUNNER_TEMP/canvas-cache" \
+            npm --prefix plugins/pi-roam-canvas run setup -- --stage "$RUNNER_TEMP/nodetool-canvas"
+          # Exercise the shipped editing logic without the Pi SDK, the
+          # contract module, React or any workspace dependencies.
+          board="$RUNNER_TEMP/canvas-board"
+          mkdir -p "$board/test"
+          cp -R "$RUNNER_TEMP/nodetool-canvas"/{board,node_modules} "$board/"
+          cp plugins/pi-roam-canvas/test/{changes,geometry,images,projection}.test.ts "$board/test/"
+          node --test "$board/test/"*.test.ts
+      - name: Install Chromium for browser checks
+        if: steps.profiles.outputs.selected == 'true' || steps.profiles.outputs.pi_node != ''
+        run: npx playwright install --with-deps chromium
+      - name: Build and mount isolated browser installs
+        if: steps.profiles.outputs.selected == 'true'
+        run: |
+          npm run build:packages
+          npm run test:editor:packed -- ${BASE_SHA:+--base="$BASE_SHA"} --report editor-reports
+      - name: Use the Node version required by the Pi SDK
+        if: steps.profiles.outputs.pi_node != ''
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ steps.profiles.outputs.pi_node }}
+          package-manager-cache: false
+      - name: Verify the native Canvas plugin in Pi Roam
+        if: steps.profiles.outputs.pi_node != ''
+        env:
+          PI_ROAM_BROWSER_TESTS: "1"
+        run: |
+          CHROMIUM_BIN="$(node -p 'require("@playwright/test").chromium.executablePath()')"
+          test -x "$CHROMIUM_BIN"
+          export CHROMIUM_BIN
+          export PI_ROAM_SHOTS="$PWD/editor-reports/canvas"
+          mkdir -p "$PI_ROAM_SHOTS"
+          cd plugins/pi-roam-canvas
+          npm run setup
+          npm run check
+          pi="$PWD/node_modules/.bin/pi-roam"
+          version="$(node -p 'require("./plugin.json").version')"
+          archive="$RUNNER_TEMP/nodetool-canvas-$version.tar.gz"
+          tar -czf "$archive" -C "$RUNNER_TEMP" nodetool-canvas
+          mkdir "$RUNNER_TEMP/unpacked"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/unpacked"
+          stage="$RUNNER_TEMP/unpacked/nodetool-canvas"
+          trial="$RUNNER_TEMP/canvas-pi"
+          (
+            export npm_config_offline=true
+            export npm_config_cache="$RUNNER_TEMP/canvas-pi-cache"
+            mkdir -p "$npm_config_cache"
+            "$pi" plugin check "$stage"
+            trap '"$pi" stop --dir "$trial" >/dev/null 2>&1 || true' EXIT
+            "$pi" start --dir "$trial" --port 0 >/dev/null
+            "$pi" plugin install "$stage" --dir "$trial" --yes
+            "$pi" restart --dir "$trial" --port 0 >/dev/null
+            "$pi" plugin list --dir "$trial" --json |
+              jq -e 'any(.plugins[]; .name == "nodetool.canvas" and .state == "loaded" and .switch.on)'
+            # Verify the installed plugin tree has canvas-core and canvas-stage
+            # with zero react and zero nested node_modules under canvas-stage.
+            test -d "$stage/node_modules/@nodetool-ai/canvas-core"
+            test -d "$stage/node_modules/@nodetool-ai/canvas-stage"
+            test -n "$(find -L "$trial" -path '*/node_modules/@nodetool-ai/canvas-stage/package.json' 2>/dev/null)"
+            unexpected="$(find -L "$stage" "$trial" \( -path '*/node_modules/react' -o -path '*/@nodetool-ai/canvas-stage/node_modules' \) 2>/dev/null || true)"
+            if test -n "$unexpected"; then
+              echo "Unexpected react or nested canvas-stage node_modules:" >&2
+              echo "$unexpected" >&2
+              exit 1
+            fi
+            extra="$(find "$stage/node_modules" -mindepth 1 -maxdepth 1 ! -name '@nodetool-ai' ! -name '.package-lock.json')"
+            if test -n "$extra"; then
+              echo "Unexpected top-level packages in installed plugin node_modules:" >&2
+              echo "$extra" >&2
+              exit 1
+            fi
+            "$pi" stop --dir "$trial"
+            trap - EXIT
+          )
+          npm test
+          npm run test:page
+          mv "$archive" "$PI_ROAM_SHOTS/"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: editor-reports
+          path: editor-reports/

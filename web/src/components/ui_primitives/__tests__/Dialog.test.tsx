@@ -3,26 +3,6 @@ import { ThemeProvider } from "@mui/material/styles";
 import { Dialog } from "../Dialog";
 import mockTheme from "../../../__mocks__/themeMock";
 
-// Mock DialogActionButtons
-jest.mock("../DialogActionButtons", () => ({
-  DialogActionButtons: ({
-    onConfirm,
-    onCancel,
-    confirmText,
-    cancelText
-  }: {
-    onConfirm?: () => void;
-    onCancel?: () => void;
-    confirmText?: string;
-    cancelText?: string;
-  }) => (
-    <div data-testid="dialog-action-buttons">
-      <button onClick={onCancel}>{cancelText || "Cancel"}</button>
-      <button onClick={onConfirm}>{confirmText || "Confirm"}</button>
-    </div>
-  )
-}));
-
 describe("Dialog", () => {
   const mockOnClose = jest.fn();
   const mockOnConfirm = jest.fn();
@@ -140,7 +120,7 @@ describe("Dialog", () => {
       </ThemeProvider>
     );
 
-    expect(screen.getByTestId("dialog-action-buttons")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Confirm" })).toBeInTheDocument();
   });
 
   it("shows action buttons when showActions is true", () => {
@@ -158,7 +138,7 @@ describe("Dialog", () => {
       </ThemeProvider>
     );
 
-    expect(screen.getByTestId("dialog-action-buttons")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Confirm" })).toBeInTheDocument();
   });
 
   it("does not show action buttons by default", () => {
@@ -171,7 +151,7 @@ describe("Dialog", () => {
     );
 
     expect(
-      screen.queryByTestId("dialog-action-buttons")
+      screen.queryByRole("button", { name: "Confirm" })
     ).not.toBeInTheDocument();
   });
 

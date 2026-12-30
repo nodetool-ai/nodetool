@@ -16,13 +16,13 @@ import { useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
 import { addRenderingTake } from "./takes";
 import type { TakeItem } from "./types";
 import { useRevealCards } from "./useShowTakes";
-import { useRenderTake } from "../../hooks/storyboard/useRenderTake";
-import { useStoryboardGenerationStore } from "../../stores/storyboard/StoryboardGenerationStore";
-import { writeTakeDirection } from "../../stores/storyboard/takeActions";
+import { useRenderTake } from "../../editor_host/storyboard/useRenderTake";
+import { useStoryboardGenerationStore } from "../../editor_host/storyboard/StoryboardGenerationStore";
+import { writeTakeDirection } from "../../editor_host/storyboard/takeActions";
 import { getErrorMessage } from "../../utils/errorHandling";
 import { EditorButton } from "../editor_ui";
-import { markedFrameDataUrl } from "../storyboard/clipEdit/clipEditView";
-import { captureFrameAt } from "../storyboard/lastFrame";
+import { markedFrameDataUrl } from "../../editor_host/storyboard/clipEdit/clipEditView";
+import { captureFrameAt } from "../../editor_host/storyboard/lastFrame";
 import ErrorBanner from "../support/ErrorBanner";
 import {
   Caption,

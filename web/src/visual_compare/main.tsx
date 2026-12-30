@@ -13,7 +13,7 @@ import type { NodeMetadata, Workflow } from "../stores/ApiTypes";
 import type { NodeData } from "../stores/NodeData";
 import { generateCSS } from "../components/themes/GenerateCSS";
 import { colorForType } from "../config/data_types";
-import "@xyflow/react/dist/style.css";
+import "../styles/bootstrap.css";
 import "../styles/base.css";
 import "../styles/nodes.css";
 import "../styles/properties.css";
@@ -28,8 +28,8 @@ import { ThemeRoot, FlexColumn, Surface, Label, Caption, InspectorFieldRow, SPAC
 import { EditorButton } from "../components/editor_ui/EditorButton";
 import { NodeTextField } from "../components/editor_ui/NodeTextField";
 import { EditorUiProvider } from "../components/editor_ui/EditorUiContext";
-import "../styles/vars.css";
-import "../styles/index.css";
+import { trpc } from "../trpc/client";
+import { createTrpcLinks } from "../trpc/links";
 
 const metadata: NodeMetadata = {
   title: "Text", description: "Pass text through a workflow.",
@@ -60,6 +60,9 @@ const graphStore = createReadOnlyNodeStore(nodes, edges, workflow);
 const nodeTypes = { [metadata.node_type]: BaseNode };
 const edgeTypes = { default: CustomEdge };
 const queryClient = new QueryClient({ defaultOptions: { queries: { enabled: false, retry: false } } });
+// Components that read tRPC queries (such as SaveDestinationHint via useProjects)
+// need a client in context; queries stay disabled so the fixture sends no requests.
+const trpcClient = trpc.createClient({ links: createTrpcLinks() });
 function GraphFixture() {
   const { mode } = useColorScheme();
   return <div data-case="graph" className="node-editor" css={generateCSS} style={{ width: 760, height: 320 }}>
@@ -98,4 +101,4 @@ function Fixture() {
 }
 const root = document.getElementById("root");
 if (!root) { throw new Error("Missing fixture root"); }
-createRoot(root).render(<QueryClientProvider client={queryClient}><WorkflowManagerProvider queryClient={queryClient}><TranslationProvider><ThemeRoot theme={ThemeNodetool}><Fixture/></ThemeRoot></TranslationProvider></WorkflowManagerProvider></QueryClientProvider>);
+createRoot(root).render(<trpc.Provider client={trpcClient} queryClient={queryClient}><QueryClientProvider client={queryClient}><WorkflowManagerProvider queryClient={queryClient}><TranslationProvider><ThemeRoot theme={ThemeNodetool}><Fixture/></ThemeRoot></TranslationProvider></WorkflowManagerProvider></QueryClientProvider></trpc.Provider>);

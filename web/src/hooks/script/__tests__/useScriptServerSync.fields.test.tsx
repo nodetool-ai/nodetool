@@ -9,9 +9,9 @@
 import { renderHook, waitFor } from "@testing-library/react";
 import { act } from "react";
 import { trpc, trpcClient } from "../../../trpc/client";
-import { useScriptStore } from "../../../stores/script/ScriptStore";
+import { useScriptStore } from "../../../editor_host/script/ScriptStore";
 import { handleDocumentResourceChange } from "../../../stores/documentSync";
-import { useScriptServerSync } from "../useScriptServerSync";
+import { useScriptServerSync } from "../../../editor_host/script/useScriptServerSync";
 import { useDocumentConflicts } from "../../useDocumentConflicts";
 
 jest.mock("../../../trpc/client", () => ({

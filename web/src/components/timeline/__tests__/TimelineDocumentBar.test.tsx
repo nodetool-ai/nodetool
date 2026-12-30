@@ -8,11 +8,11 @@ import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
 
 
-import { TimelineDocumentBar } from "../TimelineDocumentBar";
+import { TimelineDocumentBar } from "../../../editor_host/timeline/components/TimelineDocumentBar";
 import { useDocumentDraftStore } from "../../../stores/DocumentDraftStore";
-import { TimelineProvider } from "../../../stores/timeline/TimelineInstance";
-import { useTimelineStoreApi } from "../../../stores/timeline/TimelineStore";
-import type { TimelineLiveSession } from "../../../stores/timeline/timelineLiveSession";
+import { TimelineProvider } from "../../../editor_host/timeline/TimelineInstance";
+import { useTimelineStoreApi } from "../../../editor_host/timeline/TimelineStore";
+import type { TimelineLiveSession } from "../../../editor_host/timeline/timelineLiveSession";
 
 type BarProps = Partial<React.ComponentProps<typeof TimelineDocumentBar>>;
 
@@ -184,6 +184,7 @@ describe("TimelineDocumentBar actions", () => {
     const mockSession = {
       sequenceId: "seq-live",
       isDisposed: () => false,
+      hasPendingMutations: () => false,
       getHistorySummary: () => ({
         undoDepth: 2,
         redoDepth: 1,

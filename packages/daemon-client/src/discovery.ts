@@ -732,7 +732,7 @@ export async function discover(input: DiscoveryInput): Promise<Connected> {
     if (kind === "schema_too_new") {
       throw new DaemonError(
         ClientErrorCode.schemaTooNew,
-        `Update this app. The database is at ${text(result, "database")} and this app writes ${text(result, "daemon")}.`,
+        `Update this app. The database is at ${text(result, "database")} and this app writes ${text(result, "daemon")} (daemon: ${resolvedDaemon.executable}).`,
         { database: text(result, "database"), daemon: text(result, "daemon") }
       );
     }

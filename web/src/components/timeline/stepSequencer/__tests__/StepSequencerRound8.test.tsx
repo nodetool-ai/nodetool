@@ -11,20 +11,17 @@ import userEvent from "@testing-library/user-event";
 
 import { x, y, patternOf, rowOf, stepsOf, undoDepth, setup, type RowSeed } from "../../../../test-utils/stepSequencerHarness";
 import en from "../../../../i18n/locales/en.json";
-import { STEP_COMMANDS } from "../stepSequencerCommands";
+import { STEP_COMMANDS } from "../../../../editor_host/timeline/components/stepSequencer/stepSequencerCommands";
 
-jest.mock("../../preview/audition", () => ({
+jest.mock("../../../../editor_host/timeline/components/preview/audition", () => ({
   playAuditionNote: jest.fn(() => Promise.resolve()),
   AUDITION_NOTE_MS: 600,
   AUDITION_DEFAULT_PITCH: 60
 }));
 let macPlatform = false;
-jest.mock("../../pianoRoll/pianoRollTools", () => ({
-  ...jest.requireActual("../../pianoRoll/pianoRollTools"),
+jest.mock("../../../../editor_host/timeline/components/pianoRoll/pianoRollTools", () => ({
+  ...jest.requireActual("../../../../editor_host/timeline/components/pianoRoll/pianoRollTools"),
   isMacPlatform: () => macPlatform
-}));
-jest.mock("../../../../hooks/timeline/useTimelineAgentBridge", () => ({
-  createBrowserStepPatternLibrary: () => ({ list: async () => [], save: async () => ({ id: "u1" }) })
 }));
 
 beforeAll(() => {
@@ -225,7 +222,7 @@ describe("Step Sequencer review round 8", () => {
   });
 
   describe("F31: audition during value drags", () => {
-    const audition = () => jest.requireMock("../../preview/audition") as { playAuditionNote: jest.Mock };
+    const audition = () => jest.requireMock("../../../../editor_host/timeline/components/preview/audition") as { playAuditionNote: jest.Mock };
     let now = 0;
     beforeEach(() => {
       now = 1000;

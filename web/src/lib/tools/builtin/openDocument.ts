@@ -18,23 +18,23 @@ import { docUrl } from "./resourceLinks";
 import {
   hasTimelineAgentHandler,
   whenTimelineAgentReady
-} from "../../../components/timeline/timelineAgentBridge";
+} from "../../../editor_host/timeline/timelineAgentBridge";
 import {
   hasStoryboardAgentHandler,
   whenStoryboardAgentReady
-} from "../../../components/storyboard/storyboardAgentBridge";
+} from "../../../editor_host/storyboard/storyboardAgentBridge";
 import {
   hasScriptAgentHandler,
   whenScriptAgentReady
-} from "../../../components/script/scriptAgentBridge";
+} from "../../../editor_host/script/scriptAgentBridge";
 import {
   hasJsScriptAgentHandler,
   whenJsScriptAgentReady
-} from "../../../components/jsScript/jsScriptAgentBridge";
+} from "../../../editor_host/jsScript/jsScriptAgentBridge";
 import {
   hasSketchAgentHandler,
   whenSketchAgentReady
-} from "../../../components/sketch/sketchAgentBridge";
+} from "../../../editor_host/sketch/components/sketchAgentBridge";
 import {
   hasSvgAgentHandler,
   whenSvgAgentReady
@@ -42,7 +42,7 @@ import {
 import {
   hasAudioAgentHandler,
   whenAudioAgentReady
-} from "../../../components/audio_editor/audioAgentBridge";
+} from "../../../editor_host/audioAgentBridge";
 import {
   hasPuckAgentHandler,
   whenPuckAgentReady

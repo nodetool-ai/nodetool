@@ -14,9 +14,7 @@ import { ThemeRoot } from "../components/ui_primitives";
 import { trpc } from "../trpc/client";
 import { createTrpcLinks } from "../trpc/links";
 import { MOUNTS, type ParityFixture, type ParityIntent, type ParityMount } from "./mounts";
-import "@xyflow/react/dist/style.css";
-import "../styles/vars.css";
-import "../styles/index.css";
+import "../styles/bootstrap.css";
 import "../styles/base.css";
 
 const queryClient = new QueryClient({ defaultOptions: { queries: { enabled: false, retry: false } } });

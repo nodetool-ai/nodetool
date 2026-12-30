@@ -1,9 +1,9 @@
 import { HEADLESS_RENDER_ENTRY, type HeadlessRenderRequest } from "@nodetool-ai/timeline/render";
-import { renderTimeline } from "../../TimelineRenderer";
+import { renderTimeline } from "@nodetool-ai/timeline-editor/components/render/TimelineRenderer";
 
-jest.mock("../../TimelineRenderer", () => ({ renderTimeline: jest.fn() }));
+jest.mock("@nodetool-ai/timeline-editor/components/render/TimelineRenderer", () => ({ renderTimeline: jest.fn() }));
 jest.mock("mediabunny", () => ({ canEncodeVideo: jest.fn() }));
-import "../renderPage";
+import "../../../../../editor_host/timeline/components/render/headless/renderPage";
 
 it.each([2, 3])("refuses headless page version %s before encoding or output", async (workingColorSpaceVersion) => {
   const request: HeadlessRenderRequest = {

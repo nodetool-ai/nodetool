@@ -23,7 +23,7 @@ import type { CreativeContext } from "@nodetool-ai/protocol";
 import {
   useScriptStore,
   useScriptSetup
-} from "../../../stores/script/ScriptStore";
+} from "../../../editor_host/script/ScriptStore";
 import useGlobalChatStore from "../../../stores/GlobalChatStore";
 import {
   readScriptSource,
@@ -34,15 +34,15 @@ import {
   scriptSetupContextPatch,
   type ScriptSetupContext
 } from "./scriptSetupContext";
-import { getScriptAgentHandler } from "../../../components/script/scriptAgentBridge";
-import { useVoiceCostEstimate } from "../../../hooks/script/useVoiceCostEstimate";
-import { useWriteScript } from "../../../hooks/script/useWriteScript";
-import { isWrittenFrom } from "../../../hooks/script/scriptWriteSignature";
+import { getScriptAgentHandler } from "../../../editor_host/script/scriptAgentBridge";
+import { useVoiceCostEstimate } from "../../../editor_host/script/useVoiceCostEstimate";
+import { useWriteScript } from "../../../editor_host/script/useWriteScript";
+import { isWrittenFrom } from "../../../editor_host/script/scriptWriteSignature";
 import {
   isVoicingLive,
   useVoicingLive,
   voicingPatch
-} from "../../../stores/script/scriptVoicing";
+} from "../../../editor_host/script/scriptVoicing";
 import type { SetupFlowConfig, SetupStep } from "../types";
 import { FormatStep, WriterModelFooterField } from "./FormatStep";
 import { IdeaStep } from "./IdeaStep";

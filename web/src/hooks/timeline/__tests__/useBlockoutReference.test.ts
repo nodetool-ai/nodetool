@@ -12,7 +12,7 @@ import {
   type TimelineClip
 } from "@nodetool-ai/timeline";
 
-import { useBlockoutReference } from "../useBlockoutReference";
+import { useBlockoutReference } from "../../../editor_host/timeline/hooks/useBlockoutReference";
 
 interface PendingRender {
   pass: Model3DReferencePass;
@@ -34,14 +34,14 @@ let created = 0;
 const mockGet = jest.fn(async (id: string) => ({ id, updated_at: revision }));
 const mockCreate = jest.fn(async () => ({ id: `ref_${++created}` }));
 
-jest.mock("../../../components/timeline/render/renderBlockoutReference", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/render/renderBlockoutReference", () => ({
   renderBlockoutReference: (options: { pass: Model3DReferencePass }) => mockRender(options)
 }));
 jest.mock("../../../stores/AssetStore", () => ({
   useAssetStore: (selector: (s: unknown) => unknown) =>
     selector({ get: mockGet, createAsset: mockCreate })
 }));
-jest.mock("../../../stores/timeline/TimelineStore", () => ({
+jest.mock("../../../editor_host/timeline/TimelineStore", () => ({
   useTimelineStoreApi: () => ({ getState: () => ({ sequenceId: "seq_1" }) })
 }));
 jest.mock("../../../stores/WorkspaceTabsStore", () => ({

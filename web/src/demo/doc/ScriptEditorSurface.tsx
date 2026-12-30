@@ -1,6 +1,6 @@
 import { Box, FlexRow } from "../../components/ui_primitives";
-import ScriptCastPanel from "../../components/script/ScriptCastPanel";
-import ScriptDocumentPane from "../../components/script/ScriptDocumentPane";
+import ScriptCastPanel from "../../editor_host/script/ScriptCastPanel";
+import ScriptDocumentPane from "../../editor_host/script/ScriptDocumentPane";
 import type { ScriptCastDoc } from "./docCastTypes";
 
 /** The script editor as the workspace lays it out: cast rail, then lines. */

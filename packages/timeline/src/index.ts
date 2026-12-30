@@ -35,6 +35,7 @@ export * from "./autoCrossfade.js";
 export * from "./dropResolve.js";
 export * from "./transitionAtCut.js";
 export * from "./audioFade.js";
+export * from "./audioPeaks.js";
 export * from "./clipAudio.js";
 export * from "./clipLoop.js";
 export * from "./keyframes.js";

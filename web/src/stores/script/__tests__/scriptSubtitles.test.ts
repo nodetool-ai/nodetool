@@ -9,13 +9,13 @@ import { buildScriptTimeline } from "@nodetool-ai/timeline";
 import {
   exportScriptSubtitles,
   scriptSubtitleEntries
-} from "../scriptSubtitles";
+} from "@nodetool-ai/script-editor/scriptSubtitles";
 import type {
   ScriptDraft,
   ScriptLine,
   ScriptTake,
   VoiceBinding
-} from "../ScriptStore";
+} from "../../../editor_host/script/ScriptStore";
 
 const VOICE: VoiceBinding = {
   provider: "openai",

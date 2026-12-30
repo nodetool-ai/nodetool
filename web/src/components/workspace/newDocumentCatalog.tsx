@@ -36,10 +36,10 @@ import { useCreateTimeline } from "../../hooks/useTimelineSequence";
 import {
   useCreateStoryboard,
   useInstallExampleStoryboard
-} from "../../hooks/storyboard/useStoryboards";
+} from "../../editor_host/storyboard/useStoryboards";
 import { useCreateApplication } from "../../hooks/useApplications";
-import { useCreateScript } from "../../hooks/script/useScripts";
-import { useCreateJsScript } from "../../hooks/jsScript/useJsScripts";
+import { useCreateScript } from "../../editor_host/script/useScripts";
+import { useCreateJsScript } from "../../editor_host/jsScript/useJsScripts";
 import { useCreateSkill } from "../../hooks/skills/useSkills";
 import { useTextDocumentImport } from "../../serverState/useTextDocumentTransfer";
 import { useGoogleDocImportStore } from "../../stores/GoogleDocImportStore";
@@ -93,8 +93,8 @@ const BLANK_SVG =
 const createBlankModelFile = async (): Promise<File> => {
   const [THREE, { createPrimitive }, { exportSceneToGlb }] = await Promise.all([
     import("three"),
-    import("../model_editor/objectFactory"),
-    import("../model_editor/exportGltf")
+    import("@nodetool-ai/model3d-editor/objectFactory"),
+    import("@nodetool-ai/model3d-editor/exportGltf")
   ]);
   const scene = new THREE.Scene();
   const box = createPrimitive("box");

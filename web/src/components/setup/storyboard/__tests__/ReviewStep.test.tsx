@@ -25,14 +25,14 @@ import type { Screenplay } from "@nodetool-ai/protocol";
 
 import mockTheme from "../../../../__mocks__/themeMock";
 import { ReviewStep } from "../ReviewStep";
-import { useDirectScreenplay } from "../../../../hooks/storyboard/useDirectScreenplay";
+import { useDirectScreenplay } from "../../../../editor_host/storyboard/useDirectScreenplay";
 import { clearSetupReports, keepPreviousScreenplay } from "../setupChoices";
-import { useStoryboardStore } from "../../../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore } from "../../../../editor_host/storyboard/StoryboardStore";
 import {
   clearImport,
   setImportSource
 } from "../../../../lib/storyboard/importSource";
-import { parseFdx } from "../../../../lib/storyboard/parseFdx";
+import { parseFdx } from "@nodetool-ai/storyboard-editor/parsers";
 
 const BOARD = "board-review";
 

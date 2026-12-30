@@ -9,17 +9,17 @@ import {
   createTimelineInstance,
   TimelineProvider,
   useTimelineStore
-} from "../../../../stores/timeline/TimelineInstance";
+} from "../../../../editor_host/timeline/TimelineInstance";
 import {
   timelineTemporalOf,
   type TimelineStoreApi
-} from "../../../../stores/timeline/TimelineStore";
-import { useTimelineHistoryBatch } from "../../../../stores/timeline/useTimelineHistoryBatch";
+} from "../../../../editor_host/timeline/TimelineStore";
+import { useTimelineHistoryBatch } from "@nodetool-ai/timeline-editor/stores/useTimelineHistoryBatch";
 import {
   ReframeFocusOverlay,
   reframeViewportPointToSource,
   sourcePointToReframeViewport
-} from "../ReframeFocusOverlay";
+} from "@nodetool-ai/timeline-editor/views/preview/ReframeFocusOverlay";
 
 class FakePointerEvent extends MouseEvent {
   pointerId: number;

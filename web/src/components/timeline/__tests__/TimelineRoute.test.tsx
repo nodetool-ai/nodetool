@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
-import TimelineRoute from "../TimelineRoute";
+import TimelineRoute from "../../../editor_host/timeline/components/TimelineRoute";
 
 jest.mock("../../workspace/TimelineSurface", () => ({
   __esModule: true,

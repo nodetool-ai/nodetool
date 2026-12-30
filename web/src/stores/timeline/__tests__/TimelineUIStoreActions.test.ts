@@ -4,8 +4,8 @@ import {
   createTimelineUIStore,
   MIN_MS_PER_PX,
   MAX_MS_PER_PX
-} from "../TimelineUIStore";
-import type { TimelineUIStoreApi } from "../TimelineUIStore";
+} from "../../../editor_host/timeline/TimelineUIStore";
+import type { TimelineUIStoreApi } from "../../../editor_host/timeline/TimelineUIStore";
 
 let store: TimelineUIStoreApi;
 

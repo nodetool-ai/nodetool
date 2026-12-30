@@ -102,7 +102,7 @@ jest.mock("../../../hooks/useProjects", () => ({
   })
 }));
 
-jest.mock("../../../hooks/script/useScripts", () => ({
+jest.mock("../../../editor_host/script/useScripts", () => ({
   useCreateScript: () => ({ mutateAsync: createScript })
 }));
 

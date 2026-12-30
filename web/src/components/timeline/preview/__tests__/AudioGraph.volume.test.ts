@@ -2,7 +2,7 @@
  * The listener volume scales the master gain, survives a context created
  * after it was set, and is clamped to 0..1.
  */
-import { AudioGraph } from "../AudioGraph";
+import { AudioGraph } from "@nodetool-ai/timeline-editor/components/preview/AudioGraph";
 
 function fakeContext() {
   const gains: Array<{

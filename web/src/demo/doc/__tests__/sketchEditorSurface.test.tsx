@@ -12,7 +12,7 @@ import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import ThemeNodetool from "../../../components/themes/ThemeNodetool";
-import { createSketchInstance } from "../../../stores/sketch/SketchInstance";
+import { createSketchInstance } from "../../../editor_host/sketch/stores/SketchInstance";
 import { sketchCastDoc, sketchDocument, sketchLayer } from "../docCastHelpers";
 import { SketchEditorSurface, seedSketchInstance } from "../SketchEditorSurface";
 

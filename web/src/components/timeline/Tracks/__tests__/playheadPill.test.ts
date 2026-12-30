@@ -1,4 +1,4 @@
-import { pillShiftPx } from "../Playhead";
+import { pillShiftPx } from "@nodetool-ai/timeline-editor/views/Tracks/Playhead";
 
 describe("pillShiftPx", () => {
   it("keeps a centred pill where it fits", () => {

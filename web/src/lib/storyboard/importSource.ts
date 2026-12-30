@@ -21,7 +21,7 @@
 
 import type { StoryboardImportSource } from "@nodetool-ai/protocol/api-schemas/storyboards.js";
 
-import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore } from "../../editor_host/storyboard/StoryboardStore";
 
 /** Where a board's words came from, when they came from a file. */
 export type ImportSource = StoryboardImportSource;

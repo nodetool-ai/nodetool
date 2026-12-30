@@ -25,7 +25,7 @@ jest.mock("../../ui_primitives/VideoPlayer", () => ({
   )
 }));
 
-import StoryboardReviewPage from "../StoryboardReviewPage";
+import StoryboardReviewPage from "../../../editor_host/storyboard/StoryboardReviewPage";
 
 const board = {
   name: "Trailer",

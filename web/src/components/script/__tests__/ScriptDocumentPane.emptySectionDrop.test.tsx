@@ -13,12 +13,12 @@ jest.mock("../../../trpc/client", () => ({
   trpcClient: {}
 }));
 
-jest.mock("../StoryboardLinkControl", () =>
+jest.mock("../../../editor_host/script/StoryboardLinkControl", () =>
   jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
 );
 
-import { useScriptStore } from "../../../stores/script/ScriptStore";
-import ScriptDocumentPane from "../ScriptDocumentPane";
+import { useScriptStore } from "../../../editor_host/script/ScriptStore";
+import ScriptDocumentPane from "../../../editor_host/script/ScriptDocumentPane";
 
 const SCRIPT_ID = "script-drop";
 

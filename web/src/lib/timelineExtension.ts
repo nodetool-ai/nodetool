@@ -6,7 +6,7 @@ import {
   landExtensionCandidate
 } from "@nodetool-ai/timeline";
 import type { ExtensionRequest, ExtensionTiming } from "@nodetool-ai/timeline";
-import type { TimelineStoreApi } from "../stores/timeline/TimelineStore";
+import type { TimelineStoreApi } from "../editor_host/timeline/TimelineStore";
 import { useAssetStore } from "../stores/AssetStore";
 import { getAssetUrl } from "../utils/assetHelpers";
 import { probeMediaDurationMs } from "../utils/probeMediaDuration";

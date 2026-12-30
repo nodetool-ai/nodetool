@@ -1,70 +1,101 @@
 # Document synchronization
 
-[`web/src/stores/documentSync.ts`](https://github.com/nodetool-ai/nodetool/blob/main/web/src/stores/documentSync.ts) is the
-canonical seam for editor synchronization. It owns save debounce, serialization,
-flush behavior, compare-and-swap recovery, and routing external changes. Editor
-integrations supply document conversion, persistence, dirty-state detection, and
-merge behavior. They must not recreate that lifecycle in a hook or store.
+An editor uses one writer at a time. A detached draft saves the current
+document against an `updatedAt` revision. A live session submits operations
+against a numeric revision and takes its undo history from the host.
+[ADR 0001](adr/0001-document-sync-draft-wins.md) describes how an open draft
+merges external edits. See the [original synchronization plan](document-sync-plan.md)
+and the [editor package migration](plans/editor-packages-implementation.md).
 
-[ADR 0001](adr/0001-document-sync-draft-wins.md) defines how external changes
-merge with an open draft. The implementation plan remains in
-[`document-sync-plan.md`](document-sync-plan.md).
+## Detached drafts
+
+The [editor kit controller](../packages/editor-kit/src/documentSync.ts) owns
+debounce, ordering, flush, retries and compare-and-swap recovery. An adapter
+supplies the draft, its last acknowledged revision, a dirty check, a save
+function and conflict recovery. A flush that joins a save waits for the
+result, including recovery from a stale revision. During teardown, call
+`dispose()` and await `flush()` before releasing resources the save needs.
+
+Script and Storyboard use `connectDraftWriter` to drain pending draft saves
+before opening a live session. If the live snapshot fails to load, they
+report the error and resume the draft subscription when a saved base exists.
+Edits made during initialization remain dirty. A host without a draft base
+returns a load error. A conflict in an attached live session stays with
+that session.
+
+The [web subscriber registry](../web/src/stores/documentSync.ts) routes
+`resource_change` notices to every open view of the affected row. A view
+ignores its own acknowledged revision, reloads a clean draft and merges
+external changes into a dirty one. The web host owns socket startup, tab
+state and the lookup of pending saves for agent tools.
 
 ## Checked integration inventory
 
-`npm run check:document-sync` scans non-test TypeScript under `web/src` and
-rejects synchronization entry points outside this inventory. The check follows
-renamed imports and generic calls. An intentional new integration must use the
-shared seam and update the inventory in the check and this table together.
+Run `npm run check:document-sync` after moving a writer or subscriber.
+The [audit](../scripts/check-document-sync-boundary.mjs) scans `web/src`
+and the editor kit, editor and host package sources. It follows named import
+aliases and checks controller creation, draft writer attachment, web
+subscriber registration and pending save registries. Update its inventory
+and this table together. Keep compatibility exports free of writer code.
 
-| Entry-point category                     | Current integrations                                                                                                                                                                                                           |
-| ---------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Shared lifecycle controller construction | Document `useMarkdownDocumentSync.ts`; JS Script `useJsScriptServerSync.ts`; Script `useScriptServerSync.ts`; Storyboard `useStoryboardServerSync.ts`; Timeline `useTimelineAutosave.ts`; Sketch `SketchSessionStore.ts`                                              |
-| External-change subscription             | Application `ApplicationAppBuilder.tsx`; Game `GameEditor.tsx`, `GameEditor3D.tsx`; 3D Model `Model3DSurface.tsx`; Document `useMarkdownDocumentSync.ts`; JS Script `useJsScriptServerSync.ts`; Script `useScriptServerSync.ts`; Storyboard `useStoryboardServerSync.ts`; Timeline `useTimelineExternalSync.ts`; Sketch `SketchSessionStore.ts` |
-| Save-flush registry declaration          | `jsScriptSaveRegistry.ts`; `storyboardSaveRegistry.ts`                                                                                                                                                                         |
-
-The two save-flush registries expose a pending shared-controller flush to agent
-bridges. They do not implement debounce, retries, compare-and-swap recovery, or
-external-change handling. All four migrated editors, Script, Storyboard,
-Timeline, and Sketch, construct the shared controller instead of retaining a
-separate synchronization lifecycle.
+| Editor | Draft controller or writer | Web subscriber or save lookup |
+| --- | --- | --- |
+| Markdown | [Markdown sync](../packages/document-editor/src/useMarkdownDocumentSync.ts) | Uses the host document feed |
+| JS Script | [JS Script sync](../packages/jsscript-editor/src/sync.ts) | [JS Script bindings](../web/src/editor_host/jsScript/useJsScriptBindings.ts) |
+| Script | [Script sync](../packages/script-editor/src/sync.ts) | [Script subscription and flush group](../web/src/editor_host/script/useScriptServerSync.ts) |
+| Storyboard | [Storyboard sync](../packages/storyboard-editor/src/sync.ts) | [Storyboard subscription](../web/src/editor_host/storyboard/useStoryboardServerSync.ts) and [save lookup](../web/src/editor_host/storyboard/storyboardSaveRegistry.ts) |
+| Timeline | [Timeline autosave](../packages/timeline-editor/src/hooks/useTimelineAutosave.ts) | [Timeline services](../web/src/editor_host/timeline/webTimelineServices.ts) |
+| Sketch | [Sketch attachment](../packages/sketch-editor/src/attachSketch.ts) | [Detached sketch controller and subscription](../web/src/editor_host/sketch/stores/SketchSessionStore.ts) |
+| Application | App-owned | [Application builder](../web/src/components/appbuilder/ApplicationAppBuilder.tsx) |
+| Game | App-owned | [Game editor](../web/src/components/game/GameEditor.tsx) and [3D game editor](../web/src/components/game/GameEditor3D.tsx) |
+| 3D Model | App-owned | [Model surface](../web/src/components/workspace/Model3DSurface.tsx) |
 
 ## Saves on the server
 
-The document update procedures and `workflows.autosave` call `saveDocument` in
-[`packages/document-services`](https://github.com/nodetool-ai/nodetool/blob/main/packages/document-services/src/save.ts).
+Document updates and `workflows.autosave` call
+[`saveDocument`](../packages/document-services/src/save.ts). A stale
+compare-and-swap revision returns `ALREADY_EXISTS`. The tRPC error includes
+the stored revision in `data.currentUpdatedAt`. A missing row returns
+`NOT_FOUND`.
 
-A conflict has the API code `ALREADY_EXISTS`, and `data.currentUpdatedAt` in the
-tRPC error names the stored revision. A document that is gone is `NOT_FOUND`.
+To retry a lost reply, send the same 32-character lowercase hexadecimal
+mutation ID with each attempt of the same save. Use `mutationId`, or
+`mutation_id` for a workflow. A new draft or base revision needs a fresh ID.
+`PUT /api/workflows/{id}` accepts no mutation ID.
 
-A client that can lose a reply sends a mutation id with the save: `mutationId`,
-or `mutation_id` for a workflow. It is 32 lowercase hex characters, made once per
-save and sent again with each retry of that save. A save that was committed
-before answers with its stored result and `replayed: true`, and writes nothing.
-A full-document reply then carries the revision of that save and the body stored
-now, which can hold a later edit of another writer. Adopt the revision and not
-the body. The next save from that revision then conflicts with the other edit.
-With the newer revision it would replace that edit.
-The server keeps the latest 32 results of a document, for at most 24 hours.
-`PUT /api/workflows/{id}` takes no mutation id.
+When the original save already committed, the server returns
+`replayed: true` without writing again. Adopt the **revision** of that
+save. A full-document reply can contain a newer body written by another
+editor. Keep the acknowledged draft as the merge base so the next save
+detects the intervening edit.
 
-A timeline or sketch save makes an autosave version when the newest one is at
-least five minutes old, and keeps the newest 20.
+The [mutation log](../packages/models/src/document-mutations.ts) keeps up
+to 32 results per document for at most 24 hours. [Timeline and sketch
+autosaves](../packages/document-services/src/document-kinds.ts) create a
+version when the latest autosave is at least five minutes old and keep
+the newest 20.
 
 ## Live operation sessions
 
-All 10 server-backed document kinds support live operation sessions through
-code-split `@nodetool-ai/document-cores-wasm` handles:
+The [document client](../packages/document-client/src/session.ts) owns
+optimistic edits, acknowledgements, history, retries and replay. Each view
+has its own editing instance. The [editor kit](../packages/editor-kit/src/liveSession.ts)
+loads the WASM handle and routes changes through the host's
+[`documents` port](../packages/editor-kit/src/ports.ts). An omitted delta or
+reconnect prompts reconciliation. Closing one view releases its subscription
+while other views continue receiving changes.
 
-- Workflows: [`web/src/stores/workflowLiveSession.ts`](https://github.com/nodetool-ai/nodetool/blob/main/web/src/stores/workflowLiveSession.ts) (`workflow.wasm`). Offline scratch workflows stay local to `NodeStore.ts` and `workflowMerge.ts`.
-- Scripts: [`web/src/stores/script/scriptLiveSession.ts`](https://github.com/nodetool-ai/nodetool/blob/main/web/src/stores/script/scriptLiveSession.ts) (`script.wasm`, attached to `ScriptStore.ts`). Detached drafts stay local to `ScriptStore.ts` and `documentHistory.ts`.
-- Storyboards: [`web/src/stores/storyboard/storyboardLiveSession.ts`](https://github.com/nodetool-ai/nodetool/blob/main/web/src/stores/storyboard/storyboardLiveSession.ts) (`storyboard.wasm`, attached to `StoryboardStore.ts`). Detached drafts stay local to `StoryboardStore.ts` and `documentHistory.ts`.
-- Timelines: [`web/src/stores/timeline/timelineLiveSession.ts`](https://github.com/nodetool-ai/nodetool/blob/main/web/src/stores/timeline/timelineLiveSession.ts) (`timeline.wasm`, attached to `TimelineStore.ts`). Detached drafts stay local to `TimelineStore.ts` and its temporal undo store.
-- Sketches (`image_document`), applications (`application`), JS scripts (`jsscript`), games (`game`), 3D models (`model3d`), and text documents (`text-document`): [`web/src/stores/extraDocumentLiveSession.ts`](https://github.com/nodetool-ai/nodetool/blob/main/web/src/stores/extraDocumentLiveSession.ts) (`extras.wasm`, attached to `JsScriptStore.ts` for JS scripts). Detached drafts stay local to each editor's store and history.
+| Kind | Live adapter | WASM core |
+| --- | --- | --- |
+| Workflow | [Workflow session](../web/src/stores/workflowLiveSession.ts) | `workflow.wasm` |
+| Script | [Script session](../packages/script-editor/src/scriptLiveSession.ts) | `script.wasm` |
+| Storyboard | [Storyboard session](../packages/storyboard-editor/src/storyboardLiveSession.ts) | `storyboard.wasm` |
+| Timeline | [Timeline session](../packages/timeline-editor/src/stores/timelineLiveSession.ts) | `timeline.wasm` |
+| `image_document`, `application`, `jsscript`, `game`, `model3d`, `text-document` | [Extra document session](../packages/editor-kit/src/extras.ts) | `extras.wasm` |
 
-When attached, local edits apply immediately against the lazy-loaded WASM
-handle and commit through the `documents.live.*` tRPC procedures (`getSnapshot`,
-`getDeltasSince`, `applyOp`, `applyBatch`, `commitPatch`, `undo`, `redo`,
-`checkpoint`, `uiHint`) and matching `/api/documents/live/:kind/:id/*` REST
-endpoints. Remote updates arrive as incremental deltas over the resource change
-feed, and explicit saves call `documents.live.checkpoint`.
+The [memory host](../packages/editor-host-memory/src/index.ts) stores
+revisions and history per host. The [server host](../packages/editor-host-server/src/index.ts)
+uses [live tRPC procedures](../packages/websocket/src/trpc/routers/documents-live.ts).
+The corresponding [REST routes](../packages/websocket/src/routes/documents.ts)
+use `/api/documents/live/:kind/:id/:action`. Explicit saves flush pending
+operations and call `checkpoint`.

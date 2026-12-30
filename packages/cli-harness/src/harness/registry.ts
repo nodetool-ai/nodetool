@@ -334,8 +334,19 @@ const WEB_PROJECT_FILES_SUITES =
   "npm run test --workspace=web -- src/components/projects/ src/components/workspaces/ " +
   "src/components/textEditor/ stores/__tests__/DocumentDraftStore stores/__tests__/SidebarDocumentActionsStore " +
   "stores/__tests__/AssetStore.projectFolders serverState/__tests__/useAssetUploadProject";
+const CANVAS_SUITES =
+  "npm run test --workspace=packages/canvas-core && " +
+  "node scripts/run-vitest.mjs run --config vitest.config.ts scripts/__tests__/pi-roam-canvas.test.mjs " +
+  "scripts/__tests__/setup-pi-roam-canvas.test.mjs && npm run test --workspace=web -- creative_canvas";
+const EDITOR_PACKAGE_SUITES =
+  "npm run check:editor-boundaries && " +
+  "node scripts/run-vitest.mjs run --config vitest.config.ts scripts/__tests__/editor-wasm-assets.test.mjs && " +
+  "npm run test --workspace=packages/editor-host-memory --workspace=packages/editor-host-server && " +
+  "npm run test --workspace=packages/websocket -- document-backend-conformance && " +
+  "npm run test --workspace=web -- editor_host/jsScript jsScriptTools webEditorHost";
+const PACKED_EDITOR_BROWSER = "npm run test:editor:packed";
 const WEB_DOCUMENTS_SUITES =
-  "npm run test --workspace=web -- src/components/documentEditor/ src/hooks/document/ " +
+  "npm run test --workspace=packages/document-editor && npm run test --workspace=web -- src/editor_host/document/ " +
   "workspace/__tests__/TextDocumentEditor stores/__tests__/DocumentProposalStore " +
   "serverState/__tests__/useTextDocumentVersions serverState/__tests__/useTextDocumentTransfer";
 const WEB_CLOUD_WINDOW_SUITES =
@@ -724,6 +735,33 @@ export const HARNESSES: HarnessEntry[] = [
     capabilities: [],
     docs: "docs/harnesses.md § Web feature suites",
     selfcheck: { command: WEB_PROJECT_FILES_SUITES, cost: "cheap" }
+  },
+  {
+    id: "creative-canvas",
+    title: "Shared canvas geometry, Pi Roam plugin boundaries and the web canvas",
+    command: CANVAS_SUITES,
+    kind: "execution",
+    capabilities: [],
+    docs: "docs/harnesses.md § Web feature suites",
+    selfcheck: { command: CANVAS_SUITES, cost: "cheap" }
+  },
+  {
+    id: "editor-packages",
+    title: "Editor import boundaries, document host conformance and web integration",
+    command: EDITOR_PACKAGE_SUITES,
+    kind: "execution",
+    capabilities: [],
+    docs: "docs/harnesses.md § Web feature suites",
+    selfcheck: { command: EDITOR_PACKAGE_SUITES, cost: "cheap" }
+  },
+  {
+    id: "packed-editor-browser",
+    title: "Isolated browser installs of the UI, hosts and editors",
+    command: PACKED_EDITOR_BROWSER,
+    kind: "execution",
+    capabilities: [],
+    docs: "docs/harnesses.md § Web feature suites",
+    selfcheck: { command: PACKED_EDITOR_BROWSER, cost: "expensive" }
   },
   {
     id: "web-documents-ui",
@@ -2556,6 +2594,7 @@ export const SURFACES: SurfaceEntry[] = [
     paths: [
       "demo/benchmarks/serein/",
       "packages/timeline/",
+      "packages/timeline-core/",
       "packages/execution/src/timeline-debug/",
       "packages/cli-timeline/src/timeline-debug/",
       "packages/cli-timeline/src/commands/timeline-versions.ts",
@@ -2643,6 +2682,7 @@ export const SURFACES: SurfaceEntry[] = [
     // diff here runs their checks too.
     paths: [
       "packages/timeline/src/animation/",
+      "packages/timeline-core/src/animation/",
       "packages/agents/src/capabilities/timeline-audio-bake.ts",
       "packages/agents/src/capabilities/analysis.ts"
     ]
@@ -2738,6 +2778,7 @@ export const SURFACES: SurfaceEntry[] = [
       "web/src/lib/storyboard/",
       "web/src/components/setup/",
       "packages/timeline/src/storyboard.ts",
+      "packages/timeline-core/src/storyboard.ts",
       "packages/timeline/src/script-link.ts",
       "packages/timeline/src/linked.ts",
       "packages/agents/src/capabilities/storyboards.ts",
@@ -2790,7 +2831,8 @@ export const SURFACES: SurfaceEntry[] = [
       "packages/agents/src/capabilities/model3d.ts",
       "packages/agents/src/capabilities/model3d.specs.ts",
       "packages/agents/src/evals/surfaces/model3d.ts",
-      "web/src/components/model_editor/",
+      "web/src/editor_host/model3d/",
+      "packages/model3d-editor/",
       "web/src/components/workspace/Model3DSurface.tsx",
       "web/src/lib/tools/builtin/model3d.ts"
     ]
@@ -3055,12 +3097,38 @@ export const SURFACES: SurfaceEntry[] = [
     ]
   },
   {
+    id: "creative-canvas",
+    title: "Creative Canvas and the native Pi Roam plugin",
+    harnesses: ["creative-canvas"],
+    paths: [
+      "packages/canvas-core/", "web/src/components/creative_canvas/", "plugins/pi-roam-canvas/",
+      "scripts/setup-pi-roam-canvas.mjs", "scripts/__tests__/pi-roam-canvas.test.mjs",
+      "scripts/__tests__/setup-pi-roam-canvas.test.mjs"
+    ]
+  },
+  {
+    id: "editor-packages",
+    title: "Portable React editors, UI, document client and hosts",
+    harnesses: ["editor-packages", "packed-editor-browser"],
+    paths: [
+      "packages/timeline-core/", "packages/document-client/", "packages/ui/", "packages/editor-kit/",
+      "packages/editor-host-memory/", "packages/editor-host-server/",
+      "packages/jsscript-editor/", "packages/script-editor/", "packages/storyboard-editor/",
+      "packages/document-editor/", "packages/model3d-editor/", "packages/audio-editor/",
+      "packages/sketch-editor/", "packages/timeline-editor/",
+      "web/src/editor_host/", "web/editor-boundary-baseline.json",
+      "scripts/check-editor-boundaries.mjs", "scripts/editor-packed-consumer.mjs",
+      "scripts/lib/editor-packages.mjs", "scripts/fixtures/", "examples/jsscript-editor/",
+      "scripts/__tests__/editor-wasm-assets.test.mjs"
+    ]
+  },
+  {
     id: "web-documents",
     title: "Web document editor (Markdown, embeds, outline, versions, proposals)",
     harnesses: ["web-documents-ui"],
     paths: [
-      "web/src/components/documentEditor/",
-      "web/src/hooks/document/",
+      "web/src/editor_host/document/",
+      "packages/document-editor/",
       "web/src/components/workspace/TextDocumentEditor.tsx",
       "web/src/stores/DocumentProposalStore.ts",
       "web/src/stores/GoogleDocImportStore.ts",
@@ -3078,9 +3146,9 @@ export const SURFACES: SurfaceEntry[] = [
       "web/src/hooks/useCloudWindowDrafts.ts",
       "web/src/hooks/useCloudWindowApplicationDrafts.ts",
       "web/src/hooks/useCloudWindowWorkflowDrafts.ts",
-      "web/src/hooks/jsScript/useCloudWindowJsScriptDrafts.ts",
+      "web/src/editor_host/jsScript/useCloudWindowJsScriptDrafts.ts",
       "web/src/hooks/script/useCloudWindowScriptDrafts.ts",
-      "web/src/hooks/sketch/useCloudWindowSketchDrafts.ts",
+      "web/src/editor_host/sketch/hooks/useCloudWindowSketchDrafts.ts",
       "web/src/hooks/storyboard/useCloudWindowStoryboardDrafts.ts",
       "web/src/hooks/timeline/useCloudWindowTimelineDrafts.ts",
       "web/src/stores/CloudSyncStatusStore.ts",
@@ -3715,7 +3783,7 @@ export const SURFACES: SurfaceEntry[] = [
       "packages/pack-core/src/", "packages/presets/src/", "packages/protocol/src/",
       "packages/runtime/src/", "packages/runtime-core/src/", "packages/sandbox-runtime/src/",
       "packages/security/src/", "packages/security-core/src/", "packages/storage/src/",
-      "packages/storyboard/src/", "packages/text-nodes/src/", "packages/timeline/src/",
+      "packages/storyboard/src/", "packages/text-nodes/src/", "packages/timeline/src/", "packages/timeline-core/src/",
       "packages/vectorstore/src/", "packages/video-nodes/src/"
     ]
   },

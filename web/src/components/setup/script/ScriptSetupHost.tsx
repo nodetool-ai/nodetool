@@ -15,12 +15,12 @@ import { useTranslation } from "react-i18next";
 import {
   useScriptStore,
   useScriptSetup
-} from "../../../stores/script/ScriptStore";
+} from "../../../editor_host/script/ScriptStore";
 import {
   flushScriptSync,
   useScriptServerSync
-} from "../../../hooks/script/useScriptServerSync";
-import { useScriptAgentBridge } from "../../../hooks/script/useScriptAgentBridge";
+} from "../../../editor_host/script/useScriptServerSync";
+import { useScriptAgentBridge } from "../../../editor_host/script/useScriptAgentBridge";
 import DocumentLoadStatus from "../../workspace/DocumentLoadStatus";
 import { SetupFlow } from "../SetupFlow";
 import { useFinishIfLoadedDone } from "../useFinishIfLoadedDone";

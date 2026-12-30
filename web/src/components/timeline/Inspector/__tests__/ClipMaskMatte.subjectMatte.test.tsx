@@ -15,9 +15,9 @@ import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 import type { ClipGeneratedMatte, TimelineClip } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { ClipSubjectMatte } from "../ClipMaskMatte";
-import { TimelineProvider } from "../../../../stores/timeline/TimelineInstance";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
+import { ClipSubjectMatte } from "../../../../editor_host/timeline/components/Inspector/ClipMaskMatte";
+import { TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 
 const CLIP_ID = "shot-1";
 

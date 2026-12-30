@@ -7,7 +7,7 @@ import { trpcClient } from "../../../trpc/client";
 import { queryClient } from "../../../queryClient";
 import {
   useStoryboardStore
-} from "../../../stores/storyboard/StoryboardStore";
+} from "../../../editor_host/storyboard/StoryboardStore";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 import { asMock } from "../../../test-utils/doubles";
 import type {

@@ -5,8 +5,8 @@ import mockTheme from "../../../__mocks__/themeMock";
 import {
   useScriptStore,
   type ScriptSaveStatus
-} from "../../../stores/script/ScriptStore";
-import ScriptSaveIndicator from "../ScriptSaveIndicator";
+} from "../../../editor_host/script/ScriptStore";
+import ScriptSaveIndicator from "../../../editor_host/script/ScriptSaveIndicator";
 
 const SCRIPT_ID = "script-1";
 

@@ -4,7 +4,7 @@
  * older snapshot used to unlink an assembled sequence, drop the board
  * back-pointer, and put the setup flow back in place of the editor.
  */
-import { useScriptStore } from "../ScriptStore";
+import { useScriptStore } from "../../../editor_host/script/ScriptStore";
 
 const ID = "s-untracked";
 

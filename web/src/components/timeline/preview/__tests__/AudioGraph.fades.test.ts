@@ -6,7 +6,7 @@
  */
 import { fadeShapeGain } from "@nodetool-ai/timeline";
 
-import { AudioGraph } from "../AudioGraph";
+import { AudioGraph } from "@nodetool-ai/timeline-editor/components/preview/AudioGraph";
 
 interface GainParam {
   value: number;

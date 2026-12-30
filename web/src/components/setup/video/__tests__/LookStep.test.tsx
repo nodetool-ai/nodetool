@@ -12,7 +12,7 @@ import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 import { useLastModelStore } from "../../../../stores/lastModelStore";
 import useModelPreferencesStore from "../../../../stores/ModelPreferencesStore";
 import useProviderOnboardingStore from "../../../../stores/ProviderOnboardingStore";
@@ -24,7 +24,7 @@ import {
 } from "../LookStep";
 
 jest.mock("../../../../hooks/useResolvedMediaUri");
-jest.mock("../../../../hooks/timeline/useGenerateFromBeats", () => ({
+jest.mock("../../../../editor_host/timeline/hooks/useGenerateFromBeats", () => ({
   useGenerateFromBeats: () => jest.fn()
 }));
 let mockEstimate: {
@@ -36,7 +36,7 @@ let mockEstimate: {
   pricedCount: number;
   unpricedCount: number;
 } | null = null;
-jest.mock("../../../../hooks/timeline/useBeatPlanCostEstimate", () => ({
+jest.mock("../../../../editor_host/timeline/hooks/useBeatPlanCostEstimate", () => ({
   useBeatPlanCostEstimate: () => mockEstimate
 }));
 jest.mock("../../modelSamples", () => ({

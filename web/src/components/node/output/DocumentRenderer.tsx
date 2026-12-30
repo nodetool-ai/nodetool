@@ -69,12 +69,12 @@ import { getMimeTypeFromUri, useSignedUrl } from "./hooks";
 import { documentBytes, isPdfBytes } from "../outputRendererModel";
 import { isStoredUri } from "../outputValueResolvers";
 import { JSONRenderer } from "./JSONRenderer";
-import DocumentEmbed from "../../documentEditor/nodes/DocumentEmbed";
-import { isEmbedLocator } from "../../documentEditor/documentEmbeds";
+import DocumentEmbed from "../../../editor_host/document/nodes/DocumentEmbed";
+import { isEmbedLocator } from "../../../editor_host/document/documentEmbeds";
 import {
   DocumentLocationProvider,
   type DocumentLocation
-} from "../../documentEditor/documentEditorContext";
+} from "../../../editor_host/document/documentEditorContext";
 import "../../../styles/markdown/github-markdown.css";
 import "../../../styles/markdown/nodetool-markdown.css";
 

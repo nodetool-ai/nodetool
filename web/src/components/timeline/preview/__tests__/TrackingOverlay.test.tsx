@@ -7,15 +7,15 @@ import {
   createTimelineInstance,
   TimelineProvider,
   useTimelineStore
-} from "../../../../stores/timeline/TimelineInstance";
-import { timelineTemporalOf } from "../../../../stores/timeline/TimelineStore";
-import { ClipTracking } from "../../Inspector/ClipTracking";
-import { ClipTrackingOverlay } from "../ClipTrackingOverlay";
+} from "../../../../editor_host/timeline/TimelineInstance";
+import { timelineTemporalOf } from "../../../../editor_host/timeline/TimelineStore";
+import { ClipTracking } from "../../../../editor_host/timeline/components/Inspector/ClipTracking";
+import { ClipTrackingOverlay } from "@nodetool-ai/timeline-editor/views/preview/ClipTrackingOverlay";
 
 jest.mock("../../../../hooks/useProviders", () => ({
   useProvidersByCapability: () => ({ providers: [], isLoading: false })
 }));
-jest.mock("../../../../hooks/timeline/useTrackObject", () => ({
+jest.mock("../../../../editor_host/timeline/hooks/useTrackObject", () => ({
   useTrackObject: () => ({
     model: undefined,
     modelError: null,
@@ -26,7 +26,7 @@ jest.mock("../../../../hooks/timeline/useTrackObject", () => ({
     start: jest.fn()
   })
 }));
-jest.mock("../../Inspector/usePersistedFold", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/Inspector/usePersistedFold", () => ({
   usePersistedFold: () => [true, jest.fn()]
 }));
 

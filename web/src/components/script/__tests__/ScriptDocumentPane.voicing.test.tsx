@@ -25,25 +25,25 @@ jest.mock("../../../trpc/client", () => ({
   trpcClient: {}
 }));
 
-jest.mock("../StoryboardLinkControl", () =>
+jest.mock("../../../editor_host/script/StoryboardLinkControl", () =>
   jest.requireActual("../../../test-utils/nullComponentMock").nullComponentMock()
 );
 
 import {
   useScriptStore,
   type VoiceBinding
-} from "../../../stores/script/ScriptStore";
+} from "../../../editor_host/script/ScriptStore";
 import {
   readVoicingRun,
   voiceAll,
   voicingPatch,
   type VoicingRun
-} from "../../../stores/script/scriptVoicing";
+} from "../../../editor_host/script/scriptVoicing";
 import {
   activeWrites,
   notifyWrites
-} from "../../../hooks/script/scriptWrites";
-import ScriptDocumentPane from "../ScriptDocumentPane";
+} from "../../../editor_host/script/scriptWrites";
+import ScriptDocumentPane from "../../../editor_host/script/ScriptDocumentPane";
 
 const SCRIPT_ID = "script-voicing";
 const VOICE: VoiceBinding = {

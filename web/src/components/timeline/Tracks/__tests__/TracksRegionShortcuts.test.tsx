@@ -13,20 +13,21 @@ import { act, fireEvent, render } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 
+import { createTimelineInstance as createPortableInstance } from "@nodetool-ai/timeline-editor/instance";
+import { WebTimelineTestProvider } from "../../../../test-utils/WebTimelineTestProvider";
 import mockTheme from "../../../../__mocks__/themeMock";
-import { TracksRegion } from "../TracksRegion";
+import { TracksRegion } from "@nodetool-ai/timeline-editor/views/Tracks/TracksRegion";
 import {
-  TimelineProvider,
   createTimelineInstance,
   getTimelineTemporal
-} from "../../../../stores/timeline/TimelineInstance";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
-import { useTimelineUIStore } from "../../../../stores/timeline/TimelineUIStore";
+} from "../../../../editor_host/timeline/TimelineInstance";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
+import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
 
 import { useSettingsStore } from "../../../../stores/SettingsStore";
-import { useTimelinePlaybackStore } from "../../../../stores/timeline/TimelinePlaybackStore";
+import { useTimelinePlaybackStore } from "../../../../editor_host/timeline/TimelinePlaybackStore";
 import { usePanelStore } from "../../../../stores/PanelStore";
-import { performSourceEdit } from "../../sourceEdit";
+import { performSourceEdit } from "@nodetool-ai/timeline-editor/components/sourceEdit";
 
 afterEach(() => {
   useSettingsStore.getState().updateSettings({ timelineKeyboardPreset: "premiere" });
@@ -37,7 +38,7 @@ afterEach(() => {
 jest.mock("../../../../lib/rest-fetch", () => ({
   restFetch: jest.fn()
 }));
-jest.mock("../../sourceEdit", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/sourceEdit", () => ({
   performSourceEdit: jest.fn(() => null)
 }));
 
@@ -48,9 +49,9 @@ const mockedPerformSourceEdit = jest.mocked(performSourceEdit);
 const setup = () => {
   const result = render(
     <ThemeProvider theme={mockTheme}>
-      <TimelineProvider>
+      <WebTimelineTestProvider>
         <TracksRegion heightPx={400} />
-      </TimelineProvider>
+      </WebTimelineTestProvider>
     </ThemeProvider>
   );
   act(() => {
@@ -342,6 +343,38 @@ describe.each(["premiere", "fcp"] as const)("%s frame stepping", (preset) => {
 });
 
 
+it.each([
+  { label: "standalone editors", create: createPortableInstance, count: 0 },
+  { label: "tabs on the same web host", create: createTimelineInstance, count: 1 }
+])("respects the clipboard scope of $label", ({ create, count }) => {
+  const source = create();
+  const destination = create();
+  const track = makeTrack({ id: "v1", type: "video", name: "Video" });
+  const clip = makeClip({ trackId: track.id, name: "Source", durationMs: 1000 });
+  source.doc.setState({ tracks: [track], clips: [clip] });
+  source.ui.getState().setSelection([clip.id]);
+  destination.doc.setState({ tracks: [track], clips: [] });
+
+  const tree = (firstActive: boolean) => (
+    <ThemeProvider theme={mockTheme}>
+      <WebTimelineTestProvider instance={source} active={firstActive}>
+        <TracksRegion heightPx={400} />
+      </WebTimelineTestProvider>
+      <WebTimelineTestProvider instance={destination} active={!firstActive}>
+        <TracksRegion heightPx={400} />
+      </WebTimelineTestProvider>
+    </ThemeProvider>
+  );
+
+  const { rerender } = render(tree(true));
+  fireEvent.keyDown(window, { key: "c", ctrlKey: true });
+  rerender(tree(false));
+  fireEvent.keyDown(window, { key: "v", ctrlKey: true });
+  expect(destination.doc.getState().clips.map((item) => item.name)).toEqual(
+    count ? ["Source"] : []
+  );
+});
+
 it("routes editing shortcuts only to the active timeline", () => {
   const hidden = createTimelineInstance();
   const visible = createTimelineInstance();
@@ -352,12 +385,12 @@ it("routes editing shortcuts only to the active timeline", () => {
   }
   const tree = (firstActive: boolean) => (
     <ThemeProvider theme={mockTheme}>
-      <TimelineProvider instance={hidden} active={firstActive}>
+      <WebTimelineTestProvider instance={hidden} active={firstActive}>
         <TracksRegion heightPx={400} />
-      </TimelineProvider>
-      <TimelineProvider instance={visible} active={!firstActive}>
+      </WebTimelineTestProvider>
+      <WebTimelineTestProvider instance={visible} active={!firstActive}>
         <TracksRegion heightPx={400} />
-      </TimelineProvider>
+      </WebTimelineTestProvider>
     </ThemeProvider>
   );
   const { rerender } = render(tree(false));
@@ -384,13 +417,13 @@ it("Ctrl+Z undoes this editor's history when another instance is on top (F30)", 
   }
   render(
     <ThemeProvider theme={mockTheme}>
-      <TimelineProvider instance={editor}>
+      <WebTimelineTestProvider instance={editor}>
         <TracksRegion heightPx={400} />
-      </TimelineProvider>
+      </WebTimelineTestProvider>
       {/* Mounted later, so it sits on top of the activation stack. */}
-      <TimelineProvider instance={other}>
+      <WebTimelineTestProvider instance={other}>
         <div />
-      </TimelineProvider>
+      </WebTimelineTestProvider>
     </ThemeProvider>
   );
   act(() => fireEvent.keyDown(window, { key: "z", ctrlKey: true }));

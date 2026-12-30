@@ -15,7 +15,7 @@ jest.mock("../../../../serverState/useEntities", () => ({
 import mockTheme from "../../../../__mocks__/themeMock";
 import { IdeaStep } from "../IdeaStep";
 import { ReviewStep } from "../ReviewStep";
-import type { UploadFirstLayerResult } from "../../../../hooks/sketch/useUploadFirstLayer";
+import type { UploadFirstLayerResult } from "../../../../editor_host/sketch/hooks/useUploadFirstLayer";
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { retry: false } }

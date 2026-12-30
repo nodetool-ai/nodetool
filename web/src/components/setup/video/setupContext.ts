@@ -14,13 +14,13 @@ import {
   type ProductionReferenceKind
 } from "@nodetool-ai/protocol";
 
-import { useTimelineStore } from "../../../stores/timeline/TimelineStore";
+import { useTimelineStore } from "../../../editor_host/timeline/TimelineStore";
 import {
   readCreativeContext,
   type CreativeContext,
   type ProductionReference
-} from "../../../hooks/storyboard/productionContext";
-export type { CreativeContext } from "../../../hooks/storyboard/productionContext";
+} from "../../../editor_host/storyboard/productionContext";
+export type { CreativeContext } from "../../../editor_host/storyboard/productionContext";
 
 /**
  * A reference image the composer was holding when the card was clicked.

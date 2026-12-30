@@ -6,8 +6,8 @@ import mockTheme from "../../../../__mocks__/themeMock";
 import {
   TimelineProvider,
   createTimelineInstance
-} from "../../../../stores/timeline/TimelineInstance";
-import { ClipReframe } from "../ClipReframe";
+} from "../../../../editor_host/timeline/TimelineInstance";
+import { ClipReframe } from "../../../../editor_host/timeline/components/Inspector/ClipReframe";
 
 const clipA = makeClip({
   id: "clip_a",

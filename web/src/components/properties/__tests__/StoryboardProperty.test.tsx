@@ -6,7 +6,7 @@ import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
 
 const mockUseStoryboards = jest.fn();
-jest.mock("../../../hooks/storyboard/useStoryboards", () => ({
+jest.mock("../../../editor_host/storyboard/useStoryboards", () => ({
   useStoryboards: () => mockUseStoryboards()
 }));
 

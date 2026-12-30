@@ -1,0 +1,4 @@
+/* React Flow vendor stylesheet assigned to @layer vendor (B3).
+ * style.css includes base.css and defines the default themed handle/node tokens;
+ * importing base.css after style.css overwrote them with base defaults (#333). */
+@import "@xyflow/react/dist/style.css" layer(vendor);

@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
-import { createTimelineStore } from "../../stores/timeline/TimelineStore";
+import { createTimelineStore } from "../../editor_host/timeline/TimelineStore";
 import {
   applyTimelineExtension,
   attachTimelineExtension,

@@ -2580,6 +2580,15 @@ as a cheap selfcheck, in addition to the `web-editor` checks that claim all of
 | `web-models-ui` | Model menu, Hugging Face model list, provider onboarding and model stores |
 | `web-settings-ui` | Settings menus, costs, workers, packages, sharing, secrets and pack stores |
 | `web-project-files-ui` | Projects, workspace file tree, text editor and document stores |
+| `creative-canvas` | Shared canvas commands, web editing, [Pi Roam plugin](../plugins/pi-roam-canvas/README.md) module boundaries and offline staging |
+| `editor-packages` | Browser WASM assets, import boundaries, memory and server host contracts, live document conformance and JS Script tools |
+| `packed-editor-browser` | Installed tarballs, TypeScript declarations, browser chunks and offline editor interactions |
+
+Run `npm run test:editor:packed -- jsscript-editor` to exercise a single editor.
+Omit the package name to run every browser fixture. Use `--report <directory>`
+to retain the installed dependency tree, build manifest and requested assets.
+The [packed consumer](../scripts/editor-packed-consumer.mjs) serves each build
+under a nested path and rejects requests to the app server.
 
 The matching [user journeys](https://github.com/nodetool-ai/nodetool/blob/main/web/tests/journeys/README.md) are manual
 harnesses, because each one starts the seeded backend and a browser:

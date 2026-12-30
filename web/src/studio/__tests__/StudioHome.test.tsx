@@ -37,22 +37,22 @@ jest.mock("../StudioShell", () => ({
   )
 }));
 
-jest.mock("../../hooks/storyboard/useStoryboards", () => ({
+jest.mock("../../editor_host/storyboard/useStoryboards", () => ({
   __esModule: true,
   useCreateStoryboard: () => ({ mutateAsync: createStoryboard })
 }));
 
-jest.mock("../../hooks/storyboard/useStoryboardServerSync", () => ({
+jest.mock("../../editor_host/storyboard/useStoryboardServerSync", () => ({
   __esModule: true,
   useStoryboardServerSync: () => mockSyncState
 }));
 
-jest.mock("../../stores/storyboard/StoryboardGenerationStore", () => ({
+jest.mock("../../editor_host/storyboard/StoryboardGenerationStore", () => ({
   __esModule: true,
   useStoryboardGenerationSubscriptions: () => undefined
 }));
 
-jest.mock("../../hooks/storyboard/useGenerateShot", () => ({
+jest.mock("../../editor_host/storyboard/useGenerateShot", () => ({
   __esModule: true,
   useGenerateShot: () => ({
     generateKeyframe: jest.fn(async () => undefined)
@@ -64,7 +64,7 @@ jest.mock("../../serverState/useEntities", () => ({
   useEntities: () => ({ data: [] })
 }));
 
-jest.mock("../../hooks/storyboard/useDirectScreenplay", () => ({
+jest.mock("../../editor_host/storyboard/useDirectScreenplay", () => ({
   __esModule: true,
   useDirectScreenplay: () => ({
     direct: directScreenplay,
@@ -73,7 +73,7 @@ jest.mock("../../hooks/storyboard/useDirectScreenplay", () => ({
   })
 }));
 
-jest.mock("../../hooks/storyboard/useAssembleTimeline", () => ({
+jest.mock("../../editor_host/storyboard/useAssembleTimeline", () => ({
   __esModule: true,
   useAssembleTimeline: () => ({
     assemble: assembleTimeline,
@@ -82,7 +82,7 @@ jest.mock("../../hooks/storyboard/useAssembleTimeline", () => ({
   })
 }));
 
-jest.mock("../../hooks/script/useScripts", () => ({
+jest.mock("../../editor_host/script/useScripts", () => ({
   __esModule: true,
   useCreateScript: () => ({ mutateAsync: createScript })
 }));
@@ -103,7 +103,7 @@ jest.mock("../../serverState/useAssetUpload", () => ({
 
 import StudioHome from "../StudioHome";
 import { useStudioMakeStore } from "../StudioMakeStore";
-import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore } from "../../editor_host/storyboard/StoryboardStore";
 
 const renderHome = () => {
   const queryClient = new QueryClient({

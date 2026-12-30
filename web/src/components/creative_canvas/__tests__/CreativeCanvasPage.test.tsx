@@ -26,12 +26,6 @@ import { asMock } from "../../../test-utils/doubles";
 
 let capturedStore: StoreApi<CreativeCanvasState> | null = null;
 
-jest.mock("@xyflow/react", () => ({
-  ReactFlowProvider: ({ children }: { children?: React.ReactNode }) => (
-    <>{children}</>
-  )
-}));
-
 jest.mock("../CreativeCanvas", () => ({
   CreativeCanvas: () => {
     capturedStore = useCreativeCanvasStoreApi();

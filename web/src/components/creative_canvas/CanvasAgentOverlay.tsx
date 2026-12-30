@@ -7,7 +7,6 @@
 
 import { useEffect, useState } from "react";
 import { useTheme } from "@mui/material/styles";
-import { useReactFlow } from "@xyflow/react";
 import CheckCircleOutlineIcon from "@mui/icons-material/CheckCircleOutline";
 import CloseIcon from "@mui/icons-material/CloseOutlined";
 import ErrorOutlineIcon from "@mui/icons-material/ErrorOutline";
@@ -15,6 +14,7 @@ import ExpandLessIcon from "@mui/icons-material/ExpandLess";
 import RadioButtonUncheckedIcon from "@mui/icons-material/RadioButtonUnchecked";
 
 import { latestThought, type AgentStep } from "./agentActivity";
+import { useCanvasStageHandleRef } from "./CanvasStageContext";
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
 import { useAgentActivity } from "./useAgentActivity";
 import { formatPredictionElapsed } from "../../core/chat/mediaPrediction";
@@ -91,7 +91,7 @@ const StatusIcon = ({ status }: { status: AgentStep["status"] | "pending" }): Re
 
 const StepRow = ({ step }: { step: AgentStep }): React.ReactElement => {
   const theme = useTheme();
-  const { fitView } = useReactFlow();
+  const stageRef = useCanvasStageHandleRef();
   const store = useCreativeCanvasStoreApi();
   const locatable = step.itemIds.length > 0;
   return (
@@ -102,7 +102,7 @@ const StepRow = ({ step }: { step: AgentStep }): React.ReactElement => {
       title={locatable ? "Show on the board" : undefined}
       onClick={() => {
         store.getState().setFollowAgent(false);
-        void fitView({ nodes: step.itemIds.map((id) => ({ id })), duration: 400, padding: 0.4, maxZoom: 1 });
+        stageRef?.current?.fitView({ ids: step.itemIds, duration: 400, padding: 0.4, maxZoom: 1 });
       }}
       sx={{
         display: "grid",

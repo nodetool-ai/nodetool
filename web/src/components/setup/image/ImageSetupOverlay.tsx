@@ -25,8 +25,8 @@ import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 
 import { Box, PADDING, ScrollArea, Z_INDEX } from "../../ui_primitives";
-import { useSketchStore } from "../../sketch/state/useSketchStore";
-import { useSketchSessionStore } from "../../../stores/sketch/SketchSessionStore";
+import { useSketchStore } from "../../../editor_host/sketch/stores/SketchInstance";
+import { useSketchSessionStore } from "../../../editor_host/sketch/stores/SketchSessionStore";
 import { useOnboardingStore } from "../../../stores/OnboardingStore";
 import { useSaveEntity } from "../../../serverState/useEntities";
 import { useWorkflowManager } from "../../../contexts/WorkflowManagerContext";

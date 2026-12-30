@@ -1,19 +1,16 @@
 import { beforeEach, describe, expect, it } from "@jest/globals";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 import type { TimelineClip, TimelineTrack } from "@nodetool-ai/timeline";
-import {
-  buildPastedClips,
-  clearClipClipboard,
-  cloneClipsToTrack,
-  copyClipsToClipboard
-} from "../clipboardOps";
+import { cloneClipsToTrack, createClipClipboard } from "@nodetool-ai/timeline-editor/stores/clipboardOps";
+
+const clipboard = createClipClipboard();
 
 describe.each([
   {
     operation: "paste",
     copy: (clips: TimelineClip[], track: TimelineTrack) => {
-      copyClipsToClipboard(clips);
-      return buildPastedClips([track], 10_000);
+      clipboard.copy(clips);
+      return clipboard.paste([track], 10_000);
     }
   },
   {
@@ -22,7 +19,7 @@ describe.each([
       cloneClipsToTrack(clips, track.id)
   }
 ])("$operation groups", ({ copy }) => {
-  beforeEach(clearClipClipboard);
+  beforeEach(clipboard.clear);
 
   it("copies nested groups with each child attached to its copied parent", () => {
     const track = makeTrack({ type: "video", name: "Source" });
@@ -91,7 +88,7 @@ describe.each([
 });
 
 describe("paste with a skipped group", () => {
-  beforeEach(clearClipClipboard);
+  beforeEach(clipboard.clear);
 
   it("releases an audio child when its group has no compatible target track", () => {
     const video = makeTrack({ type: "video", name: "Source video" });
@@ -111,10 +108,10 @@ describe("paste with a skipped group", () => {
       startMs: 0,
       durationMs: 1000
     });
-    copyClipsToClipboard([group, child]);
+    clipboard.copy([group, child]);
 
     const target = makeTrack({ type: "audio", name: "Target audio" });
-    const pasted = buildPastedClips([target], 10_000);
+    const pasted = clipboard.paste([target], 10_000);
     expect(pasted).toHaveLength(1);
     expect(pasted[0].name).toBe(child.name);
     expect(pasted[0].trackId).toBe(target.id);

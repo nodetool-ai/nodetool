@@ -1,3 +1,4 @@
+@layer nt.overrides {
 /* COLLAPSED NODE — React Flow adds .collapsed to the outer `.react-flow__node` (see NodeStore);
    inner `.node-body.collapsed` mirrors `data.collapsed` in custom node UIs.
    Tokens: `--node-collapsed-*` in vars.css; TS: collapsedNodeTokens.ts */
@@ -522,4 +523,5 @@
 
 .react-flow__node-nodetool\.group\.Loop .loop-node.collapsed .tools {
   display: none;
+}
 }

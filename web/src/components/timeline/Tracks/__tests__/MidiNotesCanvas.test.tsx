@@ -8,8 +8,8 @@ import { ThemeProvider } from "@mui/material/styles";
 import type { MidiControllerLane } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { MidiNotesCanvas } from "../MidiNotesCanvas";
-import { controllerCurveVertices, curveLane } from "../midiCurve";
+import { MidiNotesCanvas } from "@nodetool-ai/timeline-editor/views/Tracks/MidiNotesCanvas";
+import { controllerCurveVertices, curveLane } from "@nodetool-ai/timeline-editor/components/Tracks/midiCurve";
 
 const lane = (
   id: string,

@@ -7,7 +7,7 @@ import { render, screen } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
 import { useDocumentUndoShortcuts } from "../../../hooks/useDocumentUndoShortcuts";
-import ScriptSurface from "../ScriptSurface";
+import { ScriptWorkspaceLayout } from "../ScriptSurface";
 
 let stage = "idea";
 jest.mock("../WorkspaceDocumentBar", () => ({
@@ -37,10 +37,7 @@ jest.mock("../../setup/SetupFlow", () => ({
 jest.mock("../../../hooks/useDocumentUndoShortcuts", () => ({
   useDocumentUndoShortcuts: jest.fn()
 }));
-jest.mock("../../../hooks/script/useScriptServerSync", () => ({
-  useScriptServerSync: () => "ready"
-}));
-jest.mock("../../../hooks/script/useScriptAgentBridge", () => ({
+jest.mock("../../../editor_host/script/useScriptAgentBridge", () => ({
   useScriptAgentBridge: jest.fn()
 }));
 jest.mock("../../../hooks/useDocumentConflicts", () => ({
@@ -50,9 +47,9 @@ jest.mock("../../../hooks/useDocumentConflicts", () => ({
     discard: jest.fn()
   })
 }));
-jest.mock("../../script/ScriptDocumentPane", () => () => null);
-jest.mock("../../script/ScriptCastPanel", () => () => null);
-jest.mock("../../script/ScriptAgentPanel", () => () => null);
+jest.mock("../../../editor_host/script/ScriptDocumentPane", () => () => null);
+jest.mock("../../../editor_host/script/ScriptCastPanel", () => () => null);
+jest.mock("../../../editor_host/script/ScriptAgentPanel", () => () => null);
 jest.mock("../../chat/assistant/ResizableSideDock", () => () => null);
 
 const shortcuts = useDocumentUndoShortcuts as jest.Mock;
@@ -62,7 +59,7 @@ const lastEnabled = (): boolean | undefined =>
 const renderSurface = (mode: "edit" | "view" = "edit") =>
   render(
     <ThemeProvider theme={mockTheme}>
-      <ScriptSurface refId="script-undo" mode={mode} active tab={scriptTab} />
+      <ScriptWorkspaceLayout loadState="ready" retry={jest.fn()} refId="script-undo" mode={mode} active tab={scriptTab} />
     </ThemeProvider>
   );
 

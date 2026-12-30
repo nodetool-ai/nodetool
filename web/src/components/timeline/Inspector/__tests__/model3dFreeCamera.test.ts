@@ -22,7 +22,7 @@ import {
   isFreeCameraKeyed,
   keyFreeCameraPatch,
   orbitToFreeCameraPatch
-} from "../model3dFreeCamera";
+} from "@nodetool-ai/timeline-editor/components/Inspector/model3dFreeCamera";
 
 function clipWith(camera: Partial<ClipModel3DCamera>): TimelineClip {
   return makeClip({

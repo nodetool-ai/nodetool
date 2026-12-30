@@ -13,7 +13,7 @@ import {
   useWorkspaceTabsStore
 } from "../../stores/WorkspaceTabsStore";
 import { useAssetStore } from "../../stores/AssetStore";
-import { useStoryboardStore } from "../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore } from "../../editor_host/storyboard/StoryboardStore";
 import { queryClient } from "../../queryClient";
 
 export const DEFAULT_STORYBOARD_STRIP_WIDTH = 960;

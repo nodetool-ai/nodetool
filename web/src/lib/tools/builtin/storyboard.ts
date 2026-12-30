@@ -2,8 +2,8 @@ import { z } from "zod";
 import { productionRequirement, type ShotStatus } from "@nodetool-ai/protocol";
 import { storyboards } from "@nodetool-ai/protocol/api-schemas";
 import { FrontendToolRegistry } from "../frontendTools";
-import { getStoryboardAgentHandler } from "../../../components/storyboard/storyboardAgentBridge";
-import { flushStoryboardSave } from "../../../hooks/storyboard/storyboardSaveRegistry";
+import { getStoryboardAgentHandler } from "../../../editor_host/storyboard/storyboardAgentBridge";
+import { flushStoryboardSave } from "../../../editor_host/storyboard/storyboardSaveRegistry";
 import { docUrl } from "./resourceLinks";
 import { trpcClient } from "../../../trpc/client";
 

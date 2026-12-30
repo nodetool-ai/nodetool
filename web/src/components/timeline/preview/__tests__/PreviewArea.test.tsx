@@ -1,13 +1,14 @@
 import React from "react";
 import { installGlobal } from "../../../../test-utils/doubles";
-import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { act, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../../__mocks__/themeMock";
 
 installGlobal("AudioContext", class AudioContext {});
 
-jest.mock("../PreviewCompositor", () => ({
+jest.mock("@nodetool-ai/timeline-editor/views/preview/PreviewCompositor", () => ({
   PreviewCompositor: () =>
     React.createElement("div", { "data-testid": "preview-compositor" })
 }));
@@ -17,7 +18,7 @@ const mockAddClips = jest.fn().mockResolvedValue(undefined);
 const mockStopClips = jest.fn();
 const mockPlayGrain = jest.fn().mockResolvedValue(undefined);
 
-jest.mock("../AudioGraph", () => {
+jest.mock("@nodetool-ai/timeline-editor/components/preview/AudioGraph", () => {
   return {
     AudioGraph: class {
       ensureClip = jest.fn();
@@ -89,7 +90,7 @@ function setMockClips(clips: unknown[]) {
   for (const listener of mockTimelineListeners) listener();
 }
 
-jest.mock("../../../../stores/timeline/TimelinePlaybackStore", () => {
+jest.mock("@nodetool-ai/timeline-editor/stores/TimelinePlaybackStore", () => {
   const getState = () => ({
     currentTimeMs: mockCurrentTimeMs,
     isPlaying: mockIsPlaying,
@@ -114,7 +115,7 @@ jest.mock("../../../../stores/timeline/TimelinePlaybackStore", () => {
     return selector ? selector(state) : state;
   };
   useTimelinePlaybackStore.getState = getState;
-  return {
+  return { ...jest.requireActual<typeof import("@nodetool-ai/timeline-editor/stores/TimelinePlaybackStore")>("@nodetool-ai/timeline-editor/stores/TimelinePlaybackStore"),
     useTimelinePlaybackStore,
     useTimelinePlaybackStoreApi: () => ({
       getState,
@@ -126,7 +127,7 @@ jest.mock("../../../../stores/timeline/TimelinePlaybackStore", () => {
   };
 });
 
-jest.mock("../../../../stores/timeline/TimelineStore", () => {
+jest.mock("@nodetool-ai/timeline-editor/stores/TimelineStore", () => {
   const getState = () => ({
     clips: mockClips,
     tracks: mockTracks,
@@ -139,7 +140,7 @@ jest.mock("../../../../stores/timeline/TimelineStore", () => {
     return selector ? selector(state) : state;
   };
   useTimelineStore.getState = getState;
-  return {
+  return { ...jest.requireActual<typeof import("@nodetool-ai/timeline-editor/stores/TimelineStore")>("@nodetool-ai/timeline-editor/stores/TimelineStore"),
     useTimelineStore,
     useTimelineStoreApi: () => ({
       getState,
@@ -154,27 +155,14 @@ jest.mock("../../../../stores/timeline/TimelineStore", () => {
 let mockMatteViewEnabled = false;
 let mockSelectedClipIds = new Set<string>();
 const mockToggleMatteView = jest.fn();
-let mockAudition: { clipId: string; takeId: string } | null = null;
-type MockUIListener = (
-  state: { audition: typeof mockAudition },
-  previous: { audition: typeof mockAudition }
-) => void;
-const mockUIListeners = new Set<MockUIListener>();
+import { useTimelineUIStore as webUI } from "../../../../editor_host/timeline/TimelineInstance";
 
-function setMockAudition(next: typeof mockAudition) {
-  const previous = { audition: mockAudition };
-  mockAudition = next;
-  for (const listener of mockUIListeners) {
-    listener({ audition: mockAudition }, previous);
-  }
-}
-
-jest.mock("../../../../stores/timeline/TimelineUIStore", () => {
+jest.mock("@nodetool-ai/timeline-editor/stores/TimelineUIStore", () => {
   const getState = () => ({
     matteViewEnabled: mockMatteViewEnabled,
     toggleMatteView: mockToggleMatteView,
     selectedClipIds: mockSelectedClipIds,
-    audition: mockAudition
+
   });
   const useTimelineUIStore = <T,>(
     selector: (s: ReturnType<typeof getState>) => T
@@ -183,29 +171,19 @@ jest.mock("../../../../stores/timeline/TimelineUIStore", () => {
     return selector ? selector(state) : state;
   };
   useTimelineUIStore.getState = getState;
-  useTimelineUIStore.subscribe = (listener: MockUIListener) => {
-    mockUIListeners.add(listener);
-    return () => mockUIListeners.delete(listener);
-  };
-  return { useTimelineUIStore };
+  return { ...jest.requireActual<typeof import("@nodetool-ai/timeline-editor/stores/TimelineUIStore")>("@nodetool-ai/timeline-editor/stores/TimelineUIStore"), useTimelineUIStore };
 });
 
-/** Records every asset lookup. Each render still gets a new `get`, as before. */
+/** Records each asset lookup through the media host. */
 const mockGetAsset = jest.fn();
 
-jest.mock("../../../../stores/AssetStore", () => ({
-  useAssetStore: <T,>(selector: (s: { get: jest.Mock }) => T) => {
-    const state = {
-      get: jest.fn((id: string) => {
-        mockGetAsset(id);
-        return Promise.resolve({ get_url: "https://cdn.example.com/audio.wav" });
-      })
-    };
-    return selector ? selector(state) : state;
-  }
-}));
+jest.mock("@nodetool-ai/editor-kit/host", () => {
+  const actual = jest.requireActual<typeof import("@nodetool-ai/editor-kit/host")>("@nodetool-ai/editor-kit/host");
+  const media = { get: async (id: string) => { mockGetAsset(id); return { id, get_url:"https://cdn.example.com/audio.wav" }; } };
+  return { ...actual, useHost: () => ({ ...actual.useHost(), media }) };
+});
 
-import { PreviewArea } from "../PreviewArea";
+import { PreviewArea } from "@nodetool-ai/timeline-editor/views/preview/PreviewArea";
 
 const renderPreview = (props = {}) =>
   render(
@@ -231,8 +209,7 @@ describe("PreviewArea", () => {
     mockTimelineListeners.clear();
     mockMatteViewEnabled = false;
     mockSelectedClipIds = new Set<string>();
-    mockAudition = null;
-    mockUIListeners.clear();
+    webUI.setState({ audition: null });
     mockPlaybackListeners.clear();
     mockPlayGrain.mockResolvedValue(undefined);
   });
@@ -394,6 +371,36 @@ describe("PreviewArea", () => {
       await userEvent.click(screen.getByRole("button", { name: "Volume" }));
       expect(screen.getByRole("slider", { name: "Volume" })).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Mute" })).toBeInTheDocument();
+    });
+
+    it("OPUS-16: redirects the volume popover portal into the fullscreen container and restores document.body on exit", async () => {
+      renderPreview();
+      const previewArea = screen.getByTestId("preview-area");
+
+      // Idle: volume popover portals into document.body (outside previewArea).
+      await userEvent.click(screen.getByRole("button", { name: "Volume" }));
+      const idleSlider = screen.getByRole("slider", { name: "Volume" });
+      expect(previewArea.contains(idleSlider)).toBe(false);
+      await userEvent.keyboard("{Escape}");
+
+      // Expanded / fullscreen: volume popover portals inside previewArea so it paints in the top layer.
+      await userEvent.click(screen.getByRole("button", { name: "Fullscreen" }));
+      expect(previewArea).toHaveAttribute("data-expanded", "true");
+      await userEvent.click(screen.getByRole("button", { name: "Volume" }));
+      const fullscreenSlider = screen.getByRole("slider", { name: "Volume" });
+      expect(previewArea.contains(fullscreenSlider)).toBe(true);
+
+      // First Escape closes the volume popover while keeping fullscreen active;
+      // second Escape exits fullscreen.
+      await userEvent.keyboard("{Escape}");
+      expect(previewArea).toHaveAttribute("data-expanded", "true");
+      await userEvent.keyboard("{Escape}");
+      expect(previewArea).toHaveAttribute("data-expanded", "false");
+
+      // After exit: volume popover portals back to document.body.
+      await userEvent.click(screen.getByRole("button", { name: "Volume" }));
+      const restoredSlider = screen.getByRole("slider", { name: "Volume" });
+      expect(previewArea.contains(restoredSlider)).toBe(false);
     });
 
     it("hides duration when showDuration is off", () => {
@@ -764,7 +771,7 @@ describe("PreviewArea", () => {
         jest.useFakeTimers();
         const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
         mockClips = [audioClip];
-        mockAudition = { clipId: "audio-take", takeId: "take-2" };
+        webUI.setState({ audition: { clipId: "audio-take", takeId: "take-2" } });
         renderPreview();
 
         await user.click(screen.getByRole("button", { name: "Play" }));
@@ -798,7 +805,7 @@ describe("PreviewArea", () => {
         mockStopClips.mockClear();
         mockAddClips.mockClear();
         await act(async () => {
-          setMockAudition({ clipId: "audio-take", takeId: "take-2" });
+          webUI.setState({ audition: { clipId: "audio-take", takeId: "take-2" } });
           await Promise.resolve();
           await Promise.resolve();
           await Promise.resolve();

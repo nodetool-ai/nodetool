@@ -12,11 +12,11 @@ import { ThemeProvider } from "@mui/material/styles";
 import { makeClip } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 import type { Asset } from "../../../../stores/ApiTypes";
 import { IdeaStep } from "../IdeaStep";
 
-jest.mock("../../../../hooks/storyboard/useStoryboards", () => ({
+jest.mock("../../../../editor_host/storyboard/useStoryboards", () => ({
   useExampleStoryboards: () => ({ data: [] })
 }));
 jest.mock("../../../../hooks/useResolvedMediaUri");
@@ -28,7 +28,7 @@ jest.mock("../../../../serverState/useEntities", () => ({
 
 const importFiles = jest.fn();
 let importing = false;
-jest.mock("../../../../hooks/timeline/useSetupMediaImport", () => ({
+jest.mock("../../../../editor_host/timeline/hooks/useSetupMediaImport", () => ({
   __esModule: true,
   useSetupMediaImport: () => ({ importFiles, importing })
 }));

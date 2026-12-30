@@ -37,15 +37,15 @@ import {
   planOneTake,
   resolveOneTakeSettings,
   useRenderOneTake
-} from "../useRenderOneTake";
+} from "../../../editor_host/storyboard/useRenderOneTake";
 import { useLastModelStore } from "../../../stores/lastModelStore";
-import { __resetStartingShotsForTests } from "../useGenerateShot";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import { __resetStartingShotsForTests } from "../../../editor_host/storyboard/useGenerateShot";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 import {
   __handleShotJobMessageForTests,
   __resetStoryboardSubscriptionsForTests,
   useStoryboardGenerationStore
-} from "../../../stores/storyboard/StoryboardGenerationStore";
+} from "../../../editor_host/storyboard/StoryboardGenerationStore";
 
 const BOARD = "board-one-take";
 

@@ -5,8 +5,8 @@
  */
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 import type { TimelineClip } from "@nodetool-ai/timeline";
-import { useScriptStore, type ScriptTake } from "../ScriptStore";
-import { syncLineClipToTimeline, undoScript } from "../timelineSync";
+import { useScriptStore, type ScriptTake } from "../../../editor_host/script/ScriptStore";
+import { syncLineClipToTimeline, undoScript } from "../../../editor_host/scriptTimelineSync";
 import { trpcClient } from "../../../trpc/client";
 
 jest.mock("../../../trpc/client", () => ({

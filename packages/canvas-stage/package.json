@@ -1,0 +1,63 @@
+{
+  "name": "@nodetool-ai/canvas-stage",
+  "version": "0.8.21",
+  "private": true,
+  "description": "Headless React infinite canvas stage, interactions, and core item specs",
+  "type": "module",
+  "sideEffects": [
+    "**/*.css"
+  ],
+  "nodetool": {
+    "layer": "FS"
+  },
+  "engines": {
+    "node": ">=24.22.1"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "nodetool-dev": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./items": {
+      "nodetool-dev": "./src/items.tsx",
+      "types": "./dist/items.d.ts",
+      "import": "./dist/items.js",
+      "default": "./dist/items.js"
+    },
+    "./styles.css": {
+      "nodetool-dev": "./src/stage.css",
+      "types": "./dist/stage.css.d.ts",
+      "default": "./dist/stage.css"
+    }
+  },
+  "files": [
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
+    "dist/**/*.map",
+    "dist/**/*.css",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node ../../scripts/build-typescript-workspace.mjs && node scripts/copy-assets.mjs",
+    "test": "node ../../scripts/run-vitest.mjs run",
+    "lint": "node ../../scripts/run-tsc.mjs --noEmit"
+  },
+  "dependencies": {
+    "@nodetool-ai/canvas-core": "0.8.21"
+  },
+  "peerDependencies": {
+    "react": "^19.2.7"
+  },
+  "devDependencies": {
+    "@testing-library/react": "^16.3.2",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "jsdom": "^26.1.0",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "vitest": "^5.0.1"
+  }
+}

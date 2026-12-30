@@ -3,15 +3,16 @@
  * values the renderer cannot use (gamma ≤ 0, gain < 0) and keep lift free.
  */
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
 import { ThemeProvider } from "@mui/material/styles";
 import type { ClipEffect, TimelineClip } from "@nodetool-ai/timeline";
 import { makeClip } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { ClipEffectsList } from "../ClipEffectsList";
-import { openPersistedFold } from "../usePersistedFold";
-import { useTimelineStore } from "../../../../stores/timeline/TimelineStore";
+import { ClipEffectsList } from "../../../../editor_host/timeline/components/Inspector/ClipEffectsList";
+import { openPersistedFold } from "@nodetool-ai/timeline-editor/components/Inspector/usePersistedFold";
+import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 
 const lgg: ClipEffect = {
   id: "fx_lgg",

@@ -34,9 +34,9 @@ import "../../styles/vars.css";
 import "../../styles/base.css";
 
 import ThemeNodetool from "../../components/themes/ThemeNodetool";
-import { TimelineProvider } from "../../stores/timeline/TimelineInstance";
-import { PreviewArea } from "../../components/timeline/preview/PreviewArea";
-import { TracksRegion } from "../../components/timeline/Tracks/TracksRegion";
+import { TimelineProvider } from "../../editor_host/timeline/TimelineInstance";
+import { PreviewArea } from "@nodetool-ai/timeline-editor/views/preview/PreviewArea";
+import { TracksRegion } from "@nodetool-ai/timeline-editor/views/Tracks/TracksRegion";
 import {
   DemoInspectorPane,
   DemoStatusBar,

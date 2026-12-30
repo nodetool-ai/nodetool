@@ -2,7 +2,7 @@ import { describe, expect, it } from "@jest/globals";
 
 import { makeClip } from "@nodetool-ai/timeline";
 
-import { createTimelineStore } from "../TimelineStore";
+import { createTimelineStore } from "../../../editor_host/timeline/TimelineStore";
 
 const clipId = "clip-video";
 

@@ -7,8 +7,8 @@ import type {
   WorkspaceTabMode
 } from "../../stores/WorkspaceTabsStore";
 import { trpc } from "../../trpc/client";
-import TimelineEditor from "../timeline/TimelineEditor";
-import TimelinePlayer from "../timeline/TimelinePlayer";
+import TimelineEditor from "../../editor_host/timeline/components/TimelineEditor";
+import TimelinePlayer from "../../editor_host/timeline/components/TimelinePlayer";
 import VideoSetupHost from "../setup/video/VideoSetupHost";
 import DocumentLoadStatus from "./DocumentLoadStatus";
 import { WithDocumentBar } from "./documentBarParts";

@@ -33,10 +33,10 @@ const sketchStoreState = {
   canRedo: () => false
 };
 
-jest.mock("../../../sketch", () => {
+jest.mock("../../../../editor_host/sketch/components", () => {
   // The document helpers are pure and the pad's own tests cover them, so they
   // stay real; everything that needs a canvas is replaced.
-  const types = jest.requireActual("../../../sketch/types");
+  const types = jest.requireActual("@nodetool-ai/sketch-editor/model");
   return {
     __esModule: true,
     createDefaultDocument: types.createDefaultDocument,
@@ -100,7 +100,7 @@ jest.mock("../../../sketch", () => {
 });
 
 // The provider builds a real store bundle the stubbed session never reads.
-jest.mock("../../../../stores/sketch/SketchInstance", () => ({
+jest.mock("../../../../editor_host/sketch/stores/SketchInstance", () => ({
   __esModule: true,
   SketchProvider: ({ children }: { children: React.ReactNode }) => children
 }));

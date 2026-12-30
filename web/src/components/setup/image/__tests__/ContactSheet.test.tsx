@@ -26,7 +26,7 @@ const mockFailures = new Map<
   string,
   { kind: string; message: string; detail: string }
 >();
-jest.mock("../../../../hooks/sketch/useDirectGenJob", () => ({
+jest.mock("../../../../editor_host/sketch/hooks/useDirectGenJob", () => ({
   useDirectGenJob: () => ({ start, cancel: jest.fn() }),
   directGenFailure: (layerId: string) => mockFailures.get(layerId) ?? null,
   describeDirectGenFailure: (failure: {
@@ -38,9 +38,9 @@ jest.mock("../../../../hooks/sketch/useDirectGenJob", () => ({
 
 import mockTheme from "../../../../__mocks__/themeMock";
 import { ContactSheet } from "../ContactSheet";
-import { useSketchStore } from "../../../sketch/state/useSketchStore";
-import { useSketchSessionStore } from "../../../../stores/sketch/SketchSessionStore";
-import { createDefaultDocument } from "../../../sketch/types";
+import { useSketchStore } from "../../../../editor_host/sketch/stores/SketchInstance";
+import { useSketchSessionStore } from "../../../../editor_host/sketch/stores/SketchSessionStore";
+import { createDefaultDocument } from "@nodetool-ai/sketch-editor/model";
 
 const version = (assetId: string): LayerVersion => ({
   id: `v-${assetId}`,

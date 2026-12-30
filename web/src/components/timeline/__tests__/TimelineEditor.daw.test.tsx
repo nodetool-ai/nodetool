@@ -10,15 +10,15 @@ import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import { makeClip, makeSequence } from "@nodetool-ai/timeline";
 import mockTheme from "../../../__mocks__/themeMock";
-import { TimelineEditor } from "../TimelineEditor";
-import { useTimelineStore } from "../../../stores/timeline/TimelineStore";
-import { useTimelineUIStore } from "../../../stores/timeline/TimelineUIStore";
-import { useTimelineLayoutStore } from "../../../stores/timeline/TimelineLayoutStore";
+import { TimelineEditor } from "../../../editor_host/timeline/components/TimelineEditor";
+import { useTimelineStore } from "../../../editor_host/timeline/TimelineStore";
+import { useTimelineUIStore } from "../../../editor_host/timeline/TimelineUIStore";
+import { useTimelineLayoutStore } from "../../../editor_host/timeline/TimelineLayoutStore";
 import {
   timelineEditorModeKey,
   useTimelineEditorModeStore
-} from "../../../stores/timeline/TimelineEditorMode";
-import { useTimelineFixedLayoutStore } from "../../../stores/timeline/TimelineFixedLayoutStore";
+} from "../../../editor_host/timeline/TimelineEditorMode";
+import { useTimelineFixedLayoutStore } from "../../../editor_host/timeline/stores/TimelineFixedLayoutStore";
 import {
   AssetGridStoreProvider,
   LIBRARY_ASSET_GRID_STORE_KEY
@@ -28,12 +28,12 @@ import {
 
 // The dock keeps every panel mounted. The Assistant's composer and the version
 // history query through TanStack Query, which these shell tests do not provide.
-jest.mock("../TimelineVersionHistoryPanel", () => ({
+jest.mock("../../../editor_host/timeline/components/TimelineVersionHistoryPanel", () => ({
   __esModule: true,
   default: () =>
     React.createElement("div", { "data-testid": "history-panel" }, "History")
 }));
-jest.mock("../TimelineAgentPanel", () => ({
+jest.mock("../../../editor_host/timeline/components/TimelineAgentPanel", () => ({
   __esModule: true,
   default: () =>
     React.createElement("div", { "data-testid": "assistant-panel" }, "Assistant")
@@ -52,16 +52,16 @@ jest.mock("../../../hooks/useTimelineSequence", () => ({
   useTimelines: jest.fn(),
   useCreateTimeline: jest.fn()
 }));
-jest.mock("../../../hooks/timeline/useWorkflowFreshnessCheck", () => ({
+jest.mock("../../../editor_host/timeline/hooks/useWorkflowFreshnessCheck", () => ({
   useWorkflowFreshnessCheck: jest.fn()
 }));
-jest.mock("../../../hooks/timeline/useGenerateClip", () => ({
+jest.mock("../../../editor_host/timeline/useGenerateClip", () => ({
   useTimelineGenerationSubscriptions: jest.fn()
 }));
-jest.mock("../../../hooks/timeline/useLoadTimelineIntoStore", () => ({
+jest.mock("@nodetool-ai/timeline-editor/hooks/useLoadTimelineIntoStore", () => ({
   useLoadTimelineIntoStore: jest.fn()
 }));
-jest.mock("../../../hooks/timeline/useTimelineAutosave", () => ({
+jest.mock("@nodetool-ai/timeline-editor/hooks/useTimelineAutosave", () => ({
   useTimelineAutosave: jest.fn()
 }));
 jest.mock("../../../utils/timelineBundle", () => ({
@@ -69,7 +69,7 @@ jest.mock("../../../utils/timelineBundle", () => ({
   exportTimelinePremiere: jest.fn(),
   exportTimelineZip: jest.fn()
 }));
-jest.mock("../../../stores/timeline/TimelineGenerationStore", () => ({
+jest.mock("../../../editor_host/timeline/TimelineGenerationStore", () => ({
   useGeneratingCount: jest.fn(() => 0),
   useFailedCount: jest.fn(() => 0),
   useGeneratingClipIds: jest.fn(() => []),
@@ -78,7 +78,7 @@ jest.mock("../../../stores/timeline/TimelineGenerationStore", () => ({
 
 // ── TracksRegion mock ────────────────────────────────────────────────────────
 
-jest.mock("../Tracks/TracksRegion", () => ({
+jest.mock("@nodetool-ai/timeline-editor/views/Tracks/TracksRegion", () => ({
   TracksRegion: ({ heightPx }: { heightPx: number }) =>
     React.createElement("div", { "data-testid": "tracks-region", style: { height: heightPx } }, "Tracks")
 }));
@@ -87,7 +87,7 @@ jest.mock("../Tracks/TracksRegion", () => ({
 
 // The audio-only form is the DAW transport: the mock reports which form the
 // editor asked for, so the layout can be checked without an audio graph.
-jest.mock("../preview/PreviewArea", () => ({
+jest.mock("@nodetool-ai/timeline-editor/views/preview/PreviewArea", () => ({
   PreviewArea: ({ audioOnly }: { audioOnly?: boolean }) =>
     React.createElement(
       "div",
@@ -97,13 +97,13 @@ jest.mock("../preview/PreviewArea", () => ({
 }));
 
 // The dock's tab bodies are other features with their own tests.
-jest.mock("../daw/mixer/MixerView", () => ({
+jest.mock("../../../editor_host/timeline/components/daw/mixer/MixerView", () => ({
   MixerView: () => React.createElement("div", { "data-testid": "mixer-view" }, "Mixer view")
 }));
-jest.mock("../daw/harmony/HarmonyPanel", () => ({
+jest.mock("../../../editor_host/timeline/components/daw/harmony/HarmonyPanel", () => ({
   HarmonyPanel: () => React.createElement("div", { "data-testid": "harmony-panel" }, "Harmony")
 }));
-jest.mock("../daw/dock/DeviceChainView", () => ({
+jest.mock("../../../editor_host/timeline/components/daw/dock/DeviceChainView", () => ({
   isDeviceTrack: (track: { type: string }) => track.type === "audio" || track.type === "midi",
   DeviceChainView: ({ target }: { target: { kind: string; trackId?: string } | null }) =>
     React.createElement(
@@ -112,7 +112,7 @@ jest.mock("../daw/dock/DeviceChainView", () => ({
       "Devices"
     )
 }));
-jest.mock("../pianoRoll/PianoRollPanel", () => ({
+jest.mock("../../../editor_host/timeline/components/pianoRoll/PianoRollPanel", () => ({
   PianoRollPanel: ({ docked }: { docked?: boolean }) =>
     React.createElement("div", { "data-testid": "piano-roll-panel", "data-docked": docked ? "true" : "false" })
 }));
@@ -120,7 +120,7 @@ jest.mock("../pianoRoll/PianoRollPanel", () => ({
 // The Generate dialog's form pulls in the model pickers, which call TanStack
 // Query. The editor shell tests don't render a QueryClientProvider, so swap
 // it for a no-op.
-jest.mock("../TimelineGeneratePanel", () => ({
+jest.mock("../../../editor_host/timeline/components/TimelineGeneratePanel", () => ({
   TimelineGeneratePanel: () =>
     React.createElement("div", { "data-testid": "topbar-prompt" }, "Prompt")
 }));
@@ -152,7 +152,7 @@ import {
   useTimelines,
   useCreateTimeline
 } from "../../../hooks/useTimelineSequence";
-import { useTimelineAutosave } from "../../../hooks/timeline/useTimelineAutosave";
+import { useTimelineAutosave } from "@nodetool-ai/timeline-editor/hooks/useTimelineAutosave";
 
 const renderEditor = () =>
   render(

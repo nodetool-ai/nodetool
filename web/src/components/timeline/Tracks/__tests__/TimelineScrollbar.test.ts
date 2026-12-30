@@ -1,5 +1,5 @@
 import { describe, it, expect } from "@jest/globals";
-import { computeScrollThumb } from "../TimelineScrollbar";
+import { computeScrollThumb } from "@nodetool-ai/timeline-editor/views/Tracks/TimelineScrollbar";
 
 describe("computeScrollThumb", () => {
   it("is not scrollable when content fits the viewport", () => {

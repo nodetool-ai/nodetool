@@ -95,7 +95,11 @@ const activeWidgetOwnsFocus = (node: Element | null | undefined): boolean => {
   if (node === document.body || node === document.documentElement) {
     return false;
   }
-  if (node.classList.contains("react-flow__node")) {
+  if (
+    node.classList.contains("react-flow__node") ||
+    node.hasAttribute("data-stage-item-id") ||
+    node.hasAttribute("data-canvas-viewport")
+  ) {
     return false;
   }
   return (
@@ -479,6 +483,8 @@ type KeyPressedState = {
   isComboPressed: (combo: string[]) => boolean;
 };
 
+const MODIFIER_KEYS = new Set(["shift", "control", "alt", "meta"]);
+
 const useKeyPressedStore = create<KeyPressedState>()((set, get) => ({
   pressedKeys: new Set(),
   lastPressedKey: null,
@@ -490,6 +496,7 @@ const useKeyPressedStore = create<KeyPressedState>()((set, get) => ({
       const newPressedKeys = new Set(state.pressedKeys);
       const newKeyPressCount = { ...state.keyPressCount };
       let lastPressedKey = state.lastPressedKey;
+      const isKeyUpEvent = event?.type === "keyup";
 
       let anyKeyPressed = false;
       Object.entries(keys).forEach(([key, isPressed]) => {
@@ -498,19 +505,35 @@ const useKeyPressedStore = create<KeyPressedState>()((set, get) => ({
         if (isPressed) {
           anyKeyPressed = true;
           newPressedKeys.add(normalizedKey);
-          lastPressedKey = normalizedKey;
-          newKeyPressCount[normalizedKey] =
-            (newKeyPressCount[normalizedKey] ?? 0) + 1;
+          if (!isKeyUpEvent) {
+            lastPressedKey = normalizedKey;
+            newKeyPressCount[normalizedKey] =
+              (newKeyPressCount[normalizedKey] ?? 0) + 1;
+          }
         } else {
           newPressedKeys.delete(normalizedKey);
         }
       });
 
-      // Only fire combo callbacks on key-down transitions. Otherwise releasing
-      // a modifier while a non-modifier is still held (e.g. releasing Cmd
-      // while "1" is held after Cmd+1) would shrink pressedKeys to {"1"} and
-      // wrongly trigger the single-key "1" shortcut.
-      if (anyKeyPressed) {
+      // Never dispatch combos on keyup: releasing one modifier while another
+      // modifier and a non-modifier remain held (e.g. releasing Shift before Z
+      // after Ctrl+Shift+Z) syncs the still-held modifiers as `true`, which
+      // would shrink pressedKeys to {"control", "z"} and spuriously fire Undo.
+      // Likewise, a modifier keydown while a non-modifier is already held must
+      // not dispatch a non-modifier shortcut.
+      const eventKey = event?.key.toLowerCase();
+      const hasNonModifierPressed = Array.from(newPressedKeys).some(
+        (key) => !MODIFIER_KEYS.has(key)
+      );
+      const shouldDispatch =
+        !isKeyUpEvent &&
+        anyKeyPressed &&
+        (event?.type !== "keydown" ||
+          eventKey === undefined ||
+          !MODIFIER_KEYS.has(eventKey) ||
+          !hasNonModifierPressed);
+
+      if (shouldDispatch) {
         executeComboCallbacks(newPressedKeys, event);
       }
 

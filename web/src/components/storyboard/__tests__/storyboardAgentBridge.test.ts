@@ -3,8 +3,8 @@ import {
   hasStoryboardAgentHandler,
   getStoryboardAgentHandler,
   listOpenStoryboardIds
-} from "../storyboardAgentBridge";
-import type { StoryboardAgentHandler } from "../storyboardAgentBridge";
+} from "../../../editor_host/storyboard/storyboardAgentBridge";
+import type { StoryboardAgentHandler } from "../../../editor_host/storyboard/storyboardAgentBridge";
 
 const makeMockHandler = (): StoryboardAgentHandler => ({
   getSnapshot: jest.fn(),

@@ -20,7 +20,7 @@ jest.mock("../../../serverState/useEntities", () => ({
 }));
 
 const mockStartOneTakeClip = jest.fn(async () => undefined);
-jest.mock("../../../hooks/storyboard/useGenerateShot", () => ({
+jest.mock("../../../editor_host/storyboard/useGenerateShot", () => ({
   useGenerateShot: () => ({ startOneTakeClip: mockStartOneTakeClip })
 }));
 
@@ -38,8 +38,8 @@ jest.mock("../../../hooks/useModelsByProvider", () => ({
   useVideoModelsByProvider: () => ({ models: mockVideoModels })
 }));
 
-import OneTakeRenderDialog from "../OneTakeRenderDialog";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import OneTakeRenderDialog from "../../../editor_host/storyboard/OneTakeRenderDialog";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 import { useLastModelStore } from "../../../stores/lastModelStore";
 
 const BOARD = "board-one-take-dialog";

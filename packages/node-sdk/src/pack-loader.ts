@@ -2,8 +2,8 @@
  * Dynamic node pack loader with a trust/governance layer.
  *
  * Discovers installed third-party node packs and registers their nodes into a
- * {@link NodeRegistry}. A pack is any npm package whose `package.json` carries a
- * `nodetool` field:
+ * {@link NodeRegistry}. A pack declares a `nodetool` manifest in package.json.
+ * A dependency layer tag alone does not declare a pack.
  *
  * ```jsonc
  * {
@@ -659,6 +659,12 @@ function parsePackManifest(value: unknown, packageLabel: string): PackManifest |
     if (value !== undefined) {
       console.warn(`Skipping ${packageLabel}: invalid nodetool manifest: ${parsed.error.message}`);
     }
+    return undefined;
+  }
+
+  // Keep the legacy empty manifest and packs that also declare a layer.
+  const keys = Object.keys(parsed.data);
+  if (keys.length === 1 && keys[0] === "layer") {
     return undefined;
   }
 

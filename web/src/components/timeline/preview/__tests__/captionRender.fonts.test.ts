@@ -10,7 +10,7 @@ const mockFonts = {
 const mockEnsureBundled = jest.fn(async () => undefined);
 const mockEnsureGoogle = jest.fn();
 
-jest.mock("../fontLoading", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/preview/fontLoading", () => ({
   bundledFontsReady: () => mockFonts.bundledReady,
   ensureBundledFontsLoaded: () => mockEnsureBundled(),
   googleFontFamilyReady: () => mockFonts.familyReady,
@@ -19,8 +19,8 @@ jest.mock("../fontLoading", () => ({
 
 import type { ResolvedCaption } from "@nodetool-ai/timeline/render";
 
-import { CaptionRasterizer } from "../captionRender";
-import { BitmapFrameScope } from "../BitmapFrameScope";
+import { CaptionRasterizer } from "@nodetool-ai/timeline-editor/components/preview/captionRender";
+import { BitmapFrameScope } from "@nodetool-ai/timeline-editor/components/preview/BitmapFrameScope";
 import { installGlobal, stub } from "../../../../test-utils/doubles";
 
 const bitmaps: ImageBitmap[] = [];

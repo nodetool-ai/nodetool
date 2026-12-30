@@ -17,7 +17,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 
 import ThemeNodetool from "../../../components/themes/ThemeNodetool";
-import { TimelineProvider } from "../../../stores/timeline/TimelineInstance";
+import { TimelineProvider } from "../../../editor_host/timeline/TimelineInstance";
 import {
   DemoInspectorPane,
   DemoStatusBar,

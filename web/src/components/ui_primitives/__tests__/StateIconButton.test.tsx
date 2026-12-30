@@ -7,12 +7,6 @@ import mockTheme from "../../../__mocks__/themeMock";
 const MockIcon = () => <span data-testid="mock-icon">Icon</span>;
 const MockActiveIcon = () => <span data-testid="mock-active-icon">Active Icon</span>;
 
-// Mock LoadingSpinner
-jest.mock("../LoadingSpinner", () => ({
-  __esModule: true,
-  LoadingSpinner: ({ size }: { size?: number | string }) => <span data-testid="loading-spinner" data-size={size}>Loading</span>
-}));
-
 describe("StateIconButton", () => {
   const mockOnClick = jest.fn();
 
@@ -71,7 +65,7 @@ describe("StateIconButton", () => {
       </ThemeProvider>
     );
 
-    expect(screen.getByTestId("loading-spinner")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toBeInTheDocument();
     expect(screen.queryByTestId("mock-icon")).not.toBeInTheDocument();
   });
 
@@ -87,7 +81,7 @@ describe("StateIconButton", () => {
       </ThemeProvider>
     );
 
-    expect(screen.getByTestId("loading-spinner")).toHaveAttribute("data-size", "16");
+    expect(screen.getByRole("progressbar")).toHaveStyle({ width: "16px", height: "16px" });
 
     rerender(
       <ThemeProvider theme={mockTheme}>
@@ -100,7 +94,7 @@ describe("StateIconButton", () => {
       </ThemeProvider>
     );
 
-    expect(screen.getByTestId("loading-spinner")).toHaveAttribute("data-size", "20");
+    expect(screen.getByRole("progressbar")).toHaveStyle({ width: "20px", height: "20px" });
 
     rerender(
       <ThemeProvider theme={mockTheme}>
@@ -113,7 +107,7 @@ describe("StateIconButton", () => {
       </ThemeProvider>
     );
 
-    expect(screen.getByTestId("loading-spinner")).toHaveAttribute("data-size", "24");
+    expect(screen.getByRole("progressbar")).toHaveStyle({ width: "24px", height: "24px" });
   });
 
   it("uses custom loading size when provided", () => {
@@ -128,7 +122,7 @@ describe("StateIconButton", () => {
       </ThemeProvider>
     );
 
-    expect(screen.getByTestId("loading-spinner")).toHaveAttribute("data-size", "32");
+    expect(screen.getByRole("progressbar")).toHaveStyle({ width: "32px", height: "32px" });
   });
 
   it("calls onClick when clicked", () => {

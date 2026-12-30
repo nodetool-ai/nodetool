@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { FrontendToolRegistry } from "../frontendTools";
-import { getModel3DToolHandler } from "../../../components/model_editor/model3DToolBridge";
+import { getModel3DToolHandler } from "../../../editor_host/model3d/model3DToolBridge";
 
 /**
  * Frontend tools that let the agent drive the live 3D model editor scene.

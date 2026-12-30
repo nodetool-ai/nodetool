@@ -7,7 +7,7 @@ import {
   formatPan,
   panValueText,
   parseDb
-} from "../faderTaper";
+} from "../../../../../editor_host/timeline/components/daw/mixer/faderTaper";
 
 describe("fader taper", () => {
   it("maps the ends and unity", () => {

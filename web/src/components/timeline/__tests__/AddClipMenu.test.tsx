@@ -50,9 +50,9 @@ jest.mock("../../properties/TTSModelSelect", () => ({
   default: () => <div data-testid="tts-model-select" />
 }));
 
-import { AddClipMenu } from "../AddClipMenu";
-import { useTimelineStore } from "../../../stores/timeline/TimelineStore";
-import { useTimelineUIStore } from "../../../stores/timeline/TimelineUIStore";
+import { AddClipMenu } from "../../../editor_host/timeline/components/AddClipMenu";
+import { useTimelineStore } from "../../../editor_host/timeline/TimelineStore";
+import { useTimelineUIStore } from "../../../editor_host/timeline/TimelineUIStore";
 
 /** Mounts AddClipMenu with a real, mounted anchor element. */
 function Harness({

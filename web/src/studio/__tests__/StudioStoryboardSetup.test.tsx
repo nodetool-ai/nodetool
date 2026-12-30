@@ -27,7 +27,7 @@ jest.mock("../StudioShell", () => {
     )
   };
 });
-jest.mock("../../components/storyboard/StoryboardBoard", () => ({
+jest.mock("../../editor_host/storyboard/StoryboardBoard", () => ({
   __esModule: true,
   default: ({
     reviewRequest
@@ -41,11 +41,11 @@ jest.mock("../../components/storyboard/StoryboardBoard", () => ({
     />
   )
 }));
-jest.mock("../../components/storyboard/StoryboardAgentPanel", () => ({
+jest.mock("../../editor_host/storyboard/StoryboardAgentPanel", () => ({
   __esModule: true,
   default: () => <div data-testid="agent-panel" />
 }));
-jest.mock("../../components/storyboard/StoryboardQueueOverlay", () => ({
+jest.mock("../../editor_host/storyboard/StoryboardQueueOverlay", () => ({
   __esModule: true,
   default: ({
     onReviewCompleted
@@ -67,20 +67,20 @@ jest.mock("../../components/storyboard/StoryboardQueueOverlay", () => ({
 }));
 
 const mockSync = jest.fn<string, unknown[]>(() => "ready");
-jest.mock("../../hooks/storyboard/useStoryboardServerSync", () => ({
+jest.mock("../../editor_host/storyboard/useStoryboardServerSync", () => ({
   useStoryboardServerSync: (...args: unknown[]) => mockSync(...args)
 }));
-jest.mock("../../hooks/storyboard/useStoryboardAgentBridge", () => ({
+jest.mock("../../editor_host/storyboard/useStoryboardAgentBridge", () => ({
   useStoryboardAgentBridge: jest.fn()
 }));
-jest.mock("../../stores/storyboard/StoryboardGenerationStore", () => ({
+jest.mock("../../editor_host/storyboard/StoryboardGenerationStore", () => ({
   useStoryboardGenerationSubscriptions: jest.fn()
 }));
 // Studio extracts the linked script when the creator leaves review (PRD D9).
 // The real hook reaches the entity library through TanStack Query, which this
 // suite does not stand up; `useStoryboardSetupFlow.test.tsx` pins when it runs.
 const extract = jest.fn(async () => ({ scriptId: "script-1" }));
-jest.mock("../../hooks/storyboard/useExtractScriptFromBoard", () => ({
+jest.mock("../../editor_host/storyboard/useExtractScriptFromBoard", () => ({
   useExtractScriptFromBoard: () => ({ extract })
 }));
 
@@ -94,18 +94,18 @@ jest.mock("../../components/setup/storyboard/BeatSheetStep", () => ({
 jest.mock("../../hooks/useDocumentUndoShortcuts", () => ({
   useDocumentUndoShortcuts: jest.fn()
 }));
-jest.mock("../../hooks/storyboard/useDirectScreenplay", () => ({
+jest.mock("../../editor_host/storyboard/useDirectScreenplay", () => ({
   useDirectScreenplay: () => ({
     direct: jest.fn(),
     directing: false,
     error: null
   })
 }));
-jest.mock("../../hooks/storyboard/useStoryboards", () => ({
+jest.mock("../../editor_host/storyboard/useStoryboards", () => ({
   useExampleStoryboards: () => ({ data: [], isLoading: false })
 }));
 jest.mock("../../hooks/useResolvedMediaUri");
-jest.mock("../../hooks/storyboard/useAssembleTimeline", () => ({
+jest.mock("../../editor_host/storyboard/useAssembleTimeline", () => ({
   useAssembleTimeline: () => ({
     assemble: jest.fn(),
     assembling: false,
@@ -117,7 +117,7 @@ import type { StoryboardSetupStage } from "@nodetool-ai/protocol/api-schemas/sto
 import {
   useStoryboardStore,
   type StoryboardBoard
-} from "../../stores/storyboard/StoryboardStore";
+} from "../../editor_host/storyboard/StoryboardStore";
 import StudioStoryboardPage from "../StudioStoryboardPage";
 
 const BOARD_ID = "b1";

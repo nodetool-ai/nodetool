@@ -2,8 +2,8 @@ import { $createRangeSelection, $getRoot, $setSelection, ParagraphNode, createEd
 import { registerRichText } from "@lexical/rich-text";
 import { parseStoryboardMarkdown } from "@nodetool-ai/protocol";
 
-import { $lines, $loadText, $locateSelection, $replaceRange, type LineRange } from "../storyboardTextLines";
-import { $setPoint, StoryboardLineNode, StoryboardTokenNode } from "../storyboardTextNodes";
+import { $lines, $loadText, $locateSelection, $replaceRange, type LineRange } from "../../../../editor_host/storyboard/text/storyboardTextLines";
+import { $setPoint, StoryboardLineNode, StoryboardTokenNode } from "../../../../editor_host/storyboard/text/storyboardTextNodes";
 
 const TEXT = [
   "# Board {#b1}",

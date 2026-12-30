@@ -9,7 +9,7 @@ jest.mock("../../../trpc/client", () => ({
   trpcClient: {}
 }));
 
-jest.mock("../../../hooks/storyboard/useExtractScriptFromBoard", () => ({
+jest.mock("../../../editor_host/storyboard/useExtractScriptFromBoard", () => ({
   useExtractScriptFromBoard: () => ({
     extract: jest.fn().mockResolvedValue({}),
     extracting: false,
@@ -17,8 +17,8 @@ jest.mock("../../../hooks/storyboard/useExtractScriptFromBoard", () => ({
   })
 }));
 
-import ScriptLinkControl from "../ScriptLinkControl";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import ScriptLinkControl from "../../../editor_host/storyboard/ScriptLinkControl";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 import type { Screenplay, Shot } from "@nodetool-ai/protocol";
 
 const BOARD = "link-board";

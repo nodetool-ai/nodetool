@@ -25,7 +25,7 @@ const mockProbe = jest.fn();
 const mockLoad = jest.fn();
 const mockFrame = jest.fn();
 
-jest.mock("../OffscreenVideoPool", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/render/OffscreenVideoPool", () => ({
   OffscreenVideoPool: jest.fn().mockImplementation(() => ({
     seek: mockSeek,
     release: jest.fn(),
@@ -33,7 +33,7 @@ jest.mock("../OffscreenVideoPool", () => ({
   }))
 }));
 
-jest.mock("../../preview/Model3DLayerSource", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/preview/Model3DLayerSource", () => ({
   Model3DLayerSource: jest.fn().mockImplementation(() => ({
     load: mockLoad,
     frame: mockFrame,
@@ -41,12 +41,12 @@ jest.mock("../../preview/Model3DLayerSource", () => ({
   }))
 }));
 
-jest.mock("../../preview/bakeDecoding", () => ({
-  ...jest.requireActual("../../preview/bakeDecoding"),
+jest.mock("@nodetool-ai/timeline-editor/components/preview/bakeDecoding", () => ({
+  ...jest.requireActual("@nodetool-ai/timeline-editor/components/preview/bakeDecoding"),
   probeAlphaBake: (...args: unknown[]) => mockProbe(...args)
 }));
 
-jest.mock("../../preview/gpu/createCompositor", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/preview/gpu/createCompositor", () => ({
   createCompositor: jest.fn().mockResolvedValue({
     backend: "canvas2d",
     init: { ok: true },
@@ -91,11 +91,11 @@ jest.mock("mediabunny", () => {
   };
 });
 
-jest.mock("../renderAudio", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/render/renderAudio", () => ({
   renderTimelineAudio: jest.fn().mockResolvedValue(null)
 }));
 
-import { renderTimeline } from "../TimelineRenderer";
+import { renderTimeline } from "@nodetool-ai/timeline-editor/components/render/TimelineRenderer";
 
 const FPS = 2;
 const WIDTH = 320;

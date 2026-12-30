@@ -8,7 +8,7 @@ const mockAddFrame = jest.fn().mockResolvedValue(undefined);
 const mockCloseVideo = jest.fn();
 const mockSeekVideo = jest.fn().mockResolvedValue({ width: 1920, height: 1080 });
 
-jest.mock("../OffscreenVideoPool", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/render/OffscreenVideoPool", () => ({
   OffscreenVideoPool: jest.fn().mockImplementation(() => ({
     seek: mockSeekVideo,
     release: jest.fn(),
@@ -16,7 +16,7 @@ jest.mock("../OffscreenVideoPool", () => ({
   }))
 }));
 
-jest.mock("../../preview/gpu/createCompositor", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/preview/gpu/createCompositor", () => ({
   createCompositor: jest.fn().mockResolvedValue({
     backend: "canvas2d",
     init: { ok: true },
@@ -66,7 +66,7 @@ jest.mock("mediabunny", () => {
   };
 });
 
-jest.mock("../renderAudio", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/render/renderAudio", () => ({
   renderTimelineAudio: jest.fn().mockResolvedValue(null)
 }));
 
@@ -76,7 +76,7 @@ const textBitmap = {
   close: jest.fn()
 };
 
-jest.mock("../../preview/textRender", () => ({
+jest.mock("@nodetool-ai/timeline-editor/components/preview/textRender", () => ({
   TextRasterizer: jest.fn().mockImplementation(() => ({
     rasterize: jest.fn(() => textBitmap),
     windowOf: jest.fn(),
@@ -84,13 +84,13 @@ jest.mock("../../preview/textRender", () => ({
   }))
 }));
 
-jest.mock("../../preview/captionRender", () =>
+jest.mock("@nodetool-ai/timeline-editor/components/preview/captionRender", () =>
   jest
     .requireActual("../../../../test-utils/timelineRasterizerMocks")
     .captionRasterizerMock()
 );
 
-jest.mock("../../preview/shapeRender", () =>
+jest.mock("@nodetool-ai/timeline-editor/components/preview/shapeRender", () =>
   jest
     .requireActual("../../../../test-utils/timelineRasterizerMocks")
     .shapeRasterizerMock()
@@ -100,7 +100,7 @@ import {
   createAnimationCompileCache,
   resolveAnimatedLayerProps
 } from "@nodetool-ai/timeline/render";
-import { renderTimeline } from "../TimelineRenderer";
+import { renderTimeline } from "@nodetool-ai/timeline-editor/components/render/TimelineRenderer";
 
 describe("renderTimeline motion", () => {
   beforeEach(() => {

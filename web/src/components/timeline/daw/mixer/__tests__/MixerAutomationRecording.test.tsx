@@ -13,9 +13,9 @@ import {
   TimelineProvider,
   createTimelineInstance,
   type TimelineInstance
-} from "../../../../../stores/timeline/TimelineInstance";
-import { timelineTemporalOf } from "../../../../../stores/timeline/TimelineStore";
-import { MixerView } from "../MixerView";
+} from "../../../../../editor_host/timeline/TimelineInstance";
+import { timelineTemporalOf } from "../../../../../editor_host/timeline/TimelineStore";
+import { MixerView } from "../../../../../editor_host/timeline/components/daw/mixer/MixerView";
 
 class FakePointerEvent extends MouseEvent {
   pointerId: number;
@@ -26,7 +26,7 @@ class FakePointerEvent extends MouseEvent {
 }
 Object.defineProperty(window, "PointerEvent", { configurable: true, value: FakePointerEvent });
 
-jest.mock("../EffectDevicePopover", () => ({
+jest.mock("../../../../../editor_host/timeline/components/daw/mixer/EffectDevicePopover", () => ({
   EffectDevicePopover: () => null
 }));
 

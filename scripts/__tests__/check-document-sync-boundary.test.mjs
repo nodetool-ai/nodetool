@@ -6,17 +6,75 @@ import {
 } from "../check-document-sync-boundary.mjs";
 
 describe("Document sync boundary audit", () => {
+  it.each(["@nodetool-ai/editor-kit", "@nodetool-ai/editor-kit/documentSync", "./documentSync.js"])(
+    "checks controller aliases from %s in extracted editors", (specifier) => {
+      const { violations } = auditDocumentSyncSources([{
+        path: "packages/script-editor/src/rogue.ts",
+        source: `import { createDocumentSyncController as create } from "${specifier}"; create({});`
+      }]);
+      expect(violations).toEqual([
+        "packages/script-editor/src/rogue.ts: constructs a Document sync controller outside the canonical inventory"
+      ]);
+    }
+  );
   it("accepts the checked repository inventory and inspects source files", async () => {
     const result = await auditDocumentSyncRepository();
 
     expect(result.inspectedFiles).toBeGreaterThan(0);
     expect(result.counts).toEqual({
-      controllers: 6,
-      subscribers: 10,
+      controllers: 7,
+      draftWriters: 2,
+      subscribers: 9,
       saveRegistries: 2
     });
     expect(result.violations).toEqual([]);
   }, 60_000);
+
+  it("allows portable draft controllers and keeps web compatibility shims passive", () => {
+    const source = `
+      import { createDocumentSyncController as create } from "@nodetool-ai/editor-kit/documentSync";
+      const controller = create({});
+    `;
+    const { violations } = auditDocumentSyncSources([
+      { path: "packages/script-editor/src/sync.ts", source },
+      { path: "web/src/hooks/script/useScriptServerSync.ts", source }
+    ]);
+    expect(violations).toEqual([
+      "web/src/hooks/script/useScriptServerSync.ts: constructs a Document sync controller outside the canonical inventory"
+    ]);
+  });
+
+  it("rejects running the draft writer from a second module", () => {
+    const { violations } = auditDocumentSyncSources([{
+      path: "packages/script-editor/src/parallel.ts",
+      source: `
+        import { connectDraftWriter as attach } from "@nodetool-ai/editor-kit";
+        const connect = attach;
+        connect({});
+      `
+    }]);
+    expect(violations).toEqual([
+      "packages/script-editor/src/parallel.ts: connects a Document draft writer outside the canonical inventory"
+    ]);
+  });
+
+  it("recognizes a group of pending flush callbacks under one document id", () => {
+    const { violations } = auditDocumentSyncSources([{
+      path: "web/src/editor_host/parallel.ts",
+      source: `
+        const flushers = new Map<string, Set<() => Promise<void>>>();
+        const register = (id: string, flush: () => Promise<void>) => {
+          flushers.set(id, new Set([flush]));
+        };
+        export async function flushDocument(id: string) {
+          await Promise.all(Array.from(flushers.get(id) ?? [], (flush) => flush()));
+        }
+      `
+    }]);
+    expect(violations).toEqual([
+      "web/src/editor_host/parallel.ts: declares a parallel Document save registry outside the canonical inventory"
+    ]);
+  });
 
   it("rejects object and function generic controller calls imported under aliases", () => {
     const result = auditDocumentSyncSources([

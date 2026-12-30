@@ -1,4 +1,5 @@
 /** @jsxImportSource @emotion/react */
+import { WebEditorHostProvider } from "../../editor_host/webEditorHost";
 import { css } from "@emotion/react";
 import React, { Suspense, useEffect, useMemo, useRef } from "react";
 import { useMediaQuery } from "@mui/material";
@@ -321,7 +322,7 @@ const WorkspaceShell = () => {
                 tab.id === activeTabId && isTabInScope(tab, activeProjectId);
               return (
                 <WorkspaceTabLayer key={tab.id} active={isActive}>
-                  <TabContent tab={tab} active={isActive} />
+                  <WebEditorHostProvider projectId={tab.projectId}><TabContent tab={tab} active={isActive} /></WebEditorHostProvider>
                 </WorkspaceTabLayer>
               );
             })}

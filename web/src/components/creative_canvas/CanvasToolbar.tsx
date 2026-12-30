@@ -3,7 +3,6 @@
  */
 
 import { useRef, useState } from "react";
-import { useReactFlow } from "@xyflow/react";
 import NearMeOutlinedIcon from "@mui/icons-material/NearMeOutlined";
 import PanToolOutlinedIcon from "@mui/icons-material/PanToolOutlined";
 import TitleIcon from "@mui/icons-material/Title";
@@ -15,6 +14,7 @@ import AddPhotoAlternateOutlinedIcon from "@mui/icons-material/AddPhotoAlternate
 import FitScreenOutlinedIcon from "@mui/icons-material/FitScreenOutlined";
 import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
 
+import { useCanvasStageHandleRef } from "./CanvasStageContext";
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
 import { isImageUploadActive } from "./imageUploadState";
 import { RecoverableCompletionsControl } from "./RecoverableCompletionsControl";
@@ -88,7 +88,7 @@ export const CanvasToolbar = ({
     }
     return "synced" as const;
   });
-  const { fitView } = useReactFlow();
+  const stageRef = useCanvasStageHandleRef();
   const fileRef = useRef<HTMLInputElement>(null);
   const [editingTitle, setEditingTitle] = useState(false);
 
@@ -167,7 +167,7 @@ export const CanvasToolbar = ({
           tooltip="Fit board"
           shortcut={["Shift", "1"]}
           tooltipPlacement="right"
-          onClick={() => void fitView({ duration: 300, padding: 0.15 })}
+          onClick={() => stageRef?.current?.fitView({ duration: 300, padding: 0.15 })}
         />
         <Box
           component="input"

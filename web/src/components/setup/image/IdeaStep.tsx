@@ -31,14 +31,14 @@ import {
   Text,
   TextArea
 } from "../../ui_primitives";
-import { useSketchStore } from "../../sketch/state/useSketchStore";
+import { useSketchStore } from "../../../editor_host/sketch/stores/SketchInstance";
 import { useEntities } from "../../../serverState/useEntities";
 import { ExampleBriefs } from "../ExampleBriefs";
 import { GalleryFrame } from "../MediaGallery";
 import { AlternativesColumn } from "../AlternativesColumn";
 import ReportBugButton from "../../support/ReportBugButton";
 import type { AlternativeEntry } from "../AlternativesColumn";
-import type { UploadFirstLayerResult } from "../../../hooks/sketch/useUploadFirstLayer";
+import type { UploadFirstLayerResult } from "../../../editor_host/sketch/hooks/useUploadFirstLayer";
 import { readEntityIds, readReferences } from "./setupContext";
 import { ModelListState, type LookStepControls } from "./LookStep";
 

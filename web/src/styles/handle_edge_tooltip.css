@@ -1,9 +1,15 @@
 /* TOOLTIP */
+@layer nt.overrides {
 .MuiTooltip-popper {
   background: transparent;
   pointer-events: none !important;
-  z-index: var(--z-index-node-tooltip) !important;
   border-radius: 0;
+}
+
+/* Scope legacy node-tooltip z-index strictly to handle tooltips so managed
+   OverlayStack tooltips keep their coordinated z-index above dialogs (UI-OPUS-12). */
+.MuiTooltip-popper:has(.tooltip-handle) {
+  z-index: var(--z-index-node-tooltip);
 }
 
 .MuiTooltip-popper .MuiTooltip-tooltip {
@@ -47,7 +53,9 @@
   border-radius: 0 var(--rounded-sm) var(--rounded-sm) 0;
   padding-left: var(--spacing-md);
 }
+}
 
+@layer app {
 /* HANDLE TOOLTIP */
 /* input and output handles */
 .tooltip-handle {
@@ -573,4 +581,5 @@ ul.multi-outputs li::marker {
   .react-flow.is-connecting .react-flow__node .react-flow__handle.is-connectable {
     animation: none;
   }
+}
 }

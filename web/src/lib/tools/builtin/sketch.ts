@@ -3,7 +3,7 @@ import { FrontendToolRegistry } from "../frontendTools";
 import {
   getSketchAgentHandler,
   type SketchRenderedAssetResult
-} from "../../../components/sketch/sketchAgentBridge";
+} from "../../../editor_host/sketch/components/sketchAgentBridge";
 import { docUrl } from "./resourceLinks";
 
 /**

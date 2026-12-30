@@ -4,18 +4,19 @@ import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ThemeProvider } from "@mui/material/styles";
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
-import type { NodeProps } from "@xyflow/react";
+import type { CanvasStageProps, StageSlotContext } from "@nodetool-ai/canvas-stage";
+import { absoluteRects } from "@nodetool-ai/canvas-core/layout";
 import type { Shot } from "@nodetool-ai/protocol";
 import { shortResourceId } from "@nodetool-ai/protocol";
 
 import mockTheme from "../../../__mocks__/themeMock";
 import { createCanvasAgentHandler } from "../canvasAgentBridge";
 import { boardRegion, captureBoard, tagAnchors } from "../canvasCapture";
-import { canvasNodeTypes, type CanvasNode } from "../CanvasNodes";
+import { canvasNodeTypes, type CanvasNodeProps } from "../CanvasNodes";
 import { SelectionBar } from "../CanvasSelectionUi";
 import { CanvasTagLayer } from "../CanvasTagLayer";
 import { compareSelection, setDecision } from "../commands";
-import { CreativeCanvas } from "../CreativeCanvas";
+import { CanvasLinkedStoryboards, CreativeCanvas } from "../CreativeCanvas";
 import {
   CreativeCanvasStoreContext,
   createCreativeCanvasStore,
@@ -42,56 +43,41 @@ import type {
 import { Z_INDEX } from "../../ui_primitives";
 import { useAssetStore } from "../../../stores/AssetStore";
 import { initKeyListeners, useKeyPressedStore } from "../../../stores/KeyPressedStore";
-import {
-  blankStoryboardFields,
-  useStoryboardStore
-} from "../../../stores/storyboard/StoryboardStore";
+import { blankStoryboardFields } from "@nodetool-ai/storyboard-editor/store";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 import { trpcClient } from "../../../trpc/client";
 import { resolveMediaUri } from "../../../utils/resolveMediaUri";
 import { asMock } from "../../../test-utils/doubles";
 
-interface CapturedFlowProps {
-  nodes: CanvasNode[];
-  edges: Array<{ id: string; source: string; target: string }>;
-  onDelete?: (args: {
-    nodes: CanvasNode[];
-    edges: Array<{ id: string; source: string; target: string }>;
-  }) => void;
-}
+let capturedStage: CanvasStageProps | null = null;
 
-let capturedFlow: CapturedFlowProps | null = null;
-
-jest.mock("@xyflow/react", () => ({
-  ReactFlow: (props: CapturedFlowProps & { children?: React.ReactNode }) => {
-    capturedFlow = props;
-    return <div data-testid="mock-react-flow">{props.children}</div>;
+jest.mock("@nodetool-ai/canvas-stage", () => ({
+  CanvasStage: (props: CanvasStageProps) => {
+    capturedStage = props;
+    const camera = props.port.camera ?? { x: 0, y: 0, zoom: 1 };
+    const slot: StageSlotContext = {
+      items: props.port.items,
+      itemsById: new Map(props.port.items.map((item) => [item.id, item])),
+      absoluteRects: absoluteRects(props.port.items),
+      camera,
+      size: { width: 1000, height: 800 },
+      selectedIds: props.port.selectedIds,
+      isInteracting: false
+    };
+    return (
+      <div data-testid="mock-canvas-stage">
+        {props.edges?.(slot)}
+        {props.overlay?.(slot)}
+        {props.screenOverlay?.(slot)}
+      </div>
+    );
   },
-  Background: () => null,
-  BackgroundVariant: { Dots: "dots" },
-  Handle: () => null,
-  MarkerType: { ArrowClosed: "arrowclosed" },
-  NodeResizer: () => null,
-  NodeToolbar: ({
-    children,
-    isVisible
-  }: {
-    children?: React.ReactNode;
-    isVisible?: boolean;
-  }) => (isVisible ? <div data-testid="mock-node-toolbar">{children}</div> : null),
-  Position: { Top: "top", Bottom: "bottom", Left: "left", Right: "right" },
-  ViewportPortal: ({ children }: { children?: React.ReactNode }) => (
-    <>{children}</>
-  ),
-  useReactFlow: () => ({
-    screenToFlowPosition: (point: { x: number; y: number }) => point,
-    flowToScreenPosition: (point: { x: number; y: number }) => point,
-    fitView: jest.fn(),
-    getViewport: () => ({ x: 0, y: 0, zoom: 1 }),
-    setViewport: jest.fn()
-  }),
-  useViewport: () => ({ x: 0, y: 0, zoom: 1 }),
-  useStore: () => 800,
-  useInternalNode: () => null
+  useStageKeyboard: () => ({
+    tabStop: undefined,
+    onKeyDown: jest.fn(),
+    onFocus: jest.fn(),
+    focusItem: jest.fn()
+  })
 }));
 
 jest.mock("../../../trpc/client", () => ({
@@ -131,6 +117,8 @@ jest.mock("../../../utils/resolveMediaUri", () => ({
 }));
 
 jest.mock("../AgentPresenceLayer", () => ({
+  AgentPresenceOverlay: () => null,
+  AgentPresenceScreenChip: () => null,
   AgentPresenceLayer: () => null
 }));
 
@@ -208,7 +196,7 @@ describe("Creative canvas interactions and safeguards", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
-    capturedFlow = null;
+    capturedStage = null;
     useStoryboardStore.setState({ boards: {}, serverRevisions: {}, history: {} });
     useKeyPressedStore.setState({
       pressedKeys: new Set(),
@@ -222,6 +210,51 @@ describe("Creative canvas interactions and safeguards", () => {
   afterEach(() => {
     releaseKeys?.();
     releaseKeys = null;
+  });
+
+  it.each(["text", "note"] as const)("keeps the %s tool active after a rejected placement", (tool) => {
+    const store = createCreativeCanvasStore(emptyDocument("board-placement"));
+    store.getState().setTool(tool);
+    wrap(store, <CreativeCanvas active />);
+
+    const toolHandler = capturedStage!.tools!.get(tool)!;
+    const makeCtx = () => ({
+      camera: { x: 0, y: 0, zoom: 1 },
+      size: { width: 1000, height: 800 },
+      items: capturedStage!.port.items,
+      absoluteRects: absoluteRects(capturedStage!.port.items),
+      selectedIds: capturedStage!.port.selectedIds,
+      editable: true,
+      screenToCanvas: (pt: { x: number; y: number }) => pt,
+      canvasToScreen: (pt: { x: number; y: number }) => pt,
+      hitTestItem: () => undefined
+    });
+
+    act(() =>
+      toolHandler.onPointerDown?.(
+        { button: 0, clientX: Number.NaN, clientY: 100, target: null } as unknown as React.PointerEvent,
+        makeCtx()
+      )
+    );
+    expect(store.getState()).toMatchObject({
+      items: [],
+      selectedIds: [],
+      editingId: null,
+      tool
+    });
+
+    act(() =>
+      toolHandler.onPointerDown?.(
+        { button: 0, clientX: 100, clientY: 100, target: null } as unknown as React.PointerEvent,
+        makeCtx()
+      )
+    );
+    const { items, editingId, selectedIds } = store.getState();
+    expect(items).toHaveLength(1);
+    expect(items[0].type).toBe(tool);
+    expect(editingId).toBe(items[0].id);
+    expect(selectedIds).toEqual([items[0].id]);
+    expect(store.getState().tool).toBe("select");
   });
 
   it("O-FE-7, O-FE-36 & O-FE-41: toolbar buttons keep activation keys, allow single-key canvas shortcuts, block dialogs/inputs, and support Shift+/", async () => {
@@ -387,26 +420,31 @@ describe("Creative canvas interactions and safeguards", () => {
       relationships: [rel]
     });
 
-    wrap(store, <CreativeCanvas active />);
-    expect(capturedFlow).not.toBeNull();
+    const view = wrap(store, <CreativeCanvas active />);
+    expect(capturedStage).not.toBeNull();
 
-    const shotNode = capturedFlow!.nodes.find((n) => n.id === shot.id);
-    const imgNode = capturedFlow!.nodes.find((n) => n.id === img.id);
-    expect(shotNode?.deletable).toBe(false);
-    expect(imgNode?.deletable).toBe(true);
-
-    // Attempting to delete the storyboard shot leaves it and its child note untouched.
+    // Attempting to delete a selected storyboard shot leaves it and its child note untouched.
     act(() => {
-      capturedFlow!.onDelete?.({ nodes: [shotNode!], edges: [] });
+      store.getState().setSelection([shot.id]);
+    });
+    act(() => {
+      fireEvent.keyDown(document.body, { key: "Delete" });
     });
     expect(store.getState().itemsById[shot.id]).toBeDefined();
     expect(store.getState().itemsById[shotNote.id]).toBeDefined();
     expect(store.getState().past).toHaveLength(0);
 
-    // Deleting an image and an unrelated edge together produces ONE undo step.
-    const relEdge = capturedFlow!.edges.find((e) => e.id === rel.id)!;
+    // Selecting the raised edge and an image and pressing Delete produces ONE undo step.
+    const edgeHit = view.container.querySelector('[data-edge-id="rel-1"] [data-stage-interactive="drag select"]');
+    expect(edgeHit).not.toBeNull();
     act(() => {
-      capturedFlow!.onDelete?.({ nodes: [imgNode!], edges: [relEdge] });
+      fireEvent.click(edgeHit!);
+    });
+    act(() => {
+      store.getState().setSelection([img.id]);
+    });
+    act(() => {
+      fireEvent.keyDown(document.body, { key: "Delete" });
     });
     expect(store.getState().itemsById[img.id]).toBeUndefined();
     expect(store.getState().relationships).toHaveLength(0);
@@ -535,7 +573,7 @@ describe("Creative canvas interactions and safeguards", () => {
     });
 
     wrap(store, <CreativeCanvas active />);
-    expect(capturedFlow!.nodes.map((n) => n.id)).toEqual(
+    expect(capturedStage!.port.items.map((n) => n.id)).toEqual(
       expect.arrayContaining([strip.id, shotNode.id, pinnedNote.id, shotInk.id])
     );
 
@@ -577,7 +615,7 @@ describe("Creative canvas interactions and safeguards", () => {
         store.getState().hiddenParentIds
       )
     ).toBe(true);
-    expect(capturedFlow!.nodes.map((n) => n.id)).toEqual([strip.id]);
+    expect(capturedStage!.port.items.map((n) => n.id)).toEqual([strip.id]);
 
     // O-FE-9: collapsed-shot children and arrows are excluded from getState, boardRegion, tagAnchors, and captureBoard.
     const collapsedSnapshot = agent.getState("all");
@@ -615,15 +653,15 @@ describe("Creative canvas interactions and safeguards", () => {
       );
     });
 
-    expect(capturedFlow!.nodes.map((n) => n.id)).toEqual(
+    expect(capturedStage!.port.items.map((n) => n.id)).toEqual(
       expect.arrayContaining([strip.id, shotNode.id, pinnedNote.id, shotInk.id])
     );
-    const restoredNote = capturedFlow!.nodes.find((n) => n.id === pinnedNote.id);
-    const restoredInk = capturedFlow!.nodes.find((n) => n.id === shotInk.id);
+    const restoredNote = capturedStage!.port.items.find((n) => n.id === pinnedNote.id);
+    const restoredInk = capturedStage!.port.items.find((n) => n.id === shotInk.id);
     expect(restoredNote?.parentId).toBe(shotNode.id);
-    expect(restoredNote?.position).toEqual({ x: 12, y: 18 });
+    expect({ x: restoredNote?.x, y: restoredNote?.y }).toEqual({ x: 12, y: 18 });
     expect(restoredInk?.parentId).toBe(shotNode.id);
-    expect(restoredInk?.position).toEqual({ x: 10, y: 14 });
+    expect({ x: restoredInk?.x, y: restoredInk?.y }).toEqual({ x: 10, y: 14 });
     expect(agent.getState("all").items.map((item) => item.id)).toEqual(
       expect.arrayContaining([strip.id, shotNode.id, pinnedNote.id, shotInk.id])
     );
@@ -862,14 +900,7 @@ describe("Creative canvas interactions and safeguards", () => {
 
     wrap(
       store,
-      <StoryboardStripNode
-        {...({
-          id: strip.id,
-          type: "storyboard-strip",
-          data: { item: strip },
-          selected: false
-        } as unknown as NodeProps<CanvasNode>)}
-      />
+      <CanvasLinkedStoryboards boardIds={[boardId]} stripIds={[strip.id]} />
     );
 
     // Initial sync shows shot-1 and its annotations visibly.
@@ -947,6 +978,100 @@ describe("Creative canvas interactions and safeguards", () => {
     });
     expect(store.getState().itemsById[shotInk.id]).toBeUndefined();
     expect(store.getState().relationships).toHaveLength(0);
+  });
+
+  it("hoists syncStoryboardShots into CanvasLinkedStoryboards outside the item layer", async () => {
+    const boardId = hex("9");
+    const scene1 = "scene-hoist";
+    const shot1 = makeShot("shot-hoist-1", 0, scene1);
+    const shot2 = makeShot("shot-hoist-2", 1, scene1);
+    useStoryboardStore.getState().loadBoard(boardId, {
+      ...blankStoryboardFields(),
+      title: "Hoisted Sync Board",
+      screenplay: {
+        type: "screenplay",
+        id: "sp-hoist",
+        title: "Hoisted Sync Board",
+        scenes: [{ type: "scene", id: scene1, slugline: "INT. STUDIO" }],
+        shots: [shot1]
+      },
+      shots: [shot1]
+    });
+
+    const strip: StoryboardStripItem = {
+      id: "strip-hoist",
+      type: "storyboard-strip",
+      storyboardId: boardId,
+      x: 120,
+      y: 80,
+      width: 460,
+      height: 220,
+      createdBy: "user"
+    };
+    const shot1NodeId = storyboardShotNodeId(strip.id, shot1.id);
+    const shot2NodeId = storyboardShotNodeId(strip.id, shot2.id);
+
+    // Mounting StoryboardStripNode alone does not reconcile shots.
+    const isolatedStore = createCreativeCanvasStore({
+      ...emptyDocument("board-hoist-isolated"),
+      items: [strip]
+    });
+    const isolatedView = wrap(
+      isolatedStore,
+      <StoryboardStripNode
+        {...({
+          id: strip.id,
+          type: "storyboard-strip",
+          data: { item: strip },
+          selected: false
+        } as CanvasNodeProps)}
+      />
+    );
+    expect(isolatedStore.getState().itemsById[shot1NodeId]).toBeUndefined();
+    isolatedView.unmount();
+
+    // Mounting CreativeCanvas (mock ReactFlow does not mount StoryboardStripNode)
+    // reconciles shots and strip bounds via CanvasLinkedStoryboards.
+    const store = createCreativeCanvasStore({
+      ...emptyDocument("board-hoist-canvas"),
+      items: [strip]
+    });
+    const syncSpy = jest.spyOn(store.getState(), "syncStoryboardShots");
+
+    wrap(store, <CreativeCanvas active />);
+    await waitFor(() => {
+      expect(store.getState().itemsById[shot1NodeId]).toBeDefined();
+    });
+    const callsAfterInitialSync = syncSpy.mock.calls.length;
+
+    // Dragging the strip updates x/y without re-running syncStoryboardShots.
+    act(() => {
+      store.getState().setPositions({ [strip.id]: { x: 300, y: 240 } });
+    });
+    expect(syncSpy.mock.calls.length).toBe(callsAfterInitialSync);
+
+    // Board updates reconcile new child shots even with no strip tile mounted.
+    act(() => {
+      useStoryboardStore.getState().upsertShot(boardId, shot2);
+    });
+    await waitFor(() => {
+      expect(store.getState().itemsById[shot2NodeId]).toBeDefined();
+    });
+
+    // Collapsing a scene hides its shots via CanvasLinkedStoryboards.
+    act(() => {
+      store.getState().updateItem(
+        strip.id,
+        { collapsedSceneIds: [scene1] } as Partial<StoryboardStripItem>,
+        false
+      );
+    });
+    await waitFor(() => {
+      expect(store.getState().itemsById[shot1NodeId]).toBeUndefined();
+      expect(store.getState().itemsById[shot2NodeId]).toBeUndefined();
+    });
+    expect(store.getState().hiddenParentIds[shot1NodeId]).toBe(true);
+    expect(store.getState().hiddenParentIds[shot2NodeId]).toBe(true);
   });
 
   it("O-FE-38: CanvasTagLayer renders item tags above React Flow's 1000 selected-node z-index boost", () => {
@@ -1116,7 +1241,7 @@ describe("Creative canvas interactions and safeguards", () => {
           type: "slot",
           data: { item: failedSlot },
           selected: false
-        } as unknown as NodeProps<CanvasNode>)}
+        } as CanvasNodeProps)}
       />
     );
 
@@ -1125,11 +1250,10 @@ describe("Creative canvas interactions and safeguards", () => {
     expect(screen.getByText("Provider timed out")).toBeTruthy();
     const retrySlotBtn = screen.getByRole("button", { name: /retry/i });
     expect(retrySlotBtn).toBeTruthy();
-    // O-FE-40: outer failed-slot wrapper remains draggable; nodrag/nopan stays on ErrorBanner.
-    expect(alertEl.classList.contains("nodrag")).toBe(true);
-    expect(alertEl.classList.contains("nopan")).toBe(true);
-    expect(alertEl.parentElement?.classList.contains("nodrag")).toBe(false);
-    expect(alertEl.parentElement?.classList.contains("nopan")).toBe(false);
+    // O-FE-40: outer failed-slot wrapper remains draggable; interactive opt-out wraps ErrorBanner only.
+    const bannerWrap = alertEl.closest("[data-stage-interactive]");
+    expect(bannerWrap?.getAttribute("data-stage-interactive")).toBe("drag select");
+    expect(bannerWrap?.parentElement?.hasAttribute("data-stage-interactive")).toBe(false);
     unmount();
 
     // StoryboardStripNode load failure renders ErrorBanner and Retry reloads the board.
@@ -1177,7 +1301,7 @@ describe("Creative canvas interactions and safeguards", () => {
           type: "storyboard-strip",
           data: { item: strip },
           selected: false
-        } as unknown as NodeProps<CanvasNode>)}
+        } as CanvasNodeProps)}
       />
     );
 

@@ -32,7 +32,7 @@ const flippedStillMock = jest.fn(
 const copiedStillMock = jest.fn(
   async (_url: string, _name: string) => copiedFile
 );
-jest.mock("../shotImageEdits", () => ({
+jest.mock("../../../editor_host/storyboard/shotImageEdits", () => ({
   flippedStill: (url: string, name: string) => flippedStillMock(url, name),
   copiedStill: (url: string, name: string) => copiedStillMock(url, name)
 }));
@@ -48,10 +48,10 @@ jest.mock("../../../serverState/useAssetUpload", () => ({
     selector({ uploadAsset: uploadAssetMock })
 }));
 
-import ShotEditViewer from "../ShotEditViewer";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import ShotEditViewer from "../../../editor_host/storyboard/ShotEditViewer";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
-import { useStoryboardGenerationStore } from "../../../stores/storyboard/StoryboardGenerationStore";
+import { useStoryboardGenerationStore } from "../../../editor_host/storyboard/StoryboardGenerationStore";
 
 const BOARD = "board-viewer";
 

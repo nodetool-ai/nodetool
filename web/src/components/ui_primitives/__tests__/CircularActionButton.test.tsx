@@ -6,12 +6,6 @@ import mockTheme from "../../../__mocks__/themeMock";
 // Mock icons
 const MockIcon = () => <span data-testid="mock-icon">Icon</span>;
 
-// Mock LoadingSpinner
-jest.mock("../LoadingSpinner", () => ({
-  __esModule: true,
-  LoadingSpinner: ({ size }: { size?: number | string }) => <span data-testid="loading-spinner" data-size={size}>Loading</span>
-}));
-
 describe("CircularActionButton", () => {
   const mockOnClick = jest.fn();
 
@@ -40,7 +34,7 @@ describe("CircularActionButton", () => {
       </ThemeProvider>
     );
 
-    expect(screen.getByTestId("loading-spinner")).toBeInTheDocument();
+    expect(screen.getByRole("progressbar")).toBeInTheDocument();
     expect(screen.queryByTestId("mock-icon")).not.toBeInTheDocument();
   });
 
@@ -85,7 +79,7 @@ describe("CircularActionButton", () => {
     );
 
     // Loading size should be size - 16 = 16
-    expect(screen.getByTestId("loading-spinner")).toHaveAttribute("data-size", "16");
+    expect(screen.getByRole("progressbar")).toHaveStyle({ width: "16px", height: "16px" });
   });
 
   it("uses custom loading size when provided", () => {
@@ -100,7 +94,7 @@ describe("CircularActionButton", () => {
       </ThemeProvider>
     );
 
-    expect(screen.getByTestId("loading-spinner")).toHaveAttribute("data-size", "24");
+    expect(screen.getByRole("progressbar")).toHaveStyle({ width: "24px", height: "24px" });
   });
 
   it("calls onClick when clicked", () => {

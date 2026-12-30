@@ -7,8 +7,8 @@
  */
 
 import { describe, it, expect } from "@jest/globals";
-import { deriveClipStatus } from "../clipStatusReducer";
-import type { ClipErrorState } from "../clipStatusReducer";
+import { deriveClipStatus } from "@nodetool-ai/timeline-editor/components/status/clipStatusReducer";
+import type { ClipErrorState } from "@nodetool-ai/timeline-editor/components/status/clipStatusReducer";
 import type { TimelineClip } from "@nodetool-ai/timeline";
 
 // ── Helpers ────────────────────────────────────────────────────────────────

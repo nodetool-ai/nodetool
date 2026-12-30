@@ -1,8 +1,9 @@
 import { act, fireEvent, renderHook } from "@testing-library/react";
 import type { Shot } from "@nodetool-ai/protocol";
 
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
-import { useSceneClipBrackets } from "../useSceneClipBrackets";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
+import { initKeyListeners } from "../../../stores/KeyPressedStore";
+import { useSceneClipBrackets } from "../../../editor_host/storyboard/useSceneClipBrackets";
 
 jest.mock("../../../serverState/useEntities", () => ({
   useEntities: () => ({ data: [] })
@@ -75,7 +76,9 @@ const release = () => {
 };
 
 describe("useSceneClipBrackets", () => {
+  let detachKeys: () => void;
   beforeEach(() => {
+    detachKeys = initKeyListeners();
     const store = useStoryboardStore.getState();
     store.ensureBoard(BOARD);
     store.setScreenplay(BOARD, {
@@ -101,6 +104,7 @@ describe("useSceneClipBrackets", () => {
   });
 
   afterEach(() => {
+    detachKeys();
     document.body.innerHTML = "";
     useStoryboardStore.getState().removeBoard(BOARD);
   });

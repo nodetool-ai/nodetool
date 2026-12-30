@@ -5,11 +5,9 @@
 
 import { useEffect, useState } from "react";
 
-import {
-  useStoryboardStore,
-  type StoryboardBoard
-} from "../../stores/storyboard/StoryboardStore";
-import { responseToBoard } from "../../hooks/storyboard/useStoryboardServerSync";
+import type { StoryboardBoard } from "@nodetool-ai/storyboard-editor/store";
+import { responseToBoard } from "@nodetool-ai/storyboard-editor/sync";
+import { useStoryboardStore } from "../../editor_host/storyboard/StoryboardStore";
 import { trpcClient } from "../../trpc/client";
 
 export interface CanvasBoard {

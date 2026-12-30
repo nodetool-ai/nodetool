@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
-import { readTrpcBatchId } from "../trpcInput";
+import { readTrpcBatchId } from "../../../../editor_host/timeline/components/perf/trpcInput";
 
 describe("timeline perf tRPC fixture input", () => {
   it("reads the current unwrapped HTTP batch input", () => {

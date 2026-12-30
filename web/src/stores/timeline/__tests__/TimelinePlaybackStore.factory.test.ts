@@ -2,7 +2,7 @@
  * @jest-environment node
  */
 
-import { createTimelinePlaybackStore } from "../TimelinePlaybackStore";
+import { createTimelinePlaybackStore } from "../../../editor_host/timeline/TimelinePlaybackStore";
 
 describe("createTimelinePlaybackStore — factory isolation", () => {
   it("creates independent store instances", () => {

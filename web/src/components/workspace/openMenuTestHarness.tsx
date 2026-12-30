@@ -56,7 +56,7 @@ export const mockOpenMenu = {
   createSkill: jest.fn()
 };
 
-jest.mock("../../hooks/storyboard/useStoryboards", () => ({
+jest.mock("../../editor_host/storyboard/useStoryboards", () => ({
   useCreateStoryboard: () => ({ mutateAsync: mockOpenMenu.createStoryboard }),
   useExampleStoryboards: (enabled?: boolean) => ({
     data: enabled === false ? undefined : mockExampleStoryboards.value,
@@ -115,11 +115,11 @@ jest.mock("../../hooks/useApplications", () => ({
   useCreateApplication: () => ({ mutateAsync: mockOpenMenu.createApplication })
 }));
 
-jest.mock("../../hooks/script/useScripts", () => ({
+jest.mock("../../editor_host/script/useScripts", () => ({
   useCreateScript: () => ({ mutateAsync: mockOpenMenu.createScript })
 }));
 
-jest.mock("../../hooks/jsScript/useJsScripts", () => ({
+jest.mock("../../editor_host/jsScript/useJsScripts", () => ({
   useCreateJsScript: () => ({ mutateAsync: mockOpenMenu.createJsScript })
 }));
 

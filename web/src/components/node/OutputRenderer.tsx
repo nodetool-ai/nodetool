@@ -57,7 +57,7 @@ import {
   isNumber,
   isString
 } from "../../utils/typePredicates";
-import SketchRenderer from "../sketch/SketchRenderer";
+import SketchRenderer from "../../editor_host/sketch/components/SketchRenderer";
 
 /** In-flight raw straight-alpha RGBA image format (see protocol RAW_RGBA_MIME). */
 const RAW_RGBA_MIME = "image/x-raw-rgba";
@@ -163,7 +163,7 @@ import { resolveInlineMediaSource } from "../../utils/resolveMediaUri";
 import { extractTextValue } from "../../utils/extractTextValue";
 import type { ResolvedMediaUrl } from "../../utils/resolveMediaUri";
 
-const LazyTimelineRenderer = React.lazy(() => import("../timeline/TimelineRenderer"));
+const LazyTimelineRenderer = React.lazy(() => import("../../editor_host/timeline/components/TimelineRenderer"));
 const LazyAudioPlayer = React.lazy(() => import("../audio/AudioPlayer"));
 
 const useDraggableScroll = () => {

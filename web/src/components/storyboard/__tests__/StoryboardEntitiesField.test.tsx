@@ -27,8 +27,8 @@ jest.mock("../../entities/EntityPicker", () => ({
   )
 }));
 
-import StoryboardEntitiesField from "../StoryboardEntitiesField";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import StoryboardEntitiesField from "../../../editor_host/storyboard/StoryboardEntitiesField";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 
 const BOARD = "board-settings-entities";
 

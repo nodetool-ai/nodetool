@@ -1,0 +1,95 @@
+{
+  "name": "@nodetool-ai/script-editor",
+  "version": "0.8.21",
+  "private": true,
+  "description": "Script lines, voices and recorded takes for React",
+  "type": "module",
+  "sideEffects": false,
+  "nodetool": {
+    "layer": "F3"
+  },
+  "engines": {
+    "node": "24.22.1"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "nodetool-dev": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    },
+    "./store": {
+      "nodetool-dev": "./src/ScriptStore.ts",
+      "types": "./dist/ScriptStore.d.ts",
+      "import": "./dist/ScriptStore.js",
+      "default": "./dist/ScriptStore.js"
+    },
+    "./sync": {
+      "nodetool-dev": "./src/sync.ts",
+      "types": "./dist/sync.d.ts",
+      "import": "./dist/sync.js",
+      "default": "./dist/sync.js"
+    },
+    "./merge": {
+      "nodetool-dev": "./src/merge.ts",
+      "types": "./dist/merge.d.ts",
+      "import": "./dist/merge.js",
+      "default": "./dist/merge.js"
+    },
+    "./live": {
+      "nodetool-dev": "./src/scriptLiveSession.ts",
+      "types": "./dist/scriptLiveSession.d.ts",
+      "import": "./dist/scriptLiveSession.js",
+      "default": "./dist/scriptLiveSession.js"
+    },
+    "./scriptSubtitles": {
+      "nodetool-dev": "./src/scriptSubtitles.ts",
+      "types": "./dist/scriptSubtitles.d.ts",
+      "import": "./dist/scriptSubtitles.js",
+      "default": "./dist/scriptSubtitles.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node ../../scripts/build-typescript-workspace.mjs",
+    "test": "node ../../scripts/run-vitest.mjs run",
+    "lint": "node ../../scripts/run-tsc.mjs --noEmit"
+  },
+  "dependencies": {
+    "@nodetool-ai/ui": "*",
+    "@nodetool-ai/editor-kit": "*",
+    "@nodetool-ai/protocol": "*",
+    "@nodetool-ai/document-client": "*",
+    "@nodetool-ai/document-cores-wasm": "*",
+    "@nodetool-ai/timeline-core": "*"
+  },
+  "peerDependencies": {
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "@mui/material": "^7.3.11",
+    "@emotion/react": "^11.14.0",
+    "@emotion/styled": "^11.14.1",
+    "zustand": "^5.0.14",
+    "@tanstack/react-query": "^5.101.0",
+    "i18next": "^26.5.2",
+    "react-i18next": "^17.1.0",
+    "@mui/icons-material": "^7.3.11"
+  },
+  "devDependencies": {
+    "@nodetool-ai/editor-host-memory": "*",
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "typescript": "npm:@typescript/typescript6@6.0.2",
+    "vitest": "^5.0.1"
+  },
+  "peerDependenciesMeta": {
+    "@tanstack/react-query": {
+      "optional": true
+    }
+  }
+}

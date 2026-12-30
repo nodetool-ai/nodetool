@@ -1,0 +1,43 @@
+/* Assign @nodetool-ai/canvas-stage base styles to @layer nt.stage (B2).
+ * stage.css stays unlayered at source so Layer FS has no double-layering. */
+@import "@nodetool-ai/canvas-stage/styles.css" layer(nt.stage);
+
+@layer nt.editors {
+  /* Creative Canvas overrides on top of @nodetool-ai/ui .nt-canvas-theme
+   * (@layer nt.components) and @nodetool-ai/canvas-stage (@layer nt.stage). */
+  .nt-creative-canvas-stage {
+    --nt-canvas-dot: var(--nt-color-text);
+    --nt-canvas-radius: var(--nt-radius-sm);
+    --nt-canvas-radius-sm: var(--nt-radius-xs);
+    --nt-canvas-shadow: var(--nt-shadow-md);
+  }
+
+  /* Reset core stage card defaults where web renders full MUI cards. */
+  .nt-creative-canvas-stage .nt-stage-tile[data-kind="note"],
+  .nt-creative-canvas-stage .nt-stage-tile[data-kind="text"] {
+    padding: 0;
+    background-color: transparent;
+    border: none;
+    box-shadow: none;
+    font-size: inherit;
+    font-weight: inherit;
+  }
+
+  .nt-creative-canvas-stage .nt-stage-tile[data-kind="frame"] {
+    border: none;
+    background-color: transparent;
+    font-weight: inherit;
+  }
+
+  .nt-creative-canvas-stage .nt-stage-tile[data-kind="image"] img {
+    object-fit: cover;
+    border-radius: 0;
+    box-shadow: none;
+    background-color: transparent;
+  }
+
+  .nt-creative-canvas-stage .nt-stage-tile[data-kind="ink"][data-selected],
+  .nt-creative-canvas-stage .nt-stage-tile[data-kind="ink"][data-selected]:focus-visible {
+    outline: none;
+  }
+}

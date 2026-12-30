@@ -7,7 +7,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { parseFdx } from "../parseFdx";
+import { parseFdx } from "@nodetool-ai/storyboard-editor/parsers";
 import { importedFromFdx } from "../../script/importedScript";
 
 const fixture = (name: string): string =>

@@ -55,10 +55,10 @@ jest.mock("../useSetupVoices", () => ({
 import {
   setScriptAgentHandler,
   type ScriptAgentHandler
-} from "../../../../components/script/scriptAgentBridge";
-import { resetVoiceSamples } from "../../../../hooks/script/useVoiceSamples";
+} from "../../../../editor_host/script/scriptAgentBridge";
+import { resetVoiceSamples } from "../../../../editor_host/script/useVoiceSamples";
 import useModelPreferencesStore from "../../../../stores/ModelPreferencesStore";
-import { useScriptStore } from "../../../../stores/script/ScriptStore";
+import { useScriptStore } from "../../../../editor_host/script/ScriptStore";
 import { VoicesStep } from "../VoicesStep";
 
 // The shared select opens a model dialog backed by tRPC. The stub offers one

@@ -1,6 +1,6 @@
 import { makeClip } from "@nodetool-ai/timeline";
 import type { TimelineClip } from "@nodetool-ai/timeline";
-import { childSpanMs } from "../GroupBracket";
+import { childSpanMs } from "@nodetool-ai/timeline-editor/views/Tracks/GroupBracket";
 
 /** Clips whose every full pass (a for-of, map or filter) is counted. */
 function countingClips(clips: TimelineClip[]) {

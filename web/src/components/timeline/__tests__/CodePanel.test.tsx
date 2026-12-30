@@ -21,10 +21,10 @@ import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../__mocks__/themeMock";
 import { useDocumentDraftStore } from "../../../stores/DocumentDraftStore";
-import { CodePanel } from "../CodePanel";
-import { TimelineProvider } from "../../../stores/timeline/TimelineInstance";
-import { useTimelineStore } from "../../../stores/timeline/TimelineStore";
-import { useTimelineUIStore } from "../../../stores/timeline/TimelineUIStore";
+import { CodePanel } from "../../../editor_host/timeline/components/CodePanel";
+import { TimelineProvider } from "../../../editor_host/timeline/TimelineInstance";
+import { useTimelineStore } from "../../../editor_host/timeline/TimelineStore";
+import { useTimelineUIStore } from "../../../editor_host/timeline/TimelineUIStore";
 import {
   mockTimelineCodeGet,
   mockTimelineCodeSet,

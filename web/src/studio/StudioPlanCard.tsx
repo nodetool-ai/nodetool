@@ -34,10 +34,10 @@ import {
   Tooltip
 } from "../components/ui_primitives";
 import { VIDEO_FORMATS, videoFormatById } from "../components/setup/video/formats";
-import { useStoryboardStore } from "../stores/storyboard/StoryboardStore";
-import { useStoryboardGenerationSubscriptions } from "../stores/storyboard/StoryboardGenerationStore";
-import { useStoryboardServerSync } from "../hooks/storyboard/useStoryboardServerSync";
-import { useGenerateShot } from "../hooks/storyboard/useGenerateShot";
+import { useStoryboardStore } from "../editor_host/storyboard/StoryboardStore";
+import { useStoryboardGenerationSubscriptions } from "../editor_host/storyboard/StoryboardGenerationStore";
+import { useStoryboardServerSync } from "../editor_host/storyboard/useStoryboardServerSync";
+import { useGenerateShot } from "../editor_host/storyboard/useGenerateShot";
 import { useEntities } from "../serverState/useEntities";
 import {
   STUDIO_ASPECTS,

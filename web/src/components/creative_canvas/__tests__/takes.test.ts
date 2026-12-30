@@ -5,7 +5,7 @@ import { createCreativeCanvasStore, emptyDocument } from "../CreativeCanvasStore
 import { intersects } from "../layout";
 import { addRenderingTake, describeTake, shownTake, showTakes } from "../takes";
 import type { TakeItem } from "../types";
-import { useStoryboardStore } from "../../../stores/storyboard/StoryboardStore";
+import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 
 jest.mock("../../../trpc/client", () => ({ trpc: {}, trpcClient: {} }));
 
