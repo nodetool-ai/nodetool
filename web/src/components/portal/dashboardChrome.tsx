@@ -1,30 +1,11 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import type { Theme } from "@mui/material/styles";
-import { useTheme } from "@mui/material/styles";
 import { memo, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
-import type { SerializedStyles } from "@emotion/react";
-import { FlexRow, SearchInput, SectionHeader, SPACING, getSpacingPx } from "../ui_primitives";
+import { FlexRow, SearchInput, SectionHeader, SPACING } from "../ui_primitives";
 import "./dashboardChrome.css";
 
-/** Shared horizontal rhythm for the Examples page: a centered column that
+/** Shared horizontal rhythm class for the Examples page: a centered column that
  *  section borders bleed past, while content stays aligned. */
-const wrapStyles = (theme: Theme) =>
-  css({
-    maxWidth: 1240,
-    margin: "0 auto",
-    padding: `0 ${getSpacingPx(10)}`, // 40px — off-scale layout gutter, preserved exactly
-    [theme.breakpoints.down("sm")]: {
-      padding: `0 ${getSpacingPx(SPACING.xl)}` // was 18px
-    }
-  });
-
-/** The wrap a section should apply so it works as a full-bleed band. */
-export const useSectionWrap = (): SerializedStyles => {
-  const theme = useTheme();
-  return wrapStyles(theme);
-};
+export const SECTION_WRAP_CLASS = "nt-dashboard-section-wrap";
 
 interface DashboardSectionHeaderProps {
   title: string;
@@ -100,16 +81,13 @@ export const DashboardSectionHeader = memo(function DashboardSectionHeader({
           <FlexRow
             align="center"
             gap={SPACING.xs}
-            sx={{ width: { xs: "100%", sm: "auto" } }}
+            className="nt-dashboard-section-header-actions"
           >
             {children}
           </FlexRow>
         ) : undefined
       }
-      sx={{ "& .section-header-action": {
-          flexBasis: { xs: "100%", sm: "auto" },
-          ml: { xs: SPACING.none, sm: SPACING.xs }
-        } }} className="nt-web-dashboard-chrome-42a777-sx-1"
+      className="nt-web-dashboard-chrome-42a777-sx-1"
     />
   );
 });

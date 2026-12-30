@@ -1,12 +1,8 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import React, { useState, useCallback, useMemo, useEffect, useRef, memo } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
 import ReactDOM from "react-dom";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { Text, Caption, Tooltip, FlexRow, FlexColumn, EditorButton, TabGroup, BORDER_RADIUS, SPACING, Z_INDEX, getSpacingPx, activateOnKey, SHADOW } from "../ui_primitives";
+import { Text, Caption, Tooltip, FlexRow, FlexColumn, EditorButton, TabGroup, activateOnKey } from "../ui_primitives";
 import type { TabItem } from "../ui_primitives";
 import { CloseButton } from "../ui_primitives";
 import { CheckIcon } from "@nodetool-ai/ui/icons";
@@ -33,161 +29,6 @@ import ContrastChecker from "./ContrastChecker";
 import EyedropperButton from "./EyedropperButton";
 import "./ColorPickerModal.css";
 
-// Falls between theme.zIndex.commandMenu (9999) and theme.zIndex.popover
-// (10001), so no tier matches and it keeps its own value.
-const COLOR_PICKER_OVERLAY_Z_INDEX = 10000;
-
-const styles = (theme: Theme) =>
-  css({
-    ".modal-overlay": {
-      position: "fixed",
-      top: 0,
-      left: 0,
-      right: 0,
-      bottom: 0,
-      backgroundColor: "rgba(0, 0, 0, 0.5)",
-      backdropFilter: "blur(4px)",
-      zIndex: COLOR_PICKER_OVERLAY_Z_INDEX
-    },
-    ".modal-content": {
-      backgroundColor: theme.vars.palette.background.paper,
-      borderRadius: BORDER_RADIUS.xl,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      boxShadow: SHADOW(theme).xl,
-      width: "90%",
-      maxWidth: "720px",
-      maxHeight: "90vh",
-      overflow: "hidden"
-    },
-    ".modal-header": {
-      justifyContent: "space-between",
-      padding: `${getSpacingPx(SPACING.lg)} ${getSpacingPx(SPACING.xl)}`,
-      borderBottom: `1px solid ${theme.vars.palette.divider}`,
-      backgroundColor: theme.vars.palette.background.default
-    },
-    ".modal-title": {
-      fontSize: "var(--fontSizeNormal)",
-      fontWeight: 600,
-      color: theme.vars.palette.text.primary
-    },
-    ".header-actions": {
-      gap: getSpacingPx(SPACING.md)
-    },
-    ".modal-body": {
-      flex: 1,
-      overflow: "hidden"
-    },
-    ".picker-section": {
-      flex: "0 0 320px",
-      padding: getSpacingPx(SPACING.xl),
-      gap: getSpacingPx(SPACING.xl),
-      borderRight: `1px solid ${theme.vars.palette.divider}`,
-      overflow: "auto"
-    },
-    ".tabs-section": {
-      flex: 1,
-      overflow: "hidden"
-    },
-    ".tab-content": {
-      flex: 1,
-      padding: getSpacingPx(SPACING.xl),
-      overflow: "auto"
-    },
-    ".color-preview": {
-      gap: getSpacingPx(SPACING.md),
-      marginTop: getSpacingPx(SPACING.md)
-    },
-    ".preview-swatch": {
-      flex: 1,
-      height: "48px",
-      borderRadius: BORDER_RADIUS.lg,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      cursor: "pointer",
-      position: "relative",
-      overflow: "hidden"
-    },
-    ".preview-swatch-bg": {
-      position: "absolute",
-      top: 0,
-      left: 0,
-      right: 0,
-      bottom: 0,
-      // Checkerboard pattern for transparency
-      backgroundImage: `
-        linear-gradient(45deg, #ccc 25%, transparent 25%),
-        linear-gradient(-45deg, #ccc 25%, transparent 25%),
-        linear-gradient(45deg, transparent 75%, #ccc 75%),
-        linear-gradient(-45deg, transparent 75%, #ccc 75%)
-      `,
-      backgroundSize: "8px 8px",
-      backgroundPosition: "0 0, 0 4px, 4px -4px, -4px 0px"
-    },
-    ".preview-swatch-color": {
-      position: "absolute",
-      top: 0,
-      left: 0,
-      right: 0,
-      bottom: 0
-    },
-    ".preview-label": {
-      fontSize: "var(--fontSizeSmaller)",
-      fontWeight: 600,
-      position: "relative",
-      zIndex: Z_INDEX.raised
-    },
-    ".copy-feedback": {
-      position: "absolute",
-      top: "50%",
-      left: "50%",
-      transform: "translate(-50%, -50%)",
-      backgroundColor: "rgba(0,0,0,0.7)",
-      borderRadius: BORDER_RADIUS.sm,
-      padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.md)}`,
-      color: "white",
-      fontSize: "var(--fontSizeSmaller)",
-      gap: getSpacingPx(SPACING.xs)
-    },
-    ".modal-footer": {
-      justifyContent: "space-between",
-      padding: `${getSpacingPx(SPACING.lg)} ${getSpacingPx(SPACING.xl)}`,
-      borderTop: `1px solid ${theme.vars.palette.divider}`,
-      backgroundColor: theme.vars.palette.background.default
-    },
-    ".footer-actions": {
-      gap: getSpacingPx(SPACING.md)
-    },
-    // The 320px picker column left a phone-width dialog nothing for the tabs
-    // beside it. Stack the two sections and scroll the body instead.
-    [theme.breakpoints.down("sm")]: {
-      ".modal-content": {
-        width: "100%",
-        maxHeight: "100%",
-        borderRadius: 0,
-        border: "none"
-      },
-      ".modal-body": {
-        flexDirection: "column",
-        overflow: "auto"
-      },
-      ".picker-section": {
-        flex: "0 0 auto",
-        width: "100%",
-        borderRight: "none",
-        borderBottom: `1px solid ${theme.vars.palette.divider}`,
-        padding: getSpacingPx(SPACING.lg),
-        overflow: "visible"
-      },
-      ".tabs-section": {
-        flex: "0 0 auto",
-        overflow: "visible"
-      },
-      ".tab-content": {
-        padding: getSpacingPx(SPACING.lg),
-        overflow: "visible"
-      }
-    }
-  });
-
 type TabType = "swatches" | "harmonies" | "gradient" | "contrast";
 
 interface ColorPickerModalProps {
@@ -210,8 +51,6 @@ const ColorPickerModal: React.FC<ColorPickerModalProps> = ({
   contrastBackgroundColor = "#ffffff"
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const modalStyles = useMemo(() => styles(theme), [theme]);
   const { addRecentColor, preferredColorMode, setPreferredColorMode } =
     useColorPickerStore(
       useShallow((state) => ({
@@ -391,7 +230,7 @@ const ColorPickerModal: React.FC<ColorPickerModalProps> = ({
   );
 
   const content = (
-    <div css={modalStyles}>
+    <div className="nt-color-picker-modal">
       <FlexRow
         className="modal-overlay"
         onClick={handleOverlayClick}

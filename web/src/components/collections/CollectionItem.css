@@ -1,4 +1,32 @@
 @layer nt.editors {
+  .nt-collection-item {
+    border-bottom: 1px solid var(--nt-color-divider);
+    background-color: transparent;
+    transition: all var(--nt-motion-medium) ease;
+    padding: var(--nt-space-lg);
+    position: relative;
+  }
+
+  .nt-collection-item:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-collection-item[data-drag-over="true"] {
+    background-color: var(--nt-color-action-hover);
+    border-radius: var(--nt-radius-md);
+  }
+
+  .nt-collection-item[data-drag-over="true"] > :not(.drop-zone-overlay) {
+    opacity: 0.12;
+    filter: blur(1px);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-collection-item {
+      transition: none;
+    }
+  }
+
   .nt-web-collection-item-a2a64f-sx-1 {
     position: absolute;
     top: var(--nt-space-md);

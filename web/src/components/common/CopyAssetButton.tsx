@@ -15,11 +15,11 @@
 
 import React, { useState, useCallback, useRef, useEffect, memo } from "react";
 import { useTranslation } from "react-i18next";
-import { ToolbarIconButton, BORDER_RADIUS, SPACING, getSpacingPx } from "../ui_primitives";
-import { SxProps, Theme, useTheme } from "@mui/material/styles";
+import { ToolbarIconButton } from "../ui_primitives";
 import { ContentCopyIcon, CheckIcon, CloseOutlinedIcon as CloseIcon } from "@nodetool-ai/ui/icons";
 import { copyAssetToClipboard, getClipboardType, isClipboardSupported } from "../../utils/clipboardUtils";
 import { isElectron } from "../../utils/browser";
+import "./CopyAssetButton.css";
 
 const FEEDBACK_TIMEOUT = 2000;
 
@@ -222,9 +222,9 @@ interface CopyAssetButtonProps {
    */
   className?: string;
   /**
-   * Additional sx styles
+   * Additional inline styles
    */
-  sx?: SxProps<Theme>;
+  sx?: React.CSSProperties;
   /**
    * Only show in Electron (hides button in browser if true)
    * @default false
@@ -259,7 +259,6 @@ export const CopyAssetButton = memo<CopyAssetButtonProps>(
     tabIndex = 0
   }) => {
     const { t } = useTranslation();
-    const theme = useTheme();
     const [state, setState] = useState<"idle" | "copied" | "error">("idle");
     const timeoutRef = useRef<NodeJS.Timeout | null>(null);
 
@@ -345,8 +344,6 @@ export const CopyAssetButton = memo<CopyAssetButtonProps>(
       ? `${tooltipText}\n${supportMessage}`
       : tooltipText;
 
-    const iconSize = size === "small" ? 14 : size === "medium" ? 18 : 22;
-
     return (
       <ToolbarIconButton
         icon={
@@ -360,28 +357,14 @@ export const CopyAssetButton = memo<CopyAssetButtonProps>(
         }
         tooltip={fullTooltip}
         tooltipPlacement={tooltipPlacement}
-        className={className}
+        className={className ? `nt-copy-asset-btn ${className}` : "nt-copy-asset-btn"}
+        data-size={size}
         onClick={handleCopy}
         disabled={disabled}
         size={size}
         tabIndex={tabIndex}
         aria-label={tooltipText}
-        sx={{
-          width: 24,
-          height: 24,
-          padding: getSpacingPx(SPACING.xs),
-          backgroundColor: `rgba(${theme.vars.palette.common.blackChannel || "0, 0, 0"}, 0.6)`,
-          color: theme.vars.palette.common.white,
-          borderRadius: BORDER_RADIUS.sm,
-          "&:hover": {
-            backgroundColor: `rgba(${theme.vars.palette.common.blackChannel || "0, 0, 0"}, 0.85)`
-          },
-          "& svg": {
-            fontSize: iconSize,
-            "--nt-icon-size": `${iconSize}px`
-          },
-          ...sx
-        }}
+        style={sx}
       />
     );
   }

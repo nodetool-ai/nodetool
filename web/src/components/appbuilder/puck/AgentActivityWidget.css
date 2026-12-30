@@ -1,12 +1,26 @@
 @layer nt.editors {
   .nt-web-agent-activity-widget-bd83ba-sx-1 {
     display: grid;
+    grid-template-columns: 20px 1fr;
     column-gap: var(--nt-space-md);
     min-width: 0;
   }
 
+  .nt-agent-activity-rail {
+    min-height: 22px;
+  }
+
   .nt-web-agent-activity-widget-bd83ba-sx-2 {
     flex-shrink: 0;
+    width: 20px;
+    height: 22px;
+    color: var(--nt-color-text-disabled);
+  }
+  .nt-web-agent-activity-widget-bd83ba-sx-2[data-status="running"] {
+    color: var(--nt-color-primary);
+  }
+  .nt-web-agent-activity-widget-bd83ba-sx-2[data-status="failed"] {
+    color: var(--nt-color-error);
   }
   .nt-web-agent-activity-widget-bd83ba-sx-2 svg {
     font-size: 1em;
@@ -25,9 +39,18 @@
   }
 
   .nt-web-agent-activity-widget-bd83ba-sx-5 {
+    min-height: 22px;
+    margin-left: calc(-1 * var(--nt-space-sm));
+    cursor: default;
     border-radius: var(--nt-radius-sm);
     padding-inline: var(--nt-space-sm);
     user-select: none;
+  }
+  .nt-web-agent-activity-widget-bd83ba-sx-5[data-clickable="true"] {
+    cursor: pointer;
+  }
+  .nt-web-agent-activity-widget-bd83ba-sx-5[data-clickable="true"]:hover {
+    background-color: var(--nt-color-action-hover);
   }
   .nt-web-agent-activity-widget-bd83ba-sx-5:hover .chevron, .nt-web-agent-activity-widget-bd83ba-sx-5:focus-visible .chevron {
     opacity: 1;
@@ -39,6 +62,10 @@
 
   .nt-web-agent-activity-widget-bd83ba-sx-6 {
     min-width: 0;
+    color: var(--nt-color-text-secondary);
+  }
+  .nt-web-agent-activity-widget-bd83ba-sx-6[data-running="true"] {
+    color: var(--nt-color-text);
   }
 
   .nt-web-agent-activity-widget-bd83ba-sx-7 {
@@ -60,9 +87,16 @@
 
   .nt-web-agent-activity-widget-bd83ba-sx-10 {
     font-size: inherit;
+    --nt-icon-size: 1em;
     color: var(--nt-color-text-disabled);
     flex-shrink: 0;
+    opacity: 0;
+    transform: none;
     transition: opacity var(--nt-motion-medium) ease, transform var(--nt-motion-fast) ease;
+  }
+  .nt-web-agent-activity-widget-bd83ba-sx-10[data-open="true"] {
+    opacity: 1;
+    transform: rotate(180deg);
   }
   @media (prefers-reduced-motion: reduce) {
     .nt-web-agent-activity-widget-bd83ba-sx-10 {
@@ -88,5 +122,9 @@
 
   .nt-web-agent-activity-widget-bd83ba-sx-12 {
     width: 100%;
+  }
+
+  .nt-agent-activity-chat-list {
+    max-width: 100%;
   }
 }

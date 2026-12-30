@@ -577,7 +577,7 @@ const WorkflowEditorSurface = ({
               {visibleLanding && (
                 <Box
                   data-testid="workflow-landing"
-                  sx={{ width: `calc(100% - ${SPACING.md * 2}px)` }} className="nt-web-workflow-editor-surface-d4eed0-sx-1"
+                  className="nt-web-workflow-editor-surface-d4eed0-sx-1"
                 >
                   <Box
                     className="nt-web-workflow-editor-surface-d4eed0-sx-2"
@@ -693,7 +693,8 @@ const WorkflowConflictBanner: React.FC<{ workflowId: string }> = ({
       conflicts={conflicts.items}
       onAccept={conflicts.accept}
       onDiscard={conflicts.discard}
-      sx={{ zIndex: STATUS_MESSAGE_Z_INDEX + 1 }} className="nt-web-workflow-editor-surface-d4eed0-sx-3"
+      style={{ zIndex: STATUS_MESSAGE_Z_INDEX + 1 }}
+      className="nt-web-workflow-editor-surface-d4eed0-sx-3"
     />
   );
 };

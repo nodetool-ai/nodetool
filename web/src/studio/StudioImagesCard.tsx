@@ -8,11 +8,9 @@
  */
 
 import { useCallback, useMemo, useState } from "react";
-import { useTheme } from "@mui/material/styles";
 import { DownloadRoundedIcon, MovieRoundedIcon, RefreshRoundedIcon } from "@nodetool-ai/ui/icons";
 import {
   AlertBanner,
-  BORDER_RADIUS,
   Box,
   Card,
   Dialog,
@@ -20,7 +18,6 @@ import {
   FlexColumn,
   FlexRow,
   MagicGenerationFill,
-  MOTION,
   ResponsiveImage,
   SPACING,
   StatusPill,
@@ -63,7 +60,6 @@ export const StudioImagesCard = ({
   onMakeMore,
   onAnimateImage
 }: StudioImagesCardProps) => {
-  const theme = useTheme();
   const generations = useGenerationActivityStore((state) => state.generations);
   const [previewIndex, setPreviewIndex] = useState<number | null>(null);
   const [downloading, setDownloading] = useState(false);
@@ -145,7 +141,7 @@ export const StudioImagesCard = ({
       <Card
         variant="outlined"
         padding="none"
-        sx={{ backgroundColor: theme.vars.palette.background.paper }} className="nt-web-studio-images-card-3773a9-sx-1"
+        className="nt-web-studio-images-card-3773a9-sx-1"
       >
         <FlexRow
           align="center"
@@ -186,26 +182,8 @@ export const StudioImagesCard = ({
                       : undefined
                   }
                   onClick={assetId ? () => setPreviewIndex(index) : undefined}
-                  sx={[
-                    {
-                      position: "relative",
-                      aspectRatio: "1 / 1",
-                      p: 0,
-                      borderRadius: BORDER_RADIUS.md,
-                      backgroundColor: theme.vars.palette.action.hover,
-                      border: assetId
-                        ? "1px solid transparent"
-                        : `1px dashed ${theme.vars.palette.divider}`,
-                      overflow: "hidden",
-                      cursor: assetId ? "pointer" : "default",
-                      transition: `border-color ${MOTION.fast}`
-                    },
-                    Boolean(assetId) && {
-                      "&:hover": {
-                        borderColor: theme.vars.palette.primary.main
-                      }
-                    }
-                  ]}
+                  data-has-asset={assetId ? "true" : undefined}
+                  className="nt-studio-images-tile"
                 >
                   {assetId ? (
                     <ResponsiveImage
@@ -217,9 +195,7 @@ export const StudioImagesCard = ({
                   {generating && <MagicGenerationFill />}
                   <Box
                     component="span"
-                    sx={{ backgroundColor:
-                        theme.vars.palette.c_scrim ??
-                        theme.vars.palette.common.black, color: theme.vars.palette.common.white, fontFamily: "var(--font-mono)", fontSize: theme.typography.caption.fontSize }} className="nt-web-studio-images-card-3773a9-sx-6"
+                    className="nt-web-studio-images-card-3773a9-sx-6"
                   >
                     {index + 1}
                   </Box>
@@ -233,7 +209,7 @@ export const StudioImagesCard = ({
           align="center"
           gap={SPACING.sm}
           wrap
-          sx={{ borderTop: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-studio-images-card-3773a9-sx-7"
+          className="nt-web-studio-images-card-3773a9-sx-7"
         >
           <EditorButton
             size="small"
@@ -243,10 +219,7 @@ export const StudioImagesCard = ({
             disabled={readyAssets.length === 0 || downloading}
             loading={downloading}
             onClick={() => void handleDownloadAll()}
-            sx={{
-              borderColor: theme.vars.palette.divider,
-              color: theme.vars.palette.text.primary
-            }}
+            className="nt-studio-images-outlined-btn"
           >
             Download all
           </EditorButton>
@@ -257,10 +230,7 @@ export const StudioImagesCard = ({
             startIcon={<RefreshRoundedIcon />}
             disabled={isRunning}
             onClick={onMakeMore}
-            sx={{
-              borderColor: theme.vars.palette.divider,
-              color: theme.vars.palette.text.primary
-            }}
+            className="nt-studio-images-outlined-btn"
           >
             Make 4 more
           </EditorButton>

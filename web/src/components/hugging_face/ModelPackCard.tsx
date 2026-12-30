@@ -126,9 +126,11 @@ const ModelPackCard: React.FC<ModelPackCardProps> = ({
       <Box className="nt-web-model-pack-card-ea6c68-sx-2">
         <FlexRow align="flex-start" gap={2}>
           <InventoryIcon
-            sx={{ color: allDownloaded
-                ? "var(--palette-success-main)"
-                : "var(--palette-primary-main)" }} className="nt-web-model-pack-card-ea6c68-sx-3"
+            className={`nt-web-model-pack-card-ea6c68-sx-3 ${
+              allDownloaded
+                ? "nt-web-model-pack-card-ea6c68-sx-3--downloaded"
+                : "nt-web-model-pack-card-ea6c68-sx-3--primary"
+            }`}
           />
           <Box className="nt-web-model-pack-card-ea6c68-sx-4">
             <FlexRow align="center" gap={1} mb={0.5}>
@@ -229,7 +231,9 @@ const ModelPackCard: React.FC<ModelPackCardProps> = ({
               : t("i18n-next55.modelPack.expandDetails")
           }
           onClick={handleToggleExpanded}
-          sx={{ transform: expanded ? "rotate(180deg)" : "rotate(0deg)" }} className="nt-web-model-pack-card-ea6c68-sx-10"
+          className={`nt-web-model-pack-card-ea6c68-sx-10${
+            expanded ? " nt-web-model-pack-card-ea6c68-sx-10--expanded" : ""
+          }`}
           size="small"
         />
       </FlexRow>
@@ -258,7 +262,7 @@ const ModelPackCard: React.FC<ModelPackCardProps> = ({
                 )}
                 {model.size_on_disk && (
                   <Caption
-                    sx={{ color: "var(--palette-grey-500)" }} className="nt-web-model-pack-card-ea6c68-sx-14"
+                    className="nt-web-model-pack-card-ea6c68-sx-14"
                   >
                     {formatBytes(model.size_on_disk)}
                   </Caption>

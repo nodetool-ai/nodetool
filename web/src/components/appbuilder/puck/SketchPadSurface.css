@@ -8,6 +8,7 @@
   }
 
   .nt-web-sketch-pad-surface-b14e29-sx-2 {
+    width: 96px;
     margin-inline: var(--nt-space-sm);
   }
 
@@ -21,9 +22,15 @@
     border-radius: var(--nt-radius-md);
     overflow: hidden;
   }
+  .nt-web-sketch-pad-surface-b14e29-sx-4[data-disabled="true"] {
+    opacity: 0.6;
+  }
 
   .nt-web-sketch-pad-surface-b14e29-sx-5 {
     position: relative;
     width: 100%;
+  }
+  .nt-web-sketch-pad-surface-b14e29-sx-5[data-interactive="false"] {
+    pointer-events: none;
   }
 }

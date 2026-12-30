@@ -8,7 +8,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { GroupsIcon, AutoAwesomeIcon, MovieRoundedIcon } from "@nodetool-ai/ui/icons";
 import { AlertBanner, EditorButton, FlexColumn, FlexRow, TabGroup, Tooltip } from "../components/ui_primitives";
 import ReportBugButton from "../components/support/ReportBugButton";
@@ -39,7 +38,6 @@ type DockTab = "cast" | "assistant";
 const StudioScriptPage = () => {
   const { t } = useTranslation();
   const { scriptId = "" } = useParams<{ scriptId: string }>();
-  const theme = useTheme();
   const navigate = useNavigate();
   const ensureScript = useScriptStore((state) => state.ensureScript);
   const title = useScriptTitle(scriptId);
@@ -158,7 +156,7 @@ const StudioScriptPage = () => {
         <ScriptDocumentPane scriptId={scriptId} readOnly={false} />
         <FlexColumn
           fullHeight
-          sx={{ borderLeft: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-studio-script-page-9aa16d-sx-3"
+          className="nt-web-studio-script-page-9aa16d-sx-3"
         >
           <TabGroup
             tabs={dockTabs}
@@ -166,7 +164,7 @@ const StudioScriptPage = () => {
             onChange={(value) => setDockTab(value as DockTab)}
             size="small"
             fullWidth
-            sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-studio-script-page-9aa16d-sx-4"
+            className="nt-web-studio-script-page-9aa16d-sx-4"
           />
           <FlexColumn
             fullWidth

@@ -1,4 +1,8 @@
 @layer nt.editors {
+  .version-list-item--restoring {
+    opacity: 0.6;
+  }
+
   .nt-web-version-list-item-cf81ef-sx-1 {
     overflow: hidden;
     text-overflow: ellipsis;
@@ -13,6 +17,6 @@
 
   .nt-web-version-list-item-cf81ef-sx-3 {
     padding: var(--nt-space-micro);
-    --nt-icon-size: var(--nt-icon-size-xs)px;
+    --nt-icon-size: var(--nt-icon-size-xs);
   }
 }

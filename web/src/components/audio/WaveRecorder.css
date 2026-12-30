@@ -1,11 +1,13 @@
 @layer nt.editors {
   .nt-web-wave-recorder-9ae450-sx-1 {
     margin: 0 0 var(--nt-space-md) 0;
+    color: var(--palette-grey-100, var(--nt-color-text));
   }
 
   .nt-web-wave-recorder-9ae450-sx-2 {
     position: absolute;
     background-color: var(--nt-color-warning);
+    color: var(--palette-grey-900, var(--nt-color-bg));
     padding: var(--nt-space-xs) var(--nt-space-md);
     border-radius: var(--nt-radius-xs);
     z-index: var(--nt-z-overlay);
@@ -37,6 +39,7 @@
   .nt-web-wave-recorder-9ae450-styles .audio-device-list {
     position: relative;
     max-width: 200px;
+    margin: var(--nt-space-sm);
     font-size: var(--nt-font-size-caption);
     color: var(--nt-color-text);
   }

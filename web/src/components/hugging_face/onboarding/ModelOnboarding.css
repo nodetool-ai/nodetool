@@ -11,6 +11,8 @@
     width: 40px;
     height: 40px;
     border-radius: var(--nt-radius-md);
+    background-color: color-mix(in srgb, var(--nt-color-primary) 12%, transparent);
+    color: var(--nt-color-primary);
   }
 
   .nt-web-model-onboarding-4bc208-sx-3 {

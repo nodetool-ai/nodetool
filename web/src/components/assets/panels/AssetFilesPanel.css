@@ -9,4 +9,12 @@
     min-height: 0;
     overflow: hidden;
   }
+
+  .asset-files-panel-default {
+    background-color: var(--nt-color-bg);
+  }
+
+  .asset-files-panel-compact {
+    background-color: transparent;
+  }
 }

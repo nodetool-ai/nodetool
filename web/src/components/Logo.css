@@ -1,0 +1,70 @@
+@layer nt.editors {
+  .nodetool-logo {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--nt-space-xxl);
+  }
+
+  .nodetool-logo[data-clickable="true"] {
+    cursor: pointer;
+  }
+
+  .nodetool-logo .nt {
+    font-family: var(--nt-font-sans);
+    font-weight: var(--nt-font-weight-semibold);
+    color: var(--nt-color-primary-contrast);
+    width: var(--nt-logo-width);
+    height: var(--nt-logo-height);
+    background-color: transparent;
+    opacity: var(--nt-logo-opacity, 0);
+    margin-top: var(--nt-space-micro);
+    transition: opacity var(--nt-motion-slow) var(--nt-motion-normal);
+  }
+
+  .nodetool-logo .nodetool {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--nt-logo-width);
+    height: var(--nt-logo-height);
+    text-align: center;
+    user-select: none;
+    font-size: var(--nt-logo-font-size);
+    line-height: 1em;
+    padding: 0;
+    color: var(--palette-grey-50, var(--nt-color-text));
+    border-radius: var(--nt-radius-xs);
+    cursor: pointer;
+    box-sizing: border-box;
+    transition: all var(--nt-motion-slow);
+  }
+
+  .nodetool-logo .nt:hover .nodetool {
+    border-radius: var(--nt-logo-radius);
+    background-color: var(--nt-logo-hover-bg);
+    color: var(--nt-logo-hover-color);
+    text-shadow: 0 0 2px var(--nt-logo-hover-color);
+    filter: blur(0.3px);
+    box-shadow: 0 0 11px var(--nt-logo-hover-bg);
+  }
+
+  .nodetool-logo[data-small="true"] .nt:hover .nodetool {
+    text-shadow: none;
+    filter: none;
+    box-shadow: none;
+  }
+
+  .nodetool-logo .logo-image {
+    cursor: pointer;
+    width: var(--nt-icon-size-sm);
+    height: var(--nt-icon-size-sm);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nodetool-logo .nt,
+    .nodetool-logo .nodetool {
+      transition: none;
+    }
+  }
+}

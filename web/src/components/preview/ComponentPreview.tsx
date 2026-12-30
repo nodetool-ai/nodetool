@@ -12,7 +12,6 @@
 import React, { Suspense, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useParams, Link } from "react-router-dom";
-import { useTheme } from "@mui/material/styles";
 import { Text, Caption, LoadingSpinner, Surface, Box, FlexColumn, Code, FlexRow, Panel, TextInput, SelectField, SPACING } from "../ui_primitives";
 import {
   DataframeRef,
@@ -382,7 +381,6 @@ const PreviewModels: React.FC = () => (
 );
 
 const PreviewModelOnboarding: React.FC = () => {
-  const theme = useTheme();
   const setSource = useModelManagerStore((s) => s.setSource);
   const setStats = useSystemStatsStore((s) => s.setStats);
   useEffect(() => {
@@ -402,7 +400,7 @@ const PreviewModelOnboarding: React.FC = () => {
   return (
     <Box
       data-preview="model-onboarding"
-      sx={{ bgcolor: theme.vars.palette.background.default, color: theme.vars.palette.text.primary }} className="nt-web-component-preview-a51bc4-sx-3"
+      className="nt-web-component-preview-a51bc4-sx-3 nt-web-component-preview-bg-default-text"
     >
       <Suspense fallback={<LoadingSpinner />}>
         <ModelOnboarding onDownload={() => undefined} />
@@ -502,11 +500,10 @@ const PreviewImageCompare: React.FC = () => {
 
 const PreviewRecommendedModels: React.FC = () => {
   const { t } = useTranslation("translation", { keyPrefix: "batch2_14" });
-  const theme = useTheme();
   return (
     <Box
       data-preview="recommended-models"
-      sx={{ bgcolor: theme.vars.palette.background.paper }} className="nt-web-component-preview-a51bc4-sx-3"
+      className="nt-web-component-preview-a51bc4-sx-3 nt-web-component-preview-bg-surface"
     >
       <Text size="big" weight={600} className="nt-web-component-preview-a51bc4-sx-5">
         {t("recommendedModels.title")}
@@ -557,7 +554,6 @@ const PreviewDownloadManager: React.FC = () => {
 };
 
 const PreviewNodeReadme: React.FC = () => {
-  const theme = useTheme();
   // Prefer real metadata from the store if it has loaded — otherwise fall back
   // to the bundled sample so the preview always renders meaningful content.
   const metadata = useMetadataStore((s) => s.metadata);
@@ -572,11 +568,9 @@ const PreviewNodeReadme: React.FC = () => {
   return (
     <Box
       data-preview="node-readme"
-      sx={{ bgcolor: theme.vars.palette.background.default }} className="nt-web-component-preview-a51bc4-sx-3"
+      className="nt-web-component-preview-a51bc4-sx-3 nt-web-component-preview-bg-default"
     >
-      <Box
-        sx={{ bgcolor: theme.vars.palette.background.paper, border: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-component-preview-a51bc4-sx-7"
-      >
+      <Box className="nt-web-component-preview-a51bc4-sx-7">
         <Suspense fallback={<LoadingSpinner />}>
           <NodeInfo nodeMetadata={sample} showConnections={true} />
         </Suspense>
@@ -693,10 +687,9 @@ const PreviewFormControls: React.FC = () => {
 
 const PreviewIndex: React.FC = () => {
   const { t } = useTranslation("translation", { keyPrefix: "batch2_14" });
-  const theme = useTheme();
   return (
     <Box
-      sx={{ bgcolor: theme.vars.palette.background.default }} className="nt-web-component-preview-a51bc4-sx-9"
+      className="nt-web-component-preview-a51bc4-sx-9 nt-web-component-preview-bg-default"
     >
       <Text size="big" weight={600} className="nt-web-component-preview-a51bc4-sx-5">
         {t("index.title")}
@@ -725,10 +718,7 @@ const PreviewIndex: React.FC = () => {
           >
             <Surface
               elevation={0}
-              sx={{ border: `1px solid ${theme.vars.palette.divider}`, "&:hover": {
-                  borderColor: theme.vars.palette.primary.main,
-                  boxShadow: `0 0 0 2px rgb(${theme.vars.palette.primary.mainChannel} / 0.13)`
-                } }} className="nt-web-component-preview-a51bc4-sx-12"
+              className="nt-web-component-preview-a51bc4-sx-12"
             >
               <Text
                 size="normal"
@@ -801,7 +791,6 @@ const COMPONENT_MAP: Record<string, React.FC> = {
 const ComponentPreview: React.FC = () => {
   const { component } = useParams<{ component?: string }>();
   const { t } = useTranslation("translation", { keyPrefix: "batch2_14" });
-  const theme = useTheme();
 
   if (!component) {
     return <PreviewIndex />;
@@ -812,7 +801,7 @@ const ComponentPreview: React.FC = () => {
   if (!PreviewComponent) {
     return (
       <Box
-        sx={{ bgcolor: theme.vars.palette.background.default }} className="nt-web-component-preview-a51bc4-sx-9"
+        className="nt-web-component-preview-a51bc4-sx-9 nt-web-component-preview-bg-default"
       >
         <Text
           size="normal"
@@ -834,7 +823,7 @@ const ComponentPreview: React.FC = () => {
   return (
     <Box
       data-preview-root
-      sx={{ bgcolor: theme.vars.palette.background.default }} className="nt-web-component-preview-a51bc4-sx-1"
+      className="nt-web-component-preview-a51bc4-sx-1 nt-web-component-preview-bg-default"
     >
       <PreviewComponent />
     </Box>

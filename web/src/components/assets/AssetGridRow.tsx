@@ -10,7 +10,6 @@ import { Asset } from "../../stores/ApiTypes";
 import { ExpandMoreIcon } from "@nodetool-ai/ui/icons";
 import { Box, Caption, FlexRow, SPACING, Text, getSpacingPx, snapSpacing } from "../ui_primitives";
 import useContextMenuStore from "../../stores/ContextMenuStore";
-import { useTheme } from "@mui/material/styles";
 import { assetTypeLabel } from "./assetTypeLabels";
 import { AssetGroupIcon } from "./assetGroupIcons";
 import "./AssetGridRow.css";
@@ -43,7 +42,6 @@ const AssetGridRow: React.FC<AssetGridRowProps> = ({ index, style, data }) => {
     toggleGroup
   } = data;
 
-  const theme = useTheme();
   const { t } = useTranslation("translation", {
     keyPrefix: "i18n-next42-assets-grid"
   });
@@ -140,16 +138,16 @@ const AssetGridRow: React.FC<AssetGridRowProps> = ({ index, style, data }) => {
         }}
       >
         <ExpandMoreIcon
-          className="group-chevron nt-web-asset-grid-row-9bd339-sx-1"
-          sx={{ color: theme.vars.palette.text.secondary, transform: isExpanded ? "none" : "rotate(-90deg)" }}
+          className={`group-chevron nt-web-asset-grid-row-9bd339-sx-1${isExpanded ? "" : " is-collapsed"}`}
         />
         <AssetGroupIcon
           group={divider.type}
-          sx={{ color: colorForType(divider.type) }} className="nt-web-asset-grid-row-9bd339-sx-2"
+          style={{ color: colorForType(divider.type) }}
+          className="nt-web-asset-grid-row-9bd339-sx-2"
         />
         <Text
           component="span"
-          sx={{ color: theme.vars.palette.text.secondary }} className="nt-web-asset-grid-row-9bd339-sx-3"
+          className="nt-web-asset-grid-row-9bd339-sx-3"
         >
           {t(`types.${divider.type}`, {
             defaultValue: assetTypeLabel(divider.type)
@@ -158,10 +156,7 @@ const AssetGridRow: React.FC<AssetGridRowProps> = ({ index, style, data }) => {
         <Caption component="span" color="muted">
           {divider.count}
         </Caption>
-        <Box
-          className="divider nt-web-asset-grid-row-9bd339-sx-4"
-          sx={{ backgroundColor: theme.vars.palette.divider }}
-        />
+        <Box className="divider nt-web-asset-grid-row-9bd339-sx-4" />
       </FlexRow>
     );
   }

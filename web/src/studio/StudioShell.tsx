@@ -10,7 +10,6 @@
 
 import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { ArrowBackRoundedIcon, BoltRoundedIcon } from "@nodetool-ai/ui/icons";
 import { Box, Chip, EditorButton, FlexColumn, FlexRow, SPACING, Text, Tooltip } from "../components/ui_primitives";
 import { useAuth } from "../stores/useAuth";
@@ -88,7 +87,6 @@ const StudioShell = ({
   actions,
   children
 }: StudioShellProps) => {
-  const theme = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
   const { status } = useStudioCredits();
@@ -108,13 +106,13 @@ const StudioShell = ({
     <StudioProvider>
       <FlexColumn
         fullHeight
-        sx={{ backgroundColor: theme.vars.palette.background.default }} className="nt-web-studio-shell-fd1327-sx-1"
+        className="nt-web-studio-shell-fd1327-sx-1"
       >
         <FlexRow
           component="header"
           align="center"
           gap={SPACING.md}
-          sx={{ px: { xs: SPACING.md, sm: SPACING.lg }, py: SPACING.sm, backgroundColor: theme.vars.palette.background.paper, borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-studio-shell-fd1327-sx-2"
+          className="nt-web-studio-shell-fd1327-sx-2"
         >
           {showBack ? (
             <>
@@ -143,10 +141,7 @@ const StudioShell = ({
                 type="button"
                 onClick={() => navigate("/studio")}
                 aria-label="NodeTool, go to Make"
-                sx={{ "&:focus-visible": {
-                    outline: `2px solid ${theme.vars.palette.primary.main}`,
-                    outlineOffset: 2
-                  } }} className="nt-web-studio-shell-fd1327-sx-5"
+                className="nt-web-studio-shell-fd1327-sx-5"
               >
                 <Box
                   component="img"
@@ -157,7 +152,7 @@ const StudioShell = ({
                 <Text
                   size="small"
                   weight={600}
-                  sx={{ display: { xs: "none", sm: "inline" } }}
+                  className="nt-studio-shell-brand-label"
                 >
                   NodeTool
                 </Text>
@@ -181,18 +176,7 @@ const StudioShell = ({
                     type="button"
                     aria-current={item.active ? "page" : undefined}
                     onClick={() => navigate(item.path)}
-                    sx={{ background: item.active
-                        ? theme.vars.palette.action.selected
-                        : "none", color: item.active
-                        ? theme.vars.palette.text.primary
-                        : theme.vars.palette.text.secondary, fontSize: theme.typography.body2.fontSize, "&:hover": {
-                        backgroundColor: item.active
-                          ? theme.vars.palette.action.selected
-                          : theme.vars.palette.action.hover
-                      }, "&:focus-visible": {
-                        outline: `2px solid ${theme.vars.palette.primary.main}`,
-                        outlineOffset: 2
-                      } }} className="nt-web-studio-shell-fd1327-sx-7"
+                    className="nt-web-studio-shell-fd1327-sx-7"
                   >
                     {item.label}
                   </Box>
@@ -212,20 +196,7 @@ const StudioShell = ({
                   aria-label="Account"
                   aria-current={isAccount ? "page" : undefined}
                   onClick={() => navigate("/studio/account")}
-                  sx={{ border: `1px solid ${
-                      isAccount
-                        ? theme.vars.palette.primary.main
-                        : theme.vars.palette.divider
-                    }`, backgroundColor: isAccount
-                      ? theme.vars.palette.action.selected
-                      : theme.vars.palette.action.hover, color: isAccount
-                      ? theme.vars.palette.text.primary
-                      : theme.vars.palette.text.secondary, fontSize: theme.typography.caption.fontSize, fontWeight: 600, "&:hover": {
-                      backgroundColor: theme.vars.palette.action.selected
-                    }, "&:focus-visible": {
-                      outline: `2px solid ${theme.vars.palette.primary.main}`,
-                      outlineOffset: 2
-                    } }} className="nt-web-studio-shell-fd1327-sx-8"
+                  className="nt-web-studio-shell-fd1327-sx-8"
                 >
                   {avatarInitial}
                 </Box>

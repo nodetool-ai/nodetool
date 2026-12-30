@@ -4,6 +4,17 @@
     height: 100%;
     min-width: 0;
     border-radius: var(--nt-radius-sm);
+    cursor: default;
+  }
+
+  .nt-recommended-download-row--downloaded {
+    cursor: pointer;
+  }
+
+  @media (hover: hover) {
+    .nt-recommended-download-row--downloaded:hover {
+      background-color: var(--nt-color-action-hover);
+    }
   }
 
   .nt-web-recommended-download-row-841c48-sx-2 {
@@ -18,12 +29,23 @@
     white-space: nowrap;
   }
 
+  .nt-recommended-download-row-title {
+    font-size: var(--nt-font-size-body);
+    font-weight: 500;
+  }
+
+  .nt-recommended-download-row-source {
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-secondary);
+  }
+
   .nt-web-recommended-download-row-841c48-sx-4 {
     flex-shrink: 0;
     color: var(--nt-color-text-secondary);
   }
 
   .nt-web-recommended-download-row-841c48-sx-5 {
+    font-size: var(--nt-font-size-label);
     color: var(--nt-color-text-secondary);
   }
 

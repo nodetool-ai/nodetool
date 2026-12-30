@@ -1,10 +1,30 @@
 @layer nt.editors {
+  @keyframes asset-viewer-thumb-reveal {
+    from {
+      opacity: 0;
+      transform: translateY(10px) scale(0.94);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  @keyframes asset-viewer-active-pop {
+    from {
+      opacity: 0.5;
+      transform: scale(0.86);
+    }
+    to {
+      opacity: 1;
+      transform: scale(1);
+    }
+  }
+
   .nt-web-asset-viewer-cefb2c-sx-1 {
     z-index: var(--nt-z-tooltip);
   }
-}
 
-@layer nt.editors {
   .nt-web-asset-viewer-cefb2c-container-styles {
     width: 100%;
     height: 100%;
@@ -12,5 +32,296 @@
     margin: 0;
     position: relative;
     pointer-events: none;
+  }
+
+  .asset-viewer-dialog {
+    margin: 0;
+    height: 100%;
+    width: 100%;
+    top: 0;
+    display: block;
+    z-index: 10003;
+  }
+
+  .asset-viewer-dialog .MuiModal-root {
+    z-index: 10003;
+  }
+
+  .asset-viewer-dialog .MuiPaper-root,
+  .asset-viewer-dialog .nt-dialog__popup {
+    overflow: hidden;
+    /* dvh: a phone browser's 100vh reaches under its toolbar, which hid
+       the filmstrip. */
+    height: 100dvh;
+    max-height: 100dvh;
+    width: 100vw;
+    max-width: 100vw;
+    z-index: 10003;
+    margin: 0;
+    border-radius: 0;
+    position: relative;
+  }
+
+  /* The shared Dialog primitive wraps children in DialogContent, whose
+     default padding would push the viewer down (gap on top) and inset the
+     overlay controls. Make it a bare full-bleed, positioned container so the
+     media fills the screen and the toolbar/close button anchor to the edges. */
+  .asset-viewer-dialog .MuiDialogContent-root,
+  .asset-viewer-dialog .dialog-content,
+  .asset-viewer-dialog .nt-dialog__content {
+    padding: 0;
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    position: relative;
+    display: block;
+    background-color: var(--nt-color-bg);
+  }
+
+  .asset-viewer-dialog .current-folder {
+    top: 20px;
+  }
+
+  .asset-viewer-dialog .actions {
+    z-index: var(--nt-z-tooltip);
+    position: absolute;
+    top: 1em;
+    right: 2em;
+  }
+
+  /* One size for every icon in the bar, the caller's actions included, so
+     the bar reads as one set of controls. */
+  .asset-viewer-dialog .actions button svg {
+    --nt-icon-size: var(--nt-font-size-title);
+  }
+
+  .asset-viewer-dialog .asset-navigation {
+    position: absolute;
+    width: 100%;
+    height: 120px;
+    padding: 0 0 var(--nt-space-md) 0;
+    background-color: var(--nt-color-surface);
+    border-top: 1px solid var(--nt-color-divider);
+    bottom: 0;
+    z-index: var(--nt-z-overlay);
+  }
+
+  .asset-viewer-dialog .prev-next-button {
+    position: absolute;
+    top: 40%;
+    width: 2em;
+    height: 2em;
+    z-index: var(--nt-z-toast);
+    cursor: pointer;
+    color: var(--nt-color-text);
+    background-color: var(--nt-color-surface);
+    border: 2px solid var(--nt-color-action-disabled-bg);
+    transition:
+      transform var(--nt-motion-fast) cubic-bezier(0.22, 1, 0.36, 1),
+      background-color var(--nt-motion-fast) ease,
+      opacity var(--nt-motion-fast) ease;
+  }
+
+  .asset-viewer-dialog .prev-next-button:active {
+    transform: scale(0.88);
+  }
+
+  .asset-viewer-dialog .prev-next-button img {
+    cursor: pointer !important;
+    pointer-events: none;
+  }
+
+  .asset-viewer-dialog .prev-next-button:hover {
+    background-color: var(--nt-color-action-hover);
+    color: var(--nt-color-primary);
+  }
+
+  .asset-viewer-dialog .prev-next-button.Mui-disabled,
+  .asset-viewer-dialog .prev-next-button:disabled {
+    color: var(--nt-color-action-disabled);
+    background-color: var(--nt-color-action-disabled-bg);
+    cursor: default;
+    border: 1px solid var(--nt-color-action-disabled-bg);
+    pointer-events: none;
+  }
+
+  .asset-viewer-dialog .prev-next-button svg {
+    --nt-icon-size: 2em;
+  }
+
+  .asset-viewer-dialog .prev-next-button.left {
+    left: 1em;
+  }
+
+  .asset-viewer-dialog .prev-next-button.right {
+    right: 1em;
+  }
+
+  .asset-viewer-dialog .prev-next-items {
+    width: 430px;
+    max-width: 30vw;
+  }
+
+  .asset-viewer-dialog .prev-next-items.current {
+    box-sizing: border-box;
+    flex-shrink: 0;
+    width: 100px;
+    height: 100px;
+    overflow: hidden;
+    border-radius: var(--nt-radius-lg);
+    border: 2px solid var(--nt-color-primary);
+    box-shadow:
+      0 0 0 4px color-mix(in srgb, var(--nt-color-primary) 18%, transparent),
+      var(--nt-shadow-lg);
+    /* Re-keyed by asset id on navigation, so this replays each time the
+       centered frame changes — a quick confident pop, no bounce. */
+    animation: asset-viewer-active-pop var(--nt-motion-slow) ease;
+  }
+
+  .asset-viewer-dialog .prev-next-items .item {
+    background-color: var(--nt-color-surface);
+    padding: 0;
+    width: 120px;
+    height: 80px;
+    overflow: hidden;
+    border-radius: var(--nt-radius-md);
+    cursor: pointer !important;
+    will-change: transform;
+    transition:
+      transform var(--nt-motion-normal) cubic-bezier(0.22, 1, 0.36, 1),
+      box-shadow var(--nt-motion-fast) ease;
+    /* `backwards` keeps the from-state during the stagger delay but releases
+       the element afterward, so the hover transition below still applies. */
+    animation: asset-viewer-thumb-reveal var(--nt-motion-slow) ease backwards;
+  }
+
+  .asset-viewer-dialog .prev-next-items .item:hover {
+    transform: translateY(-6px) scale(1.06);
+    box-shadow: var(--nt-shadow-lg);
+    z-index: var(--nt-z-raised);
+  }
+
+  /* Press feedback: quick dip on click before the frame slides to center. */
+  .asset-viewer-dialog .prev-next-items .item:active {
+    transform: translateY(-1px) scale(0.95);
+    transition: transform var(--nt-motion-fast) ease;
+    z-index: var(--nt-z-raised);
+  }
+
+  /* Cascade from the center outward: nearest-to-center frame leads. */
+  .asset-viewer-dialog .prev-next-items.left .item:nth-last-child(1),
+  .asset-viewer-dialog .prev-next-items.right .item:nth-child(1) {
+    animation-delay: calc(var(--nt-motion-normal) * 0.1);
+  }
+
+  .asset-viewer-dialog .prev-next-items.left .item:nth-last-child(2),
+  .asset-viewer-dialog .prev-next-items.right .item:nth-child(2) {
+    animation-delay: calc(var(--nt-motion-normal) * 0.3);
+  }
+
+  .asset-viewer-dialog .prev-next-items.left .item:nth-last-child(3),
+  .asset-viewer-dialog .prev-next-items.right .item:nth-child(3) {
+    animation-delay: calc(var(--nt-motion-normal) * 0.5);
+  }
+
+  .asset-viewer-dialog .prev-next-items.left .item:nth-last-child(4),
+  .asset-viewer-dialog .prev-next-items.right .item:nth-child(4) {
+    animation-delay: calc(var(--nt-motion-normal) * 0.7);
+  }
+
+  .asset-viewer-dialog .prev-next-items.left .item:nth-last-child(5),
+  .asset-viewer-dialog .prev-next-items.right .item:nth-child(5) {
+    animation-delay: calc(var(--nt-motion-normal) * 0.9);
+  }
+
+  .asset-viewer-dialog .prev-next-items .item .asset-item {
+    cursor: pointer;
+  }
+
+  .asset-viewer-dialog .compare-mode-bar {
+    position: absolute;
+    top: 1em;
+    left: 50%;
+    transform: translateX(-50%);
+    padding: var(--nt-space-xs) var(--nt-space-md);
+    background-color: var(--nt-color-surface);
+    border-radius: var(--nt-radius-md);
+    z-index: var(--nt-z-modal);
+    color: var(--nt-color-text);
+    font-size: var(--nt-font-size-label);
+  }
+
+  .asset-viewer-dialog .compare-mode-bar button {
+    color: var(--nt-color-text);
+    text-transform: none;
+  }
+
+  .asset-viewer-dialog .select-for-compare {
+    position: absolute;
+    bottom: 130px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: var(--nt-z-modal);
+    padding: var(--nt-space-xs) var(--nt-space-sm);
+    background-color: var(--nt-color-surface);
+    border-radius: var(--nt-radius-md);
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text);
+  }
+
+  .asset-viewer-dialog .prev-next-items .item.compare-selected {
+    outline: 3px solid var(--nt-color-primary);
+  }
+
+  /* The caption a caller supplies for the current asset: text over the media
+     rather than beside it, so the picture keeps the whole frame. */
+  .asset-viewer-dialog .caption-overlay {
+    position: absolute;
+    left: 0;
+    right: 0;
+    display: flex;
+    justify-content: center;
+    padding: var(--nt-space-xs) var(--nt-space-sm);
+    pointer-events: none;
+    z-index: var(--nt-z-overlay);
+    background: linear-gradient(
+      to top,
+      color-mix(in srgb, var(--nt-color-scrim-strong) 85%, transparent),
+      transparent
+    );
+  }
+
+  .asset-viewer-dialog .caption-overlay .caption-text {
+    max-width: 70ch;
+    text-align: center;
+    text-shadow: 0 1px 3px var(--nt-color-scrim-strong);
+    color: var(--nt-color-primary-contrast);
+  }
+
+  .asset-viewer-dialog .info-panel-overlay {
+    position: absolute;
+    top: 0;
+    right: 0;
+    height: calc(100% - 120px);
+    overflow-y: auto;
+    z-index: var(--nt-z-modal);
+    background-color: var(--nt-color-surface);
+    box-shadow: var(--nt-shadow-lg);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .asset-viewer-dialog .prev-next-items .item,
+    .asset-viewer-dialog .prev-next-items.current,
+    .asset-viewer-dialog .prev-next-button {
+      animation: none;
+      transition: none;
+    }
+
+    .asset-viewer-dialog .prev-next-items .item:hover,
+    .asset-viewer-dialog .prev-next-items .item:active,
+    .asset-viewer-dialog .prev-next-button:active {
+      transform: none;
+    }
   }
 }

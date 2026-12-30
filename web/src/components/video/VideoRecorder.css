@@ -1,17 +1,20 @@
 @layer nt.editors {
   .nt-web-video-recorder-2e62a5-sx-1 {
     margin: 0 0 var(--nt-space-md) 0;
+    color: var(--nt-color-text);
   }
 
   .nt-web-video-recorder-2e62a5-sx-2 {
     font-size: var(--nt-font-size-label);
     background-color: var(--nt-color-warning);
+    color: var(--nt-color-bg);
     padding: var(--nt-space-xs) var(--nt-space-md);
     border-radius: var(--nt-radius-xs);
   }
 
   .nt-web-video-recorder-2e62a5-sx-3 {
     margin: var(--nt-space-xl) 0 var(--nt-space-md) 0;
+    color: var(--nt-color-text);
   }
 }
 
@@ -45,6 +48,7 @@
   .nt-web-video-recorder-2e62a5-styles .device-list {
     position: relative;
     max-width: 200px;
+    margin: var(--nt-space-sm);
     font-size: var(--nt-font-size-caption);
     color: var(--nt-color-text-secondary);
   }

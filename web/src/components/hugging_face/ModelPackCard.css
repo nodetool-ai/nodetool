@@ -13,8 +13,16 @@
   }
 
   .nt-web-model-pack-card-ea6c68-sx-3 {
-    font-size: calc(var(--nt-icon-size-sm) * 2);
+    --nt-icon-size: calc(var(--nt-icon-size-sm) * 2);
     margin-top: var(--nt-space-micro);
+  }
+
+  .nt-web-model-pack-card-ea6c68-sx-3--downloaded {
+    color: var(--nt-color-success);
+  }
+
+  .nt-web-model-pack-card-ea6c68-sx-3--primary {
+    color: var(--nt-color-primary);
   }
 
   .nt-web-model-pack-card-ea6c68-sx-4 {
@@ -46,7 +54,12 @@
   }
 
   .nt-web-model-pack-card-ea6c68-sx-10 {
+    transform: rotate(0deg);
     transition: transform var(--nt-motion-fast) ease;
+  }
+
+  .nt-web-model-pack-card-ea6c68-sx-10--expanded {
+    transform: rotate(180deg);
   }
 
   .nt-web-model-pack-card-ea6c68-sx-11 {
@@ -69,6 +82,7 @@
   }
 
   .nt-web-model-pack-card-ea6c68-sx-14 {
+    color: var(--nt-color-text-secondary);
     margin-left: var(--nt-space-xs);
   }
 

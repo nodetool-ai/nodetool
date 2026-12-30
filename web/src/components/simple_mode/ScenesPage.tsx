@@ -10,15 +10,13 @@ import { LOOSE_PROJECT_ID, useWorkspaceTabsStore } from "../../stores/WorkspaceT
 import { trpc } from "../../trpc/client";
 import { Box, EditorButton, EmptyState, FlexColumn, FlexRow, GAP, LoadingSpinner, ScrollArea } from "../ui_primitives";
 import ProjectDocumentCard from "../projects/ProjectDocumentCard";
-import StartSection, { START_CARD_GRID_SX } from "../projects/StartSection";
+import StartSection from "../projects/StartSection";
 import ErrorBanner from "../support/ErrorBanner";
 import { useNewDocumentCatalog } from "../workspace/newDocumentCatalog";
 import { useGuidedFlowStarters } from "../workspace/useGuidedFlowStarters";
 import type { ProjectDocument } from "../projects/projectStatus";
 import "./ScenesPage.css";
 
-/** Widest the page's column grows, in px, as on Home. */
-const PAGE_WIDTH = 1200;
 /** The documentPage endpoint's largest page. */
 const DOCUMENT_PAGE_LIMIT = 50;
 
@@ -114,9 +112,7 @@ const ScenesPage = () => {
 
   return (
     <ScrollArea fullHeight>
-      <FlexColumn
-        sx={{ maxWidth: PAGE_WIDTH, mx: "auto" }} className="nt-web-scenes-page-3ffe92-sx-1"
-      >
+      <FlexColumn className="nt-web-scenes-page-3ffe92-sx-1">
         <StartSection
           id="simple-scenes"
           title={t("simple_entry.scenes.title")}
@@ -147,7 +143,7 @@ const ScenesPage = () => {
               {renderCreateActions("normal")}
             </FlexColumn>
           ) : (
-            <Box sx={START_CARD_GRID_SX}>
+            <Box className="nt-web-scenes-page-card-grid">
               {scenes.map((d) => (
                 <ProjectDocumentCard
                   key={`${d.type}:${d.ref}`}

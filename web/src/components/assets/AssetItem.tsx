@@ -1,5 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import React, { memo, useMemo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ImageIcon } from "@nodetool-ai/ui/icons";
@@ -8,17 +6,7 @@ import {
   DeleteButton,
   FavoriteButton,
   HoverVideoPreview,
-  Text,
-  MOTION,
-  BORDER_RADIUS,
-  FONT_WEIGHT,
-  SHADOW,
-  SPACING,
-  getSpacingPx,
-  Z_INDEX,
-  focusRing,
-  reducedMotion,
-  selectedTileStyles
+  Text
 } from "../ui_primitives";
 import { secondsToHMS } from "../../utils/formatDateAndTime";
 import { formatFileSize } from "../../utils/formatUtils";
@@ -36,412 +24,10 @@ import {
 import { useImageThumbnail } from "../../hooks/useImageThumbnail";
 import { isCoarsePointer } from "../../utils/isCoarsePointer";
 import { asResolvedMediaUrl } from "../../utils/resolveMediaUri";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
+import "./AssetItem.css";
 
 /** Characters of a long name that stay visible at its end. */
 const NAME_TAIL = 8;
-
-/** Height of the name strip under a file's art. */
-const FOOTER_HEIGHT = getSpacingPx(SPACING.xxl);
-
-const styles = (theme: Theme) =>
-  css({
-    "&": {
-      position: "relative",
-      display: "flex",
-      flexDirection: "column",
-      gap: getSpacingPx(SPACING.xs),
-      overflow: "hidden",
-      width: "100%",
-      height: "100%",
-      cursor: "grab",
-      minHeight: "30px",
-      // Without this a phone waits for a second tap before dispatching the
-      // first click, and double-tap zooms the panel instead of opening.
-      touchAction: "manipulation",
-      borderRadius: BORDER_RADIUS.md,
-      boxSizing: "border-box",
-      WebkitBoxSizing: "border-box",
-      MozBoxSizing: "border-box"
-    },
-    "&:focus-visible": focusRing(theme, 2),
-    ".asset": {
-      position: "relative",
-      width: "100%",
-      // A border-box square: with the old zero-height padding square the 1px
-      // border made the tile 2px taller than its cell, which clipped the
-      // bottom border.
-      aspectRatio: "1 / 1",
-      boxSizing: "border-box",
-      top: 0,
-      bottom: 0,
-      background: `linear-gradient(180deg, rgb(${theme.vars.palette.common.whiteChannel} / 0.045) 0%, rgb(${theme.vars.palette.common.blackChannel} / 0.18) 100%), ${theme.vars.palette.background.paper}`,
-      borderRadius: BORDER_RADIUS.md,
-      overflow: "hidden",
-      contain: "layout style paint",
-      border: `1px solid ${theme.vars.palette.divider}`,
-      boxShadow: "none",
-      transition: `${MOTION.shadow}, ${MOTION.border}`,
-      ...reducedMotion({ transition: MOTION.none })
-    },
-    "&.selected .asset": selectedTileStyles(theme),
-    ".asset-top-bar": {
-      position: "absolute",
-      top: getSpacingPx(SPACING.xs),
-      left: getSpacingPx(SPACING.xs),
-      right: getSpacingPx(SPACING.xs),
-      zIndex: Z_INDEX.raised,
-      display: "flex",
-      alignItems: "flex-start",
-      justifyContent: "space-between",
-      gap: getSpacingPx(SPACING.xs),
-      pointerEvents: "none"
-    },
-    ".asset-top-left": {
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "flex-start",
-      minWidth: 0,
-      flex: "1 1 auto",
-      pointerEvents: "none"
-    },
-    ".asset-top-right": {
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.xs),
-      flexShrink: 0,
-      pointerEvents: "none"
-    },
-    ".asset-selection-badge": {
-      width: "1.5em",
-      height: "1.5em",
-      flexShrink: 0,
-      borderRadius: BORDER_RADIUS.circle,
-      backgroundColor: theme.vars.palette.primary.main,
-      backgroundImage:
-        "url(\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'><path d='M9 16.17 4.83 12l-1.41 1.41L9 19 21 7l-1.41-1.41z'/></svg>\")",
-      backgroundSize: "70% 70%",
-      backgroundPosition: "center",
-      backgroundRepeat: "no-repeat",
-      border: `1px solid rgb(${theme.vars.palette.common.whiteChannel} / 0.35)`,
-      boxShadow: SHADOW(theme).sm,
-      pointerEvents: "none"
-    },
-    ".asset::after": {
-      content: '""',
-      position: "absolute",
-      inset: 0,
-      pointerEvents: "none",
-      background: `linear-gradient(180deg, ${theme.vars.palette.c_overlay}, transparent 32%)`,
-      opacity: 0,
-      transition: `${MOTION.background}, ${MOTION.opacity}`,
-      ...reducedMotion({ transition: MOTION.none })
-    },
-    ".asset .image, .asset .image-aspect-ratio": {
-      position: "absolute",
-      top: 0,
-      width: "100%",
-      height: "100%",
-      backgroundSize: "cover",
-      backgroundPosition: "center",
-      backgroundRepeat: "no-repeat",
-      transition: `opacity ${MOTION.slow}, transform ${MOTION.slow}`
-    },
-    ".asset .image-aspect-ratio": {
-      opacity: 0,
-      backgroundSize: "contain",
-      backgroundColor: theme.vars.palette.background.paper,
-      willChange: "opacity"
-    },
-    "&:not(.selected):hover .asset::after": {
-      backgroundColor: theme.vars.palette.action.hover
-    },
-    "&:hover .asset .image": {
-      opacity: 1,
-      transform: "scale(1.02)"
-    },
-    "&:hover .asset .image-aspect-ratio": {
-      opacity: 1,
-      transform: "scale(1.02)"
-    },
-    "& svg.placeholder": {
-      position: "absolute",
-      top: "50%",
-      left: "50%",
-      transform: "translate(-50%, -50%)",
-      zIndex: Z_INDEX.base,
-      color: theme.vars.palette.grey[400],
-      opacity: 0.6,
-      fontSize: "2.5em",
-      "--nt-icon-size": "2.5em"
-    },
-    p: {
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.grey[0],
-      lineHeight: "0.95em",
-      margin: `${getSpacingPx(SPACING.micro)} 0 ${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.micro)}`
-    },
-    ".asset-file-stats, .asset-caption, .asset .asset-favorite": {
-      opacity: 0,
-      transition: MOTION.opacity,
-      ...reducedMotion({ transition: MOTION.none })
-    },
-    "&:hover .asset-file-stats, &:hover .asset-caption, &:hover .asset::after, &:focus-visible .asset-file-stats, &:focus-visible .asset-caption, &:focus-visible .asset::after, &:hover .asset .asset-favorite, &:focus-within .asset .asset-favorite, .asset .asset-favorite.is-favorite":
-      {
-        opacity: 1
-      },
-    ".asset-file-stats": {
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "flex-start",
-      maxWidth: "100%",
-      borderRadius: BORDER_RADIUS.xs,
-      overflow: "hidden",
-      backgroundColor: theme.vars.palette.c_scrim,
-      backdropFilter: "blur(4px)",
-      boxShadow: SHADOW(theme).sm,
-      pointerEvents: "none"
-    },
-    ".info": {
-      pointerEvents: "none",
-      fontSize: theme.fontSizeSmaller,
-      fontWeight: FONT_WEIGHT.normal,
-      letterSpacing: "0.02em",
-      color: theme.vars.palette.common.white,
-      margin: "0",
-      padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.sm)}`,
-      lineHeight: 1.25,
-      wordBreak: "break-word",
-      width: "fit-content"
-    },
-    ".asset-caption": {
-      position: "absolute",
-      left: 0,
-      right: 0,
-      bottom: 0,
-      zIndex: Z_INDEX.raised,
-      pointerEvents: "none",
-      // Leaves room for the star in the bottom-right corner.
-      padding: `${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.xxxl)} ${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.sm)}`,
-      background: `linear-gradient(0deg, ${theme.vars.palette.c_scrim}, transparent)`
-    },
-    // A file is known by its name, so its strip is always there, below the art.
-    ".asset.has-footer": {
-      "--asset-footer": FOOTER_HEIGHT
-    },
-    ".asset-art-area": {
-      position: "absolute",
-      inset: "0 0 var(--asset-footer, 0px) 0"
-    },
-    ".has-footer .asset-caption": {
-      opacity: 1,
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.sm),
-      height: FOOTER_HEIGHT,
-      boxSizing: "border-box",
-      padding: `0 ${getSpacingPx(SPACING.sm)}`,
-      background: theme.vars.palette.background.paper,
-      borderTop: `1px solid ${theme.vars.palette.divider}`
-    },
-    ".has-footer .name": {
-      display: "flex",
-      flex: "1 1 0",
-      width: "auto",
-      minWidth: 0,
-      whiteSpace: "pre",
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.text.primary
-    },
-    ".name-head": {
-      overflow: "hidden",
-      textOverflow: "ellipsis"
-    },
-    ".name-tail": {
-      flexShrink: 0
-    },
-    ".has-footer .meta": {
-      flex: "0 0 auto",
-      width: "auto",
-      margin: 0,
-      color: theme.vars.palette.text.secondary
-    },
-    ".name": {
-      position: "relative",
-      margin: 0,
-      width: "100%",
-      height: "auto",
-      // Clamp to two lines so near-identical names (inpaint-result.png vs
-      // inpaint-result-1.png) keep their distinguishing tail instead of being
-      // cut to "inpaint-r…" on a single line.
-      display: "-webkit-box",
-      WebkitLineClamp: 2,
-      WebkitBoxOrient: "vertical",
-      overflow: "hidden",
-      wordBreak: "break-word",
-      backgroundColor: "transparent",
-      textAlign: "left",
-      fontSize: theme.fontSizeSmall,
-      fontWeight: FONT_WEIGHT.medium,
-      lineHeight: "1.25em",
-      // Fixed light text: the scrim is dark in both schemes.
-      color: theme.vars.palette.common.white
-    },
-    ".name.large": {
-      fontSize: theme.fontSizeSmall,
-      lineHeight: "1.25em",
-      marginTop: 0
-    },
-    ".meta": {
-      position: "relative",
-      margin: `${getSpacingPx(SPACING.micro)} 0 0`,
-      width: "100%",
-      textAlign: "left",
-      fontSize: theme.fontSizeSmaller,
-      fontFamily: theme.fontFamily2,
-      lineHeight: "1.2em",
-      color: `rgb(${theme.vars.palette.common.whiteChannel} / 0.7)`,
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap"
-    },
-    ".filetype": {
-      borderTop: "none !important"
-    },
-    ".filesize": {
-      // Fixed light text: the scrim is dark in both schemes.
-      color: theme.vars.palette.common.white,
-      fontSize: theme.fontSizeSmaller,
-      fontWeight: FONT_WEIGHT.normal
-    },
-    "img, video:not(.hover-video-preview)": {
-      position: "absolute",
-      top: "50% !important",
-      left: "50% !important",
-      width: "100%",
-      height: "auto",
-      maxHeight: "unset",
-      transform: "translate(-50%, -50%)",
-      objectFit: "cover"
-    },
-    "&.text": {
-      minHeight: "80px"
-    },
-    ".MuiButtonGroup-root": {
-      position: "absolute",
-      top: 0,
-      right: 0
-    },
-    ".asset-item-actions button": {
-      zIndex: Z_INDEX.dropdown,
-      border: 0,
-      minWidth: 0,
-      minHeight: 0,
-      width: "2em",
-      height: "2em",
-      margin: getSpacingPx(SPACING.micro),
-      padding: `0 ${getSpacingPx(SPACING.micro)}`,
-      borderRadius: "0 !important",
-      backgroundColor: "transparent"
-    },
-    ".asset-file-status": {
-      maxWidth: "100%",
-      pointerEvents: "auto"
-    },
-    ".asset-favorite": {
-      position: "absolute",
-      bottom: `calc(var(--asset-footer, 0px) + ${getSpacingPx(SPACING.xs)})`,
-      right: getSpacingPx(SPACING.xs),
-      zIndex: Z_INDEX.raised,
-      borderRadius: BORDER_RADIUS.circle,
-      backgroundColor: `rgb(${theme.vars.palette.common.blackChannel} / 0.56)`,
-      backdropFilter: "blur(4px)",
-      "&:not(.is-favorite)": {
-        color: theme.vars.palette.common.white
-      },
-      "&:hover": {
-        backgroundColor: `rgb(${theme.vars.palette.common.blackChannel} / 0.78)`
-      }
-    },
-    ".asset-delete-overlay": {
-      display: "inline-flex",
-      alignItems: "center",
-      pointerEvents: "none"
-    },
-    ".asset-delete": {
-      pointerEvents: "none",
-      opacity: 0,
-      transition: `${MOTION.opacity}, ${MOTION.background}`
-    },
-    "&.selected:hover .asset-delete, &.selected:focus-within .asset-delete": {
-      pointerEvents: "auto",
-      opacity: 1
-    },
-    // A phone keeps :hover on the tile it last tapped, which would leave the
-    // delete and star buttons live over the thumbnail, so the next tap acts
-    // instead of opening. Touch deletes and stars through the long-press
-    // context menu, and a starred tile keeps the star as a marker.
-    "@media (pointer: coarse)": {
-      ".asset-delete-overlay": {
-        display: "none"
-      },
-      ".asset-favorite": {
-        pointerEvents: "none"
-      },
-      ".asset-favorite:not(.is-favorite)": {
-        display: "none"
-      }
-    },
-    "&.image": {
-      background: "transparent",
-      backgroundRepeat: "no-repeat",
-      backgroundSize: "cover",
-      overflow: "hidden"
-    },
-    "&.image img": {
-      backgroundColor: theme.vars.palette.background.paper,
-      width: "100%",
-      height: "auto",
-      fontSize: theme.fontSizeSmaller
-    },
-    // A drawing keeps its proportions and a margin. The ground is a middle
-    // grey, so black line art and white line art both show.
-    "&.svg .asset .image, &.svg .asset .image-aspect-ratio": {
-      boxSizing: "border-box",
-      padding: "12%",
-      backgroundSize: "contain",
-      backgroundOrigin: "content-box",
-      backgroundColor: theme.vars.palette.grey[500]
-    },
-    // ITEM
-    "&:after": {
-      content: '""',
-      position: "absolute",
-      pointerEvents: "none",
-      top: 0,
-      left: 0,
-      right: 0,
-      bottom: 0,
-      zIndex: Z_INDEX.overlay
-    },
-    // ASSET MISSING
-    ".asset-missing": {
-      position: "absolute",
-      zIndex: Z_INDEX.overlay,
-      top: "50%",
-      left: "50%",
-      transform: "translate(-50%, -50%)",
-      padding: getSpacingPx(SPACING.xxxl),
-      textAlign: "center",
-      lineHeight: "1.1em",
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.error.main,
-      borderBottom: `1px solid ${theme.vars.palette.error.main}`,
-      width: "100%",
-      height: "100%"
-    }
-  });
 
 export type AssetItemProps = {
   asset: Asset;
@@ -466,25 +52,6 @@ const AssetItem: React.FC<AssetItemProps> = (props) => {
   const { t } = useTranslation("translation", {
     keyPrefix: "i18n-next42-assets-grid"
   });
-  const theme = useTheme();
-  const assetStyles = useMemo(() => styles(theme), [theme]);
-  const deleteButtonSx = useMemo(
-    () => ({
-      borderRadius: BORDER_RADIUS.circle,
-      backgroundColor: `rgb(${theme.vars.palette.common.blackChannel} / 0.72)`,
-      color: theme.vars.palette.common.white,
-      border: `1px solid rgb(${theme.vars.palette.common.whiteChannel} / 0.24)`,
-      boxShadow: SHADOW(theme).sm,
-      backdropFilter: "blur(4px)",
-      "&:hover": {
-        backgroundColor: theme.vars.palette.error.main,
-        color: theme.vars.palette.error.contrastText,
-        borderColor: theme.vars.palette.error.main,
-        transform: "scale(1.06)"
-      }
-    }),
-    [theme]
-  );
   const {
     asset,
     draggable = true,
@@ -632,7 +199,6 @@ const AssetItem: React.FC<AssetItemProps> = (props) => {
 
   const result = (
     <div
-      css={assetStyles}
       className={`asset-item ${assetType}${isSvg ? " svg" : ""} ${isSelected ? "selected" : ""}`}
       onContextMenu={(e) => handleContextMenu(e, enableContextMenu)}
       key={asset.id}
@@ -746,7 +312,7 @@ const AssetItem: React.FC<AssetItemProps> = (props) => {
                       size="smaller"
                       title={asset.content_type || t("fileTypes.unknownContentType")}
                       style={{
-                        color: `var(--c_${assetType}, var(--palette-common-white))`,
+                        color: `var(--c_${assetType}, var(--nt-color-primary-contrast))`,
                         textTransform: "uppercase"
                       }}
                     >
@@ -772,7 +338,6 @@ const AssetItem: React.FC<AssetItemProps> = (props) => {
                   className="asset-delete"
                   onClick={handleDelete}
                   buttonSize="small"
-                  sx={deleteButtonSx}
                 />
               </div>
             )}

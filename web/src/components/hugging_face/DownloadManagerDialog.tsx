@@ -15,7 +15,7 @@ import {
 import { useModelDownloadStore } from "../../stores/ModelDownloadStore";
 import { useShallow } from "zustand/react/shallow";
 import { DownloadProgress } from "./DownloadProgress";
-import { useTheme } from "@mui/material/styles";
+import "./DownloadManagerDialog.css";
 
 import isEqual from "../../utils/isEqual";
 import {
@@ -38,8 +38,6 @@ const DownloadManagerDialog: React.FC = () => {
 
   const downloadNames = useMemo(() => Object.keys(downloads), [downloads]);
   const hasActiveDownloads = downloadNames.length > 0;
-
-  const theme = useTheme();
 
   const infoMessage = hasActiveDownloads ? (
     t("i18n-next55.downloadManager.backgroundDownloads")
@@ -108,7 +106,7 @@ const DownloadManagerDialog: React.FC = () => {
         <FlexRow className="download-info" gap={SPACING.md} align="center">
           <AnnouncementIcon
             fontSize="small"
-            sx={{ color: theme.vars.palette.warning.main }}
+            className="nt-download-manager-warning-icon"
           />
           <Text component="div" size="small" color="secondary">
             {infoMessage}

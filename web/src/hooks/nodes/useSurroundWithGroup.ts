@@ -1,6 +1,5 @@
 import { useCallback } from "react";
 import { Node, XYPosition } from "@xyflow/react";
-import { useTheme } from "@mui/material/styles";
 import { shallow } from "zustand/shallow";
 import { useNodes, useNodeStoreRef } from "../../contexts/NodeContext";
 import { GROUP_NODE_METADATA } from "../../utils/nodeUtils";
@@ -39,7 +38,6 @@ const getBounds = (placed: PlacedNode[]) =>
  * a single store write, so it records one undo step.
  */
 export const useSurroundWithGroup = (): ((options: SurroundWithGroupOptions) => void) => {
-  const theme = useTheme();
   const { createNode, setNodes } = useNodes((state) => ({
     createNode: state.createNode,
     setNodes: state.setNodes
@@ -83,7 +81,7 @@ export const useSurroundWithGroup = (): ((options: SurroundWithGroupOptions) => 
         groupNode.data.title = "Group";
       }
 
-      groupNode.data.properties.group_color = theme.vars.palette.c_bg_group;
+      groupNode.data.properties.group_color = "var(--palette-c_bg_group)";
       if (!groupNode.data.properties.headline) {
         groupNode.data.properties.headline = "Group";
       }
@@ -114,7 +112,7 @@ export const useSurroundWithGroup = (): ((options: SurroundWithGroupOptions) => 
         return [groupNode, ...updatedChildNodes];
       });
     },
-    [createNode, setNodes, nodeStore, theme.vars.palette]
+    [createNode, setNodes, nodeStore]
   );
 
   return surroundWithGroup;

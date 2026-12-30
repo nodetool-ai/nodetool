@@ -2,4 +2,11 @@
   .nt-web-dashboard-example-sketches-a7b5b0-sx-1 {
     overflow: hidden;
   }
+
+  .nt-example-sketch-title {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    line-height: 1.35;
+  }
 }

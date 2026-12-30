@@ -19,4 +19,8 @@
   .nt-web-find-replace-bar-61de68-styles .match-info.has-matches {
     color: var(--nt-color-text);
   }
+  .nt-web-find-replace-bar-61de68-styles .search-input,
+  .nt-web-find-replace-bar-61de68-styles .replace-input {
+    width: 16em;
+  }
 }

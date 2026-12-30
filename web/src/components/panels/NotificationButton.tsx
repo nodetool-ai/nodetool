@@ -1,9 +1,8 @@
 
 import React, { useCallback, useMemo, useState } from "react";
-import { Popover, SPACING, EmptyState, CopyButton, EditorButton, FlexRow, Text, Caption, CountBadge, ToolbarIconButton, Box, BORDER_RADIUS } from "../ui_primitives";
+import { Popover, SPACING, EmptyState, CopyButton, EditorButton, FlexRow, Text, Caption, CountBadge, ToolbarIconButton, Box } from "../ui_primitives";
 import { NotificationsIcon } from "@nodetool-ai/ui/icons";
 import { useNotificationStore } from "../../stores/NotificationStore";
-import { useTheme } from "@mui/material/styles";
 import { useShallow } from "zustand/react/shallow";
 import ReportBugButton from "../support/ReportBugButton";
 import { useTranslation } from "react-i18next";
@@ -32,7 +31,6 @@ const NotificationButton: React.FC = React.memo(() => {
         updateLastDisplayedTimestamp: state.updateLastDisplayedTimestamp
       }))
     );
-  const theme = useTheme();
   const unreadCount = useMemo(() => {
     if (!lastDisplayedTimestamp) {return notifications.length;}
     return notifications.filter((n) => n.timestamp > lastDisplayedTimestamp)
@@ -80,10 +78,6 @@ const NotificationButton: React.FC = React.memo(() => {
           className="notification-container nt-web-notification-button-cdf921-sx-1"
           role="region"
           aria-label={t("batch2_3.notifications.title")}
-          sx={{ "&::-webkit-scrollbar-thumb": {
-              backgroundColor: theme.vars.palette.grey[600],
-              borderRadius: BORDER_RADIUS.sm
-            } }}
         >
           {notifications.length === 0 ? (
             <EmptyState
@@ -99,19 +93,6 @@ const NotificationButton: React.FC = React.memo(() => {
                   role="listitem"
                   className={`notification-item notification-type-${notification.type} nt-web-notification-button-cdf921-sx-2`}
                   aria-label={`${notification.type} notification: ${notification.content}`}
-                  sx={{ backgroundColor: theme.vars.palette.background.paper, borderLeft: `3px solid ${
-                      notification.type === "error"
-                        ? theme.vars.palette.error.main
-                        : notification.type === "warning"
-                        ? theme.vars.palette.warning.main
-                        : notification.type === "success"
-                        ? theme.vars.palette.success.main
-                        : notification.type === "info"
-                        ? theme.vars.palette.info.main
-                        : theme.vars.palette.grey[600]
-                    }`, "&:hover": {
-                      backgroundColor: theme.vars.palette.action.hover
-                    } }}
                 >
                 <Text
                   size="small"

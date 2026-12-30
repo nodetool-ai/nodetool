@@ -1,7 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import type { Theme } from "@mui/material/styles";
-import { useTheme } from "@mui/material/styles";
 import { memo, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { formatUsd } from "@nodetool-ai/model-pricing";
@@ -24,11 +20,6 @@ import {
   AutoGrid,
   EmptyState,
   LoadingSpinner,
-  BORDER_RADIUS,
-  SPACING,
-  TYPOGRAPHY,
-  getSpacingPx,
-  selectableTileStyles,
   Tooltip,
   Chip,
   Caption,
@@ -36,7 +27,7 @@ import {
   GAP
 } from "../ui_primitives";
 import {
-  useSectionWrap,
+  SECTION_WRAP_CLASS,
   DashboardSectionHeader,
   DashboardSearchBox,
   SectionLink
@@ -58,115 +49,6 @@ const MAX_VISIBLE = 18;
 
 /** Anchor the dashboard checklist scrolls to for its "open a template" step. */
 const DASHBOARD_TEMPLATES_SECTION_ID = "dashboard-templates";
-
-const styles = (theme: Theme) =>
-  css({
-    paddingTop: getSpacingPx(SPACING.md),
-    ".cats": {
-      display: "flex",
-      flexWrap: "wrap",
-      gap: getSpacingPx(SPACING.micro),
-      paddingBottom: getSpacingPx(SPACING.sm)
-    },
-    ".cat-dot": {
-      width: 7,
-      height: 7,
-      borderRadius: BORDER_RADIUS.circle,
-      flexShrink: 0
-    },
-    ".tpl-list": {
-      paddingBottom: getSpacingPx(SPACING.sm)
-    },
-    ".tpl-row": {
-      ...selectableTileStyles(theme),
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "stretch",
-      minWidth: 0,
-      textAlign: "left",
-      padding: 0,
-      background: theme.vars.palette.c_node_bg,
-      color: "inherit",
-      cursor: "pointer",
-      overflow: "hidden",
-      "&.loading": { cursor: "wait", pointerEvents: "none" }
-    },
-    ".tpl-icon": {
-      display: "grid",
-      placeItems: "center",
-      width: "100%",
-      aspectRatio: "16 / 9",
-      background: `rgba(${theme.vars.palette.primary.mainChannel} / 0.12)`,
-      color: theme.vars.palette.primary.main,
-      overflow: "hidden"
-    },
-    ".tpl-glyph": { width: 28, height: 28 },
-    ".tpl-thumb": {
-      width: "100%",
-      height: "100%",
-      objectFit: "cover"
-    },
-    ".tpl-title": {
-      display: "block",
-      ...TYPOGRAPHY.sans.label,
-      color: theme.vars.palette.text.primary,
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap"
-    },
-    ".tpl-desc": {
-      ...TYPOGRAPHY.sans.caption,
-      color: theme.vars.palette.text.secondary,
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      display: "-webkit-box",
-      WebkitLineClamp: 2,
-      WebkitBoxOrient: "vertical",
-      whiteSpace: "normal"
-    },
-    ".tpl-copy": {
-      display: "flex",
-      flexDirection: "column",
-      gap: getSpacingPx(SPACING.xs),
-      flex: 1,
-      minWidth: 0,
-      width: "100%",
-      padding: getSpacingPx(SPACING.md)
-    },
-    ".tpl-compat": {
-      display: "grid",
-      gap: getSpacingPx(SPACING.micro),
-      paddingTop: getSpacingPx(SPACING.xs),
-      ...TYPOGRAPHY.mono.caption,
-      color: theme.vars.palette.text.disabled,
-      "& .entry-compat": {
-        display: "grid",
-        gap: getSpacingPx(SPACING.micro)
-      }
-    },
-    ".tpl-cat": {
-      flexShrink: 0,
-      display: "inline-flex",
-      alignSelf: "flex-start",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.xs),
-      ...TYPOGRAPHY.mono.caption,
-      color: theme.vars.palette.text.disabled
-    },
-    ".tpl-loading, .tpl-empty": {
-      display: "flex",
-      justifyContent: "center",
-      padding: `${getSpacingPx(SPACING.xxl)} 0`,
-      color: theme.vars.palette.text.secondary
-    }
-  });
-
-// In full-page (Examples tab) mode this section gets extra breathing room below
-// the example apps. The manager content owns scrolling for the full page.
-const fullPageStyles = css({
-  paddingTop: getSpacingPx(SPACING.xxl),
-  paddingBottom: getSpacingPx(SPACING.xxxl)
-});
 
 /** Stand-in when a template ships no thumbnail (or it fails to load). */
 const templateGlyph = (
@@ -295,8 +177,6 @@ const DashboardTemplates: React.FC<DashboardTemplatesProps> = ({
   fullPage = false
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const sectionWrap = useSectionWrap();
   const metadata = useMetadataStore((state) => state.metadata);
   const loadTemplates = useWorkflowManager((state) => state.loadTemplates);
   const { handleExampleClick, handleViewAllTemplates, loadingExampleId } =
@@ -383,9 +263,13 @@ const DashboardTemplates: React.FC<DashboardTemplatesProps> = ({
   return (
     <section
       id={DASHBOARD_TEMPLATES_SECTION_ID}
-      css={fullPage ? [styles(theme), fullPageStyles] : styles(theme)}
+      className={
+        fullPage
+          ? "nt-dashboard-templates is-full-page"
+          : "nt-dashboard-templates"
+      }
     >
-      <div css={sectionWrap}>
+      <div className={SECTION_WRAP_CLASS}>
         <DashboardSectionHeader title={t("pass3_17.templates.sectionTitle")} count={countLabel}>
           <DashboardSearchBox
             ref={searchRef}

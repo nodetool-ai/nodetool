@@ -10,7 +10,6 @@
 import { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
-import { useTheme, type Theme } from "@mui/material/styles";
 import { EditOutlinedIcon, AutoAwesomeOutlinedIcon, DownloadOutlinedIcon, ErrorOutlineIcon, ExtensionOutlinedIcon, ImageOutlinedIcon, MoreHorizIcon, MovieOutlinedIcon, ReplayIcon, StopIcon } from "@nodetool-ai/ui/icons";
 
 import {
@@ -24,14 +23,11 @@ import {
   MagicGenerationFill,
   MediaThumbnail,
   MenuItemPrimitive,
-  MOTION,
-  reducedMotion,
   SPACING,
   StatusPill,
   Text,
   ToolbarIconButton,
   Tooltip,
-  selectableTileStyles,
   type StatusPillTone
 } from "../ui_primitives";
 import type { GenerationActivityStatus } from "../../stores/GenerationActivityStore";
@@ -46,31 +42,6 @@ import {
 } from "./createActions";
 import { canRetake, isRejectedKeyError, type CreateFeedItem } from "./createFeed";
 import "./CreateGridItem.css";
-
-/**
- * The pill behind a compact tile's prompt and buttons, so they read on a
- * white picture as on a dark one.
- */
-const overlayPillSx = (theme: Theme) => ({
-  bgcolor: `rgb(${theme.vars.palette.background.defaultChannel} / 0.8)`,
-  color: theme.vars.palette.text.primary,
-  borderRadius: BORDER_RADIUS.pill,
-  px: SPACING.xs,
-  "& .MuiIconButton-root, & .MuiTypography-root": { color: theme.vars.palette.text.primary }
-});
-
-/**
- * A touch screen keeps a compact tile's buttons in view on every tile, so
- * only More sits on the picture there, as a 32px disc inside its 44px touch
- * target. More then also carries Use and Edit.
- */
-const touchMorePillSx = (theme: Theme) => ({
-  bgcolor: `rgb(${theme.vars.palette.background.defaultChannel} / 0.8)`,
-  color: theme.vars.palette.text.primary,
-  borderRadius: BORDER_RADIUS.circle,
-  backgroundClip: "content-box",
-  p: SPACING.sm
-});
 
 const PILL_TONE: Record<GenerationActivityStatus, StatusPillTone> = {
   generating: "rendering",
@@ -122,7 +93,6 @@ const CreateGridItem = memo(function CreateGridItem({
   const { t } = useTranslation();
   const [stopping, setStopping] = useState(false);
   const [moreAnchor, setMoreAnchor] = useState<HTMLElement | null>(null);
-  const theme = useTheme();
   const touch = useMediaQuery("(hover: none)");
   const running = item.status === "generating";
   const done = item.assetId !== null && item.status === "generated";
@@ -181,33 +151,23 @@ const CreateGridItem = memo(function CreateGridItem({
       <AutoAwesomeOutlinedIcon />
     );
 
+  const rootClassName = compact
+    ? [
+        "nt-web-create-grid-item--compact",
+        item.status === "generated" && !audio
+          ? "nt-web-create-grid-item--reveal-label"
+          : "",
+        isExtensionFailure ? "nt-web-create-grid-item--force-actions" : ""
+      ]
+        .filter(Boolean)
+        .join(" ")
+    : "nt-web-create-grid-item--tile";
+
   return (
     <FlexColumn
       gap={SPACING.xs}
       data-testid="create-grid-item"
-      sx={(tileTheme) =>
-        compact
-          ? {
-              minWidth: 0,
-              // Audio tiles keep their title visible at rest so generated and
-              // uploaded clips are identifiable without hovering; images and
-              // videos reveal theirs on hover or focus.
-              "& .media-thumbnail-label": {
-                opacity: item.status === "generated" && !audio ? 0 : 1,
-                transition: MOTION.opacity,
-                ...reducedMotion({ transition: MOTION.none })
-              },
-              "&:hover .media-thumbnail-label, &:focus-within .media-thumbnail-label": { opacity: 1 },
-              ...(isExtensionFailure && {
-                "& .media-thumbnail-actions": { opacity: 1 }
-              }),
-              // Touch screens have no hover: keep Edit and More in view.
-              "@media (hover: none)": {
-                "& .media-thumbnail-actions": { opacity: 1 }
-              }
-            }
-          : { ...selectableTileStyles(tileTheme), p: SPACING.xs, minWidth: 0 }
-      }
+      className={rootClassName}
     >
       <Box
         role={opens ? "button" : undefined}
@@ -215,7 +175,11 @@ const CreateGridItem = memo(function CreateGridItem({
         aria-label={opens ? t("create_view.item.open", { title }) : undefined}
         onClick={opens ? handleOpen : undefined}
         onKeyDown={opens ? handleKeyDown : undefined}
-        sx={{ cursor: opens ? "pointer" : "default" }} className="nt-web-create-grid-item-7e7f5e-sx-1"
+        className={
+          opens
+            ? "nt-web-create-grid-item-7e7f5e-sx-1 nt-web-create-grid-item-7e7f5e-sx-1--clickable"
+            : "nt-web-create-grid-item-7e7f5e-sx-1"
+        }
       >
         <MediaThumbnail
           {...(item.asset
@@ -233,7 +197,7 @@ const CreateGridItem = memo(function CreateGridItem({
           label={
             item.status === "generated" ? (
               compact ? (
-                <Box sx={[overlayPillSx, { display: "inline-flex", maxWidth: "100%" }]}>
+                <Box className="nt-web-create-grid-item-overlay-pill nt-web-create-grid-item-overlay-pill--label">
                   <Caption noWrap>{title}</Caption>
                 </Box>
               ) : undefined
@@ -261,10 +225,10 @@ const CreateGridItem = memo(function CreateGridItem({
                   event.stopPropagation();
                   setMoreAnchor(event.currentTarget);
                 }}
-                sx={touchMorePillSx(theme)}
+                className="nt-web-create-grid-item-touch-more"
               />
             ) : compact && done ? (
-              <FlexRow gap={SPACING.micro} align="center" sx={overlayPillSx}>
+              <FlexRow gap={SPACING.micro} align="center" className="nt-web-create-grid-item-overlay-pill">
                 {canUseFeedItem(item) && (
                   <EditorButton
                     size="small"
@@ -321,7 +285,7 @@ const CreateGridItem = memo(function CreateGridItem({
                 />
               </FlexRow>
             ) : compact && isExtensionFailure ? (
-              <FlexRow gap={SPACING.micro} sx={overlayPillSx}>
+              <FlexRow gap={SPACING.micro} className="nt-web-create-grid-item-overlay-pill">
                 <EditorButton
                   size="small"
                   variant="text"

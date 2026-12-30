@@ -251,13 +251,9 @@ const ToolPermissionsSettings = ({ search = "" }: ToolPermissionsSettingsProps) 
                         align="center"
                         justify="space-between"
                         wrap
-                        sx={
+                        className={
                           toolIndex > 0
-                            ? {
-                                pt: SPACING.md,
-                                borderTop: "1px solid",
-                                borderColor: "divider"
-                              }
+                            ? "nt-tool-permission-row--divided"
                             : undefined
                         }
                       >

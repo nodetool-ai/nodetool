@@ -31,4 +31,19 @@
     flex-shrink: 0;
     white-space: nowrap;
   }
+
+  .nt-entity-library-container {
+    max-width: 1040px;
+    width: 100%;
+    margin-inline: auto;
+    padding-inline: var(--nt-space-lg);
+    padding-top: var(--nt-space-lg);
+    padding-bottom: var(--nt-space-xxxl);
+  }
+  @media (min-width: 600px) {
+    .nt-entity-library-container {
+      padding-inline: var(--nt-space-xxl);
+      padding-top: var(--nt-space-xxl);
+    }
+  }
 }

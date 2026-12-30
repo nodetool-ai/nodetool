@@ -515,6 +515,6 @@ export const FixedKindInputWidget: React.FC<
 
   if (!maxHeight) return control;
   return (
-    <Box sx={{ maxHeight }} className="nt-web-workflow-input-widget-2cf9e3-sx-2">{control}</Box>
+    <Box style={{ maxHeight }} className="nt-web-workflow-input-widget-2cf9e3-sx-2">{control}</Box>
   );
 };

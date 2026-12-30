@@ -152,7 +152,8 @@ const Model3DSurface = ({ refId, mode, active, tab }: Model3DSurfaceProps) => {
         <FlexColumn
           fullWidth
           fullHeight
-          sx={{ display: showEditor ? "flex" : "none" }} className="nt-web-model3-dsurface-1e347e-sx-1"
+          data-hidden={!showEditor ? "true" : undefined}
+          className="nt-web-model3-dsurface-1e347e-sx-1"
         >
           <Suspense
             fallback={

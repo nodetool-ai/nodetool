@@ -4,8 +4,7 @@
   }
 
   .nt-web-document-cover-5577be-sx-2 svg {
-    font-size: var(--nt-space-xxxl);
-    --nt-icon-size: var(--nt-space-xxxl)px;
+    --nt-icon-size: var(--nt-space-xxxl);
   }
 
   .nt-web-document-cover-5577be-sx-3 {
@@ -13,5 +12,6 @@
     overflow: hidden;
     border-bottom: 1px solid;
     border-color: var(--nt-color-divider);
+    background-clip: padding-box;
   }
 }

@@ -1,4 +1,15 @@
 @layer nt.editors {
+  .shortcuts-searchable-list-root {
+    min-height: 0;
+  }
+
+  .shortcuts-searchable-list-scroll {
+    overflow-y: auto;
+    padding-right: var(--nt-space-xs);
+    flex: 1;
+    min-height: 0;
+  }
+
   .nt-web-shortcuts-searchable-list-5b3384-sx-1 {
     position: sticky;
     top: 0;

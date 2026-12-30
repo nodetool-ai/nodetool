@@ -6,7 +6,6 @@ import {
   useState
 } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { CodeIcon, TerminalIcon, TuneIcon, AutoAwesomeIcon } from "@nodetool-ai/ui/icons";
 
@@ -66,7 +65,6 @@ type DockTab = "settings" | "assistant";
 type MobilePane = "code" | "console" | "settings" | "assistant";
 
 const DOCK_WIDTH = 340;
-const CONSOLE_HEIGHT = 220;
 
 const MOBILE_PANES: readonly MobilePane[] = [
   "code",
@@ -114,8 +112,7 @@ function WorkspaceLayout({
   }
   const { active, tab } = workspace;
   const { t } = useTranslation();
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const isMobile = useMediaQuery((t) => t.breakpoints.down("sm"));
   const undo = useJsScriptStore((state) => state.undo);
   const redo = useJsScriptStore((state) => state.redo);
   const setTabTitle = useWorkspaceTabsStore((state) => state.setTitle);
@@ -272,7 +269,7 @@ function WorkspaceLayout({
           }}
           size="small"
           fullWidth
-          sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-js-script-surface-44b3b1-sx-3"
+          className="nt-web-js-script-surface-44b3b1-sx-3"
         />
         <Box className="nt-web-js-script-surface-44b3b1-sx-4">
           {MOBILE_PANES.map((pane) => (
@@ -280,7 +277,8 @@ function WorkspaceLayout({
               key={pane}
               fullWidth
               padding={pane === "code" ? SPACING.xs : 0}
-              sx={{ display: mobilePane === pane ? "flex" : "none" }} className="nt-web-js-script-surface-44b3b1-sx-5"
+              style={{ display: mobilePane === pane ? "flex" : "none" }}
+              className="nt-web-js-script-surface-44b3b1-sx-5"
             >
               {pane === "code"
                 ? editor
@@ -312,7 +310,7 @@ function WorkspaceLayout({
 
           <FlexColumn
             fullWidth
-            sx={{ height: CONSOLE_HEIGHT, borderTop: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-js-script-surface-44b3b1-sx-8"
+            className="nt-web-js-script-surface-44b3b1-sx-8"
           >
             {runConsole}
           </FlexColumn>

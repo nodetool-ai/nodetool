@@ -1,11 +1,7 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import React, { memo, useCallback, useEffect, useMemo } from "react";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { EditorMenu } from "../ui_primitives";
-import { CountBadge, Tooltip, ToolbarIconButton, SPACING, getSpacingPx, menuPaperStyles } from "../ui_primitives";
+import { CountBadge, Tooltip, ToolbarIconButton } from "../ui_primitives";
 import { AddCircleIcon, PlayArrowIcon as PlayArrow, StopIcon, BoltIcon, MoreHorizIcon, AutoFixHighIcon as LayoutIcon, MoreVertIcon } from "@nodetool-ai/ui/icons";
 import { useLocation } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -42,26 +38,17 @@ const MOBILE_DOCK_LAYER_STYLE: React.CSSProperties = {
 
 const RUNNING_TIME_STYLE: React.CSSProperties = {
   fontWeight: 600,
-  fontFamily: "var(--fontFamily2)",
+  fontFamily: "var(--nt-font-mono)",
+  fontSize: "var(--nt-font-size-caption)",
   letterSpacing: "-0.5px"
 };
 
 /** Live elapsed-time readout shown inside the Run button while a run is active. */
 const RunningTime: React.FC<{ isRunning: boolean; timerKey?: string }> = memo(
   function RunningTime({ isRunning, timerKey }) {
-    const theme = useTheme();
     const elapsedSeconds = useRunningTime(isRunning, timerKey);
     const { text } = formatRunningTime(elapsedSeconds);
-    return (
-      <span
-        style={{
-          ...RUNNING_TIME_STYLE,
-          fontSize: theme.fontSizeSmaller
-        }}
-      >
-        {text}
-      </span>
-    );
+    return <span style={RUNNING_TIME_STYLE}>{text}</span>;
   }
 );
 
@@ -72,23 +59,6 @@ const shortcutTooltip = (label: string, shortcut: string): React.ReactElement =>
   <span>{label} · {getShortcutTooltip(shortcut, undefined, "combo")}</span>
 );
 
-const dockStyles = (theme: Theme) =>
-  css({
-    display: "flex",
-    pointerEvents: "auto",
-    minWidth: 0,
-    maxWidth: `calc(100% - ${getSpacingPx(SPACING.xl)})`,
-    // The floating-bar surface shared with FloatingToolbar and menus.
-    ...menuPaperStyles(theme),
-    backdropFilter: "none",
-    padding: getSpacingPx(SPACING.xs),
-    [theme.breakpoints.down("sm")]: {
-      ".composer-run-label": {
-        display: "none"
-      }
-    }
-  });
-
 // Gap (px) between the canvas edges, the chat window and the toolbar.
 const CHAT_WINDOW_GAP = 16;
 // Height (px) the toolbar takes, with the gap above it.
@@ -98,10 +68,9 @@ const TOOLBAR_CLEARANCE = 64;
 // running), Run, and the ⋮ menu on the right.
 const FloatingToolBar: React.FC = memo(function FloatingToolBar() {
   const { t } = useTranslation();
-  const theme = useTheme();
   const location = useLocation();
   const path = location.pathname;
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const isMobile = useMediaQuery((t) => t.breakpoints.down("sm"));
 
   const {
     paneMenuOpen,
@@ -388,7 +357,7 @@ const FloatingToolBar: React.FC = memo(function FloatingToolBar() {
           left: leftPanelWidth
         }}
       >
-        <div css={dockStyles(theme)} className="floating-toolbar canvas-chat-dock">
+        <div className="floating-toolbar canvas-chat-dock">
           {workflowActions}
         </div>
       </div>

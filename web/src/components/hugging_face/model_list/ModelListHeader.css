@@ -22,4 +22,47 @@
   .nt-web-model-list-header-e9537c-sx-5 {
     white-space: nowrap;
   }
+
+  .nt-model-list-header-sort-select {
+    display: inline-flex;
+    width: fit-content;
+  }
+
+  .nt-model-list-header-sort-select .MuiInputBase-root {
+    height: var(--nt-control-height-md);
+    min-width: 92px;
+    background-color: var(--nt-color-action-hover);
+    border-radius: var(--nt-radius-lg);
+    font-size: var(--nt-font-size-body);
+  }
+
+  .nt-model-list-header-sort-select .MuiSelect-select {
+    display: flex;
+    align-items: center;
+    min-height: 0;
+    box-sizing: border-box;
+    padding: 0 var(--nt-space-xxxl) 0 var(--nt-space-lg);
+    line-height: 1;
+  }
+
+  .nt-model-list-header-sort-select .MuiOutlinedInput-notchedOutline {
+    border-color: var(--nt-color-divider);
+  }
+
+  .nt-model-list-header-sort-select:hover .MuiOutlinedInput-notchedOutline {
+    border-color: var(--nt-color-text-secondary);
+  }
+
+  .nt-model-list-header-sort-select .MuiSelect-icon {
+    color: var(--nt-color-text-secondary);
+    right: var(--nt-space-sm);
+  }
+
+  .nt-model-list-header-sort-dir {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-model-list-header-sort-dir:hover {
+    color: var(--nt-color-text);
+  }
 }

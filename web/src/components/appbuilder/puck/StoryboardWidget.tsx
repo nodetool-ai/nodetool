@@ -96,7 +96,7 @@ const BoardView: React.FC<{ boardId: string; height: number }> = ({
   return (
     <ReadOnlyBoardLoader boardId={boardId}>
     <Box
-      sx={{ height }} className="nt-web-storyboard-widget-1c803a-sx-1"
+      style={{ height }} className="nt-web-storyboard-widget-1c803a-sx-1"
     >
       <React.Suspense
         fallback={<LoadingSpinner size="small" text={t("i18n-next53.appBuilder.storyboard.loading")} />}

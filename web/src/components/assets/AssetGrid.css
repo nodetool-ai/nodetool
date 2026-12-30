@@ -1,4 +1,109 @@
 @layer nt.editors {
+  .asset-grid-container {
+    display: flex;
+    margin-top: var(--nt-space-xl);
+    flex-direction: column;
+    justify-content: flex-start;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    container-type: inline-size;
+  }
+
+  .asset-grid-container.asset-grid-compact-drawer {
+    margin-top: 0;
+    flex: 1;
+  }
+
+  .asset-grid-container.asset-grid-compact-drawer .dropzone {
+    max-height: none;
+  }
+
+  /* minHeight: 0 lets this flex child shrink to the remaining viewport.
+     Without it the pane grows to the tile list and overflow:hidden on the
+     manager page clips the grid — the inner list never becomes a scroller.
+     The sidebar keeps the viewport-relative maxHeight; the Assets tab
+     overrides that cap and relies on this shrink. */
+  .asset-grid-container .dropzone {
+    display: flex;
+    outline: none;
+    flex-direction: column;
+    position: relative;
+    flex-grow: 1;
+    flex-shrink: 1;
+    min-height: 0;
+    overflow: hidden;
+    width: 100%;
+    max-height: calc(-260px + 100vh);
+  }
+
+  .asset-grid-container .audio-controls-container {
+    position: absolute;
+    width: calc(100% - 32px);
+    left: var(--nt-space-xl);
+    bottom: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-xs);
+    z-index: var(--nt-z-overlay);
+    padding: var(--nt-space-md);
+    border-top: 2px solid var(--nt-color-divider);
+    background-color: var(--nt-color-surface);
+  }
+
+  .asset-grid-container .controls .zoom {
+    max-width: 200px;
+    padding-bottom: var(--nt-space-md);
+  }
+
+  .asset-grid-container .current-folder {
+    display: block;
+    left: 0;
+    font-size: var(--nt-font-size-body);
+    color: var(--nt-color-text-secondary);
+    margin: var(--nt-space-xl) 0 0 0;
+  }
+
+  .asset-grid-container .folder-slash {
+    color: var(--nt-color-primary);
+    font-weight: var(--nt-font-weight-semibold);
+    margin-right: var(--nt-space-xs);
+    user-select: none;
+  }
+
+  .asset-grid-container .selected-asset-info {
+    display: flex;
+    align-items: center;
+    font-size: var(--nt-font-size-label) !important;
+    color: var(--nt-color-text-secondary);
+    min-height: 25px;
+    padding: 0;
+    margin: 0 0 0 var(--nt-space-md);
+  }
+
+  .asset-grid-container .folder-list-container {
+    padding: 0;
+  }
+
+  .asset-grid-container .folder-list {
+    list-style-type: none;
+    padding: 0;
+    margin: 0;
+  }
+
+  .asset-grid-container .file-info {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+  }
+
+  .asset-grid-container .file-info > span {
+    text-overflow: ellipsis;
+    overflow: hidden;
+    white-space: nowrap;
+    max-width: 200px;
+  }
+
   .nt-web-asset-grid-b2585e-sx-1 {
     padding-top: var(--nt-space-sm);
     padding-bottom: var(--nt-space-xs);
@@ -14,7 +119,7 @@
 
   .nt-web-asset-grid-b2585e-sx-3 {
     margin-left: var(--nt-space-micro);
-    --nt-icon-size: var(--nt-icon-size-xs)px;
+    --nt-icon-size: var(--nt-icon-size-xs);
   }
 
   .nt-web-asset-grid-b2585e-sx-4 {
@@ -22,10 +127,35 @@
     margin-bottom: var(--nt-space-sm);
   }
 
+  .asset-grid-fetch-error-mobile {
+    margin-inline: var(--nt-space-md);
+  }
+
   .nt-web-asset-grid-b2585e-sx-5 {
     height: 100%;
     min-height: 0;
     overflow: hidden;
     flex: 1;
+  }
+
+  @media (max-width: 600px) {
+    .asset-grid-container {
+      margin-top: 0;
+    }
+
+    .asset-grid-container .dropzone {
+      max-height: calc(100vh - 140px);
+    }
+
+    .asset-grid-container .audio-controls-container {
+      left: var(--nt-space-md);
+      width: calc(100% - 16px);
+    }
+  }
+
+  @container (max-width: 520px) {
+    .asset-grid-container .header-info {
+      display: none !important;
+    }
   }
 }

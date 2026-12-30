@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { AlertBanner, Caption, Chip, ConfirmDialog, Dialog, EditorButton, EmptyState, FlexColumn, FlexRow, SPACING, Text, TextInput } from "../ui_primitives";
 import "./VaultsSettings.css";
 
@@ -24,7 +23,6 @@ interface VaultListResult {
  * (e.g. the web build running in a plain browser).
  */
 const VaultsSettings: React.FC = () => {
-  const theme = useTheme();
   const { t } = useTranslation();
   const vaultsApi = typeof window !== "undefined" ? window.api?.vaults : undefined;
 
@@ -136,7 +134,7 @@ const VaultsSettings: React.FC = () => {
             />
           ) : (
             <FlexColumn
-              sx={{ border: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.paper }} className="nt-web-vaults-settings-fa8301-sx-2"
+              className="nt-web-vaults-settings-fa8301-sx-2"
             >
               {vaults.map((vault) => {
                 const isActive = vault.id === activeVaultId;
@@ -148,7 +146,7 @@ const VaultsSettings: React.FC = () => {
                     justify="space-between"
                     gap={SPACING.lg}
                     wrap
-                    sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-vaults-settings-fa8301-sx-3"
+                    className="nt-web-vaults-settings-fa8301-sx-3"
                   >
                     <FlexRow align="center" gap={SPACING.md} wrap className="nt-web-vaults-settings-fa8301-sx-4">
                       <Text>{vault.name}</Text>

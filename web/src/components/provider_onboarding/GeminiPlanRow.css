@@ -1,6 +1,7 @@
 @layer nt.editors {
   .nt-web-gemini-plan-row-2c4d00-sx-1 {
     padding: var(--nt-space-xl);
+    background-color: var(--nt-color-surface);
   }
 
   .nt-web-gemini-plan-row-2c4d00-sx-2 {
@@ -13,6 +14,7 @@
   }
 
   .nt-web-gemini-plan-row-2c4d00-sx-4 {
-    font-size: var(--nt-icon-size-md);
+    --nt-icon-size: var(--nt-icon-size-md);
+    color: var(--nt-color-success);
   }
 }

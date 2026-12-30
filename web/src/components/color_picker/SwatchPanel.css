@@ -4,6 +4,10 @@
     height: 12px;
     border-radius: var(--nt-radius-xs);
   }
+
+  .nt-swatch-preset-name {
+    flex: 1;
+  }
 }
 
 @layer nt.editors {

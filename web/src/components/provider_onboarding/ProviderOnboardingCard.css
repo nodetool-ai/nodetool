@@ -3,6 +3,7 @@
     display: flex;
     flex-direction: column;
     border-radius: 0;
+    border-bottom: 1px solid var(--nt-color-divider);
   }
   .nt-web-provider-onboarding-card-e1643e-sx-1:last-child {
     border-bottom: 0;
@@ -22,11 +23,31 @@
   }
 
   .nt-web-provider-onboarding-card-e1643e-sx-5 {
-    font-size: 1.2em;
+    --nt-icon-size: var(--nt-icon-size-md);
+  }
+
+  .nt-provider-onboarding-status--success {
+    color: var(--nt-color-success);
+  }
+
+  .nt-provider-onboarding-status--error {
+    color: var(--nt-color-error);
+  }
+
+  .nt-provider-onboarding-status--warning {
+    color: var(--nt-color-warning);
+  }
+
+  .nt-provider-onboarding-status--secondary {
+    color: var(--nt-color-secondary);
   }
 
   .nt-web-provider-onboarding-card-e1643e-sx-6 {
     transition: transform var(--nt-motion-fast) ease;
+  }
+
+  .nt-provider-onboarding-chevron--expanded {
+    transform: rotate(180deg);
   }
   @media (prefers-reduced-motion: reduce) {
     .nt-web-provider-onboarding-card-e1643e-sx-6 {

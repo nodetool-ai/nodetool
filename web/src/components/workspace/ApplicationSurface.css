@@ -28,4 +28,30 @@
     min-height: 0;
     position: relative;
   }
+
+  .nt-web-application-surface-layer {
+    position: absolute;
+    inset: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .nt-web-application-surface-layer[data-active="true"] {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .nt-web-application-surface-overlay {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    overflow: hidden;
+    background-color: var(--nt-color-bg);
+    z-index: var(--nt-z-overlay);
+    display: none;
+  }
+
+  .nt-web-application-surface-overlay[data-open="true"] {
+    display: block;
+  }
 }

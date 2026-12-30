@@ -14,7 +14,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { Box, EditorButton, FlexColumn, FlexRow, AlertBanner } from "../components/ui_primitives";
 import StoryboardBoard from "../editor_host/storyboard/StoryboardBoard";
 import type { StoryboardReviewRequest } from "../editor_host/storyboard/StoryboardBoard";
@@ -67,7 +66,6 @@ const useStudioModelPolicy = (
 const StudioStoryboardPage = () => {
   const { t } = useTranslation();
   const { boardId = "" } = useParams<{ boardId: string }>();
-  const theme = useTheme();
   const navigate = useNavigate();
   const ensureBoard = useStoryboardStore((state) => state.ensureBoard);
   const [reviewRequest, setReviewRequest] =
@@ -215,7 +213,7 @@ const StudioStoryboardPage = () => {
         </Box>
         <FlexColumn
           fullHeight
-          sx={{ borderLeft: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-studio-storyboard-page-8a2d4f-sx-3"
+          className="nt-web-studio-storyboard-page-8a2d4f-sx-3"
         >
           <StoryboardAgentPanel boardId={boardId} />
         </FlexColumn>

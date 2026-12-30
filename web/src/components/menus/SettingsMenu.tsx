@@ -1,9 +1,8 @@
-/** @jsxImportSource @emotion/react */
 // Full-page settings (formerly a Dialog).
 import React, { memo, useMemo, useState, useCallback, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
+import { useColorScheme } from "@nodetool-ai/ui";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
-import { useColorScheme, useTheme } from "@mui/material/styles";
 import { WarningIcon, ContentCopyIcon } from "@nodetool-ai/ui/icons";
 import { useSettingsStore } from "../../stores/SettingsStore";
 import useAuth from "../../stores/useAuth";
@@ -54,7 +53,6 @@ import SettingsSidebar, {
   type SidebarItem
 } from "./SettingsSidebar";
 import useSecretsStore from "../../stores/SecretsStore";
-import { settingsStyles } from "./settingsMenuStyles";
 import {
   GENERAL_ADVANCED_ANCHORS,
   INTEGRATIONS_ADVANCED_ANCHORS,
@@ -1452,15 +1450,13 @@ function SettingsPage() {
     settingsSearchOptions
   );
 
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const isMobile = useMediaQuery((t) => t.breakpoints.down("sm"));
 
   return (
     <FlexColumn
       className={`settings-page${isMobile ? " settings-page--mobile" : ""} nt-web-settings-menu-f62846-sx-1`}
-      sx={{ backgroundColor: theme.vars.palette.background.default }}
     >
-      <Box css={settingsStyles(theme)} className="nt-web-settings-menu-f62846-sx-1">
+      <Box className="nt-settings-menu-root nt-web-settings-menu-f62846-sx-1">
         <div className="settings-menu">
           {isMobile && (
             <div className="settings-mobile-nav">
@@ -1592,7 +1588,7 @@ function SettingsPage() {
                       )}
                     </FlexColumn>
                   </CollapsibleSection>
-                  <Box sx={{ marginTop: theme.spacing(SPACING.xxl) }}>
+                  <Box className="nt-settings-security-notice">
                     <SecurityNotice />
                   </Box>
                 </div>

@@ -1,5 +1,7 @@
 @layer nt.editors {
   .nt-web-models-right-sidebar-51ae76-sx-1 {
+    width: 280px;
+    min-width: 280px;
     padding: var(--nt-space-xl);
     overflow-y: auto;
     overflow-x: hidden;

@@ -1,4 +1,94 @@
 @layer nt.editors {
+  @keyframes nt-queue-panel-enter {
+    from {
+      opacity: 0;
+      transform: translateY(-6px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  @keyframes nt-queue-panel-exit {
+    from {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+    to {
+      opacity: 0;
+      transform: translateY(-6px) scale(0.98);
+    }
+  }
+
+  .nt-queue-overlay {
+    position: fixed;
+    display: flex;
+    flex-direction: column;
+    z-index: var(--nt-z-modal);
+    background-color: var(--nt-color-bg);
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-xl);
+    box-shadow: var(--nt-shadow-lg), 0 0 0 1px var(--nt-color-overlay-subtle);
+    overflow: hidden;
+    transform-origin: top left;
+  }
+
+  .nt-queue-overlay[data-dragging="true"] {
+    user-select: none;
+  }
+
+  .nt-queue-overlay[data-state="open"] {
+    animation: nt-queue-panel-enter var(--nt-motion-normal) ease both;
+  }
+
+  .nt-queue-overlay[data-state="closed"] {
+    animation: nt-queue-panel-exit var(--nt-motion-normal) ease both;
+  }
+
+  .nt-queue-card {
+    background-color: var(--nt-color-surface-overlay);
+    border: 1px solid var(--nt-color-overlay);
+    border-radius: var(--nt-radius-lg);
+    padding: var(--nt-space-xs) var(--nt-space-sm);
+    transition: border-color var(--nt-motion-fast) ease, background-color var(--nt-motion-fast) ease;
+  }
+
+  .nt-queue-card-focusable {
+    cursor: pointer;
+  }
+
+  .nt-queue-card-focusable:hover {
+    border-color: var(--nt-color-primary);
+    background-color: var(--nt-color-surface);
+  }
+
+  .nt-queue-card-focused {
+    border-color: var(--nt-color-primary);
+    border-left-width: 3px;
+  }
+
+  .nt-queue-card-cancelled {
+    opacity: 0.55;
+  }
+
+  .nt-queue-drag-handle {
+    cursor: grab;
+    touch-action: none;
+  }
+
+  .nt-queue-drag-handle.is-dragging {
+    cursor: grabbing;
+  }
+
+  .nt-queue-collapsed-body {
+    padding: var(--nt-space-sm);
+  }
+
+  .nt-queue-header-icon {
+    --nt-icon-size: var(--nt-icon-size-xs);
+  }
+
   .nt-web-queue-overlay-f2963c-sx-1 {
     min-width: 0;
   }
@@ -29,6 +119,12 @@
     outline: none;
   }
 
+  .nt-web-queue-overlay-f2963c-sx-6:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: var(--nt-focus-ring-offset);
+    border-radius: var(--nt-radius-lg);
+  }
+
   .nt-web-queue-overlay-f2963c-sx-7 {
     flex: 0 0 auto;
   }
@@ -52,11 +148,28 @@
     outline: none;
   }
 
+  .nt-web-queue-overlay-f2963c-sx-10:focus-visible {
+    outline: var(--nt-focus-ring);
+  }
+
   .nt-web-queue-overlay-f2963c-sx-11 {
     flex: 1;
     min-height: 0;
     overflow: auto;
     padding-inline: var(--nt-space-md);
     padding-bottom: var(--nt-space-md);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-queue-overlay[data-state="open"],
+    .nt-queue-overlay[data-state="closed"] {
+      animation: none;
+      opacity: 1;
+      transform: none;
+    }
+
+    .nt-queue-card {
+      transition: none;
+    }
   }
 }

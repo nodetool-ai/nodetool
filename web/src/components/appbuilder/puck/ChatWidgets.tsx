@@ -73,7 +73,8 @@ const Bubble: React.FC<{ message: ChatMessage }> = React.memo(({ message }) => {
     >
       <FlexColumn
         gap={SPACING.micro}
-        sx={{ backgroundColor: isUser ? "action.selected" : "action.hover" }} className="nt-web-chat-widgets-36694d-sx-2"
+        data-user={isUser ? "true" : undefined}
+        className="nt-web-chat-widgets-36694d-sx-2"
       >
         <Caption color="secondary">
           {message.role === "user" ? t("i18n-next53.appBuilder.chat.roles.user") : message.role === "assistant" ? t("i18n-next53.appBuilder.chat.roles.assistant") : message.role === "system" ? t("i18n-next53.appBuilder.chat.roles.system") : message.role === "tool" ? t("i18n-next53.appBuilder.chat.roles.tool") : message.role}

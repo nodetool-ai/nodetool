@@ -88,9 +88,11 @@ const EntityPickCard: React.FC<{
         aria-label={name}
         aria-pressed={selected}
         onClick={() => onSelect(entity)}
-        sx={{ borderColor: selected ? "primary.main" : undefined, boxShadow: selected
-            ? (theme) => `0 0 0 1px ${theme.vars.palette.primary.main}`
-            : undefined }} className="nt-web-entity-picker-d16878-sx-1"
+        className={
+          selected
+            ? "nt-web-entity-picker-d16878-sx-1 nt-entity-picker-card-selected"
+            : "nt-web-entity-picker-d16878-sx-1"
+        }
       >
         <Box
           className="nt-web-entity-picker-d16878-sx-2"
@@ -188,7 +190,7 @@ const EntityPickerInternal: React.FC<EntityPickerProps> = ({
           </ToggleOption>
         ))}
       </ToggleGroup>
-      <Box sx={{ height }} className="nt-web-entity-picker-d16878-sx-6">
+      <Box style={{ height }} className="nt-web-entity-picker-d16878-sx-6">
         {!library && isLoading ? (
           <LoadingSpinner size="small" text={t("screens4_23.entities.loading")} />
         ) : libraryEmpty ? (

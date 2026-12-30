@@ -54,6 +54,15 @@
     text-align: center;
     margin: var(--nt-space-md) 0;
   }
+  .nt-web-contrast-checker-6e291e-styles .contrast-ratio--pass {
+    color: var(--nt-color-success);
+  }
+  .nt-web-contrast-checker-6e291e-styles .contrast-ratio--warn {
+    color: var(--nt-color-warning);
+  }
+  .nt-web-contrast-checker-6e291e-styles .contrast-ratio--fail {
+    color: var(--nt-color-error);
+  }
   .nt-web-contrast-checker-6e291e-styles .compliance-grid {
     display: grid;
     grid-template-columns: 1fr 1fr;

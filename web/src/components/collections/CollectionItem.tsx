@@ -1,5 +1,5 @@
-import React, { memo, useCallback, useMemo } from "react";
-import { DeleteButton, FlexRow, FlexColumn, Text, Caption, Tooltip, EditorButton, ProgressBar, MOTION, BORDER_RADIUS, SPACING, DropZoneOverlay } from "../ui_primitives";
+import React, { memo, useCallback } from "react";
+import { DeleteButton, FlexRow, FlexColumn, Text, Caption, Tooltip, EditorButton, ProgressBar, SPACING, DropZoneOverlay } from "../ui_primitives";
 import { CollectionResponse } from "../../stores/ApiTypes";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import WorkflowSelect from "./WorkflowSelect";
@@ -141,33 +141,15 @@ const CollectionItem = ({
     setIsEditingWorkflow(false);
   }, []);
 
-  const listItemSx = useMemo(() => ({
-    borderBottom: "1px solid",
-    borderColor: "divider",
-    backgroundColor: "transparent",
-    ...(dragOverCollection === collection.name && {
-      backgroundColor: "action.hover",
-      borderRadius: BORDER_RADIUS.md,
-      "& > :not(.drop-zone-overlay)": {
-        opacity: 0.12,
-        filter: "blur(1px)"
-      }
-    }),
-    "&:hover": {
-      backgroundColor: "action.hover"
-    },
-    transition: MOTION.all,
-    py: 3,
-    px: 3,
-    position: "relative"
-  }), [dragOverCollection, collection.name]);
+  const isDragOver = dragOverCollection === collection.name;
 
   return (
     <FlexColumn
       onDrop={onDrop}
       onDragOver={handleDragOver}
       onDragLeave={onDragLeave}
-      sx={listItemSx}
+      className="nt-collection-item"
+      data-drag-over={isDragOver ? "true" : undefined}
       gap={2}
     >
       <FlexRow justify="flex-end" className="nt-web-collection-item-a2a64f-sx-1">

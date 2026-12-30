@@ -1,9 +1,29 @@
 @layer nt.editors {
   .nt-web-about-menu-038010-sx-1 {
     padding: var(--nt-space-md) var(--nt-space-sm);
+    border-bottom: 1px solid var(--nt-color-divider);
   }
   .nt-web-about-menu-038010-sx-1:last-child {
     border-bottom: none;
+  }
+
+  .nt-about-info-row {
+    flex-direction: column;
+  }
+
+  .nt-about-info-label {
+    width: 100%;
+  }
+
+  @media (min-width: 600px) {
+    .nt-about-info-row {
+      flex-direction: row;
+    }
+
+    .nt-about-info-label {
+      width: 180px;
+      padding-top: var(--nt-space-micro);
+    }
   }
 
   .nt-web-about-menu-038010-sx-2 {
@@ -36,5 +56,15 @@
   .nt-web-about-menu-038010-sx-7 {
     margin-top: var(--nt-space-xl);
     margin-bottom: var(--nt-space-xl);
+  }
+
+  .nt-about-link {
+    color: var(--nt-color-primary);
+    align-self: flex-start;
+  }
+
+  .dark .nt-about-link,
+  [data-nt-scheme="dark"] .nt-about-link {
+    color: color-mix(in srgb, var(--nt-color-primary) 75%, var(--nt-color-primary-contrast));
   }
 }

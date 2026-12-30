@@ -7,7 +7,6 @@ import { IconForType } from "../../../config/IconForType";
 import { prettifyModelType } from "../../../utils/modelFormatting";
 import { useModels } from "./useModels";
 import { useModelManagerStore } from "../../../stores/ModelManagerStore";
-import { useTheme } from "@mui/material/styles";
 import "./ModelTypeSidebar.css";
 
 const ModelTypeSidebar: React.FC = () => {
@@ -17,7 +16,6 @@ const ModelTypeSidebar: React.FC = () => {
     useModels(scope);
   const selectedModelType = useModelManagerStore((state) => state.selectedModelType);
   const setSelectedModelType = useModelManagerStore((state) => state.setSelectedModelType);
-  const theme = useTheme();
 
   const createModelTypeChangeHandler = useCallback((type: string) => {
     return () => setSelectedModelType(type);
@@ -91,8 +89,8 @@ const ModelTypeSidebar: React.FC = () => {
                         width: "20px",
                         height: "20px",
                         color: isSelected
-                          ? theme.vars.palette.text.primary
-                          : theme.vars.palette.text.secondary
+                          ? "var(--nt-color-text)"
+                          : "var(--nt-color-text-secondary)"
                       }
                     }}
                     showTooltip={false}
@@ -103,7 +101,9 @@ const ModelTypeSidebar: React.FC = () => {
                 <Box
                   component="span"
                   title={plainLabel(type)}
-                  sx={{ color: isSelected ? "text.primary" : "text.secondary" }} className="nt-web-model-type-sidebar-dee718-sx-3"
+                  className={`nt-web-model-type-sidebar-dee718-sx-3${
+                    isSelected ? " nt-web-model-type-sidebar-dee718-sx-3--selected" : ""
+                  }`}
                 >
                   {prettifyModelType(type)}
                 </Box>
@@ -121,7 +121,9 @@ const ModelTypeSidebar: React.FC = () => {
                     rel="noopener noreferrer"
                     onClick={handleLinkClick}
                     ariaLabel={t("i18n-next29.categories.viewTypeOnHuggingFace", { type: plainLabel(type) })}
-                    sx={{ color: isSelected ? theme.vars.palette.text.primary : "inherit" }} className="nt-web-model-type-sidebar-dee718-sx-4"
+                    className={`nt-web-model-type-sidebar-dee718-sx-4${
+                      isSelected ? " nt-web-model-type-sidebar-dee718-sx-4--selected" : ""
+                    }`}
                   />
                 ) : undefined
               }

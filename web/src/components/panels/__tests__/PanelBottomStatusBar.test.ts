@@ -3,29 +3,32 @@
  * (UX study 3, D7): with a side panel docked at 1280 wide it cut "Trace" to
  * "Tr". jsdom does no layout, so this pins the rule that does the hiding.
  */
-import mockTheme from "../../../__mocks__/themeMock";
+import fs from "node:fs";
+import path from "node:path";
 import {
   STATUS_BAR_READOUT_MIN_WIDTH,
   activityLabelKey,
-  connectionNotice,
-  styles
+  connectionNotice
 } from "../PanelBottom";
 
 describe("status bar readout", () => {
-  const css = styles(mockTheme).styles;
+  const css = fs.readFileSync(
+    path.resolve(__dirname, "../PanelBottom.css"),
+    "utf8"
+  );
 
   it("sizes itself by the bar's own width", () => {
-    expect(css).toContain("container-type:inline-size");
-    expect(css).toContain("container-name:statusbar");
+    expect(css).toMatch(/container-type:\s*inline-size/);
+    expect(css).toMatch(/container-name:\s*statusbar/);
   });
 
   it("hides the readout once the bar is narrow", () => {
     const query = `@container statusbar (max-width: ${STATUS_BAR_READOUT_MIN_WIDTH}px)`;
     const at = css.indexOf(query);
     expect(at).toBeGreaterThan(-1);
-    expect(css.slice(at)).toMatch(/\.meta-cluster\{display:none;\}/);
+    expect(css.slice(at)).toMatch(/\.meta-cluster\s*\{\s*display:\s*none;/);
     // After the readout's own display rule, so it wins at equal specificity.
-    expect(at).toBeGreaterThan(css.indexOf(".meta-cluster{"));
+    expect(at).toBeGreaterThan(css.indexOf(".meta-cluster {"));
   });
 });
 

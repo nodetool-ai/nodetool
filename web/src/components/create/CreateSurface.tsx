@@ -14,7 +14,6 @@
  */
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { AutoAwesomeOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import { useWorkflowManager } from "../../contexts/WorkflowManagerContext";
@@ -39,7 +38,7 @@ import {
 } from "../../stores/WorkspaceTabsStore";
 import ErrorBanner from "../support/ErrorBanner";
 import { openPageTab } from "../workspace/openPageTab";
-import { AutoGrid, BORDER_RADIUS, Box, EmptyState, FlexColumn, FlexRow, LoadingSpinner, MOTION, reducedMotion, ScrollArea, SHADOW, SPACING, TextLink, ToggleGroup, ToggleOption, Z_INDEX } from "../ui_primitives";
+import { AutoGrid, Box, EmptyState, FlexColumn, FlexRow, LoadingSpinner, ScrollArea, SPACING, TextLink, ToggleGroup, ToggleOption } from "../ui_primitives";
 import CreateFeedViewer from "./CreateFeedViewer";
 import CreateGridItem, { type CreateGridItemActions } from "./CreateGridItem";
 import CreatePromptBar from "./CreatePromptBar";
@@ -62,10 +61,6 @@ import "./CreateSurface.css";
 
 /** Narrowest tile before the grid drops a column. */
 const TILE_MIN_WIDTH = 200;
-/** Widest the floating prompt bar grows, in px. */
-const FLOATING_PROMPT_WIDTH = 720;
-/** Room left under the grid so its last row scrolls clear of the floating bar. */
-const FLOATING_PROMPT_CLEARANCE = "240px";
 
 const errorText = (cause: unknown): string =>
   cause instanceof Error ? cause.message : String(cause);
@@ -103,7 +98,6 @@ const CreateSurface = ({
   headerAction
 }: CreateSurfaceProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const promptRef = useRef<HTMLTextAreaElement>(null);
   const draftId = sessionId ?? GLOBAL_CREATE_SESSION;
   useEffect(() => {
@@ -447,27 +441,11 @@ const CreateSurface = ({
       )}
       {home && (
         <Box
-          className="create-home-header"
-          sx={(tTheme) => ({
-            display: "flex",
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            flexWrap: "wrap",
-            gap: SPACING.md,
-            px: SPACING.lg,
-            pt: SPACING.lg,
-            ...(!hasDesktopHeaderContent && {
-              [tTheme.breakpoints.up("md")]: {
-                display: "none"
-              }
-            }),
-            [tTheme.breakpoints.down("sm")]: {
-              flexDirection: "column",
-              alignItems: "stretch",
-              gap: SPACING.sm
-            }
-          })}
+          className={
+            hasDesktopHeaderContent
+              ? "create-home-header"
+              : "create-home-header create-home-header--mobile-only"
+          }
         >
           {feed.items.length > 0 && (
             <ToggleGroup
@@ -477,12 +455,7 @@ const CreateSurface = ({
               value={kindFilter}
               onChange={handleKindFilter}
               aria-label={t("simple_entry.filter.label")}
-              sx={(tTheme) => ({
-                [tTheme.breakpoints.down("sm")]: {
-                  width: "100%",
-                  "& .MuiToggleButton-root": { flex: 1 }
-                }
-              })}
+              className="create-home-kind-filter"
             >
               <ToggleOption value="all">{t("simple_entry.filter.all")}</ToggleOption>
               {CREATE_KINDS.map((kind) => (
@@ -496,29 +469,20 @@ const CreateSurface = ({
             align="center"
             justify="space-between"
             gap={SPACING.md}
-            sx={(tTheme) => ({
-              flex: 1,
-              minWidth: 0,
-              ...(!showHeaderAction && {
-                [tTheme.breakpoints.up("md")]: {
-                  display: "none"
-                }
-              }),
-              [tTheme.breakpoints.down("sm")]: {
-                flex: "none",
-                width: "100%"
-              }
-            })}
+            className={
+              showHeaderAction
+                ? "create-home-header-actions"
+                : "create-home-header-actions create-home-header-actions--mobile-only"
+            }
           >
             <Box
               className="create-home-documents-link nt-web-create-surface-6d1eff-sx-3"
-             
             >
               <TextLink
                 asButton
                 type="button"
                 onClick={handleOpenDocuments}
-                sx={{ color: theme.vars.palette.c_link ?? theme.vars.palette.primary.main }} className="nt-web-create-surface-6d1eff-sx-4"
+                className="nt-web-create-surface-6d1eff-sx-4"
               >
                 {t("pass3_32.projects.home.viewAllDocuments", "View all documents")} →
               </TextLink>
@@ -546,9 +510,11 @@ const CreateSurface = ({
         </Box>
       )}
       <ScrollArea
-        sx={{ pt: floatingPrompt ? { xs: SPACING.sm, sm: SPACING.lg } : 0, pb: floatingPrompt
-            ? { xs: SPACING.lg, sm: FLOATING_PROMPT_CLEARANCE }
-            : SPACING.lg }} className="nt-web-create-surface-6d1eff-sx-6"
+        className={
+          floatingPrompt
+            ? "nt-web-create-surface-6d1eff-sx-6 nt-web-create-surface-6d1eff-sx-6--floating"
+            : "nt-web-create-surface-6d1eff-sx-6"
+        }
       >
         {showStarters ? (
           <HomeStarters onPick={handleStarter} onOpenExamples={handleOpenExamples} />
@@ -574,16 +540,7 @@ const CreateSurface = ({
             gap={SPACING.sm}
             role="list"
             aria-label={t("create_view.gridLabel")}
-            // Home on a phone: two columns, as a photo library shows them.
-            sx={
-              home
-                ? (theme) => ({
-                    [theme.breakpoints.down("sm")]: {
-                      gridTemplateColumns: "repeat(2, minmax(0, 1fr))"
-                    }
-                  })
-                : undefined
-            }
+            className={home ? "create-home-grid" : undefined}
           >
             {items.map((item) => (
               <Box key={item.key} role="listitem" className="nt-web-create-surface-6d1eff-sx-7">
@@ -598,50 +555,9 @@ const CreateSurface = ({
           <Box
             aria-hidden="true"
             className="create-floating-fade"
-            sx={(tTheme) => ({
-              position: "absolute",
-              left: 0,
-              right: 0,
-              bottom: 0,
-              height: "112px",
-              pointerEvents: "none",
-              zIndex: Z_INDEX.sticky - 1,
-              background: `linear-gradient(to bottom, transparent 0%, ${tTheme.vars.palette.background.default} 88%)`,
-              [tTheme.breakpoints.down("sm")]: {
-                display: "none"
-              }
-            })}
           />
           <Box
             className="create-floating-prompt"
-            sx={(tTheme) => ({
-              position: "absolute",
-              bottom: tTheme.spacing(SPACING.xl),
-              left: "50%",
-              transform: "translateX(-50%)",
-              width: `min(${FLOATING_PROMPT_WIDTH}px, calc(100% - ${tTheme.spacing(SPACING.xl * 2)}))`,
-              zIndex: Z_INDEX.sticky,
-              bgcolor: "background.paper",
-              border: "1px solid",
-              borderColor: "divider",
-              borderRadius: BORDER_RADIUS.xl,
-              boxShadow: SHADOW(tTheme).lg,
-              transition: MOTION.border,
-              ...reducedMotion({ transition: MOTION.none }),
-              "&:focus-within": { borderColor: "primary.main" },
-              // A phone has no room to float the bar over the grid: it docks
-              // at the foot, full width, and the grid scrolls above it.
-              [tTheme.breakpoints.down("sm")]: {
-                position: "static",
-                transform: "none",
-                width: "100%",
-                border: "none",
-                borderTop: "1px solid",
-                borderTopColor: "divider",
-                borderRadius: 0,
-                boxShadow: "none"
-              }
-            })}
           >
             {promptBar}
           </Box>

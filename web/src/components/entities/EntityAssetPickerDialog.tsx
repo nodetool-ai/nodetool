@@ -14,11 +14,9 @@
 import React, { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
-import { useTheme } from "@mui/material/styles";
 import { isSystemEntityMetadata } from "@nodetool-ai/protocol";
 import {
   AutoGrid,
-  BORDER_RADIUS,
   Caption,
   CloseButton,
   Dialog,
@@ -96,7 +94,6 @@ const EntityAssetPickerDialogInternal: React.FC<
   emptyDescription
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const pick = useProjectAssetPick(projectId);
   const [source, setSource] = useState<AssetPickSource>("project");
   const [copying, setCopying] = useState(false);
@@ -391,14 +388,7 @@ const EntityAssetPickerDialogInternal: React.FC<
                   name: asset.name
                 })}
                 onClick={() => void handlePick(asset.id)}
-                style={{
-                  border: `1px solid ${theme.vars.palette.divider}`,
-                  borderRadius: BORDER_RADIUS.sm,
-                  padding: 0,
-                  background: "transparent",
-                  cursor: "pointer",
-                  overflow: "hidden"
-                }}
+                className="nt-entity-asset-picker-item"
               >
                 <div style={{ width: "100%", aspectRatio: "1 / 1" }}>
                   <ImageRefPreview

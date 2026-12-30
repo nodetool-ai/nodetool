@@ -62,7 +62,9 @@ const NodeDiffItem: React.FC<{
   const { t } = useTranslation("translation", { keyPrefix: "batch2_9" });
   return (
   <ListItemRow
-    sx={{ bgcolor: type === "added" ? "rgba(46, 125, 50, 0.1)" : "rgba(211, 47, 47, 0.1)" }} className="nt-web-version-diff-f099f4-sx-6"
+    className={`nt-web-version-diff-f099f4-sx-6 ${
+      type === "added" ? "nt-version-diff-item--added" : "nt-version-diff-item--removed"
+    }`}
     icon={
       type === "added" ? (
         <AddIcon color="success" fontSize="small" />
@@ -125,10 +127,9 @@ const EdgeDiffItem: React.FC<{
   type: "added" | "removed";
 }> = memo(({ edge, type }) => (
   <ListItemRow
-    sx={{ bgcolor:
-        type === "added"
-          ? "rgba(46, 125, 50, 0.1)"
-          : "rgba(211, 47, 47, 0.1)" }} className="nt-web-version-diff-f099f4-sx-11"
+    className={`nt-web-version-diff-f099f4-sx-11 ${
+      type === "added" ? "nt-version-diff-item--added" : "nt-version-diff-item--removed"
+    }`}
     icon={
       type === "added" ? (
         <TimelineIcon color="success" fontSize="small" />

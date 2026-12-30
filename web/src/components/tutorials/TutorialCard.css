@@ -1,0 +1,180 @@
+@layer nt.editors {
+  .nt-tutorial-card {
+    display: flex;
+    flex-direction: column;
+    text-align: left;
+    width: 100%;
+    border: 1px solid var(--nt-color-divider);
+    background: var(--nt-color-surface);
+    cursor: pointer;
+    transition:
+      border-color var(--nt-motion-fast),
+      transform var(--nt-motion-fast),
+      box-shadow var(--nt-motion-fast);
+    box-shadow: none;
+  }
+
+  .nt-tutorial-card--compact {
+    flex-direction: row;
+    align-items: stretch;
+  }
+
+  .nt-tutorial-card--active {
+    border-color: var(--nt-tutorial-accent);
+    background: color-mix(in srgb, var(--nt-color-primary) 4%, transparent);
+    box-shadow: 0 0 0 1px var(--nt-tutorial-accent);
+  }
+
+  @media (hover: hover) {
+    .nt-tutorial-card:hover {
+      border-color: var(--nt-tutorial-accent);
+      transform: translateY(-2px);
+      box-shadow: var(--nt-shadow-md);
+    }
+
+    .nt-tutorial-card:hover .thumb img {
+      transform: scale(1.03);
+      opacity: 1;
+    }
+
+    .nt-tutorial-card:hover .play-dot {
+      transform: scale(1.08);
+    }
+  }
+
+  .nt-tutorial-card:focus-visible {
+    outline: 2px solid var(--nt-tutorial-accent);
+    outline-offset: var(--nt-focus-ring-offset);
+  }
+
+  .nt-tutorial-card .thumb {
+    position: relative;
+    aspect-ratio: 16 / 9;
+    width: 100%;
+    flex-shrink: 1;
+    overflow: hidden;
+    background: var(--nt-color-scrim-strong);
+  }
+
+  .nt-tutorial-card--compact .thumb {
+    width: 132px;
+    flex-shrink: 0;
+  }
+
+  .nt-tutorial-card .thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    opacity: 0.92;
+    transition:
+      transform var(--nt-motion-normal),
+      opacity var(--nt-motion-fast);
+  }
+
+  .nt-tutorial-card .play {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+  }
+
+  .nt-tutorial-card .play-dot {
+    display: grid;
+    place-items: center;
+    width: var(--nt-control-height-xl);
+    height: var(--nt-control-height-xl);
+    border-radius: var(--nt-radius-circle);
+    color: var(--nt-color-primary-contrast);
+    background: color-mix(in srgb, var(--nt-tutorial-accent) 90%, transparent);
+    box-shadow: var(--nt-shadow-md);
+    transition: transform var(--nt-motion-fast);
+  }
+
+  .nt-tutorial-card--compact .play-dot {
+    width: var(--nt-control-height-sm);
+    height: var(--nt-control-height-sm);
+  }
+
+  .nt-tutorial-card .play-dot svg {
+    --nt-icon-size: calc(var(--nt-icon-size-xs) * 2);
+  }
+
+  .nt-tutorial-card--compact .play-dot svg {
+    --nt-icon-size: var(--nt-icon-size-md);
+  }
+
+  .nt-tutorial-card .duration {
+    position: absolute;
+    right: var(--nt-space-md);
+    bottom: var(--nt-space-md);
+    padding: var(--nt-space-micro) var(--nt-space-sm);
+    border-radius: var(--nt-radius-sm);
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-primary-contrast);
+    background: var(--nt-color-scrim);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .nt-tutorial-card .body {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    min-width: 0;
+    gap: var(--nt-space-xs);
+    padding: var(--nt-space-sm);
+  }
+
+  .nt-tutorial-card .meta {
+    display: flex;
+    align-items: baseline;
+    gap: var(--nt-space-xs);
+  }
+
+  .nt-tutorial-card .level {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.4;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--nt-tutorial-accent);
+  }
+
+  .nt-tutorial-card .meta .duration-inline {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .nt-tutorial-card .title {
+    margin: 0;
+    font-size: var(--nt-font-size-body);
+    font-weight: var(--nt-font-weight-semibold);
+    color: var(--nt-color-text);
+  }
+
+  .nt-tutorial-card .tagline {
+    margin: 0;
+    font-size: var(--nt-font-size-label);
+    color: var(--nt-color-text-secondary);
+    line-height: 1.4;
+  }
+
+  .nt-tutorial-card--compact .tagline {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-tutorial-card,
+    .nt-tutorial-card .thumb img,
+    .nt-tutorial-card .play-dot {
+      transition: none;
+    }
+  }
+}

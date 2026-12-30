@@ -6,8 +6,10 @@
 
   .nt-web-timeline-embed-entry-36c740-sx-2 {
     position: absolute;
+    top: var(--nt-space-md);
     left: 50%;
     transform: translateX(-50%);
+    opacity: 0;
     pointer-events: none;
     transition: opacity var(--nt-motion-medium) ease;
     background-color: var(--nt-color-surface);
@@ -16,6 +18,10 @@
     border-radius: var(--nt-radius-sm);
     padding-inline: var(--nt-space-md);
     padding-block: var(--nt-space-xs);
+  }
+
+  .nt-web-timeline-embed-entry-36c740-sx-2[data-shown="true"] {
+    opacity: 1;
   }
 
   @media (prefers-reduced-motion: reduce) {

@@ -1,13 +1,13 @@
 import { Text, TextLink, Tooltip, ToolbarIconButton, Card, Popover, FlexColumn, FlexRow, VirtualList } from "../ui_primitives";
 import type { VirtualListHandle } from "../ui_primitives";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardArrowDownIcon, DataObjectIcon } from "@nodetool-ai/ui/icons";
 import { CopyButton } from "../ui_primitives";
 import { formatTimeOfDay } from "../../utils/formatUtils";
 import "./LogsTable.css";
+
+const VIRTUAL_SCROLL_OVERSCAN_SMALL = 10;
 
 export type Severity = "info" | "warning" | "error";
 
@@ -34,24 +34,6 @@ export type LogsTableProps = {
   onRevealNode?: (workflowId: string, nodeId: string) => void;
 };
 
-const SEVERITY_COLORS = (theme: Theme) => ({
-  error: { 
-    bg: `${theme.vars.palette.error.main}1f`, 
-    text: theme.vars.palette.error.main, 
-    border: `${theme.vars.palette.error.main}4d` 
-  },
-  warning: { 
-    bg: `${theme.vars.palette.warning.main}1f`, 
-    text: theme.vars.palette.warning.main, 
-    border: `${theme.vars.palette.warning.main}4d` 
-  },
-  info: { 
-    bg: `${theme.vars.palette.info.main}14`, 
-    text: theme.vars.palette.info.main, 
-    border: `${theme.vars.palette.info.main}33` 
-  }
-});
-
 type RowItemProps = {
   row: LogRow;
   rowKey: string;
@@ -76,17 +58,14 @@ const RowItem = memo(({
   onRevealNode
 }: RowItemProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const colors = SEVERITY_COLORS(theme)[row.severity];
   const [anchorEl, setAnchorEl] = useState<HTMLButtonElement | null>(null);
   const timeTooltip = showTimestampColumn ? "" : formatTimeOfDay(row.timestamp);
 
   const rowStyle = useMemo<React.CSSProperties>(
     () => ({
       gridTemplateColumns: columns,
-      borderLeftColor: colors.text,
     }),
-    [columns, colors.text]
+    [columns]
   );
 
   const handleClick = useCallback((event: React.MouseEvent<HTMLButtonElement>) => {
@@ -247,7 +226,6 @@ export const LogsTable: React.FC<LogsTableProps> = ({
   onRevealNode
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const listRef = useRef<VirtualListHandle>(null);
   const [isAtBottom, setIsAtBottom] = useState(true);
   const [showScrollButton, setShowScrollButton] = useState(false);
@@ -400,7 +378,7 @@ export const LogsTable: React.FC<LogsTableProps> = ({
                 style={{ width: "100%", height: "100%" }}
                 items={filteredRows}
                 estimateSize={estimateSize}
-                overscan={theme.virtualScroll.overscan.small}
+                overscan={VIRTUAL_SCROLL_OVERSCAN_SMALL}
                 getItemKey={getItemKey}
                 getItemProps={getItemProps}
                 ariaLabel={t("batch2_10.logs.ariaLabel")}

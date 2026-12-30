@@ -4,6 +4,10 @@
     background-color: var(--nt-color-surface);
     border-bottom: 1px solid;
     border-color: var(--nt-color-divider);
+    transition: padding-left var(--nt-motion-slow) ease;
+  }
+  .nt-web-workflow-document-bar-e6684b-sx-1[data-dragging="true"] {
+    transition: none;
   }
   @media (prefers-reduced-motion: reduce) {
     .nt-web-workflow-document-bar-e6684b-sx-1 {

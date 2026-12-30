@@ -28,6 +28,7 @@ import { SendToWorkflowMenu } from "../workflows/SendToWorkflowMenu";
 import type { WorkflowMediaItem } from "../../hooks/handlers/useGenerationToCanvas";
 import { transformKindOfAsset } from "../assets/transformWorkflow";
 import { useShallow } from "zustand/react/shallow";
+import "./AssetItemContextMenu.css";
 
 const AssetItemContextMenu = () => {
   const { t } = useTranslation();
@@ -275,7 +276,7 @@ const AssetItemContextMenu = () => {
         onClose={closeContextMenu}
         onContextMenu={(event) => event.preventDefault()}
         position={menuPosition}
-        paperSx={singleAsset ? { display: "flex", overflow: "visible" } : undefined}
+        paperClassName={singleAsset ? "nt-asset-item-context-menu-paper" : undefined}
       >
         <li className="nt-menu-group-header title" role="presentation">
           {t("screen_editor.selectedItems", { count: selectedAssetIds.length })}

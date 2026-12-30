@@ -1,0 +1,248 @@
+@layer nt.editors {
+  .nt-tutorials-page {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: 100%;
+    background: var(--nt-color-surface);
+    color: var(--nt-color-text);
+    overflow: hidden;
+  }
+
+  .nt-tutorials-page .tut-body {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    grid-template-columns: 320px 1fr;
+  }
+
+  .nt-tutorials-page .tut-sidebar {
+    border-right: 1px solid var(--nt-color-divider);
+    overflow-y: auto;
+    padding: var(--nt-space-xl);
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-lg);
+  }
+
+  .nt-tutorials-page .tut-sidebar > * {
+    flex-shrink: 0;
+  }
+
+  .nt-tutorials-page .tut-sidebar .sidebar-label {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.4;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--nt-color-text-disabled);
+  }
+
+  .nt-tutorials-page .tut-main {
+    overflow-y: auto;
+    padding: var(--nt-space-xxxl);
+  }
+
+  .nt-tutorials-page .tut-main .stage {
+    max-width: 920px;
+    margin: 0 auto;
+  }
+
+  .nt-tutorials-page .tut-player {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    border-radius: var(--nt-radius-lg);
+    overflow: hidden;
+    border: 1px solid var(--nt-color-divider);
+    background: var(--nt-color-scrim-strong);
+    box-shadow: var(--nt-shadow-xl);
+  }
+
+  .nt-tutorials-page .tut-play {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    background: transparent;
+    color: var(--nt-color-primary-contrast);
+    cursor: pointer;
+    transition: background-color var(--nt-motion-fast);
+  }
+
+  .nt-tutorials-page .tut-play:hover {
+    background: var(--nt-color-scrim-soft);
+  }
+
+  .nt-tutorials-page .tut-play svg {
+    width: calc(var(--nt-space-xxxl) * 2);
+    height: calc(var(--nt-space-xxxl) * 2);
+    border-radius: var(--nt-radius-circle);
+    background: var(--nt-color-scrim);
+    padding: var(--nt-space-md);
+  }
+
+  .nt-tutorials-page .tut-meta {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-sm);
+    margin-top: calc(var(--nt-space-xl) + var(--nt-space-xs));
+  }
+
+  .nt-tutorials-page .tut-meta .pill {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.4;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    padding: var(--nt-space-micro) var(--nt-space-md);
+    border-radius: var(--nt-radius-pill);
+    color: var(--nt-color-primary-contrast);
+  }
+
+  .nt-tutorials-page .tut-meta .dur {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-label);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-tutorials-page .tut-title {
+    margin: var(--nt-space-md) 0 0;
+    letter-spacing: -0.012em;
+  }
+
+  .nt-tutorials-page .tut-desc {
+    margin: var(--nt-space-md) 0 0;
+    font-size: var(--nt-font-size-body);
+    line-height: 1.6;
+    color: var(--nt-color-text-secondary);
+    max-width: 680px;
+  }
+
+  .nt-tutorials-page .tut-learn {
+    margin-top: var(--nt-space-xxl);
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-md);
+  }
+
+  .nt-tutorials-page .tut-learn ul {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-sm);
+  }
+
+  .nt-tutorials-page .tut-learn li {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--nt-space-xs);
+    font-size: var(--nt-font-size-body);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-tutorials-page .tut-learn li svg {
+    --nt-icon-size: var(--nt-icon-size-md);
+    margin-top: var(--nt-space-micro);
+    flex-shrink: 0;
+    color: var(--nt-color-success);
+  }
+
+  .nt-tutorials-page .tut-task {
+    margin-top: var(--nt-space-xxl);
+  }
+
+  .nt-tutorials-page .tut-task-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: var(--nt-space-lg);
+    margin-top: var(--nt-space-md);
+  }
+
+  .nt-tutorials-page .tut-task-grid p {
+    margin: var(--nt-space-xs) 0 0;
+    font-size: var(--nt-font-size-label);
+    line-height: 1.5;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-tutorials-page .tut-cta {
+    display: flex;
+    gap: var(--nt-space-sm);
+    margin-top: var(--nt-space-xxxl);
+    flex-wrap: wrap;
+  }
+
+  @media (max-width: 899.95px) {
+    .nt-tutorials-page .tut-body {
+      display: flex;
+      flex-direction: column;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+
+    .nt-tutorials-page .tut-sidebar {
+      order: 2;
+      border-right: none;
+      border-top: 1px solid var(--nt-color-divider);
+      overflow: visible;
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+      align-items: start;
+      padding: var(--nt-space-lg);
+      gap: var(--nt-space-md);
+    }
+
+    .nt-tutorials-page .tut-sidebar .sidebar-label {
+      grid-column: 1 / -1;
+    }
+
+    .nt-tutorials-page .tut-main {
+      order: 1;
+      overflow: visible;
+      padding: var(--nt-space-lg);
+    }
+
+    .nt-tutorials-page .tut-player {
+      box-shadow: none;
+    }
+
+    .nt-tutorials-page .tut-meta {
+      margin-top: var(--nt-space-lg);
+    }
+
+    .nt-tutorials-page .tut-learn {
+      margin-top: var(--nt-space-xl);
+    }
+
+    .nt-tutorials-page .tut-task {
+      margin-top: var(--nt-space-xl);
+    }
+
+    .nt-tutorials-page .tut-task-grid {
+      grid-template-columns: 1fr;
+      gap: var(--nt-space-md);
+    }
+
+    .nt-tutorials-page .tut-cta {
+      margin-top: var(--nt-space-xl);
+    }
+
+    .nt-tutorials-page .tut-cta > button {
+      flex: 1;
+      min-height: var(--nt-control-height-xl);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-tutorials-page .tut-play {
+      transition: none;
+    }
+  }
+}

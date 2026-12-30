@@ -1,0 +1,57 @@
+@layer nt.editors {
+  .compositor-stage {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    background: var(--nt-color-bg);
+    --checker: var(--nt-color-surface-overlay);
+  }
+
+  .compositor-stage .stage-box {
+    position: relative;
+    background-color: var(--nt-color-bg);
+    background-image:
+      linear-gradient(45deg, var(--checker) 25%, transparent 25%),
+      linear-gradient(-45deg, var(--checker) 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, var(--checker) 75%),
+      linear-gradient(-45deg, transparent 75%, var(--checker) 75%);
+    background-size: 16px 16px;
+    background-position: 0 0, 0 8px, 8px -8px, -8px 0;
+    box-shadow: var(--nt-shadow-md);
+    touch-action: none;
+  }
+
+  .compositor-stage .preview-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+
+  .compositor-stage .gizmo {
+    position: absolute;
+    inset: 0;
+    overflow: visible;
+    pointer-events: none;
+  }
+
+  .compositor-stage .gizmo .outline {
+    fill: none;
+    stroke: var(--nt-color-primary);
+    stroke-width: 1.5;
+  }
+
+  .compositor-stage .gizmo .handle {
+    fill: var(--nt-color-surface);
+    stroke: var(--nt-color-primary);
+    stroke-width: 1.5;
+  }
+
+  .compositor-stage .gizmo .rotate-line {
+    stroke: var(--nt-color-primary);
+    stroke-width: 1.5;
+  }
+}

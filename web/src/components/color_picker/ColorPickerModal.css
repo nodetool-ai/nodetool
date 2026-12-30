@@ -2,4 +2,161 @@
   .nt-web-color-picker-modal-527166-sx-1 {
     min-width: 80px;
   }
+
+  /* Falls between commandMenu (9999) and popover (10001). */
+  .nt-color-picker-modal .modal-overlay {
+    position: fixed;
+    inset: 0;
+    background-color: var(--nt-color-scrim);
+    backdrop-filter: blur(4px);
+    z-index: 10000;
+  }
+
+  .nt-color-picker-modal .modal-content {
+    background-color: var(--nt-color-surface);
+    border-radius: var(--nt-radius-xl);
+    border: 1px solid var(--nt-color-divider);
+    box-shadow: var(--nt-shadow-xl);
+    width: 90%;
+    max-width: 720px;
+    max-height: 90vh;
+    overflow: hidden;
+  }
+
+  .nt-color-picker-modal .modal-header {
+    justify-content: space-between;
+    padding: var(--nt-space-lg) var(--nt-space-xl);
+    border-bottom: 1px solid var(--nt-color-divider);
+    background-color: var(--nt-color-bg);
+  }
+
+  .nt-color-picker-modal .modal-title {
+    font-size: var(--nt-font-size-body);
+    font-weight: 600;
+    color: var(--nt-color-text);
+  }
+
+  .nt-color-picker-modal .header-actions {
+    gap: var(--nt-space-md);
+  }
+
+  .nt-color-picker-modal .modal-body {
+    flex: 1;
+    overflow: hidden;
+  }
+
+  .nt-color-picker-modal .picker-section {
+    flex: 0 0 320px;
+    padding: var(--nt-space-xl);
+    gap: var(--nt-space-xl);
+    border-right: 1px solid var(--nt-color-divider);
+    overflow: auto;
+  }
+
+  .nt-color-picker-modal .tabs-section {
+    flex: 1;
+    overflow: hidden;
+  }
+
+  .nt-color-picker-modal .tab-content {
+    flex: 1;
+    padding: var(--nt-space-xl);
+    overflow: auto;
+  }
+
+  .nt-color-picker-modal .color-preview {
+    gap: var(--nt-space-md);
+    margin-top: var(--nt-space-md);
+  }
+
+  .nt-color-picker-modal .preview-swatch {
+    flex: 1;
+    height: 48px;
+    border-radius: var(--nt-radius-lg);
+    border: 1px solid var(--nt-color-divider);
+    cursor: pointer;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .nt-color-picker-modal .preview-swatch-bg {
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(45deg, var(--nt-color-overlay-strong) 25%, transparent 25%),
+      linear-gradient(-45deg, var(--nt-color-overlay-strong) 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, var(--nt-color-overlay-strong) 75%),
+      linear-gradient(-45deg, transparent 75%, var(--nt-color-overlay-strong) 75%);
+    background-size: 8px 8px;
+    background-position: 0 0, 0 4px, 4px -4px, -4px 0;
+  }
+
+  .nt-color-picker-modal .preview-swatch-color {
+    position: absolute;
+    inset: 0;
+  }
+
+  .nt-color-picker-modal .preview-label {
+    font-size: var(--nt-font-size-caption);
+    font-weight: 600;
+    position: relative;
+    z-index: var(--nt-z-raised);
+  }
+
+  .nt-color-picker-modal .copy-feedback {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background-color: var(--nt-color-scrim-strong);
+    border-radius: var(--nt-radius-sm);
+    padding: var(--nt-space-xs) var(--nt-space-md);
+    color: var(--nt-color-primary-contrast);
+    font-size: var(--nt-font-size-caption);
+    gap: var(--nt-space-xs);
+  }
+
+  .nt-color-picker-modal .modal-footer {
+    justify-content: space-between;
+    padding: var(--nt-space-lg) var(--nt-space-xl);
+    border-top: 1px solid var(--nt-color-divider);
+    background-color: var(--nt-color-bg);
+  }
+
+  .nt-color-picker-modal .footer-actions {
+    gap: var(--nt-space-md);
+  }
+
+  @media (max-width: 599.95px) {
+    .nt-color-picker-modal .modal-content {
+      width: 100%;
+      max-height: 100%;
+      border-radius: 0;
+      border: none;
+    }
+
+    .nt-color-picker-modal .modal-body {
+      flex-direction: column;
+      overflow: auto;
+    }
+
+    .nt-color-picker-modal .picker-section {
+      flex: 0 0 auto;
+      width: 100%;
+      border-right: none;
+      border-bottom: 1px solid var(--nt-color-divider);
+      padding: var(--nt-space-lg);
+      overflow: visible;
+    }
+
+    .nt-color-picker-modal .tabs-section {
+      flex: 0 0 auto;
+      overflow: visible;
+    }
+
+    .nt-color-picker-modal .tab-content {
+      padding: var(--nt-space-lg);
+      overflow: visible;
+    }
+  }
 }

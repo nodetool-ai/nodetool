@@ -2,4 +2,8 @@
   .nt-web-model3-dsurface-1e347e-sx-1 {
     min-height: 0;
   }
+
+  .nt-web-model3-dsurface-1e347e-sx-1[data-hidden="true"] {
+    display: none;
+  }
 }

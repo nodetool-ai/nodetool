@@ -1,6 +1,5 @@
 import { memo, useState, useCallback, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { DeleteOutlineIcon as DeleteIcon, ExtensionOutlinedIcon, LoginIcon, LinkOffIcon, OpenInNewIcon, ShieldIcon } from "@nodetool-ai/ui/icons";
 
 import useSecretsStore from "../../stores/SecretsStore";
@@ -26,9 +25,7 @@ import {
   EmptyState,
   CollapsibleSection,
   SectionHeader,
-  BORDER_RADIUS,
-  SPACING,
-  getSpacingPx
+  SPACING
 } from "../ui_primitives";
 import { ConfirmDialog } from "../ui_primitives";
 import AntigravityCard from "./AntigravityCard";
@@ -125,7 +122,6 @@ const ApiKeyProviderCard = memo(function ApiKeyProviderCard({
   onConnect,
   onManage
 }: ProviderCardProps) {
-  const theme = useTheme();
   const { t, i18n } = useTranslation();
   const oauth = useOAuthConnection(meta.oauth ?? null);
   const { credit } = useProviderCredit(
@@ -215,7 +211,7 @@ const ApiKeyProviderCard = memo(function ApiKeyProviderCard({
       component="article"
       aria-label={meta.name}
       gap={SPACING.sm}
-      sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-apikeys-tab-0f221c-sx-1"
+      className="nt-web-apikeys-tab-0f221c-sx-1"
     >
       <FlexRow
         align="center"
@@ -231,22 +227,18 @@ const ApiKeyProviderCard = memo(function ApiKeyProviderCard({
           <FlexRow
             align="center"
             justify="center"
-            sx={{ width: PROVIDER_ICON_CHIP_PX, height: PROVIDER_ICON_CHIP_PX, minWidth: PROVIDER_ICON_CHIP_PX, backgroundColor: theme.vars.palette.background.default }} className="nt-web-apikeys-tab-0f221c-sx-3"
+            className="nt-web-apikeys-tab-0f221c-sx-3"
           >
             {meta.icon ? (
               <Box
                 component="img"
                 src={meta.icon}
                 alt=""
-                sx={{
-                  width: PROVIDER_ICON_GLYPH_PX,
-                  height: PROVIDER_ICON_GLYPH_PX,
-                  objectFit: "contain",
-                  ...(meta.mono &&
-                    theme.applyStyles("dark", {
-                      filter: "invert(1)"
-                    }))
-                }}
+                className={
+                  meta.mono
+                    ? "nt-apikeys-provider-glyph nt-apikeys-provider-glyph--mono"
+                    : "nt-apikeys-provider-glyph"
+                }
               />
             ) : (
               <Text size="normal" weight={600}>
@@ -263,17 +255,13 @@ const ApiKeyProviderCard = memo(function ApiKeyProviderCard({
               <FlexRow align="center" gap={SPACING.xs}>
                 <span
                   aria-hidden
-                  style={{
-                    width: STATUS_DOT_PX,
-                    height: STATUS_DOT_PX,
-                    borderRadius: BORDER_RADIUS.circle,
-                    backgroundColor:
-                      isConnected || isUnavailable
-                        ? theme.vars.palette[isUnavailable ? "warning" : "success"]
-                            .main
-                        : theme.vars.palette.text.secondary,
-                    display: "inline-block"
-                  }}
+                  className={`nt-apikeys-status-dot ${
+                    isUnavailable
+                      ? "nt-apikeys-status-dot--unavailable"
+                      : isConnected
+                        ? "nt-apikeys-status-dot--connected"
+                        : "nt-apikeys-status-dot--disconnected"
+                  }`}
                 />
                 <Caption
                   size="smaller"
@@ -313,7 +301,7 @@ const ApiKeyProviderCard = memo(function ApiKeyProviderCard({
           align="center"
           gap={SPACING.sm}
           wrap
-          sx={{ justifyContent: { xs: "flex-start", sm: "flex-end" } }} className="nt-web-apikeys-tab-0f221c-sx-7"
+          className="nt-web-apikeys-tab-0f221c-sx-7"
         >
           {meta.oauth &&
             (oauth.isConnected ? (
@@ -395,12 +383,7 @@ const ApiKeyProviderCard = memo(function ApiKeyProviderCard({
       {(isUnavailable || (hasKey && creditText)) && (
         <FlexColumn
           gap={SPACING.xs}
-          sx={{
-            pl: {
-              xs: SPACING.none,
-              sm: `calc(${PROVIDER_ICON_CHIP_PX}px + ${getSpacingPx(SPACING.lg)})`
-            }
-          }}
+          className="nt-apikeys-card-notices"
         >
           {isUnavailable && (
             <Caption
@@ -471,10 +454,6 @@ const SectionTitle = memo(function SectionTitle({
 //  Constants
 /* ------------------------------------------------------------------ */
 
-const PROVIDER_ICON_CHIP_PX = 36;
-const PROVIDER_ICON_GLYPH_PX = 20;
-const STATUS_DOT_PX = 6;
-
 // Web search keys live under Integrations > Search provider, so this tab
 // lists only what makes something. GPU rental (compute) folds into the
 // collapsed "Services and advanced" group.
@@ -507,10 +486,9 @@ const SECTION_TITLE_KEYS = {
 
 /** "ComfyUI on this computer" as one row of the media list. */
 const LocalComfyRow = memo(function LocalComfyRow() {
-  const theme = useTheme();
   return (
     <Box
-      sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-apikeys-tab-0f221c-sx-11"
+      className="nt-web-apikeys-tab-0f221c-sx-11"
     >
       <LocalComfyConnect />
     </Box>
@@ -527,7 +505,6 @@ const OnThisComputerSection = memo(function OnThisComputerSection({
 }: {
   search: string;
 }) {
-  const theme = useTheme();
   const { t } = useTranslation();
   // The cloud has no model caches to fill (see LOCAL_ONLY_PAGES in PageSurface).
   const showLocalModels =
@@ -559,16 +536,18 @@ const OnThisComputerSection = memo(function OnThisComputerSection({
             )}
           </Text>
           <FlexColumn
-            sx={{ border: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.paper }} className="nt-web-apikeys-tab-0f221c-sx-13"
+            className="nt-web-apikeys-tab-0f221c-sx-13"
           >
             {showLocalModels && (
               <FlexRow
                 align="center"
                 gap={SPACING.lg}
                 wrap
-                sx={{ borderBottom: showBrowserExtension
-                    ? `1px solid ${theme.vars.palette.divider}`
-                    : 0 }} className="nt-web-apikeys-tab-0f221c-sx-14"
+                className={
+                  showBrowserExtension
+                    ? "nt-web-apikeys-tab-0f221c-sx-14 nt-apikeys-local-models-row--divided"
+                    : "nt-web-apikeys-tab-0f221c-sx-14"
+                }
               >
                 <FlexColumn className="nt-web-apikeys-tab-0f221c-sx-15" gap={SPACING.micro}>
                   <Text>{t("i18n-cont-settings-01.apiKeys.localModels.title")}</Text>
@@ -603,9 +582,11 @@ const OnThisComputerSection = memo(function OnThisComputerSection({
                     <FlexRow align="center" gap={SPACING.xs}>
                       <Box
                         aria-hidden
-                        sx={{ width: STATUS_DOT_PX, height: STATUS_DOT_PX, bgcolor: extensionConnected
-                            ? "success.main"
-                            : "text.disabled" }} className="nt-web-apikeys-tab-0f221c-sx-18"
+                        className={`nt-web-apikeys-tab-0f221c-sx-18 ${
+                          extensionConnected
+                            ? "nt-apikeys-ext-dot--connected"
+                            : "nt-apikeys-ext-dot--disconnected"
+                        }`}
                       />
                       <Caption size="small" color="secondary">
                         {extensionLoading
@@ -654,7 +635,6 @@ const DefaultModelsSection = memo(function DefaultModelsSection({
   search: string;
   activeAnchor?: string | null;
 }) {
-  const theme = useTheme();
   const { t } = useTranslation();
   const configuredCount = useModelPreferencesStore(
     (state) => Object.keys(state.defaults).length
@@ -688,7 +668,7 @@ const DefaultModelsSection = memo(function DefaultModelsSection({
         )}
       </Text>
       <Box
-        sx={{ border: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.paper }} className="nt-web-apikeys-tab-0f221c-sx-19"
+        className="nt-web-apikeys-tab-0f221c-sx-19"
       >
         <CollapsibleSection
           title={
@@ -741,7 +721,6 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
   activeAnchor = null,
   showCustomProviders = true
 }: APIKeysTabContentProps) {
-  const theme = useTheme();
   const { t, i18n } = useTranslation();
   const secrets = useSecretsStore((state) => state.secrets);
   const safeSecrets = useMemo(() => secrets ?? [], [secrets]);
@@ -1144,7 +1123,7 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
             </Caption>
           </Text>
           <FlexColumn
-            sx={{ border: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.paper }} className="nt-web-apikeys-tab-0f221c-sx-13"
+            className="nt-web-apikeys-tab-0f221c-sx-13"
           >
             {connected.map(({ secret, meta }) => (
               <ProviderCard
@@ -1247,7 +1226,7 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
                     onToggle={setAdvancedOpen}
                   >
                     <FlexColumn
-                      sx={{ border: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.paper }} className="nt-web-apikeys-tab-0f221c-sx-13"
+                      className="nt-web-apikeys-tab-0f221c-sx-13"
                     >
                       {renderRows()}
                     </FlexColumn>
@@ -1262,7 +1241,7 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
                     count={allInSection.length}
                   />
                   <FlexColumn
-                    sx={{ border: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.paper }} className="nt-web-apikeys-tab-0f221c-sx-13"
+                    className="nt-web-apikeys-tab-0f221c-sx-13"
                   >
                     {withLocalComfy && localComfyAt === 0 && (
                       <LocalComfyRow />
@@ -1430,7 +1409,7 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
                 {editingSecret.is_configured && (
                   <FlexColumn
                     gap={SPACING.sm}
-                    sx={{ borderTop: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-apikeys-tab-0f221c-sx-23"
+                    className="nt-web-apikeys-tab-0f221c-sx-23"
                   >
                     <FlexRow
                       align="center"
@@ -1514,23 +1493,22 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
 /* ------------------------------------------------------------------ */
 
 export const SecurityNotice = memo(function SecurityNotice() {
-  const theme = useTheme();
   const { t } = useTranslation();
   return (
     <Card
       variant="outlined"
       padding="normal"
-      sx={{ border: `1px solid ${theme.vars.palette.divider}`, backgroundColor: `rgba(${theme.vars.palette.success.mainChannel} / 0.06)` }} className="nt-web-apikeys-tab-0f221c-sx-25"
+      className="nt-web-apikeys-tab-0f221c-sx-25"
     >
       <FlexRow align="flex-start" gap={SPACING.xs}>
         <ShieldIcon
-          sx={{ color: theme.vars.palette.success.main, marginTop: theme.spacing(SPACING.micro) }} className="nt-web-apikeys-tab-0f221c-sx-26"
+          className="nt-web-apikeys-tab-0f221c-sx-26"
         />
         <FlexColumn className="nt-web-apikeys-tab-0f221c-sx-27">
           <Text size="small">{t("i18n-cont-settings-01.apiKeys.secretsSafe")}</Text>
           <Caption
             size="smaller"
-            sx={{ marginTop: theme.spacing(SPACING.micro) }} className="nt-web-apikeys-tab-0f221c-sx-6"
+            className="nt-web-apikeys-tab-0f221c-sx-6 nt-apikeys-security-desc"
           >
             {t("i18n-cont-settings-01.apiKeys.secretsSafeDescription")}
           </Caption>
@@ -1547,7 +1525,7 @@ export const SecurityNotice = memo(function SecurityNotice() {
                 "noopener,noreferrer"
               )
             }
-            sx={{ marginTop: theme.spacing(SPACING.xs) }} className="nt-web-apikeys-tab-0f221c-sx-28"
+            className="nt-web-apikeys-tab-0f221c-sx-28"
           >
           {t("i18n-cont-settings-01.apiKeys.learnMore")}
           </EditorButton>

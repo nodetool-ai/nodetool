@@ -346,7 +346,7 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
                 density="compact"
                 variant={isCompareMode ? "contained" : "text"}
                 onClick={handleToggleCompareMode}
-                sx={{ color: isCompareMode ? undefined : "text.secondary" }} className="nt-web-version-history-panel-d91aba-sx-2"
+                className={`nt-web-version-history-panel-d91aba-sx-2${isCompareMode ? "" : " nt-version-history-compare-inactive"}`}
               >
                 <CompareIcon className="nt-web-version-history-panel-d91aba-sx-3" />
                 {t("versionHistory.compare")}

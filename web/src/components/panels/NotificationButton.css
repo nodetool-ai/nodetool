@@ -10,12 +10,39 @@
     width: 6px;
   }
 
+  .nt-web-notification-button-cdf921-sx-1::-webkit-scrollbar-thumb {
+    background-color: var(--nt-color-scroll-thumb);
+    border-radius: var(--nt-radius-sm);
+  }
+
   .nt-web-notification-button-cdf921-sx-2 {
     padding: var(--nt-space-md);
     margin-bottom: var(--nt-space-sm);
     border-radius: var(--nt-radius-md);
     transition: all var(--nt-motion-normal) ease;
     position: relative;
+    background-color: var(--nt-color-surface);
+    border-left: 3px solid var(--nt-color-divider);
+  }
+
+  .nt-web-notification-button-cdf921-sx-2:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-web-notification-button-cdf921-sx-2.notification-type-error {
+    border-left-color: var(--nt-color-error);
+  }
+
+  .nt-web-notification-button-cdf921-sx-2.notification-type-warning {
+    border-left-color: var(--nt-color-warning);
+  }
+
+  .nt-web-notification-button-cdf921-sx-2.notification-type-success {
+    border-left-color: var(--nt-color-success);
+  }
+
+  .nt-web-notification-button-cdf921-sx-2.notification-type-info {
+    border-left-color: var(--nt-color-info);
   }
 
   .nt-web-notification-button-cdf921-sx-3 {

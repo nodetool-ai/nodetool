@@ -24,6 +24,7 @@
 
   .nt-web-local-comfy-connect-d5b221-sx-6 {
     padding: var(--nt-space-xl);
+    background-color: var(--nt-color-surface);
   }
 
   .nt-web-local-comfy-connect-d5b221-sx-7 {
@@ -31,9 +32,22 @@
     height: 42px;
     min-width: 42px;
     border-radius: var(--nt-radius-lg);
+    background-color: var(--nt-color-bg);
   }
 
   .nt-web-local-comfy-connect-d5b221-sx-8 {
     line-height: 1.5;
+  }
+
+  .nt-comfy-icon--error {
+    color: var(--nt-color-error);
+  }
+
+  .nt-comfy-icon--success {
+    color: var(--nt-color-success);
+  }
+
+  .nt-comfy-icon--muted {
+    color: var(--nt-color-text-secondary);
   }
 }

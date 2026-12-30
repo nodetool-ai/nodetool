@@ -1,6 +1,5 @@
 import React, { memo, useCallback, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { OpenInNewIcon, CheckCircleIcon, ExtensionOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { Card, Caption, Chip, EditorButton, FlexColumn, FlexRow, Text, TextLink, SPACING } from "../../ui_primitives";
 import useNodePacksStore from "../../../stores/NodePacksStore";
@@ -15,7 +14,6 @@ import {
 import "./EngineGuide.css";
 
 const EngineCard: React.FC<{ engine: OnboardingEngine }> = ({ engine }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
   const statusChip = engine.separateInstallUrl ? (
     <Chip label={t("i18n-next70.engineGuide.separateApp")} compact variant="outlined" />
@@ -27,7 +25,7 @@ const EngineCard: React.FC<{ engine: OnboardingEngine }> = ({ engine }) => {
     <Card
       variant="outlined"
       padding="normal"
-      sx={{ border: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.paper }} className="nt-web-engine-guide-b7d5c3-sx-1"
+      className="nt-web-engine-guide-b7d5c3-sx-1"
     >
       <FlexColumn gap={SPACING.xs} fullHeight>
         <FlexRow gap={SPACING.xs} align="center" justify="space-between">
@@ -36,7 +34,7 @@ const EngineCard: React.FC<{ engine: OnboardingEngine }> = ({ engine }) => {
           </Text>
           {statusChip}
         </FlexRow>
-        <Caption sx={{ color: theme.vars.palette.primary.main }}>
+        <Caption className="nt-web-engine-guide-tagline">
           {t(`i18n-next70.engineGuide.engines.${engine.id}.tagline`)}
         </Caption>
         <Caption className="nt-web-engine-guide-b7d5c3-sx-2">
@@ -79,7 +77,6 @@ const EngineCard: React.FC<{ engine: OnboardingEngine }> = ({ engine }) => {
 };
 
 const NodePackRow: React.FC<{ pack: OnboardingNodePack }> = ({ pack }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
   // Select primitives only — deriving a new array inside the selector would
   // change the snapshot on every render and loop useSyncExternalStore.
@@ -104,7 +101,7 @@ const NodePackRow: React.FC<{ pack: OnboardingNodePack }> = ({ pack }) => {
       gap={SPACING.md}
       align="center"
       justify="space-between"
-      sx={{ border: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.paper }} className="nt-web-engine-guide-b7d5c3-sx-7"
+      className="nt-web-engine-guide-b7d5c3-sx-7"
     >
       <FlexColumn gap={SPACING.micro} className="nt-web-engine-guide-b7d5c3-sx-8">
         <Text size="small" weight={600}>
@@ -117,7 +114,7 @@ const NodePackRow: React.FC<{ pack: OnboardingNodePack }> = ({ pack }) => {
       {isInstalled ? (
         <FlexRow gap={SPACING.micro} align="center" className="nt-web-engine-guide-b7d5c3-sx-10">
           <CheckCircleIcon
-            sx={{ color: theme.vars.palette.success.main }} className="nt-web-engine-guide-b7d5c3-sx-11"
+            className="nt-web-engine-guide-b7d5c3-sx-11"
           />
           <Caption color="secondary">
             {t("i18n-next70.engineGuide.installed")}
@@ -143,7 +140,6 @@ const NodePackRow: React.FC<{ pack: OnboardingNodePack }> = ({ pack }) => {
 };
 
 const EngineGuide: React.FC = () => {
-  const theme = useTheme();
   const { t } = useTranslation();
   const { available, refresh } = useNodePacksStore(
     useShallow((state) => ({
@@ -209,7 +205,7 @@ const EngineGuide: React.FC = () => {
           ))}
         </FlexColumn>
         {!available && (
-          <Caption sx={{ color: theme.vars.palette.text.secondary }} className="nt-web-engine-guide-b7d5c3-sx-3">
+          <Caption className="nt-web-engine-guide-b7d5c3-sx-3 nt-web-engine-guide-browser-note">
             {t("i18n-next70.engineGuide.browserDescription")}
           </Caption>
         )}

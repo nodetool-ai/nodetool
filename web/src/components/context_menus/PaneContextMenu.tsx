@@ -34,6 +34,7 @@ import {
   CONSTANT_NODE_OPTIONS,
   INPUT_NODE_OPTIONS
 } from "./paneNodeOptions";
+import "./PaneContextMenu.css";
 
 const PaneContextMenu: React.FC = () => {
   const { t } = useTranslation();
@@ -300,7 +301,7 @@ const PaneContextMenu: React.FC = () => {
             className: "context-menu pane-context-menu"
           }
         }}
-        paperSx={{ width: "240px" }}
+        paperClassName="nt-pane-context-menu-paper"
       >
         <ContextMenuItem
           onClick={handlePasteAndClose}

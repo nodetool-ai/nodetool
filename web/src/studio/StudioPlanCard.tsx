@@ -8,7 +8,6 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useTheme } from "@mui/material/styles";
 import { AutoAwesomeRoundedIcon, CheckRoundedIcon, EditOutlinedIcon, MovieRoundedIcon } from "@nodetool-ai/ui/icons";
 import { AlertBanner, Box, Card, Chip, EditorButton, FlexColumn, FlexRow, MagicGenerationFill, ResponsiveImage, SPACING, StatusPill, Text, ToggleGroup, ToggleOption, Tooltip } from "../components/ui_primitives";
 import { VIDEO_FORMATS, videoFormatById } from "../components/setup/video/formats";
@@ -65,7 +64,6 @@ export const StudioPlanCard = ({
   onOpenEditor,
   onAssembleTimeline
 }: StudioPlanCardProps) => {
-  const theme = useTheme();
   const lookRef = useRef<HTMLDivElement | null>(null);
   const autoDirectedRef = useRef(false);
   const loadState = useStoryboardServerSync(boardId);
@@ -172,7 +170,7 @@ export const StudioPlanCard = ({
     <Card
       variant="outlined"
       padding="none"
-      sx={{ backgroundColor: theme.vars.palette.background.paper }} className="nt-web-studio-plan-card-1f3615-sx-1"
+      className="nt-web-studio-plan-card-1f3615-sx-1"
     >
       {/* Card header */}
       <FlexRow
@@ -254,14 +252,7 @@ export const StudioPlanCard = ({
                 type="button"
                 onClick={step.onClick}
                 aria-current={step.active ? "step" : undefined}
-                sx={{ fontSize: theme.typography.caption.fontSize, fontWeight: step.active ? 500 : 400, backgroundColor: step.active
-                    ? `color-mix(in srgb, ${theme.vars.palette.primary.main} 14%, transparent)`
-                    : "transparent", color: step.active
-                    ? theme.vars.palette.primary.main
-                    : theme.vars.palette.text.secondary, "&:hover": {
-                    backgroundColor: theme.vars.palette.action.hover,
-                    color: theme.vars.palette.text.primary
-                  } }} className="nt-web-studio-plan-card-1f3615-sx-4"
+                className="nt-web-studio-plan-card-1f3615-sx-4"
               >
                 {step.done && <CheckRoundedIcon className="nt-web-studio-plan-card-1f3615-sx-5" />}
                 {step.label}
@@ -274,13 +265,13 @@ export const StudioPlanCard = ({
         {storyOpen && (
           <FlexColumn
             gap={SPACING.sm}
-            sx={{ borderTop: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-studio-plan-card-1f3615-sx-6"
+            className="nt-web-studio-plan-card-1f3615-sx-6"
           >
             <FlexRow align="center" justify="space-between">
               <Text
                 size="smaller"
                 color="secondary"
-                sx={{ fontFamily: "var(--font-mono)" }} className="nt-web-studio-plan-card-1f3615-sx-7"
+                className="nt-web-studio-plan-card-1f3615-sx-7"
               >
                 Story · format
               </Text>
@@ -305,15 +296,7 @@ export const StudioPlanCard = ({
                     type="button"
                     aria-pressed={selected}
                     onClick={() => setPickedFormatId(fmt.id)}
-                    sx={{ border: `1px solid ${
-                        selected
-                          ? theme.vars.palette.primary.main
-                          : theme.vars.palette.divider
-                      }`, backgroundColor: selected
-                        ? `color-mix(in srgb, ${theme.vars.palette.primary.main} 12%, transparent)`
-                        : theme.vars.palette.background.paper, "&:hover": {
-                        borderColor: theme.vars.palette.primary.main
-                      } }} className="nt-web-studio-plan-card-1f3615-sx-9"
+                    className="nt-web-studio-plan-card-1f3615-sx-9"
                   >
                     <Text size="small" weight={600}>
                       {fmt.title}
@@ -321,7 +304,7 @@ export const StudioPlanCard = ({
                     <Text
                       size="smaller"
                       color="secondary"
-                      sx={{ fontFamily: "var(--font-mono)" }}
+                      className="nt-studio-plan-mono"
                     >
                       {Math.round(fmt.durationMs / 1000)} s · {fmt.aspectRatio}{" "}
                       · {Math.min(8, fmt.beatCount)} shots
@@ -364,7 +347,8 @@ export const StudioPlanCard = ({
 
         {/* Shots filmstrip */}
         <Box
-          sx={{ gridTemplateColumns: `repeat(${Math.min(frameSlots.length, 8)}, minmax(0, 1fr))` }} className="nt-web-studio-plan-card-1f3615-sx-10"
+          style={{ gridTemplateColumns: `repeat(${Math.min(frameSlots.length, 8)}, minmax(0, 1fr))` }}
+          className="nt-web-studio-plan-card-1f3615-sx-10"
         >
           {frameSlots.map((shot, index) => {
             const generating =
@@ -380,9 +364,9 @@ export const StudioPlanCard = ({
                 type="button"
                 onClick={() => onOpenEditor(boardId)}
                 aria-label={`Open shot ${index + 1} in the editor`}
-                sx={{ aspectRatio: aspectCss(currentAspect), border: shot.keyframe
-                    ? 0
-                    : `1px dashed ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.action.hover }} className="nt-web-studio-plan-card-1f3615-sx-11"
+                style={{ aspectRatio: aspectCss(currentAspect) }}
+                data-has-keyframe={shot.keyframe ? "true" : undefined}
+                className="nt-web-studio-plan-card-1f3615-sx-11"
               >
                 {shot.keyframe ? (
                   <ResponsiveImage
@@ -394,9 +378,7 @@ export const StudioPlanCard = ({
                 {generating && <MagicGenerationFill />}
                 <Box
                   component="span"
-                  sx={{ backgroundColor:
-                      theme.vars.palette.c_scrim ??
-                      theme.vars.palette.common.black, color: theme.vars.palette.common.white, fontFamily: "var(--font-mono)", fontSize: theme.typography.caption.fontSize }} className="nt-web-studio-plan-card-1f3615-sx-13"
+                  className="nt-web-studio-plan-card-1f3615-sx-13"
                 >
                   {index + 1}
                 </Box>
@@ -416,12 +398,12 @@ export const StudioPlanCard = ({
         {boardEntities.length > 0 && (
           <FlexColumn
             gap={SPACING.sm}
-            sx={{ borderTop: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-studio-plan-card-1f3615-sx-6"
+            className="nt-web-studio-plan-card-1f3615-sx-6"
           >
             <Text
               size="smaller"
               color="secondary"
-              sx={{ fontFamily: "var(--font-mono)" }} className="nt-web-studio-plan-card-1f3615-sx-7"
+              className="nt-web-studio-plan-card-1f3615-sx-7"
             >
               References
             </Text>
@@ -434,13 +416,9 @@ export const StudioPlanCard = ({
                     component="button"
                     type="button"
                     onClick={() => onOpenEditor(boardId)}
-                    sx={{ border: `1px solid ${theme.vars.palette.divider}`, "&:hover": {
-                        borderColor: theme.vars.palette.primary.main
-                      } }} className="nt-web-studio-plan-card-1f3615-sx-14"
+                    className="nt-web-studio-plan-card-1f3615-sx-14"
                   >
-                    <Box
-                      sx={{ backgroundColor: theme.vars.palette.action.hover }} className="nt-web-studio-plan-card-1f3615-sx-15"
-                    >
+                    <Box className="nt-web-studio-plan-card-1f3615-sx-15">
                       {refImage ? (
                         <ResponsiveImage
                           locator={refImage}
@@ -468,12 +446,12 @@ export const StudioPlanCard = ({
         <FlexColumn
           ref={lookRef}
           gap={SPACING.sm}
-          sx={{ borderTop: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-studio-plan-card-1f3615-sx-6"
+          className="nt-web-studio-plan-card-1f3615-sx-6"
         >
           <Text
             size="smaller"
             color="secondary"
-            sx={{ fontFamily: "var(--font-mono)" }} className="nt-web-studio-plan-card-1f3615-sx-7"
+            className="nt-web-studio-plan-card-1f3615-sx-7"
           >
             Look
           </Text>
@@ -560,7 +538,7 @@ export const StudioPlanCard = ({
         align="center"
         gap={SPACING.sm}
         wrap
-        sx={{ borderTop: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-studio-plan-card-1f3615-sx-16"
+        className="nt-web-studio-plan-card-1f3615-sx-16"
       >
         {unpaintedShots.length > 0 && (
           <EditorButton
@@ -582,13 +560,8 @@ export const StudioPlanCard = ({
           startIcon={<EditOutlinedIcon />}
           disabled={directing}
           onClick={() => onOpenEditor(boardId)}
-          sx={
-            unpaintedShots.length > 0
-              ? {
-                  borderColor: theme.vars.palette.divider,
-                  color: theme.vars.palette.text.primary
-                }
-              : undefined
+          className={
+            unpaintedShots.length > 0 ? "nt-studio-plan-outlined-btn" : undefined
           }
         >
           Edit the shots
@@ -601,10 +574,7 @@ export const StudioPlanCard = ({
           disabled={directing || hasLookChanges || shots.length === 0}
           loading={assembling}
           onClick={() => onAssembleTimeline(boardId)}
-          sx={{
-            borderColor: theme.vars.palette.divider,
-            color: theme.vars.palette.text.primary
-          }}
+          className="nt-studio-plan-outlined-btn"
         >
           Open in timeline
         </EditorButton>

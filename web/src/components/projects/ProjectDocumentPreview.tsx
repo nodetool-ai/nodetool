@@ -10,9 +10,8 @@
 
 import { createContext, memo, useContext, useMemo, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 
-import { BORDER_RADIUS, Box, Caption, FlexColumn, FlexRow, ResponsiveImage, SPACING, SPACING_PX, getSpacingPx, MediaThumbnail, StatusDot } from "../ui_primitives";
+import { Box, Caption, FlexColumn, FlexRow, ResponsiveImage, SPACING, MediaThumbnail, StatusDot } from "../ui_primitives";
 import {
   trackTypeAccent,
   trackTypeMeta
@@ -22,9 +21,6 @@ import { colorForType } from "../../config/data_types";
 import { TYPE_COLOR, TYPE_GLYPH } from "../workspace/tabTypeIdentity";
 import type { ProjectDocument } from "./projectStatus";
 import "./ProjectDocumentPreview.css";
-
-/** Height of the media area, per the overview mockup's card geometry. */
-const PREVIEW_HEIGHT = 120;
 
 type Preview = NonNullable<ProjectDocument["preview"]>;
 type ScriptPreview = Extract<Preview, { kind: "script" }>;
@@ -40,16 +36,20 @@ const LINE_STATE_COLOR: Record<
   ScriptPreview["lines"][number]["state"],
   string
 > = {
-  voiced: "var(--palette-success-main)",
-  stale: "var(--palette-warning-main)",
-  draft: "var(--palette-text-disabled)"
+  voiced: "var(--nt-color-success)",
+  stale: "var(--nt-color-warning)",
+  draft: "var(--nt-color-text-disabled)"
 };
 
 const Frame = ({ children }: { children: ReactNode }) => {
   const fill = useContext(FillContext);
   return (
     <Box
-      sx={{ height: fill ? "100%" : `${PREVIEW_HEIGHT}px` }} className="nt-web-project-document-preview-2f69f3-sx-1"
+      className={
+        fill
+          ? "nt-web-project-document-preview-2f69f3-sx-1 nt-doc-preview-frame--fill"
+          : "nt-web-project-document-preview-2f69f3-sx-1 nt-doc-preview-frame--fixed"
+      }
     >
       {children}
     </Box>
@@ -64,18 +64,24 @@ const Montage = ({ count, children }: { count: number; children: ReactNode }) =>
   const lead = useContext(FillContext) && count > 2;
   return (
     <Box
-      sx={{ gridTemplateColumns: lead
+      style={{
+        gridTemplateColumns: lead
           ? `minmax(0, ${count - 1}fr) minmax(0, 1fr)`
-          : `repeat(${count}, minmax(0, 1fr))`, gridTemplateRows: lead
+          : `repeat(${count}, minmax(0, 1fr))`,
+        gridTemplateRows: lead
           ? `repeat(${count - 1}, minmax(0, 1fr))`
-          : "minmax(0, 1fr)", "& > :first-of-type": lead ? { gridRow: "1 / -1" } : undefined }} className="nt-web-project-document-preview-2f69f3-sx-2"
+          : "minmax(0, 1fr)"
+      }}
+      className={
+        lead
+          ? "nt-web-project-document-preview-2f69f3-sx-2 nt-doc-preview-montage--lead"
+          : "nt-web-project-document-preview-2f69f3-sx-2"
+      }
     >
       {children}
     </Box>
   );
 };
-
-const fillSx = { width: "100%", height: "100%" } as const;
 
 const Stills = ({ document }: { document: ProjectDocument }) => (
   <Frame>
@@ -87,7 +93,7 @@ const Stills = ({ document }: { document: ProjectDocument }) => (
           preferThumbnail
           alt=""
           fit="cover"
-          sx={fillSx}
+          className="nt-doc-preview-fill"
         />
       ))}
     </Montage>
@@ -101,7 +107,10 @@ const ShotPanels = ({ preview }: { preview: StoryboardPreview }) => {
   return (
     <Frame>
       <Box
-        sx={{ gridTemplateColumns: `repeat(${Math.min(shots.length, 2)}, minmax(0, 1fr))` }} className="nt-web-project-document-preview-2f69f3-sx-3"
+        style={{
+          gridTemplateColumns: `repeat(${Math.min(shots.length, 2)}, minmax(0, 1fr))`
+        }}
+        className="nt-web-project-document-preview-2f69f3-sx-3"
       >
         {shots.map((shot, index) => (
           <Box
@@ -112,7 +121,7 @@ const ShotPanels = ({ preview }: { preview: StoryboardPreview }) => {
               color="secondary"
               className="nt-web-project-document-preview-2f69f3-sx-5"
             >
-              <Box component="span" sx={{ color: TYPE_COLOR.storyboard }}>
+              <Box component="span" style={{ color: TYPE_COLOR.storyboard }}>
                 {index + 1}
               </Box>{" "}
               {shot.text}
@@ -139,7 +148,7 @@ const ScriptLines = ({ preview }: { preview: ScriptPreview }) => {
             gap={SPACING.md}
             className="nt-web-project-document-preview-2f69f3-sx-7"
           >
-            <StatusDot sx={{ bgcolor: LINE_STATE_COLOR[line.state] }} />
+            <StatusDot style={{ backgroundColor: LINE_STATE_COLOR[line.state] }} />
             {line.speaker && (
               <Box
                 component="span"
@@ -170,9 +179,6 @@ const ScriptLines = ({ preview }: { preview: ScriptPreview }) => {
 
 /** Where the faint time grid falls behind each lane, as a share of the span. */
 const GRID_STOPS = [0.25, 0.5, 0.75];
-
-/** Width of the track-name column; wide enough for "V1 Main" before it ellipsizes. */
-const TRACK_LABEL_WIDTH = `${SPACING_PX.xxxl * 2}px`;
 
 /**
  * The time the lanes cover. A cut with no duration recorded still has clips,
@@ -209,7 +215,6 @@ const CutFrames = ({
   preview: TimelinePreview;
   frames: NonNullable<TimelinePreview["frames"]>;
 }) => {
-  const theme = useTheme();
   const span = timelineSpan(preview);
   return (
     <Frame>
@@ -223,7 +228,7 @@ const CutFrames = ({
                 alt=""
                 aspectRatio="auto"
                 borderRadius={0}
-                sx={fillSx}
+                className="nt-doc-preview-fill"
               />
             ))}
           </Montage>
@@ -242,13 +247,10 @@ const CutFrames = ({
                   <Box
                     key={index}
                     data-testid="preview-clip"
-                    sx={{
+                    className="nt-doc-preview-cut-clip"
+                    style={{
                       ...clipBox(clip, span),
-                      borderRadius: BORDER_RADIUS.xs,
-                      bgcolor: trackTypeAccent(theme, track.type),
-                      // The gap keeps back-to-back clips readable as two.
-                      borderRight: "1px solid",
-                      borderColor: "background.paper"
+                      backgroundColor: trackTypeAccent(track.type)
                     }}
                   />
                 ))}
@@ -261,7 +263,6 @@ const CutFrames = ({
 };
 
 const TrackBars = ({ preview }: { preview: TimelinePreview }) => {
-  const theme = useTheme();
   const span = timelineSpan(preview);
   return (
     <Frame>
@@ -272,7 +273,7 @@ const TrackBars = ({ preview }: { preview: TimelinePreview }) => {
         className="nt-web-project-document-preview-2f69f3-sx-14"
       >
         {preview.tracks.map((track, trackIndex) => {
-          const accent = trackTypeAccent(theme, track.type);
+          const accent = trackTypeAccent(track.type);
           return (
             <FlexRow
               key={`${trackIndex}-${track.name}`}
@@ -283,9 +284,9 @@ const TrackBars = ({ preview }: { preview: TimelinePreview }) => {
               <FlexRow
                 align="center"
                 gap={SPACING.sm}
-                sx={{ flex: `0 0 ${TRACK_LABEL_WIDTH}` }} className="nt-web-project-document-preview-2f69f3-sx-7"
+                className="nt-web-project-document-preview-2f69f3-sx-7 nt-doc-preview-track-label"
               >
-                <StatusDot sx={{ bgcolor: accent }} />
+                <StatusDot style={{ backgroundColor: accent }} />
                 <Box
                   component="span"
                   title={track.name || trackTypeMeta(track.type).label}
@@ -295,13 +296,15 @@ const TrackBars = ({ preview }: { preview: TimelinePreview }) => {
                 </Box>
               </FlexRow>
               <Box
-                sx={{ bgcolor: `color-mix(in srgb, ${accent} 6%, transparent)` }} className="nt-web-project-document-preview-2f69f3-sx-17"
+                style={{ backgroundColor: `color-mix(in srgb, ${accent} 6%, transparent)` }}
+                className="nt-web-project-document-preview-2f69f3-sx-17"
               >
                 {GRID_STOPS.map((stop) => (
                   <Box
                     key={stop}
                     aria-hidden
-                    sx={{ left: `${stop * 100}%` }} className="nt-web-project-document-preview-2f69f3-sx-18"
+                    style={{ left: `${stop * 100}%` }}
+                    className="nt-web-project-document-preview-2f69f3-sx-18"
                   />
                 ))}
                 {span > 0 &&
@@ -309,12 +312,10 @@ const TrackBars = ({ preview }: { preview: TimelinePreview }) => {
                     <Box
                       key={index}
                       data-testid="preview-clip"
-                      sx={{
+                      className="nt-doc-preview-track-clip"
+                      style={{
                         ...clipBox(clip, span),
-                        minWidth: getSpacingPx(SPACING.xs),
-                        borderRadius: BORDER_RADIUS.xs,
-                        bgcolor: `color-mix(in srgb, ${accent} 32%, transparent)`,
-                        borderLeft: "2px solid",
+                        backgroundColor: `color-mix(in srgb, ${accent} 32%, transparent)`,
                         borderColor: accent,
                         // A hairline of lane colour between butted clips keeps
                         // back-to-back cuts readable as separate clips.
@@ -372,12 +373,7 @@ const GraphMiniature = ({ preview }: { preview: WorkflowPreview }) => {
         component="svg"
         viewBox={viewBox}
         aria-hidden
-        sx={{
-          display: "block",
-          ...fillSx,
-          "& .edge": { fill: "none", strokeWidth: 1.5, opacity: 0.7 },
-          "& .node": { fill: "var(--palette-background-paper)", strokeWidth: 1 }
-        }}
+        className="nt-doc-preview-graph"
       >
         {preview.edges.map(({ source, target }, index) => {
           const from = preview.nodes[source];
@@ -441,7 +437,8 @@ const GlyphPlaceholder = ({ document }: { document: ProjectDocument }) => (
       <Box
         component="span"
         aria-hidden
-        sx={{ color: TYPE_COLOR[document.type] }} className="nt-web-project-document-preview-2f69f3-sx-20"
+        style={{ color: TYPE_COLOR[document.type] }}
+        className="nt-web-project-document-preview-2f69f3-sx-20"
       >
         {TYPE_GLYPH[document.type]}
       </Box>

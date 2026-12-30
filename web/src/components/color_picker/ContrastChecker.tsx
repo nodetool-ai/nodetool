@@ -89,15 +89,13 @@ const ContrastChecker: React.FC<ContrastCheckerProps> = React.memo(({
 
       <div>
         <Text
-          className="contrast-ratio"
-          sx={{
-            color:
-              compliance.ratio >= 4.5
-                ? "success.main"
-                : compliance.ratio >= 3
-                  ? "warning.main"
-                  : "error.main"
-          }}
+          className={`contrast-ratio ${
+            compliance.ratio >= 4.5
+              ? "contrast-ratio--pass"
+              : compliance.ratio >= 3
+                ? "contrast-ratio--warn"
+                : "contrast-ratio--fail"
+          }`}
         >
           {compliance.ratio}:1
         </Text>

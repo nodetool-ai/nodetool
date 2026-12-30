@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useTheme } from "@mui/material/styles";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 
 import { useAssetById } from "../../serverState/useAssetById";
@@ -93,7 +92,6 @@ const ASSISTANT_WIDTH = 340;
  */
 const SvgSurface = ({ refId, mode, tab }: SvgSurfaceProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const queryClient = useQueryClient();
   const { data: asset, isLoading, error, refetch: refetchAsset } = useAssetById(refId);
   const setTabTitle = useWorkspaceTabsStore((state) => state.setTitle);
@@ -102,7 +100,7 @@ const SvgSurface = ({ refId, mode, tab }: SvgSurfaceProps) => {
   );
 
   const history = useMonacoHistory();
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const isMobile = useMediaQuery((t) => t.breakpoints.down("sm"));
   const [assistantOpen, setAssistantOpen] = useState(true);
   const [content, setContent] = useState<string | null>(null);
   const [savedContent, setSavedContent] = useState<string | null>(null);

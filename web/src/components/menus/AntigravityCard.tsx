@@ -1,5 +1,4 @@
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { trpc } from "../../lib/trpc";
 import ErrorBanner from "../support/ErrorBanner";
@@ -18,7 +17,6 @@ import "./AntigravityCard.css";
 const INSTALLATION_KEY = ["antigravity", "installation"] as const;
 
 export default function AntigravityCard() {
-  const theme = useTheme();
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const status = useQuery({
@@ -61,7 +59,7 @@ export default function AntigravityCard() {
       component="article"
       aria-label="Antigravity"
       gap={SPACING.lg}
-      sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-antigravity-card-255ec8-sx-1"
+      className="nt-web-antigravity-card-255ec8-sx-1"
     >
       <FlexRow align="center" gap={SPACING.md}>
         <Text>Antigravity</Text>

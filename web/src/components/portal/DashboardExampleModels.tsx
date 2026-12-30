@@ -19,8 +19,7 @@ import {
   ResponsiveImage,
   SPACING,
   TabGroup,
-  Text,
-  TYPOGRAPHY
+  Text
 } from "../ui_primitives";
 import {
   EXAMPLE_MODEL_PACKS,
@@ -139,7 +138,7 @@ const DashboardExampleModels = () => {
             return (
               <Card key={model.uri} variant="outlined">
                 <FlexColumn gap={SPACING.sm} fullHeight>
-                  <Text sx={TYPOGRAPHY.sans.label}>{model.name}</Text>
+                  <Text className="nt-example-model-title">{model.name}</Text>
                   <Caption color="secondary">{model.use}</Caption>
                   <ExampleNeedsPill needs={NO_EXAMPLE_NEEDS} />
                   <Caption>

@@ -1,11 +1,6 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import type { Theme } from "@mui/material/styles";
-import { useTheme } from "@mui/material/styles";
 import { AddOutlinedIcon } from "@nodetool-ai/ui/icons";
-import { memo, useMemo, useState, type ReactNode, type Ref } from "react";
+import { memo, useState, type ReactNode, type Ref } from "react";
 import {
-  BORDER_RADIUS,
   Caption,
   EditorButton,
   FlexColumn,
@@ -14,115 +9,15 @@ import {
   PageLayout,
   ResponsiveImage,
   SPACING,
-  TYPOGRAPHY,
   Text,
   ToggleGroup,
   ToggleOption,
-  TruncatedText,
-  getSpacingPx,
-  selectableTileStyles
+  TruncatedText
 } from "../ui_primitives";
-import { DashboardSearchBox, useSectionWrap } from "./dashboardChrome";
+import { DashboardSearchBox, SECTION_WRAP_CLASS } from "./dashboardChrome";
 import "./portalGallery.css";
 
 export type PortalScope = "all" | "mine" | "examples";
-
-export const portalGalleryStyles = (theme: Theme) =>
-  css({
-    paddingTop: getSpacingPx(SPACING.xxl),
-    paddingBottom: getSpacingPx(SPACING.xxxl),
-    ".portal-card": {
-      ...selectableTileStyles(theme),
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "stretch",
-      minWidth: 0,
-      textAlign: "left",
-      padding: 0,
-      background: theme.vars.palette.c_node_bg,
-      color: theme.vars.palette.text.primary,
-      cursor: "pointer",
-      overflow: "hidden",
-      "&.loading": {
-        cursor: "wait",
-        pointerEvents: "none"
-      }
-    },
-    ".portal-card-thumb": {
-      position: "relative",
-      display: "grid",
-      placeItems: "center",
-      width: "100%",
-      aspectRatio: "16 / 9",
-      background: theme.vars.palette.c_node_bg_group,
-      color: theme.vars.palette.primary.main,
-      overflow: "hidden",
-      img: {
-        width: "100%",
-        height: "100%",
-        objectFit: "cover"
-      }
-    },
-    ".portal-card-body": {
-      display: "flex",
-      flexDirection: "column",
-      gap: getSpacingPx(SPACING.xs),
-      flex: 1,
-      minWidth: 0,
-      width: "100%",
-      padding: getSpacingPx(SPACING.md)
-    },
-    ".portal-card-desc": {
-      ...TYPOGRAPHY.sans.caption,
-      color: theme.vars.palette.text.secondary,
-      display: "-webkit-box",
-      WebkitLineClamp: 2,
-      WebkitBoxOrient: "vertical",
-      overflow: "hidden"
-    },
-    ".portal-card-meta": {
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "space-between",
-      gap: getSpacingPx(SPACING.sm),
-      marginTop: "auto",
-      paddingTop: getSpacingPx(SPACING.xs),
-      ...TYPOGRAPHY.sans.caption,
-      color: theme.vars.palette.text.disabled
-    },
-    ".portal-card-cat": {
-      display: "inline-flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.xs),
-      ...TYPOGRAPHY.mono.caption,
-      color: theme.vars.palette.text.disabled
-    },
-    ".portal-cat-dot": {
-      width: 7,
-      height: 7,
-      borderRadius: BORDER_RADIUS.circle,
-      flexShrink: 0
-    },
-    ".portal-cats": {
-      display: "flex",
-      flexWrap: "wrap",
-      gap: getSpacingPx(SPACING.xs)
-    },
-    ".portal-loading, .portal-empty": {
-      display: "flex",
-      justifyContent: "center",
-      padding: `${getSpacingPx(SPACING.xl)} 0`,
-      color: theme.vars.palette.text.secondary
-    },
-    ".empty-state .empty-action": {
-      color: theme.vars.palette.text.primary,
-      borderColor: theme.vars.palette.divider,
-      "&:hover": {
-        borderColor: theme.vars.palette.text.secondary,
-        backgroundColor: theme.vars.palette.action.hover
-      }
-    }
-  });
 
 const RELATIVE_TIME_UNITS = [
   { unit: "year" as const, seconds: 31_557_600 },
@@ -253,13 +148,9 @@ export const PortalGalleryShell = memo(function PortalGalleryShell({
   examplesLabel,
   children
 }: PortalGalleryShellProps) {
-  const theme = useTheme();
-  const sectionWrap = useSectionWrap();
-  const galleryStyles = useMemo(() => portalGalleryStyles(theme), [theme]);
-
   return (
     <PageLayout padded={false} scrollable showHeader={false}>
-      <div css={[sectionWrap, galleryStyles]}>
+      <div className={`${SECTION_WRAP_CLASS} nt-portal-gallery`}>
         <FlexColumn gap={SPACING.xl}>
           <FlexRow
             align="flex-end"
@@ -277,7 +168,7 @@ export const PortalGalleryShell = memo(function PortalGalleryShell({
               align="center"
               gap={GAP.comfortable}
               wrap
-              sx={{ width: { xs: "100%", sm: "auto" } }}
+              className="nt-portal-gallery-actions"
             >
               <DashboardSearchBox
                 ref={searchRef}

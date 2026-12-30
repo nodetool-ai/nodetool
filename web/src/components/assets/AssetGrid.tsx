@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import React, { useCallback, useEffect, useMemo, useState, memo } from "react";
 import { useTranslation } from "react-i18next";
 import { CloseOutlinedIcon as CloseIcon, GridViewIcon, MoreVertIcon, SelectAllIcon, StarBorderIcon, StarIcon, TravelExploreIcon, UnfoldLessIcon, UnfoldMoreIcon, ViewListIcon } from "@nodetool-ai/ui/icons";
@@ -19,10 +18,9 @@ import {
   SPACING_PX,
   UploadButton,
   getSpacingPx,
-  ToolbarIconButton,
-  ICON_SIZE
+  ToolbarIconButton
 } from "../ui_primitives";
-import { useColorScheme, useTheme } from "@mui/material/styles";
+import { useDrawPalette } from "@nodetool-ai/ui";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 
 import AudioPlayer from "../audio/AudioPlayer";
@@ -40,7 +38,6 @@ import AssetImportDialog from "./AssetImportDialog";
 import Dropzone from "./Dropzone";
 //  panels and styles
 import AssetFilesPanel from "./panels/AssetFilesPanel";
-import assetGridStyles from "./assetGridStyles";
 import useClickOutsideDeselect from "./hooks/useClickOutsideDeselect";
 import { useImportModeChoice } from "./hooks/useImportModeChoice";
 import { useAssetGridShortcuts } from "../../hooks/assets/useAssetGridShortcuts";
@@ -62,8 +59,6 @@ import PanelErrorBoundary from "../common/PanelErrorBoundary";
 import { formatFileSize } from "../../utils/formatUtils";
 import { useOpenProjectConnection } from "../../lib/websocket/openProjectSignal";
 import "./AssetGrid.css";
-
-const styles = assetGridStyles;
 
 const COMPACT_SORT_OPTIONS: readonly {
   key: "date" | "name" | "size";
@@ -355,7 +350,6 @@ const SelectedItemsInfo: React.FC<{
           tooltipPlacement="top"
           onClick={onClear}
           size="small"
-          sx={{ "& .MuiSvgIcon-root, & .nt-icon": { fontSize: ICON_SIZE.xs } }}
         />
       </div>
     </div>
@@ -426,15 +420,11 @@ const AssetGrid: React.FC<AssetGridProps> = ({
   );
   const openMenuType = useContextMenuStore((state) => state.openMenuType);
 
-  const theme = useTheme();
-  const { mode, systemMode } = useColorScheme();
-  const activeColorMode =
-    mode === "system" ? (systemMode ?? "dark") : (mode ?? "dark");
-  const activeSchemePalette = theme.colorSchemes?.[activeColorMode]?.palette;
+  const drawPalette = useDrawPalette();
 
   // The fullscreen page shows the wide single-row toolbar. On a narrow
   // viewport fall back to the compact toolbar.
-  const isNarrow = useMediaQuery(theme.breakpoints.down("sm"));
+  const isNarrow = useMediaQuery((t) => t.breakpoints.down("sm"));
   const isFullscreenWide = Boolean(isFullscreenAssets) && !isNarrow;
 
   // Separate selectors prevent unnecessary re-renders when only one key state changes
@@ -528,7 +518,6 @@ const AssetGrid: React.FC<AssetGridProps> = ({
 
   return (
     <Box
-      css={styles(theme)}
       className={`asset-grid-container${compactDrawer ? " asset-grid-compact-drawer" : ""}`}
     >
       {openAsset && (
@@ -558,11 +547,12 @@ const AssetGrid: React.FC<AssetGridProps> = ({
       )}
       {showInlineFetchError && (
         <AlertBanner
-          className="asset-grid-fetch-error nt-web-asset-grid-b2585e-sx-4"
+          className={`asset-grid-fetch-error nt-web-asset-grid-b2585e-sx-4${
+            isMobile ? " asset-grid-fetch-error-mobile" : ""
+          }`}
           severity="error"
           compact
           title={t("states.refreshError.title")}
-          sx={{ mx: isMobile ? getSpacingPx(SPACING.md) : 0 }}
           action={
             <EditorButton
               color="inherit"
@@ -604,8 +594,8 @@ const AssetGrid: React.FC<AssetGridProps> = ({
           barHeight={0.8}
           minimapHeight={20}
           minimapBarHeight={1.0}
-          waveColor={activeSchemePalette?.grey[400]}
-          progressColor={activeSchemePalette?.primary.main}
+          waveColor={drawPalette.grey[400]}
+          progressColor={drawPalette.primary}
           minPxPerSec={1}
           playOnLoad={spaceKeyPressed}
         />

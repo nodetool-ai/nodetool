@@ -1,59 +1,14 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
 import {
   TextInput,
   NumberField,
-  BORDER_RADIUS,
-  SPACING,
-  getSpacingPx
+  Box
 } from "../ui_primitives";
-import { Box } from "../ui_primitives";
 import { useColorConversion } from "../../hooks/useColorConversion";
 import type { ColorMode } from "../../hooks/useColorConversion";
-
-const styles = (theme: Theme) =>
-  css({
-    "&": {
-      display: "flex",
-      flexDirection: "column",
-      gap: getSpacingPx(SPACING.md)
-    },
-    ".color-input-row": {
-      display: "flex",
-      gap: getSpacingPx(SPACING.md),
-      alignItems: "center"
-    },
-    ".color-input": {
-      "& .MuiInputBase-root": {
-        backgroundColor: theme.vars.palette.background.default,
-        borderRadius: BORDER_RADIUS.sm,
-        fontSize: "var(--fontSizeSmall)"
-      },
-      "& .MuiInputBase-input": {
-        padding: getSpacingPx(SPACING.md),
-        textAlign: "center"
-      },
-      "& .MuiInputAdornment-root": {
-        marginRight: 0
-      },
-      "& .MuiTypography-root": {
-        fontSize: "var(--fontSizeSmaller)",
-        color: theme.vars.palette.grey[500]
-      }
-    },
-    ".hex-input": {
-      width: "100%"
-    },
-    ".component-input": {
-      flex: 1,
-      minWidth: 0
-    }
-  });
+import "./ColorInputs.css";
 
 export type { ColorMode };
 
@@ -71,8 +26,6 @@ const ColorInputs: React.FC<ColorInputsProps> = memo(({
   onChange
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const inputStyles = React.useMemo(() => styles(theme), [theme]);
 
   const { state, handlers } = useColorConversion(color, alpha, onChange);
 
@@ -333,7 +286,7 @@ const ColorInputs: React.FC<ColorInputsProps> = memo(({
     }
   };
 
-  return <Box css={inputStyles}>{renderInputs()}</Box>;
+  return <Box className="nt-color-inputs">{renderInputs()}</Box>;
 });
 
 ColorInputs.displayName = 'ColorInputs';

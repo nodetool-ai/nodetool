@@ -1,6 +1,5 @@
-/** @jsxImportSource @emotion/react */
-import { css, keyframes } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
+import React from "react";
+import { useTranslation } from "react-i18next";
 import {
   Dialog,
   Text,
@@ -9,13 +8,8 @@ import {
   FlexRow,
   FlexColumn,
   CopyButton,
-  MOTION,
-  BORDER_RADIUS,
   SPACING
 } from "../../ui_primitives";
-import type { Theme } from "@mui/material/styles";
-import React from "react";
-import { useTranslation } from "react-i18next";
 import type {
   ModelCompatibilityResult,
   NodeCompatibilityInfo
@@ -23,106 +17,6 @@ import type {
 import type { UnifiedModel } from "../../../stores/ApiTypes";
 import { VerifiedRoundedIcon, CheckCircleOutlineRoundedIcon, TerminalRoundedIcon } from "@nodetool-ai/ui/icons";
 import "./ModelCompatibilityDialog.css";
-
-const fadeIn = keyframes`
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
-`;
-
-const styles = (theme: Theme) =>
-  css({
-    "& .compatibility-section": {
-      marginBottom: theme.spacing(3),
-      animation: `${fadeIn} ${MOTION.slow} forwards`
-    },
-    "& .section-header": {
-      justifyContent: "space-between",
-      marginBottom: theme.spacing(1.5)
-    },
-    "& .node-list": {
-      maxHeight: 340,
-      overflowY: "auto",
-      border: `1px solid ${theme.vars.palette.divider}`,
-      borderRadius: BORDER_RADIUS.xs,
-      background: theme.vars.palette.action.hover,
-      "&::-webkit-scrollbar": {
-        width: 6
-      },
-      "&::-webkit-scrollbar-thumb": {
-        background: theme.vars.palette.action.disabledBackground,
-        borderRadius: BORDER_RADIUS.xs
-      }
-    },
-    "& .node-list-item": {
-      padding: theme.spacing(1.5, 2),
-      transition: MOTION.all,
-      borderBottom: `1px solid ${theme.vars.palette.divider}`,
-      "&:last-child": {
-        borderBottom: "none"
-      },
-      "&:hover": {
-        background: theme.vars.palette.action.selected,
-        "& .copy-button": {
-          opacity: 1
-        }
-      }
-    },
-    "& .recommended-item": {
-      borderLeft: `3px solid ${theme.vars.palette.primary.main}`,
-      background:
-        "linear-gradient(90deg, rgba(var(--palette-primary-mainChannel) / 0.07) 0%, transparent 100%)"
-    },
-    "& .node-row": {
-      width: "100%",
-      gap: theme.spacing(1.5)
-    },
-    "& .node-info": {
-      flex: 1,
-      minWidth: 0,
-      gap: theme.spacing(0.5)
-    },
-    "& .node-title-row": {
-      gap: theme.spacing(1)
-    },
-    "& .node-title": {
-      fontSize: "var(--fontSizeNormal)",
-      fontWeight: 600,
-      color: theme.vars.palette.text.primary,
-      whiteSpace: "nowrap",
-      overflow: "hidden",
-      textOverflow: "ellipsis"
-    },
-    "& .node-type": {
-      fontFamily: "var(--fontFamilyMono)",
-      fontSize: "var(--fontSizeSmaller)",
-      color: theme.vars.palette.text.secondary,
-      gap: theme.spacing(0.5),
-      opacity: 0.8
-    },
-    "& .property-chip": {
-      height: 20,
-      fontSize: "var(--fontSizeSmaller)",
-      background: theme.vars.palette.action.hover,
-      borderColor: theme.vars.palette.divider
-    },
-    "& .node-meta": {
-      gap: theme.spacing(1),
-      marginTop: theme.spacing(0.5)
-    },
-    "& .empty-state": {
-      color: theme.vars.palette.text.disabled,
-      textAlign: "center",
-      padding: theme.spacing(4, 2),
-      fontStyle: "italic",
-      background: theme.vars.palette.action.hover,
-      borderRadius: BORDER_RADIUS.md,
-      border: `1px dashed ${theme.vars.palette.divider}`
-    },
-    "& .copy-button": {
-      opacity: 0,
-      transition: `opacity ${MOTION.normal}`
-    }
-  });
 
 const NodeList: React.FC<{
   items: NodeCompatibilityInfo[];
@@ -144,7 +38,7 @@ const NodeList: React.FC<{
         <FlexColumn
           key={node.nodeType}
           className={`node-list-item ${isRecommended ? "recommended-item" : ""}`}
-          sx={{ animationDelay: `${index * 0.05}s` }}
+          style={{ animationDelay: `${index * 0.05}s` }}
         >
           <FlexRow
             justify="space-between"
@@ -212,7 +106,6 @@ const ModelCompatibilityDialog: React.FC<ModelCompatibilityDialogProps> = ({
   compatibility
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
 
   return (
     <Dialog
@@ -222,11 +115,10 @@ const ModelCompatibilityDialog: React.FC<ModelCompatibilityDialogProps> = ({
       fullWidth
       title={t("i18n-next29.compatibility.title")}
     >
-      <div css={styles(theme)}>
+      <div className="nt-model-compatibility-dialog">
         <FlexColumn gap={SPACING.lg}>
           <Caption
             className="model-id nt-web-model-compatibility-dialog-9a993b-sx-1"
-            sx={{ fontFamily: "var(--fontFamilyMono)", background: theme.vars.palette.action.hover, border: `1px solid ${theme.vars.palette.divider}` }}
           >
             {model.repo_id || model.name}
           </Caption>

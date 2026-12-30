@@ -18,6 +18,7 @@ import {
   useCondition,
   useFormatted
 } from "../runtime/AppRuntimeContext";
+import "./conditionalWidget.css";
 
 interface ConditionalProps {
   visibleWhen?: ConditionProps;
@@ -73,10 +74,8 @@ export const withConditions = (
     if (visible && !disabled) return widget;
     return (
       <Box
-        sx={{
-          opacity: visible ? 0.5 : 0.35,
-          pointerEvents: disabled ? "none" : undefined
-        }}
+        className="nt-conditional-widget"
+        data-hidden={!visible ? "true" : undefined}
         aria-disabled={disabled || undefined}
       >
         {widget}

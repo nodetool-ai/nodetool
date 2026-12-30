@@ -1,6 +1,5 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 
 import type {
@@ -46,8 +45,7 @@ interface AudioSurfaceProps {
  */
 const AudioSurface = ({ refId, mode, active, tab }: AudioSurfaceProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const isMobile = useMediaQuery((t) => t.breakpoints.down("sm"));
   const { data: asset, isPending, refetch } = useAssetById(refId);
   const [editorOpened, setEditorOpened] = useState(mode === "edit");
   const [assistantOpen, setAssistantOpen] = useState(true);
@@ -83,7 +81,8 @@ const AudioSurface = ({ refId, mode, active, tab }: AudioSurfaceProps) => {
     <>
       {editorOpened && (
         <FlexColumn
-          sx={{ display: mode === "edit" ? "flex" : "none" }} className="nt-web-audio-surface-4c07bc-sx-1"
+          data-hidden={mode !== "edit" ? "true" : undefined}
+          className="nt-web-audio-surface-4c07bc-sx-1"
         >
           {barHost}
           <FlexRow className="nt-web-audio-surface-4c07bc-sx-2">

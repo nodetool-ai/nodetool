@@ -1,6 +1,5 @@
 import { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 
 import { EditorButton, Text, Box } from "../ui_primitives";
 import ErrorBanner from "../support/ErrorBanner";
@@ -26,7 +25,6 @@ const VideoRecorder = ({
   ...props
 }: VideoRecorderViewProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const {
     error,
     videoRef,
@@ -154,13 +152,13 @@ const VideoRecorder = ({
       )}
 
       {isDeviceListVisible && (
-        <div className="device-list" style={{ margin: theme.spacing(1.5) }}>
+        <div className="device-list">
           {videoInputDevices.length > 0 ? (
             <>
               <Text
                 size="smaller"
                 weight={600}
-                sx={{ color: theme.vars.palette.text.primary }} className="nt-web-video-recorder-2e62a5-sx-1"
+                className="nt-web-video-recorder-2e62a5-sx-1"
               >
                 {t("screen_timeline.video.camera")}
               </Text>
@@ -182,7 +180,7 @@ const VideoRecorder = ({
           ) : (
             <Text
               size="small"
-              sx={{ color: theme.vars.palette.warning.contrastText }} className="nt-web-video-recorder-2e62a5-sx-2"
+              className="nt-web-video-recorder-2e62a5-sx-2"
             >
               {t("screen_timeline.video.noVideoDevices")}
             </Text>
@@ -193,7 +191,7 @@ const VideoRecorder = ({
               <Text
                 size="smaller"
                 weight={600}
-                sx={{ color: theme.vars.palette.text.primary }} className="nt-web-video-recorder-2e62a5-sx-3"
+                className="nt-web-video-recorder-2e62a5-sx-3"
               >
                 {t("screen_timeline.video.microphone")}
               </Text>

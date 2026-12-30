@@ -14,4 +14,13 @@
   .nt-web-entity-asset-picker-dialog-958b3a-sx-3 {
     padding-top: var(--nt-space-md);
   }
+
+  .nt-entity-asset-picker-item {
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-sm);
+    padding: 0;
+    background: transparent;
+    cursor: pointer;
+    overflow: hidden;
+  }
 }

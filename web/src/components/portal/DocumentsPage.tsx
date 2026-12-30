@@ -19,7 +19,6 @@ import {
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
-import { useTheme } from "@mui/material/styles";
 import { AccountTreeOutlinedIcon, AddOutlinedIcon, ArrowForwardIcon, BrushOutlinedIcon, DashboardCustomizeOutlinedIcon, DashboardOutlinedIcon, DataObjectOutlinedIcon, DescriptionOutlinedIcon, GridViewOutlinedIcon, KeyboardArrowDownOutlinedIcon, MovieOutlinedIcon, RecordVoiceOverOutlinedIcon, SpaceDashboardOutlinedIcon, SportsEsportsOutlinedIcon, ViewListOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import {
@@ -36,11 +35,8 @@ import {
 import ErrorBanner from "../support/ErrorBanner";
 import OpenMenu from "../workspace/OpenMenu";
 import { openPageTab } from "../workspace/openPageTab";
-import { AutoGrid, BORDER_RADIUS, Box, Caption, Card, Chip, ContextMenu, CONTROL, EditorButton, EmptyState, FieldDensityContext, FlexColumn, FlexRow, ICON_SIZE, ListGroup, LoadingSpinner, MenuItemPrimitive, SearchInput, SPACING, StatusPill, TextLink, ToggleGroup, ToggleOption, Tooltip, TruncatedText } from "../ui_primitives";
-import {
-  PROJECT_PAGE_CONTAINER_SX,
-  ProjectPageHeader
-} from "../pages/ProjectPageHeader";
+import { AutoGrid, Box, Caption, Card, Chip, ContextMenu, EditorButton, EmptyState, FieldDensityContext, FlexColumn, FlexRow, ListGroup, LoadingSpinner, MenuItemPrimitive, SearchInput, SPACING, StatusPill, TextLink, ToggleGroup, ToggleOption, Tooltip, TruncatedText } from "../ui_primitives";
+import { ProjectPageHeader } from "../pages/ProjectPageHeader";
 import {
   documentProgress,
   formatDuration,
@@ -53,80 +49,11 @@ import "./DocumentsPage.css";
 
 /** Narrowest document card before the grid drops a column, in px. */
 const CARD_MIN_WIDTH = 260;
-/** Width of the search field on desktop, in px. */
-const SEARCH_INPUT_WIDTH = 180;
 /** Largest page supported by `projects.documentPage`. */
 const DOCUMENT_PAGE_LIMIT = 50;
 /** Most canvases loaded per project. A canvas is stored as an asset. */
 const CANVAS_LIMIT = 50;
 const STALE_TIME_MS = 15_000;
-
-/** Subtle secondary action button matching the navigation mockup. */
-const SECONDARY_BUTTON_SX = {
-  bgcolor: "background.paper",
-  borderColor: "divider",
-  color: "text.primary",
-  "&:hover": {
-    bgcolor: "action.hover",
-    borderColor: "text.disabled"
-  }
-} as const;
-
-/** A cover edge to edge, with the title and one line of detail under it. */
-const DOCUMENT_CARD_SX = {
-  width: "100%",
-  minWidth: 0,
-  overflow: "hidden"
-} as const;
-
-/** Small muted type glyph placed directly before each document title. */
-const TYPE_ICON_SX = {
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  color: "text.secondary",
-  flexShrink: 0,
-  "& svg": {
-    fontSize: ICON_SIZE.sm,
-    "--nt-icon-size": `${ICON_SIZE.sm}px`
-  }
-} as const;
-
-/** Compact list container for projects with many documents. */
-const DOCUMENT_LIST_SX = {
-  width: "100%",
-  border: "1px solid",
-  borderColor: "divider",
-  borderRadius: BORDER_RADIUS.lg,
-  overflow: "hidden",
-  bgcolor: "background.paper"
-} as const;
-
-/** Single compact row in list view with 44px minimum touch height. */
-const DOCUMENT_LIST_ROW_SX = {
-  display: "flex",
-  width: "100%",
-  boxSizing: "border-box",
-  border: "none",
-  background: "transparent",
-  textAlign: "left",
-  fontFamily: "inherit",
-  color: "inherit",
-  cursor: "pointer",
-  minHeight: CONTROL.height.xl,
-  px: SPACING.lg,
-  py: SPACING.sm,
-  gap: SPACING.md,
-  alignItems: "center",
-  "&:hover": {
-    bgcolor: "action.hover"
-  }
-} as const;
-
-/** Soft tinted pill with no border to reduce visual noise across card grids. */
-const BORDERLESS_PILL_SX = {
-  borderColor: "transparent"
-} as const;
 
 type DocumentSortKey = "updated" | "name" | "type";
 type DocumentViewMode = "grid" | "list";
@@ -348,8 +275,7 @@ const timeValue = (iso: string): number => {
 
 const DocumentsPageInternal = () => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const isMobile = useMediaQuery((t) => t.breakpoints.down("sm"));
   const activeProjectId = useWorkspaceTabsStore(
     (state) => state.activeProjectId
   );
@@ -600,7 +526,7 @@ const DocumentsPageInternal = () => {
   return (
     <FlexColumn
       gap={isMobile ? SPACING.lg : SPACING.xl}
-      sx={PROJECT_PAGE_CONTAINER_SX}
+      className="nt-documents-page-container"
     >
       <ProjectPageHeader
         kicker={projectName}
@@ -623,7 +549,7 @@ const DocumentsPageInternal = () => {
                 color="inherit"
                 endIcon={<ArrowForwardIcon />}
                 onClick={handleOpenExamples}
-                sx={SECONDARY_BUTTON_SX}
+                className="nt-documents-secondary-btn"
               >
                 {t("portal.documentsPage.startFromExample", "Start from an example")}
               </EditorButton>
@@ -642,9 +568,9 @@ const DocumentsPageInternal = () => {
       <FlexRow
         align="center"
         gap={SPACING.md}
-        sx={{ flexWrap: { xs: "wrap", md: "nowrap" } }} className="nt-web-documents-page-d848f1-sx-2"
+        className="nt-web-documents-page-d848f1-sx-2 nt-documents-toolbar-row"
       >
-        <Box sx={{ width: { xs: "100%", sm: SEARCH_INPUT_WIDTH } }} className="nt-web-documents-page-d848f1-sx-3">
+        <Box className="nt-web-documents-page-d848f1-sx-3 nt-documents-search-box">
           <FieldDensityContext.Provider value="compact">
             <SearchInput
               value={search}
@@ -667,7 +593,7 @@ const DocumentsPageInternal = () => {
           gap={SPACING.xs}
           role="group"
           aria-label={t("portal.documentsPage.filterLabel", "Document type filters")}
-          sx={{ flex: { xs: "1 1 100%", sm: "1 1 auto", md: "1 1 0%" }, flexWrap: { xs: "nowrap", sm: "wrap", md: "nowrap" }, overflowX: { xs: "auto", sm: "visible", md: "auto" } }} className="nt-web-documents-page-d848f1-sx-4"
+          className="nt-web-documents-page-d848f1-sx-4"
         >
           {visibleCategories.map((itemCategory) => {
             const label = categoryLabel(itemCategory, t);
@@ -677,7 +603,7 @@ const DocumentsPageInternal = () => {
                 key={itemCategory}
                 compact
                 // A phone gives each filter a 36px tap height.
-                sx={isMobile ? { height: CONTROL.height.lg } : undefined}
+                className={isMobile ? "nt-documents-filter-chip-mobile" : undefined}
                 active={category === itemCategory}
                 onClick={() => setCategory(itemCategory)}
                 label={
@@ -716,7 +642,7 @@ const DocumentsPageInternal = () => {
                 { sort: activeSortLabel }
               )}
               onClick={handleOpenSortMenu}
-              sx={SECONDARY_BUTTON_SX}
+              className="nt-documents-secondary-btn"
             >
               {activeSortLabel}
             </EditorButton>
@@ -803,7 +729,7 @@ const DocumentsPageInternal = () => {
               color="inherit"
               endIcon={<ArrowForwardIcon />}
               onClick={handleOpenExamples}
-              sx={SECONDARY_BUTTON_SX}
+              className="nt-documents-secondary-btn"
             >
               {t(
                 "portal.documentsPage.startFromExample",
@@ -833,7 +759,7 @@ const DocumentsPageInternal = () => {
           flush
           role="list"
           aria-label={t("portal.documentsPage.listLabel", "Project documents")}
-          sx={DOCUMENT_LIST_SX}
+          className="nt-documents-list"
         >
           {filteredDocuments.map((doc) => {
             const typeLabel = typeBadgeLabel(doc.tabType, t);
@@ -854,10 +780,10 @@ const DocumentsPageInternal = () => {
                   type="button"
                   onClick={() => handleOpenDocument(doc)}
                   aria-label={doc.name}
-                  sx={DOCUMENT_LIST_ROW_SX}
+                  className="nt-documents-list-row"
                 >
                   <Tooltip title={typeLabel}>
-                    <Box component="span" sx={TYPE_ICON_SX} aria-hidden>
+                    <Box component="span" className="nt-documents-type-icon" aria-hidden>
                       {DOCUMENT_TYPE_ICON[doc.tabType]}
                     </Box>
                   </Tooltip>
@@ -871,7 +797,7 @@ const DocumentsPageInternal = () => {
                     {doc.summary && (
                       <Caption
                         color="secondary"
-                        sx={{ display: { xs: "block", md: "none" } }} className="nt-web-documents-page-d848f1-sx-2"
+                        className="nt-web-documents-page-d848f1-sx-2 nt-documents-mobile-only"
                       >
                         {doc.summary}
                       </Caption>
@@ -880,7 +806,7 @@ const DocumentsPageInternal = () => {
                   {doc.summary && (
                     <Caption
                       color="secondary"
-                      sx={{ display: { xs: "none", md: "inline" } }} className="nt-web-documents-page-d848f1-sx-13"
+                      className="nt-web-documents-page-d848f1-sx-13 nt-documents-md-inline"
                     >
                       {doc.summary}
                     </Caption>
@@ -888,14 +814,14 @@ const DocumentsPageInternal = () => {
                   {doc.progress && (
                     <StatusPill
                       tone={doc.progress.tone}
-                      sx={BORDERLESS_PILL_SX}
+                      className="nt-documents-borderless-pill"
                     >
                       {doc.progress.label}
                     </StatusPill>
                   )}
                   <Caption
                     color="secondary"
-                    sx={{ display: { xs: "none", sm: "inline" } }} className="nt-web-documents-page-d848f1-sx-13"
+                    className="nt-web-documents-page-d848f1-sx-13 nt-documents-sm-inline"
                   >
                     {typeLabel}
                   </Caption>
@@ -937,7 +863,7 @@ const DocumentsPageInternal = () => {
                   hoverable
                   onClick={() => handleOpenDocument(doc)}
                   aria-label={doc.name}
-                  sx={DOCUMENT_CARD_SX}
+                  className="nt-documents-card"
                 >
                   <DocumentCover source={doc.cover} icon={typeIcon} />
                   <FlexColumn gap={SPACING.xs} padding={SPACING.lg}>
@@ -951,7 +877,8 @@ const DocumentsPageInternal = () => {
                       <Tooltip title={typeLabel}>
                         <Box
                           component="span"
-                          sx={{ ...TYPE_ICON_SX, color: TYPE_COLOR[doc.tabType] }}
+                          className="nt-documents-type-icon"
+                          style={{ color: TYPE_COLOR[doc.tabType] }}
                           aria-hidden
                         >
                           {typeIcon}
@@ -966,7 +893,7 @@ const DocumentsPageInternal = () => {
                       {doc.progress && (
                         <StatusPill
                           tone={doc.progress.tone}
-                          sx={BORDERLESS_PILL_SX}
+                          className="nt-documents-borderless-pill"
                         >
                           {doc.progress.label}
                         </StatusPill>

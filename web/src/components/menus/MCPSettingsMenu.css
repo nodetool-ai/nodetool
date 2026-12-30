@@ -9,8 +9,21 @@
   }
 
   .nt-web-mcpsettings-menu-847ca6-sx-3 {
-    font-size: var(--nt-icon-size-md);
+    --nt-icon-size: var(--nt-icon-size-md);
     flex-shrink: 0;
+  }
+
+  .nt-mcp-target-icon--installed {
+    color: var(--nt-color-success);
+  }
+
+  .nt-mcp-target-icon--uninstalled {
+    color: var(--nt-color-text-disabled);
+  }
+
+  .nt-mcp-target-row + .nt-mcp-target-row {
+    padding-top: var(--nt-space-md);
+    border-top: 1px solid var(--nt-color-divider);
   }
 
   .nt-web-mcpsettings-menu-847ca6-sx-4 {

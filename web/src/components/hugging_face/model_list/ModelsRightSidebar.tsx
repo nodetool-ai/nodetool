@@ -6,9 +6,6 @@ import HardwareCard from "../onboarding/HardwareCard";
 import LocalModelsHero from "./LocalModelsHero";
 import "./ModelsRightSidebar.css";
 
-/** Width of the info rail. */
-const RAIL_WIDTH = 280;
-
 interface ModelsRightSidebarProps {
   models: UnifiedModel[];
   hardwareProfile: HardwareProfile;
@@ -21,7 +18,7 @@ const ModelsRightSidebar: React.FC<ModelsRightSidebarProps> = ({
 }) => (
   <FlexColumn
     gap={SPACING.lg}
-    sx={{ width: RAIL_WIDTH, minWidth: RAIL_WIDTH }} className="nt-web-models-right-sidebar-51ae76-sx-1"
+    className="nt-web-models-right-sidebar-51ae76-sx-1"
   >
     <LocalModelsHero models={models} />
     <HardwareCard profile={hardwareProfile} dense />

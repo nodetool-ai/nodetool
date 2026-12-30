@@ -1,73 +1,14 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import React, { useCallback, useState, useRef, useMemo } from "react";
+import React, { useCallback, useState, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import {
   Box,
   EditorButton,
   Tooltip,
-  MOTION,
-  BORDER_RADIUS,
-  SPACING,
-  getSpacingPx,
   Popover
 } from "../ui_primitives";
 import { colorPickerColors } from "../../constants/colors";
 import ColorPickerModal from "../color_picker/ColorPickerModal";
 import "./ColorPicker.css";
-
-const PALETTE_BUTTON_SIZE = 28;
-
-const styles = (theme: Theme) =>
-  css({
-    "&": {
-      position: "relative",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center"
-    },
-    ".open-colors-button": {
-      borderRadius: BORDER_RADIUS.circle,
-      backgroundColor: "transparent",
-      border: `1px solid ${theme.vars.palette.grey[600] || "rgba(100, 100, 100, 0.75)"}`,
-      padding: 0,
-      minWidth: "unset !important",
-      minHeight: "unset !important",
-      boxShadow: `0 0 0 1px ${theme.vars.palette.grey[900] || "rgba(0, 0, 0, 0.5)"}`,
-      transition: `all ${MOTION.fast}`,
-      "&:hover": {
-        transform: "scale(1.1)",
-        boxShadow: `0 0 0 2px ${theme.vars.palette.grey[800] || "rgba(0, 0, 0, 0.7)"}`
-      }
-    }
-  });
-
-const colorMatrixStyle = (theme: Theme) =>
-  css({
-    display: "flex",
-    flexWrap: "wrap",
-    gap: getSpacingPx(SPACING.xs),
-    padding: getSpacingPx(SPACING.md),
-    marginBottom: 4,
-    width: "100%",
-    maxWidth: "300px",
-    ".pick-color-button": {
-      borderRadius: BORDER_RADIUS.circle,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      minWidth: "unset",
-      minHeight: "unset",
-      width: PALETTE_BUTTON_SIZE,
-      height: PALETTE_BUTTON_SIZE
-    },
-    ".custom-button": {
-      width: "100%",
-      marginTop: getSpacingPx(SPACING.md),
-      fontSize: "var(--fontSizeSmaller)",
-      textTransform: "none"
-    }
-  });
 
 interface ColorPickerProps {
   color: string | null;
@@ -86,9 +27,6 @@ const ColorPicker: React.FC<ColorPickerProps> = ({
   buttonSize = 20
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
-  const cssColorMatrix = useMemo(() => colorMatrixStyle(theme), [theme]);
   const [anchorEl, setAnchorEl] = useState<HTMLButtonElement | null>(null);
   const [showModal, setShowModal] = useState(false);
   const currentColorRef = useRef(color || "#ffffff");
@@ -149,7 +87,7 @@ const ColorPicker: React.FC<ColorPickerProps> = ({
   );
 
   return (
-    <div className="color-picker" css={cssStyles}>
+    <div className="color-picker nt-color-picker">
       <Tooltip
         title={t("i18n-next49-color-inputs.colorPicker.setColor")}
         placement="bottom"
@@ -161,11 +99,9 @@ const ColorPicker: React.FC<ColorPickerProps> = ({
           aria-haspopup="dialog"
           onClick={handleClick}
           style={{
-            color: "white",
             width: buttonSize,
             height: buttonSize,
-            backgroundColor: color || "#ffffffaa",
-            cursor: "pointer"
+            backgroundColor: color || "#ffffffaa"
           }}
         >
           {label}
@@ -185,17 +121,19 @@ const ColorPicker: React.FC<ColorPickerProps> = ({
           horizontal: "center"
         }}
       >
-        <div css={cssColorMatrix}>
+        <div className="nt-color-picker-matrix">
           {colorPickerColors.map((cellColor) => (
             <Box
               key={String(cellColor)}
               component="button"
               type="button"
-              className="pick-color-button nt-web-color-picker-8037d1-sx-1"
+              className={`pick-color-button nt-web-color-picker-8037d1-sx-1 ${
+                cellColor === null ? "pick-color-button--empty" : "pick-color-button--swatch"
+              }`}
               {...(cellColor === null
                 ? { 'data-color-null': 'true' }
                 : { 'data-color': cellColor })}
-              sx={{ width: PALETTE_BUTTON_SIZE, height: PALETTE_BUTTON_SIZE, border: cellColor === null ? "2px dashed gray" : "none", backgroundColor: cellColor || "transparent", cursor: "pointer", padding: 0 }}
+              style={cellColor !== null ? { backgroundColor: cellColor } : undefined}
               aria-label={
                 cellColor === null
                   ? t("i18n-next49-color-inputs.colorPicker.noColor")

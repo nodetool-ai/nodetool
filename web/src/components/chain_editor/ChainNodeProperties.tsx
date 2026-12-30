@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Unified field list for a chain node.
  *
@@ -6,11 +5,8 @@
  * or wired to a previous step's output — the link button on the field
  * toggles between the two, so inputs and properties are one list, not two.
  */
-import { css } from "@emotion/react";
 import React, { createElement, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { Box, FlexColumn, FlexRow, Text, EditorMenu, MenuItemPrimitive, ToolbarIconButton, activateOnKey } from "../ui_primitives";
 import { AddLinkIcon, LinkIcon, LinkOffIcon, WarningAmberIcon } from "@nodetool-ai/ui/icons";
 import { NodeContext } from "../../contexts/NodeContext";
@@ -59,47 +55,6 @@ function getEmptyStore() {
   return emptyStore;
 }
 
-/**
- * Override styles for property components inside chain cards.
- * The property components are designed for compact ReactFlow nodes —
- * here we give them more breathing room.
- */
-const chainPropertyStyles = (theme: Theme) =>
-  css({
-    display: "flex",
-    flexDirection: "column",
-    gap: theme.spacing(3),
-
-    /* Labels */
-    "& .property-label": {
-      marginBottom: theme.spacing(1),
-    },
-    "& .property-label label": {
-      fontSize: theme.fontSizeSmall,
-      fontWeight: 500,
-      color: theme.vars.palette.text.secondary,
-      marginBottom: 0,
-    },
-
-    /* Number inputs: give the value a visible container */
-    "& .number-input": {
-      width: "100%",
-      borderRadius: theme.shape.borderRadius,
-      backgroundColor: theme.vars.palette.action.hover,
-      padding: theme.spacing(1, 1),
-      cursor: "ew-resize",
-    },
-    "& .number-input .value": {
-      fontSize: theme.fontSizeNormal,
-    },
-
-    /* Text fields and selects */
-    "& .MuiOutlinedInput-root": {
-      fontSize: theme.fontSizeNormal,
-      minHeight: 44,
-    },
-  });
-
 export const ChainNodeProperties: React.FC<ChainNodePropertiesProps> = ({
   nodeId,
   nodeType,
@@ -111,9 +66,7 @@ export const ChainNodeProperties: React.FC<ChainNodePropertiesProps> = ({
   onSetInputMapping,
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const store = useMemo(() => getEmptyStore(), []);
-  const cssStyles = useMemo(() => chainPropertyStyles(theme), [theme]);
 
   const [activeInput, setActiveInput] = useState<string | null>(null);
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
@@ -179,7 +132,6 @@ export const ChainNodeProperties: React.FC<ChainNodePropertiesProps> = ({
     );
   }
 
-  const secondary = theme.vars.palette.secondary.main;
   // The connect button is offered whenever an earlier step exists, not only
   // when one is type-compatible — otherwise there is no way to open the picker
   // and see why nothing fits.
@@ -188,7 +140,7 @@ export const ChainNodeProperties: React.FC<ChainNodePropertiesProps> = ({
   return (
     <NodeContext.Provider value={store}>
       <EditorUiProvider scope="inspector">
-        <div css={cssStyles}>
+        <div className="nt-chain-node-properties-list">
           {properties.map((prop, i) => {
             const mapping = inputMappings[prop.name];
             const sourceIndex = mapping
@@ -222,15 +174,15 @@ export const ChainNodeProperties: React.FC<ChainNodePropertiesProps> = ({
                     tabIndex={0}
                     aria-haspopup="menu"
                     aria-label={t("pass3_1.chainNodeProperties.changeSource", { field: prop.title ?? prop.name })}
-                    sx={{ border: `1px solid ${secondary}40`, backgroundColor: `${secondary}08`, "&:hover": { backgroundColor: `${secondary}14` } }} className="nt-web-chain-node-properties-2caeb9-sx-3"
+                    className="nt-web-chain-node-properties-2caeb9-sx-3"
                   >
-                    <LinkIcon sx={{ color: secondary }} className="nt-web-chain-node-properties-2caeb9-sx-4" />
+                    <LinkIcon className="nt-web-chain-node-properties-2caeb9-sx-4" />
                     <FlexColumn gap={0} className="nt-web-chain-node-properties-2caeb9-sx-5">
                       <Text
                         size="small"
                         weight={600}
                         truncate
-                        sx={{ color: secondary }}
+                        className="nt-chain-node-properties-wired-title"
                       >
                         {sourceNode
                           ? `${sourceIndex + 1} · ${sourceNode.metadata.title}`
@@ -250,7 +202,7 @@ export const ChainNodeProperties: React.FC<ChainNodePropertiesProps> = ({
                     {!sourceCompatible && (
                       <WarningAmberIcon
                         titleAccess={t("pass3_1.chainNodeProperties.sourceTypeMismatch")}
-                        sx={{ color: theme.vars.palette.warning.main }} className="nt-web-chain-node-properties-2caeb9-sx-6"
+                        className="nt-web-chain-node-properties-2caeb9-sx-6 nt-chain-node-properties-warning-icon"
                       />
                     )}
                     <ToolbarIconButton
@@ -261,7 +213,7 @@ export const ChainNodeProperties: React.FC<ChainNodePropertiesProps> = ({
                         e.stopPropagation();
                         onSetInputMapping(prop.name, null);
                       }}
-                      icon={<LinkOffIcon sx={{ color: secondary }} className="nt-web-chain-node-properties-2caeb9-sx-6" />}
+                      icon={<LinkOffIcon className="nt-web-chain-node-properties-2caeb9-sx-6 nt-chain-node-properties-secondary-icon" />}
                       className="nt-web-chain-node-properties-2caeb9-sx-7"
                     />
                   </FlexRow>
@@ -286,13 +238,13 @@ export const ChainNodeProperties: React.FC<ChainNodePropertiesProps> = ({
                       tooltip={t("pass3_1.chainNodeProperties.connectTooltip")}
                       onClick={(e) => handleOpenPicker(prop.name, e.currentTarget)}
                       icon={
-                        <AddLinkIcon sx={{ color: secondary }} className="nt-web-chain-node-properties-2caeb9-sx-6" />
+                        <AddLinkIcon className="nt-web-chain-node-properties-2caeb9-sx-6 nt-chain-node-properties-secondary-icon" />
                       }
-                      sx={{ border: `1px solid ${secondary}40`, backgroundColor: theme.vars.palette.background.paper, "&:hover": { backgroundColor: `${secondary}20` } }} className="nt-web-chain-node-properties-2caeb9-sx-10"
+                      className="nt-web-chain-node-properties-2caeb9-sx-10"
                     />
                   </Box>
                 )}
-                <Box sx={canConnect ? { pr: 3.5 } : undefined}>
+                <Box className={canConnect ? "nt-chain-node-properties-connectable" : undefined}>
                   {createElement(Component, {
                     property: prop,
                     value,

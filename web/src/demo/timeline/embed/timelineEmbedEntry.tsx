@@ -6,7 +6,7 @@ import {
 } from "@nodetool-ai/editor-host-memory/readOnly";
 import type { TimelineSequence } from "@nodetool-ai/timeline";
 import { TimelineViewer } from "@nodetool-ai/timeline-editor/viewer";
-import { Caption, FlexColumn, LoadingSpinner, SPACING, ThemeRoot } from "@nodetool-ai/ui-mui-compat";
+import { Caption, FlexColumn, LoadingSpinner, ThemeRoot } from "@nodetool-ai/ui-mui-compat";
 import { ThemeNodetool } from "@nodetool-ai/ui-mui-compat/themes";
 
 import "../../../styles/bootstrap.css";
@@ -105,7 +105,8 @@ function Embed({ slug, id, host }: Film): React.JSX.Element {
       <FlexColumn
         role="status"
         aria-live="polite"
-        sx={{ top: (theme) => theme.spacing(SPACING.md), opacity: noteShown ? 1 : 0 }} className="nt-web-timeline-embed-entry-36c740-sx-2"
+        data-shown={noteShown ? "true" : undefined}
+        className="nt-web-timeline-embed-entry-36c740-sx-2"
       >
         {noteShown && <Caption>This demo is read-only. Open NodeTool to edit a copy.</Caption>}
       </FlexColumn>

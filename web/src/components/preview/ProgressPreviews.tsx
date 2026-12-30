@@ -5,7 +5,6 @@
 
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { AutoAwesomeIcon, RefreshIcon, SaveIcon, StopIcon } from "@nodetool-ai/ui/icons";
 import {
   Caption,
@@ -82,7 +81,6 @@ const PreviewProgressStates: React.FC = () => {
   const { t } = useTranslation("translation", {
     keyPrefix: "batch2_14.progress"
   });
-  const theme = useTheme();
   const [seeded, setSeeded] = useState(false);
   const treeState: ExecutionTreeState = {
     ...TREE_STATE,
@@ -130,7 +128,7 @@ const PreviewProgressStates: React.FC = () => {
     <FlexColumn
       data-preview="progress-states"
       gap={SPACING.xl}
-      sx={{ bgcolor: theme.vars.palette.background.default }} className="nt-web-progress-previews-2dde7f-sx-2"
+      className="nt-web-progress-previews-2dde7f-sx-2"
     >
       <FlexRow
         gap={SPACING.xl}

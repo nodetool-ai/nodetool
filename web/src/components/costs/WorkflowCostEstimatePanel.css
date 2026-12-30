@@ -4,6 +4,15 @@
     padding-block: var(--nt-space-xs);
   }
 
+  .nt-web-workflow-cost-estimate-panel-51a8da-sx-1 > [role="button"] {
+    min-height: var(--nt-control-height-sm);
+  }
+
+  .nt-web-workflow-cost-estimate-panel-51a8da-sx-1 > [role="button"]:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: -2px;
+  }
+
   .nt-web-workflow-cost-estimate-panel-51a8da-sx-2 {
     padding-block: var(--nt-space-md);
   }

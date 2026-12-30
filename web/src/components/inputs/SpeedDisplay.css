@@ -1,0 +1,25 @@
+@layer nt.editors {
+  .nt-speed-display {
+    position: fixed;
+    left: 0;
+    top: 0;
+    background-color: var(--nt-color-surface);
+    color: var(--nt-color-text);
+    padding: var(--nt-space-md) var(--nt-space-xl);
+    border-radius: var(--nt-radius-lg);
+    font-size: var(--nt-font-size-label);
+    pointer-events: none;
+    z-index: var(--nt-z-canvas-tag-overlay);
+    font-family: var(--nt-font-sans);
+    text-align: center;
+    max-width: 200px;
+    opacity: 0.4;
+    transition: opacity var(--nt-motion-fast);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-speed-display {
+      transition: none;
+    }
+  }
+}

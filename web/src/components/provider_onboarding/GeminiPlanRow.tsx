@@ -1,6 +1,5 @@
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { CheckCircleRoundedIcon, ExtensionOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import { Caption, EditorButton, FlexColumn, FlexRow, Text, SPACING } from "../ui_primitives";
@@ -23,7 +22,6 @@ const GeminiPlanRow: React.FC<GeminiPlanRowProps> = ({ onSetUp }) => {
   const { t } = useTranslation();
   const { status } = useExtensionStatus();
   const extensionConnected = status?.connected ?? false;
-  const theme = useTheme();
   const name = t("batch2_7.providerOnboarding.gemini");
   return (
     <FlexRow
@@ -32,7 +30,7 @@ const GeminiPlanRow: React.FC<GeminiPlanRowProps> = ({ onSetUp }) => {
       align="center"
       gap={SPACING.lg}
       wrap
-      sx={{ backgroundColor: theme.vars.palette.background.paper }} className="nt-web-gemini-plan-row-2c4d00-sx-1"
+      className="nt-web-gemini-plan-row-2c4d00-sx-1"
     >
       <ProviderIconFrame name={name} icon={geminiColorIcon} />
       <FlexColumn className="nt-web-gemini-plan-row-2c4d00-sx-2" gap={SPACING.micro}>
@@ -45,7 +43,7 @@ const GeminiPlanRow: React.FC<GeminiPlanRowProps> = ({ onSetUp }) => {
         {extensionConnected ? (
           <>
             <FlexRow align="center" gap={SPACING.micro}>
-              <CheckCircleRoundedIcon sx={{ color: theme.vars.palette.success.main }} className="nt-web-gemini-plan-row-2c4d00-sx-4" />
+              <CheckCircleRoundedIcon className="nt-web-gemini-plan-row-2c4d00-sx-4" />
               <Caption size="small">{t("batch2_7.providerOnboarding.extensionConnected")}</Caption>
             </FlexRow>
             <EditorButton

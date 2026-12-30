@@ -1,6 +1,5 @@
 import { memo, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { ExpandMoreRoundedIcon } from "@nodetool-ai/ui/icons";
 
 import { Caption, EditorButton, FlexColumn, SearchInput, SPACING } from "../ui_primitives";
@@ -33,7 +32,6 @@ const ProviderDirectory: React.FC<ProviderDirectoryProps> = ({
   note
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const matches = useMemo(
@@ -70,9 +68,7 @@ const ProviderDirectory: React.FC<ProviderDirectoryProps> = ({
       />
       {note && <Caption size="small">{note}</Caption>}
       {matches.length > 0 ? (
-        <FlexColumn
-          sx={{ border: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-provider-directory-53a530-sx-1"
-        >
+        <FlexColumn className="nt-web-provider-directory-53a530-sx-1">
           {matches.map((provider) => (
             <ProviderOnboardingCard
               key={provider.secretKey}

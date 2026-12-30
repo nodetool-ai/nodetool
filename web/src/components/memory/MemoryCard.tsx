@@ -1,8 +1,4 @@
-/** @jsxImportSource @emotion/react */
-import type { CSSObject } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { memo, useMemo } from "react";
+import { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { ForumOutlinedIcon } from "@nodetool-ai/ui/icons";
 import {
@@ -17,9 +13,7 @@ import {
   Text,
   ToolbarIconButton,
   BORDER_RADIUS,
-  MOTION,
-  SPACING,
-  getSpacingPx
+  SPACING
 } from "../ui_primitives";
 import type { RouterOutputs } from "../../trpc/client";
 import { isString } from "../../utils/typePredicates";
@@ -28,28 +22,6 @@ import "./MemoryCard.css";
 export type Memory = RouterOutputs["memories"]["list"]["memories"][number];
 type Resource = Memory["resources"][number];
 
-/** Asset thumbnail edge (px), on the 4px grid — a fixed component dimension. */
-const THUMB_SIZE = 56;
-
-const styles = (theme: Theme): CSSObject => ({
-    transition: MOTION.background,
-    "&:hover": {
-      background: theme.vars.palette.action.hover
-    },
-    ".memory-content": {
-      wordBreak: "break-word",
-      lineHeight: 1.45,
-      marginTop: getSpacingPx(SPACING.xxs)
-    },
-    ".memory-resources": {
-      display: "flex",
-      flexWrap: "wrap",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.sm),
-      marginTop: getSpacingPx(SPACING.md)
-    }
-});
-
 /**
  * An asset resource of an image content-type — rendered as a small thumbnail.
  * `asset://<id>` is an identifier, not a URL, so the locator goes to
@@ -57,7 +29,6 @@ const styles = (theme: Theme): CSSObject => ({
  */
 const MemoryAssetThumb: React.FC<{ resource: Resource }> = memo(
   ({ resource }) => {
-    const theme = useTheme();
     const label = resource.label ?? resource.id;
     return (
       <ResponsiveImage
@@ -67,7 +38,7 @@ const MemoryAssetThumb: React.FC<{ resource: Resource }> = memo(
         title={label}
         fit="cover"
         borderRadius={BORDER_RADIUS.sm}
-        sx={{ width: THUMB_SIZE, height: THUMB_SIZE, border: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-memory-card-756c91-sx-1"
+        className="nt-web-memory-card-756c91-sx-1"
       />
     );
   }
@@ -100,8 +71,6 @@ const MemoryCard: React.FC<MemoryCardProps> = ({
   onOpenThread
 }) => {
   const { t, i18n } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   const imageAssets = memory.resources.filter(isImageAsset);
   const otherResources = memory.resources.filter((r) => !isImageAsset(r));
   return (
@@ -110,7 +79,6 @@ const MemoryCard: React.FC<MemoryCardProps> = ({
       variant="outlined"
       padding={SPACING.lg}
       className="memory-item"
-      sx={cssStyles}
     >
       <FlexRow align="flex-start" justify="space-between" gap={SPACING.md}>
         <FlexColumn gap={0} className="nt-web-memory-card-756c91-sx-2">

@@ -13,6 +13,21 @@
     margin-inline: auto;
   }
 
+  .nt-studio-library-search {
+    width: 100%;
+  }
+
+  @media (min-width: 600px) {
+    .nt-studio-library-search {
+      width: 240px;
+    }
+  }
+
+  .nt-studio-library-outlined-btn {
+    border-color: var(--nt-color-divider);
+    color: var(--nt-color-text);
+  }
+
   .nt-web-studio-library-page-0997d8-sx-3 {
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
@@ -28,7 +43,22 @@
     flex-direction: column;
     cursor: pointer;
     color: inherit;
+    background-color: var(--nt-color-surface);
+    border: 1px solid var(--nt-color-divider);
     transition: border-color var(--nt-motion-normal) ease;
+  }
+
+  .nt-web-studio-library-page-0997d8-sx-4:hover {
+    border-color: var(--nt-color-primary);
+  }
+
+  .nt-web-studio-library-page-0997d8-sx-4:hover .studio-tile-media {
+    transform: scale(1.03);
+  }
+
+  .nt-web-studio-library-page-0997d8-sx-4:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: var(--nt-focus-ring-offset);
   }
 
   .nt-web-studio-library-page-0997d8-sx-5 {
@@ -39,6 +69,7 @@
     align-items: center;
     justify-content: center;
     overflow: hidden;
+    background-color: var(--nt-color-action-hover);
   }
 
   .nt-web-studio-library-page-0997d8-sx-6 {
@@ -53,6 +84,7 @@
     display: inline-flex;
     align-items: center;
     justify-content: center;
+    color: var(--nt-color-text-secondary);
   }
 
   .nt-web-studio-library-page-0997d8-sx-8 {
@@ -64,6 +96,9 @@
     border-radius: var(--nt-radius-pill);
     display: inline-flex;
     align-items: center;
+    background-color: var(--nt-color-scrim);
+    color: var(--nt-color-primary-contrast);
+    font-size: var(--nt-font-size-caption);
   }
 
   .nt-web-studio-library-page-0997d8-sx-9 {

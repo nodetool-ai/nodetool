@@ -27,9 +27,6 @@ import {
 import { CREATE_INPUT_NEEDS } from "./createRequest";
 import "./CreateReferences.css";
 
-/** Side of one reference tile, in theme spacing units. */
-const TILE_SIZE = 9;
-
 type ReferenceRole = "source" | "startFrame" | "sourceClip" | "reference" | "unused";
 
 export interface ReferenceRoleOptions {
@@ -109,7 +106,11 @@ const CreateReferences = ({
               key={reference.assetId}
               gap={SPACING.micro}
               data-testid="create-reference"
-              sx={{ width: (theme) => theme.spacing(TILE_SIZE), opacity: role === "unused" ? 0.5 : 1 }}
+              className={
+                role === "unused"
+                  ? "nt-web-create-references-tile nt-web-create-references-tile--unused"
+                  : "nt-web-create-references-tile"
+              }
             >
               <MediaThumbnail
                 locator={{ asset_id: reference.assetId }}
@@ -133,7 +134,7 @@ const CreateReferences = ({
           );
         })}
         {need && (
-          <Box sx={{ pb: references.length > 0 ? SPACING.lg : 0 }}>
+          <Box className={references.length > 0 ? "nt-web-create-references-add--offset" : undefined}>
             <EditorButton
               variant="outlined"
               color="inherit"

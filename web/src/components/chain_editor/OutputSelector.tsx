@@ -1,10 +1,8 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 
-import { Box, EditorMenu, MenuItemPrimitive, activateOnKey } from "../ui_primitives";
+import { Box, EditorMenu, MenuItemPrimitive, Text, activateOnKey } from "../ui_primitives";
 import { AccountTreeOutlinedIcon, ExpandMoreIcon } from "@nodetool-ai/ui/icons";
-import { Text } from "../ui_primitives";
 import type { OutputSlot } from "../../stores/ApiTypes";
 import "./OutputSelector.css";
 
@@ -21,7 +19,6 @@ function formatType(type: { type: string; type_args: Array<{ type: string }> }):
 
 export const OutputSelector: React.FC<OutputSelectorProps> = React.memo(function OutputSelector({ outputs, selectedOutput, onSelect }) {
   const { t } = useTranslation();
-  const theme = useTheme();
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null);
   const selected = outputs.find((o) => o.name === selectedOutput);
 
@@ -39,14 +36,14 @@ export const OutputSelector: React.FC<OutputSelectorProps> = React.memo(function
         aria-haspopup="menu"
         aria-expanded={Boolean(anchorEl)}
         aria-label={t("pass3_1.outputSelector.selectOutput")}
-        sx={{ border: `1px solid ${theme.vars.palette.primary.main}30`, backgroundColor: `${theme.vars.palette.primary.main}12`, "&:hover": { backgroundColor: `${theme.vars.palette.primary.main}20` } }} className="nt-web-output-selector-f683b3-sx-1"
+        className="nt-web-output-selector-f683b3-sx-1"
       >
-        <AccountTreeOutlinedIcon sx={{ color: theme.vars.palette.primary.main }} className="nt-web-output-selector-f683b3-sx-2" />
-        <Text size="smaller" weight={600} sx={{ color: theme.vars.palette.primary.main }}>
+        <AccountTreeOutlinedIcon className="nt-web-output-selector-f683b3-sx-2" />
+        <Text size="smaller" weight={600} className="nt-output-selector-label">
           {t("pass3_1.outputSelector.outputLabel", { output: selected?.name ?? selectedOutput })}
         </Text>
-        <Text size="smaller" sx={{ color: `${theme.vars.palette.primary.main}99` }}>{selected ? formatType(selected.type) : ""}</Text>
-        <ExpandMoreIcon sx={{ color: theme.vars.palette.primary.main }} className="nt-web-output-selector-f683b3-sx-2" />
+        <Text size="smaller" className="nt-output-selector-type">{selected ? formatType(selected.type) : ""}</Text>
+        <ExpandMoreIcon className="nt-web-output-selector-f683b3-sx-2" />
       </Box>
 
       <EditorMenu

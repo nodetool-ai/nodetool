@@ -77,12 +77,12 @@ interface SendToWorkflowButtonProps {
   items: readonly WorkflowMediaItem[];
   /** Tooltip, e.g. "Send this still to a workflow". */
   tooltip?: string;
-  iconSx?: React.ComponentProps<typeof AccountTreeOutlinedIcon>["sx"];
+  iconClassName?: string;
 }
 
 /** A toolbar button that opens {@link SendToWorkflowMenu} below itself. */
 export const SendToWorkflowButton: React.FC<SendToWorkflowButtonProps> = memo(
-  ({ items, tooltip, iconSx }) => {
+  ({ items, tooltip, iconClassName }) => {
     const { t } = useTranslation();
     const inStudio = useInStudio();
     const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
@@ -101,7 +101,7 @@ export const SendToWorkflowButton: React.FC<SendToWorkflowButtonProps> = memo(
     return (
       <>
         <ToolbarIconButton
-          icon={<AccountTreeOutlinedIcon fontSize="small" sx={iconSx} />}
+          icon={<AccountTreeOutlinedIcon fontSize="small" className={iconClassName} />}
           tooltip={tooltip ?? t("pass3_36.workflows.sendToWorkflow.tooltip")}
           ariaLabel={t("pass3_36.workflows.sendToWorkflow.ariaLabel")}
           aria-haspopup="menu"

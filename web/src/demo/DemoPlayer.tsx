@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * DemoPlayer — renders the real NodeTool graph UI for a cast at a given time.
  *
@@ -44,7 +43,7 @@ import "../styles/special_nodes.css";
 import "../styles/handle_edge_tooltip.css";
 
 import ThemeNodetool from "../components/themes/ThemeNodetool";
-import { generateCSS } from "../components/themes/GenerateCSS";
+import { DATA_TYPES } from "../config/data_types";
 import useMetadataStore from "../stores/MetadataStore";
 
 // Real node + edge components (registered so the canvas matches production).
@@ -74,6 +73,31 @@ import type { DemoCast } from "./castTypes";
 import { DemoEngine } from "./demoEngine";
 
 const EDGE_TYPES: EdgeTypes = { default: CustomEdge, control: ControlEdge };
+const DATA_TYPE_STYLE_ID = "nt-node-editor-data-type-styles";
+
+const ensureDataTypeStyles = (): void => {
+  if (typeof document === "undefined" || document.getElementById(DATA_TYPE_STYLE_ID)) {
+    return;
+  }
+  let rules =
+    ".react-flow__edge.selected .react-flow__edge-path, .react-flow__edge:focus .react-flow__edge-path, .react-flow__edge:focus-visible .react-flow__edge-path { stroke: #fff; }";
+  for (const key in DATA_TYPES) {
+    const { color, textColor, slug } = DATA_TYPES[key];
+    rules += `
+      .node-menu ul li.${slug} { border-left: 4px solid ${color}; }
+      .react-flow g.custom-connection-line path.${slug} { stroke-width: 2; stroke: ${color}; }
+      .react-flow g.custom-connection-line rect.${slug} { stroke-width: 2; fill: ${color}; }
+      .react-flow .react-flow__edge.${slug} .react-flow__edge-path { stroke-width: 2; }
+      .react-flow .react-flow__edge.${slug} .react-flow__edge-textwrapper .react-flow__edge-textbg { fill: ${color}; }
+      .react-flow__edge.${slug} .react-flow__edge-textwrapper .react-flow__edge-text { stroke-width: 2; fill: ${textColor}; }
+      .react-flow__handle-left.${slug}, .react-flow__handle-right.${slug} { background-color: ${color}; }
+    `;
+  }
+  const style = document.createElement("style");
+  style.id = DATA_TYPE_STYLE_ID;
+  style.textContent = rules;
+  document.head.appendChild(style);
+};
 
 /** Build the node-type → component map exactly like the editor's canvas. */
 function useDemoNodeTypes(): NodeTypes {
@@ -215,6 +239,10 @@ export function DemoPlayer({
     [cast.id]
   );
 
+  useLayoutEffect(() => {
+    ensureDataTypeStyles();
+  }, []);
+
   useEffect(() => () => engine.dispose(), [engine]);
 
   return (
@@ -235,7 +263,6 @@ export function DemoPlayer({
                       ref={rootRef}
                       data-demo-player
                       className="node-editor"
-                      css={generateCSS}
                       style={{ width: "100%", height: "100%", ...style }}
                     >
                       <DemoCanvas

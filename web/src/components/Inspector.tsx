@@ -1,13 +1,9 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { shallow } from "zustand/shallow";
 import PropertyField from "./node/PropertyField";
 import useMetadataStore from "../stores/MetadataStore";
 import { useNodes } from "../contexts/NodeContext";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { NodeMetadata, TypeMetadata, Property } from "../stores/ApiTypes";
 import { findOutputHandle } from "../utils/handleUtils";
 import { normalizeDynamicSlot, slotType } from "../utils/dynamicSlots";
@@ -19,18 +15,10 @@ import {
   Caption,
   CloseButton,
   CopyButton,
-  EYEBROW,
-  MOTION,
-  BORDER_RADIUS,
-  SPACING,
-  getSpacingPx,
-  TYPOGRAPHY,
-  reducedMotion,
   ScrollArea,
   Tooltip,
   Box,
-  EmptyState,
-  ICON_SIZE
+  EmptyState
 } from "./ui_primitives";
 import useNodeMenuStore from "../stores/NodeMenuStore";
 import FalPricingFooter from "./node/FalPricingFooter";
@@ -61,343 +49,6 @@ const DEFAULT_TYPE_METADATA: TypeMetadata = {
   type_args: [],
   optional: false
 };
-
-const styles = (theme: Theme) =>
-  css({
-    "&": {
-      display: "grid",
-      gridTemplateRows: "auto auto minmax(0, 1fr) auto",
-      gridTemplateColumns: "100%",
-      backgroundColor: theme.vars.palette.background.default,
-      padding: "0",
-      width: "100%",
-      minWidth: 0,
-      height: "100%",
-      containerType: "inline-size",
-      overflow: "hidden"
-    },
-
-    /* ---------- Head: icon + title + namespace + close ---------- */
-    ".inspector-head": {
-      display: "grid",
-      gridTemplateColumns: "auto minmax(0, 1fr) auto",
-      alignItems: "center",
-      gap: theme.spacing(1.5),
-      padding: `${theme.spacing(SPACING.md)} ${theme.spacing(SPACING.lg)}`
-    },
-    ".inspector-head:not(:has(.inspector-head-icon))": {
-      gridTemplateColumns: "minmax(0, 1fr) auto"
-    },
-    ".inspector-head-icon": {
-      width: 24,
-      height: 24,
-      borderRadius: BORDER_RADIUS.md,
-      display: "grid",
-      placeItems: "center",
-      flexShrink: 0,
-      backgroundColor:
-        theme.vars.palette.c_overlay_subtle,
-      "& .icon-container": {
-        width: 16,
-        height: 16
-      },
-      "& .icon-container svg, & svg": {
-        width: 16,
-        height: 16,
-        fontSize: ICON_SIZE.sm,
-        "--nt-icon-size": `${ICON_SIZE.sm}px`
-      }
-    },
-    ".inspector-head-text": {
-      minWidth: 0,
-      display: "flex",
-      flexDirection: "column",
-      gap: 0
-    },
-    ".inspector-title": {
-      ...TYPOGRAPHY.sans.label,
-      letterSpacing: "-0.01em",
-      lineHeight: 1.2,
-      color: theme.vars.palette.text.primary,
-      whiteSpace: "nowrap",
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      userSelect: "text"
-    },
-    ".inspector-namespace": {
-      display: "inline-flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.micro),
-      minWidth: 0,
-      fontFamily: theme.fontFamily2,
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.text.secondary,
-      letterSpacing: "0.01em"
-    },
-    ".inspector-namespace-button": {
-      background: "transparent",
-      border: "none",
-      padding: 0,
-      cursor: "pointer",
-      color: "inherit",
-      font: "inherit",
-      minWidth: 0,
-      display: "inline-flex",
-      alignItems: "center",
-      "&:focus-visible": {
-        outline: `2px solid ${theme.vars.palette.primary.main}`,
-        outlineOffset: 2
-      }
-    },
-    ".inspector-namespace-text": {
-      whiteSpace: "nowrap",
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      maxWidth: "100%"
-    },
-    ".inspector-namespace .copy-button": {
-      width: 16,
-      height: 16,
-      padding: 0,
-      opacity: 0.55,
-      "&:hover": { opacity: 1, backgroundColor: "transparent" },
-      "& svg": { fontSize: "var(--fontSizeSmall)", "--nt-icon-size": "var(--fontSizeSmall)" }
-    },
-    ".inspector-head-close": {
-      paddingTop: getSpacingPx(SPACING.micro),
-      flexShrink: 0
-    },
-
-    /* ---------- Tabs ---------- */
-    ".inspector-tabs": {
-      flexShrink: 0,
-      borderBottom: `1px solid ${theme.vars.palette.divider}`,
-      backgroundColor: theme.vars.palette.background.default
-    },
-
-    /* ---------- Scrolling tab body ---------- */
-    ".top": {
-      overflow: "hidden",
-      position: "relative",
-      width: "100%"
-    },
-    ".top-content": {
-      position: "absolute",
-      top: 0,
-      left: 0,
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(3),
-      width: "100%",
-      height: "100%",
-      padding: theme.spacing(SPACING.lg)
-    },
-    ".top-content.tab-params .node-property": {
-      padding: 0,
-      marginBottom: 0
-    },
-    ".top-content > .node-property": {
-      display: "contents"
-    },
-
-    /* ---------- Property rows ---------- */
-    ".property-row": {
-      width: "100%",
-      minWidth: 0,
-      flexShrink: 0
-    },
-    ".property-row .node-property": {
-      width: "100%",
-      minWidth: 0
-    },
-    ".property-row .property-label label": {
-      color: theme.vars.palette.text.secondary,
-      fontSize: theme.fontSizeSmall,
-      fontWeight: 400,
-      letterSpacing: "-0.005em",
-      textTransform: "none"
-    },
-    ".property-row .inspector-header-toolbar.inspector-toolbar-hoverable .MuiIconButton-root, .property-row .inspector-header-toolbar.inspector-toolbar-hoverable .MuiButtonBase-root":
-      {
-        opacity: 0,
-        transition: `opacity ${MOTION.fast}`,
-        ...reducedMotion({ transition: MOTION.none })
-      },
-    ".property-row:hover .inspector-header-toolbar.inspector-toolbar-hoverable .MuiIconButton-root, .property-row:hover .inspector-header-toolbar.inspector-toolbar-hoverable .MuiButtonBase-root, .property-row .inspector-header-toolbar.inspector-toolbar-hoverable:focus-within .MuiIconButton-root, .property-row .inspector-header-toolbar.inspector-toolbar-hoverable:focus-within .MuiButtonBase-root":
-      {
-        opacity: 1
-      },
-    ".property-required-badge": {
-      ...EYEBROW,
-      color: theme.vars.palette.text.disabled,
-      padding: `0 ${getSpacingPx(SPACING.xs)}`,
-      userSelect: "none"
-    },
-    ".property-required-badge.is-required": {
-      color: theme.vars.palette.warning.main,
-      opacity: 0.85
-    },
-
-    /* ---------- Multi-select row ---------- */
-    ".multi-property-row": {
-      display: "flex",
-      position: "relative",
-      alignItems: "flex-start",
-      gap: getSpacingPx(SPACING.md),
-      width: "100%",
-      minWidth: 0
-    },
-    ".multi-property-row .node-property": {
-      flex: "1 1 auto",
-      minWidth: 0,
-      width: "100%"
-    },
-    ".mixed-indicator": {
-      display: "inline-flex",
-      flex: "0 0 auto",
-      alignItems: "center",
-      marginTop: getSpacingPx(SPACING.micro),
-      color: theme.vars.palette.warning.main
-    },
-
-    /* ---------- Validation banner ---------- */
-    ".validation-banner": {
-      padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.lg)}`,
-      border: `1px solid ${theme.vars.palette.error.main}`,
-      backgroundColor: "var(--palette-error-overlay)",
-      borderRadius: BORDER_RADIUS.md,
-      fontSize: "var(--fontSizeSmaller)",
-      color: theme.vars.palette.error.main
-    },
-    ".validation-banner .validation-banner-title": {
-      fontWeight: 600,
-      marginBottom: getSpacingPx(SPACING.xs),
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.xs)
-    },
-    ".validation-banner .validation-banner-row": {
-      display: "block",
-      width: "100%",
-      textAlign: "left",
-      padding: `${getSpacingPx(SPACING.micro)} 0`,
-      background: "transparent",
-      border: "none",
-      cursor: "pointer",
-      color: "inherit",
-      font: "inherit"
-    },
-    ".validation-banner .validation-banner-row:hover": {
-      textDecoration: "underline"
-    },
-    ".validation-banner .validation-banner-row-property": {
-      fontFamily: "var(--fontFamily2)",
-      fontWeight: 600
-    },
-
-    /* ---------- I/O tab ---------- */
-    ".io-section + .io-section": {
-      marginTop: theme.spacing(2)
-    },
-    ".io-section-title": {
-      ...EYEBROW,
-      color: theme.vars.palette.text.secondary,
-      marginBottom: theme.spacing(1)
-    },
-    ".io-row": {
-      display: "grid",
-      gridTemplateColumns: "1fr auto",
-      gap: theme.spacing(1),
-      alignItems: "center",
-      padding: `${theme.spacing(1)} 0`,
-      borderBottom: `1px solid ${theme.vars.palette.divider}`,
-      "&:last-child": { borderBottom: "none" }
-    },
-    ".io-row-name": {
-      fontFamily: theme.fontFamily1,
-      fontSize: theme.fontSizeSmall,
-      color: theme.vars.palette.text.primary,
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap"
-    },
-    ".io-row-type": {
-      fontFamily: theme.fontFamily2,
-      fontSize: "var(--fontSizeSmaller)",
-      letterSpacing: "0.02em",
-      color: theme.vars.palette.text.secondary,
-      padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.sm)}`,
-      borderRadius: BORDER_RADIUS.sm,
-      backgroundColor: theme.vars.palette.action.hover
-    },
-
-    /* ---------- Help tab ---------- */
-    ".help-section": {
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(3)
-    },
-    ".help-description": {
-      fontSize: theme.fontSizeNormal,
-      lineHeight: 1.65,
-      color: theme.vars.palette.text.primary,
-      whiteSpace: "pre-wrap",
-      maxWidth: "65ch"
-    },
-    ".help-tags": {
-      display: "flex",
-      flexWrap: "wrap",
-      gap: theme.spacing(1)
-    },
-    ".help-tag": {
-      fontFamily: theme.fontFamily2,
-      fontSize: "var(--fontSizeSmaller)",
-      letterSpacing: "0.02em",
-      color: theme.vars.palette.text.secondary,
-      padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.md)}`,
-      borderRadius: BORDER_RADIUS.sm,
-      backgroundColor: theme.vars.palette.action.hover
-    },
-    ".help-meta": {
-      display: "flex",
-      flexDirection: "column",
-      gap: 0,
-      borderTop: `1px solid ${theme.vars.palette.divider}`,
-      paddingTop: theme.spacing(0.5)
-    },
-    ".help-meta-row": {
-      display: "flex",
-      justifyContent: "space-between",
-      alignItems: "baseline",
-      gap: theme.spacing(2),
-      padding: `${theme.spacing(1)} 0`,
-      borderBottom: `1px solid ${theme.vars.palette.divider}`,
-      fontSize: theme.fontSizeSmall,
-      "&:last-child": { borderBottom: "none" }
-    },
-    ".help-meta-key": {
-      color: theme.vars.palette.text.secondary,
-      letterSpacing: "0.01em",
-      flexShrink: 0
-    },
-    ".help-meta-value": {
-      color: theme.vars.palette.text.primary,
-      fontFamily: theme.fontFamily2,
-      textAlign: "right",
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap",
-      minWidth: 0
-    },
-
-    /* ---------- Empty / placeholder tabs ---------- */
-    ".tab-empty": {
-      padding: theme.spacing(2),
-      color: theme.vars.palette.text.secondary,
-      fontSize: theme.fontSizeSmall,
-      textAlign: "center"
-    }
-  });
 
 interface ValidationErrorBannerProps {
   workflowId: string | undefined;
@@ -507,8 +158,6 @@ const Inspector: React.FC = () => {
   );
 
   const getMetadata = useMetadataStore((state) => state.getMetadata);
-  const theme = useTheme();
-  const inspectorStyles = useMemo(() => styles(theme), [theme]);
 
   const nodesWithMetadata = useMemo(
     () =>
@@ -691,7 +340,7 @@ const Inspector: React.FC = () => {
 
   if (selectedNodes.length === 0) {
     return (
-      <Box className="inspector" css={inspectorStyles}>
+      <Box className="inspector">
         <div className="inspector-head">
           <div className="inspector-head-text">
             <div className="inspector-title">{t("screen_remaining.inspector.title")}</div>
@@ -717,7 +366,7 @@ const Inspector: React.FC = () => {
   if (isMultiSelect) {
     return (
       <EditorUiProvider scope="inspector">
-        <Box className="inspector" css={inspectorStyles}>
+        <Box className="inspector">
           <div className="inspector-head">
             <div className="inspector-head-text">
               <div className="inspector-title">
@@ -796,7 +445,7 @@ const Inspector: React.FC = () => {
 
   if (!metadata) {
     return (
-      <Box className="inspector" css={inspectorStyles}>
+      <Box className="inspector">
         <div className="inspector-head">
           <div className="inspector-head-text">
             <div className="inspector-title">
@@ -823,7 +472,7 @@ const Inspector: React.FC = () => {
 
   return (
     <EditorUiProvider scope="inspector">
-      <Box className="inspector" css={inspectorStyles}>
+      <Box className="inspector">
         {/* HEAD: icon + title + namespace + close */}
         <div className="inspector-head">
           <div className="inspector-head-icon" style={iconTintStyle}>

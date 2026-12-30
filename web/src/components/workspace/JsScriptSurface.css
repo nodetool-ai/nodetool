@@ -10,6 +10,7 @@
 
   .nt-web-js-script-surface-44b3b1-sx-3 {
     flex-shrink: 0;
+    border-bottom: 1px solid var(--nt-color-divider);
   }
 
   .nt-web-js-script-surface-44b3b1-sx-4 {
@@ -23,6 +24,10 @@
     inset: 0;
     min-height: 0;
     overflow: hidden;
+  }
+
+  .nt-web-js-script-surface-44b3b1-sx-5[data-hidden="true"] {
+    display: none;
   }
 
   .nt-web-js-script-surface-44b3b1-sx-6 {
@@ -39,6 +44,8 @@
   .nt-web-js-script-surface-44b3b1-sx-8 {
     flex-shrink: 0;
     min-height: 0;
+    height: 220px;
+    border-top: 1px solid var(--nt-color-divider);
   }
 
   .nt-web-js-script-surface-44b3b1-sx-9 {

@@ -1,6 +1,5 @@
 import React, { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { CheckIcon as Check, DownloadIcon } from "@nodetool-ai/ui/icons";
 import { Box, FlexRow, Text, Tooltip, EditorButton, LoadingSpinner, activateOnKey } from "../../ui_primitives";
 import type { UnifiedModel } from "../../../stores/ApiTypes";
@@ -36,7 +35,6 @@ const RecommendedDownloadRow: React.FC<RecommendedDownloadRowProps> = ({
   style
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
 
   const downloadId = useMemo(() => {
     const baseId = model.repo_id || model.id;
@@ -80,22 +78,18 @@ const RecommendedDownloadRow: React.FC<RecommendedDownloadRowProps> = ({
         role={downloaded ? "button" : undefined}
         tabIndex={downloaded ? 0 : undefined}
         aria-label={downloaded ? t("screen_modelMenu.useModel", { model: model.id }) : undefined}
-        sx={{ cursor: downloaded ? "pointer" : "default", "@media (hover: hover)": downloaded
-            ? {
-                "&:hover": { background: theme.vars.palette.action.hover }
-              }
-            : undefined }} className="nt-web-recommended-download-row-841c48-sx-1"
+        className={`nt-web-recommended-download-row-841c48-sx-1${downloaded ? " nt-recommended-download-row--downloaded" : ""}`}
       >
         <Box className="nt-web-recommended-download-row-841c48-sx-2">
           <Text
             component="div"
-            sx={{ fontSize: theme.vars.fontSizeNormal, fontWeight: 500 }} className="nt-web-recommended-download-row-841c48-sx-3"
+            className="nt-web-recommended-download-row-841c48-sx-3 nt-recommended-download-row-title"
           >
             {title}
           </Text>
           <Text
             component="div"
-            sx={{ fontSize: theme.vars.fontSizeSmaller, color: theme.vars.palette.text.secondary }} className="nt-web-recommended-download-row-841c48-sx-3"
+            className="nt-web-recommended-download-row-841c48-sx-3 nt-recommended-download-row-source"
           >
             {model.size_on_disk
               ? `${source} · ${formatBytes(model.size_on_disk)}`
@@ -112,7 +106,7 @@ const RecommendedDownloadRow: React.FC<RecommendedDownloadRowProps> = ({
             className="nt-web-recommended-download-row-841c48-sx-4"
           >
             <LoadingSpinner inline size={14} color="inherit" />
-            <Text sx={{ fontSize: theme.vars.fontSizeSmall }} className="nt-web-recommended-download-row-841c48-sx-5">
+            <Text className="nt-web-recommended-download-row-841c48-sx-5">
               {t("screen_modelMenu.checking")}
             </Text>
           </FlexRow>

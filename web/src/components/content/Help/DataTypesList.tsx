@@ -1,4 +1,3 @@
-import { useTheme } from "@mui/material/styles";
 import { type SyntheticEvent } from "react";
 
 import {
@@ -27,8 +26,6 @@ const DataTypesList = ({
   expanded,
   onChange
 }: DataTypesListProps) => {
-  const theme = useTheme();
-
   return (
     <div className="datatypes nt-web-data-types-list-9d24e9-css-styles">
       <CollapsibleSection
@@ -69,7 +66,7 @@ const DataTypesList = ({
               />
               <FlexColumn
                 gap={0}
-                sx={{ color: theme.vars.palette.text.primary }} className="nt-web-data-types-list-9d24e9-sx-2"
+                className="nt-web-data-types-list-9d24e9-sx-2"
               >
                 {type.namespace && (
                   <Caption color="secondary" className="nt-web-data-types-list-9d24e9-sx-3">
@@ -82,7 +79,7 @@ const DataTypesList = ({
               </FlexColumn>
               <Text
                 size="small"
-                sx={{ color: theme.vars.palette.text.secondary }} className="nt-web-data-types-list-9d24e9-sx-4"
+                className="nt-web-data-types-list-9d24e9-sx-4"
               >
                 {type.description}
               </Text>

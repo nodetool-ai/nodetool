@@ -10,7 +10,7 @@ import { useTranslation } from "react-i18next";
 
 import { AddOutlinedIcon as AddIcon } from "@nodetool-ai/ui/icons";
 
-import { AutoGrid, Box, CONTROL, Caption, EditorButton, EmptyState, FlexColumn, FlexRow, LoadingSpinner, PageHeader, SPACING, ScrollArea, SearchInput, SectionHeader, TruncatedText, activateOnKey, selectableRowStyles, selectableTileStyles } from "../ui_primitives";
+import { AutoGrid, Box, Caption, EditorButton, EmptyState, FlexColumn, FlexRow, LoadingSpinner, PageHeader, SPACING, ScrollArea, SearchInput, SectionHeader, TruncatedText, activateOnKey } from "../ui_primitives";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { isRecord, isString } from "../../utils/typePredicates";
 import type { RouterOutputs } from "../../trpc/client";
@@ -49,12 +49,6 @@ const LOOSE_STRIP_LIMIT = 12;
  */
 const PROJECT_CARD_MIN_WIDTH = 360;
 
-/** A loose document's name is cut short so one long title keeps its row. */
-const LOOSE_TILE_MAX_WIDTH = 280;
-
-/** The search box's width beside the title on a tablet or wider. */
-const SEARCH_WIDTH = 280;
-
 const formatRelativeTime = (
   date: Date | string,
   locale: string,
@@ -89,9 +83,6 @@ const formatRelativeTime = (
   }
   return formatter.format(-Math.floor(elapsedDays / 365), "year");
 };
-
-/** Page gutter: the desktop margin wastes a phone's width. */
-const PAGE_PX = { xs: SPACING.lg, sm: SPACING.xxl };
 
 /** A loose document travels as its `(type, ref, name)` on the drag payload. */
 type LooseDocument = RouterOutputs["projects"]["unassigned"][number];
@@ -278,13 +269,7 @@ const ProjectListSurface = () => {
       <FlexRow
         align="center"
         wrap
-        sx={{
-          columnGap: { xs: SPACING.md, sm: SPACING.xl },
-          rowGap: SPACING.md,
-          px: PAGE_PX,
-          pt: { xs: SPACING.xl, sm: SPACING.xxl },
-          pb: SPACING.lg
-        }}
+        className="nt-project-list-header"
       >
         <PageHeader
           variant="plain"
@@ -293,12 +278,7 @@ const ProjectListSurface = () => {
           hideSubtitleOnMobile
         />
         <Box className="nt-web-project-list-surface-416a82-sx-2" />
-        <Box
-          sx={{
-            order: { xs: 1, sm: 0 },
-            flexBasis: { xs: "100%", sm: SEARCH_WIDTH }
-          }}
-        >
+        <Box className="nt-project-list-search">
           <SearchInput
             value={search}
             onChange={setSearch}
@@ -335,7 +315,7 @@ const ProjectListSurface = () => {
         </EditorButton>
       </FlexRow>
 
-      <ScrollArea fullHeight sx={{ px: PAGE_PX, pt: SPACING.md, pb: SPACING.xxl }}>
+      <ScrollArea fullHeight className="nt-project-list-scroll">
         {summaries.isPending ? (
           <LoadingSpinner />
         ) : summaries.error ? (
@@ -353,7 +333,7 @@ const ProjectListSurface = () => {
         ) : (
           <AutoGrid
             minItemWidth={PROJECT_CARD_MIN_WIDTH}
-            sx={{ gap: { xs: SPACING.lg, sm: SPACING.xl } }}
+            className="nt-project-list-grid"
           >
             {matches.map((detail) => (
               <ProjectCard
@@ -381,7 +361,7 @@ const ProjectListSurface = () => {
               action={
                 <Caption
                   color="muted"
-                  sx={{ display: { xs: "none", sm: "block" } }}
+                  className="nt-project-list-drag-hint"
                 >
                   {t("pass3_34.projects.list.loose.dragHint")}
                 </Caption>
@@ -404,19 +384,13 @@ const ProjectListSurface = () => {
                   }
                   onClick={() => handleOpenLoose(document)}
                   onKeyDown={activateOnKey(() => handleOpenLoose(document))}
-                  sx={(theme) => ({
-                    ...selectableTileStyles(theme),
-                    px: SPACING.lg,
-                    height: CONTROL.height.md,
-                    maxWidth: LOOSE_TILE_MAX_WIDTH,
-                    cursor: "grab",
-                    bgcolor: "background.paper"
-                  })}
+                  className="nt-project-list-loose-tile"
                 >
                   <Box
                     component="span"
                     aria-hidden
-                    sx={{ color: TYPE_COLOR[document.type] }} className="nt-web-project-list-surface-416a82-sx-5"
+                    style={{ color: TYPE_COLOR[document.type] }}
+                    className="nt-web-project-list-surface-416a82-sx-5"
                   >
                     {TYPE_GLYPH[document.type]}
                   </Box>
@@ -445,11 +419,7 @@ const ProjectListSurface = () => {
                 key={project.id}
                 align="center"
                 gap={SPACING.md}
-                sx={(theme) => ({
-                  ...selectableRowStyles(theme),
-                  px: SPACING.md,
-                  minHeight: CONTROL.height.lg
-                })}
+                className="nt-project-list-archived-row"
               >
                 <Box
                   component="span"

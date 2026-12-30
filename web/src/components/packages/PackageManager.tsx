@@ -207,9 +207,7 @@ function PackageManager() {
   });
 
   return (
-    <Box
-      sx={{ flexDirection: { xs: "column", sm: "row" } }} className="nt-web-package-manager-35a208-sx-1"
-    >
+    <Box className="nt-web-package-manager-35a208-sx-1">
       <PackageRail
         categories={model.categories}
         activeCat={cat}
@@ -219,7 +217,7 @@ function PackageManager() {
       <FlexColumn className="nt-web-package-manager-35a208-sx-2">
         <FlexColumn
           gap={0}
-          sx={{ px: { xs: SPACING.md, sm: SPACING.xl } }} className="nt-web-package-manager-35a208-sx-3"
+          className="nt-web-package-manager-35a208-sx-3"
         >
           {model.isSoftware && !model.notice && (
             <FlexRow
@@ -280,7 +278,7 @@ function PackageManager() {
                       : t("i18n-next31.packages.updateAll", { count: model.bulkUpdate.count })}
                   </EditorButton>
                 )}
-                <Box sx={{ width: { xs: "100%", sm: 250 } }}>
+                <Box className="nt-web-package-manager-search-box">
                   <SearchInput
                     ref={searchRef}
                     value={q}
@@ -351,7 +349,11 @@ function PackageManager() {
                       size="small"
                       color="secondary"
                       weight={600}
-                      sx={{ pt: index === 0 ? 0 : SPACING.md }} className="nt-web-package-manager-35a208-sx-15"
+                      className={
+                        index === 0
+                          ? "nt-web-package-manager-35a208-sx-15 nt-web-package-manager-35a208-sx-15--first"
+                          : "nt-web-package-manager-35a208-sx-15"
+                      }
                     >
                       {row.group
                         ? t(

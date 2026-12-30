@@ -1,0 +1,229 @@
+@layer nt.editors {
+  .number-input {
+    display: block;
+    position: relative;
+    cursor: ew-resize !important;
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    color: var(--nt-color-primary);
+    margin-bottom: 0;
+  }
+
+  .number-input label {
+    cursor: ew-resize !important;
+  }
+
+  .number-input .value {
+    margin-top: 0;
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-body);
+  }
+
+  .number-input .slider-value {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    outline: none !important;
+    width: 100%;
+    margin-bottom: 0;
+    min-height: 18px;
+    margin-top: calc(var(--nt-space-micro) * -1);
+  }
+
+  .number-input .value-container {
+    box-sizing: border-box;
+    height: var(--nt-control-height-sm);
+    background-color: var(--nt-color-bg);
+    border: 1px solid var(--nt-color-overlay);
+    border-radius: var(--nt-radius-sm);
+    transition: border-color var(--nt-motion-fast);
+    position: relative;
+    display: flex;
+    align-items: center;
+    width: 100%;
+    min-width: 30px;
+    padding: 0 var(--nt-control-pad-x-compact);
+  }
+
+  .number-input .value-container:hover {
+    border-color: var(--nt-color-divider);
+  }
+
+  .number-input.focused .value-container,
+  .number-input.focused .value-container:hover {
+    border-color: var(--nt-color-primary);
+  }
+
+  .number-input .slider-value .property-label {
+    width: 100%;
+    height: auto;
+    margin: 0;
+    padding: 0;
+  }
+
+  .number-input .slider-value .value {
+    display: flex;
+    align-items: center;
+    color: var(--nt-color-text);
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-label);
+    line-height: 20px;
+    height: 20px;
+    text-align: left;
+    flex-shrink: 0;
+    min-width: 10px;
+    letter-spacing: normal;
+    font-weight: 400;
+    padding: 0;
+    margin-top: 0;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .number-input .slider-value .value::selection {
+    background-color: transparent;
+  }
+
+  .number-input .number-stepper {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--nt-space-micro);
+    margin-left: auto;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--nt-motion-normal);
+  }
+
+  .number-input:hover .number-stepper {
+    opacity: 1;
+    pointer-events: auto;
+  }
+
+  .number-input .step-button {
+    width: 16px;
+    height: 16px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    background-color: transparent;
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-sm);
+    color: var(--nt-color-text);
+    cursor: pointer;
+    padding: 0;
+    font-size: var(--nt-font-size-caption);
+    line-height: 1;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .number-input .step-button::selection {
+    background-color: transparent;
+  }
+
+  .number-input .step-button:hover {
+    border-color: var(--nt-color-primary);
+    color: var(--nt-color-primary);
+  }
+
+  .number-input.changed .slider-value .value {
+    color: var(--nt-color-primary);
+  }
+
+  .number-input .edit-value {
+    display: flex;
+    align-items: center;
+    outline: none;
+    color: var(--nt-color-text) !important;
+    background-color: transparent;
+    border: none;
+    border-radius: 0;
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-label);
+    line-height: 20px !important;
+    height: 20px !important;
+    margin-left: 0 !important;
+    margin-top: 0 !important;
+    padding: 0 !important;
+    text-align: left;
+    max-width: 100px;
+    z-index: var(--nt-z-dropdown);
+    letter-spacing: normal;
+    font-weight: 400;
+    appearance: none;
+    box-shadow: none;
+  }
+
+  .number-input .editable-input-container {
+    display: contents;
+  }
+
+  .number-input:not(.focused) .edit-value {
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .number-input:not(.focused) .edit-value::selection {
+    background-color: transparent;
+  }
+
+  .number-input .edit-value input::selection {
+    background-color: var(--nt-color-selection);
+  }
+
+  .number-input .range-container-wrapper {
+    display: block;
+    width: 100%;
+    margin-top: 0;
+    height: 4px;
+    opacity: 0;
+    transition: opacity var(--nt-motion-normal);
+  }
+
+  .number-input:hover .range-container-wrapper {
+    opacity: 1;
+  }
+
+  .number-input .range-container {
+    transition: opacity var(--nt-motion-normal), background-color var(--nt-motion-slow), height var(--nt-motion-fast);
+    background-color: var(--nt-color-overlay-strong);
+    display: block;
+    width: 100%;
+    height: 4px;
+    margin-top: 0;
+    border-radius: var(--nt-radius-xs);
+    font-size: var(--nt-font-size-caption);
+    min-width: 1px;
+  }
+
+  .number-input .range-indicator {
+    transition: background-color var(--nt-motion-slow), height var(--nt-motion-normal);
+    opacity: 1;
+    background-color: var(--nt-color-text-secondary);
+    height: 100%;
+    border-radius: var(--nt-radius-xs);
+  }
+
+  .number-input .range-indicator:hover {
+    background-color: var(--nt-color-primary);
+  }
+
+  .number-input .range-container.dragging .range-indicator {
+    background-color: var(--nt-color-primary);
+    height: 100%;
+  }
+
+  .number-input:has(.range-container.dragging) .range-container-wrapper {
+    opacity: 1;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .number-input .value-container,
+    .number-input .number-stepper,
+    .number-input .range-container-wrapper,
+    .number-input .range-container,
+    .number-input .range-indicator {
+      transition: none;
+    }
+  }
+}

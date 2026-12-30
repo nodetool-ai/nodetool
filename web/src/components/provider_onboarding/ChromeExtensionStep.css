@@ -3,6 +3,7 @@
     width: var(--nt-icon-size-lg);
     height: var(--nt-icon-size-lg);
     min-width: var(--nt-icon-size-lg);
+    border: 1px solid var(--nt-color-divider);
     border-radius: var(--nt-radius-circle);
   }
 
@@ -24,10 +25,16 @@
     margin: 0;
     padding: var(--nt-space-xl);
     list-style: none;
+    border: 1px solid var(--nt-color-divider);
     border-radius: var(--nt-radius-lg);
   }
 
   .nt-web-chrome-extension-step-514e87-sx-6 {
-    font-size: var(--nt-icon-size-lg);
+    --nt-icon-size: var(--nt-icon-size-lg);
+    color: var(--nt-color-success);
+  }
+
+  .nt-chrome-extension-code {
+    font-family: var(--nt-font-mono);
   }
 }

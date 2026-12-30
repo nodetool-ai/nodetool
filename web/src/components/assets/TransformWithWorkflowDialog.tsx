@@ -650,7 +650,7 @@ export const TransformWithWorkflowView: React.FC<TransformWithWorkflowViewProps>
       maxWidth="md"
       fullWidth
       actions={actions}
-      sx={aboveFloating ? { zIndex: (theme) => theme.zIndex.floatingPanel } : undefined}
+      className={aboveFloating ? "transform-dialog-above-floating" : undefined}
     >
       {content}
     </Dialog>

@@ -1,13 +1,9 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import React, { useState, useCallback, useRef, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { ToolbarIconButton, BORDER_RADIUS, SPACING, Z_INDEX, getSpacingPx } from "../ui_primitives";
+import { ToolbarIconButton } from "../ui_primitives";
 import { SwapHorizIcon, SwapVertIcon } from "@nodetool-ai/ui/icons";
-import { alphaSurfaceBg } from "../../styles/AlphaSurface";
 import { formatFileSize } from "../../utils/formatUtils";
+import "./ImageComparer.css";
 
 export interface ImageMetadata {
   width?: number;
@@ -27,126 +23,6 @@ export interface ImageComparerProps {
   metadataB?: ImageMetadata;
 }
 
-const styles = (theme: Theme) =>
-  css({
-    "&": {
-      position: "relative",
-      width: "100%",
-      height: "100%",
-      minHeight: "200px",
-      overflow: "hidden",
-      userSelect: "none",
-      ...alphaSurfaceBg
-    },
-    ".comparer-container": {
-      position: "relative",
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center"
-    },
-    ".image-layer": {
-      position: "absolute",
-      top: 0,
-      left: 0,
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center"
-    },
-    ".image-layer img": {
-      maxWidth: "100%",
-      maxHeight: "100%",
-      objectFit: "contain",
-      pointerEvents: "none"
-    },
-    ".divider-line": {
-      position: "absolute",
-      backgroundColor: theme.vars.palette.common.white,
-      boxShadow: `0 0 4px ${theme.vars.palette.c_scrim}`,
-      zIndex: Z_INDEX.dropdown,
-      pointerEvents: "none"
-    },
-    ".divider-line.horizontal": {
-      width: "2px",
-      height: "100%",
-      top: 0
-    },
-    ".divider-line.vertical": {
-      height: "2px",
-      width: "100%",
-      left: 0
-    },
-    ".label": {
-      position: "absolute",
-      padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.md)}`,
-      fontSize: theme.fontSizeSmaller,
-      fontWeight: 600,
-      color: theme.vars.palette.common.white,
-      backgroundColor: theme.vars.palette.c_scrim,
-      borderRadius: BORDER_RADIUS.sm,
-      zIndex: Z_INDEX.sticky,
-      pointerEvents: "none"
-    },
-    ".label.label-a.horizontal": {
-      top: "8px",
-      left: "8px"
-    },
-    ".label.label-b.horizontal": {
-      top: "8px",
-      right: "8px"
-    },
-    ".label.label-a.vertical": {
-      top: "8px",
-      left: "8px"
-    },
-    ".label.label-b.vertical": {
-      bottom: "8px",
-      left: "8px"
-    },
-    ".metadata": {
-      position: "absolute",
-      padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.md)}`,
-      fontSize: theme.fontSizeSmaller,
-      // Fixed light text: the scrim is dark in both schemes.
-      color: `rgb(${theme.vars.palette.common.whiteChannel} / 0.8)`,
-      backgroundColor: theme.vars.palette.c_scrim,
-      borderRadius: BORDER_RADIUS.sm,
-      zIndex: Z_INDEX.sticky,
-      pointerEvents: "none"
-    },
-    ".metadata.metadata-a.horizontal": {
-      bottom: "8px",
-      left: "8px"
-    },
-    ".metadata.metadata-b.horizontal": {
-      bottom: "8px",
-      right: "56px"
-    },
-    ".metadata.metadata-a.vertical": {
-      top: "32px",
-      left: "8px"
-    },
-    ".metadata.metadata-b.vertical": {
-      bottom: "32px",
-      left: "8px"
-    },
-    ".toggle-button": {
-      position: "absolute",
-      bottom: "8px",
-      right: "24px",
-      zIndex: Z_INDEX.overlay,
-      backgroundColor: theme.vars.palette.c_scrim,
-      color: theme.vars.palette.common.white,
-      padding: getSpacingPx(SPACING.xs),
-      "&:hover": {
-        backgroundColor: theme.vars.palette.c_scrim_strong
-      }
-    }
-  });
-
 const ImageComparer: React.FC<ImageComparerProps> = ({
   imageA,
   imageB,
@@ -159,7 +35,6 @@ const ImageComparer: React.FC<ImageComparerProps> = ({
   metadataB
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const containerRef = useRef<HTMLDivElement>(null);
   const [mode, setMode] = useState<"horizontal" | "vertical">(initialMode);
   const [position, setPosition] = useState(50);
@@ -274,7 +149,7 @@ const ImageComparer: React.FC<ImageComparerProps> = ({
   };
 
   return (
-    <div css={styles(theme)} className="image-comparer">
+    <div className="image-comparer">
       <div
         ref={containerRef}
         className="comparer-container"

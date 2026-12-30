@@ -1,25 +1,16 @@
-/** @jsxImportSource @emotion/react */
 import React, { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { FolderOutlinedIcon, PhotoLibraryOutlinedIcon, CreateNewFolderOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import {
   TextInput,
   Popover,
-  SPACING,
-  SPACING_PX,
-  getSpacingPx,
-  menuGroupHeaderStyles,
-  menuItemStyles,
-  menuListStyles,
-  MENU_ICON_SIZE
+  SPACING_PX
 } from "../ui_primitives";
 import { useFolderTree } from "../../serverState/useFolderTree";
 import { useAssetStore, type AssetTreeNode } from "../../stores/AssetStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
+import "./SaveToFolderMenu.css";
 
 interface SaveToFolderMenuProps {
   anchorEl: HTMLElement | null;
@@ -28,44 +19,6 @@ interface SaveToFolderMenuProps {
   /** Chosen asset-library folder id, or `null` for the library root. */
   onSelectFolder: (folderId: string | null) => void;
 }
-
-// A tree with an inline "new folder" field is not a plain list, so this stays
-// a Popover, drawn with the shared menu surface and row styles.
-const styles = (theme: Theme) =>
-  css({
-    ...menuListStyles(theme),
-    ".folder-menu-header": {
-      ...menuGroupHeaderStyles(theme),
-      display: "block"
-    },
-    ".folder-menu-scroll": {
-      maxHeight: 320,
-      overflowY: "auto"
-    },
-    ".folder-menu-item": {
-      ...menuItemStyles(theme),
-      display: "flex",
-      alignItems: "center",
-      cursor: "pointer"
-    },
-    ".folder-menu-icon": {
-      display: "inline-flex",
-      color: theme.vars.palette.text.secondary,
-      "--nt-icon-size": `${MENU_ICON_SIZE}px`,
-      "& .MuiSvgIcon-root, & .nt-icon": { fontSize: MENU_ICON_SIZE }
-    },
-    ".folder-menu-footer": {
-      marginTop: getSpacingPx(SPACING.xs),
-      paddingTop: getSpacingPx(SPACING.xs),
-      borderTop: `1px solid ${theme.vars.palette.divider}`
-    },
-    ".folder-menu-new-input": {
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.md),
-      padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.lg)}`
-    }
-  });
 
 /**
  * Anchored asset-library folder chooser. A popover tree of folders (drawn
@@ -80,9 +33,7 @@ const SaveToFolderMenu: React.FC<SaveToFolderMenuProps> = ({
   onClose,
   onSelectFolder
 }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   const { data: folderTree = {} } = useFolderTree("name");
   const createFolder = useAssetStore((state) => state.createFolder);
 
@@ -182,9 +133,9 @@ const SaveToFolderMenu: React.FC<SaveToFolderMenuProps> = ({
       anchorEl={anchorEl}
       onClose={onClose}
       placement="bottom-right"
-      paperSx={{ minWidth: 240 }}
+      paperClassName="save-to-folder-popover-paper"
     >
-      <div css={cssStyles} role="menu">
+      <div className="save-to-folder-menu" role="menu">
         <span className="folder-menu-header">
           {t("i18n-next43-assets-navigation.saveToFolder.saveToFolder")}
         </span>

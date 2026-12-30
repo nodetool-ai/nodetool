@@ -71,4 +71,29 @@
   .nt-web-floating-tool-bar-0d564e-action-styles .composer-stop:hover {
     color: var(--nt-color-warning);
   }
+
+  .floating-toolbar.canvas-chat-dock {
+    display: flex;
+    pointer-events: auto;
+    min-width: 0;
+    max-width: calc(100% - var(--nt-space-xl));
+    background-color: var(--nt-color-surface-overlay);
+    background-image: none;
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-lg);
+    box-shadow: var(--nt-shadow-lg);
+    backdrop-filter: none;
+    padding: var(--nt-space-xs);
+  }
+
+  .floating-toolbar.canvas-chat-dock:focus,
+  .floating-toolbar.canvas-chat-dock:focus-visible {
+    outline: none;
+  }
+
+  @media (max-width: 599.95px) {
+    .floating-toolbar.canvas-chat-dock .composer-run-label {
+      display: none;
+    }
+  }
 }

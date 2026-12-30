@@ -39,7 +39,7 @@ const DesignPlaceholder: React.FC<{ text: string }> = ({ text }) => (
     align="center"
     justify="center"
     fullWidth
-    sx={{ height: PLACEHOLDER_HEIGHT }} className="nt-web-recorder-widgets-02d607-sx-1"
+    style={{ height: PLACEHOLDER_HEIGHT }} className="nt-web-recorder-widgets-02d607-sx-1"
   >
     <Caption color="secondary">{text}</Caption>
   </FlexColumn>
@@ -139,7 +139,7 @@ export const CameraCaptureWidget: React.FC<RecorderWidgetProps> = (props) => {
       )}
       {locator && !designMode ? (
         <Box
-          sx={{ height: PLAYBACK_HEIGHT }} className="nt-web-recorder-widgets-02d607-sx-2"
+          style={{ height: PLAYBACK_HEIGHT }} className="nt-web-recorder-widgets-02d607-sx-2"
         >
           <VideoPlayer locator={locator} label={t("i18n-next53.appBuilder.recorder.recordedVideo")} />
         </Box>

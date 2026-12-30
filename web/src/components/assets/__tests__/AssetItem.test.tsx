@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -685,7 +687,14 @@ describe("AssetItem", () => {
       const caption = container.querySelector(".asset-caption") as HTMLElement;
       expect(caption).toBeInTheDocument();
       expect(caption).toHaveTextContent("podcast_episode_12.mp3");
-      expect(window.getComputedStyle(caption).opacity).toBe("1");
+      expect(caption.closest(".asset.has-footer")).toBeInTheDocument();
+      const cssSource = fs.readFileSync(
+        path.resolve(__dirname, "../AssetItem.css"),
+        "utf8"
+      );
+      expect(cssSource).toMatch(
+        /\.asset-item\s+\.has-footer\s+\.asset-caption\s*\{[^}]*opacity:\s*1\b/
+      );
     });
   });
 

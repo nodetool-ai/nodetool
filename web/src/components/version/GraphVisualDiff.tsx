@@ -5,7 +5,6 @@
 
 import React, { useMemo, memo } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { GraphDiff } from "../../utils/graphDiff";
 import { Graph, Node } from "../../stores/ApiTypes";
 import { Caption, FlexColumn, FlexRow, Surface, Tooltip, StatusDot, EmptyState } from "../ui_primitives";
@@ -29,16 +28,11 @@ interface MiniNodeProps {
 }
 
 const MiniNode: React.FC<MiniNodeProps & { genericNode: string }> = memo(function MiniNode({ node, x, y, status, width, height, genericNode }) {
-  const theme = useTheme();
-
-  // theme.vars (CSS variables) so the colours follow the active light/dark
-  // scheme; theme.palette is baked from one scheme at createTheme time.
-  const palette = theme.vars.palette;
   const colors = {
-    added: { bg: palette.success.main, border: palette.success.dark, text: palette.success.contrastText },
-    removed: { bg: palette.error.main, border: palette.error.dark, text: palette.error.contrastText },
-    modified: { bg: palette.warning.main, border: palette.warning.dark, text: palette.warning.contrastText },
-    unchanged: { bg: palette.action.selected, border: palette.divider, text: palette.text.secondary }
+    added: { bg: "var(--nt-color-success)", border: "var(--nt-color-success)", text: "var(--nt-color-primary-contrast)" },
+    removed: { bg: "var(--nt-color-error)", border: "var(--nt-color-error)", text: "var(--nt-color-primary-contrast)" },
+    modified: { bg: "var(--nt-color-warning)", border: "var(--nt-color-warning)", text: "var(--nt-color-primary-contrast)" },
+    unchanged: { bg: "var(--nt-color-action-selected)", border: "var(--nt-color-divider)", text: "var(--nt-color-text-secondary)" }
   };
 
   const color = colors[status];
@@ -84,8 +78,7 @@ const MiniEdge: React.FC<{
   y2: number;
   status: "added" | "removed" | "unchanged";
 }> = memo(function MiniEdge({ x1, y1, x2, y2, status }) {
-  const theme = useTheme();
-  const color = status === "added" ? theme.vars.palette.success.main : status === "removed" ? theme.vars.palette.error.main : theme.vars.palette.text.disabled;
+  const color = status === "added" ? "var(--nt-color-success)" : status === "removed" ? "var(--nt-color-error)" : "var(--nt-color-text-disabled)";
   const strokeWidth = status !== "unchanged" ? 2 : 1;
   const opacity = status === "removed" ? 0.4 : 1;
 
@@ -111,7 +104,6 @@ export const GraphVisualDiff: React.FC<GraphVisualDiffProps> = ({
   height = 180
 }) => {
   const { t } = useTranslation("translation", { keyPrefix: "batch2_9" });
-  const theme = useTheme();
 
   const nodePositions = useMemo(() => {
     if (!newGraph?.nodes && !oldGraph?.nodes) {
@@ -222,11 +214,8 @@ export const GraphVisualDiff: React.FC<GraphVisualDiffProps> = ({
   if (!hasAnyChanges) {
     return (
       <Surface
-        sx={{
-          width,
-          height,
-          bgcolor: theme.vars.palette.action.hover,
-        }}
+        style={{ width, height }}
+        className="nt-graph-visual-diff-surface"
       >
         <FlexColumn
           fullWidth
@@ -242,7 +231,8 @@ export const GraphVisualDiff: React.FC<GraphVisualDiffProps> = ({
 
   return (
     <Surface
-      sx={{ width, height, bgcolor: theme.vars.palette.action.hover }} className="nt-web-graph-visual-diff-43068d-sx-1"
+      style={{ width, height }}
+      className="nt-graph-visual-diff-surface nt-web-graph-visual-diff-43068d-sx-1"
     >
       <FlexColumn className="nt-web-graph-visual-diff-43068d-sx-2">
         <svg width={width} height={height} style={{ display: "block" }}>
@@ -255,7 +245,7 @@ export const GraphVisualDiff: React.FC<GraphVisualDiffProps> = ({
               refY="2"
               orient="auto"
             >
-              <polygon points="0 0, 6 2, 0 4" fill={theme.vars.palette.success.main} />
+              <polygon points="0 0, 6 2, 0 4" fill="var(--nt-color-success)" />
             </marker>
             <marker
               id="arrowhead-removed"
@@ -265,7 +255,7 @@ export const GraphVisualDiff: React.FC<GraphVisualDiffProps> = ({
               refY="2"
               orient="auto"
             >
-              <polygon points="0 0, 6 2, 0 4" fill={theme.vars.palette.error.main} />
+              <polygon points="0 0, 6 2, 0 4" fill="var(--nt-color-error)" />
             </marker>
             <marker
               id="arrowhead-unchanged"
@@ -275,7 +265,7 @@ export const GraphVisualDiff: React.FC<GraphVisualDiffProps> = ({
               refY="2"
               orient="auto"
             >
-              <polygon points="0 0, 6 2, 0 4" fill={theme.vars.palette.text.disabled} />
+              <polygon points="0 0, 6 2, 0 4" fill="var(--nt-color-text-disabled)" />
             </marker>
           </defs>
 

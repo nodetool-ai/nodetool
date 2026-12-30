@@ -1,9 +1,7 @@
 import { memo, useCallback, useMemo, useState, type DragEvent } from "react";
 import { useTranslation } from "react-i18next";
 
-import { useTheme } from "@mui/material/styles";
-
-import { Box, Card, Caption, FlexColumn, FlexRow, ResponsiveImage, SPACING, StatusPill, Tooltip, TruncatedText, selectableTileStyles } from "../ui_primitives";
+import { Box, Card, Caption, FlexColumn, FlexRow, ResponsiveImage, SPACING, StatusPill, Tooltip, TruncatedText } from "../ui_primitives";
 import { relativeTime } from "../../utils/formatDateAndTime";
 import { PROJECT_COLOR, PROJECT_GLYPH } from "./projectIdentity";
 import {
@@ -17,9 +15,6 @@ import { TYPE_COLOR, TYPE_GLYPH } from "../workspace/tabTypeIdentity";
 import ProjectFolderNotice from "./ProjectFolderNotice";
 import ProjectLifecycleActions from "./ProjectLifecycleActions";
 import "./ProjectCard.css";
-
-const MEDIA_HEIGHT = 176;
-const EMPTY_MEDIA_HEIGHT_XS = 72;
 
 interface DocumentKindCount {
   type: ProjectDocument["type"];
@@ -62,7 +57,6 @@ interface ProjectCardProps {
  * it cost. Export, archive and delete sit behind the overflow button.
  */
 const ProjectCard = ({ detail, onOpen, onDropDocument }: ProjectCardProps) => {
-  const theme = useTheme();
   const { t } = useTranslation();
   const [dropActive, setDropActive] = useState(false);
   const { project, documents, spend } = detail;
@@ -94,16 +88,22 @@ const ProjectCard = ({ detail, onOpen, onDropDocument }: ProjectCardProps) => {
       }}
       onDragLeave={() => setDropActive(false)}
       onDrop={handleDrop}
-      sx={{
-        overflow: "hidden",
-        ...selectableTileStyles(theme, { selected: dropActive })
-      }}
+      className={
+        dropActive
+          ? "nt-project-card nt-project-card--drop-active"
+          : "nt-project-card"
+      }
     >
       <Box
-        sx={{ height:
-            stills.length === 0
-              ? { xs: `${EMPTY_MEDIA_HEIGHT_XS}px`, sm: `${MEDIA_HEIGHT}px` }
-              : `${MEDIA_HEIGHT}px`, borderBottom: `1px solid ${theme.vars.palette.divider}`, gridTemplateColumns: stills.length > 1 ? "2fr 1fr" : "1fr", gridTemplateRows: stills.length > 2 ? "1fr 1fr" : "1fr" }} className="nt-web-project-card-12e6be-sx-1"
+        className={
+          stills.length === 0
+            ? "nt-web-project-card-12e6be-sx-1 nt-project-card-media--empty"
+            : "nt-web-project-card-12e6be-sx-1"
+        }
+        style={{
+          gridTemplateColumns: stills.length > 1 ? "2fr 1fr" : "1fr",
+          gridTemplateRows: stills.length > 2 ? "1fr 1fr" : "1fr"
+        }}
       >
         {stills.map((still, index) => (
           <ResponsiveImage
@@ -112,7 +112,11 @@ const ProjectCard = ({ detail, onOpen, onDropDocument }: ProjectCardProps) => {
             preferThumbnail
             alt=""
             fit="cover"
-            sx={{ gridRow: index === 0 && stills.length > 2 ? "span 2" : undefined }} className="nt-web-project-card-12e6be-sx-2"
+            className={
+              index === 0 && stills.length > 2
+                ? "nt-web-project-card-12e6be-sx-2 nt-project-card-still--lead"
+                : "nt-web-project-card-12e6be-sx-2"
+            }
           />
         ))}
         {stills.length === 0 && (
@@ -126,13 +130,14 @@ const ProjectCard = ({ detail, onOpen, onDropDocument }: ProjectCardProps) => {
               <FlexRow
                 gap={SPACING.lg}
                 aria-hidden
-                sx={{ display: { xs: "none", sm: "flex" } }}
+                className="nt-project-card-kinds-empty"
               >
                 {kinds.map(({ type }) => (
                   <Box
                     key={type}
                     component="span"
-                    sx={{ color: TYPE_COLOR[type] }} className="nt-web-project-card-12e6be-sx-3"
+                    style={{ color: TYPE_COLOR[type] }}
+                    className="nt-web-project-card-12e6be-sx-3"
                   >
                     {TYPE_GLYPH[type]}
                   </Box>
@@ -150,13 +155,14 @@ const ProjectCard = ({ detail, onOpen, onDropDocument }: ProjectCardProps) => {
 
       <FlexColumn
         gap={SPACING.sm}
-        sx={{ px: { xs: SPACING.lg, sm: SPACING.xl }, pt: SPACING.lg, pb: { xs: SPACING.lg, sm: SPACING.xl } }} className="nt-web-project-card-12e6be-sx-4"
+        className="nt-web-project-card-12e6be-sx-4 nt-project-card-body"
       >
         <FlexRow align="center" gap={SPACING.md} className="nt-web-project-card-12e6be-sx-5">
           <Box
             component="span"
             aria-hidden
-            sx={{ color: PROJECT_COLOR }} className="nt-web-project-card-12e6be-sx-6"
+            style={{ color: PROJECT_COLOR }}
+            className="nt-web-project-card-12e6be-sx-6"
           >
             {PROJECT_GLYPH}
           </Box>
@@ -206,7 +212,8 @@ const ProjectCard = ({ detail, onOpen, onDropDocument }: ProjectCardProps) => {
                   >
                     <Box
                       component="span"
-                      sx={{ color: TYPE_COLOR[type] }} className="nt-web-project-card-12e6be-sx-6"
+                      style={{ color: TYPE_COLOR[type] }}
+                      className="nt-web-project-card-12e6be-sx-6"
                     >
                       {TYPE_GLYPH[type]}
                     </Box>

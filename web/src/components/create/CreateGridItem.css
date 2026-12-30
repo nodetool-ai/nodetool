@@ -1,6 +1,85 @@
 @layer nt.editors {
+  .nt-web-create-grid-item--compact {
+    min-width: 0;
+  }
+
+  .nt-web-create-grid-item--compact .media-thumbnail-label {
+    opacity: 1;
+    transition: opacity var(--nt-motion-medium) ease;
+  }
+
+  .nt-web-create-grid-item--reveal-label .media-thumbnail-label {
+    opacity: 0;
+  }
+
+  .nt-web-create-grid-item--compact:hover .media-thumbnail-label,
+  .nt-web-create-grid-item--compact:focus-within .media-thumbnail-label {
+    opacity: 1;
+  }
+
+  .nt-web-create-grid-item--force-actions .media-thumbnail-actions {
+    opacity: 1;
+  }
+
+  @media (hover: none) {
+    .nt-web-create-grid-item--compact .media-thumbnail-actions {
+      opacity: 1;
+    }
+  }
+
+  .nt-web-create-grid-item--tile {
+    border-radius: var(--nt-radius-md);
+    border: 1px solid var(--nt-color-divider);
+    box-shadow: none;
+    padding: var(--nt-space-xs);
+    min-width: 0;
+    transition:
+      border-color var(--nt-motion-medium) ease,
+      background-color var(--nt-motion-medium) ease,
+      box-shadow var(--nt-motion-medium) ease;
+  }
+
+  .nt-web-create-grid-item--tile:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-web-create-grid-item--tile:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: var(--nt-focus-ring-offset);
+  }
+
+  .nt-web-create-grid-item-overlay-pill {
+    background-color: color-mix(in srgb, var(--nt-color-bg) 80%, transparent);
+    color: var(--nt-color-text);
+    border-radius: var(--nt-radius-pill);
+    padding-inline: var(--nt-space-xs);
+  }
+
+  .nt-web-create-grid-item-overlay-pill .MuiIconButton-root,
+  .nt-web-create-grid-item-overlay-pill .MuiTypography-root {
+    color: var(--nt-color-text);
+  }
+
+  .nt-web-create-grid-item-overlay-pill--label {
+    display: inline-flex;
+    max-width: 100%;
+  }
+
+  .nt-web-create-grid-item-touch-more {
+    background-color: color-mix(in srgb, var(--nt-color-bg) 80%, transparent);
+    color: var(--nt-color-text);
+    border-radius: var(--nt-radius-circle);
+    background-clip: content-box;
+    padding: var(--nt-space-sm);
+  }
+
   .nt-web-create-grid-item-7e7f5e-sx-1 {
     position: relative;
+    cursor: default;
+  }
+
+  .nt-web-create-grid-item-7e7f5e-sx-1--clickable {
+    cursor: pointer;
   }
 
   .nt-web-create-grid-item-7e7f5e-sx-2 {
@@ -14,5 +93,12 @@
 
   .nt-web-create-grid-item-7e7f5e-sx-4 {
     padding-inline: var(--nt-space-micro);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-create-grid-item--compact .media-thumbnail-label,
+    .nt-web-create-grid-item--tile {
+      transition: none;
+    }
   }
 }

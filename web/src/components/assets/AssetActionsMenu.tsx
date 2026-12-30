@@ -22,7 +22,6 @@ import {
   Chip,
   EditorButton,
   TruncatedText,
-  CONTROL,
   SPACING
 } from "../ui_primitives";
 import isEqual from "../../utils/isEqual";
@@ -259,12 +258,7 @@ const AssetActionsMenu: React.FC<AssetActionsMenuProps> = ({
   );
 
   return (
-    <Box
-      className="asset-menu nt-web-asset-actions-menu-11899c-sx-5"
-      sx={{ "@media (pointer: coarse)": {
-          "& .MuiChip-root": { height: CONTROL.height.md }
-        } }}
-    >
+    <Box className="asset-menu nt-web-asset-actions-menu-11899c-sx-5">
       {isFullscreenAssets ? (
         <FlexRow
           className="asset-menu-toolbar nt-web-asset-actions-menu-11899c-sx-6"

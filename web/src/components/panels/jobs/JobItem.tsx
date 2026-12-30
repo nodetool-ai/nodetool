@@ -4,7 +4,7 @@ import { assetFileTypeLabel } from "../../assets/assetTypeLabels";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import { FlexColumn, FlexRow, Text, LoadingSpinner, Tooltip, ToolbarIconButton, Box, MediaThumbnail, ProgressBar, SPACING, selectableRowStyles } from "../../ui_primitives";
+import { FlexColumn, FlexRow, Text, LoadingSpinner, Tooltip, ToolbarIconButton, Box, MediaThumbnail, ProgressBar, SPACING } from "../../ui_primitives";
 import { ErrorOutlineIcon, BoltIcon, CheckIcon, BlockIcon, StopIcon } from "@nodetool-ai/ui/icons";
 
 import { Job, Asset } from "../../../stores/ApiTypes";
@@ -79,47 +79,41 @@ const getJobDuration = (
 const clockLabel = (iso?: string | null): string =>
   iso ? formatClockTime(iso) : "";
 
-const TILE_SIZE = 40;
-
 type TileVisual = {
   icon: ReactNode;
-  fg: string;
-  /** Semantic palette to tint the tile background, or undefined for neutral. */
-  tint?: "primary" | "error" | "success";
+  /** Semantic tone for the tile icon and background tint. */
+  tone: "primary" | "error" | "success" | "neutral";
 };
 
 const statusTileVisual = (job: Job, cancelling: boolean): TileVisual => {
   if (cancelling) {
-    return { icon: <LoadingSpinner size="small" />, fg: "text.secondary" };
+    return { icon: <LoadingSpinner size="small" />, tone: "neutral" };
   }
   if (job.status === "failed" || job.status === "timed_out" || job.error) {
     return {
       icon: <ErrorOutlineIcon fontSize="small" />,
-      fg: "error.main",
-      tint: "error"
+      tone: "error"
     };
   }
   switch (job.status) {
     case "running":
       return {
         icon: <BoltIcon fontSize="small" />,
-        fg: "primary.main",
-        tint: "primary"
+        tone: "primary"
       };
     case "queued":
     case "scheduled":
     case "starting":
-      return { icon: <LoadingSpinner size="small" />, fg: "text.secondary" };
+      return { icon: <LoadingSpinner size="small" />, tone: "neutral" };
     case "cancelled":
-      return { icon: <BlockIcon fontSize="small" />, fg: "text.secondary" };
+      return { icon: <BlockIcon fontSize="small" />, tone: "neutral" };
     case "completed":
       return {
         icon: <CheckIcon fontSize="small" />,
-        fg: "success.main",
-        tint: "success"
+        tone: "success"
       };
     default:
-      return { icon: <CheckIcon fontSize="small" />, fg: "text.secondary" };
+      return { icon: <CheckIcon fontSize="small" />, tone: "neutral" };
   }
 };
 
@@ -139,10 +133,7 @@ const StatusTile = memo(function StatusTile({
     <FlexRow
       align="center"
       justify="center"
-      sx={{ width: TILE_SIZE, height: TILE_SIZE, color: visual.fg, backgroundColor: visual.tint
-          ? (theme) =>
-              `rgb(${theme.vars.palette[visual.tint!].mainChannel} / 0.16)`
-          : "action.hover" }} className="nt-web-job-item-12176c-sx-1"
+      className={`nt-web-job-item-12176c-sx-1 nt-job-tile-tone-${visual.tone}`}
     >
       {visual.icon}
     </FlexRow>
@@ -195,7 +186,11 @@ const AssetThumb = memo(function AssetThumb({ asset }: { asset: Asset }) {
         onKeyDown={handleKeyDown}
         align="center"
         justify="center"
-        sx={{ width: TILE_SIZE, height: TILE_SIZE, cursor: asset.get_url ? "pointer" : "default" }} className="nt-web-job-item-12176c-sx-2"
+        className={
+          asset.get_url
+            ? "nt-web-job-item-12176c-sx-2 nt-job-thumb-clickable"
+            : "nt-web-job-item-12176c-sx-2"
+        }
       >
         <MediaThumbnail
           asset={asset}
@@ -345,21 +340,9 @@ const JobItem = ({ job }: { job: Job }) => {
       tabIndex={0}
       onClick={handleClick}
       onKeyDown={handleKeyDown}
-      sx={(theme) => ({
-        ...selectableRowStyles(theme),
-        position: "relative",
-        overflow: "hidden",
-        px: SPACING.md,
-        py: SPACING.md,
-        cursor: "pointer",
-        // Failed runs keep a faint error wash so they stand out in history.
-        ...(isError && {
-          backgroundColor: `rgb(${theme.vars.palette.error.mainChannel} / 0.08)`,
-          "&:hover": {
-            backgroundColor: `rgb(${theme.vars.palette.error.mainChannel} / 0.14)`
-          }
-        })
-      })}
+      className={
+        isError ? "nt-job-item-row nt-job-item-row-error" : "nt-job-item-row"
+      }
     >
       <StatusTile job={job} cancelling={cancelling} />
       <FlexColumn gap={SPACING.micro} className="nt-web-job-item-12176c-sx-4">

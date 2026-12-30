@@ -16,16 +16,25 @@
   .nt-web-add-node-button-b54d70-sx-3 {
     width: 2px;
     height: 14px;
+    background-color: var(--nt-color-divider);
   }
 
   .nt-web-add-node-button-b54d70-sx-4 {
     width: 28px;
     height: 28px;
+    border: 1.5px solid var(--nt-color-divider);
+    background-color: var(--nt-color-surface);
     transition: all var(--nt-motion-normal) ease;
   }
 
+  .nt-web-add-node-button-b54d70-sx-4:hover {
+    border-color: var(--nt-color-primary);
+    background-color: color-mix(in srgb, var(--nt-color-primary) 7%, transparent);
+  }
+
   .nt-web-add-node-button-b54d70-sx-5 {
-    font-size: var(--nt-icon-size-sm);
+    --nt-icon-size: var(--nt-icon-size-sm);
+    color: var(--nt-color-primary);
   }
 
   @media (prefers-reduced-motion: reduce) {

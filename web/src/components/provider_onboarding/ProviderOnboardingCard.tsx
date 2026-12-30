@@ -1,6 +1,5 @@
 import { memo, useCallback, useEffect, useRef, useState, useId } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { CheckCircleRoundedIcon, ErrorOutlineRoundedIcon, LoginIcon, OpenInNewIcon, KeyRoundedIcon, ExpandMoreRoundedIcon, SettingsOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import { AlertBanner, Caption, Card, EditorButton, FieldError, FlexColumn, FlexRow, FormField, Text, TextInput, SPACING } from "../ui_primitives";
@@ -80,7 +79,6 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
   signIn
 }) => {
   const { t, i18n } = useTranslation();
-  const theme = useTheme();
   const keyFieldId = useId();
   const oauthProvider = provider.oauth ?? signIn?.oauth ?? null;
   const oauth = useOAuthConnection(oauthProvider);
@@ -198,7 +196,7 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
       component="article"
       aria-label={provider.name}
       padding={SPACING.xl}
-      sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-provider-onboarding-card-e1643e-sx-1"
+      className="nt-web-provider-onboarding-card-e1643e-sx-1"
     >
       <FlexColumn gap={SPACING.sm}>
         <FlexRow align="center" gap={SPACING.lg} wrap>
@@ -222,7 +220,7 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
               configured ? (
                 <FlexRow align="center" gap={SPACING.micro}>
                   <CheckCircleRoundedIcon
-                    sx={{ color: theme.vars.palette.success.main }} className="nt-web-provider-onboarding-card-e1643e-sx-5"
+                    className="nt-web-provider-onboarding-card-e1643e-sx-5 nt-provider-onboarding-status--success"
                   />
                   <Caption size="small">{t("i18n-next33.provider.connectedLabel")}</Caption>
                 </FlexRow>
@@ -243,12 +241,11 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
                 {/* A check mark on a rejected key read as "connected" (study 22). */}
                 {storedStatus === "rejected" ? (
                   <ErrorOutlineRoundedIcon
-                    sx={{ color: theme.vars.palette.error.main }} className="nt-web-provider-onboarding-card-e1643e-sx-5"
+                    className="nt-web-provider-onboarding-card-e1643e-sx-5 nt-provider-onboarding-status--error"
                   />
                 ) : (
                   <CheckCircleRoundedIcon
-                    sx={{ color:
-                        theme.vars.palette[statusColor[storedStatus]].main }} className="nt-web-provider-onboarding-card-e1643e-sx-5"
+                    className={`nt-web-provider-onboarding-card-e1643e-sx-5 nt-provider-onboarding-status--${statusColor[storedStatus]}`}
                   />
                 )}
                 <Caption size="small">
@@ -277,7 +274,7 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
             ) : oauth.isConnected ? (
               <FlexRow align="center" gap={SPACING.micro}>
                 <CheckCircleRoundedIcon
-                  sx={{ color: theme.vars.palette.success.main }} className="nt-web-provider-onboarding-card-e1643e-sx-5"
+                  className="nt-web-provider-onboarding-card-e1643e-sx-5 nt-provider-onboarding-status--success"
                 />
                 <Caption size="small">{t("i18n-next33.provider.connectedLabel")}</Caption>
               </FlexRow>
@@ -327,7 +324,11 @@ const ProviderOnboardingCard: React.FC<ProviderOnboardingCardProps> = ({
                     }
                     endIcon={
                       <ExpandMoreRoundedIcon
-                        sx={{ transform: expanded ? "rotate(180deg)" : "none" }} className="nt-web-provider-onboarding-card-e1643e-sx-6"
+                        className={
+                          expanded
+                            ? "nt-web-provider-onboarding-card-e1643e-sx-6 nt-provider-onboarding-chevron--expanded"
+                            : "nt-web-provider-onboarding-card-e1643e-sx-6"
+                        }
                       />
                     }
                     aria-expanded={expanded}

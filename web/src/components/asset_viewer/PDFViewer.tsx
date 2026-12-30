@@ -1,11 +1,7 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Document, Page, pdfjs } from "react-pdf";
 import { Asset } from "../../stores/ApiTypes";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import ErrorBanner from "../support/ErrorBanner";
 import {
   FlexColumn,
@@ -14,11 +10,7 @@ import {
   NodeSlider,
   Text,
   ToolbarIconButton,
-  BORDER_RADIUS,
-  SPACING,
-  getSpacingPx,
-  Z_INDEX,
-  SHADOW
+  SPACING
 } from "../ui_primitives";
 import { NavigateBeforeIcon as NavigateBefore, NavigateNextIcon as NavigateNext, ZoomInIcon as ZoomIn, ZoomOutIcon as ZoomOut, RestartAltIcon as RestartAlt } from "@nodetool-ai/ui/icons";
 import { ActionButtonGroup } from "../ui_primitives";
@@ -34,116 +26,8 @@ interface PDFViewerProps {
   url?: string;
 }
 
-const styles = (theme: Theme) =>
-  css({
-    "&": {
-      width: "100%",
-      height: "calc(100% - 120px)",
-      marginTop: getSpacingPx(SPACING.xl),
-      position: "relative"
-    },
-    ".content-wrapper": {
-      flex: 1,
-      alignItems: "center",
-      width: "100%",
-      height: "100%",
-      overflow: "hidden",
-      paddingRight: getSpacingPx(12.5), // 50px — off-scale layout pad, preserved exactly
-      backgroundColor: "transparent"
-    },
-    ".pdf-document": {
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "center",
-      backgroundColor: "transparent",
-      marginBottom: getSpacingPx(SPACING.xl),
-      overflow: "auto scroll",
-      "& .react-pdf__Page": {
-        marginBottom: getSpacingPx(SPACING.xl),
-        display: "flex",
-        justifyContent: "center",
-        position: "relative",
-        "& canvas": {
-          position: "relative",
-          zIndex: Z_INDEX.raised,
-          width: "auto !important",
-          height: "auto !important"
-        },
-        "& .react-pdf__Page__annotations": {
-          display: "none",
-          position: "absolute",
-          left: 0,
-          top: 0,
-          right: 0,
-          bottom: 0,
-          zIndex: Z_INDEX.raised + 1
-        },
-        "& .textLayer": {
-          display: "none",
-          position: "absolute",
-          right: "100px",
-          color: theme.vars.palette.grey[1000],
-          top: 0,
-          bottom: 0,
-          zIndex: Z_INDEX.raised + 2
-        }
-      },
-      "& .react-pdf__Page__canvas": {
-        width: "auto !important",
-        height: "auto !important",
-        boxShadow: SHADOW(theme).sm
-      }
-    },
-    ".content-type": {
-      marginBottom: getSpacingPx(SPACING.xl),
-      color: theme.vars.palette.text.secondary
-    },
-    ".page-controls": {
-      position: "sticky",
-      bottom: "1em",
-      background: theme.vars.palette.background.paper,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      padding: `${getSpacingPx(SPACING.lg)} ${getSpacingPx(SPACING.xl)}`,
-      borderRadius: BORDER_RADIUS.sm,
-      zIndex: Z_INDEX.sticky,
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.xl),
-      minWidth: "200px",
-      userSelect: "none"
-    },
-    ".zoom-controls": {
-      position: "absolute",
-      right: getSpacingPx(SPACING.xxl),
-      bottom: getSpacingPx(SPACING.xxl),
-      background: theme.vars.palette.background.paper,
-      padding: getSpacingPx(SPACING.xs),
-      borderRadius: BORDER_RADIUS.sm,
-      zIndex: Z_INDEX.sticky
-    },
-    ".vertical-slider": {
-      position: "absolute",
-      right: getSpacingPx(SPACING.md),
-      top: getSpacingPx(SPACING.xl),
-      height: "calc(100% - 85px)",
-      padding: `${getSpacingPx(SPACING.xl)} 0`,
-      display: "flex",
-      alignItems: "center",
-      "& .MuiSlider-root": {
-        height: "100%",
-        width: ".2em",
-        "& .MuiSlider-thumb": {
-          width: "16px",
-          height: "16px"
-        }
-      }
-    }
-  });
-
 const PDFViewer: React.FC<PDFViewerProps> = ({ asset, url }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const [numPages, setNumPages] = useState<number | null>(null);
   const [pageNumber, setPageNumber] = useState<number>(1);
   const [loadError, setError] = useState<Error | null>(null);
@@ -202,7 +86,7 @@ const PDFViewer: React.FC<PDFViewerProps> = ({ asset, url }) => {
   );
 
   return (
-    <FlexRow className="pdf-viewer nt-web-pdfviewer-936462-sx-1" css={styles(theme)} fullWidth>
+    <FlexRow className="pdf-viewer nt-web-pdfviewer-936462-sx-1" fullWidth>
       <FlexColumn className="content-wrapper nt-web-pdfviewer-936462-sx-2" fullWidth fullHeight align="center">
         {asset?.content_type && (
           <Text size="small" className="content-type">
@@ -229,7 +113,7 @@ const PDFViewer: React.FC<PDFViewerProps> = ({ asset, url }) => {
         >
           {pageComponent}
         </Document>
-        <FlexRow className="page-controls nt-web-pdfviewer-936462-sx-3" align="center" gap={SPACING.xs} sx={{ background: theme.vars.palette.background.paper, border: `1px solid ${theme.vars.palette.divider}` }}>
+        <FlexRow className="page-controls nt-web-pdfviewer-936462-sx-3" align="center" gap={SPACING.xs}>
           <ToolbarIconButton
             icon={<NavigateBefore />}
             tooltip={t("i18n-next35.pdfViewer.previousPage")}

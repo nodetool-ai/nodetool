@@ -1,8 +1,8 @@
 import React, { useCallback, useState, memo } from "react";
-import { StateIconButton, BORDER_RADIUS } from "../ui_primitives";
+import { StateIconButton } from "../ui_primitives";
 import { ColorizeIcon } from "@nodetool-ai/ui/icons";
-import type { Theme } from "@mui/material/styles";
 import { isEyeDropperSupported } from "./EyedropperButton.helpers";
+import "./EyedropperButton.css";
 
 interface EyedropperButtonProps {
   onColorPicked: (color: string) => void;
@@ -48,19 +48,7 @@ const EyedropperButton: React.FC<EyedropperButtonProps> = ({
       disabled={disabled || isPicking}
       isLoading={isPicking}
       size="small"
-      className="eyedropper-button"
-      sx={(theme: Theme) => ({
-        borderRadius: BORDER_RADIUS.sm,
-        backgroundColor: theme.vars.palette.background.paper,
-        border: `1px solid ${theme.vars.palette.divider}`,
-        "&:hover": {
-          backgroundColor: theme.vars.palette.action.hover,
-          borderColor: theme.vars.palette.primary.main
-        },
-        "&.Mui-disabled": {
-          opacity: 0.5
-        }
-      })}
+      className="eyedropper-button nt-eyedropper-button"
     />
   );
 };

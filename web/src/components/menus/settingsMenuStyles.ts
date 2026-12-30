@@ -1,6 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import type { CSSObject } from "@emotion/react";
-import type { Theme } from "@mui/material/styles";
 import {
   BORDER_RADIUS,
   MOTION,
@@ -9,6 +6,33 @@ import {
   getSpacingPx,
   EYEBROW
 } from "../ui_primitives";
+
+type StyleObject = Record<string, unknown>;
+
+interface SettingsThemeLike {
+  vars: {
+    palette: {
+      divider: string;
+      text: { primary: string; secondary: string };
+      primary: { main: string; light: string; contrastText: string };
+      background: { default: string; paper: string };
+      grey: { 900: string };
+      action: {
+        hover: string;
+        selected: string;
+        disabled: string;
+        disabledBackground: string;
+      };
+      warning: { main: string; mainChannel: string };
+    };
+  };
+  fontSizeBig: string | number;
+  fontSizeNormal: string | number;
+  fontSizeSmall: string | number;
+  fontFamily2: string;
+  getColorSchemeSelector: (scheme: "dark" | "light") => string;
+  breakpoints: { down: (key: "sm") => string };
+}
 
 /**
  * Section rhythm constants — defined once so every settings panel uses the
@@ -36,7 +60,7 @@ const FIELD_MAX_WIDTH = "34em";
  *  settings panel that may render outside the SettingsMenu root (e.g.
  *  RemoteSettingsMenu, MCPSettingsMenu).
 /* ------------------------------------------------------------------ */
-export const getSharedSettingsStyles = (theme: Theme): CSSObject => ({
+export const getSharedSettingsStyles = (theme: SettingsThemeLike): StyleObject => ({
   display: "flex",
   flexDirection: "column",
 
@@ -180,7 +204,7 @@ export const getSharedSettingsStyles = (theme: Theme): CSSObject => ({
  *  single full-width scrollport, destination headers, and mobile picker.
  *  Only rendered at the SettingsMenu root.
 /* ------------------------------------------------------------------ */
-export const settingsStyles = (theme: Theme): CSSObject => ({
+export const settingsStyles = (theme: SettingsThemeLike): StyleObject => ({
   display: "flex",
   flexDirection: "column",
   flex: 1,

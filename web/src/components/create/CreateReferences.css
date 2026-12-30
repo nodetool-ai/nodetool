@@ -2,4 +2,16 @@
   .nt-web-create-references-644638-sx-1 {
     row-gap: var(--nt-space-sm);
   }
+
+  .nt-web-create-references-tile {
+    width: calc(var(--nt-space-xs) * 9);
+  }
+
+  .nt-web-create-references-tile--unused {
+    opacity: 0.5;
+  }
+
+  .nt-web-create-references-add--offset {
+    padding-bottom: var(--nt-space-lg);
+  }
 }

@@ -1,4 +1,17 @@
 @layer nt.editors {
+  .nt-web-component-preview-bg-default {
+    background-color: var(--nt-color-bg);
+  }
+
+  .nt-web-component-preview-bg-default-text {
+    background-color: var(--nt-color-bg);
+    color: var(--nt-color-text);
+  }
+
+  .nt-web-component-preview-bg-surface {
+    background-color: var(--nt-color-surface);
+  }
+
   .nt-web-component-preview-a51bc4-sx-1 {
     width: 100%;
     min-height: 100vh;
@@ -36,6 +49,8 @@
     margin-inline: auto;
     border-radius: var(--nt-radius-xs);
     overflow: hidden;
+    background-color: var(--nt-color-surface);
+    border: 1px solid var(--nt-color-divider);
   }
 
   .nt-web-component-preview-a51bc4-sx-8 {
@@ -61,7 +76,13 @@
 
   .nt-web-component-preview-a51bc4-sx-12 {
     padding: var(--nt-space-lg);
+    border: 1px solid var(--nt-color-divider);
     transition: border-color var(--nt-motion-normal) ease, box-shadow var(--nt-motion-normal) ease;
+  }
+
+  .nt-web-component-preview-a51bc4-sx-12:hover {
+    border-color: var(--nt-color-primary);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--nt-color-primary) 13%, transparent);
   }
 
   .nt-web-component-preview-a51bc4-sx-13 {

@@ -1,6 +1,7 @@
 @layer nt.editors {
   .nt-web-copilot-card-9963c8-sx-1 {
     padding: var(--nt-space-xl);
+    border-bottom: 1px solid var(--nt-color-divider);
   }
   .nt-web-copilot-card-9963c8-sx-1:last-child {
     border-bottom: 0;

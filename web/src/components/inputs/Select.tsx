@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import isEqual from "../../utils/isEqual";
 import React, {
   useCallback,
@@ -14,10 +13,10 @@ import { useTranslation } from "react-i18next";
 import useSelect from "../../hooks/nodes/useSelect";
 import { fuzzyScore } from "../../utils/fuzzyMatch";
 import { Tooltip } from "../ui_primitives";
-import { useTheme } from "@mui/material/styles";
-import { selectStyles, portalOptionsStyles } from "./selectStyles";
+import { SELECT_DROPDOWN_Z_INDEX } from "./selectStyles";
 import { useAutoFocusEnabled } from "../../hooks/useAutoFocusEnabled";
 import { isString } from "../../utils/typePredicates";
+import "./Select.css";
 
 interface Option {
   value: string;
@@ -69,7 +68,6 @@ const Select: React.FC<SelectProps> = ({
   onOpenChange
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const selectRef = useRef<HTMLDivElement>(null);
   const optionsRef = useRef<HTMLUListElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -236,13 +234,6 @@ const Select: React.FC<SelectProps> = ({
     ]
   );
 
-  const styles = useMemo(() => selectStyles(theme), [theme]);
-
-  // Changed state — inset shadow so box size stays unchanged
-  const changedStyle = changed
-    ? { boxShadow: `inset -2px 0 0 ${theme.vars.palette.primary.main}` }
-    : undefined;
-
   const dropdownStyle = useMemo(() => {
     if (!dropdownPosition) {
       return undefined;
@@ -251,6 +242,7 @@ const Select: React.FC<SelectProps> = ({
       position: "fixed" as const,
       left: dropdownPosition.left,
       width: dropdownPosition.width,
+      zIndex: SELECT_DROPDOWN_Z_INDEX,
       ...(dropdownPosition.openUpward
         ? { bottom: window.innerHeight - dropdownPosition.top + 4 }
         : { top: dropdownPosition.top })
@@ -270,7 +262,7 @@ const Select: React.FC<SelectProps> = ({
   }, [filteredOptions, handleOptionClick]);
 
   return (
-    <div className="select-container" css={styles}>
+    <div className="select-container">
       <Tooltip placement="top" disableInteractive title={label}>
         <div
           ref={selectRef}
@@ -286,12 +278,11 @@ const Select: React.FC<SelectProps> = ({
         >
           {activeSelect !== id && (
             <div
-              className="select-header"
+              className={`select-header${changed ? " changed" : ""}`}
               onClick={toggleDropdown}
               onKeyDown={handleHeaderKeyDown}
               tabIndex={tabIndex}
               role="button"
-              style={changedStyle}
             >
               <span className="select-header-text">
                 {selectedOption
@@ -324,8 +315,7 @@ const Select: React.FC<SelectProps> = ({
         <ul
           ref={optionsRef}
           role="listbox"
-          className="options-list nowheel"
-          css={portalOptionsStyles(theme)}
+          className="options-list nt-select-options-list nowheel"
           style={dropdownStyle}
           onMouseDown={(e) => e.stopPropagation()}
         >

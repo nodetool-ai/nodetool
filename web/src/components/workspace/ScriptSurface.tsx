@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { GroupsIcon, AutoAwesomeIcon } from "@nodetool-ai/ui/icons";
 import {
@@ -66,8 +65,7 @@ export const ScriptWorkspaceLayout = ({
   hideAssistant = false
 }: ScriptSurfaceProps & Pick<ScriptViewProps, "loadState" | "retry">) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const isMobile = useMediaQuery((t) => t.breakpoints.down("sm"));
   const ensureScript = useScriptStore((state) => state.ensureScript);
   const setTabTitle = useWorkspaceTabsStore((state) => state.setTitle);
   // Narrow subscriptions on purpose: the whole-script view also carries
@@ -121,7 +119,7 @@ export const ScriptWorkspaceLayout = ({
       conflicts={conflicts.items}
       onAccept={conflicts.accept}
       onDiscard={conflicts.discard}
-      sx={{ maxWidth: theme.breakpoints.values.sm, mx: "auto" }} className="nt-web-script-surface-e1af27-sx-1"
+      className="nt-web-script-surface-e1af27-sx-1"
     />
   );
 
@@ -176,7 +174,7 @@ export const ScriptWorkspaceLayout = ({
       onChange={(value) => setDockTab(value as DockTab)}
       size="small"
       fullWidth
-      sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-script-surface-e1af27-sx-2"
+      className="nt-web-script-surface-e1af27-sx-2"
     />
   );
 

@@ -61,7 +61,7 @@ const ConnectionMatchMenu: React.FC = () => {
       className="context-menu connection-match-menu"
       open
       onClose={closeContextMenu}
-      paperSx={{ maxWidth: "300px" }}
+      paperClassName="nt-connection-match-menu-paper"
       onContextMenu={(event) => event.preventDefault()}
       position={menuPosition}
     >

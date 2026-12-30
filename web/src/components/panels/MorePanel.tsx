@@ -144,7 +144,11 @@ const MorePanel: React.FC<MorePanelProps> = ({
       >
         <FlexColumn
           gap={SPACING.lg}
-          sx={{ px: isMobile ? SPACING.xl : 0 }} className="nt-web-more-panel-266664-sx-3"
+          className={
+            isMobile
+              ? "nt-web-more-panel-266664-sx-3 nt-web-more-panel-266664-sx-3-mobile"
+              : "nt-web-more-panel-266664-sx-3"
+          }
         >
           {filteredGroups.map((group) => (
             <FlexColumn key={group.id}>

@@ -4,6 +4,17 @@
     min-width: 0;
   }
 
+  .nt-web-audio-player-3198ca-sx-1 .filename {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.4;
+  }
+
+  .nt-web-audio-player-3198ca-sx-1 .filename.normal {
+    font-size: var(--nt-font-size-label);
+  }
+
   .nt-web-audio-player-3198ca-sx-2 {
     width: 100%;
     cursor: pointer;
@@ -13,5 +24,10 @@
     width: 100%;
     overflow: hidden;
     cursor: pointer;
+    opacity: 0;
+  }
+
+  .nt-web-audio-player-3198ca-sx-3.visible {
+    opacity: 1;
   }
 }

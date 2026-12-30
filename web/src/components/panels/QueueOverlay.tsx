@@ -1,7 +1,4 @@
-/** @jsxImportSource @emotion/react */
-import { css, keyframes } from "@emotion/react";
 import { useTranslation } from "react-i18next";
-import { useTheme, type Theme } from "@mui/material/styles";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -13,16 +10,11 @@ import {
   ProgressBar,
   Text,
   ToolbarIconButton,
-  MOTION,
-  reducedMotion,
-  BORDER_RADIUS,
   StatusDot,
   SPACING,
   CloseButton,
-  Tooltip,
-  shadowColor
+  Tooltip
 } from "../ui_primitives";
-import type { SxProps } from "@mui/material/styles";
 import { DragIndicatorIcon, PlayArrowOutlinedIcon, ScheduleIcon, RemoveIcon, KeyboardArrowDownIcon, VisibilityIcon } from "@nodetool-ai/ui/icons";
 import { useRunningJobs } from "../../hooks/useRunningJobs";
 import { useWorkflow } from "../../serverState/useWorkflow";
@@ -53,16 +45,6 @@ const formatClock = (startedAt: string | null | undefined, now: number) => {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, "0")}`;
 };
 
-const panelEnter = keyframes`
-  from { opacity: 0; transform: translateY(-6px) scale(0.98); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-`;
-
-const panelExit = keyframes`
-  from { opacity: 1; transform: translateY(0) scale(1); }
-  to { opacity: 0; transform: translateY(-6px) scale(0.98); }
-`;
-
 /** Indeterminate progress bar shown under a running job. */
 const RunBar = memo(function RunBar() {
   const { t } = useTranslation();
@@ -84,14 +66,6 @@ const useJobName = (job: Job): string => {
   return job.name || workflow?.name || t("i18n-cont-panels-12.queue.untitled");
 };
 
-const cardSx: SxProps<Theme> = {
-  backgroundColor: "grey.800",
-  border: "1px solid var(--palette-c_overlay)",
-  borderRadius: BORDER_RADIUS.lg,
-  px: 1.5,
-  py: 1
-};
-
 const RunningCard = memo(function RunningCard({
   job,
   now,
@@ -106,37 +80,20 @@ const RunningCard = memo(function RunningCard({
   onFocusJob?: (jobId: string) => void;
 }) {
   const { t } = useTranslation();
-  const theme = useTheme();
   const name = useJobName(job);
   const elapsed = formatClock(job.started_at, now);
   const handleFocus = useCallback(() => onFocusJob?.(job.id), [onFocusJob, job.id]);
 
-  const focusableSx: SxProps<Theme> = onFocusJob
-    ? {
-        cursor: "pointer",
-        "&:hover": {
-          borderColor: theme.vars.palette.primary.main,
-          backgroundColor: "grey.900"
-        }
-      }
-    : {};
-
-  const focusedAccentSx: SxProps<Theme> = isFocused
-    ? {
-        borderColor: theme.vars.palette.primary.main,
-        borderLeftWidth: "3px"
-      }
-    : {};
+  const cardClassName = [
+    "nt-queue-card",
+    onFocusJob ? "nt-queue-card-focusable" : "",
+    isFocused ? "nt-queue-card-focused" : ""
+  ]
+    .filter(Boolean)
+    .join(" ");
 
   const cardContent = (
-    <Box
-      sx={{
-        ...cardSx,
-        ...focusableSx,
-        ...focusedAccentSx,
-        transition: `border-color ${MOTION.fast}, background-color ${MOTION.fast}`
-      }}
-    >
+    <Box className={cardClassName}>
       <FlexRow align="center" gap={1} className="nt-web-queue-overlay-f2963c-sx-1">
         <StatusDot tone="primary" size="medium" />
         <Text size="small" weight={500} truncate className="nt-web-queue-overlay-f2963c-sx-2">
@@ -188,11 +145,7 @@ const RunningCard = memo(function RunningCard({
             handleFocus();
           }
         }}
-        sx={{ "&:focus-visible": {
-            outline: `2px solid ${theme.vars.palette.primary.main}`,
-            outlineOffset: "2px",
-            borderRadius: BORDER_RADIUS.lg
-          } }} className="nt-web-queue-overlay-f2963c-sx-6"
+        className="nt-web-queue-overlay-f2963c-sx-6"
       >
         {cardContent}
       </Box>
@@ -214,7 +167,7 @@ const EnqueuedCard = memo(function EnqueuedCard({
   const { t } = useTranslation();
   const name = useJobName(job);
   return (
-    <Box sx={cardSx}>
+    <Box className="nt-queue-card">
       <FlexRow align="center" gap={1} className="nt-web-queue-overlay-f2963c-sx-1">
         <Text size="smaller" color="secondary"
         family="secondary"
@@ -237,7 +190,7 @@ const CancelledCard = memo(function CancelledCard({ job }: { job: Job }) {
   const { t } = useTranslation();
   const name = useJobName(job);
   return (
-    <Box sx={{ ...cardSx, opacity: 0.55 }}>
+    <Box className="nt-queue-card nt-queue-card-cancelled">
       <FlexRow align="center" gap={1} className="nt-web-queue-overlay-f2963c-sx-1">
         <StatusDot tone="neutral" size="medium" />
         <Text size="small" truncate className="nt-web-queue-overlay-f2963c-sx-2">
@@ -261,8 +214,6 @@ const SectionLabel = ({ children }: { children: string }) => (
   />
 );
 
-const HEADER_COUNT_ICON_SX = { fontSize: "var(--fontSizeSmall)" };
-
 const HeaderCount = ({
   icon,
   count
@@ -278,37 +229,6 @@ const HeaderCount = ({
 
 const OVERLAY_WIDTH = 304;
 
-// Left, top, width and maximum height come from useDockedPanelPlacement, which
-// keeps the overlay inside the canvas below the document bar and clear of the
-// open side panels.
-const overlayStyles = (theme: Theme) =>
-  css({
-    position: "fixed",
-    display: "flex",
-    flexDirection: "column",
-    zIndex: theme.zIndex.drawer,
-    backgroundColor: theme.vars.palette.background.default,
-    border: `1px solid ${theme.vars.palette.divider}`,
-    borderRadius: BORDER_RADIUS.xl,
-    boxShadow: `0 8px 24px ${shadowColor(theme, 0.6)}, 0 0 0 1px ${theme.vars.palette.c_overlay_subtle}`,
-    overflow: "hidden",
-    transformOrigin: "top left",
-    "&[data-dragging='true']": {
-      userSelect: "none"
-    },
-    '&[data-state="open"]': {
-      animation: `${panelEnter} ${MOTION.normal} both`
-    },
-    '&[data-state="closed"]': {
-      animation: `${panelExit} ${MOTION.normal} both`
-    },
-    ...reducedMotion({
-      animation: "none",
-      opacity: 1,
-      transform: "none"
-    })
-  });
-
 /** The move handle: drag it, or focus it and use the arrow keys. */
 const MoveGrip = ({
   onKeyDown
@@ -316,7 +236,6 @@ const MoveGrip = ({
   onKeyDown: (event: React.KeyboardEvent<HTMLElement>) => void;
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   return (
     <Tooltip title={t("i18n-cont-panels-12.queue.moveQueueHint")}>
       <Box
@@ -326,9 +245,7 @@ const MoveGrip = ({
         data-drag-handle="true"
         aria-label={t("i18n-cont-panels-12.queue.moveQueue")}
         onKeyDown={onKeyDown}
-        sx={{ "&:focus-visible": {
-            outline: `2px solid ${theme.vars.palette.primary.main}`
-          } }} className="nt-web-queue-overlay-f2963c-sx-10"
+        className="nt-web-queue-overlay-f2963c-sx-10"
       >
         <DragIndicatorIcon size="sm" />
       </Box>
@@ -354,8 +271,7 @@ export interface QueueOverlayProps {
  */
 const QueueOverlay = memo(function QueueOverlay({ canvas = null }: QueueOverlayProps) {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const isMobile = useMediaQuery((t) => t.breakpoints.down("sm"));
   const sideInsets = useCanvasSideInsets();
   const { position, setPosition } = useQueueOverlayPosition();
   // Mobile has no rail, and its side panels are full-screen drawers.
@@ -463,21 +379,20 @@ const QueueOverlay = memo(function QueueOverlay({ canvas = null }: QueueOverlayP
 
   const rootProps = {
     ref: placement.panelRef,
-    css: overlayStyles(theme),
+    className: "nt-queue-overlay",
     style: placement.style,
     "data-state": hasJobs ? "open" : "closed",
     "data-dragging": placement.dragging ? "true" : "false"
   };
-  const handleSx = {
-    cursor: placement.dragging ? "grabbing" : "grab",
-    touchAction: "none"
-  };
+  const handleClassName = placement.dragging
+    ? "nt-queue-drag-handle is-dragging"
+    : "nt-queue-drag-handle";
 
   if (!expanded) {
     const single = running.length === 1 ? running[0] : null;
     return (
       <Box {...rootProps}>
-        <FlexColumn gap={1} sx={{ p: 1.5, ...handleSx }} {...placement.handleProps}>
+        <FlexColumn gap={1} className={`nt-queue-collapsed-body ${handleClassName}`} {...placement.handleProps}>
           <FlexRow align="center" gap={1} className="nt-web-queue-overlay-f2963c-sx-1">
             <MoveGrip onKeyDown={placement.onHandleKeyDown} />
             <StatusDot tone={running.length ? "primary" : "neutral"} size="medium" />
@@ -520,7 +435,7 @@ const QueueOverlay = memo(function QueueOverlay({ canvas = null }: QueueOverlayP
 
   return (
     <Box {...rootProps}>
-      <Box sx={handleSx} {...placement.handleProps}>
+      <Box className={handleClassName} {...placement.handleProps}>
       <PanelHeader
         title={t("i18n-cont-panels-12.queue.title")}
         icon={<MoveGrip onKeyDown={placement.onHandleKeyDown} />}
@@ -535,11 +450,11 @@ const QueueOverlay = memo(function QueueOverlay({ canvas = null }: QueueOverlayP
       >
         <FlexRow align="center" gap={SPACING.md}>
           <HeaderCount
-            icon={<PlayArrowOutlinedIcon sx={HEADER_COUNT_ICON_SX} />}
+            icon={<PlayArrowOutlinedIcon className="nt-queue-header-icon" />}
             count={running.length}
           />
           <HeaderCount
-            icon={<ScheduleIcon sx={HEADER_COUNT_ICON_SX} />}
+            icon={<ScheduleIcon className="nt-queue-header-icon" />}
             count={queued.length}
           />
         </FlexRow>

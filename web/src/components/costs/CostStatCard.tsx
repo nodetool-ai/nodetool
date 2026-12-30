@@ -42,7 +42,8 @@ const CostStatCardInternal: React.FC<CostStatCardProps> = ({
     valueAdornment={
       valueDotColor ? (
         <Box
-          sx={{ backgroundColor: valueDotColor }} className="nt-web-cost-stat-card-e1e52f-sx-1"
+          style={{ backgroundColor: valueDotColor }}
+          className="nt-web-cost-stat-card-e1e52f-sx-1"
         />
       ) : undefined
     }

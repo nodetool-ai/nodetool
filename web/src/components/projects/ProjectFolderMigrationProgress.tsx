@@ -17,8 +17,7 @@ import {
   ProgressBar,
   SPACING,
   Surface,
-  Text,
-  Z_INDEX
+  Text
 } from "../ui_primitives";
 import { fileManagerKind } from "../../utils/platform";
 import "./ProjectFolderMigrationProgress.css";
@@ -69,14 +68,7 @@ const ProjectFolderMigrationProgress = ({
       aria-label={t("projectFolder.migration.progressRegion")}
       elevation={3}
       rounded="medium"
-      sx={(theme) => ({
-        position: "fixed",
-        right: theme.spacing(SPACING.xl),
-        bottom: theme.spacing(SPACING.xl),
-        zIndex: Z_INDEX.toast,
-        width: `min(${theme.spacing(45)}, calc(100vw - ${theme.spacing(SPACING.xl * 2)}))`,
-        p: SPACING.lg
-      })}
+      className="nt-project-folder-migration-toast"
     >
       <FlexColumn gap={SPACING.md}>
         <Text size="normal" weight={600}>

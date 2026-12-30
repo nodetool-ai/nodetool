@@ -3,7 +3,6 @@ import { useTranslation } from "react-i18next";
 import { EditorButton, FlexRow, Text, SearchInput, ListGroup, LoadingSpinner } from "../ui_primitives";
 import { UnifiedModel } from "../../stores/ApiTypes";
 import ModelListItem from "./model_list/ModelListItem";
-import { useTheme } from "@mui/material/styles";
 import { AnnouncementIcon, FolderOutlinedIcon as FolderOutlined } from "@nodetool-ai/ui/icons";
 import {
   isFileExplorerAvailable,
@@ -30,7 +29,6 @@ const RecommendedModelsInner: React.FC<RecommendedModelsProps> = ({
   startDownload
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const [searchQuery, setSearchQuery] = useState("");
   const { cacheStatuses, cachePending, cacheVersion, ensureStatuses } =
     useHfCacheStatusStore(
@@ -117,9 +115,7 @@ const RecommendedModelsInner: React.FC<RecommendedModelsProps> = ({
       </FlexRow>
 
       {displayModels.length === 0 ? (
-        <Text
-          sx={{ color: "var(--palette-grey-200)" }} className="nt-web-recommended-models-d9c1f4-sx-2"
-        >
+        <Text className="nt-web-recommended-models-d9c1f4-sx-2">
           {searchQuery
             ? t("i18n-next55.recommendedModels.noModelsFoundFor", {
                 query: searchQuery
@@ -147,17 +143,17 @@ const RecommendedModelsInner: React.FC<RecommendedModelsProps> = ({
         </ListGroup>
       )}
       <Text
-        sx={{ color: theme.vars.palette.grey[100] }} className="nt-web-recommended-models-d9c1f4-sx-3"
+        className="nt-web-recommended-models-d9c1f4-sx-3"
         component="div"
       >
         <AnnouncementIcon
           fontSize="small"
-          sx={{ color: theme.vars.palette.warning.main }} className="nt-web-recommended-models-d9c1f4-sx-4"
+          className="nt-web-recommended-models-d9c1f4-sx-4"
         />
         {t("i18n-next55.recommendedModels.cacheLocationInfo")}
       </Text>
       <Text
-        sx={{ color: theme.vars.palette.grey[200] }} className="nt-web-recommended-models-d9c1f4-sx-5"
+        className="nt-web-recommended-models-d9c1f4-sx-5"
         component="div"
         size="small"
       >

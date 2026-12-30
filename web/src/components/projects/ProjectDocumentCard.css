@@ -39,4 +39,29 @@
   .nt-web-project-document-card-091b4a-sx-7 {
     padding-top: var(--nt-space-xs);
   }
+
+  .nt-project-doc-card {
+    overflow: hidden;
+    min-width: 0;
+    border-radius: var(--nt-radius-md);
+  }
+
+  .nt-project-doc-card--compact {
+    border-radius: var(--nt-radius-lg);
+    box-shadow: var(--nt-shadow-sm);
+  }
+
+  .nt-project-doc-card--compact > :first-child {
+    height: auto;
+    aspect-ratio: 3 / 1;
+  }
+
+  .nt-project-doc-card-name {
+    flex: 1;
+    min-width: 0;
+    margin-bottom: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }

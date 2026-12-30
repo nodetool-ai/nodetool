@@ -8,6 +8,13 @@
   }
 
   .nt-web-provider-onboarding-dialog-99b84c-sx-3 {
-    font-size: var(--nt-icon-size-md);
+    --nt-icon-size: var(--nt-icon-size-md);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-provider-onboarding-frame {
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-lg);
+    overflow: hidden;
   }
 }

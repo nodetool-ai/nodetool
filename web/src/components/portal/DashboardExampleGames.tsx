@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import { memo, useCallback } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
@@ -13,9 +12,9 @@ import {
   useWorkspaceTabsStore
 } from "../../stores/WorkspaceTabsStore";
 import useOnboardingStore from "../../stores/OnboardingStore";
-import { AutoGrid, FlexRow, Caption, EditorButton, EmptyState, FlexColumn, LoadingSpinner, PADDING, ResponsiveImage, SPACING, Text, TYPOGRAPHY } from "../ui_primitives";
+import { AutoGrid, FlexRow, Caption, EditorButton, EmptyState, FlexColumn, LoadingSpinner, PADDING, ResponsiveImage, SPACING, Text } from "../ui_primitives";
 import { NO_EXAMPLE_NEEDS } from "../../utils/exampleNeeds";
-import { DashboardSectionHeader, useSectionWrap } from "./dashboardChrome";
+import { DashboardSectionHeader, SECTION_WRAP_CLASS } from "./dashboardChrome";
 import ExampleNeedsPill from "./ExampleNeedsPill";
 import "./DashboardExampleGames.css";
 
@@ -46,7 +45,7 @@ const GameCard = memo(function GameCard({
         preferThumbnail
       />
       <FlexColumn gap={SPACING.xs} padding={PADDING.normal}>
-        <Text sx={TYPOGRAPHY.sans.label}>{game.name}</Text>
+        <Text className="nt-game-card-title">{game.name}</Text>
         <Caption size="smaller" color="secondary">
           {game.description}
         </Caption>
@@ -97,7 +96,6 @@ const DashboardExampleGames = ({ onMakeGame }: DashboardExampleGamesProps) => {
     );
     useOnboardingStore.getState().markStep("keep-creating");
   }, []);
-  const sectionWrap = useSectionWrap();
   const navigate = useNavigate();
   const openTab = useWorkspaceTabsStore((state) => state.openTab);
   const addNotification = useNotificationStore(
@@ -145,7 +143,7 @@ const DashboardExampleGames = ({ onMakeGame }: DashboardExampleGamesProps) => {
       className="nt-web-dashboard-example-games-a9867c-styles"
       aria-label={t("pass3_16.portal.games.ariaLabel")}
     >
-      <div css={sectionWrap}>
+      <div className={SECTION_WRAP_CLASS}>
         <DashboardSectionHeader
           title={t("pass3_16.portal.games.title")}
           count={t("pass3_16.portal.games.count", { count: games.length })}

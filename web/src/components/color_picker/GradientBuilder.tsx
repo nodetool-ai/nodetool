@@ -1,7 +1,7 @@
 import React, { useState, useCallback, useMemo, memo, useRef, useEffect } from "react";
 import { useTranslation } from "react-i18next";
 import { AddOutlinedIcon as AddIcon, ContentCopyIcon, CheckIcon } from "@nodetool-ai/ui/icons";
-import { Caption, DeleteButton, EditorButton, FlexColumn, FlexRow, NodeSlider, NumberField, TextInput, ToggleGroup, ToggleOption, Tooltip, SPACING, getSpacingPx } from "../ui_primitives";
+import { Caption, DeleteButton, EditorButton, FlexColumn, FlexRow, NodeSlider, NumberField, TextInput, ToggleGroup, ToggleOption, Tooltip } from "../ui_primitives";
 import {
   GradientValue,
   GradientStop,
@@ -250,13 +250,7 @@ const GradientBuilder: React.FC<GradientBuilderProps> = React.memo(({
         exclusive
         onChange={handleTypeChange}
         size="small"
-        sx={{
-          "& .MuiToggleButton-root": {
-            fontSize: "var(--fontSizeSmaller)",
-            padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.lg)}`,
-            textTransform: "none"
-          }
-        }}
+        className="nt-gradient-type-toggle"
       >
         <ToggleOption value="linear">{t("i18n-cont-color-07.gradient.linear")}</ToggleOption>
         <ToggleOption value="radial">{t("i18n-cont-color-07.gradient.radial")}</ToggleOption>

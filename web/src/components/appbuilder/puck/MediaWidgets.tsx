@@ -17,7 +17,6 @@ import {
   FlexColumn,
   ResponsiveImage,
   BORDER_RADIUS,
-  MOTION,
   SPACING
 } from "../../ui_primitives";
 import LazyModel3DViewer from "../../asset_viewer/LazyModel3DViewer";
@@ -62,7 +61,7 @@ const Empty: React.FC<{ height: number; text: string }> = ({ height, text }) => 
     align="center"
     justify="center"
     fullWidth
-    sx={{ height }} className="nt-web-media-widgets-36a805-sx-1"
+    style={{ height }} className="nt-web-media-widgets-36a805-sx-1"
   >
     <Caption color="secondary">{text}</Caption>
   </FlexColumn>
@@ -82,7 +81,7 @@ export const Model3DWidget: React.FC<
   }
   return (
     <Box
-      sx={{ height }} className="nt-web-media-widgets-36a805-sx-2"
+      style={{ height }} className="nt-web-media-widgets-36a805-sx-2"
     >
       <LazyModel3DViewer url={src} compact />
     </Box>
@@ -101,7 +100,7 @@ export const PDFWidget: React.FC<ReadWidgetProps & { height?: number }> = (
   }
   return (
     <Box
-      sx={{ height }} className="nt-web-media-widgets-36a805-sx-2"
+      style={{ height }} className="nt-web-media-widgets-36a805-sx-2"
     >
       <LazyPDFViewer url={src} />
     </Box>
@@ -146,23 +145,6 @@ interface GalleryTileProps {
   onSelect: (index: number) => void;
 }
 
-const tileSx = (size: number) => ({
-  height: size,
-  p: SPACING.xs,
-  borderRadius: BORDER_RADIUS.md,
-  border: "1px solid",
-  borderColor: "divider",
-  transition: MOTION.border,
-  "&:hover": { borderColor: "primary.light" }
-});
-
-const imageSx = {
-  width: "100%",
-  height: "100%",
-  objectFit: "cover",
-  borderRadius: BORDER_RADIUS.sm
-} as const;
-
 // The grid is fed by a streaming output that grows an item at a time, so
 // without the memo each emitted image rebuilds the styles of every tile before
 // it.
@@ -175,11 +157,15 @@ const GalleryTile: React.FC<GalleryTileProps> = React.memo(
         alt=""
         fit="cover"
         borderRadius={BORDER_RADIUS.sm}
-        sx={imageSx}
+        className="nt-media-gallery-image"
       />
     );
     if (!selectable) {
-      return <Box sx={tileSx(size)}>{image}</Box>;
+      return (
+        <Box className="nt-media-gallery-tile" style={{ height: size }}>
+          {image}
+        </Box>
+      );
     }
     return (
       <Box
@@ -189,22 +175,8 @@ const GalleryTile: React.FC<GalleryTileProps> = React.memo(
         aria-label={`Select item ${index + 1}`}
         disabled={disabled}
         onClick={() => onSelect(index)}
-        sx={{
-          ...tileSx(size),
-          display: "block",
-          width: "100%",
-          background: "none",
-          font: "inherit",
-          cursor: disabled ? "default" : "pointer",
-          borderColor: selected ? "primary.main" : "divider",
-          backgroundColor: selected ? "action.selected" : "transparent",
-          transition: `${MOTION.border}, ${MOTION.background}`,
-          "&:focus-visible": {
-            outline: "2px solid",
-            outlineColor: "primary.main",
-            outlineOffset: 2
-          }
-        }}
+        className="nt-media-gallery-tile nt-media-gallery-tile--selectable"
+        style={{ height: size }}
       >
         {image}
       </Box>
@@ -274,7 +246,7 @@ export const GalleryWidget: React.FC<
     <FlexColumn gap={SPACING.xs} fullWidth>
       {props.label ? <Caption color="secondary">{props.label}</Caption> : null}
       <Box
-        sx={{ gridTemplateColumns: `repeat(auto-fill, minmax(${size}px, 1fr))` }} className="nt-web-media-widgets-36a805-sx-3"
+        style={{ gridTemplateColumns: `repeat(auto-fill, minmax(${size}px, 1fr))` }} className="nt-web-media-widgets-36a805-sx-3"
       >
         {entries.map((entry, index) => (
           <GalleryTile

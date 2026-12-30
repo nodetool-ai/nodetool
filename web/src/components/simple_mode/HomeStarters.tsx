@@ -5,7 +5,6 @@
  */
 import { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { ImageOutlinedIcon, MusicNoteOutlinedIcon, VideocamOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import type { CreateKind } from "../../stores/CreateViewStore";
@@ -31,8 +30,6 @@ const KIND_ICONS: Record<CreateKind, React.ReactNode> = {
 
 /** Narrowest starter card before the grid drops a column, in px. */
 const STARTER_MIN_WIDTH = 220;
-/** Widest the starter block grows, in px. */
-const STARTERS_WIDTH = 900;
 
 interface HomeStartersProps {
   onPick: (kind: CreateKind, prompt: string) => void;
@@ -41,7 +38,6 @@ interface HomeStartersProps {
 
 const HomeStarters = ({ onPick, onOpenExamples }: HomeStartersProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const handleOpenExamples = useCallback(() => {
     if (onOpenExamples) {
       onOpenExamples();
@@ -53,7 +49,7 @@ const HomeStarters = ({ onPick, onOpenExamples }: HomeStartersProps) => {
     <FlexColumn
       gap={SPACING.lg}
       align="center"
-      sx={{ maxWidth: STARTERS_WIDTH, mx: "auto" }} className="nt-web-home-starters-3f64c2-sx-1"
+      className="nt-web-home-starters-3f64c2-sx-1"
     >
       <FlexColumn gap={SPACING.xs} align="center">
         <Text size="giant" component="h1" className="nt-web-home-starters-3f64c2-sx-2">
@@ -99,7 +95,7 @@ const HomeStarters = ({ onPick, onOpenExamples }: HomeStartersProps) => {
         asButton
         type="button"
         onClick={handleOpenExamples}
-        sx={{ color: theme.vars.palette.c_link ?? theme.vars.palette.primary.main }} className="nt-web-home-starters-3f64c2-sx-6"
+        className="nt-web-home-starters-3f64c2-sx-6"
       >
         {t("simple_entry.starters.openExample", {
           defaultValue: "Or open a ready-made example"

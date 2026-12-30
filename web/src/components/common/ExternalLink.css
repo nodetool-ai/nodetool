@@ -1,11 +1,11 @@
 @layer nt.editors {
   .nt-web-external-link-5c6e27-sx-1 {
-    font-size: var(--nt-icon-size-xs);
+    --nt-icon-size: var(--nt-icon-size-xs);
+    margin-left: var(--nt-space-micro);
+    color: var(--c_link, var(--nt-color-primary));
     opacity: 0.8;
   }
-}
 
-@layer nt.editors {
   .nt-web-external-link-5c6e27-link-styles {
     color: var(--nt-color-text-secondary);
     text-decoration: none;
@@ -13,7 +13,20 @@
     align-items: center;
     gap: var(--nt-space-micro);
   }
+
   .nt-web-external-link-5c6e27-link-styles:hover {
     text-decoration: underline;
+  }
+
+  .nt-web-external-link--small {
+    font-size: var(--nt-font-size-caption);
+  }
+
+  .nt-web-external-link--medium {
+    font-size: var(--nt-font-size-label);
+  }
+
+  .nt-web-external-link--large {
+    font-size: var(--nt-font-size-body);
   }
 }

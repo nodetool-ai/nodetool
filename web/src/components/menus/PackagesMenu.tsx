@@ -21,8 +21,6 @@ import {
   SectionHeader,
   Text,
   TextInput,
-  BORDER_RADIUS,
-  MOTION,
   SPACING
 } from "../ui_primitives";
 import { isElectron } from "../../lib/env";
@@ -81,15 +79,7 @@ const PackRow = memo(function PackRow({
   return (
     <FlexColumn
       gap={0.5}
-      sx={(theme) => ({
-        px: SPACING.md,
-        py: SPACING.md,
-        borderRadius: BORDER_RADIUS.xl,
-        border: `1px solid ${theme.vars.palette.divider}`,
-        backgroundColor: theme.vars.palette.background.paper,
-        transition: `border-color ${MOTION.fast}`,
-        "&:hover": { borderColor: theme.vars.palette.action.focus }
-      })}
+      className="nt-packages-pack-row"
     >
       <FlexRow gap={3} align="center" wrap>
         <FlexColumn gap={0.5} className="nt-web-packages-menu-358f9c-sx-1">

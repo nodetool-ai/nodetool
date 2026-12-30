@@ -1,5 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import React, { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Command, CommandInput } from "cmdk";
@@ -10,16 +8,7 @@ import { Dialog } from "../ui_primitives";
 import ContextCommandGroups from "./ContextCommandGroups";
 import GlobalCommandGroups, { SwitchTabCommands } from "./GlobalCommandGroups";
 import LibrarySearchCommands from "./LibrarySearchCommands";
-
-const styles = css({
-  ".MuiDialog-paper": {
-    maxWidth: "800px",
-    width: "40vw",
-    minWidth: "min(560px, 92vw)",
-    background: "transparent",
-    boxShadow: "none"
-  }
-});
+import "./CommandPalette.css";
 
 interface CommandPaletteProps {
   /** Commands of the view that renders the palette, after registered ones. */
@@ -59,7 +48,6 @@ const CommandPalette: React.FC<CommandPaletteProps> = ({ children }) => {
       open={open}
       onClose={() => setOpen(false)}
       className="command-menu-dialog"
-      css={styles}
       aria-label={t("screens4_2.commandPalette.accessibility.dialog")}
     >
       <Command label={t("screens4_2.commandPalette.accessibility.commandList")} className="command-menu">

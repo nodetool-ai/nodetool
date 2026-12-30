@@ -1,5 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import React, {
   Fragment,
   useCallback,
@@ -7,12 +5,11 @@ import React, {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type DragEvent
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
 import {
   dropTargetIndex,
@@ -27,20 +24,7 @@ import { useWorkspaceDocumentClose } from "../../hooks/useWorkspaceDocumentClose
 import { HEADER_HEIGHT, TOOLBAR_WIDTH } from "../../config/constants";
 import { AddOutlinedIcon } from "@nodetool-ai/ui/icons";
 
-import {
-  BORDER_RADIUS,
-  CONTROL,
-  EditorButton,
-  FONT_WEIGHT,
-  focusRing,
-  MOTION,
-  reducedMotion,
-  SPACING,
-  Tooltip,
-  TYPOGRAPHY,
-  getSpacingPx,
-  ICON_SIZE
-} from "../ui_primitives";
+import { EditorButton, Tooltip } from "../ui_primitives";
 import NotificationButton from "../panels/NotificationButton";
 import SettingsHeaderButton from "../panels/SettingsHeaderButton";
 import OpenMenu from "./OpenMenu";
@@ -51,286 +35,16 @@ import MobileRailLauncher from "../panels/MobileRailLauncher";
 import ProjectSelector from "../projects/ProjectSelector";
 import { ActivityIndicator } from "../../editor_host/timeline/components/ActivityIndicator";
 import { tabDisplayTitle } from "./tabTypeIdentity";
+import "./WorkspaceTabBar.css";
 
-const styles = (theme: Theme) =>
-  css({
-    display: "flex",
-    alignItems: "stretch",
-    height: `${HEADER_HEIGHT}px`,
-    flexShrink: 0,
-    // Clear the full-height left rail (PanelLeft) which now runs to top 0.
-    paddingLeft: `${TOOLBAR_WIDTH}px`,
-    backgroundColor: theme.vars.palette.c_app_header,
-    borderBottom: `1px solid ${theme.vars.palette.divider}`,
-    WebkitAppRegion: "drag",
-    userSelect: "none",
-
-    // The strip takes only the width its tabs need, so the new-tab button
-    // follows the last tab. The spacer after it keeps the window draggable.
-    "& .tabs": {
-      flex: "0 1 auto",
-      minWidth: 0,
-      display: "flex",
-      flexWrap: "nowrap",
-      alignItems: "stretch",
-      overflowX: "auto",
-      overflowY: "hidden",
-      scrollbarWidth: "none",
-      msOverflowStyle: "none",
-      "&::-webkit-scrollbar": { display: "none" }
-    },
-
-    "& .tab": {
-      WebkitAppRegion: "no-drag",
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.sm),
-      // Tabs narrow before the strip scrolls, so more of them stay in view.
-      minWidth: "96px",
-      maxWidth: "220px",
-      flex: "0 1 auto",
-      padding: `0 ${getSpacingPx(SPACING.lg)}`,
-      cursor: "pointer",
-      color: theme.vars.palette.text.secondary,
-      borderRight: `1px solid ${theme.vars.palette.divider}`,
-      fontSize: "var(--fontSizeSmall)",
-      transition: `color ${MOTION.fast}, background-color ${MOTION.fast}`,
-      "&:hover": {
-        color: theme.vars.palette.text.primary,
-        backgroundColor: theme.vars.palette.c_overlay_subtle
-      },
-      "&.active": {
-        color: theme.vars.palette.text.primary,
-        backgroundColor: "var(--c_editor_bg_color)",
-        boxShadow: `inset 0 -2px 0 ${theme.vars.palette.primary.main}`
-      },
-      "&.is-home": {
-        minWidth: 0,
-        padding: `0 ${getSpacingPx(SPACING.lg)}`
-      },
-      "&.drop-target-left": {
-        boxShadow: `inset 2px 0 0 ${theme.vars.palette.primary.main}`
-      },
-      "&.drop-target-right": {
-        boxShadow: `inset -2px 0 0 ${theme.vars.palette.primary.main}`
-      }
-    },
-
-    "& .tab-input": {
-      flex: 1,
-      minWidth: 0,
-      background: "transparent",
-      border: "none",
-      color: "inherit",
-      padding: 0,
-      fontSize: "inherit",
-      width: "100%",
-      outline: "none",
-      borderRadius: BORDER_RADIUS.sm,
-      "&:focus-visible": focusRing(theme, 2)
-    },
-
-    // Every tab-bar control draws the shared inset keyboard ring; the strip
-    // scrolls, so a ring outside the box would be clipped.
-    "& .tab:focus-visible, & .new-tab:focus-visible":
-      focusRing(theme),
-
-    "& .glyph": { flexShrink: 0, fontSize: "var(--fontSizeSmall)" },
-    "& .tab-name": {
-      flex: 1,
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap",
-      minWidth: 0
-    },
-    "& .tab-close": {
-      flexShrink: 0,
-      width: "16px",
-      height: "16px",
-      minWidth: "16px",
-      padding: 0,
-      color: theme.vars.palette.text.disabled,
-      "&:hover": {
-        color: theme.vars.palette.text.primary,
-        backgroundColor: theme.vars.palette.c_overlay
-      },
-      "& .MuiSvgIcon-root, & .nt-icon": {
-        width: "14px",
-        height: "14px",
-        fontSize: ICON_SIZE.sm,
-        "--nt-icon-size": `${ICON_SIZE.sm}px`
-      }
-    },
-
-    "& .new-tab": {
-      WebkitAppRegion: "no-drag",
-      flexShrink: 0,
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.sm),
-      padding: `0 ${getSpacingPx(SPACING.xl)}`,
-      border: "none",
-      borderRight: `1px solid ${theme.vars.palette.divider}`,
-      background: "transparent",
-      color: theme.vars.palette.text.secondary,
-      cursor: "pointer",
-      fontSize: "var(--fontSizeSmall)",
-      fontWeight: 500,
-      whiteSpace: "nowrap",
-      transition: `color ${MOTION.fast}, background-color ${MOTION.fast}`,
-      "& .new-tab-plus": {
-        fontSize: "var(--fontSizeNormal)",
-        lineHeight: 1
-      },
-      "& .new-tab-caret": {
-        fontSize: "var(--fontSizeSmall)",
-        marginLeft: getSpacingPx(SPACING.micro),
-        opacity: 0.75,
-        lineHeight: 1
-      },
-      "&:hover": {
-        color: theme.vars.palette.text.primary,
-        backgroundColor: theme.vars.palette.action.hover
-      }
-    },
-
-    "& .new-tab-icon": {
-      WebkitAppRegion: "no-drag",
-      flexShrink: 0,
-      alignSelf: "center",
-      margin: `0 ${getSpacingPx(SPACING.xs)}`
-    },
-
-    "& .tabbar-spacer": {
-      flex: 1,
-      minWidth: getSpacingPx(SPACING.xl)
-    },
-
-    "& .right-actions": {
-      WebkitAppRegion: "no-drag",
-      display: "flex",
-      alignItems: "center",
-      flexShrink: 0,
-      gap: getSpacingPx(SPACING.xs),
-      paddingRight: getSpacingPx(SPACING.xs),
-      "& .MuiIconButton-root": {
-        minWidth: `${CONTROL.height.sm}px`,
-        width: `${CONTROL.height.sm}px`,
-        height: `${CONTROL.height.sm}px`,
-        padding: 0,
-        color: theme.vars.palette.text.secondary,
-        borderRadius: BORDER_RADIUS.md,
-        "&:hover": {
-          color: theme.vars.palette.text.primary,
-          backgroundColor: theme.vars.palette.action.hover
-        },
-        "&.Mui-focusVisible": focusRing(theme)
-      },
-      "& svg, & .MuiSvgIcon-root, & .nt-icon": {
-        width: "16px",
-        height: "16px",
-        fontSize: ICON_SIZE.sm,
-        "--nt-icon-size": `${ICON_SIZE.sm}px`
-      }
-    },
-
-    // Mobile: no left rail to clear. One balanced 48px header row holds the
-    // Browse launcher on the left, the truncated active title cleanly aligned
-    // beside it, and a crisp 32px visual + pill (inside a 44px touch target)
-    // plus compact app actions on the right.
-    "&.is-mobile": {
-      height: "auto",
-      flexDirection: "column",
-      paddingLeft: 0,
-      "& .mobile-row": {
-        display: "flex",
-        alignItems: "center",
-        gap: getSpacingPx(SPACING.xs),
-        minWidth: 0,
-        height: "48px",
-        padding: `0 ${getSpacingPx(SPACING.sm)}`
-      },
-      "& .mobile-title-slot": {
-        flex: 1,
-        minWidth: 0,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "flex-start",
-        gap: getSpacingPx(SPACING.xs),
-        padding: `0 ${getSpacingPx(SPACING.xs)}`
-      },
-      "& .mobile-title": {
-        ...TYPOGRAPHY.sans.label,
-        fontWeight: FONT_WEIGHT.semibold,
-        color: theme.vars.palette.text.primary,
-        overflow: "hidden",
-        textOverflow: "ellipsis",
-        whiteSpace: "nowrap",
-        minWidth: 0
-      },
-      "& .mobile-new-tab": {
-        WebkitAppRegion: "no-drag",
-        flexShrink: 0,
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
-        width: `${CONTROL.height.xl}px`,
-        height: `${CONTROL.height.xl}px`,
-        padding: 0,
-        border: "none",
-        borderRadius: BORDER_RADIUS.md,
-        backgroundColor: "transparent",
-        cursor: "pointer",
-        "&:hover .mobile-new-tab-pill": {
-          backgroundColor: theme.vars.palette.primary.dark
-        },
-        "&:focus-visible": {
-          outline: "none",
-          "& .mobile-new-tab-pill": focusRing(theme)
-        }
-      },
-      "& .mobile-new-tab-pill": {
-        display: "inline-flex",
-        alignItems: "center",
-        justifyContent: "center",
-        width: `${CONTROL.height.md}px`,
-        height: `${CONTROL.height.md}px`,
-        borderRadius: BORDER_RADIUS.md,
-        backgroundColor: theme.vars.palette.primary.main,
-        color: theme.vars.palette.primary.contrastText,
-        transition: `background-color ${MOTION.fast}`,
-        ...reducedMotion({ transition: MOTION.none }),
-        "& svg, & .MuiSvgIcon-root, & .nt-icon": {
-          width: `${ICON_SIZE.sm}px`,
-          height: `${ICON_SIZE.sm}px`,
-          fontSize: ICON_SIZE.sm,
-          "--nt-icon-size": `${ICON_SIZE.sm}px`
-        }
-      },
-      "& .right-actions": {
-        gap: 0,
-        paddingRight: 0,
-        "& .MuiIconButton-root": {
-          minWidth: `${CONTROL.height.xl}px`,
-          width: `${CONTROL.height.xl}px`,
-          height: `${CONTROL.height.xl}px`,
-          borderRadius: BORDER_RADIUS.md
-        },
-        "& svg, & .MuiSvgIcon-root, & .nt-icon": {
-          width: `${ICON_SIZE.md}px`,
-          height: `${ICON_SIZE.md}px`,
-          fontSize: ICON_SIZE.md,
-          "--nt-icon-size": `${ICON_SIZE.md}px`
-        }
-      }
-    }
-  });
+const TABBAR_STYLE = {
+  "--workspace-header-height": `${HEADER_HEIGHT}px`,
+  "--workspace-toolbar-width": `${TOOLBAR_WIDTH}px`
+} as CSSProperties;
 
 const WorkspaceTabBar = React.memo(function WorkspaceTabBar() {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const tabBarStyles = useMemo(() => styles(theme), [theme]);
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const isMobile = useMediaQuery((t) => t.breakpoints.down("sm"));
   useMobileBackNavigation(isMobile);
   const tabs = useWorkspaceTabsStore((state) => state.tabs);
   const activeTabId = useWorkspaceTabsStore((state) => state.activeTabId);
@@ -526,7 +240,7 @@ const WorkspaceTabBar = React.memo(function WorkspaceTabBar() {
         : "";
 
     return (
-      <div css={tabBarStyles} className="workspace-tabbar is-mobile">
+      <div className="workspace-tabbar is-mobile" style={TABBAR_STYLE}>
         <div className="mobile-row">
           <MobileRailLauncher />
           <div className="mobile-title-slot">
@@ -547,10 +261,7 @@ const WorkspaceTabBar = React.memo(function WorkspaceTabBar() {
   }
 
   return (
-    <div
-      css={tabBarStyles}
-      className="workspace-tabbar"
-    >
+    <div className="workspace-tabbar" style={TABBAR_STYLE}>
       <ProjectSelector />
       <div className="tabs" ref={tabsRef}>
         {visibleTabs.map((tab) => (
@@ -589,28 +300,6 @@ const WorkspaceTabBar = React.memo(function WorkspaceTabBar() {
           aria-haspopup="menu"
           aria-expanded={menuOpen}
           onClick={toggleMenu}
-          sx={(theme) => ({
-            px: SPACING.md,
-            height: CONTROL.height.sm,
-            minHeight: CONTROL.height.sm,
-            borderRadius: BORDER_RADIUS.md,
-            borderColor: menuOpen
-              ? theme.vars.palette.primary.main
-              : theme.vars.palette.divider,
-            color: theme.vars.palette.text.primary,
-            backgroundColor: menuOpen
-              ? `rgba(${theme.vars.palette.primary.mainChannel} / 0.16)`
-              : theme.vars.palette.background.paper,
-            "&:hover": {
-              color: theme.vars.palette.text.primary,
-              borderColor: menuOpen
-                ? theme.vars.palette.primary.main
-                : theme.vars.palette.text.disabled,
-              backgroundColor: menuOpen
-                ? `rgba(${theme.vars.palette.primary.mainChannel} / 0.22)`
-                : theme.vars.palette.action.hover
-            }
-          })}
         >
           {t("portal.documentsPage.newDocument", "New")}
         </EditorButton>

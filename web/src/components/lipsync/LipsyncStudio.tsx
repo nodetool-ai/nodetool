@@ -42,8 +42,6 @@ import {
 } from "../../hooks/useModelsByProvider";
 import "./LipsyncStudio.css";
 
-const REFERENCE_WIDTH = 320;
-
 export default function LipsyncStudio() {
   const { t } = useTranslation();
   const state = useLipsyncStudioStore(
@@ -172,7 +170,7 @@ export default function LipsyncStudio() {
               />
             ) : null
           )}
-          <FlexColumn sx={{ width: REFERENCE_WIDTH }} className="nt-web-lipsync-studio-aac7e7-sx-3">
+          <FlexColumn className="nt-web-lipsync-studio-aac7e7-sx-3">
             <EffectSourcePicker
               assetId={state.sourceAssetId}
               onChange={state.setSource}

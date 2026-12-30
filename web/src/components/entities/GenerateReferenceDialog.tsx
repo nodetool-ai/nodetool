@@ -8,7 +8,6 @@
 
 import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import type { EntityKind, GenerateMediaRequest } from "@nodetool-ai/protocol";
 
 import { rpcRequest } from "../../lib/websocket/rpcRequest";
@@ -35,11 +34,9 @@ import {
   LabeledSwitch,
   LoadingSpinner,
   ResponsiveImage,
-  SPACING,
   TextArea,
   ToggleGroup,
-  ToggleOption,
-  selectableTileStyles
+  ToggleOption
 } from "../ui_primitives";
 import "./GenerateReferenceDialog.css";
 
@@ -84,7 +81,6 @@ const TAKE_COUNTS = [1, 2, 4] as const;
 const REFERENCE_TIMEOUT_MS = 5 * 60_000;
 
 const TAKE_TILE_WIDTH = 160;
-const CURRENT_THUMB_SIZE = 48;
 
 interface PickedModel {
   readonly id: string;
@@ -125,7 +121,6 @@ export const GenerateReferenceDialog = ({
   onPick
 }: GenerateReferenceDialogProps) => {
   const { t, i18n } = useTranslation();
-  const theme = useTheme();
   const views: ReferenceView[] = REFERENCE_VIEW_IDS[kind].map((id) => ({
     id,
     label: t(
@@ -346,15 +341,11 @@ export const GenerateReferenceDialog = ({
                   )}
                   onClick={() => setChosenTake(assetId)}
                   onDoubleClick={() => pick(assetId)}
-                  sx={{
-                    ...selectableTileStyles(theme, {
-                      selected: chosenTake === assetId
-                    }),
-                    p: SPACING.none,
-                    overflow: "hidden",
-                    cursor: "pointer",
-                    bgcolor: "background.default"
-                  }}
+                  className={
+                    chosenTake === assetId
+                      ? "nt-generate-reference-take-tile nt-generate-reference-take-tile--selected"
+                      : "nt-generate-reference-take-tile"
+                  }
                 >
                   <ResponsiveImage
                     locator={`asset://${assetId}`}
@@ -415,7 +406,7 @@ export const GenerateReferenceDialog = ({
                   preferThumbnail
                   alt=""
                   aspectRatio="1/1"
-                  sx={{ width: CURRENT_THUMB_SIZE }} className="nt-web-generate-reference-dialog-217237-sx-1"
+                  className="nt-web-generate-reference-dialog-217237-sx-1"
                 />
                 <LabeledSwitch
                   label={t(

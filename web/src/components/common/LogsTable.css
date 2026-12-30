@@ -95,16 +95,21 @@
     opacity: 1;
   }
   .nt-web-logs-table-03a603-table-styles .row-error {
-    background-color: var(--nt-color-error)0a;
+    border-left-color: var(--nt-color-error);
+    background-color: color-mix(in srgb, var(--nt-color-error) 4%, transparent);
   }
   .nt-web-logs-table-03a603-table-styles .row-error:hover {
-    background-color: var(--nt-color-error)14;
+    background-color: color-mix(in srgb, var(--nt-color-error) 8%, transparent);
   }
   .nt-web-logs-table-03a603-table-styles .row-warning {
-    background-color: var(--nt-color-warning)0a;
+    border-left-color: var(--nt-color-warning);
+    background-color: color-mix(in srgb, var(--nt-color-warning) 4%, transparent);
   }
   .nt-web-logs-table-03a603-table-styles .row-warning:hover {
-    background-color: var(--nt-color-warning)14;
+    background-color: color-mix(in srgb, var(--nt-color-warning) 8%, transparent);
+  }
+  .nt-web-logs-table-03a603-table-styles .row-info {
+    border-left-color: var(--nt-color-info);
   }
   .nt-web-logs-table-03a603-table-styles .cell {
     overflow: hidden;

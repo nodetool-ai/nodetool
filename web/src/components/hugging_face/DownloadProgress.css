@@ -37,6 +37,14 @@
     user-select: text;
   }
 
+  .nt-web-download-progress-80afda-msg-error {
+    color: var(--nt-color-error);
+  }
+
+  .nt-web-download-progress-80afda-msg-info {
+    color: var(--nt-color-info);
+  }
+
   .nt-web-download-progress-80afda-sx-8 {
     flex-shrink: 0;
     margin-top: calc(-1 * var(--nt-space-micro));
@@ -111,6 +119,8 @@
     line-height: 1.1em;
     white-space: nowrap;
     align-self: start;
+    color: var(--nt-color-primary-contrast);
+    background-color: var(--nt-color-info);
   }
   .nt-web-download-progress-80afda-styles .meta-row {
     margin-top: var(--nt-space-xs);

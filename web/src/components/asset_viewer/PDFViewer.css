@@ -1,4 +1,121 @@
 @layer nt.editors {
+  .pdf-viewer {
+    width: 100%;
+    height: calc(100% - 120px);
+    margin-top: var(--nt-space-xl);
+    position: relative;
+  }
+
+  .pdf-viewer .content-wrapper {
+    flex: 1;
+    align-items: center;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    padding-right: calc(var(--nt-space-xs) * 12.5);
+    background-color: transparent;
+  }
+
+  .pdf-viewer .pdf-document {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    background-color: transparent;
+    margin-bottom: var(--nt-space-xl);
+    overflow: auto scroll;
+  }
+
+  .pdf-viewer .pdf-document .react-pdf__Page {
+    margin-bottom: var(--nt-space-xl);
+    display: flex;
+    justify-content: center;
+    position: relative;
+  }
+
+  .pdf-viewer .pdf-document .react-pdf__Page canvas {
+    position: relative;
+    z-index: var(--nt-z-raised);
+    width: auto !important;
+    height: auto !important;
+  }
+
+  .pdf-viewer .pdf-document .react-pdf__Page .react-pdf__Page__annotations {
+    display: none;
+    position: absolute;
+    left: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    z-index: calc(var(--nt-z-raised) + 1);
+  }
+
+  .pdf-viewer .pdf-document .react-pdf__Page .textLayer {
+    display: none;
+    position: absolute;
+    right: 100px;
+    color: var(--nt-color-text);
+    top: 0;
+    bottom: 0;
+    z-index: calc(var(--nt-z-raised) + 2);
+  }
+
+  .pdf-viewer .pdf-document .react-pdf__Page__canvas {
+    width: auto !important;
+    height: auto !important;
+    box-shadow: var(--nt-shadow-sm);
+  }
+
+  .pdf-viewer .content-type {
+    margin-bottom: var(--nt-space-xl);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .pdf-viewer .page-controls {
+    position: sticky;
+    bottom: 1em;
+    background: var(--nt-color-surface);
+    border: 1px solid var(--nt-color-divider);
+    padding: var(--nt-space-lg) var(--nt-space-xl);
+    border-radius: var(--nt-radius-sm);
+    z-index: var(--nt-z-sticky);
+    align-items: center;
+    gap: var(--nt-space-xl);
+    min-width: 200px;
+    user-select: none;
+  }
+
+  .pdf-viewer .zoom-controls {
+    position: absolute;
+    right: var(--nt-space-xxl);
+    bottom: var(--nt-space-xxl);
+    background: var(--nt-color-surface);
+    padding: var(--nt-space-xs);
+    border-radius: var(--nt-radius-sm);
+    z-index: var(--nt-z-sticky);
+  }
+
+  .pdf-viewer .vertical-slider {
+    position: absolute;
+    right: var(--nt-space-md);
+    top: var(--nt-space-xl);
+    height: calc(100% - 85px);
+    padding: var(--nt-space-xl) 0;
+    display: flex;
+    align-items: center;
+  }
+
+  .pdf-viewer .vertical-slider .MuiSlider-root {
+    height: 100%;
+    width: 0.2em;
+  }
+
+  .pdf-viewer .vertical-slider .MuiSlider-root .MuiSlider-thumb {
+    width: var(--nt-space-xl);
+    height: var(--nt-space-xl);
+  }
+
   .nt-web-pdfviewer-936462-sx-1 {
     height: calc(100% - 120px);
     margin-top: var(--nt-space-xl);

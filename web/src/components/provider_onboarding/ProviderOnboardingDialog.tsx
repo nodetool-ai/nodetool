@@ -1,9 +1,8 @@
 import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { useShallow } from "zustand/react/shallow";
 import { LockOutlinedIcon } from "@nodetool-ai/ui/icons";
-import { Caption, Dialog, EditorButton, FlexColumn, FlexRow, Text, BORDER_RADIUS, SPACING } from "../ui_primitives";
+import { Caption, Dialog, EditorButton, FlexColumn, FlexRow, Text, SPACING } from "../ui_primitives";
 import { useSecrets } from "../../hooks/useSecrets";
 import { useProviders } from "../../hooks/useProviders";
 import useProviderOnboardingStore, {
@@ -125,7 +124,6 @@ const ProviderOnboardingDialog: React.FC = () => {
 
 const OpenProviderOnboardingDialog: React.FC = () => {
   const { t, i18n } = useTranslation();
-  const theme = useTheme();
   const { capability, stepCapabilities, reason, authFailure, highlightSecretKey, step, setStep, dismiss } =
     useProviderOnboardingStore(useShallow((s) => ({
       capability: s.capability, stepCapabilities: s.stepCapabilities,
@@ -206,11 +204,6 @@ const OpenProviderOnboardingDialog: React.FC = () => {
   }, [dismiss]);
   const handleNext = useCallback(() => setStep("extension"), [setStep]);
   const handleBack = useCallback(() => setStep("providers"), [setStep]);
-  const frame = {
-    border: `1px solid ${theme.vars.palette.divider}`,
-    borderRadius: BORDER_RADIUS.lg,
-    overflow: "hidden"
-  };
 
   if (local && step === "extension") {
     return (
@@ -263,7 +256,7 @@ const OpenProviderOnboardingDialog: React.FC = () => {
                 }))}
         </Text>
         {(listed.length > 0 || showGeminiPlan) && (
-          <FlexColumn sx={frame}>
+          <FlexColumn className="nt-provider-onboarding-frame">
             {listed.map((provider) => (
               <ProviderOnboardingCard
                 key={provider.id}
@@ -287,12 +280,12 @@ const OpenProviderOnboardingDialog: React.FC = () => {
         />
         {showLocal && <LocalModelsRow />}
         {showComfy && (
-          <FlexColumn sx={frame}>
+          <FlexColumn className="nt-provider-onboarding-frame">
             <LocalComfyConnect onStarted={dismiss} />
           </FlexColumn>
         )}
         <FlexRow gap={SPACING.md} align="center">
-          <LockOutlinedIcon sx={{ color: theme.vars.palette.text.secondary }} className="nt-web-provider-onboarding-dialog-99b84c-sx-3" />
+          <LockOutlinedIcon className="nt-web-provider-onboarding-dialog-99b84c-sx-3" />
           <Caption>
             {t("batch2_7.providerOnboarding.billingAndSecurity", {
               defaultValue:

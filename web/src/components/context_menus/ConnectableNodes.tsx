@@ -1,9 +1,7 @@
-/** @jsxImportSource @emotion/react */
 import { useTranslation } from "react-i18next";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { shallow } from "zustand/shallow";
 
-import { css } from "@emotion/react";
 import useConnectableNodesStore, { ConnectableNodesState } from "../../stores/ConnectableNodesStore";
 import { useReactFlow } from "@xyflow/react";
 import {
@@ -18,19 +16,12 @@ import NodeItem from "../node_menu/NodeItem";
 import {
   Text,
   Box,
-  MOTION,
-  Z_INDEX,
   ContextMenu,
-  BORDER_RADIUS,
-  SPACING,
-  getSpacingPx,
   SearchInput,
   VirtualList
 } from "../ui_primitives";
 import { useNodes } from "../../contexts/NodeContext";
 import { useRecentNodesStore } from "../../stores/RecentNodesStore";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { useAutoFocusEnabled } from "../../hooks/useAutoFocusEnabled";
 import { useContextMenuActions } from "../../stores/ContextMenuStore";
 import type {
@@ -40,62 +31,7 @@ import type {
 import "./ConnectableNodes.css";
 
 const NODE_ROW_HEIGHT = 34;
-
-// Layout only: the theme gives the menu its surface (`menuStyles.ts`).
-const menuPaperSx = {
-  height: "70vh",
-  display: "flex",
-  flexDirection: "column",
-  width: "320px",
-  overflow: "hidden"
-} as const;
-
-// The node rows are `NodeItem`s, not MUI menu rows, so they take the menu row
-// geometry here: inset from the frame, `BORDER_RADIUS.sm`, `action.hover`.
-const scrollableContentStyles = (theme: Theme) =>
-  css({
-    flex: 1,
-    backgroundColor: "transparent",
-    "&.connectable-nodes-content": {
-      minHeight: 0,
-      maxHeight: "calc(70vh - 78px)",
-      padding: `${getSpacingPx(SPACING.xs)} 0`
-    },
-    ".node-item-container": {
-      padding: `0 ${getSpacingPx(SPACING.xs)}`
-    },
-    ".node": {
-      display: "flex",
-      alignItems: "center",
-      margin: 0,
-      padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.sm)}`,
-      borderRadius: BORDER_RADIUS.sm,
-      cursor: "pointer",
-      transition: MOTION.background,
-      ".node-button": {
-        padding: `0 ${getSpacingPx(SPACING.sm)}`,
-        flexGrow: 1
-      }
-    },
-    ".node:hover": {
-      backgroundColor: theme.vars.palette.action.hover
-    },
-    ".node.focused": {
-      backgroundColor: theme.vars.palette.action.selected
-    }
-  });
-
-const fixedHeaderStyles = (theme: Theme) =>
-  css({
-    position: "sticky",
-    top: 0,
-    backgroundColor: theme.vars.palette.Paper.overlay,
-    zIndex: Z_INDEX.sticky,
-    borderBottom: `1px solid ${theme.vars.palette.divider}`,
-    "&.connectable-nodes-header": {
-      padding: `${getSpacingPx(SPACING.lg)} ${getSpacingPx(SPACING.xl)}`
-    }
-  });
+const VIRTUAL_SCROLL_OVERSCAN_NORMAL = 25;
 
 const searchNodesHelper = (
   nodes: NodeMetadata[],
@@ -154,7 +90,6 @@ export const getCompatibleConnectableOutputs = (
 
 const ConnectableNodes: React.FC = React.memo(function ConnectableNodes() {
   const { t } = useTranslation();
-  const theme = useTheme();
   const [searchTerm, setSearchTerm] = useState("");
   const reactFlowInstance = useReactFlow();
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -433,9 +368,9 @@ const ConnectableNodes: React.FC = React.memo(function ConnectableNodes() {
       position={menuPosition}
       onClose={hideMenu}
       transitionDuration={200}
-      paperSx={menuPaperSx}
+      paperClassName="connectable-nodes-paper"
     >
-      <Box css={fixedHeaderStyles} className="connectable-nodes-header">
+      <Box className="connectable-nodes-header">
           <div onClick={(e) => e.stopPropagation()}>
             <SearchInput
               ref={searchInputRef}
@@ -453,9 +388,7 @@ const ConnectableNodes: React.FC = React.memo(function ConnectableNodes() {
 
       {totalCount === 0 ? (
         <div
-          css={scrollableContentStyles}
-          className="connectable-nodes-content"
-          style={{ overflowY: "auto", overflowX: "hidden" }}
+          className="connectable-nodes-content connectable-nodes-content--empty"
         >
           <Box className="nt-web-connectable-nodes-573581-sx-1">
             <Text size="small">
@@ -465,11 +398,10 @@ const ConnectableNodes: React.FC = React.memo(function ConnectableNodes() {
         </div>
       ) : (
         <VirtualList
-          css={scrollableContentStyles}
           className="connectable-nodes-content"
           items={filteredNodes}
           estimateSize={NODE_ROW_HEIGHT}
-          overscan={theme.virtualScroll.overscan.normal}
+          overscan={VIRTUAL_SCROLL_OVERSCAN_NORMAL}
           getItemKey={(node, index) => node?.node_type ?? index}
           getItemProps={itemProps}
           ariaLabel={t("screen_editor.connectableNodes")}

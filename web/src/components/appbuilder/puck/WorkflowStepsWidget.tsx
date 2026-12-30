@@ -6,9 +6,7 @@
  */
 import React, { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { keyframes } from "@emotion/react";
 import { CheckRoundedIcon, PriorityHighRoundedIcon } from "@nodetool-ai/ui/icons";
-import type { Theme } from "@mui/material/styles";
 import {
   isOperationRunning,
   operationNodeRuns,
@@ -23,10 +21,7 @@ import {
   FlexRow,
   Label,
   Text,
-  BORDER_RADIUS,
-  MOTION,
-  SPACING,
-  reducedMotion
+  SPACING
 } from "../../ui_primitives";
 import type { Workflow } from "../../../stores/ApiTypes";
 import useMetadataStore from "../../../stores/MetadataStore";
@@ -139,88 +134,22 @@ export const stepState = (run: NodeRunState | undefined): StepState => {
   return "running";
 };
 
-const MARKER = (theme: Theme): string => theme.spacing(SPACING.xxl);
-const RAIL = (theme: Theme): string => theme.spacing(SPACING.micro);
-
-const spin = keyframes`
-  to { transform: rotate(360deg); }
-`;
-const halo = keyframes`
-  0% { transform: scale(1); opacity: 0.45; }
-  100% { transform: scale(1.9); opacity: 0; }
-`;
-const pop = keyframes`
-  0% { transform: scale(0.4); opacity: 0; }
-  60% { transform: scale(1.15); opacity: 1; }
-  100% { transform: scale(1); opacity: 1; }
-`;
-const shimmer = keyframes`
-  0% { background-position: -200% 0; }
-  100% { background-position: 200% 0; }
-`;
-const rise = keyframes`
-  from { transform: translateY(4px); opacity: 0; }
-  to { transform: none; opacity: 1; }
-`;
-
 const StepMarker: React.FC<{ state: StepState; index: number }> = ({ state, index }) => (
   <Box
     aria-hidden
-    sx={(theme) => ({
-      position: "relative",
-      flexShrink: 0,
-      width: MARKER(theme),
-      height: MARKER(theme),
-      borderRadius: BORDER_RADIUS.circle,
-      display: "grid",
-      placeItems: "center",
-      ...theme.typography.caption,
-      fontWeight: 600,
-      transition: `${MOTION.background}, ${MOTION.border}, ${MOTION.shadow}`,
-      border: "2px solid",
-      borderColor:
-        state === "done"
-          ? "success.main"
-          : state === "failed"
-            ? "error.main"
-            : state === "running"
-              ? "primary.main"
-              : "divider",
-      bgcolor:
-        state === "done" ? "success.main" : state === "failed" ? "error.main" : "background.paper",
-      color:
-        state === "done"
-          ? "success.contrastText"
-          : state === "failed"
-            ? "error.contrastText"
-            : state === "running"
-              ? "primary.main"
-              : "text.secondary",
-      ...reducedMotion({ transition: MOTION.none })
-    })}
+    data-state={state}
+    className="nt-ws-marker"
   >
     {state === "running" ? (
       <>
-        <Box
-          sx={{ animation: `${halo} ${MOTION.pulse} infinite` }} className="nt-web-workflow-steps-widget-70753b-sx-1"
-        />
-        <Box
-          sx={(theme) => ({
-            position: "absolute",
-            inset: `calc(-1 * ${RAIL(theme)} - 2px)`,
-            borderRadius: BORDER_RADIUS.circle,
-            border: "2px solid transparent",
-            borderTopColor: "primary.main",
-            animation: `${spin} ${MOTION.spin} infinite`,
-            ...reducedMotion({ animation: "none" })
-          })}
-        />
+        <Box className="nt-web-workflow-steps-widget-70753b-sx-1" />
+        <Box className="nt-ws-spinner" />
       </>
     ) : null}
     {state === "done" || state === "failed" ? (
       <Box
         component="span"
-        sx={{ animation: `${pop} ${MOTION.slow} both` }} className="nt-web-workflow-steps-widget-70753b-sx-2"
+        className="nt-web-workflow-steps-widget-70753b-sx-2"
       >
         {state === "done" ? (
           <CheckRoundedIcon className="nt-web-workflow-steps-widget-70753b-sx-3" />
@@ -238,21 +167,10 @@ const StepMarker: React.FC<{ state: StepState; index: number }> = ({ state, inde
 
 /** The line from one marker to the next. It fills once its step is done. */
 const StepRail: React.FC<{ state: StepState }> = ({ state }) => (
-  <Box
-    aria-hidden
-    sx={(theme) => ({
-      position: "relative",
-      flex: 1,
-      width: RAIL(theme),
-      minHeight: theme.spacing(SPACING.lg),
-      my: SPACING.xs,
-      borderRadius: BORDER_RADIUS.pill,
-      bgcolor: "divider",
-      overflow: "hidden"
-    })}
-  >
+  <Box aria-hidden className="nt-ws-rail">
     <Box
-      sx={{ bgcolor: state === "failed" ? "error.main" : "success.main", transform: state === "done" || state === "failed" ? "scaleY(1)" : "scaleY(0)" }} className="nt-web-workflow-steps-widget-70753b-sx-6"
+      data-state={state}
+      className="nt-web-workflow-steps-widget-70753b-sx-6"
     />
   </Box>
 );
@@ -260,30 +178,11 @@ const StepRail: React.FC<{ state: StepState }> = ({ state }) => (
 const StepProgress: React.FC<{ value?: number }> = ({ value }) => {
   const known = value !== undefined && Number.isFinite(value);
   return (
-    <Box
-      sx={(theme) => ({
-        position: "relative",
-        height: RAIL(theme),
-        borderRadius: BORDER_RADIUS.pill,
-        bgcolor: "action.hover",
-        overflow: "hidden"
-      })}
-    >
+    <Box className="nt-ws-progress-track">
       <Box
-        sx={(theme) => ({
-          position: "absolute",
-          inset: 0,
-          borderRadius: BORDER_RADIUS.pill,
-          transformOrigin: "left",
-          transform: known ? `scaleX(${Math.min(1, Math.max(0, value))})` : "none",
-          transition: `transform ${MOTION.slow}`,
-          backgroundImage: known
-            ? `linear-gradient(90deg, ${theme.palette.primary.main}, ${theme.palette.primary.light})`
-            : `linear-gradient(90deg, transparent, ${theme.palette.primary.main}, transparent)`,
-          backgroundSize: known ? "100% 100%" : "200% 100%",
-          animation: known ? "none" : `${shimmer} ${MOTION.pulse} infinite linear`,
-          ...reducedMotion({ transition: MOTION.none, animation: "none" })
-        })}
+        data-known={known ? "true" : "false"}
+        className="nt-ws-progress-fill"
+        style={known ? { transform: `scaleX(${Math.min(1, Math.max(0, value))})` } : undefined}
       />
     </Box>
   );
@@ -314,7 +213,8 @@ const StepRow: React.FC<{
       align="stretch"
       fullWidth
       data-state={state}
-      sx={{ animation: `${rise} ${MOTION.slow} both`, animationDelay: `${index * 60}ms` }} className="nt-web-workflow-steps-widget-70753b-sx-7"
+      style={{ animationDelay: `${index * 60}ms` }}
+      className="nt-web-workflow-steps-widget-70753b-sx-7"
     >
       <FlexColumn align="center" className="nt-web-workflow-steps-widget-70753b-sx-8">
         <StepMarker state={state} index={index} />
@@ -322,31 +222,22 @@ const StepRow: React.FC<{
       </FlexColumn>
       <FlexColumn
         gap={SPACING.xs}
-        sx={(theme) => ({
-          minWidth: 0,
-          flex: 1,
-          pb: last ? 0 : SPACING.lg,
-          minHeight: MARKER(theme)
-        })}
+        data-last={last ? "true" : undefined}
+        className="nt-ws-step-body"
       >
-        <FlexRow align="center" gap={SPACING.md} fullWidth sx={(theme) => ({ minHeight: MARKER(theme) })}>
+        <FlexRow align="center" gap={SPACING.md} fullWidth className="nt-ws-step-header">
           <Text
             size="small"
             truncate
-            sx={{ fontWeight: state === "running" ? 600 : 500, color: state === "pending" ? "text.secondary" : "text.primary" }} className="nt-web-workflow-steps-widget-70753b-sx-9"
+            data-state={state}
+            className="nt-web-workflow-steps-widget-70753b-sx-9"
           >
             {step.title}
           </Text>
           <Caption
             component="span"
-            sx={{ color:
-                state === "done"
-                  ? "success.main"
-                  : state === "failed"
-                    ? "error.main"
-                    : state === "running"
-                      ? "primary.main"
-                      : "text.disabled" }} className="nt-web-workflow-steps-widget-70753b-sx-8"
+            data-state={state}
+            className="nt-web-workflow-steps-widget-70753b-sx-8 nt-ws-step-status"
           >
             {status}
           </Caption>
@@ -426,15 +317,12 @@ export const WorkflowStepsWidget: React.FC<{
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(fraction * 100)}
-          sx={(theme) => ({
-            height: RAIL(theme),
-            borderRadius: BORDER_RADIUS.pill,
-            bgcolor: "action.hover",
-            overflow: "hidden"
-          })}
+          className="nt-ws-overall-track"
         >
           <Box
-            sx={{ bgcolor: states.includes("failed") ? "error.main" : "success.main", transform: `scaleX(${fraction})` }} className="nt-web-workflow-steps-widget-70753b-sx-14"
+            data-failed={states.includes("failed") ? "true" : undefined}
+            style={{ transform: `scaleX(${fraction})` }}
+            className="nt-web-workflow-steps-widget-70753b-sx-14"
           />
         </Box>
       ) : null}

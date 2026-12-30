@@ -14,9 +14,8 @@ import React, {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
-import { useTheme } from "@mui/material/styles";
 import { ArrowBackOutlinedIcon, AutoAwesomeOutlinedIcon, DeleteOutlineIcon, EditOutlinedIcon, FileUploadOutlinedIcon, KeyboardArrowDownIcon, PhotoLibraryOutlinedIcon } from "@nodetool-ai/ui/icons";
-import { AssistantToggle, Box, Caption, Card, ConfirmDialog, EditorButton, EditorMenu, EmptyState, FieldError, FlexColumn, FlexRow, LoadingSpinner, MenuItemPrimitive, MOTION, PANEL_HEADER_HEIGHT, ResponsiveImage, SaveStatus, ScrollArea, SPACING, TabGroup, Text, Tooltip } from "../ui_primitives";
+import { AssistantToggle, Box, Caption, Card, ConfirmDialog, EditorButton, EditorMenu, EmptyState, FieldError, FlexColumn, FlexRow, LoadingSpinner, MenuItemPrimitive, ResponsiveImage, SaveStatus, ScrollArea, SPACING, TabGroup, Text, Tooltip } from "../ui_primitives";
 import ErrorBanner from "../support/ErrorBanner";
 import { useDeleteEntity, useEntity } from "../../serverState/useEntities";
 import { useAssetStore } from "../../stores/AssetStore";
@@ -41,7 +40,6 @@ import { DocumentMoreMenu, explicitSaveStatus } from "./documentBarParts";
 import { openPageTab } from "./openPageTab";
 import "./EntitySurface.css";
 
-const STUDIO_MAX_WIDTH = 1120;
 const AUTOSAVE_DELAY_MS = 600;
 
 type MobilePane = "reference" | "assistant";
@@ -61,9 +59,8 @@ const EntitySurfaceInternal: React.FC<EntitySurfaceProps> = ({
   tab
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
-  const isNarrowDesktop = useMediaQuery(theme.breakpoints.down("md"));
+  const isMobile = useMediaQuery((t) => t.breakpoints.down("sm"));
+  const isNarrowDesktop = useMediaQuery((t) => t.breakpoints.down("md"));
 
   const { data: entity, isLoading, error } = useEntity(refId);
   const deleteEntity = useDeleteEntity();
@@ -460,14 +457,8 @@ const EntitySurfaceInternal: React.FC<EntitySurfaceProps> = ({
             onChange={(event) => editor.setField("name", event.target.value)}
             onBlur={handleTitleCommit}
             onKeyDown={handleTitleKeyDown}
-            sx={{ color: theme.vars.palette.text.primary, backgroundColor: theme.vars.palette.background.paper, border: `1px solid ${
-                nameEmpty
-                  ? theme.vars.palette.error.main
-                  : theme.vars.palette.primary.main
-              }`, "&::placeholder": {
-                color: theme.vars.palette.text.secondary,
-                opacity: 1
-              } }} className="nt-web-entity-surface-bdc13c-sx-4"
+            data-invalid={nameEmpty ? "true" : undefined}
+            className="nt-web-entity-surface-bdc13c-sx-4"
           />
         ) : (
           <Box
@@ -478,18 +469,7 @@ const EntitySurfaceInternal: React.FC<EntitySurfaceProps> = ({
               name: displayName,
               defaultValue: "Rename {{name}}"
             })}
-            sx={{ ml: -SPACING.xs, color: theme.vars.palette.text.primary, "& .entity-title-edit-icon": {
-                opacity: 0.45,
-                color: theme.vars.palette.text.secondary,
-                flexShrink: 0,
-                transition: MOTION.opacity
-              }, "&:hover": {
-                borderColor: theme.vars.palette.divider,
-                backgroundColor: theme.vars.palette.action.hover,
-                "& .entity-title-edit-icon": {
-                  opacity: 1
-                }
-              } }} className="nt-web-entity-surface-bdc13c-sx-5"
+            className="nt-web-entity-surface-bdc13c-sx-5"
           >
             <Text size="big" weight={600} component="h1" truncate>
               {displayName}
@@ -511,10 +491,7 @@ const EntitySurfaceInternal: React.FC<EntitySurfaceProps> = ({
             defaultValue: "Reference kind"
           })}
           onClick={(event) => setKindMenuAnchor(event.currentTarget)}
-          sx={{ border: `1px solid ${theme.vars.palette.divider}`, color: theme.vars.palette.text.secondary, "&:hover": {
-              backgroundColor: theme.vars.palette.action.hover,
-              color: theme.vars.palette.text.primary
-            } }} className="nt-web-entity-surface-bdc13c-sx-6"
+          className="nt-web-entity-surface-bdc13c-sx-6"
         >
           <Caption component="span" className="nt-web-entity-surface-bdc13c-sx-7">
             {t(`screens4_22.entities.kinds.${editor.values.kind}`)}
@@ -539,7 +516,7 @@ const EntitySurfaceInternal: React.FC<EntitySurfaceProps> = ({
         <FlexRow
           align="center"
           gap={SPACING.xs}
-          sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-entity-surface-bdc13c-sx-9"
+          className="nt-web-entity-surface-bdc13c-sx-9"
         >
           <Box className="nt-web-entity-surface-bdc13c-sx-10">
             <TabGroup
@@ -566,7 +543,8 @@ const EntitySurfaceInternal: React.FC<EntitySurfaceProps> = ({
             )}
             <Box
               ref={setMobileAssistantActionsEl}
-              sx={{ display: mobilePane === "assistant" ? "flex" : "none" }} className="nt-web-entity-surface-bdc13c-sx-12"
+              data-hidden={mobilePane !== "assistant" ? "true" : undefined}
+              className="nt-web-entity-surface-bdc13c-sx-12"
             />
           </FlexRow>
         </FlexRow>
@@ -574,14 +552,15 @@ const EntitySurfaceInternal: React.FC<EntitySurfaceProps> = ({
 
       <FlexRow className="nt-web-entity-surface-bdc13c-sx-13">
         <Box
-          sx={{ display: referenceVisible ? "flex" : "none" }} className="nt-web-entity-surface-bdc13c-sx-14"
+          data-hidden={!referenceVisible ? "true" : undefined}
+          className="nt-web-entity-surface-bdc13c-sx-14"
         >
           {!isMobile && (
             <FlexRow
               align="center"
               justify="space-between"
               gap={SPACING.md}
-              sx={{ minHeight: PANEL_HEADER_HEIGHT, borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-entity-surface-bdc13c-sx-15"
+              className="nt-web-entity-surface-bdc13c-sx-15"
             >
               {identityControlsNode}
               <FlexRow
@@ -602,7 +581,7 @@ const EntitySurfaceInternal: React.FC<EntitySurfaceProps> = ({
           <ScrollArea fullHeight>
             <FlexColumn
               gap={SPACING.lg}
-              sx={{ maxWidth: STUDIO_MAX_WIDTH, mx: "auto", px: { xs: SPACING.xl, sm: SPACING.xxl }, py: { xs: SPACING.lg, sm: SPACING.xl } }} className="nt-web-entity-surface-bdc13c-sx-17"
+              className="nt-web-entity-surface-bdc13c-sx-17"
             >
               {isMobile && identityControlsNode}
 
@@ -636,23 +615,25 @@ const EntitySurfaceInternal: React.FC<EntitySurfaceProps> = ({
                   variant="outlined"
                   padding="none"
                   data-testid="entity-hero-card"
-                  sx={{ backgroundColor: theme.vars.palette.background.paper }} className="nt-web-entity-surface-bdc13c-sx-19"
+                  className="nt-web-entity-surface-bdc13c-sx-19"
                 >
                   <Box
-                    sx={{ minHeight: heroLocator ? undefined : 240, backgroundColor: theme.vars.palette.background.default }} className="nt-web-entity-surface-bdc13c-sx-20"
+                    data-empty={!heroLocator ? "true" : undefined}
+                    className="nt-web-entity-surface-bdc13c-sx-20"
                   >
                     <ResponsiveImage
                       locator={heroLocator}
                       alt={displayName}
                       fit="contain"
                       showSkeleton
-                      sx={{ minHeight: heroLocator ? undefined : 220, maxHeight: 540 }} className="nt-web-entity-surface-bdc13c-sx-21"
+                      data-empty={!heroLocator ? "true" : undefined}
+                      className="nt-web-entity-surface-bdc13c-sx-21"
                     />
                   </Box>
 
                   <FlexColumn
                     gap={SPACING.sm}
-                    sx={{ borderTop: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-entity-surface-bdc13c-sx-22"
+                    className="nt-web-entity-surface-bdc13c-sx-22"
                   >
                     <Box
                       className="nt-web-entity-surface-bdc13c-sx-23"
@@ -782,7 +763,9 @@ const EntitySurfaceInternal: React.FC<EntitySurfaceProps> = ({
         {/* Docked CodeAct assistant — hidden rather than unmounted so the thread survives toggling. */}
         <Box
           data-testid="entity-assistant-dock"
-          sx={{ display: assistantVisible ? "flex" : "none", flex: isMobile ? 1 : undefined, flexDirection: isMobile ? "column" : "row" }} className="nt-web-entity-surface-bdc13c-sx-25"
+          data-mobile={isMobile ? "true" : undefined}
+          style={{ display: assistantVisible ? "flex" : "none" }}
+          className="nt-web-entity-surface-bdc13c-sx-25"
         >
           <ResizableSideDock
             storageKey="entity_assistant"

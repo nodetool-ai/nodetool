@@ -12,8 +12,7 @@ const ControlsShortcutsTab: React.FC = () => {
     >
       <ShortcutsSearchableList
         shortcuts={NODE_EDITOR_SHORTCUTS}
-        rootSx={{ flex: 1, minHeight: 0 }}
-        scrollSx={{ flex: 1, minHeight: 0 }}
+        rootClassName="controls-shortcuts-tab-root"
       />
     </FlexColumn>
   );

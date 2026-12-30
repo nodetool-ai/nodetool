@@ -6,7 +6,6 @@ import { ProgressBar } from "../ui_primitives";
 import { WarningAmberIcon } from "@nodetool-ai/ui/icons";
 import { useModelDownloadStore } from "../../stores/ModelDownloadStore";
 import { useShallow } from "zustand/react/shallow";
-import { useTheme } from "@mui/material/styles";
 import "./DownloadProgress.css";
 
 // Threshold in ms to consider a download stalled (30 seconds)
@@ -36,7 +35,6 @@ export const DownloadProgress: React.FC<{
   const isDisconnected = wsConnectionState === "disconnected";
   const isReconnecting = wsConnectionState === "connecting";
 
-  const theme = useTheme();
   // The card keeps the cancelled entry visible so the manager can show what
   // happened; the inline row dismisses itself instead.
   const handleCancelDownload = useCallback(() => {
@@ -246,13 +244,13 @@ export const DownloadProgress: React.FC<{
             className="nt-web-download-progress-80afda-sx-6"
           >
             <Text
-              className="download-message nt-web-download-progress-80afda-sx-7"
+              className={`download-message nt-web-download-progress-80afda-sx-7 ${
+                download.status === "error"
+                  ? "nt-web-download-progress-80afda-msg-error"
+                  : "nt-web-download-progress-80afda-msg-info"
+              }`}
               component="div"
               size="small"
-              sx={{ color:
-                  download.status === "error"
-                    ? "var(--palette-error-main)"
-                    : "var(--palette-info-main)" }}
             >
               {download.message}
             </Text>
@@ -404,10 +402,6 @@ export const DownloadProgress: React.FC<{
               onClick={handleCancelDownload}
               variant="contained"
               density="compact"
-              style={{
-                color: theme.vars.palette.primary.contrastText,
-                backgroundColor: theme.vars.palette.info.main
-              }}
               className="cancel-button"
             >
               {t("i18n-next7.downloadProgress.cancelDownload")}

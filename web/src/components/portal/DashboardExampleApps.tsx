@@ -1,7 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import type { Theme } from "@mui/material/styles";
-import { useTheme } from "@mui/material/styles";
 import { memo, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
@@ -22,13 +18,10 @@ import {
   GAP,
   LoadingSpinner,
   SPACING,
-  TYPOGRAPHY,
-  getSpacingPx,
-  selectableTileStyles,
   Tooltip
 } from "../ui_primitives";
 import {
-  useSectionWrap,
+  SECTION_WRAP_CLASS,
   DashboardSectionHeader,
   DashboardSearchBox
 } from "./dashboardChrome";
@@ -38,76 +31,6 @@ import "./DashboardExampleApps.css";
 
 /** Query key for the shipped example apps, shared with any invalidation. */
 export const EXAMPLE_APPS_QUERY_KEY = ["applications", "examples"] as const;
-
-const styles = (theme: Theme, compact: boolean) =>
-  css({
-    paddingTop: compact ? 0 : getSpacingPx(SPACING.xxl),
-    ".sec-title h2": compact ? TYPOGRAPHY.sans.body : {},
-    ".apps-lede": {
-      margin: `0 0 ${getSpacingPx(compact ? SPACING.sm : SPACING.xl)}`,
-      ...TYPOGRAPHY.sans.caption,
-      color: theme.vars.palette.text.secondary
-    },
-    ".apps-strip": {
-      paddingBottom: getSpacingPx(compact ? SPACING.sm : SPACING.xxl)
-    },
-    ".app-card": {
-      ...selectableTileStyles(theme),
-      display: "flex",
-      flexDirection: "column",
-      textAlign: "left",
-      padding: 0,
-      background: theme.vars.palette.c_node_bg,
-      color: theme.vars.palette.text.primary,
-      cursor: "pointer",
-      overflow: "hidden",
-      minWidth: 0
-    },
-    ".app-thumb": {
-      display: "grid",
-      placeItems: "center",
-      width: "100%",
-      aspectRatio: "16 / 9",
-      background: theme.vars.palette.c_node_bg_group,
-      color: theme.vars.palette.primary.main,
-      overflow: "hidden",
-      img: {
-        width: "100%",
-        height: "100%",
-        objectFit: "cover"
-      }
-    },
-    ".app-body": {
-      display: "flex",
-      flexDirection: "column",
-      gap: getSpacingPx(SPACING.xs),
-      padding: getSpacingPx(SPACING.md)
-    },
-    ".app-name": {
-      ...TYPOGRAPHY.sans.label,
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap"
-    },
-    ".app-desc": {
-      ...TYPOGRAPHY.sans.caption,
-      color: theme.vars.palette.text.secondary,
-      display: "-webkit-box",
-      WebkitLineClamp: 2,
-      WebkitBoxOrient: "vertical",
-      overflow: "hidden"
-    },
-    ".app-meta": {
-      ...TYPOGRAPHY.sans.caption,
-      color: theme.vars.palette.text.disabled
-    },
-    ".apps-loading, .apps-empty": {
-      display: "flex",
-      justifyContent: "center",
-      padding: `${getSpacingPx(SPACING.xl)} 0`,
-      color: theme.vars.palette.text.secondary
-    }
-  });
 
 /** Stand-in when an app's first workflow ships no gallery art. */
 const appGlyph = (
@@ -232,9 +155,7 @@ const DashboardExampleApps: React.FC<DashboardExampleAppsProps> = ({
   compact = false,
   onBrowseAll
 }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
-  const sectionWrap = useSectionWrap();
   const handleUse = useOpenExampleApp();
   const installExampleApp = useInstallExampleApp();
   const [query, setQuery] = useState("");
@@ -272,10 +193,14 @@ const DashboardExampleApps: React.FC<DashboardExampleAppsProps> = ({
 
   return (
     <section
-      css={styles(theme, compact)}
+      className={
+        compact
+          ? "nt-dashboard-example-apps is-compact"
+          : "nt-dashboard-example-apps"
+      }
       aria-labelledby="dashboard-example-apps-title"
     >
-      <div css={compact ? css({ maxWidth: "none", padding: 0 }) : sectionWrap}>
+      <div className={compact ? "nt-dashboard-example-apps-compact-wrap" : SECTION_WRAP_CLASS}>
         <DashboardSectionHeader
           title={t("pass3_16.portal.apps.title")}
           count={countLabel}

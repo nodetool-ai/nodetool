@@ -1,0 +1,5 @@
+@layer nt.editors {
+  .nt-pane-context-menu-paper {
+    width: 240px;
+  }
+}

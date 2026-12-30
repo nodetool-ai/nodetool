@@ -1,12 +1,11 @@
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme, type Theme } from "@mui/material/styles";
 import { useQueryClient } from "@tanstack/react-query";
 import type { GetRunResult, GetRunTraceResult, RunLog, RunLogsOptions, RunReaderFlags, RunTraceOptions, TraceRecord } from "@nodetool-ai/protocol";
 import useTraceStore, { type RunInspectionView } from "../../stores/TraceStore";
 import { useRun, useRunLiveUpdates, useRunLogs, useRuns, useRunTrace } from "../../serverState/useRuns";
 import { workflowQueryKey } from "../../serverState/useWorkflow";
-import { AlertBanner, Autocomplete, Box, Caption, Checkbox, CONTROL, CopyButton, EditorButton, EmptyState, FieldDensityContext, FlexColumn, FlexRow, Label, LoadingSpinner, ScrollArea, SelectField, SPACING, StatusPill, Text, TextInput, TYPOGRAPHY, Tooltip, TruncatedText, VirtualList, type StatusPillTone } from "../ui_primitives";
+import { AlertBanner, Autocomplete, Box, Caption, Checkbox, CONTROL, CopyButton, EditorButton, EmptyState, FieldDensityContext, FlexColumn, FlexRow, Label, LoadingSpinner, ScrollArea, SelectField, SPACING, StatusPill, Text, TextInput, Tooltip, TruncatedText, VirtualList, type StatusPillTone } from "../ui_primitives";
 import ReportBugButton from "../support/ReportBugButton";
 import { AskRunAgentButton } from "../runs/AskRunAgentButton";
 import type { Workflow } from "../../stores/ApiTypes";
@@ -54,15 +53,9 @@ function QueryError({ error }: QueryErrorProps): React.ReactElement {
   </FlexRow>;
 }
 
-// Name, status, duration, timeline. Fixed meta widths keep the bars aligned across rows.
-const spanGrid = (theme: Theme): string => `minmax(0, 2fr) ${theme.spacing(SPACING.xxxl * 2)} ${theme.spacing(SPACING.xxxl * 4)} minmax(0, 3fr)`;
-
 // The panel is a compact surface: every filter is a 28px field with control-size text and no label above it.
-// Pickers pin that height, so a filter row lines up with SelectField and TextInput.
-const PICKER_SX = { "& .MuiInputBase-root": { height: CONTROL.height.sm } } as const;
 const SPAN_ROW_HEIGHT = CONTROL.height.md;
 const LOG_ROW_HEIGHT = CONTROL.height.sm;
-const filterWidth = (columns: number) => (theme: Theme): string => theme.spacing(SPACING.xxxl * columns);
 const LANE_HEADER_HEIGHT = CONTROL.height.sm;
 
 // Buttons and checkboxes beside labelled fields sit in a box of the field's height, so they center on the field rather than on the label.
@@ -138,7 +131,7 @@ function SpanDetails({ record, runStart }: SpanDetailsProps): React.ReactElement
       <Caption className="nt-web-trace-panel-7ab7b4-sx-6">
         {formatDuration(record.duration_ms, i18n.language)} · {t("i18n-cont-panels-12.trace.startsAt", { duration: formatDuration(Math.max(0, record.start_time_ms - runStart), i18n.language) })}{typeof cost === "number" ? ` · ${formatUsd(cost, i18n.language)}` : ""}
       </Caption>
-      <Caption color="muted" sx={TYPOGRAPHY.mono.code}>{record.span_id}</Caption>
+      <Caption color="muted" className="nt-trace-mono-code">{record.span_id}</Caption>
       <CopyButton value={JSON.stringify(record, null, 2)} tooltip={t("i18n-cont-panels-12.trace.copySpanJson")} />
     </FlexRow>
     {error && <AlertBanner severity="error" compact>{error}</AlertBanner>}
@@ -156,11 +149,17 @@ function SpanDetails({ record, runStart }: SpanDetailsProps): React.ReactElement
 
 function SpanLane({ label, nodes, focusedSpanId, onFocus, start, duration }: SpanLaneProps): React.ReactElement {
   const { t, i18n } = useTranslation();
-  const theme = useTheme();
   // A lane is as tall as its rows, up to the space available, so a one-span browser lane does not take half the panel.
   // Lanes shrink to three rows before they scroll, so a second lane or the details pane never overlaps them.
-  return <FlexColumn gap={SPACING.xs} sx={{ minHeight: `calc(${LANE_HEADER_HEIGHT + Math.min(nodes.length, 3) * SPAN_ROW_HEIGHT}px + ${theme.spacing(SPACING.xs)})`, maxHeight: `calc(${LANE_HEADER_HEIGHT + nodes.length * SPAN_ROW_HEIGHT}px + ${theme.spacing(SPACING.xs)})` }} className="nt-web-trace-panel-7ab7b4-sx-7">
-    <Box sx={{ gridTemplateColumns: spanGrid(theme), height: LANE_HEADER_HEIGHT }} className="nt-web-trace-panel-7ab7b4-sx-8">
+  return <FlexColumn
+    gap={SPACING.xs}
+    style={{
+      minHeight: `calc(${LANE_HEADER_HEIGHT + Math.min(nodes.length, 3) * SPAN_ROW_HEIGHT}px + var(--nt-space-xs))`,
+      maxHeight: `calc(${LANE_HEADER_HEIGHT + nodes.length * SPAN_ROW_HEIGHT}px + var(--nt-space-xs))`
+    }}
+    className="nt-web-trace-panel-7ab7b4-sx-7"
+  >
+    <Box className="nt-web-trace-panel-7ab7b4-sx-8 nt-trace-span-grid nt-trace-lane-header">
       <Label className="nt-web-trace-panel-7ab7b4-sx-9">{label} · {nodes.length}</Label>
       <Caption color="muted">{t("i18n-cont-panels-12.trace.status.heading")}</Caption>
       <Caption color="muted" className="nt-web-trace-panel-7ab7b4-sx-10">{t("i18n-cont-panels-12.trace.duration")}</Caption>
@@ -181,25 +180,34 @@ function SpanLane({ label, nodes, focusedSpanId, onFocus, start, duration }: Spa
         const width = Math.max(0.5, Math.min(100 - offset, record.duration_ms / duration * 100));
         const cost = record.attributes["gen_ai.usage.cost_usd"];
         const focused = record.span_id === focusedSpanId;
-        const barColor = record.status.code === "ERROR" ? "error.main" : record.status.code === "OK" ? "primary.main" : "text.disabled";
-        return <Box sx={{ gridTemplateColumns: spanGrid(theme), bgcolor: focused ? "action.selected" : "transparent", "&:hover": { bgcolor: focused ? "action.selected" : "action.hover" } }} className="nt-web-trace-panel-7ab7b4-sx-12">
-          <FlexRow sx={{ pl: Math.min(depth, 16) * SPACING.lg }} className="nt-web-trace-panel-7ab7b4-sx-13">
+        const barToneClass =
+          record.status.code === "ERROR"
+            ? "nt-trace-bar-error"
+            : record.status.code === "OK"
+              ? "nt-trace-bar-ok"
+              : "nt-trace-bar-unset";
+        return <Box className={`nt-web-trace-panel-7ab7b4-sx-12 nt-trace-span-grid${focused ? " is-selected" : ""}`}>
+          <FlexRow
+            style={{ paddingLeft: `calc(${Math.min(depth, 16)} * var(--nt-space-lg))` }}
+            className="nt-web-trace-panel-7ab7b4-sx-13"
+          >
             <EditorButton
               size="small" variant="text"
               aria-pressed={focused}
               aria-label={t("i18n-cont-panels-12.trace.inspectSpan", { name: record.name, id: record.span_id })}
               tooltip={record.name}
               onClick={() => onFocus(record.span_id)}
-              sx={{ color: record.status.code === "ERROR" ? "error.main" : "text.primary", fontWeight: focused ? 600 : 400 }} className="nt-web-trace-panel-7ab7b4-sx-14"
+              className={`nt-web-trace-panel-7ab7b4-sx-14${record.status.code === "ERROR" ? " is-error" : ""}${focused ? " is-focused" : ""}`}
             ><TruncatedText component="span" variant="inherit">{record.name}</TruncatedText></EditorButton>
           </FlexRow>
           <SpanStatus code={record.status.code} message={spanError(record)} />
           <Caption className="nt-web-trace-panel-7ab7b4-sx-15">
             {formatDuration(record.duration_ms, i18n.language)}{typeof cost === "number" ? ` · ${formatUsd(cost, i18n.language)}` : ""}
           </Caption>
-          <Box sx={{ minWidth: theme.spacing(SPACING.xxxl), height: theme.spacing(SPACING.sm) }} className="nt-web-trace-panel-7ab7b4-sx-16">
+          <Box className="nt-web-trace-panel-7ab7b4-sx-16">
             <Box role="img" aria-label={t("i18n-cont-panels-12.trace.timelineDescription", { name: record.name, offset: Math.max(0, record.start_time_ms - start).toFixed(1), duration: record.duration_ms.toFixed(1) })}
-              sx={{ left: `${offset}%`, width: `${width}%`, minWidth: theme.spacing(SPACING.micro), bgcolor: barColor }} className="nt-web-trace-panel-7ab7b4-sx-17" />
+              style={{ left: `${offset}%`, width: `${width}%` }}
+              className={`nt-web-trace-panel-7ab7b4-sx-17 ${barToneClass}`} />
           </Box>
         </Box>;
       }}
@@ -211,9 +219,9 @@ interface SplitViewProps { detailsOpen: boolean; details: React.ReactNode; child
 
 // The list keeps the left side and details open beside it on wide panels, or below it on narrow ones, so opening details never hides the list.
 function SplitView({ detailsOpen, details, children }: SplitViewProps): React.ReactElement {
-  return <Box sx={{ gridTemplateColumns: detailsOpen ? { xs: "minmax(0, 1fr)", lg: "minmax(0, 3fr) minmax(0, 2fr)" } : "minmax(0, 1fr)", gridTemplateRows: detailsOpen ? { xs: "minmax(0, 1fr) minmax(0, 1fr)", lg: "minmax(0, 1fr)" } : "minmax(0, 1fr)" }} className="nt-web-trace-panel-7ab7b4-sx-18">
+  return <Box className={`nt-web-trace-panel-7ab7b4-sx-18${detailsOpen ? " is-details-open" : ""}`}>
     <FlexColumn gap={SPACING.md} className="nt-web-trace-panel-7ab7b4-sx-19">{children}</FlexColumn>
-    {detailsOpen && <ScrollArea fullHeight sx={{ borderTopWidth: { xs: 1, lg: 0 }, borderLeftWidth: { xs: 0, lg: 1 }, pt: { xs: SPACING.md, lg: 0 }, pl: { xs: 0, lg: SPACING.lg } }} className="nt-web-trace-panel-7ab7b4-sx-20"><FlexColumn gap={SPACING.sm}>{details}</FlexColumn></ScrollArea>}
+    {detailsOpen && <ScrollArea fullHeight className="nt-web-trace-panel-7ab7b4-sx-20"><FlexColumn gap={SPACING.sm}>{details}</FlexColumn></ScrollArea>}
   </Box>;
 }
 
@@ -239,13 +247,13 @@ function TraceView({ runId, focusedSpanId, onFocus }: RunViewProps): React.React
   const focused = focus.data?.nodes.find(({ record }) => record.span_id === focusedSpanId)?.record;
   return <FlexColumn gap={SPACING.md} className="nt-web-trace-panel-7ab7b4-sx-11">
     <FlexRow gap={SPACING.sm} align="center" wrap>
-      <Box sx={{ width: filterWidth(4) }}>
+      <Box className="nt-trace-filter-w4">
         <SelectField label={t("i18n-cont-panels-12.trace.traceDepth")} hideLabel size="small" value={depth} onChange={setDepth} options={[{ value: "4", label: t("i18n-cont-panels-12.trace.levels", { count: 4 }) }, { value: "16", label: t("i18n-cont-panels-12.trace.levels", { count: 16 }) }, { value: "64", label: t("i18n-cont-panels-12.trace.anyDepth") }]} />
       </Box>
-      <Box sx={{ width: filterWidth(6) }} className="nt-web-trace-panel-7ab7b4-sx-21">
+      <Box className="nt-web-trace-panel-7ab7b4-sx-21 nt-trace-filter-w6">
         <TextInput label={t("i18n-cont-panels-12.trace.spanName")} hideLabel placeholder={t("i18n-cont-panels-12.trace.spanName")} size="small" fullWidth value={name} onChange={(event) => setName(event.target.value.slice(0, 200))} />
       </Box>
-      <Box sx={{ width: filterWidth(8) }} className="nt-web-trace-panel-7ab7b4-sx-21">
+      <Box className="nt-web-trace-panel-7ab7b4-sx-21 nt-trace-filter-w8">
         <SpanPicker label={t("i18n-cont-panels-12.trace.focusSpan")} emptyLabel={t("i18n-cont-panels-12.trace.wholeRun")} nodes={trace.data?.nodes ?? []} value={focusedSpanId} onChange={onFocus} />
       </Box>
       <ControlSlot>
@@ -257,7 +265,7 @@ function TraceView({ runId, focusedSpanId, onFocus }: RunViewProps): React.React
     {trace.isLoading && <LoadingSpinner />}
     {trace.data && <ContentStatus flags={trace.data} limited={trace.data.limited} />}
     <SplitView detailsOpen={Boolean(focusedSpanId)} details={<>
-      <FlexRow gap={SPACING.md} sx={{ minHeight: LANE_HEADER_HEIGHT }} className="nt-web-trace-panel-7ab7b4-sx-22">
+      <FlexRow gap={SPACING.md} className="nt-web-trace-panel-7ab7b4-sx-22">
         <Label className="nt-web-trace-panel-7ab7b4-sx-23">{focused?.name ?? nodes.find(({ record }) => record.span_id === focusedSpanId)?.record.name ?? t("i18n-cont-panels-12.trace.span")}</Label>
         <AskRunAgentButton runId={runId} spanId={focusedSpanId ?? undefined} />
       </FlexRow>
@@ -291,9 +299,10 @@ function logLevelLabel(level: string | null | undefined, t: ReturnType<typeof us
   return labels[level] ?? level;
 }
 
-// Time, level, source, span, message. Fixed meta widths keep the columns aligned across rows.
-const logGrid = (theme: Theme): string => `${theme.spacing(SPACING.xxxl * 3)} ${theme.spacing(SPACING.xxxl * 2)} minmax(0, 1fr) minmax(0, 1fr) minmax(0, 3fr)`;
-const LOG_LEVEL_COLOR: Record<string, string> = { error: "error.main", warn: "warning.main" };
+const LOG_LEVEL_CLASS: Record<string, string> = {
+  error: "nt-trace-level-error",
+  warn: "nt-trace-level-warn"
+};
 function LogsView({ runId, focusedSpanId, onFocus }: RunViewProps): React.ReactElement {
   const { t, i18n } = useTranslation();
   const [level, setLevel] = useState("");
@@ -308,19 +317,18 @@ function LogsView({ runId, focusedSpanId, onFocus }: RunViewProps): React.ReactE
   entries.sort((a, b) => a.time_ms - b.time_ms || a.id.localeCompare(b.id));
   const selectedLog = logs.data?.pages.some((page) => page.content_expired) ? undefined : entries.find((log) => log.id === selectedLogId);
   const trace = useRunTrace(runId);
-  const theme = useTheme();
   return <FlexColumn gap={SPACING.md} className="nt-web-trace-panel-7ab7b4-sx-11">
     <FlexRow gap={SPACING.sm} align="center" wrap>
-      <Box sx={{ width: filterWidth(4) }}>
+      <Box className="nt-trace-filter-w4">
         <SelectField label={t("i18n-cont-panels-12.trace.logLevel")} hideLabel size="small" value={level} onChange={setLevel} options={[{ value: "", label: t("i18n-cont-panels-12.trace.allLevels") }, ...[
           { value: "debug", label: t("i18n-cont-panels-12.trace.level.debug") }, { value: "info", label: t("i18n-cont-panels-12.trace.level.info") },
           { value: "warn", label: t("i18n-cont-panels-12.trace.level.warning") }, { value: "error", label: t("i18n-cont-panels-12.trace.level.error") }
         ]]} />
       </Box>
-      <Box sx={{ width: filterWidth(6) }} className="nt-web-trace-panel-7ab7b4-sx-21">
+      <Box className="nt-web-trace-panel-7ab7b4-sx-21 nt-trace-filter-w6">
         <SelectField label={t("i18n-cont-panels-12.trace.logSource")} hideLabel size="small" value={source} onChange={setSource} options={[{ value: "", label: t("i18n-cont-panels-12.trace.allSources") }, ...[...new Set([...entries.map((log) => log.source).filter((value): value is string => Boolean(value)), ...(source ? [source] : [])])].map((value) => ({ value, label: value }))]} />
       </Box>
-      <Box sx={{ width: filterWidth(8) }} className="nt-web-trace-panel-7ab7b4-sx-21">
+      <Box className="nt-web-trace-panel-7ab7b4-sx-21 nt-trace-filter-w8">
         <SpanPicker label={t("i18n-cont-panels-12.trace.logSpan")} emptyLabel={t("i18n-cont-panels-12.trace.allSpans")} nodes={trace.data?.nodes ?? []} value={focusedSpanId} onChange={onFocus} />
       </Box>
     </FlexRow>
@@ -328,7 +336,7 @@ function LogsView({ runId, focusedSpanId, onFocus }: RunViewProps): React.ReactE
     {logs.isLoading && <LoadingSpinner />}
     {logs.data && <ContentStatus flags={logs.data.pages[0]} limited={logs.data.pages.some((page) => page.limited)} />}
     <SplitView detailsOpen={Boolean(selectedLog)} details={selectedLog && <>
-      <FlexRow gap={SPACING.md} sx={{ minHeight: LANE_HEADER_HEIGHT }} className="nt-web-trace-panel-7ab7b4-sx-24">
+      <FlexRow gap={SPACING.md} className="nt-web-trace-panel-7ab7b4-sx-24">
         <Label>{selectedLog.span_name}</Label>
         <Caption color="muted" className="nt-web-trace-panel-7ab7b4-sx-6">{new Date(selectedLog.time_ms).toLocaleTimeString(i18n.language)} · {selectedLog.level ? logLevelLabel(selectedLog.level, t) : selectedLog.name}</Caption>
         <AskRunAgentButton runId={runId} spanId={selectedLog.span_id} />
@@ -338,19 +346,19 @@ function LogsView({ runId, focusedSpanId, onFocus }: RunViewProps): React.ReactE
     </>}>
       {!logs.isLoading && entries.length === 0 && <EmptyState title={t("i18n-cont-panels-12.trace.noMatchingLogEvents")} size="small" />}
       {entries.length > 0 && <FlexColumn gap={SPACING.xs} className="nt-web-trace-panel-7ab7b4-sx-11">
-        <Box sx={{ gridTemplateColumns: logGrid(theme), height: LANE_HEADER_HEIGHT }} className="nt-web-trace-panel-7ab7b4-sx-8">
+        <Box className="nt-web-trace-panel-7ab7b4-sx-8 nt-trace-log-grid nt-trace-lane-header">
           {["time", "levelHeading", "sourceHeading", "spanHeading", "messageHeading"].map((key) => <Caption key={key} color="muted">{t(`i18n-cont-panels-12.trace.columns.${key}`)}</Caption>)}
         </Box>
         <VirtualList ariaLabel={t("i18n-cont-panels-12.trace.runLogs")} items={entries} estimateSize={LOG_ROW_HEIGHT} getItemKey={(log) => log.id} className="nt-web-trace-panel-7ab7b4-sx-11"
-          renderItem={(log) => <Box sx={{ gridTemplateColumns: logGrid(theme), bgcolor: log.id === selectedLog?.id ? "action.selected" : "transparent", "&:hover": { bgcolor: log.id === selectedLog?.id ? "action.selected" : "action.hover" } }} className="nt-web-trace-panel-7ab7b4-sx-12">
+          renderItem={(log) => <Box className={`nt-web-trace-panel-7ab7b4-sx-12 nt-trace-log-grid${log.id === selectedLog?.id ? " is-selected" : ""}`}>
             <Caption className="nt-web-trace-panel-7ab7b4-sx-25">{new Date(log.time_ms).toLocaleTimeString(i18n.language)}</Caption>
-            <Caption sx={{ color: LOG_LEVEL_COLOR[log.level ?? ""] ?? "text.secondary" }}>{logLevelLabel(log.level, t)}</Caption>
+            <Caption className={LOG_LEVEL_CLASS[log.level ?? ""] ?? "nt-trace-level-default"}>{logLevelLabel(log.level, t)}</Caption>
             <Caption component="div" color="muted" className="nt-web-trace-panel-7ab7b4-sx-26"><TruncatedText component="div" variant="inherit" showTooltip>{log.source ?? log.name}</TruncatedText></Caption>
             <EditorButton size="small" variant="text" aria-label={t("i18n-cont-panels-12.trace.inspectLogSpan", { id: log.span_id })} tooltip={log.span_name} onClick={() => onFocus(log.span_id)}
               className="nt-web-trace-panel-7ab7b4-sx-27"
             ><TruncatedText component="span" variant="inherit">{log.span_name}</TruncatedText></EditorButton>
             <EditorButton size="small" variant="text" aria-label={t("i18n-cont-panels-12.trace.readLogEvent", { name: log.name, id: log.id })} tooltip={logText(log).slice(0, 200)} onClick={() => setSelectedLogId(log.id)}
-              sx={{ color: log.level === "error" ? "error.main" : "text.primary" }} className="nt-web-trace-panel-7ab7b4-sx-28"
+              className={`nt-web-trace-panel-7ab7b4-sx-28${log.level === "error" ? " is-error" : ""}`}
             ><TruncatedText component="span" variant="inherit">{logText(log).slice(0, 200)}</TruncatedText></EditorButton>
           </Box>} />
       </FlexColumn>}
@@ -375,7 +383,7 @@ function FailureBanner({ result, onShowSpan }: FailureBannerProps): React.ReactE
     severity={run.status === "failed" ? "error" : "warning"}
     title={title}
     action={failedSpanId ? <EditorButton size="small" onClick={() => onShowSpan(failedSpanId)}>{t("i18n-cont-panels-12.trace.showFailingSpan")}</EditorButton> : undefined}
-  ><Text component="span" sx={{ maxHeight: (theme) => theme.spacing(SPACING.xxxl * 3) }} className="nt-web-trace-panel-7ab7b4-sx-29">{message}</Text></AlertBanner>;
+  ><Text component="span" className="nt-web-trace-panel-7ab7b4-sx-29">{message}</Text></AlertBanner>;
 }
 
 function runDuration(run: GetRunResult["run"], locale = "en"): string | null {
@@ -418,7 +426,7 @@ function RunPicker({ runs, value, onChange, hasMore, onLoadMore }: RunPickerProp
     return runTitle(run, workflowId ? queryClient.getQueryData<Workflow>(workflowQueryKey(workflowId))?.name : undefined, t);
   };
   return <Autocomplete<RunRecord, false, false>
-    label={t("i18n-cont-panels-12.trace.run")} hideLabel size="small" sx={PICKER_SX} options={runs} value={runs.find((run) => run.id === value) ?? null}
+    label={t("i18n-cont-panels-12.trace.run")} hideLabel size="small" className="nt-trace-picker" options={runs} value={runs.find((run) => run.id === value) ?? null}
     noOptionsText={t("i18n-cont-panels-12.trace.noMatchingRuns")} placeholder={t("i18n-cont-panels-12.trace.noRecentRuns")}
     getOptionLabel={(run) => `${titleOf(run)} · ${t(`i18n-cont-panels-12.trace.runStatus.${run.status}`)} · ${formatRelativeTime(run.started_at, i18n.language)}`}
     isOptionEqualToValue={(option, selected) => option.id === selected.id}
@@ -446,15 +454,15 @@ function SpanPicker({ label, emptyLabel, nodes, value, onChange }: SpanPickerPro
   const { t, i18n } = useTranslation();
   const start = nodes.length ? Math.min(...nodes.map(({ record }) => record.start_time_ms)) : 0;
   return <Autocomplete<TraceNode, false, false>
-    label={label} hideLabel size="small" sx={PICKER_SX} options={nodes} value={nodes.find(({ record }) => record.span_id === value) ?? null}
+    label={label} hideLabel size="small" className="nt-trace-picker" options={nodes} value={nodes.find(({ record }) => record.span_id === value) ?? null}
     placeholder={value ? t("i18n-cont-panels-12.trace.spanId", { id: value }) : emptyLabel} noOptionsText={t("i18n-cont-panels-12.trace.noMatchingSpans")}
     getOptionLabel={({ record }) => record.name}
     isOptionEqualToValue={(option, selected) => option.record.span_id === selected.record.span_id}
     filterOptions={(options, { inputValue }) => options.filter(({ record }) => matchesQuery(inputValue, record.name, record.status.code))}
     onChange={(_, node) => onChange(node?.record.span_id ?? null)}
-    slotProps={{ popper: { placement: "bottom-start", sx: { minWidth: (theme) => theme.spacing(SPACING.xxxl * 14) } } }}
+    slotProps={{ popper: { placement: "bottom-start", className: "nt-trace-span-popper" } }}
     renderOption={({ key: _key, ...props }, { record, depth }) => <Box component="li" key={record.span_id || _key} {...props}>
-      <FlexRow gap={SPACING.md} sx={{ pl: Math.min(depth, 8) * SPACING.md }} className="nt-web-trace-panel-7ab7b4-sx-30">
+      <FlexRow gap={SPACING.md} style={{ paddingLeft: `calc(${Math.min(depth, 8)} * var(--nt-space-md))` }} className="nt-web-trace-panel-7ab7b4-sx-30">
         <Text component="span" size="small" truncate title={record.name} color={record.status.code === "ERROR" ? "error" : "inherit"} className="nt-web-trace-panel-7ab7b4-sx-31">{record.name}</Text>
         {record.status.code === "ERROR" && <StatusPill tone="failed">{t("i18n-cont-panels-12.trace.status.error")}</StatusPill>}
         <Caption color="muted" className="nt-web-trace-panel-7ab7b4-sx-25">+{formatDuration(Math.max(0, record.start_time_ms - start), i18n.language)} · {formatDuration(record.duration_ms, i18n.language)}</Caption>
@@ -489,7 +497,7 @@ export default function TracePanel({ view = "trace", workflowId = null }: TraceP
   const pickerRuns = summary.data && !runs.some((run) => run.id === summary.data.run.id) ? [summary.data.run, ...runs] : runs;
   return <FieldDensityContext.Provider value="compact"><FlexColumn gap={SPACING.sm} className="nt-web-trace-panel-7ab7b4-sx-32">
     <FlexRow gap={SPACING.md} align="center" wrap>
-      <Box sx={{ width: filterWidth(10), minWidth: filterWidth(6), maxWidth: "100%" }} className="nt-web-trace-panel-7ab7b4-sx-33">
+      <Box className="nt-web-trace-panel-7ab7b4-sx-33 nt-trace-run-picker-box">
         <RunPicker runs={pickerRuns} value={canonicalId} onChange={(id) => selectRun(id, workflowId)}
           hasMore={Boolean(recent.hasNextPage) && !recent.isFetchingNextPage} onLoadMore={() => void recent.fetchNextPage()} />
       </Box>

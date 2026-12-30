@@ -1,52 +1,10 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import { Component } from "react";
 import type { ReactNode, ErrorInfo } from "react";
 import { type TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
-import { EditorButton, Text, Box, BORDER_RADIUS, getSpacingPx, SPACING } from "./ui_primitives";
+import { EditorButton, Text, Box } from "./ui_primitives";
 import ReportBugButton from "./support/ReportBugButton";
-import { ThemeContext } from "@emotion/react";
-import type { Theme } from "@mui/material/styles";
-
-
-const searchErrorBoundaryStyles = (theme: Theme) =>
-  css({
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    justifyContent: "center",
-    height: "200px",
-    textAlign: "center",
-    background: theme.vars.palette.c_gray0,
-    border: `1px solid ${theme.vars.palette.c_gray1}`,
-    borderRadius: BORDER_RADIUS.lg,
-    margin: getSpacingPx(SPACING.xl),
-    padding: getSpacingPx(SPACING.xxxl),
-
-    ".error-title": {
-      color: theme.vars.palette.error.main,
-      marginBottom: theme.spacing?.(1) || "8px",
-      fontSize: theme.fontSizeNormal
-    },
-
-    ".error-message": {
-      maxWidth: 400,
-      marginBottom: theme.spacing?.(2) || "16px",
-      color: theme.vars.palette.c_gray4,
-      fontSize: theme.fontSizeSmaller
-    },
-
-    ".retry-button": {
-      backgroundColor: theme.vars.palette.c_hl1,
-      color: theme.vars.palette.grey[1000],
-      textTransform: "none",
-      fontSize: theme.fontSizeSmaller,
-      "&:hover": {
-        backgroundColor: theme.vars.palette.c_hl2
-      }
-    }
-  });
+import "./SearchErrorBoundary.css";
 
 interface SearchErrorBoundaryState {
   hasError: boolean;
@@ -63,10 +21,6 @@ class SearchErrorBoundary extends Component<
   SearchErrorBoundaryProps & { t: TFunction },
   SearchErrorBoundaryState
 > {
-  static contextType = ThemeContext;
-
-  declare context: Theme;
-
   constructor(props: SearchErrorBoundaryProps & { t: TFunction }) {
     super(props);
     this.state = { hasError: false };
@@ -86,12 +40,9 @@ class SearchErrorBoundary extends Component<
   };
 
   render() {
-    const theme = this.context;
-    const boundaryStyles = searchErrorBoundaryStyles(theme);
-
     if (this.state.hasError) {
       return (
-        <Box css={boundaryStyles}>
+        <Box className="search-error-boundary">
           <Text size="normal" weight={600} className="error-title">
             {this.props.fallbackTitle || this.props.t("i18n-next89.searchErrorBoundary.errorTitle")}
           </Text>

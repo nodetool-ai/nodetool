@@ -1,19 +1,13 @@
-/** @jsxImportSource @emotion/react */
 import React, { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { useReactFlow } from "@xyflow/react";
-import { useTheme } from "@mui/material/styles";
 import {
   Divider,
   MobileBottomSheet,
-  SPACING,
-  getSpacingPx,
   ListGroup,
-  ListItemRow,
-  menuGroupHeaderStyles
+  ListItemRow
 } from "../ui_primitives";
-import { css } from "@emotion/react";
-import type { Theme } from "@mui/material/styles";
+import "./MobilePaneMenu.css";
 
 import { SouthEastIcon, FitScreenIcon, AddCommentIcon, GroupWorkIcon, TextFieldsIcon, NumbersIcon, ChatIcon, ImageIcon, SupportAgentIcon } from "@nodetool-ai/ui/icons";
 
@@ -28,25 +22,6 @@ import {
 } from "../../utils/nodeUtils";
 import { shallow } from "zustand/shallow";
 
-const styles = (theme: Theme) =>
-  css({
-    padding: `0 ${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.md)}`,
-    ".menu-item": {
-      margin: `${getSpacingPx(SPACING.micro)} 0`
-    },
-    ".menu-item .MuiListItemIcon-root": {
-      color: theme.vars.palette.text.secondary
-    },
-    "& .nt-menu-group-header": {
-      ...menuGroupHeaderStyles(theme),
-      backgroundColor: "transparent",
-      paddingTop: getSpacingPx(SPACING.sm),
-      paddingBottom: getSpacingPx(SPACING.xs)
-    }
-  });
-
-const dividerSx = { margin: `${getSpacingPx(SPACING.lg)} 0` } as const;
-
 interface MobilePaneMenuProps {
   open: boolean;
   onClose: () => void;
@@ -54,7 +29,6 @@ interface MobilePaneMenuProps {
 
 const MobilePaneMenu: React.FC<MobilePaneMenuProps> = ({ open, onClose }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const { handlePaste } = useCopyPaste();
   const reactFlowInstance = useReactFlow();
   const { isClipboardValid } = useClipboard();
@@ -145,7 +119,7 @@ const MobilePaneMenu: React.FC<MobilePaneMenuProps> = ({ open, onClose }) => {
       title={t("screens4_4.mobilePane.title")}
       ariaLabel={t("screens4_4.mobilePane.ariaLabel")}
     >
-      <div className="menu-content" css={styles(theme)}>
+      <div className="menu-content nt-mobile-pane-menu">
         <ListGroup compact>
           <li className="nt-menu-group-header" role="presentation">{t("screens4_4.mobilePane.actions")}</li>
           <ListItemRow
@@ -164,7 +138,7 @@ const MobilePaneMenu: React.FC<MobilePaneMenuProps> = ({ open, onClose }) => {
             secondary={t("screens4_4.mobilePane.centerNodes")}
           />
 
-          <Divider sx={dividerSx} />
+          <Divider className="nt-mobile-pane-menu__divider" />
 
           <li className="nt-menu-group-header" role="presentation">{t("screens4_4.mobilePane.aiNodes")}</li>
           <ListItemRow
@@ -175,7 +149,7 @@ const MobilePaneMenu: React.FC<MobilePaneMenuProps> = ({ open, onClose }) => {
             secondary={t("screens4_4.mobilePane.agentDescription")}
           />
 
-          <Divider sx={dividerSx} />
+          <Divider className="nt-mobile-pane-menu__divider" />
 
           <li className="nt-menu-group-header" role="presentation">{t("screens4_4.mobilePane.inputNodes")}</li>
           <ListItemRow
@@ -214,7 +188,7 @@ const MobilePaneMenu: React.FC<MobilePaneMenuProps> = ({ open, onClose }) => {
             secondary={t("screens4_4.mobilePane.imageFileDescription")}
           />
 
-          <Divider sx={dividerSx} />
+          <Divider className="nt-mobile-pane-menu__divider" />
 
           <li className="nt-menu-group-header" role="presentation">{t("screens4_4.mobilePane.organization")}</li>
           <ListItemRow

@@ -1,9 +1,18 @@
 @layer nt.editors {
   .nt-web-external-mcp-servers-section-e418fc-sx-1 {
     display: flex;
+    flex-direction: column;
+    align-items: stretch;
     gap: var(--nt-space-lg);
     border-radius: var(--nt-radius-lg);
+    border: 1px solid var(--nt-color-divider);
     transition: border-color var(--nt-motion-normal) ease;
+  }
+  @media (min-width: 600px) {
+    .nt-web-external-mcp-servers-section-e418fc-sx-1 {
+      flex-direction: row;
+      align-items: center;
+    }
   }
   @media (prefers-reduced-motion: reduce) {
     .nt-web-external-mcp-servers-section-e418fc-sx-1 {
@@ -21,6 +30,8 @@
     height: 44px;
     min-width: 44px;
     border-radius: var(--nt-radius-lg);
+    background-color: var(--nt-color-bg);
+    color: var(--nt-color-text-secondary);
   }
 
   .nt-web-external-mcp-servers-section-e418fc-sx-4 {

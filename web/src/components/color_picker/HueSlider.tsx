@@ -1,39 +1,6 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import React, { useRef, useEffect, useCallback, memo } from "react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { hsbToRgb, rgbToHex } from "../../utils/colorConversion";
-
-import { BORDER_RADIUS } from "../ui_primitives";
-const styles = (theme: Theme, orientation: "horizontal" | "vertical") =>
-  css({
-    "&": {
-      position: "relative",
-      width: orientation === "horizontal" ? "100%" : "24px",
-      height: orientation === "horizontal" ? "24px" : "100%",
-      borderRadius: BORDER_RADIUS.xl,
-      cursor: "pointer",
-      overflow: "hidden",
-      border: `1px solid ${theme.vars.palette.divider}`
-    },
-    ".hue-canvas": {
-      width: "100%",
-      height: "100%",
-      display: "block"
-    },
-    ".hue-cursor": {
-      position: "absolute",
-      width: orientation === "horizontal" ? "8px" : "100%",
-      height: orientation === "horizontal" ? "100%" : "8px",
-      borderRadius: BORDER_RADIUS.sm,
-      border: "2px solid white",
-      boxShadow: "0 0 0 1px rgba(0,0,0,0.3), 0 2px 4px rgba(0,0,0,0.3)",
-      transform: orientation === "horizontal" ? "translateX(-50%)" : "translateY(-50%)",
-      pointerEvents: "none",
-      boxSizing: "border-box"
-    }
-  });
+import "./HueSlider.css";
 
 interface HueSliderProps {
   hue: number; // 0-360
@@ -46,7 +13,6 @@ const HueSlider = memo(function HueSlider({
   onChange,
   orientation = "horizontal"
 }: HueSliderProps) {
-  const theme = useTheme();
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const isDragging = useRef(false);
@@ -190,7 +156,7 @@ const HueSlider = memo(function HueSlider({
   return (
     <div
       ref={containerRef}
-      css={styles(theme, orientation)}
+      className={`nt-hue-slider nt-hue-slider--${orientation}`}
       onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}

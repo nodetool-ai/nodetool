@@ -1,6 +1,30 @@
 @layer nt.editors {
   .nt-web-compositor-editor-modal-baf388-sx-1 {
-    font-weight: 500;
+    font-weight: var(--nt-font-weight-medium);
     margin-right: auto;
+  }
+
+  .compositor-modal {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    background: var(--nt-color-bg);
+  }
+
+  .compositor-modal .compositor-modal-header {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-xs);
+    padding: var(--nt-space-micro) var(--nt-space-sm);
+    background: var(--nt-color-surface);
+    border-bottom: 1px solid var(--nt-color-divider);
+    min-height: 40px;
+  }
+
+  .compositor-modal .compositor-modal-body {
+    flex: 1;
+    min-height: 0;
+    display: flex;
   }
 }

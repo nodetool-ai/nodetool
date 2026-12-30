@@ -23,4 +23,10 @@
   .nt-web-dashboard-example-games-a9867c-styles .game-poster {
     background: var(--nt-color-bg);
   }
+  .nt-web-dashboard-example-games-a9867c-styles .nt-game-card-title {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    line-height: 1.35;
+  }
 }

@@ -1,12 +1,8 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import Inspector from "../Inspector";
 import { useResizeRightPanel } from "../../hooks/handlers/useResizeRightPanel";
 import { useRightPanelStore } from "../../stores/RightPanelStore";
-import { memo, useCallback, useMemo } from "react";
+import { memo, useCallback } from "react";
 import isEqual from "../../utils/isEqual";
 import { NodeContext } from "../../contexts/NodeContext";
 import { useWorkflowManager } from "../../contexts/WorkflowManagerContext";
@@ -29,64 +25,13 @@ import ContextMenus from "../context_menus/ContextMenus";
 import {
   MobileBottomSheet,
   FlexColumn,
-  MOTION,
-  reducedMotion,
   ResizeHandle
 } from "../ui_primitives";
 import "./PanelRight.css";
 
-const styles = (theme: Theme, bottomOffset: number, isVisible: boolean) =>
-  css({
-    position: "fixed",
-    right: 0,
-    top: `var(--workspace-header-height, ${HEADER_HEIGHT}px)`,
-    height: `calc(100vh - var(--workspace-header-height, ${HEADER_HEIGHT}px) - ${bottomOffset}px)`,
-    display: "flex",
-    flexDirection: "row",
-    zIndex: theme.zIndex.appBar,
-    // Slide off the right edge when hidden; the panel overlays (position:
-    // fixed) so this is a purely visual transform, no layout reflow.
-    transform: isVisible ? "translateX(0)" : "translateX(100%)",
-    pointerEvents: isVisible ? "auto" : "none",
-    transition: `transform ${MOTION.slow}`,
-    ...reducedMotion({ transition: MOTION.none }),
-
-    ".drawer-content": {
-      height: "100%",
-      backgroundColor: theme.vars.palette.background.default,
-      borderLeft: `1px solid ${theme.vars.palette.divider}`,
-      overflow: "hidden",
-      display: "flex",
-      flexDirection: "column"
-    },
-
-    // Stack the inspector on top and the cost estimate panel underneath it.
-    ".panel-inner-content": {
-      display: "flex",
-      flexDirection: "column",
-      flex: 1,
-      height: "100%",
-      overflow: "hidden"
-    },
-    ".inspector-region": {
-      flex: "1 1 auto",
-      minHeight: 0,
-      display: "flex",
-      overflow: "hidden"
-    },
-    ".cost-region": {
-      flex: "0 1 auto",
-      maxHeight: "45%",
-      overflow: "auto",
-      borderTop: `1px solid ${theme.vars.palette.divider}`
-    }
-  });
-
-
 const PanelRight: React.FC = () => {
-  const theme = useTheme();
   const { t } = useTranslation();
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const isMobile = useMediaQuery((t) => t.breakpoints.down("sm"));
   const {
     ref: panelRef,
     size: panelSize,
@@ -126,7 +71,6 @@ const PanelRight: React.FC = () => {
       : bottomStripVisible
         ? BOTTOM_PANEL_STRIP_HEIGHT
         : 0;
-  const panelRightStyles = useMemo(() => styles(theme, bottomOffset, isVisible), [theme, bottomOffset, isVisible]);
 
   const currentWorkflowId = useWorkflowManager(
     (state) => state.currentWorkflowId
@@ -187,8 +131,11 @@ const PanelRight: React.FC = () => {
     <>
       <FrontendToolRuntimeSync />
       <div
-        css={panelRightStyles}
-        className="panel-right-container"
+        className={`panel-right-container${isVisible ? " is-visible" : ""}`}
+        style={{
+          top: `var(--workspace-header-height, ${HEADER_HEIGHT}px)`,
+          height: `calc(100vh - var(--workspace-header-height, ${HEADER_HEIGHT}px) - ${bottomOffset}px)`
+        }}
         aria-hidden={!isVisible}
         inert={!isVisible}
       >

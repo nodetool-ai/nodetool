@@ -1,5 +1,163 @@
 @layer nt.editors {
+  .nt-dashboard-templates {
+    padding-top: var(--nt-space-md);
+  }
+
+  .nt-dashboard-templates.is-full-page {
+    padding-top: var(--nt-space-xxl);
+    padding-bottom: var(--nt-space-xxxl);
+  }
+
+  .nt-dashboard-templates .cats {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--nt-space-micro);
+    padding-bottom: var(--nt-space-sm);
+  }
+
+  .nt-dashboard-templates .cat-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: var(--nt-radius-circle);
+    flex-shrink: 0;
+  }
+
+  .nt-dashboard-templates .tpl-list {
+    padding-bottom: var(--nt-space-sm);
+  }
+
+  .nt-dashboard-templates .tpl-row {
+    border-radius: var(--nt-radius-md);
+    border: 1px solid var(--nt-color-divider);
+    box-shadow: none;
+    transition: border-color var(--nt-motion-fast) ease, background-color var(--nt-motion-fast) ease, box-shadow var(--nt-motion-fast) ease;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    min-width: 0;
+    text-align: left;
+    padding: 0;
+    background: var(--nt-color-surface);
+    color: inherit;
+    cursor: pointer;
+    overflow: hidden;
+  }
+
+  .nt-dashboard-templates .tpl-row:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-dashboard-templates .tpl-row:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: var(--nt-focus-ring-offset);
+  }
+
+  .nt-dashboard-templates .tpl-row.loading {
+    cursor: wait;
+    pointer-events: none;
+  }
+
+  .nt-dashboard-templates .tpl-icon {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: color-mix(in srgb, var(--nt-color-primary) 12%, transparent);
+    color: var(--nt-color-primary);
+    overflow: hidden;
+  }
+
+  .nt-dashboard-templates .tpl-glyph {
+    width: 28px;
+    height: 28px;
+  }
+
+  .nt-dashboard-templates .tpl-thumb {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .nt-dashboard-templates .tpl-title {
+    display: block;
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    line-height: 1.35;
+    color: var(--nt-color-text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .nt-dashboard-templates .tpl-desc {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.4;
+    color: var(--nt-color-text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    white-space: normal;
+  }
+
+  .nt-dashboard-templates .tpl-copy {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-xs);
+    flex: 1;
+    min-width: 0;
+    width: 100%;
+    padding: var(--nt-space-md);
+  }
+
+  .nt-dashboard-templates .tpl-compat {
+    display: grid;
+    gap: var(--nt-space-micro);
+    padding-top: var(--nt-space-xs);
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.4;
+    color: var(--nt-color-text-disabled);
+  }
+
+  .nt-dashboard-templates .tpl-compat .entry-compat {
+    display: grid;
+    gap: var(--nt-space-micro);
+  }
+
+  .nt-dashboard-templates .tpl-cat {
+    flex-shrink: 0;
+    display: inline-flex;
+    align-self: flex-start;
+    align-items: center;
+    gap: var(--nt-space-xs);
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.4;
+    color: var(--nt-color-text-disabled);
+  }
+
+  .nt-dashboard-templates .tpl-loading,
+  .nt-dashboard-templates .tpl-empty {
+    display: flex;
+    justify-content: center;
+    padding: var(--nt-space-xxl) 0;
+    color: var(--nt-color-text-secondary);
+  }
+
   .nt-web-dashboard-templates-9616f0-sx-1 {
     padding-bottom: var(--nt-space-md);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-dashboard-templates .tpl-row {
+      transition: none;
+    }
   }
 }

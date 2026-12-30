@@ -1,11 +1,7 @@
-/** @jsxImportSource @emotion/react */
 import { WebEditorHostProvider } from "../../editor_host/webEditorHost";
 import { WorkspaceCrossEditorBridges } from "./editor_bridges/WorkspaceCrossEditorBridges";
-import { css } from "@emotion/react";
 import React, { Suspense, useEffect, useMemo, useRef } from "react";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
 import {
   isTabInScope,
@@ -29,13 +25,14 @@ import {
   TOOLBAR_WIDTH,
   effectiveLeftDrawerWidth
 } from "../../config/constants";
-import { LoadingSpinner, MOTION, reducedMotion } from "../ui_primitives";
+import { LoadingSpinner } from "../ui_primitives";
 import WorkspaceTabBar from "./WorkspaceTabBar";
 import TabContent from "./TabContent";
 import WorkspaceTabLayer from "./WorkspaceTabLayer";
 
 import FrontendToolRuntimeSync from "../panels/FrontendToolRuntimeSync";
 import { useRegisterAlertHost } from "../node_editor/FallbackAlertHost";
+import "./WorkspaceShell.css";
 
 const NewProjectSurface = React.lazy(
   () => import("../projects/NewProjectSurface")
@@ -44,81 +41,6 @@ const PanelLeft = React.lazy(() => import("../panels/PanelLeft"));
 const PanelRight = React.lazy(() => import("../panels/PanelRight"));
 const PanelBottom = React.lazy(() => import("../panels/PanelBottom"));
 const Alert = React.lazy(() => import("../node_editor/Alert"));
-
-
-const styles = (theme: Theme, isDragging: boolean) =>
-  css({
-    display: "flex",
-    flexDirection: "column",
-    width: "100%",
-    height: "100%",
-    minHeight: 0,
-    // Publish the chrome height so the viewport-fixed side panels align with
-    // the tab bar. PanelRight (inspector) sits below the bar; the left rail
-    // runs full-height to top 0. Legacy layouts set neither var and keep
-    // their own fallback offsets.
-    "--workspace-header-height": `${HEADER_HEIGHT}px`,
-    "--workspace-rail-top": "0px",
-    backgroundColor: "var(--c_editor_bg_color)",
-
-    // A guided flow keeps the left panel. A flow inside a workflow tab sits
-    // beside the open drawer, like every non-canvas surface, instead of under
-    // it.
-    "&:has(.tab-layer:not([inert]) [data-setup-flow])": {
-      "& .workspace-content": {
-        marginLeft: "var(--workspace-drawer-gutter) !important"
-      },
-      "& .workspace-main": {
-        "--workspace-content-left": "var(--workspace-drawer-gutter) !important"
-      }
-    },
-
-    "& .workspace-main": {
-      flex: 1,
-      display: "flex",
-      position: "relative",
-      minHeight: 0,
-      minWidth: 0
-    },
-    "& .workspace-center": {
-      flex: 1,
-      display: "flex",
-      flexDirection: "column",
-      minHeight: 0,
-      minWidth: 0
-    },
-    "& .workspace-content": {
-      flex: 1,
-      position: "relative",
-      overflow: "hidden",
-      minHeight: 0,
-      minWidth: 0,
-      marginLeft: `${TOOLBAR_WIDTH}px`,
-      // PanelBottom is viewport-fixed. The content sits above it whenever the
-      // panel or status strip is shown (0px when collapsed and empty).
-      marginBottom: "var(--workspace-bottom-gutter, 0px)",
-      transition: isDragging
-        ? "none"
-        : `margin-left ${MOTION.slow}, margin-bottom ${MOTION.normal}`,
-      ...reducedMotion({ transition: MOTION.none }),
-      // On mobile the left rail is a floating hamburger and the bottom panel
-      // is hidden, so neither gutter exists.
-      [theme.breakpoints.down("sm")]: {
-        marginBottom: 0
-      }
-    },
-    "&[data-bottom-dragging] .workspace-content": {
-      transition: "none"
-    },
-    "& .tab-layer, & .workspace-empty": {
-      position: "absolute",
-      inset: 0,
-      display: "flex",
-      flexDirection: "column",
-      minHeight: 0,
-      minWidth: 0
-    }
-  });
 
 /**
  * The unified tabbed-document workspace, wrapped in the app chrome (tab bar,
@@ -145,14 +67,9 @@ const drawerGutter = (
 const WorkspaceShell = () => {
   // The shell hosts the popups, so the app-wide fallback stands down.
   useRegisterAlertHost();
-  const theme = useTheme();
   const shellRef = useRef<HTMLDivElement>(null);
   const panelVisible = usePanelStore((state) => state.panel.isVisible);
   const isDragging = usePanelStore((state) => state.panel.isDragging);
-  const shellStyles = useMemo(
-    () => styles(theme, !!isDragging),
-    [theme, isDragging]
-  );
   const tabs = useWorkspaceTabsStore((state) => state.tabs);
   const activeProjectId = useWorkspaceTabsStore(
     (state) => state.activeProjectId
@@ -164,7 +81,7 @@ const WorkspaceShell = () => {
     (state) => state.setCurrentWorkflowId
   );
   const openWorkflows = useWorkflowManager((state) => state.openWorkflows);
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const isMobile = useMediaQuery((t) => t.breakpoints.down("sm"));
 
   // Cmd+W ("Close Tab") closes the active tab for every surface, not just the
   // node editor.
@@ -289,7 +206,18 @@ const WorkspaceShell = () => {
     activeTab?.type === "workflow" && activeTab.mode === "edit";
 
   return (
-    <div ref={shellRef} css={shellStyles} className="workspace-shell">
+    <div
+      ref={shellRef}
+      className="workspace-shell"
+      data-dragging={isDragging ? "true" : undefined}
+      style={
+        {
+          "--workspace-header-height": `${HEADER_HEIGHT}px`,
+          "--workspace-rail-top": "0px",
+          "--workspace-toolbar-width": `${TOOLBAR_WIDTH}px`
+        } as React.CSSProperties
+      }
+    >
       {/* The guided game/workflow flows build their graphs through the same
         `ui_*` tools an agent drives, from tabs (e.g. New Project) where the
         editor chrome — and its own sync — is not mounted. Without this the

@@ -9,7 +9,6 @@
 import { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
-import { useTheme } from "@mui/material/styles";
 import { useShallow } from "zustand/react/shallow";
 import { BoltIcon, DownloadIcon, LinearScaleIcon, AccountTreeIcon, DashboardCustomizeOutlinedIcon, DataObjectOutlinedIcon, SettingsOutlinedIcon, TerminalIcon, TuneOutlinedIcon, HistoryIcon } from "@nodetool-ai/ui/icons";
 
@@ -27,7 +26,7 @@ import useCanvasChatDockStore from "../../stores/CanvasChatDockStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import type { WorkspaceTab } from "../../stores/WorkspaceTabsStore";
 import { effectiveLeftDrawerWidth } from "../../config/constants";
-import { AssistantToggle, Box, MenuItemPrimitive, ModeSwitch, MOTION, PanelHeader, Popover, SaveStatus, ToolbarIconButton, UndoRedoButtons } from "../ui_primitives";
+import { AssistantToggle, Box, MenuItemPrimitive, ModeSwitch, PanelHeader, Popover, SaveStatus, ToolbarIconButton, UndoRedoButtons } from "../ui_primitives";
 import type { SaveStatusValue } from "../ui_primitives";
 import WorkflowForm from "../workflows/WorkflowForm";
 import WorkspaceDocumentBar from "./WorkspaceDocumentBar";
@@ -77,9 +76,8 @@ interface WorkflowDocumentBarProps {
 
 const WorkflowDocumentBar = ({ tab }: WorkflowDocumentBarProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   // A phone keeps the bar to one row: no history pair, an icon-only switch.
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const isMobile = useMediaQuery((t) => t.breakpoints.down("sm"));
   const workflowId = tab.ref;
   const { status, retry } = useWorkflowSaveStatus(workflowId);
 
@@ -208,7 +206,8 @@ const WorkflowDocumentBar = ({ tab }: WorkflowDocumentBarProps) => {
     <>
       <Box
         style={{ paddingLeft: leftDrawerOffset }}
-        sx={{ transition: leftPanelDragging ? "none" : `padding-left ${MOTION.slow}` }} className="nt-web-workflow-document-bar-e6684b-sx-1"
+        data-dragging={leftPanelDragging ? "true" : undefined}
+        className="nt-web-workflow-document-bar-e6684b-sx-1"
       >
         <WorkspaceDocumentBar
           tab={tab}

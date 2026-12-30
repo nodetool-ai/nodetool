@@ -395,7 +395,8 @@ const KeyboardShortcutsView: React.FC<KeyboardShortcutsViewProps> = ({
         exclusive
         onChange={(_, v: CategoryFilter | null) => v && setCategoryFilter(v)}
         size="small"
-        sx={{ ml: imageEditorShortcuts ? 2 : 8 }} className="nt-web-keyboard-shortcuts-view-8d9b15-sx-1"
+        className="nt-web-keyboard-shortcuts-view-8d9b15-sx-1 keyboard-shortcuts-category-toggle"
+        data-image-editor={imageEditorShortcuts ? "true" : undefined}
       >
         {imageEditorShortcuts ? (
           <ToggleOption value="image-editor">

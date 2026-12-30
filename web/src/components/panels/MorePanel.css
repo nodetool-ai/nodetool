@@ -14,5 +14,10 @@
   .nt-web-more-panel-266664-sx-3 {
     padding-top: var(--nt-space-md);
     padding-bottom: var(--nt-space-md);
+    padding-inline: 0;
+  }
+
+  .nt-web-more-panel-266664-sx-3-mobile {
+    padding-inline: var(--nt-space-xl);
   }
 }

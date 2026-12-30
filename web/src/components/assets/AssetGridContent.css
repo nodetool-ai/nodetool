@@ -1,0 +1,71 @@
+@layer nt.editors {
+  .asset-grid-content {
+    position: relative;
+    flex: 1;
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    padding-bottom: var(--nt-space-md);
+    display: flex;
+    flex-direction: column;
+  }
+
+  .asset-grid-content .asset-list {
+    flex: 1;
+    min-height: 0;
+    margin-top: var(--nt-space-sm);
+    overflow: auto;
+  }
+
+  .asset-grid-content .asset-list::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  .asset-grid-content .asset-list::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .asset-grid-content .asset-list::-webkit-scrollbar-thumb {
+    background-color: var(--nt-color-action-disabled-bg);
+    border-radius: var(--nt-radius-lg);
+  }
+
+  .asset-grid-content .asset-list::-webkit-scrollbar-thumb:hover {
+    background-color: var(--nt-color-action-disabled);
+  }
+
+  /* Room below the last row for the background context menu and drops.
+     Padding also sets the list's smallest height: 14em kept the list taller
+     than a phone sheet's grid area, so the bottom row was clipped. */
+  .asset-grid-content .autosizer-list {
+    padding-bottom: var(--nt-space-xxxl);
+  }
+
+  .asset-grid-content .content-type-header {
+    width: 100%;
+    cursor: pointer;
+    user-select: none;
+    border-radius: var(--nt-radius-md);
+    transition: background-color var(--nt-motion-fast) ease;
+  }
+
+  .asset-grid-content .content-type-header:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .asset-grid-content .content-type-header:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .asset-grid-content .loading-more {
+    flex-shrink: 0;
+    padding-top: var(--nt-space-sm);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .asset-grid-content .content-type-header {
+      transition: none;
+    }
+  }
+}

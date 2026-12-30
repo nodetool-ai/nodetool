@@ -1,8 +1,4 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import { memo, useCallback, useState } from "react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { AddOutlinedIcon as AddIcon, RemoveIcon, PlayArrowIcon } from "@nodetool-ai/ui/icons";
 import {
   Caption,
@@ -10,8 +6,8 @@ import {
   FlexRow,
   ShortcutHint,
   Text,
-  Tooltip,
-  MOTION, BORDER_RADIUS, SPACING, TYPOGRAPHY, reducedMotion } from "../ui_primitives";
+  Tooltip
+} from "../ui_primitives";
 import { EditorButton } from "../editor_ui";
 import {
   MAX_RUNS,
@@ -20,87 +16,10 @@ import {
 } from "../../hooks/nodes/useRunSelectedNodes";
 import { useSettingsStore } from "../../stores/SettingsStore";
 import { useTranslation } from "react-i18next";
-
-const styles = (theme: Theme) =>
-  css({
-    "&": {
-      borderTop: `1px solid ${theme.vars.palette.divider}`,
-      padding: `${theme.spacing(1.5)} ${theme.spacing(3)} ${theme.spacing(2)}`,
-      display: "grid",
-      gridTemplateColumns: "auto minmax(0, 1fr)",
-      alignItems: "center",
-      gap: theme.spacing(SPACING.md),
-      backgroundColor: theme.vars.palette.background.default
-    },
-    ".runs-row": {
-      width: "auto",
-      gap: theme.spacing(SPACING.xs)
-    },
-    ".runs-label": {
-      ...TYPOGRAPHY.sans.caption,
-      color: theme.vars.palette.text.secondary
-    },
-    ".stepper-control": {
-      borderRadius: BORDER_RADIUS.md,
-      paddingLeft: theme.spacing(0.5),
-      paddingRight: theme.spacing(0.5),
-      backgroundColor: theme.vars.palette.c_overlay_subtle
-    },
-    ".stepper-control .MuiButtonBase-root": {
-      borderRadius: BORDER_RADIUS.sm,
-      "&:hover": {
-        backgroundColor: theme.vars.palette.c_overlay
-      }
-    },
-    ".stepper-value": {
-      minWidth: "1.5em",
-      textAlign: "center",
-      fontVariantNumeric: "tabular-nums",
-      color: theme.vars.palette.text.primary,
-      fontWeight: 500
-    },
-    ".run-button": {
-      width: "100%",
-      justifyContent: "center",
-      gap: theme.spacing(1),
-      overflow: "hidden",
-      padding: `${theme.spacing(1)} ${theme.spacing(1.5)}`,
-      backgroundColor: theme.vars.palette.primary.main,
-      color: theme.vars.palette.primary.contrastText,
-      ...TYPOGRAPHY.sans.label,
-      borderRadius: BORDER_RADIUS.md,
-      transition: `background-color ${MOTION.fast}`,
-      ...reducedMotion({ transition: MOTION.none }),
-      "&:hover": {
-        backgroundColor: theme.vars.palette.primary.dark
-      },
-      "&.Mui-disabled": {
-        backgroundColor: theme.vars.palette.action.disabledBackground,
-        color: theme.vars.palette.action.disabled
-      }
-    },
-    ".run-button .play-icon": {
-      fontSize: "var(--fontSizeBig)",
-      "--nt-icon-size": "var(--fontSizeBig)",
-      flexShrink: 0
-    },
-    ".run-button .run-label": {
-      minWidth: 0,
-      flex: "0 1 auto",
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap"
-    },
-    "@container (max-width: 240px)": {
-      "&": {
-        gridTemplateColumns: "minmax(0, 1fr)"
-      }
-    }
-  });
+import "./RunSelectedNodesSection.css";
 
 const RunSelectedNodesSectionInternal: React.FC = () => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const { runSelectedNodes, isWorkflowRunning, runProgress } =
     useRunSelectedNodes();
   // Instant-update mode runs continuously; don't perpetually disable the run
@@ -123,7 +42,7 @@ const RunSelectedNodesSectionInternal: React.FC = () => {
   const buttonDisabled = isWorkflowRunning && !instantUpdate;
 
   return (
-    <div css={styles(theme)} className="run-selected-section">
+    <div className="run-selected-section">
       <FlexRow
         gap={2}
         align="center"

@@ -13,7 +13,6 @@
 
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { Box, Caption, CollapsibleSection, FlexRow, Label, SPACING } from "../ui_primitives";
 import { useWorkflowCostEstimate } from "../../hooks/useWorkflowCostEstimate";
 import { CostEstimateSummary } from "./CostEstimateSummary";
@@ -29,7 +28,6 @@ const WorkflowCostEstimatePanelInternal: React.FC<
   WorkflowCostEstimatePanelProps
 > = ({ workflowId, compact = false }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const estimate = useWorkflowCostEstimate(workflowId);
   const summary = useCostEstimateSummary(estimate);
 
@@ -60,13 +58,7 @@ const WorkflowCostEstimatePanelInternal: React.FC<
             </Caption>
           </FlexRow>
         }
-        sx={{ "& > [role=button]": {
-            minHeight: 28,
-            "&:focus-visible": {
-              outline: `2px solid ${theme.vars.palette.primary.main}`,
-              outlineOffset: -2
-            }
-          } }} className="nt-web-workflow-cost-estimate-panel-51a8da-sx-1"
+        className="nt-web-workflow-cost-estimate-panel-51a8da-sx-1"
       >
         <Box className="nt-web-workflow-cost-estimate-panel-51a8da-sx-2">
           <CostEstimateSummary estimate={estimate} />

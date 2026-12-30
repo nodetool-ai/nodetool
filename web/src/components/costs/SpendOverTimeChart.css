@@ -1,6 +1,9 @@
 @layer nt.editors {
   .nt-web-spend-over-time-chart-31cda9-sx-1 {
     border-radius: var(--nt-radius-xl);
+    background-color: var(--nt-color-surface);
+    border: 1px solid var(--nt-color-divider);
+    padding: var(--nt-space-xxl) var(--nt-space-xxl) var(--nt-space-xl);
   }
 
   .nt-web-spend-over-time-chart-31cda9-sx-2 {
@@ -23,17 +26,32 @@
     position: relative;
   }
 
+  .nt-spend-legend-item[data-inactive="true"] {
+    opacity: 0.35;
+  }
+
+  .nt-spend-legend-label {
+    color: var(--nt-color-text);
+  }
+
   .nt-web-spend-over-time-chart-31cda9-sx-6 {
     position: absolute;
     left: 0;
     right: 0;
     height: 0;
+    border-top: 1px solid var(--nt-color-divider);
+    opacity: 0.5;
+  }
+
+  .nt-web-spend-over-time-chart-31cda9-sx-6[data-baseline="true"] {
+    opacity: 0.9;
   }
 
   .nt-web-spend-over-time-chart-31cda9-sx-7 {
     position: absolute;
     top: -8px;
     left: 0;
+    color: var(--nt-color-text-secondary);
   }
 
   .nt-web-spend-over-time-chart-31cda9-sx-8 {
@@ -52,7 +70,13 @@
     overflow: hidden;
     display: flex;
     flex-direction: column-reverse;
+    border-radius: var(--nt-radius-md) var(--nt-radius-md) 0 0;
     transition: filter var(--nt-motion-fast) ease;
+  }
+
+  .nt-web-spend-over-time-chart-31cda9-sx-10[data-hovered="true"] {
+    filter: brightness(1.12);
+    outline: 1px solid var(--nt-color-divider);
   }
 
   .nt-web-spend-over-time-chart-31cda9-sx-11 {
@@ -71,6 +95,7 @@
     left: 50%;
     transform: translateX(-50%);
     white-space: nowrap;
+    color: var(--nt-color-text-secondary);
   }
 
   .nt-web-spend-over-time-chart-31cda9-sx-14 {
@@ -81,6 +106,11 @@
     min-width: 168px;
     border-radius: var(--nt-radius-lg);
     box-shadow: var(--nt-shadow-lg);
+    z-index: calc(var(--nt-z-base) + 5);
+    padding: var(--nt-space-md) var(--nt-space-lg);
+    background-color: var(--nt-color-bg);
+    border: 1px solid var(--nt-color-divider);
+    pointer-events: none;
   }
 
   .nt-web-spend-over-time-chart-31cda9-sx-15 {
@@ -97,6 +127,7 @@
   .nt-web-spend-over-time-chart-31cda9-sx-17 {
     margin-top: var(--nt-space-micro);
     padding-top: var(--nt-space-micro);
+    border-top: 1px solid var(--nt-color-divider);
   }
 
   @media (prefers-reduced-motion: reduce) {

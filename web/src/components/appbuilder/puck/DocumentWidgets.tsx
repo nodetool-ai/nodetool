@@ -21,8 +21,7 @@ import {
   Box,
   FlexColumn,
   EditorButton,
-  SPACING,
-  BORDER_RADIUS
+  SPACING
 } from "../../ui_primitives";
 import { AppEvent } from "../types";
 import { trpc } from "../../../trpc/client";
@@ -35,6 +34,7 @@ import {
 import SketchRenderer from "../../../editor_host/sketch/components/SketchRenderer";
 import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
 import { useWidgetRuntime } from "./useWidgetRuntime";
+import "./DocumentWidgets.css";
 
 const LazyTimelineRenderer = React.lazy(async () => ({
   default: (await import("../../../editor_host/timeline/components/TimelineRenderer")).default
@@ -62,12 +62,8 @@ const useReadBinding = (props: DocumentWidgetProps) =>
   });
 
 /** Constrains a preview to the widget's height without cropping its aspect. */
-const frame = (height?: number): React.CSSProperties => ({
-  width: "100%",
-  maxHeight: height ? `${height}px` : undefined,
-  overflow: "hidden",
-  borderRadius: BORDER_RADIUS.md
-});
+const frameStyle = (height?: number): React.CSSProperties | undefined =>
+  height ? { maxHeight: `${height}px` } : undefined;
 
 /** The Puck default for a Timeline widget's height, in px. */
 const TIMELINE_PREVIEW_HEIGHT = 360;
@@ -76,8 +72,8 @@ const TIMELINE_PREVIEW_HEIGHT = 360;
  * The timeline preview fills its parent's height, so the frame must have one.
  * A max-height alone collapses it to the transport bar.
  */
-const timelineFrame = (height?: number): React.CSSProperties => ({
-  ...frame(height),
+const timelineFrameStyle = (height?: number): React.CSSProperties => ({
+  maxHeight: height ? `${height}px` : undefined,
   height: `${height ?? TIMELINE_PREVIEW_HEIGHT}px`
 });
 
@@ -106,7 +102,7 @@ export const SketchWidget: React.FC<
 
   if (document) {
     return (
-      <Box sx={frame(props.height)}>
+      <Box className="nt-doc-widget-frame" style={frameStyle(props.height)}>
         <SketchRenderer
           document={document}
           ariaLabel={t("i18n-next53.appBuilder.documents.sketch")}
@@ -173,7 +169,7 @@ export const TimelineWidget: React.FC<
   if (sequence) {
     return (
       <FlexColumn gap={SPACING.sm}>
-        <Box sx={timelineFrame(props.height)}>
+        <Box className="nt-doc-widget-frame" style={timelineFrameStyle(props.height)}>
           <React.Suspense
             fallback={<LoadingSpinner size="small" text={t("i18n-next53.appBuilder.documents.loadingPreview")} />}
           >

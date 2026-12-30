@@ -4,7 +4,12 @@
   }
 
   .nt-web-node-picker-dialog-b057ea-sx-2 {
-    font-size: var(--nt-icon-size-md);
+    --nt-icon-size: var(--nt-icon-size-md);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-node-picker-result-row:hover {
+    background-color: var(--nt-color-action-hover);
   }
 
   .nt-web-node-picker-dialog-b057ea-sx-3 {

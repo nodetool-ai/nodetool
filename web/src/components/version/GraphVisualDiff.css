@@ -1,4 +1,8 @@
 @layer nt.editors {
+  .nt-graph-visual-diff-surface {
+    background-color: var(--nt-color-action-hover);
+  }
+
   .nt-web-graph-visual-diff-43068d-sx-1 {
     overflow: hidden;
     position: relative;

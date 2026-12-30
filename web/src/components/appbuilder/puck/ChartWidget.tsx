@@ -173,7 +173,7 @@ export const ChartWidget: React.FC<ChartWidgetProps> = (props) => {
   return (
     <FlexColumn gap={SPACING.xs} fullWidth>
       {props.label ? <Caption color="secondary">{props.label}</Caption> : null}
-      <Box sx={{ height }} className="nt-web-chart-widget-1be426-sx-1">
+      <Box style={{ height }} className="nt-web-chart-widget-1be426-sx-1">
         <React.Suspense
           fallback={<LoadingSpinner size="small" text="Loading chart" />}
         >

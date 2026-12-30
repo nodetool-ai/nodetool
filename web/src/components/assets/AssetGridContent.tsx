@@ -1,5 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import React, {
   memo,
   useCallback,
@@ -25,66 +23,21 @@ import {
 } from "./assetGridUtils";
 import { useAssetSelection } from "../../hooks/assets/useAssetSelection";
 import useContextMenuStore from "../../stores/ContextMenuStore";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { useAssetGridStore } from "../../stores/AssetGridStore";
 import AssetListView from "./AssetListView";
 import { assetTypeLabel } from "./assetTypeLabels";
 import {
-  BORDER_RADIUS,
   EmptyState,
   FlexColumn,
   LoadingSpinner,
-  MOTION,
   getSpacingPx,
   snapSpacing,
   SPACING,
-  SPACING_PX,
-  focusRing,
-  thinScrollbarStyles
+  SPACING_PX
 } from "../ui_primitives";
+import "./AssetGridContent.css";
 
-const styles = (theme: Theme) =>
-  css({
-    "&": {
-      position: "relative",
-      flex: 1,
-      height: "100%",
-      minHeight: 0,
-      overflow: "hidden",
-      paddingBottom: getSpacingPx(SPACING.md),
-      display: "flex",
-      flexDirection: "column"
-    },
-    ".asset-list": {
-      flex: 1,
-      minHeight: 0,
-      marginTop: getSpacingPx(SPACING.sm),
-      overflow: "auto",
-      ...thinScrollbarStyles(theme)
-    },
-    // Room below the last row for the background context menu and drops.
-    // Padding also sets the list's smallest height: 14em kept the list taller
-    // than a phone sheet's grid area, so the bottom row was clipped.
-    ".autosizer-list": {
-      paddingBottom: getSpacingPx(SPACING.xxxl)
-    },
-    ".content-type-header": {
-      width: "100%",
-      cursor: "pointer",
-      userSelect: "none",
-      borderRadius: BORDER_RADIUS.md,
-      transition: MOTION.background,
-      "&:hover": {
-        backgroundColor: theme.vars.palette.action.hover
-      },
-      "&:focus-visible": focusRing(theme)
-    },
-    ".loading-more": {
-      flexShrink: 0,
-      paddingTop: getSpacingPx(SPACING.sm)
-    }
-  });
+const GRID_ROW_OVERSCAN = 4;
 
 // Constant, so `memo(AssetGridRow)` actually hits — a literal at the call site
 // gave every visible row a new `style` object on every render.
@@ -184,9 +137,6 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
     useAssetSelection(visualOrderAssets);
   const openContextMenu = useContextMenuStore((state) => state.openContextMenu);
   const viewMode = useAssetGridStore((state) => state.viewMode);
-
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
 
   const [gridDimensions, setGridDimensions] = useState({
     columns: 1,
@@ -333,7 +283,7 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
     count: rowCount,
     getScrollElement: () => listScrollRef.current,
     estimateSize: getRowHeight,
-    overscan: theme.virtualScroll.overscan.gridRow,
+    overscan: GRID_ROW_OVERSCAN,
   });
 
   const virtualizerRef = useRef(virtualizer);
@@ -357,7 +307,6 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
     return (
       <div
         className="asset-grid-content"
-        css={cssStyles}
         ref={containerRef}
         onContextMenu={handleContextMenu}
         style={{
@@ -384,7 +333,6 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
     return (
       <FlexColumn
         className="asset-grid-content"
-        css={cssStyles}
         ref={containerRef}
         onContextMenu={handleContextMenu}
         align="center"
@@ -439,7 +387,6 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
   return (
     <div
       className="asset-grid-content"
-      css={cssStyles}
       ref={containerRef}
       onContextMenu={handleContextMenu}
       style={{

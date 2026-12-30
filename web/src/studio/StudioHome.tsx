@@ -17,7 +17,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import type { Preset } from "@nodetool-ai/presets";
 import { AddOutlinedIcon, ArrowUpwardRoundedIcon, AttachFileRoundedIcon, AutoAwesomeRoundedIcon, CloseOutlinedIcon, RecordVoiceOverRoundedIcon, TheatersRoundedIcon } from "@nodetool-ai/ui/icons";
 import { AlertBanner, Box, Chip, Dialog, EditorButton, FlexColumn, FlexRow, PresetPicker, SPACING, Text, ThinkingIndicator, ToolbarIconButton, Tooltip } from "../components/ui_primitives";
@@ -106,7 +105,6 @@ const nextEntryId = (prefix: string) => `${prefix}-${++entryCounter}`;
 
 const StudioHome = () => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -708,15 +706,9 @@ const StudioHome = () => {
         setDragOver(false);
         addImageFiles(Array.from(event.dataTransfer?.files ?? []));
       }}
-      sx={{ backgroundColor: dragOver
-          ? `color-mix(in srgb, ${theme.vars.palette.primary.main} 8%, ${theme.vars.palette.background.paper})`
-          : theme.vars.palette.background.paper, border: `1px solid ${
-          dragOver
-            ? theme.vars.palette.primary.main
-            : theme.vars.palette.divider
-        }`, p: docked ? SPACING.sm : SPACING.md, pl: SPACING.md, "&:focus-within": {
-          borderColor: theme.vars.palette.primary.main
-        } }} className="nt-web-studio-home-6d8d3f-sx-1"
+      data-drag-over={dragOver ? "true" : undefined}
+      data-docked={docked ? "true" : undefined}
+      className="nt-web-studio-home-6d8d3f-sx-1"
     >
       {attachments.length > 0 && (
         <FlexRow gap={SPACING.sm} wrap>
@@ -724,14 +716,15 @@ const StudioHome = () => {
             <Box
               key={att.id}
               title={att.name}
-              sx={{ border: `1px solid ${theme.vars.palette.divider}`, backgroundImage: `url('${att.previewUrl}')`, backgroundSize: "cover", backgroundPosition: "center" }} className="nt-web-studio-home-6d8d3f-sx-2"
+              style={{ backgroundImage: `url('${att.previewUrl}')` }}
+              className="nt-web-studio-home-6d8d3f-sx-2"
             >
               <Box
                 component="button"
                 type="button"
                 aria-label={`Remove ${att.name}`}
                 onClick={() => handleRemoveAttachment(att)}
-                sx={{ border: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.paper, color: theme.vars.palette.text.primary }} className="nt-web-studio-home-6d8d3f-sx-3"
+                className="nt-web-studio-home-6d8d3f-sx-3"
               >
                 <CloseOutlinedIcon className="nt-web-studio-home-6d8d3f-sx-4" />
               </Box>
@@ -756,10 +749,8 @@ const StudioHome = () => {
             <ToolbarIconButton
               aria-label="Presets"
               onClick={() => setPresetsOpen(true)}
-              sx={
-                presetIds.length > 0
-                  ? { color: theme.vars.palette.primary.main }
-                  : undefined
+              className={
+                presetIds.length > 0 ? "nt-studio-home-presets-active" : undefined
               }
             >
               <AutoAwesomeRoundedIcon fontSize="small" />
@@ -786,21 +777,14 @@ const StudioHome = () => {
                 void handleSend();
               }
             }}
-            sx={{ color: theme.vars.palette.text.primary, fontSize: theme.typography.body1.fontSize, "&::placeholder": {
-                color: theme.vars.palette.text.secondary,
-                opacity: 1
-              } }} className="nt-web-studio-home-6d8d3f-sx-5"
+            className="nt-web-studio-home-6d8d3f-sx-5"
           />
           <Box
             component="button"
             type="submit"
             aria-label="Send"
             disabled={!canSend}
-            sx={{ cursor: canSend ? "pointer" : "default", backgroundColor: canSend
-                ? theme.vars.palette.primary.main
-                : theme.vars.palette.action.selected, color: canSend
-                ? theme.vars.palette.primary.contrastText
-                : theme.vars.palette.text.disabled }} className="nt-web-studio-home-6d8d3f-sx-6"
+            className="nt-web-studio-home-6d8d3f-sx-6"
           >
             <ArrowUpwardRoundedIcon className="nt-web-studio-home-6d8d3f-sx-7" />
           </Box>
@@ -828,10 +812,7 @@ const StudioHome = () => {
                 void handleSend();
               }
             }}
-            sx={{ color: theme.vars.palette.text.primary, fontSize: theme.typography.body1.fontSize, "&::placeholder": {
-                color: theme.vars.palette.text.secondary,
-                opacity: 1
-              } }} className="nt-web-studio-home-6d8d3f-sx-8"
+            className="nt-web-studio-home-6d8d3f-sx-8"
           />
           {renderSelectedPresetChips()}
           <FlexRow align="center" gap={SPACING.sm} wrap>
@@ -841,10 +822,7 @@ const StudioHome = () => {
               color="inherit"
               startIcon={<AttachFileRoundedIcon />}
               onClick={() => fileInputRef.current?.click()}
-              sx={{
-                borderColor: theme.vars.palette.divider,
-                color: theme.vars.palette.text.primary
-              }}
+              className="nt-studio-home-outlined-btn"
             >
               Attach pictures
             </EditorButton>
@@ -854,13 +832,8 @@ const StudioHome = () => {
               color={presetIds.length > 0 ? "primary" : "inherit"}
               startIcon={<AutoAwesomeRoundedIcon />}
               onClick={() => setPresetsOpen(true)}
-              sx={
-                presetIds.length > 0
-                  ? undefined
-                  : {
-                      borderColor: theme.vars.palette.divider,
-                      color: theme.vars.palette.text.primary
-                    }
+              className={
+                presetIds.length > 0 ? undefined : "nt-studio-home-outlined-btn"
               }
             >
               {presetIds.length > 0
@@ -873,11 +846,7 @@ const StudioHome = () => {
               type="submit"
               aria-label="Send"
               disabled={!canSend}
-              sx={{ cursor: canSend ? "pointer" : "default", backgroundColor: canSend
-                  ? theme.vars.palette.primary.main
-                  : theme.vars.palette.action.selected, color: canSend
-                  ? theme.vars.palette.primary.contrastText
-                  : theme.vars.palette.text.disabled }} className="nt-web-studio-home-6d8d3f-sx-6"
+              className="nt-web-studio-home-6d8d3f-sx-6"
             >
               <ArrowUpwardRoundedIcon className="nt-web-studio-home-6d8d3f-sx-7" />
             </Box>
@@ -904,7 +873,7 @@ const StudioHome = () => {
         {!conversation ? (
           <FlexColumn
             gap={SPACING.lg}
-            sx={{ pt: { xs: SPACING.md, sm: SPACING.xl } }} className="nt-web-studio-home-6d8d3f-sx-11"
+            className="nt-web-studio-home-6d8d3f-sx-11"
           >
             <FlexColumn gap={SPACING.xs}>
               <Text size="big" weight={600}>
@@ -942,14 +911,12 @@ const StudioHome = () => {
             <Text
               size="smaller"
               color="secondary"
-              sx={{ fontFamily: "var(--font-mono)" }} className="nt-web-studio-home-6d8d3f-sx-12"
+              className="nt-web-studio-home-6d8d3f-sx-12"
             >
               Or start from one of these
             </Text>
 
-            <Box
-              sx={{ gridTemplateColumns: { xs: "1fr", sm: "repeat(2, 1fr)" } }} className="nt-web-studio-home-6d8d3f-sx-13"
-            >
+            <Box className="nt-web-studio-home-6d8d3f-sx-13">
               {STUDIO_MAKE_EXAMPLES.map((example) => {
                 const pressed = pickedExample === example.id;
                 return (
@@ -963,15 +930,7 @@ const StudioHome = () => {
                       setDraft(example.prompt);
                       promptRef.current?.focus();
                     }}
-                    sx={{ border: `1px solid ${
-                        pressed
-                          ? theme.vars.palette.primary.main
-                          : theme.vars.palette.divider
-                      }`, backgroundColor: pressed
-                        ? `color-mix(in srgb, ${theme.vars.palette.primary.main} 12%, transparent)`
-                        : theme.vars.palette.background.paper, "&:hover": {
-                        borderColor: theme.vars.palette.primary.main
-                      } }} className="nt-web-studio-home-6d8d3f-sx-14"
+                    className="nt-web-studio-home-6d8d3f-sx-14"
                   >
                     <Text size="small" weight={600}>
                       {example.title}
@@ -981,7 +940,7 @@ const StudioHome = () => {
                     </Text>
                     <Text
                       size="smaller"
-                      sx={{ fontFamily: "var(--font-mono)", color: theme.vars.palette.primary.main }} className="nt-web-studio-home-6d8d3f-sx-15"
+                      className="nt-web-studio-home-6d8d3f-sx-15"
                     >
                       {example.hint}
                     </Text>
@@ -1047,7 +1006,7 @@ const StudioHome = () => {
                   <FlexColumn
                     key={entry.id}
                     gap={SPACING.sm}
-                    sx={{ backgroundColor: theme.vars.palette.action.selected }} className="nt-web-studio-home-6d8d3f-sx-17"
+                    className="nt-web-studio-home-6d8d3f-sx-17"
                   >
                     {entry.attachments.length > 0 && (
                       <FlexRow gap={SPACING.xs} wrap>
@@ -1055,7 +1014,8 @@ const StudioHome = () => {
                           <Box
                             key={att.id}
                             title={att.name}
-                            sx={{ backgroundImage: `url('${att.previewUrl}')`, backgroundSize: "cover", backgroundPosition: "center" }} className="nt-web-studio-home-6d8d3f-sx-18"
+                            style={{ backgroundImage: `url('${att.previewUrl}')` }}
+                            className="nt-web-studio-home-6d8d3f-sx-18"
                           />
                         ))}
                       </FlexRow>
@@ -1169,9 +1129,7 @@ const StudioHome = () => {
       </FlexColumn>
 
       {conversation && (
-        <Box
-          sx={{ borderTop: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.default }} className="nt-web-studio-home-6d8d3f-sx-20"
-        >
+        <Box className="nt-web-studio-home-6d8d3f-sx-20">
           {renderComposer(true)}
         </Box>
       )}

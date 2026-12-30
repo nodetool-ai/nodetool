@@ -1,5 +1,8 @@
 @layer nt.editors {
   .nt-web-onboarding-model-row-e251c4-sx-1 {
+    padding: var(--nt-space-lg) var(--nt-space-xl);
+    border: 1px solid var(--nt-color-divider);
+    background-color: var(--nt-color-surface);
     border-radius: var(--nt-radius-md);
   }
 
@@ -35,7 +38,8 @@
   }
 
   .nt-web-onboarding-model-row-e251c4-sx-9 {
-    font-size: var(--nt-icon-size-sm);
+    --nt-icon-size: var(--nt-icon-size-sm);
+    color: var(--nt-color-success);
   }
 
   .nt-web-onboarding-model-row-e251c4-sx-10 {

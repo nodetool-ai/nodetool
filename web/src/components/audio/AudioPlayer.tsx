@@ -5,8 +5,7 @@ import React, {
   useCallback,
   useMemo
 } from "react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
+import { useDrawPalette, type DrawPalette } from "@nodetool-ai/ui";
 import WaveSurfer from "wavesurfer.js";
 import Minimap from "wavesurfer.js/dist/plugins/minimap";
 
@@ -14,8 +13,7 @@ import {
   Box,
   FlexColumn,
   SPACING,
-  TruncatedText,
-  TYPOGRAPHY
+  TruncatedText
 } from "../ui_primitives";
 import ErrorBanner from "../support/ErrorBanner";
 import { throttle } from "../../utils/lodashAlternatives";
@@ -53,14 +51,14 @@ type WaveSurferProps = {
   mimeType?: string;
 };
 
-const getWsprops = (theme: Theme): WaveSurferProps => ({
+const getWsprops = (palette: DrawPalette): WaveSurferProps => ({
   fontSize: "tiny",
   alwaysShowControls: false,
   filename: "",
   cursorWidth: 1,
-  cursorColor: theme.palette.primary.light,
-  waveColor: theme.palette.grey[500],
-  progressColor: theme.palette.primary.main,
+  cursorColor: palette.primaryLight,
+  waveColor: palette.grey[500],
+  progressColor: palette.primary,
   source: "",
   barAlign: "bottom",
   barGap: 1,
@@ -82,8 +80,8 @@ const getWsprops = (theme: Theme): WaveSurferProps => ({
 });
 
 const AudioPlayer: React.FC<WaveSurferProps> = (incomingProps) => {
-  const theme = useTheme();
-  const wsprops = useMemo(() => getWsprops(theme), [theme]);
+  const palette = useDrawPalette();
+  const wsprops = useMemo(() => getWsprops(palette), [palette]);
   const {
     source,
     alwaysShowControls = wsprops.alwaysShowControls,
@@ -108,7 +106,7 @@ const AudioPlayer: React.FC<WaveSurferProps> = (incomingProps) => {
     wsprops,
     waveColor,
     progressColor,
-    cursorColor: theme.palette.primary.light,
+    cursorColor: palette.primaryLight,
     minimapHeight,
     minimapBarHeight,
     minPxPerSec
@@ -117,7 +115,7 @@ const AudioPlayer: React.FC<WaveSurferProps> = (incomingProps) => {
     wsprops,
     waveColor,
     progressColor,
-    cursorColor: theme.palette.primary.light,
+    cursorColor: palette.primaryLight,
     minimapHeight,
     minimapBarHeight,
     minPxPerSec
@@ -404,11 +402,6 @@ const AudioPlayer: React.FC<WaveSurferProps> = (incomingProps) => {
           className={`${fontSize} filename`}
           showTooltip
           color="text.primary"
-          sx={
-            fontSize === "normal"
-              ? TYPOGRAPHY.sans.label
-              : TYPOGRAPHY.sans.caption
-          }
         >
           {filename}
         </TruncatedText>
@@ -427,7 +420,7 @@ const AudioPlayer: React.FC<WaveSurferProps> = (incomingProps) => {
       <Box
         className="waveform nodrag nt-web-audio-player-3198ca-sx-2"
         ref={waveFormRef}
-        sx={{ height: waveformHeight }}
+        style={{ height: waveformHeight }}
         onClick={(e) => {
           e.stopPropagation();
           const bbox = waveSurferRef.current
@@ -443,7 +436,7 @@ const AudioPlayer: React.FC<WaveSurferProps> = (incomingProps) => {
       <Box
         id={minimapId}
         className={`minimap${showMinimap ? " visible" : ""} nt-web-audio-player-3198ca-sx-3`}
-        sx={{ height: showMinimap ? minimapHeight : 0, opacity: showMinimap ? 1 : 0 }}
+        style={{ height: showMinimap ? minimapHeight : 0 }}
       />
       {(isReady || alwaysShowControls) && (
         <AudioControls

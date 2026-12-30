@@ -18,7 +18,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import ReactDOM from "react-dom/client";
 import { MemoryRouter } from "react-router-dom";
 import { ReactFlowProvider, type NodeTypes } from "@xyflow/react";
-import { useColorScheme } from "@mui/material/styles";
+import { useColorScheme } from "@nodetool-ai/ui";
 import { AddOutlinedIcon as AddIcon, RestartAltIcon } from "@nodetool-ai/ui/icons";
 
 import "../../../styles/bootstrap.css";

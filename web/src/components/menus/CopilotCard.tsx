@@ -1,5 +1,4 @@
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   Caption,
@@ -17,7 +16,6 @@ import "./CopilotCard.css";
  * NodeTool to install. The card shows the two commands and re-reads the models.
  */
 export default function CopilotCard() {
-  const theme = useTheme();
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const refresh = (): Promise<void> =>
@@ -38,7 +36,7 @@ export default function CopilotCard() {
       component="article"
       aria-label="GitHub Copilot"
       gap={SPACING.lg}
-      sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-copilot-card-9963c8-sx-1"
+      className="nt-web-copilot-card-9963c8-sx-1"
     >
       <Text>GitHub Copilot</Text>
       <Caption size="small" className="nt-web-copilot-card-9963c8-sx-2">

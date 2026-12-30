@@ -13,9 +13,8 @@
  */
 import { render } from "@testing-library/react";
 import type { ReactNode } from "react";
-import { ThemeProvider } from "@mui/material/styles";
+import { ThemeRoot } from "@nodetool-ai/ui";
 
-import mockTheme from "../../__mocks__/themeMock";
 import OpenMenu from "./OpenMenu";
 
 /** Set by a suite that renders the storyboard submenu; undefined otherwise. */
@@ -133,8 +132,8 @@ jest.mock("../../lib/newDocumentId", () => ({
 
 export const renderOpenMenu = (onClose: () => void = jest.fn()): void => {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <OpenMenu anchorEl={document.body} open onClose={onClose} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 };

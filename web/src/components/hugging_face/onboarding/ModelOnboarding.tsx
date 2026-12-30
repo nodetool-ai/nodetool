@@ -1,6 +1,5 @@
 import React, { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { RocketLaunchOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { Caption, FlexColumn, FlexRow, Text, ToggleGroup, ToggleOption, SPACING } from "../../ui_primitives";
 import { useShallow } from "zustand/react/shallow";
@@ -45,7 +44,6 @@ const CAPABILITY_ORDER: OnboardingCapability[] = [
 
 const ModelOnboarding: React.FC<ModelOnboardingProps> = ({ onDownload }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const profile = useHardwareProfile();
   const [filter, setFilter] = useState<Filter>("all");
 
@@ -143,7 +141,7 @@ const ModelOnboarding: React.FC<ModelOnboardingProps> = ({ onDownload }) => {
         <FlexRow
           align="center"
           justify="center"
-          sx={{ backgroundColor: `rgba(${theme.vars.palette.primary.mainChannel} / 0.12)`, color: theme.vars.palette.primary.main }} className="nt-web-model-onboarding-4bc208-sx-2"
+          className="nt-web-model-onboarding-4bc208-sx-2"
         >
           <RocketLaunchOutlinedIcon size="lg" />
         </FlexRow>

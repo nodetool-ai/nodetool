@@ -1,12 +1,45 @@
 @layer nt.editors {
+  @keyframes nt-chain-pulse-glow {
+    0%, 100% {
+      box-shadow: 0 0 0 0 currentColor;
+    }
+    50% {
+      box-shadow: 0 0 8px 2px currentColor;
+    }
+  }
+
   .nt-web-chain-node-card-e55d63-sx-1 {
     overflow: hidden;
+    border: 1.5px solid var(--nt-color-divider);
     transition: border-color var(--nt-motion-normal) ease;
     box-shadow: var(--nt-shadow-sm);
   }
 
+  .nt-web-chain-node-card-e55d63-sx-1.nt-chain-node-card--expanded {
+    border-color: color-mix(in srgb, var(--nt-chain-ns-color) 31%, transparent);
+  }
+
+  .nt-web-chain-node-card-e55d63-sx-1.nt-chain-node-card--running {
+    border-color: color-mix(in srgb, var(--nt-chain-ns-color) 50%, transparent);
+    animation: nt-chain-pulse-glow var(--nt-motion-pulse) infinite;
+    color: color-mix(in srgb, var(--nt-chain-ns-color) 38%, transparent);
+  }
+
+  .nt-web-chain-node-card-e55d63-sx-1.nt-chain-node-card--completed {
+    border-color: var(--nt-color-success);
+    transition: border-color var(--nt-motion-slow);
+  }
+
+  .nt-web-chain-node-card-e55d63-sx-1.nt-chain-node-card--error {
+    border-color: var(--nt-color-error);
+  }
+
   .nt-web-chain-node-card-e55d63-sx-2 {
     cursor: pointer;
+  }
+
+  .nt-web-chain-node-card-e55d63-sx-2:hover {
+    background-color: var(--nt-color-action-hover);
   }
 
   .nt-web-chain-node-card-e55d63-sx-3 {
@@ -15,6 +48,8 @@
     border-radius: var(--nt-radius-sm);
     font-size: var(--nt-font-size-label);
     font-weight: 600;
+    background-color: color-mix(in srgb, var(--nt-chain-ns-color) 10%, transparent);
+    color: var(--nt-chain-ns-color);
   }
 
   .nt-web-chain-node-card-e55d63-sx-4 {
@@ -22,12 +57,35 @@
     min-width: 0;
   }
 
+  .nt-chain-node-card-ns {
+    color: var(--nt-chain-ns-color);
+  }
+
   .nt-web-chain-node-card-e55d63-sx-5 {
-    font-size: var(--nt-icon-size-md);
+    --nt-icon-size: var(--nt-icon-size-md);
+  }
+
+  .nt-chain-node-card-status--success {
+    color: var(--nt-color-success);
+  }
+
+  .nt-chain-node-card-status--error {
+    color: var(--nt-color-error);
   }
 
   .nt-web-chain-node-card-e55d63-sx-6 {
-    font-size: var(--nt-icon-size-lg);
+    --nt-icon-size: var(--nt-icon-size-lg);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-chain-node-card-preview {
+    padding-inline: var(--nt-space-md);
+    padding-bottom: var(--nt-space-sm);
+  }
+
+  .nt-chain-node-card-preview--clamped {
+    max-height: 300px;
+    overflow: auto;
   }
 
   .nt-web-chain-node-card-e55d63-sx-7 {
@@ -43,9 +101,18 @@
     flex: 1;
   }
 
+  .nt-chain-node-card-delete-btn {
+    color: var(--nt-color-error);
+  }
+
   @media (prefers-reduced-motion: reduce) {
-    .nt-web-chain-node-card-e55d63-sx-1 {
+    .nt-web-chain-node-card-e55d63-sx-1,
+    .nt-web-chain-node-card-e55d63-sx-1.nt-chain-node-card--completed {
       transition: none;
+    }
+
+    .nt-web-chain-node-card-e55d63-sx-1.nt-chain-node-card--running {
+      animation: none;
     }
   }
 }

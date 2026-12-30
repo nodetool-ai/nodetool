@@ -4,6 +4,24 @@
     height: var(--nt-control-height-xl);
     min-width: var(--nt-control-height-xl);
     border-radius: var(--nt-radius-lg);
+    background-color: var(--nt-color-bg);
     overflow: hidden;
+  }
+
+  .nt-provider-icon-img {
+    width: var(--nt-control-height-xs);
+    height: var(--nt-control-height-xs);
+    object-fit: contain;
+  }
+
+  :root:not(.light):not([data-nt-scheme="light"]) .nt-provider-icon-img--mono,
+  .dark .nt-provider-icon-img--mono,
+  [data-nt-scheme="dark"] .nt-provider-icon-img--mono {
+    filter: invert(1);
+  }
+
+  .light .nt-provider-icon-img--mono,
+  [data-nt-scheme="light"] .nt-provider-icon-img--mono {
+    filter: none;
   }
 }

@@ -1,4 +1,38 @@
 @layer nt.editors {
+  .nt-chain-node-properties-list {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-lg);
+  }
+
+  .nt-chain-node-properties-list .property-label {
+    margin-bottom: var(--nt-space-xs);
+  }
+
+  .nt-chain-node-properties-list .property-label label {
+    font-size: var(--nt-font-size-label);
+    font-weight: 500;
+    color: var(--nt-color-text-secondary);
+    margin-bottom: 0;
+  }
+
+  .nt-chain-node-properties-list .number-input {
+    width: 100%;
+    border-radius: var(--nt-radius-sm);
+    background-color: var(--nt-color-action-hover);
+    padding: var(--nt-space-xs);
+    cursor: ew-resize;
+  }
+
+  .nt-chain-node-properties-list .number-input .value {
+    font-size: var(--nt-font-size-body);
+  }
+
+  .nt-chain-node-properties-list .MuiOutlinedInput-root {
+    font-size: var(--nt-font-size-body);
+    min-height: 44px;
+  }
+
   .nt-web-chain-node-properties-2caeb9-sx-1 {
     padding-block: var(--nt-space-sm);
     text-align: center;
@@ -12,12 +46,19 @@
     padding-inline: var(--nt-space-sm);
     padding-block: var(--nt-space-xs);
     border-radius: var(--nt-radius-xs);
+    border: 1px solid color-mix(in srgb, var(--nt-color-secondary) 25%, transparent);
+    background-color: color-mix(in srgb, var(--nt-color-secondary) 3%, transparent);
     cursor: pointer;
     transition: all var(--nt-motion-normal) ease;
   }
 
+  .nt-web-chain-node-properties-2caeb9-sx-3:hover {
+    background-color: color-mix(in srgb, var(--nt-color-secondary) 8%, transparent);
+  }
+
   .nt-web-chain-node-properties-2caeb9-sx-4 {
-    font-size: var(--nt-icon-size-sm);
+    --nt-icon-size: var(--nt-icon-size-sm);
+    color: var(--nt-color-secondary);
     flex-shrink: 0;
   }
 
@@ -26,8 +67,20 @@
     min-width: 0;
   }
 
+  .nt-chain-node-properties-wired-title {
+    color: var(--nt-color-secondary);
+  }
+
   .nt-web-chain-node-properties-2caeb9-sx-6 {
-    font-size: var(--nt-icon-size-sm);
+    --nt-icon-size: var(--nt-icon-size-sm);
+  }
+
+  .nt-chain-node-properties-warning-icon {
+    color: var(--nt-color-warning);
+  }
+
+  .nt-chain-node-properties-secondary-icon {
+    color: var(--nt-color-secondary);
   }
 
   .nt-web-chain-node-properties-2caeb9-sx-7 {
@@ -48,7 +101,17 @@
   .nt-web-chain-node-properties-2caeb9-sx-10 {
     padding: var(--nt-space-micro);
     border-radius: var(--nt-radius-xs);
+    border: 1px solid color-mix(in srgb, var(--nt-color-secondary) 25%, transparent);
+    background-color: var(--nt-color-surface);
     transition: all var(--nt-motion-normal) ease;
+  }
+
+  .nt-web-chain-node-properties-2caeb9-sx-10:hover {
+    background-color: color-mix(in srgb, var(--nt-color-secondary) 13%, transparent);
+  }
+
+  .nt-chain-node-properties-connectable {
+    padding-right: calc(var(--nt-space-lg) + var(--nt-space-micro));
   }
 
   @media (prefers-reduced-motion: reduce) {

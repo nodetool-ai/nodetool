@@ -7,7 +7,6 @@ import {
   Box,
   Chip,
   ContextMenu,
-  CONTROL,
   EditorButton,
   FlexRow,
   MenuItemPrimitive,
@@ -130,18 +129,11 @@ const AssetTypeFilterBar: React.FC<AssetTypeFilterBarProps> = ({
           aria-expanded={menuOpen}
           aria-label={t("filters.ariaLabel")}
           onClick={handleOpenMenu}
-          sx={(theme) => ({
-            borderColor:
-              typeFilter === "all" ? "divider" : "primary.main",
-            backgroundColor:
-              typeFilter === "all"
-                ? "transparent"
-                : `rgba(${theme.vars.palette.primary.mainChannel} / 0.12)`,
-            color: "text.primary",
-            px: SPACING.sm,
-            minWidth: 0,
-            whiteSpace: "nowrap"
-          })}
+          className={
+            typeFilter === "all"
+              ? "asset-type-filter-trigger"
+              : "asset-type-filter-trigger is-filtered"
+          }
         >
           {activeLabel}
         </EditorButton>
@@ -183,10 +175,6 @@ const AssetTypeFilterBar: React.FC<AssetTypeFilterBarProps> = ({
       align="center"
       gap={SPACING.xs}
       wrap
-      sx={{ "@media (pointer: coarse)": {
-          rowGap: SPACING.sm,
-          "& .MuiChip-root": { height: CONTROL.height.md }
-        } }}
     >
       <Chip
         compact

@@ -49,7 +49,6 @@ import "./EffectsGallery.css";
 /** The mode the gallery shows before an effect is chosen. */
 const DEFAULT_MODE: EffectMode = "image_to_video";
 const CARD_MIN_WIDTH = 200;
-const SOURCE_COLUMN_WIDTH = 320;
 const ESTIMATE_SECONDS = 5;
 
 const EffectsGallery = () => {
@@ -179,7 +178,7 @@ const EffectsGallery = () => {
           ) : null}
 
           <FlexRow gap={GAP.comfortable} wrap align="flex-start">
-            <FlexColumn sx={{ width: SOURCE_COLUMN_WIDTH }} className="nt-web-effects-gallery-4ca3fb-sx-3">
+            <FlexColumn className="nt-web-effects-gallery-4ca3fb-sx-3">
               <EffectSourcePicker
                 assetId={sourceAssetId}
                 onChange={setSourceAssetId}
@@ -188,7 +187,7 @@ const EffectsGallery = () => {
             </FlexColumn>
             <FlexColumn
               gap={GAP.normal}
-              sx={{ minWidth: `min(100%, ${SOURCE_COLUMN_WIDTH}px)` }} className="nt-web-effects-gallery-4ca3fb-sx-4"
+              className="nt-web-effects-gallery-4ca3fb-sx-4"
             >
               <Text size="small" weight={500}>
                 {effectName ?? t("effectsGallery.noEffect")}

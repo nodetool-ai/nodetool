@@ -69,37 +69,7 @@ interface ApplicationSurfaceProps {
 
 type ApplicationView = "design" | "run" | "preview" | "settings";
 
-/**
- * Each view is a layer, and a layer stays mounted once it has been opened —
- * the same trick the workspace shell plays with its tabs, for the same reason.
- * Rendering only the active view unmounted the whole builder on the way to Run
- * and back: the Puck canvas re-seeded from the saved document (losing unsaved
- * edits) and operations and variables reset. The assistant renders on this
- * surface and keeps its thread in every view: a builder dock panel in Design,
- * the side dock in Run and Settings.
- */
-const LAYER_SX = { position: "absolute", inset: 0 } as const;
-const ACTIVE_LAYER_SX = {
-  ...LAYER_SX,
-  opacity: 1,
-  pointerEvents: "auto"
-} as const;
-const HIDDEN_LAYER_SX = {
-  ...LAYER_SX,
-  opacity: 0,
-  pointerEvents: "none"
-} as const;
-
 const MIN_DOCKED_SURFACE_WIDTH = 960;
-
-const overlayPanelSx = {
-  position: "absolute",
-  inset: 0,
-  width: "100%",
-  overflow: "hidden",
-  backgroundColor: "background.default",
-  zIndex: Z_INDEX.overlay
-} as const;
 
 /**
  * Workspace surface for a mini app: the WYSIWYG canvas over the app's own
@@ -502,7 +472,8 @@ const ApplicationSurface = ({
                 data-testid="application-design-layer"
                 aria-hidden={view !== "design"}
                 inert={view !== "design"}
-                sx={view === "design" ? ACTIVE_LAYER_SX : HIDDEN_LAYER_SX}
+                data-active={view === "design" ? "true" : "false"}
+                className="nt-web-application-surface-layer"
               >
                 <ApplicationAppBuilder
                   applicationId={application.id}
@@ -523,7 +494,8 @@ const ApplicationSurface = ({
                 data-testid="application-run-layer"
                 aria-hidden={!isRunView}
                 inert={!isRunView}
-                sx={isRunView ? ACTIVE_LAYER_SX : HIDDEN_LAYER_SX}
+                data-active={isRunView ? "true" : "false"}
+                className="nt-web-application-surface-layer"
               >
                 <ApplicationRunView
                   applicationId={application.id}
@@ -543,7 +515,8 @@ const ApplicationSurface = ({
                 data-testid="application-settings-layer"
                 aria-hidden={view !== "settings"}
                 inert={view !== "settings"}
-                sx={view === "settings" ? ACTIVE_LAYER_SX : HIDDEN_LAYER_SX}
+                data-active={view === "settings" ? "true" : "false"}
+                className="nt-web-application-surface-layer"
               >
                 <ScrollArea fullHeight>
                   <FlexColumn gap={SPACING.lg} padding={SPACING.xl} fullWidth>
@@ -561,10 +534,8 @@ const ApplicationSurface = ({
                 role="dialog"
                 aria-label={t("i18n-next51.application.builderAssistant")}
                 tabIndex={-1}
-                sx={{
-                  ...overlayPanelSx,
-                  display: narrowAgentOpen ? "block" : "none"
-                }}
+                data-open={narrowAgentOpen ? "true" : "false"}
+                className="nt-web-application-surface-overlay"
               >
                 <AdoptedNodeSlot node={assistantHost} />
               </Box>

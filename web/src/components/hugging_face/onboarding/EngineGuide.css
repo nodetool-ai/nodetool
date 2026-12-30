@@ -1,7 +1,17 @@
 @layer nt.editors {
   .nt-web-engine-guide-b7d5c3-sx-1 {
+    border: 1px solid var(--nt-color-divider);
+    background-color: var(--nt-color-surface);
     border-radius: var(--nt-radius-md);
     height: 100%;
+  }
+
+  .nt-web-engine-guide-tagline {
+    color: var(--nt-color-primary);
+  }
+
+  .nt-web-engine-guide-browser-note {
+    color: var(--nt-color-text-secondary);
   }
 
   .nt-web-engine-guide-b7d5c3-sx-2 {
@@ -30,6 +40,8 @@
 
   .nt-web-engine-guide-b7d5c3-sx-7 {
     padding: var(--nt-space-lg);
+    border: 1px solid var(--nt-color-divider);
+    background-color: var(--nt-color-surface);
     border-radius: var(--nt-radius-sm);
   }
 
@@ -47,7 +59,8 @@
   }
 
   .nt-web-engine-guide-b7d5c3-sx-11 {
-    font-size: var(--nt-icon-size-sm);
+    --nt-icon-size: var(--nt-icon-size-sm);
+    color: var(--nt-color-success);
   }
 
   .nt-web-engine-guide-b7d5c3-sx-12 {

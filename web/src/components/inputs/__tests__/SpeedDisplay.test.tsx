@@ -7,11 +7,16 @@
  */
 
 import React from "react";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import { createPortal } from "react-dom";
-import { ThemeProvider } from "@mui/material/styles";
 import { SpeedDisplay } from "../SpeedDisplay";
-import mockTheme from "../../../__mocks__/themeMock";
+
+const speedDisplayCss = readFileSync(
+  join(__dirname, "..", "SpeedDisplay.css"),
+  "utf8"
+);
 
 // Mock createPortal to control its behavior
 jest.mock("react-dom", () => ({
@@ -294,7 +299,7 @@ describe("SpeedDisplay", () => {
   });
 
   describe("Styling", () => {
-    it("should apply fixed positioning", () => {
+    it("should apply fixed positioning via SpeedDisplay.css", () => {
       const { container } = render(
         <SpeedDisplay
           speedFactor={0.5}
@@ -303,24 +308,11 @@ describe("SpeedDisplay", () => {
       );
 
       const display = container.querySelector("div");
-      expect(display?.style.position).toBe("fixed");
+      expect(display).toHaveClass("nt-speed-display");
+      expect(speedDisplayCss).toMatch(/position:\s*fixed/);
     });
 
-    it("should have high z-index", () => {
-      const { container } = render(
-        <ThemeProvider theme={mockTheme}>
-          <SpeedDisplay
-            speedFactor={0.5}
-            isDragging={true}
-          />
-        </ThemeProvider>
-      );
-
-      const display = container.querySelector("div");
-      expect(display?.style.zIndex).toBe(String(mockTheme.zIndex.highest));
-    });
-
-    it("should disable pointer events", () => {
+    it("should have high z-index via SpeedDisplay.css", () => {
       const { container } = render(
         <SpeedDisplay
           speedFactor={0.5}
@@ -329,10 +321,11 @@ describe("SpeedDisplay", () => {
       );
 
       const display = container.querySelector("div");
-      expect(display?.style.pointerEvents).toBe("none");
+      expect(display).toHaveClass("nt-speed-display");
+      expect(speedDisplayCss).toMatch(/z-index:\s*var\(--nt-z-canvas-tag-overlay\)/);
     });
 
-    it("should set opacity to 0.4", () => {
+    it("should disable pointer events via SpeedDisplay.css", () => {
       const { container } = render(
         <SpeedDisplay
           speedFactor={0.5}
@@ -341,10 +334,11 @@ describe("SpeedDisplay", () => {
       );
 
       const display = container.querySelector("div");
-      expect(display?.style.opacity).toBe("0.4");
+      expect(display).toHaveClass("nt-speed-display");
+      expect(speedDisplayCss).toMatch(/pointer-events:\s*none/);
     });
 
-    it("should have transition for opacity", () => {
+    it("should set opacity to 0.4 via SpeedDisplay.css", () => {
       const { container } = render(
         <SpeedDisplay
           speedFactor={0.5}
@@ -353,10 +347,11 @@ describe("SpeedDisplay", () => {
       );
 
       const display = container.querySelector("div");
-      expect(display?.style.transition).toBe("opacity 120ms ease");
+      expect(display).toHaveClass("nt-speed-display");
+      expect(speedDisplayCss).toMatch(/opacity:\s*0\.4/);
     });
 
-    it("should have max-width of 200px", () => {
+    it("should have transition for opacity via SpeedDisplay.css", () => {
       const { container } = render(
         <SpeedDisplay
           speedFactor={0.5}
@@ -365,10 +360,11 @@ describe("SpeedDisplay", () => {
       );
 
       const display = container.querySelector("div");
-      expect(display?.style.maxWidth).toBe("200px");
+      expect(display).toHaveClass("nt-speed-display");
+      expect(speedDisplayCss).toMatch(/transition:\s*opacity var\(--nt-motion-fast\)/);
     });
 
-    it("should center text alignment", () => {
+    it("should have max-width of 200px via SpeedDisplay.css", () => {
       const { container } = render(
         <SpeedDisplay
           speedFactor={0.5}
@@ -377,7 +373,21 @@ describe("SpeedDisplay", () => {
       );
 
       const display = container.querySelector("div");
-      expect(display?.style.textAlign).toBe("center");
+      expect(display).toHaveClass("nt-speed-display");
+      expect(speedDisplayCss).toMatch(/max-width:\s*200px/);
+    });
+
+    it("should center text alignment via SpeedDisplay.css", () => {
+      const { container } = render(
+        <SpeedDisplay
+          speedFactor={0.5}
+          isDragging={true}
+        />
+      );
+
+      const display = container.querySelector("div");
+      expect(display).toHaveClass("nt-speed-display");
+      expect(speedDisplayCss).toMatch(/text-align:\s*center/);
     });
   });
 

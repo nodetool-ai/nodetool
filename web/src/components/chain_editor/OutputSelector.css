@@ -6,12 +6,27 @@
     padding-inline: var(--nt-space-xs);
     padding-block: var(--nt-space-micro);
     border-radius: var(--nt-radius-xs);
+    border: 1px solid color-mix(in srgb, var(--nt-color-primary) 19%, transparent);
+    background-color: color-mix(in srgb, var(--nt-color-primary) 7%, transparent);
     cursor: pointer;
     transition: all var(--nt-motion-normal) ease;
   }
 
+  .nt-web-output-selector-f683b3-sx-1:hover {
+    background-color: color-mix(in srgb, var(--nt-color-primary) 13%, transparent);
+  }
+
   .nt-web-output-selector-f683b3-sx-2 {
-    font-size: var(--nt-icon-size-xs);
+    --nt-icon-size: var(--nt-icon-size-xs);
+    color: var(--nt-color-primary);
+  }
+
+  .nt-output-selector-label {
+    color: var(--nt-color-primary);
+  }
+
+  .nt-output-selector-type {
+    color: color-mix(in srgb, var(--nt-color-primary) 60%, transparent);
   }
 
   @media (prefers-reduced-motion: reduce) {

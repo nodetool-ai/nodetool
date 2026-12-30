@@ -1,4 +1,94 @@
 @layer nt.editors {
+  .nt-model-list-index {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+    position: relative;
+    background: transparent;
+    overflow: hidden;
+  }
+
+  .nt-model-list-index .main {
+    display: flex;
+    flex-direction: row;
+    flex-grow: 1;
+    overflow: hidden;
+    min-height: 0;
+  }
+
+  .nt-model-list-index .sidebar {
+    width: 260px;
+    min-width: 260px;
+    flex-shrink: 0;
+    height: 100%;
+    padding: var(--nt-space-lg);
+    overflow-y: auto;
+    border-right: 1px solid var(--nt-color-divider);
+    background: var(--nt-color-action-hover);
+  }
+
+  .nt-model-list-index .model-list {
+    padding-bottom: var(--nt-space-xl);
+  }
+
+  .nt-model-list-index .model-list-header {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--nt-space-md);
+    padding: var(--nt-space-lg) var(--nt-space-xl);
+    width: 100%;
+    background: var(--nt-color-surface);
+    border-bottom: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-model-list-index .content {
+    flex-grow: 1;
+    height: 100%;
+    overflow: hidden;
+    padding: var(--nt-space-xl) var(--nt-space-xl) 0;
+    position: relative;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .nt-model-list-index .right-sidebar {
+    flex-shrink: 0;
+    border-left: 1px solid var(--nt-color-divider);
+  }
+
+  @media (max-width: 599.95px) {
+    .nt-model-list-index .model-list-header {
+      flex-wrap: wrap;
+      padding: var(--nt-space-lg);
+    }
+
+    .nt-model-list-index .main {
+      flex-direction: column;
+    }
+
+    .nt-model-list-index .sidebar {
+      width: 100%;
+      min-width: 0;
+      height: auto;
+      max-height: 35vh;
+      border-right: none;
+      border-bottom: 1px solid var(--nt-color-divider);
+    }
+
+    .nt-model-list-index .content {
+      height: auto;
+      flex: 1 1 auto;
+      min-height: 0;
+      padding: var(--nt-space-lg) var(--nt-space-lg) 0;
+    }
+
+    .nt-model-list-index .right-sidebar {
+      display: none;
+    }
+  }
+
   .nt-web-model-list-index-619446-sx-1 {
     position: absolute;
     top: 50%;
@@ -30,6 +120,7 @@
     width: 32px;
     height: 32px;
     border-radius: var(--nt-radius-md);
+    background: color-mix(in srgb, var(--nt-color-primary) 12%, transparent);
     flex-shrink: 0;
   }
 

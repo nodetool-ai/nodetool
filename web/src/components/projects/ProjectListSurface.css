@@ -47,4 +47,107 @@
     line-height: 1.35;
     color: var(--nt-color-text-secondary);
   }
+
+  .nt-project-list-header {
+    column-gap: var(--nt-space-md);
+    row-gap: var(--nt-space-md);
+    padding-inline: var(--nt-space-lg);
+    padding-top: var(--nt-space-xl);
+    padding-bottom: var(--nt-space-lg);
+  }
+  @media (min-width: 600px) {
+    .nt-project-list-header {
+      column-gap: var(--nt-space-xl);
+      padding-inline: var(--nt-space-xxl);
+      padding-top: var(--nt-space-xxl);
+    }
+  }
+
+  .nt-project-list-search {
+    order: 1;
+    flex-basis: 100%;
+  }
+  @media (min-width: 600px) {
+    .nt-project-list-search {
+      order: 0;
+      flex-basis: 280px;
+    }
+  }
+
+  .nt-project-list-scroll {
+    padding-inline: var(--nt-space-lg);
+    padding-top: var(--nt-space-md);
+    padding-bottom: var(--nt-space-xxl);
+  }
+  @media (min-width: 600px) {
+    .nt-project-list-scroll {
+      padding-inline: var(--nt-space-xxl);
+    }
+  }
+
+  .nt-project-list-grid {
+    gap: var(--nt-space-lg);
+  }
+  @media (min-width: 600px) {
+    .nt-project-list-grid {
+      gap: var(--nt-space-xl);
+    }
+  }
+
+  .nt-project-list-drag-hint {
+    display: none;
+  }
+  @media (min-width: 600px) {
+    .nt-project-list-drag-hint {
+      display: block;
+    }
+  }
+
+  .nt-project-list-loose-tile {
+    padding-inline: var(--nt-space-lg);
+    height: var(--nt-control-height-md);
+    max-width: 280px;
+    cursor: grab;
+    background-color: var(--nt-color-surface);
+    border-radius: var(--nt-radius-md);
+    border: 1px solid var(--nt-color-divider);
+    box-shadow: none;
+    transition:
+      border-color var(--nt-motion-medium) ease,
+      background-color var(--nt-motion-medium) ease,
+      box-shadow var(--nt-motion-medium) ease;
+  }
+
+  .nt-project-list-loose-tile:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-project-list-loose-tile:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: var(--nt-focus-ring-offset);
+  }
+
+  .nt-project-list-archived-row {
+    padding-inline: var(--nt-space-md);
+    min-height: var(--nt-control-height-lg);
+    border-radius: var(--nt-radius-md);
+    background-color: transparent;
+    transition: background-color var(--nt-motion-fast) ease;
+  }
+
+  .nt-project-list-archived-row:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-project-list-archived-row:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: calc(var(--nt-focus-ring-offset) * -1);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-project-list-loose-tile,
+    .nt-project-list-archived-row {
+      transition: none;
+    }
+  }
 }

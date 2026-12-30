@@ -14,7 +14,6 @@ import React, {
   useState
 } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { AddOutlinedIcon, AutoAwesomeOutlinedIcon } from "@nodetool-ai/ui/icons";
 import {
   nodetoolModelsOfKind,
@@ -426,7 +425,6 @@ const EntityEditorFieldsInternal: React.FC<EntityEditorFieldsProps> = ({
   lora
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const tagInputId = useId();
   const tagInputRef = useRef<HTMLInputElement>(null);
   const focusTagsOnExpandRef = useRef(false);
@@ -659,7 +657,8 @@ const EntityEditorFieldsInternal: React.FC<EntityEditorFieldsProps> = ({
           <FormField label={t("screens4_22.entities.image")}>
             <FlexRow gap={SPACING.md} align="center" wrap>
               <Box
-                sx={{ width: previewSize, height: previewSize, backgroundColor: theme.vars.palette.background.default }} className="nt-web-entity-editor-form-16b009-sx-1"
+                style={{ width: previewSize, height: previewSize }}
+                className="nt-web-entity-editor-form-16b009-sx-1"
               >
                 <ImageRefPreview
                   value={mediaRefFromAsset(
@@ -807,12 +806,7 @@ const EntityEditorFieldsInternal: React.FC<EntityEditorFieldsProps> = ({
               })}
               size="small"
               compact={!showExtendedFields}
-              sx={{
-                "& .MuiInputBase-input::placeholder": {
-                  color: theme.vars.palette.text.secondary,
-                  opacity: 1
-                }
-              }}
+              className="nt-entity-editor-voice-autocomplete"
             />
           )}
 
@@ -825,11 +819,7 @@ const EntityEditorFieldsInternal: React.FC<EntityEditorFieldsProps> = ({
             >
               <Box
                 onClick={() => tagInputRef.current?.focus()}
-                sx={{ border: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.paper, "&:hover": {
-                    borderColor: theme.vars.palette.text.secondary
-                  }, "&:focus-within": {
-                    borderColor: theme.vars.palette.primary.main
-                  } }} className="nt-web-entity-editor-form-16b009-sx-3"
+                className="nt-web-entity-editor-form-16b009-sx-3"
               >
                 {values.tags.map((tag, idx) => (
                   <Chip
@@ -861,10 +851,7 @@ const EntityEditorFieldsInternal: React.FC<EntityEditorFieldsProps> = ({
                           defaultValue: "Add tag…"
                         })
                   }
-                  sx={{ color: theme.vars.palette.text.primary, "&::placeholder": {
-                      color: theme.vars.palette.text.secondary,
-                      opacity: 1
-                    } }} className="nt-web-entity-editor-form-16b009-sx-4"
+                  className="nt-web-entity-editor-form-16b009-sx-4"
                 />
               </Box>
             </FormField>
@@ -905,7 +892,7 @@ const EntityEditorFieldsInternal: React.FC<EntityEditorFieldsProps> = ({
                           key={`${swatch.hex}-${idx}`}
                           align="center"
                           gap={SPACING.sm}
-                          sx={{ border: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.paper }} className="nt-web-entity-editor-form-16b009-sx-5"
+                          className="nt-web-entity-editor-form-16b009-sx-5"
                         >
                           <Box
                             component="input"
@@ -920,7 +907,7 @@ const EntityEditorFieldsInternal: React.FC<EntityEditorFieldsProps> = ({
                                 defaultValue: "Pick a color"
                               }
                             )}
-                            sx={{ border: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-entity-editor-form-16b009-sx-6"
+                            className="nt-web-entity-editor-form-16b009-sx-6"
                           />
                           <FlexRow align="baseline" gap={SPACING.xs}>
                             {swatch.name && (
@@ -961,7 +948,7 @@ const EntityEditorFieldsInternal: React.FC<EntityEditorFieldsProps> = ({
                       aria-label={t("screens4_22.entities.palettePickColor", {
                         defaultValue: "Pick a color"
                       })}
-                      sx={{ border: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-entity-editor-form-16b009-sx-8"
+                      className="nt-web-entity-editor-form-16b009-sx-8"
                     />
                     <Box className="nt-web-entity-editor-form-16b009-sx-9">
                       <TextInput

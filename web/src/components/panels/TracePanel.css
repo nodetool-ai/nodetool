@@ -1,4 +1,73 @@
 @layer nt.editors {
+  .nt-trace-mono-code {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.5;
+  }
+
+  .nt-trace-picker .MuiInputBase-root {
+    height: var(--nt-control-height-sm);
+  }
+
+  .nt-trace-span-popper {
+    min-width: calc(var(--nt-space-xxxl) * 14);
+  }
+
+  .nt-trace-span-grid {
+    grid-template-columns: minmax(0, 2fr) calc(var(--nt-space-xxxl) * 2) calc(var(--nt-space-xxxl) * 4) minmax(0, 3fr);
+  }
+
+  .nt-trace-log-grid {
+    grid-template-columns: calc(var(--nt-space-xxxl) * 3) calc(var(--nt-space-xxxl) * 2) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 3fr);
+  }
+
+  .nt-trace-lane-header {
+    height: var(--nt-control-height-sm);
+  }
+
+  .nt-trace-filter-w4 {
+    width: calc(var(--nt-space-xxxl) * 4);
+  }
+
+  .nt-trace-filter-w6 {
+    width: calc(var(--nt-space-xxxl) * 6);
+  }
+
+  .nt-trace-filter-w8 {
+    width: calc(var(--nt-space-xxxl) * 8);
+  }
+
+  .nt-trace-run-picker-box {
+    width: calc(var(--nt-space-xxxl) * 10);
+    min-width: calc(var(--nt-space-xxxl) * 6);
+    max-width: 100%;
+  }
+
+  .nt-trace-bar-ok {
+    background-color: var(--nt-color-primary);
+  }
+
+  .nt-trace-bar-error {
+    background-color: var(--nt-color-error);
+  }
+
+  .nt-trace-bar-unset {
+    background-color: var(--nt-color-text-disabled);
+  }
+
+  .nt-trace-level-error {
+    color: var(--nt-color-error);
+  }
+
+  .nt-trace-level-warn {
+    color: var(--nt-color-warning);
+  }
+
+  .nt-trace-level-default {
+    color: var(--nt-color-text-secondary);
+  }
+
   .nt-web-trace-panel-7ab7b4-sx-1 {
     flex-shrink: 0;
     height: var(--nt-control-height-sm);
@@ -74,6 +143,16 @@
     height: 100%;
     padding-inline: var(--nt-space-sm);
     border-radius: var(--nt-radius-sm);
+    background-color: transparent;
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-12:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-12.is-selected,
+  .nt-web-trace-panel-7ab7b4-sx-12.is-selected:hover {
+    background-color: var(--nt-color-action-selected);
   }
 
   .nt-web-trace-panel-7ab7b4-sx-13 {
@@ -87,6 +166,16 @@
     justify-content: flex-start;
     text-transform: none;
     padding-inline: var(--nt-space-xs);
+    color: var(--nt-color-text);
+    font-weight: var(--nt-font-weight-normal);
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-14.is-error {
+    color: var(--nt-color-error);
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-14.is-focused {
+    font-weight: var(--nt-font-weight-semibold);
   }
 
   .nt-web-trace-panel-7ab7b4-sx-15 {
@@ -97,6 +186,8 @@
 
   .nt-web-trace-panel-7ab7b4-sx-16 {
     position: relative;
+    min-width: var(--nt-space-xxxl);
+    height: var(--nt-space-sm);
     border-radius: var(--nt-radius-xs);
     background-color: var(--nt-color-action-hover);
   }
@@ -104,6 +195,7 @@
   .nt-web-trace-panel-7ab7b4-sx-17 {
     position: absolute;
     height: 100%;
+    min-width: var(--nt-space-micro);
     border-radius: var(--nt-radius-xs);
   }
 
@@ -112,6 +204,13 @@
     min-height: 0;
     display: grid;
     gap: var(--nt-space-lg);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-18.is-details-open {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
   }
 
   .nt-web-trace-panel-7ab7b4-sx-19 {
@@ -123,6 +222,24 @@
     border-color: var(--nt-color-divider);
     border-style: solid;
     border-width: 0;
+    border-top-width: 1px;
+    border-left-width: 0;
+    padding-top: var(--nt-space-md);
+    padding-left: 0;
+  }
+
+  @media (min-width: 1200px) {
+    .nt-web-trace-panel-7ab7b4-sx-18.is-details-open {
+      grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+      grid-template-rows: minmax(0, 1fr);
+    }
+
+    .nt-web-trace-panel-7ab7b4-sx-20 {
+      border-top-width: 0;
+      border-left-width: 1px;
+      padding-top: 0;
+      padding-left: var(--nt-space-lg);
+    }
   }
 
   .nt-web-trace-panel-7ab7b4-sx-21 {
@@ -131,6 +248,7 @@
 
   .nt-web-trace-panel-7ab7b4-sx-22 {
     align-items: center;
+    min-height: var(--nt-control-height-sm);
   }
 
   .nt-web-trace-panel-7ab7b4-sx-23 {
@@ -141,6 +259,7 @@
   .nt-web-trace-panel-7ab7b4-sx-24 {
     align-items: center;
     flex-wrap: wrap;
+    min-height: var(--nt-control-height-sm);
   }
 
   .nt-web-trace-panel-7ab7b4-sx-25 {
@@ -169,10 +288,16 @@
     justify-content: flex-start;
     text-transform: none;
     padding-inline: 0;
+    color: var(--nt-color-text);
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-28.is-error {
+    color: var(--nt-color-error);
   }
 
   .nt-web-trace-panel-7ab7b4-sx-29 {
     display: block;
+    max-height: calc(var(--nt-space-xxxl) * 3);
     overflow: auto;
     white-space: pre-wrap;
     overflow-wrap: anywhere;

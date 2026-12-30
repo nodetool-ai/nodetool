@@ -1,0 +1,29 @@
+@layer nt.editors {
+  .nt-mobile-pane-menu {
+    padding: 0 var(--nt-space-md) var(--nt-space-xl) var(--nt-space-md);
+  }
+
+  .nt-mobile-pane-menu .menu-item {
+    margin: var(--nt-space-micro) 0;
+  }
+
+  .nt-mobile-pane-menu .menu-item .MuiListItemIcon-root {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-mobile-pane-menu .nt-menu-group-header {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    font-weight: 500;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--nt-color-text-secondary);
+    background-color: transparent;
+    line-height: var(--nt-control-height-xs);
+    padding: var(--nt-space-sm) var(--nt-space-lg) var(--nt-space-xs);
+  }
+
+  .nt-mobile-pane-menu__divider {
+    margin: var(--nt-space-lg) 0;
+  }
+}

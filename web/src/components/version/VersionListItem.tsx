@@ -17,8 +17,7 @@ import {
   Tooltip,
   ToolbarIconButton,
   SPACING,
-  getSpacingPx,
-  ICON_SIZE
+  getSpacingPx
 } from "../ui_primitives";
 import { SaveType } from "../../stores/VersionHistoryStore";
 import { relativeTime } from "../../utils/formatDateAndTime";
@@ -109,11 +108,10 @@ const VersionListItem = React.memo(function VersionListItem({
       onClick={handleClick}
       selected={isSelected}
       secondary={isCompareTarget}
-      className="version-list-item"
+      className={`version-list-item${isRestoring ? " version-list-item--restoring" : ""}`}
       gap={SPACING.md}
       paddingX={SPACING.md}
       paddingY={SPACING.xs}
-      sx={{ opacity: isRestoring ? 0.6 : 1 }}
     >
       <div style={{ flexShrink: 0 }}>
         <WorkflowMiniPreview
@@ -182,7 +180,7 @@ const VersionListItem = React.memo(function VersionListItem({
             <DeleteButton
               onClick={handleDelete}
               tooltip={t("versionHistory.delete")}
-              sx={{ "& .MuiSvgIcon-root, & .nt-icon": { fontSize: ICON_SIZE.xs } }} className="nt-web-version-list-item-cf81ef-sx-3"
+              className="nt-web-version-list-item-cf81ef-sx-3"
             />
           </>
         )}

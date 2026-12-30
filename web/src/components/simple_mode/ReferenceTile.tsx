@@ -8,7 +8,6 @@
  */
 import { memo, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { DeleteOutlineIcon, EditOutlinedIcon as EditIcon, PersonOutlineIcon } from "@nodetool-ai/ui/icons";
 import type { Entity } from "@nodetool-ai/protocol";
 
@@ -34,7 +33,6 @@ interface ReferenceTileProps {
 
 const ReferenceTile = ({ entity, onEdit, onRemove }: ReferenceTileProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const name = entity.name || t("screens4_22.entities.untitled");
   const image = entity.reference_images?.[0];
   const imageKey = image?.asset_id ?? image?.uri ?? "";
@@ -91,35 +89,15 @@ const ReferenceTile = ({ entity, onEdit, onRemove }: ReferenceTileProps) => {
         borderRadius={BORDER_RADIUS.lg}
         icon={<PersonOutlineIcon />}
         onLoadCapture={handleImageLoadCapture}
-        sx={{
-          backgroundColor: theme.vars.palette.background.paper,
-          "& img": {
-            objectPosition: isTallPortrait ? "center" : "50% 20%"
-          }
-        }}
+        className={
+          isTallPortrait
+            ? "nt-web-reference-tile-thumb nt-web-reference-tile-thumb--portrait"
+            : "nt-web-reference-tile-thumb"
+        }
         actions={
           <FlexRow
             gap={SPACING.micro}
-            sx={(theme) => ({
-              // A pill, so the buttons read on a light picture too.
-              bgcolor: `rgb(${theme.vars.palette.background.defaultChannel} / 0.8)`,
-              color: theme.vars.palette.text.primary,
-              borderRadius: BORDER_RADIUS.pill,
-              px: SPACING.xs,
-              "& .MuiIconButton-root": { color: theme.vars.palette.text.primary },
-              // A touch screen shows the button on every tile at the 44px
-              // touch size: it draws its own 32px disc, not a wide pill.
-              "@media (hover: none)": {
-                bgcolor: "transparent",
-                px: 0,
-                "& .MuiIconButton-root": {
-                  p: SPACING.sm,
-                  backgroundClip: "content-box",
-                  bgcolor: `rgb(${theme.vars.palette.background.defaultChannel} / 0.8)`,
-                  borderRadius: BORDER_RADIUS.circle
-                }
-              }
-            })}
+            className="nt-web-reference-tile-actions"
           >
             <ToolbarIconButton
               className="reference-tile-edit"

@@ -17,8 +17,7 @@ import {
   ResponsiveImage,
   SPACING,
   TabGroup,
-  Text,
-  TYPOGRAPHY
+  Text
 } from "../ui_primitives";
 import {
   EXAMPLE_SKETCHES,
@@ -125,7 +124,7 @@ const DashboardExampleSketches = () => {
                   `pass3_16.portal.sketches.categories.${sketchCategoryKey(example.category)}`
                 )}
               </Caption>
-              <Text sx={TYPOGRAPHY.sans.label}>{example.name}</Text>
+              <Text className="nt-example-sketch-title">{example.name}</Text>
               <Caption color="secondary">{example.description}</Caption>
               <ExampleNeedsPill needs={NO_EXAMPLE_NEEDS} />
               <EditorButton

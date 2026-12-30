@@ -1,17 +1,74 @@
 @layer nt.editors {
+  .nt-job-item-row {
+    border-radius: var(--nt-radius-md);
+    background-color: transparent;
+    transition: background-color var(--nt-motion-fast) ease;
+    position: relative;
+    overflow: hidden;
+    padding-inline: var(--nt-space-md);
+    padding-block: var(--nt-space-md);
+    cursor: pointer;
+  }
+
+  .nt-job-item-row:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-job-item-row:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .nt-job-item-row-error {
+    background-color: color-mix(in srgb, var(--nt-color-error) 8%, transparent);
+  }
+
+  .nt-job-item-row-error:hover {
+    background-color: color-mix(in srgb, var(--nt-color-error) 14%, transparent);
+  }
+
   .nt-web-job-item-12176c-sx-1 {
     flex: 0 0 auto;
+    width: 40px;
+    height: 40px;
     border-radius: var(--nt-radius-lg);
     transition: all var(--nt-motion-normal) ease;
   }
 
+  .nt-job-tile-tone-neutral {
+    color: var(--nt-color-text-secondary);
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-job-tile-tone-primary {
+    color: var(--nt-color-primary);
+    background-color: color-mix(in srgb, var(--nt-color-primary) 16%, transparent);
+  }
+
+  .nt-job-tile-tone-error {
+    color: var(--nt-color-error);
+    background-color: color-mix(in srgb, var(--nt-color-error) 16%, transparent);
+  }
+
+  .nt-job-tile-tone-success {
+    color: var(--nt-color-success);
+    background-color: color-mix(in srgb, var(--nt-color-success) 16%, transparent);
+  }
+
   .nt-web-job-item-12176c-sx-2 {
     flex: 0 0 auto;
+    width: 40px;
+    height: 40px;
+    cursor: default;
     border-radius: var(--nt-radius-lg);
     overflow: hidden;
     border: 1px solid;
     border-color: var(--nt-color-divider);
     background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-job-thumb-clickable {
+    cursor: pointer;
   }
 
   .nt-web-job-item-12176c-sx-3 {
@@ -49,6 +106,7 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .nt-job-item-row,
     .nt-web-job-item-12176c-sx-1 {
       transition: none;
     }

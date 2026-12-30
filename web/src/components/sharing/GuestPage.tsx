@@ -52,8 +52,6 @@ const StoryboardSurface = React.lazy(
 const ScriptSurface = React.lazy(() => import("../workspace/ScriptSurface"));
 const SketchSurface = React.lazy(() => import("../workspace/SketchSurface"));
 
-const JOIN_CARD_WIDTH = 400;
-
 /** How often an open document asks for the role the owner set. */
 const ROLE_REFRESH_MS = 30_000;
 
@@ -231,7 +229,7 @@ const JoinForm = ({ documentName, joining, error, onJoin }: JoinFormProps) => {
     <Card
       variant="outlined"
       padding="spacious"
-      sx={{ maxWidth: JOIN_CARD_WIDTH }} className="nt-web-guest-page-948785-sx-5"
+      className="nt-web-guest-page-948785-sx-5"
     >
       <form
         onSubmit={(event) => {

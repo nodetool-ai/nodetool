@@ -13,7 +13,6 @@
 
 import React, { useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { Caption, FlexColumn, Surface } from "../ui_primitives";
 import { Graph } from "../../stores/ApiTypes";
 import "./WorkflowMiniPreview.css";
@@ -195,7 +194,6 @@ export const WorkflowMiniPreview: React.FC<WorkflowMiniPreviewProps> = ({
   height = 120
 }) => {
   const { t } = useTranslation("translation", { keyPrefix: "batch2_9" });
-  const theme = useTheme();
   const gridPatternId = React.useId();
 
   // Keyed on the graph, not the workflow: a list re-fetch hands every row a
@@ -243,12 +241,11 @@ export const WorkflowMiniPreview: React.FC<WorkflowMiniPreviewProps> = ({
   if (nodeCount === 0) {
     return (
       <Surface
-        sx={{ width, height, backgroundColor: theme.vars.palette.background.paper, borderColor: theme.vars.palette.divider }} className="nt-web-workflow-mini-preview-d0ddbc-sx-1"
+        style={{ width, height }}
+        className="nt-web-workflow-mini-preview-d0ddbc-sx-1"
       >
         <FlexColumn fullWidth fullHeight align="center" justify="center">
-          <Caption
-            sx={{ color: theme.vars.palette.text.disabled }} className="nt-web-workflow-mini-preview-d0ddbc-sx-2"
-          >
+          <Caption className="nt-web-workflow-mini-preview-d0ddbc-sx-2">
             {t("versionHistory.emptyWorkflow")}
           </Caption>
         </FlexColumn>
@@ -258,9 +255,8 @@ export const WorkflowMiniPreview: React.FC<WorkflowMiniPreviewProps> = ({
 
   return (
     <Surface
-      sx={{ width, height, backgroundColor: theme.vars.palette.background.paper, borderColor: theme.vars.palette.divider, "&:hover": {
-          borderColor: theme.vars.palette.action.disabled
-        } }} className="nt-web-workflow-mini-preview-d0ddbc-sx-3"
+      style={{ width, height }}
+      className="nt-web-workflow-mini-preview-d0ddbc-sx-3"
     >
       <svg
         width="100%"
@@ -281,7 +277,7 @@ export const WorkflowMiniPreview: React.FC<WorkflowMiniPreviewProps> = ({
               cx={1}
               cy={1}
               r={0.6}
-              fill={theme.vars.palette.text.primary}
+              fill="var(--nt-color-text)"
               opacity={0.06}
             />
           </pattern>
@@ -318,7 +314,7 @@ export const WorkflowMiniPreview: React.FC<WorkflowMiniPreviewProps> = ({
               key={edge.id}
               d={path}
               fill="none"
-              stroke={theme.vars.palette.text.secondary}
+              stroke="var(--nt-color-text-secondary)"
               strokeWidth={1}
               strokeLinecap="round"
               opacity={0.35}
@@ -346,9 +342,7 @@ export const WorkflowMiniPreview: React.FC<WorkflowMiniPreviewProps> = ({
       </svg>
 
       {/* Node count — gives a sense of scale for large graphs */}
-      <Caption
-        sx={{ color: theme.vars.palette.text.secondary, backgroundColor: `rgb(${theme.vars.palette.background.paperChannel} / 0.7)` }} className="nt-web-workflow-mini-preview-d0ddbc-sx-4"
-      >
+      <Caption className="nt-web-workflow-mini-preview-d0ddbc-sx-4">
         {t("versionHistory.nodeCount", { count: nodeCount })}
       </Caption>
     </Surface>

@@ -7,7 +7,6 @@ import { useCallback, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { useTheme } from "@mui/material/styles";
 import { AttachFileRoundedIcon, DownloadRoundedIcon, MovieRoundedIcon, PlayArrowRoundedIcon, RecordVoiceOverRoundedIcon, TheatersRoundedIcon } from "@nodetool-ai/ui/icons";
 import { isSystemEntityMetadata, type ImageRef } from "@nodetool-ai/protocol";
 import { AlertBanner, Box, Chip, Dialog, EditorButton, EmptyState, FlexColumn, FlexRow, LoadingSpinner, ResponsiveImage, SearchInput, SPACING, Text, VideoPlayer } from "../components/ui_primitives";
@@ -68,7 +67,6 @@ function triggerDownload(url: string, filename: string): void {
 
 const StudioLibraryPage = () => {
   const { i18n } = useTranslation();
-  const theme = useTheme();
   const navigate = useNavigate();
   const [filter, setFilter] = useState<LibraryFilter>("all");
   const [search, setSearch] = useState("");
@@ -308,7 +306,7 @@ const StudioLibraryPage = () => {
             <Text size="big" weight={600}>
               Library
             </Text>
-            <Box sx={{ width: { xs: "100%", sm: 240 } }}>
+            <Box className="nt-studio-library-search">
               <SearchInput
                 size="small"
                 value={search}
@@ -370,30 +368,17 @@ const StudioLibraryPage = () => {
                     type="button"
                     data-testid="studio-library-tile"
                     onClick={tile.onOpen}
-                    sx={{ backgroundColor: theme.vars.palette.background.paper, border: `1px solid ${theme.vars.palette.divider}`, "&:hover": {
-                        borderColor: theme.vars.palette.primary.main,
-                        "& .studio-tile-media": {
-                          transform: "scale(1.03)"
-                        }
-                      }, "&:focus-visible": {
-                        outline: `2px solid ${theme.vars.palette.primary.main}`,
-                        outlineOffset: 2
-                      } }} className="nt-web-studio-library-page-0997d8-sx-4"
+                    className="nt-web-studio-library-page-0997d8-sx-4"
                   >
-                    <Box
-                      sx={{ backgroundColor: theme.vars.palette.action.hover }} className="nt-web-studio-library-page-0997d8-sx-5"
-                    >
+                    <Box className="nt-web-studio-library-page-0997d8-sx-5">
                       {tile.assetLocator ? (
                         <ResponsiveImage
                           className="studio-tile-media nt-web-studio-library-page-0997d8-sx-6"
                           locator={tile.assetLocator}
                           alt={tile.title}
-                         
                         />
                       ) : (
-                        <Box
-                          sx={{ color: theme.vars.palette.text.secondary }} className="nt-web-studio-library-page-0997d8-sx-7"
-                        >
+                        <Box className="nt-web-studio-library-page-0997d8-sx-7">
                           {tile.isVideoAsset ? (
                             <PlayArrowRoundedIcon fontSize="large" />
                           ) : tile.placeholderIcon === "timeline" ? (
@@ -408,9 +393,7 @@ const StudioLibraryPage = () => {
 
                       <Box
                         component="span"
-                        sx={{ backgroundColor:
-                            theme.vars.palette.c_scrim ??
-                            theme.vars.palette.common.black, color: theme.vars.palette.common.white, fontSize: theme.typography.caption.fontSize }} className="nt-web-studio-library-page-0997d8-sx-8"
+                        className="nt-web-studio-library-page-0997d8-sx-8"
                       >
                         {tile.tag}
                       </Box>
@@ -439,10 +422,7 @@ const StudioLibraryPage = () => {
                     color="inherit"
                     loading={loadingMore}
                     onClick={handleLoadMore}
-                    sx={{
-                      borderColor: theme.vars.palette.divider,
-                      color: theme.vars.palette.text.primary
-                    }}
+                    className="nt-studio-library-outlined-btn"
                   >
                     Load more images
                   </EditorButton>
@@ -492,10 +472,7 @@ const StudioLibraryPage = () => {
                 color="inherit"
                 startIcon={<DownloadRoundedIcon />}
                 onClick={() => void handleDownloadPreview()}
-                sx={{
-                  borderColor: theme.vars.palette.divider,
-                  color: theme.vars.palette.text.primary
-                }}
+                className="nt-studio-library-outlined-btn"
               >
                 Download
               </EditorButton>
@@ -519,10 +496,7 @@ const StudioLibraryPage = () => {
                         }
                       });
                     }}
-                    sx={{
-                      borderColor: theme.vars.palette.divider,
-                      color: theme.vars.palette.text.primary
-                    }}
+                    className="nt-studio-library-outlined-btn"
                   >
                     Use in Make
                   </EditorButton>

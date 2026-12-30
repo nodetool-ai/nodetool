@@ -1,9 +1,40 @@
 @layer nt.editors {
   .nt-web-memory-card-756c91-sx-1 {
     flex-shrink: 0;
+    width: 56px;
+    height: 56px;
+    border: 1px solid var(--nt-color-divider);
   }
 
   .nt-web-memory-card-756c91-sx-2 {
     min-width: 0;
+  }
+
+  .memory-item {
+    transition: background-color var(--nt-motion-fast);
+  }
+
+  .memory-item:hover {
+    background: var(--nt-color-action-hover);
+  }
+
+  .memory-item .memory-content {
+    word-break: break-word;
+    line-height: 1.45;
+    margin-top: var(--nt-space-micro);
+  }
+
+  .memory-item .memory-resources {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--nt-space-sm);
+    margin-top: var(--nt-space-md);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .memory-item {
+      transition: none;
+    }
   }
 }

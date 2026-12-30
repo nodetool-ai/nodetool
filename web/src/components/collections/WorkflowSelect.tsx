@@ -1,4 +1,3 @@
-import type { SxProps } from "@mui/material";
 import {
   Autocomplete,
   Text
@@ -20,7 +19,6 @@ interface WorkflowSelectProps {
   onChange: (value: { type: "workflow"; id: string }) => void;
   onBlur?: () => void;
   className?: string;
-  sx?: SxProps;
 }
 
 const WORKFLOW_SELECT_LIMIT = 100;
@@ -57,7 +55,6 @@ const WorkflowSelect = (props: WorkflowSelectProps) => {
       options={data?.workflows || []}
       getOptionLabel={(option) => option.name}
       loading={props.loading || isLoading}
-      sx={props.sx}
       open={props.open}
       onBlur={props.onBlur}
       onChange={(_, newValue) => {

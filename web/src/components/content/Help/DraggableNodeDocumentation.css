@@ -1,4 +1,60 @@
 @layer nt.editors {
+  .draggable-node-documentation {
+    position: absolute;
+    z-index: calc(var(--nt-z-toast) * 2.5);
+    background-color: var(--nt-color-surface);
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-sm);
+    box-shadow: var(--nt-shadow-lg);
+    padding: 0;
+    max-width: 400px;
+    min-width: 300px;
+  }
+
+  .draggable-node-documentation .handle {
+    cursor: move;
+    min-height: 2rem;
+    margin-bottom: var(--nt-space-md);
+    background-color: var(--nt-color-bg);
+    border-bottom: 1px solid var(--nt-color-divider);
+  }
+
+  .draggable-node-documentation h1 {
+    font-size: var(--nt-font-size-title);
+    margin-bottom: var(--nt-space-xl);
+    color: var(--nt-color-primary);
+  }
+
+  .draggable-node-documentation .loading {
+    font-size: var(--nt-font-size-body);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .draggable-node-documentation .warning {
+    font-size: var(--nt-font-size-body);
+    color: var(--nt-color-warning);
+  }
+
+  .draggable-node-documentation .warning-detail {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .draggable-node-documentation .content {
+    padding: var(--nt-space-lg);
+  }
+
+  .draggable-node-documentation .close-button {
+    position: absolute;
+    top: var(--nt-space-xs);
+    right: var(--nt-space-xs);
+  }
+
+  .draggable-node-documentation .open-node-menu-button {
+    color: var(--nt-color-primary);
+    margin-top: var(--nt-space-lg);
+    margin-right: var(--nt-space-lg);
+  }
+
   .nt-web-draggable-node-documentation-bdf8eb-sx-1 {
     margin-top: var(--nt-space-lg);
   }

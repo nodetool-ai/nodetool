@@ -191,7 +191,8 @@ const WorkspaceFilePreview: React.FC<WorkspaceFilePreviewProps> = ({
           <FlexRow
             align="center"
             justify="center"
-            sx={{ height: `${FILE_PREVIEW_HEIGHT}px` }} className="nt-web-workspace-file-preview-efa7e7-sx-5"
+            style={{ height: `${FILE_PREVIEW_HEIGHT}px` }}
+            className="nt-web-workspace-file-preview-efa7e7-sx-5"
           >
             <Media preview={preview} />
           </FlexRow>

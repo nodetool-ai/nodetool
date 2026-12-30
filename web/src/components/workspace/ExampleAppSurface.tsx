@@ -7,8 +7,7 @@ import {
   Box,
   FlexColumn,
   LoadingSpinner,
-  ModeSwitch,
-  SPACING
+  ModeSwitch
 } from "../ui_primitives";
 import WorkspaceDocumentBar from "./WorkspaceDocumentBar";
 import "./ExampleAppSurface.css";
@@ -16,16 +15,6 @@ import "./ExampleAppSurface.css";
 const ExampleAppUseView = React.lazy(
   () => import("../portal/ExampleAppUseView")
 );
-
-// The app sits in a centered column. Phones keep the narrow gutter so widgets
-// keep their width. Wide screens get a page-like margin.
-const COLUMN_SX = {
-  minHeight: 0,
-  width: "100%",
-  maxWidth: 1200,
-  marginX: "auto",
-  paddingX: { xs: SPACING.lg, md: SPACING.xxxl }
-} as const;
 
 interface ExampleAppSurfaceProps {
   slug: string;
@@ -64,7 +53,7 @@ const ExampleAppSurface = ({ slug, title, tab }: ExampleAppSurfaceProps) => {
         }
         actions={<Box ref={setRunActionsHost} className="nt-web-example-app-surface-b6443e-sx-1" />}
       />
-      <FlexColumn sx={{ ...COLUMN_SX, flex: 1, paddingTop: SPACING.sm }}>
+      <FlexColumn className="nt-web-example-app-surface-column">
         <Box className="nt-web-example-app-surface-b6443e-sx-2">
           <Suspense fallback={<LoadingSpinner text="Loading app" />}>
             <ExampleAppUseView slug={slug} runActionsHost={runActionsHost} />

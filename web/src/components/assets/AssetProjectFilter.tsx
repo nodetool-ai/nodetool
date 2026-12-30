@@ -15,7 +15,7 @@ import { PROJECT_COLOR, PROJECT_GLYPH } from "../projects/projectIdentity";
 import "./AssetProjectFilter.css";
 
 const projectGlyph = (
-  <Box component="span" aria-hidden sx={{ color: PROJECT_COLOR }}>
+  <Box component="span" aria-hidden style={{ color: PROJECT_COLOR }}>
     {PROJECT_GLYPH}
   </Box>
 );

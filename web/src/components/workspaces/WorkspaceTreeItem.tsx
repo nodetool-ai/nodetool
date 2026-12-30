@@ -22,8 +22,6 @@ const KIND_ICON: Record<WorkspaceFileKind, typeof FolderOutlinedIcon> = {
   binary: InsertDriveFileOutlinedIcon
 };
 
-const THUMB_SIZE = 24;
-
 interface RowLeadingProps {
   readonly itemId: string;
   readonly label: string;
@@ -51,7 +49,6 @@ const RowLeading: React.FC<RowLeadingProps> = ({
         fit="cover"
         borderRadius={BORDER_RADIUS.xs}
         showErrorFallback={false}
-        sx={{ width: THUMB_SIZE, height: THUMB_SIZE }}
       />
     );
   }

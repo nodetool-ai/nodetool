@@ -1,0 +1,500 @@
+@layer nt.editors {
+  .asset-item {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-xs);
+    overflow: hidden;
+    width: 100%;
+    height: 100%;
+    cursor: grab;
+    min-height: 30px;
+    /* Without this a phone waits for a second tap before dispatching the
+       first click, and double-tap zooms the panel instead of opening. */
+    touch-action: manipulation;
+    border-radius: var(--nt-radius-md);
+    box-sizing: border-box;
+  }
+
+  .asset-item:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: var(--nt-focus-ring-offset);
+  }
+
+  .asset-item .asset {
+    position: relative;
+    width: 100%;
+    /* A border-box square: with the old zero-height padding square the 1px
+       border made the tile 2px taller than its cell, which clipped the
+       bottom border. */
+    aspect-ratio: 1 / 1;
+    box-sizing: border-box;
+    top: 0;
+    bottom: 0;
+    background:
+      linear-gradient(
+        180deg,
+        color-mix(in srgb, var(--nt-color-primary-contrast) 4.5%, transparent) 0%,
+        color-mix(in srgb, var(--nt-color-scrim-strong) 21%, transparent) 100%
+      ),
+      var(--nt-color-surface);
+    border-radius: var(--nt-radius-md);
+    overflow: hidden;
+    contain: layout style paint;
+    border: 1px solid var(--nt-color-divider);
+    box-shadow: none;
+    transition:
+      box-shadow var(--nt-motion-fast) ease,
+      border-color var(--nt-motion-fast) ease;
+  }
+
+  .asset-item.selected .asset {
+    border-color: var(--nt-color-primary);
+    box-shadow: 0 0 0 1px var(--nt-color-primary);
+  }
+
+  .asset-item .asset-top-bar {
+    position: absolute;
+    top: var(--nt-space-xs);
+    left: var(--nt-space-xs);
+    right: var(--nt-space-xs);
+    z-index: var(--nt-z-raised);
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: var(--nt-space-xs);
+    pointer-events: none;
+  }
+
+  .asset-item .asset-top-left {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    min-width: 0;
+    flex: 1 1 auto;
+    pointer-events: none;
+  }
+
+  .asset-item .asset-top-right {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-xs);
+    flex-shrink: 0;
+    pointer-events: none;
+  }
+
+  .asset-item .asset-selection-badge {
+    width: 1.5em;
+    height: 1.5em;
+    flex-shrink: 0;
+    border-radius: var(--nt-radius-circle);
+    background-color: var(--nt-color-primary);
+    background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='white'><path d='M9 16.17 4.83 12l-1.41 1.41L9 19 21 7l-1.41-1.41z'/></svg>");
+    background-size: 70% 70%;
+    background-position: center;
+    background-repeat: no-repeat;
+    border: 1px solid color-mix(in srgb, var(--nt-color-primary-contrast) 35%, transparent);
+    box-shadow: var(--nt-shadow-sm);
+    pointer-events: none;
+  }
+
+  .asset-item .asset::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(180deg, var(--nt-color-overlay), transparent 32%);
+    opacity: 0;
+    transition:
+      background-color var(--nt-motion-fast) ease,
+      opacity var(--nt-motion-fast) ease;
+  }
+
+  .asset-item .asset .image,
+  .asset-item .asset .image-aspect-ratio {
+    position: absolute;
+    top: 0;
+    width: 100%;
+    height: 100%;
+    background-size: cover;
+    background-position: center;
+    background-repeat: no-repeat;
+    transition:
+      opacity var(--nt-motion-slow) ease,
+      transform var(--nt-motion-slow) ease;
+  }
+
+  .asset-item .asset .image-aspect-ratio {
+    opacity: 0;
+    background-size: contain;
+    background-color: var(--nt-color-surface);
+    will-change: opacity;
+  }
+
+  .asset-item:not(.selected):hover .asset::after {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .asset-item:hover .asset .image,
+  .asset-item:hover .asset .image-aspect-ratio {
+    opacity: 1;
+    transform: scale(1.02);
+  }
+
+  .asset-item svg.placeholder {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    z-index: var(--nt-z-base);
+    color: var(--nt-color-text-secondary);
+    opacity: 0.6;
+    --nt-icon-size: 2.5em;
+  }
+
+  .asset-item p {
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text);
+    line-height: 0.95em;
+    margin: var(--nt-space-micro) 0 var(--nt-space-xs) var(--nt-space-micro);
+  }
+
+  .asset-item .asset-file-stats,
+  .asset-item .asset-caption,
+  .asset-item .asset .asset-favorite {
+    opacity: 0;
+    transition: opacity var(--nt-motion-fast) ease;
+  }
+
+  .asset-item:hover .asset-file-stats,
+  .asset-item:hover .asset-caption,
+  .asset-item:hover .asset::after,
+  .asset-item:focus-visible .asset-file-stats,
+  .asset-item:focus-visible .asset-caption,
+  .asset-item:focus-visible .asset::after,
+  .asset-item:hover .asset .asset-favorite,
+  .asset-item:focus-within .asset .asset-favorite,
+  .asset-item .asset .asset-favorite.is-favorite {
+    opacity: 1;
+  }
+
+  .asset-item .asset-file-stats {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    max-width: 100%;
+    border-radius: var(--nt-radius-xs);
+    overflow: hidden;
+    background-color: var(--nt-color-scrim);
+    backdrop-filter: blur(4px);
+    box-shadow: var(--nt-shadow-sm);
+    pointer-events: none;
+  }
+
+  .asset-item .info {
+    pointer-events: none;
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    letter-spacing: 0.02em;
+    color: var(--nt-color-primary-contrast);
+    margin: 0;
+    padding: var(--nt-space-micro) var(--nt-space-sm);
+    line-height: 1.25;
+    word-break: break-word;
+    width: fit-content;
+  }
+
+  .asset-item .asset-caption {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: var(--nt-z-raised);
+    pointer-events: none;
+    /* Leaves room for the star in the bottom-right corner. */
+    padding: var(--nt-space-xl) var(--nt-space-xxxl) var(--nt-space-sm) var(--nt-space-sm);
+    background: linear-gradient(0deg, var(--nt-color-scrim), transparent);
+  }
+
+  /* A file is known by its name, so its strip is always there, below the art. */
+  .asset-item .asset.has-footer {
+    --asset-footer: var(--nt-space-xxl);
+  }
+
+  .asset-item .asset-art-area {
+    position: absolute;
+    inset: 0 0 var(--asset-footer, 0px) 0;
+  }
+
+  .asset-item .has-footer .asset-caption {
+    opacity: 1;
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-sm);
+    height: var(--nt-space-xxl);
+    box-sizing: border-box;
+    padding: 0 var(--nt-space-sm);
+    background: var(--nt-color-surface);
+    border-top: 1px solid var(--nt-color-divider);
+  }
+
+  .asset-item .has-footer .name {
+    display: flex;
+    flex: 1 1 0;
+    width: auto;
+    min-width: 0;
+    white-space: pre;
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text);
+  }
+
+  .asset-item .name-head {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .asset-item .name-tail {
+    flex-shrink: 0;
+  }
+
+  .asset-item .has-footer .meta {
+    flex: 0 0 auto;
+    width: auto;
+    margin: 0;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .asset-item .name {
+    position: relative;
+    margin: 0;
+    width: 100%;
+    height: auto;
+    /* Clamp to two lines so near-identical names (inpaint-result.png vs
+       inpaint-result-1.png) keep their distinguishing tail instead of being
+       cut to "inpaint-r…" on a single line. */
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    word-break: break-word;
+    background-color: transparent;
+    text-align: left;
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    line-height: 1.25em;
+    /* Fixed light text: the scrim is dark in both schemes. */
+    color: var(--nt-color-primary-contrast);
+  }
+
+  .asset-item .name.large {
+    font-size: var(--nt-font-size-label);
+    line-height: 1.25em;
+    margin-top: 0;
+  }
+
+  .asset-item .meta {
+    position: relative;
+    margin: var(--nt-space-micro) 0 0;
+    width: 100%;
+    text-align: left;
+    font-size: var(--nt-font-size-caption);
+    font-family: var(--nt-font-mono);
+    line-height: 1.2em;
+    color: color-mix(in srgb, var(--nt-color-primary-contrast) 70%, transparent);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .asset-item .filetype {
+    border-top: none !important;
+  }
+
+  .asset-item .filesize {
+    /* Fixed light text: the scrim is dark in both schemes. */
+    color: var(--nt-color-primary-contrast);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+  }
+
+  .asset-item img,
+  .asset-item video:not(.hover-video-preview) {
+    position: absolute;
+    top: 50% !important;
+    left: 50% !important;
+    width: 100%;
+    height: auto;
+    max-height: unset;
+    transform: translate(-50%, -50%);
+    object-fit: cover;
+  }
+
+  .asset-item.text {
+    min-height: 80px;
+  }
+
+  .asset-item .MuiButtonGroup-root {
+    position: absolute;
+    top: 0;
+    right: 0;
+  }
+
+  .asset-item .asset-item-actions button {
+    z-index: var(--nt-z-dropdown);
+    border: 0;
+    min-width: 0;
+    min-height: 0;
+    width: 2em;
+    height: 2em;
+    margin: var(--nt-space-micro);
+    padding: 0 var(--nt-space-micro);
+    border-radius: 0 !important;
+    background-color: transparent;
+  }
+
+  .asset-item .asset-file-status {
+    max-width: 100%;
+    pointer-events: auto;
+  }
+
+  .asset-item .asset-favorite {
+    position: absolute;
+    bottom: calc(var(--asset-footer, 0px) + var(--nt-space-xs));
+    right: var(--nt-space-xs);
+    z-index: var(--nt-z-raised);
+    border-radius: var(--nt-radius-circle);
+    background-color: var(--nt-color-scrim);
+    backdrop-filter: blur(4px);
+  }
+
+  .asset-item .asset-favorite:not(.is-favorite) {
+    color: var(--nt-color-primary-contrast);
+  }
+
+  .asset-item .asset-favorite:hover {
+    background-color: var(--nt-color-scrim-strong);
+  }
+
+  .asset-item .asset-delete-overlay {
+    display: inline-flex;
+    align-items: center;
+    pointer-events: none;
+  }
+
+  .asset-item .asset-delete {
+    pointer-events: none;
+    opacity: 0;
+    border-radius: var(--nt-radius-circle);
+    background-color: color-mix(in srgb, var(--nt-color-scrim-strong) 85%, transparent);
+    color: var(--nt-color-primary-contrast);
+    border: 1px solid color-mix(in srgb, var(--nt-color-primary-contrast) 24%, transparent);
+    box-shadow: var(--nt-shadow-sm);
+    backdrop-filter: blur(4px);
+    transition:
+      opacity var(--nt-motion-fast) ease,
+      background-color var(--nt-motion-fast) ease,
+      transform var(--nt-motion-fast) ease;
+  }
+
+  .asset-item .asset-delete:hover {
+    background-color: var(--nt-color-error);
+    color: var(--nt-color-primary-contrast);
+    border-color: var(--nt-color-error);
+    transform: scale(1.06);
+  }
+
+  .asset-item.selected:hover .asset-delete,
+  .asset-item.selected:focus-within .asset-delete {
+    pointer-events: auto;
+    opacity: 1;
+  }
+
+  /* A phone keeps :hover on the tile it last tapped, which would leave the
+     delete and star buttons live over the thumbnail, so the next tap acts
+     instead of opening. Touch deletes and stars through the long-press
+     context menu, and a starred tile keeps the star as a marker. */
+  @media (pointer: coarse) {
+    .asset-item .asset-delete-overlay {
+      display: none;
+    }
+
+    .asset-item .asset-favorite {
+      pointer-events: none;
+    }
+
+    .asset-item .asset-favorite:not(.is-favorite) {
+      display: none;
+    }
+  }
+
+  .asset-item.image {
+    background: transparent;
+    background-repeat: no-repeat;
+    background-size: cover;
+    overflow: hidden;
+  }
+
+  .asset-item.image img {
+    background-color: var(--nt-color-surface);
+    width: 100%;
+    height: auto;
+    font-size: var(--nt-font-size-caption);
+  }
+
+  /* A drawing keeps its proportions and a margin. The ground is a middle
+     grey, so black line art and white line art both show. */
+  .asset-item.svg .asset .image,
+  .asset-item.svg .asset .image-aspect-ratio {
+    box-sizing: border-box;
+    padding: 12%;
+    background-size: contain;
+    background-origin: content-box;
+    background-color: var(--nt-color-text-secondary);
+  }
+
+  .asset-item::after {
+    content: "";
+    position: absolute;
+    pointer-events: none;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: var(--nt-z-overlay);
+  }
+
+  .asset-item .asset-missing {
+    position: absolute;
+    z-index: var(--nt-z-overlay);
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    padding: var(--nt-space-xxxl);
+    text-align: center;
+    line-height: 1.1em;
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-error);
+    border-bottom: 1px solid var(--nt-color-error);
+    width: 100%;
+    height: 100%;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .asset-item .asset,
+    .asset-item .asset::after,
+    .asset-item .asset .image,
+    .asset-item .asset .image-aspect-ratio,
+    .asset-item .asset-file-stats,
+    .asset-item .asset-caption,
+    .asset-item .asset .asset-favorite,
+    .asset-item .asset-delete {
+      transition: none;
+    }
+
+    .asset-item:hover .asset .image,
+    .asset-item:hover .asset .image-aspect-ratio,
+    .asset-item .asset-delete:hover {
+      transform: none;
+    }
+  }
+}

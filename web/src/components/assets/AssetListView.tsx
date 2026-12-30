@@ -1,5 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import React, { useCallback, useMemo, useRef, useEffect, memo } from "react";
 import { useTranslation } from "react-i18next";
 import { useVirtualizer } from "@tanstack/react-virtual";
@@ -18,9 +16,7 @@ import AssetFileStatus from "./AssetFileStatus";
 import { colorForType } from "../../config/data_types";
 import { useAssetGridStore } from "../../stores/AssetGridStore";
 import { ExpandMoreIcon, VideoFileIcon } from "@nodetool-ai/ui/icons";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { Caption, EmptyState, Text, Box, MediaThumbnail, BORDER_RADIUS, EYEBROW, TYPOGRAPHY, Z_INDEX, getSpacingPx, SPACING, focusRing, selectableRowStyles, selectedRowStyles, ICON_SIZE } from "../ui_primitives";
+import { Caption, EmptyState, Text, Box, MediaThumbnail } from "../ui_primitives";
 import { useSettingsStore } from "../../stores/SettingsStore";
 import { isCoarsePointer } from "../../utils/isCoarsePointer";
 import { useVideoThumbnail } from "../../hooks/useVideoThumbnail";
@@ -38,169 +34,11 @@ interface AssetListViewProps {
 
 const ROW_HEIGHT = 40;
 const TYPE_SECTION_HEIGHT = 36;
+const LIST_OVERSCAN = 10;
 
 type VirtualListItemData =
   | { type: 'header'; key: string; data: { type: string; count: number; isExpanded: boolean } }
   | { type: 'asset'; key: string; data: { asset: Asset } };
-
-const styles = (theme: Theme) =>
-  css({
-    "&": {
-      width: "100%",
-      height: "100%",
-      minHeight: 0
-    },
-    ".asset-list-container": {
-      display: "flex",
-      flexDirection: "column",
-      height: "100%",
-      minHeight: 0
-    },
-    ".asset-list-header": {
-      display: "flex",
-      alignItems: "center",
-      padding: `${getSpacingPx(SPACING.xxxl)} ${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.xl)}`,
-      color: theme.vars.palette.grey[400],
-      fontFamily: theme.fontFamily2,
-      fontSize: theme.fontSizeSmaller,
-      textTransform: "uppercase",
-      position: "sticky",
-      top: 0,
-      zIndex: Z_INDEX.sticky
-    },
-    ".asset-header-icon-space": {
-      width: "32px",
-      marginRight: getSpacingPx(SPACING.lg),
-      flexShrink: 0
-    },
-    ".asset-header-name": {
-      flex: "1 1 200px",
-      minWidth: "150px"
-    },
-    ".asset-header-size": {
-      flex: "0 0 80px",
-      textAlign: "right"
-    },
-    ".asset-header-type": {
-      flex: "0 0 100px",
-      textAlign: "center"
-    },
-    ".asset-header-date": {
-      flex: "0 0 120px",
-      textAlign: "right"
-    },
-    ".asset-list-content": {
-      flex: 1,
-      minHeight: 0,
-      overflow: "auto"
-    },
-    ".asset-virtual-list": {
-      paddingBottom: "14em"
-    },
-    ".asset-content-type-section": {
-      marginBottom: getSpacingPx(SPACING.xl)
-    },
-    ".asset-content-type-header": {
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.sm),
-      padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.xl)}`,
-      marginBottom: getSpacingPx(SPACING.md),
-      backgroundColor: "transparent",
-      borderBottom: `1px solid ${theme.vars.palette.divider}`,
-      cursor: "pointer",
-      userSelect: "none",
-      "&:hover": {
-        backgroundColor: theme.vars.palette.action.hover
-      },
-      "&:focus-visible": focusRing(theme)
-    },
-    ".asset-content-type-title": {
-      ...EYEBROW,
-      color: theme.vars.palette.text.secondary
-    },
-    ".asset-list-item": {
-      display: "flex",
-      alignItems: "center",
-      padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.xl)}`,
-      borderBottom: `1px solid ${theme.vars.palette.divider}`,
-      cursor: "pointer",
-      ...selectableRowStyles(theme),
-      "&.selected": selectedRowStyles(theme)
-    },
-    ".asset-item-thumbnail": {
-      marginRight: getSpacingPx(SPACING.lg),
-      width: "32px",
-      height: "32px",
-      borderRadius: BORDER_RADIUS.sm,
-      backgroundSize: "cover",
-      backgroundPosition: "center",
-      backgroundRepeat: "no-repeat",
-      backgroundColor: theme.vars.palette.background.paper,
-      border: `1px solid ${theme.vars.palette.grey[600]}`,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      overflow: "hidden",
-      flexShrink: 0,
-      position: "relative",
-      "&::after": {
-        content: '""',
-        position: "absolute",
-        top: 0,
-        left: 0,
-        right: 0,
-        bottom: 0,
-        border: `1px solid ${theme.vars.palette.divider}`,
-        borderRadius: BORDER_RADIUS.sm,
-        pointerEvents: "none"
-      }
-    },
-    ".asset-item-thumbnail-fallback": {
-      fontSize: ICON_SIZE.sm,
-      "--nt-icon-size": `${ICON_SIZE.sm}px`,
-      color: theme.vars.palette.text.secondary
-    },
-    ".asset-item-name": {
-      flex: "1 1 200px",
-      minWidth: "150px",
-      ...TYPOGRAPHY.sans.label,
-      userSelect: "none",
-      color: theme.vars.palette.text.primary,
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap"
-    },
-    ".asset-item-status": {
-      flex: "0 0 auto",
-      marginInline: getSpacingPx(SPACING.sm)
-    },
-    ".asset-item-size": {
-      flex: "0 0 80px",
-      textAlign: "right",
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.grey[400]
-    },
-    ".asset-item-type": {
-      flex: "0 0 100px",
-      textAlign: "center",
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.grey[400]
-    },
-    ".asset-item-date": {
-      flex: "0 0 120px",
-      textAlign: "right",
-      fontFamily: theme.fontFamily2,
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.grey[400]
-    },
-    ".asset-item-duration": {
-      fontFamily: theme.fontFamily2,
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.grey[200],
-      marginLeft: getSpacingPx(SPACING.xl)
-    }
-  });
 
 /**
  * One row's preview tile. A component rather than inline JSX because a video
@@ -264,8 +102,6 @@ const AssetListView: React.FC<AssetListViewProps> = ({
   const { t } = useTranslation("translation", {
     keyPrefix: "i18n-next42-assets-grid"
   });
-  const theme = useTheme();
-  const listStyles = useMemo(() => styles(theme), [theme]);
   const assetsOrder = useSettingsStore((state) => state.settings.assetsOrder);
   const { selectedAssetIds, handleSelectAsset, handleDeselectAssets } =
     useAssetSelection(assets);
@@ -373,7 +209,7 @@ const AssetListView: React.FC<AssetListViewProps> = ({
       virtualListItems[index]?.type === "header"
         ? TYPE_SECTION_HEIGHT
         : ROW_HEIGHT,
-    overscan: theme.virtualScroll.overscan.small,
+    overscan: LIST_OVERSCAN,
     getItemKey: (index) => virtualListItems[index]?.key ?? index,
   });
 
@@ -410,11 +246,12 @@ const AssetListView: React.FC<AssetListViewProps> = ({
           }}
         >
           <ExpandMoreIcon
-            sx={{ transform: isExpanded ? "none" : "rotate(-90deg)" }} className="nt-web-asset-list-view-09992f-sx-1"
+            className={`nt-web-asset-list-view-09992f-sx-1${isExpanded ? "" : " is-collapsed"}`}
           />
           <AssetGroupIcon
             group={type}
-            sx={{ color: colorForType(type) }} className="nt-web-asset-list-view-09992f-sx-2"
+            style={{ color: colorForType(type) }}
+            className="nt-web-asset-list-view-09992f-sx-2"
           />
           <Text component="span" className="asset-content-type-title">
             {t(`types.${type}`, { defaultValue: assetTypeLabel(type) })}
@@ -517,7 +354,7 @@ const AssetListView: React.FC<AssetListViewProps> = ({
 
   if (assets.length === 0) {
     return (
-      <Box css={listStyles} className="asset-list-view">
+      <Box className="asset-list-view">
         <EmptyState
           variant="no-data"
           title={t("states.noAssetsToDisplay")}
@@ -528,7 +365,7 @@ const AssetListView: React.FC<AssetListViewProps> = ({
   }
 
   return (
-    <Box css={listStyles} className="asset-list-view">
+    <Box className="asset-list-view">
       <div className="asset-list-container">
         <div className="asset-list-header">
           <div className="asset-header-icon-space"></div>

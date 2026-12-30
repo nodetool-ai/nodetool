@@ -67,8 +67,7 @@ const Picture = ({
 }) => (
   <Box
     className="asset-art-picture nt-web-asset-art-7321de-sx-1"
-    style={{ backgroundImage: `url("${url}")` }}
-    sx={{ backgroundPosition: position }}
+    style={{ backgroundImage: `url("${url}")`, backgroundPosition: position }}
   />
 );
 
@@ -217,7 +216,7 @@ const AssetArt = ({ asset, kind }: AssetArtProps) => {
       className="asset-art nt-web-asset-art-7321de-sx-2"
       data-kind={kind}
       aria-hidden
-      sx={{ background: `linear-gradient(160deg, color-mix(in srgb, ${color} 24%, var(--palette-background-paper)), color-mix(in srgb, ${color} 7%, var(--palette-background-paper)))` }}
+      style={{ "--asset-art-color": color } as React.CSSProperties}
     >
       {!hasBeenInView ? null : Art ? (
         <Art asset={asset} color={color} fallback={fallback} />

@@ -4,7 +4,7 @@ import type { RouterOutputs } from "../../trpc/client";
 import { trpc } from "../../trpc/client";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import useAssets from "../../serverState/useAssets";
-import { AlertBanner, AudioPlayback, AutoGrid, Box, Caption, Checkbox, Dialog, EditorButton, EmptyState, FlexColumn, FlexRow, LoadingSpinner, ResponsiveImage, ScrollArea, SearchInput, SelectField, SPACING, TextLink, ToggleGroup, ToggleOption, TruncatedText, selectableTileStyles, Tooltip, type SelectOption } from "../ui_primitives";
+import { AlertBanner, AudioPlayback, AutoGrid, Box, Caption, Checkbox, Dialog, EditorButton, EmptyState, FlexColumn, FlexRow, LoadingSpinner, ResponsiveImage, ScrollArea, SearchInput, SelectField, SPACING, TextLink, ToggleGroup, ToggleOption, TruncatedText, Tooltip, type SelectOption } from "../ui_primitives";
 import { openverseLicenseLabel } from "../../utils/openverseLicense";
 import "./OpenverseDialog.css";
 
@@ -255,16 +255,7 @@ const OpenverseDialog: React.FC<OpenverseDialogProps> = ({ open, onClose }) => {
                   })}
                   onClick={() => toggle(result.id)}
                   gap={SPACING.xs}
-                  sx={(theme) => ({
-                    ...selectableTileStyles(theme, { selected: isSelected }),
-                    minWidth: 0,
-                    p: SPACING.xs,
-                    bgcolor: "transparent",
-                    color: "text.primary",
-                    font: "inherit",
-                    textAlign: "left",
-                    cursor: "pointer"
-                  })}
+                  className={`openverse-tile openverse-image-tile${isSelected ? " is-selected" : ""}`}
                 >
                   <ResponsiveImage
                     locator={result.thumbnail || result.url}
@@ -294,12 +285,7 @@ const OpenverseDialog: React.FC<OpenverseDialogProps> = ({ open, onClose }) => {
             role="listitem"
             align="center"
             gap={SPACING.sm}
-            sx={(theme) => ({
-              ...selectableTileStyles(theme, {
-                selected: selected.has(result.id)
-              }),
-              p: SPACING.xs
-            })}
+            className={`openverse-tile openverse-audio-tile${selected.has(result.id) ? " is-selected" : ""}`}
           >
             <Checkbox
               checked={selected.has(result.id)}

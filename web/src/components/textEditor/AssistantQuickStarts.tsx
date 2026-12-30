@@ -1,12 +1,8 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import type React from "react";
 import { memo } from "react";
 import { AutoAwesomeIcon, AutoFixHighIcon, DataObjectIcon, NotesIcon, ArticleOutlinedIcon, ChevronRightIcon } from "@nodetool-ai/ui/icons";
 import { useTranslation } from "react-i18next";
-import { MOTION, BORDER_RADIUS, getSpacingPx, SPACING, EYEBROW } from "../ui_primitives";
+import "./AssistantQuickStarts.css";
 
 interface QuickStart {
   icon: React.ReactNode;
@@ -48,101 +44,15 @@ const buildQuickStarts = (
   ];
 };
 
-const styles = (theme: Theme) =>
-  css({
-    display: "flex",
-    flexDirection: "column",
-    gap: getSpacingPx(SPACING.xl),
-    padding: `${getSpacingPx(SPACING.xxl)} ${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.md)}`,
-    ".hero": {
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "center",
-      textAlign: "center",
-      gap: getSpacingPx(SPACING.md)
-    },
-    ".hero-badge": {
-      width: "3em",
-      height: "3em",
-      borderRadius: BORDER_RADIUS.lg,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      color: theme.vars.palette.primary.main,
-      background: `rgba(${theme.vars.palette.primary.mainChannel} / 0.12)`,
-      border: `1px solid rgba(${theme.vars.palette.primary.mainChannel} / 0.25)`,
-      marginBottom: getSpacingPx(SPACING.xs),
-      svg: { fontSize: "1.6em", "--nt-icon-size": "1.6em" }
-    },
-    ".hero-title": {
-      margin: 0,
-      fontSize: "var(--fontSizeBig)",
-      fontWeight: 600,
-      color: theme.vars.palette.text.primary
-    },
-    ".hero-text": {
-      margin: 0,
-      maxWidth: "22em",
-      fontSize: "var(--fontSizeSmall)",
-      lineHeight: 1.5,
-      color: theme.vars.palette.text.secondary
-    },
-    ".quick-label": {
-      ...EYEBROW,
-      color: theme.vars.palette.text.disabled,
-      paddingLeft: getSpacingPx(SPACING.xs)
-    },
-    ".quick-list": {
-      display: "flex",
-      flexDirection: "column",
-      gap: getSpacingPx(SPACING.md)
-    },
-    ".quick-item": {
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.lg),
-      width: "100%",
-      padding: `${getSpacingPx(SPACING.lg)} ${getSpacingPx(SPACING.lg)}`,
-      borderRadius: BORDER_RADIUS.lg,
-      cursor: "pointer",
-      textAlign: "left",
-      color: theme.vars.palette.text.primary,
-      backgroundColor: `rgba(${theme.vars.palette.background.paperChannel} / 0.5)`,
-      border: `1px solid rgba(${theme.vars.palette.common.whiteChannel} / 0.06)`,
-      transition: `all ${MOTION.fast}`,
-      "&:hover": {
-        borderColor: `rgba(${theme.vars.palette.primary.mainChannel} / 0.5)`,
-        backgroundColor: `rgba(${theme.vars.palette.primary.mainChannel} / 0.08)`,
-        transform: "translateX(2px)"
-      },
-      ".quick-icon": {
-        display: "flex",
-        color: theme.vars.palette.primary.light,
-        svg: { fontSize: "var(--fontSizeBig)", "--nt-icon-size": "var(--fontSizeBig)" }
-      },
-      ".quick-text": {
-        flex: 1,
-        fontSize: "var(--fontSizeSmall)",
-        fontWeight: 500
-      },
-      ".quick-arrow": {
-        display: "flex",
-        color: theme.vars.palette.text.disabled,
-        svg: { fontSize: "var(--fontSizeNormal)", "--nt-icon-size": "var(--fontSizeNormal)" }
-      }
-    }
-  });
-
 const AssistantQuickStarts = ({
   propertyName,
   onQuickStart
 }: AssistantQuickStartsProps) => {
-  const theme = useTheme();
   const { t } = useTranslation();
   const quickStarts = buildQuickStarts(propertyName, t);
 
   return (
-    <div className="assistant-quick-starts" css={styles(theme)}>
+    <div className="assistant-quick-starts">
       <div className="hero">
         <div className="hero-badge">
           <AutoAwesomeIcon />

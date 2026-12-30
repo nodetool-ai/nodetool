@@ -17,7 +17,7 @@ import {
   useDesktopUpdateState
 } from "../../hooks/useDesktopUpdateState";
 import ErrorBanner from "../support/ErrorBanner";
-import { Card, CloseButton, EditorButton, FlexColumn, FlexRow, GAP, getSpacingPx, ProgressBar, ScrollArea, SPACING, Text, TextLink } from "../ui_primitives";
+import { Card, CloseButton, EditorButton, FlexColumn, FlexRow, GAP, ProgressBar, ScrollArea, Text, TextLink } from "../ui_primitives";
 import type { AppUpdateState } from "../../window";
 import "./AppUpdateHost.css";
 
@@ -183,10 +183,7 @@ const AppUpdateHost: React.FC = () => {
       aria-label={t("screens4_6.settings.updates.banner.regionLabel")}
       variant="elevated"
       padding="comfortable"
-      sx={{ left: { xs: getSpacingPx(SPACING.lg), sm: "auto" }, right: { xs: getSpacingPx(SPACING.lg), sm: getSpacingPx(SPACING.xl) }, bottom: { xs: getSpacingPx(SPACING.lg), sm: getSpacingPx(SPACING.xl) }, width: { sm: "24rem" }, maxWidth: {
-          xs: `calc(100vw - ${getSpacingPx(SPACING.xxl)})`,
-          sm: `min(24rem, calc(100vw - ${getSpacingPx(SPACING.xxxl)}))`
-        }, maxHeight: `calc(100vh - ${getSpacingPx(SPACING.xxxl)})` }} className="nt-web-app-update-host-07acf9-sx-1"
+      className="nt-web-app-update-host-07acf9-sx-1"
     >
       <FlexColumn gap={GAP.normal} className="nt-web-app-update-host-07acf9-sx-2">
         <FlexRow justify="space-between" align="flex-start" gap={GAP.tight}>
@@ -285,16 +282,7 @@ const AppUpdateHost: React.FC = () => {
               onRetry={handleRetry}
               retryLabel={t("screens4_6.settings.updates.actions.checkAgain")}
               actions={errorDownloadAction}
-              sx={{ "& .MuiAlert-message": {
-                  minWidth: 0,
-                  flex: "1 1 100%"
-                }, "& .MuiAlert-action": {
-                  marginLeft: SPACING.none,
-                  paddingLeft: SPACING.none,
-                  width: "100%",
-                  justifyContent: "flex-end",
-                  flexWrap: "wrap"
-                } }} className="nt-web-app-update-host-07acf9-sx-5"
+              className="nt-web-app-update-host-07acf9-sx-5"
             >
               {t(getUpdateErrorMessageKey(state.errorCode))}
             </ErrorBanner>

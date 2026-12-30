@@ -1,6 +1,11 @@
 @layer nt.editors {
   .nt-web-audio-controls-894717-sx-1 {
     row-gap: var(--nt-space-micro);
+    padding-top: var(--nt-space-xs);
+  }
+
+  .nt-web-audio-controls-894717-sx-1[data-size="large"] {
+    padding-top: var(--nt-space-md);
   }
 
   .nt-web-audio-controls-894717-sx-2 {
@@ -8,14 +13,35 @@
     background-color: var(--nt-color-primary);
     color: var(--nt-color-primary-contrast);
   }
+
   .nt-web-audio-controls-894717-sx-2:hover {
-    background-color: primary.dark;
+    background-color: var(--palette-primary-dark, var(--nt-color-primary));
     color: var(--nt-color-primary-contrast);
+  }
+
+  .nt-web-audio-controls-894717-sx-1 .audio-time {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.4;
+    white-space: nowrap;
+  }
+
+  .nt-web-audio-controls-894717-sx-1[data-size="large"] .audio-time {
+    font-size: var(--nt-font-size-label);
   }
 
   .nt-web-audio-controls-894717-sx-3 {
     flex: 1 1 0;
     color: var(--nt-color-text-secondary);
+    min-width: 40px;
+    max-width: 160px;
+    margin-inline: var(--nt-space-md);
+  }
+
+  .nt-web-audio-controls-894717-sx-1[data-size="large"] .nt-web-audio-controls-894717-sx-3 {
+    min-width: 160px;
+    max-width: 240px;
   }
 
   .nt-web-audio-controls-894717-sx-4 {

@@ -1,8 +1,7 @@
 import React, { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { DownloadIcon, CheckCircleIcon } from "@nodetool-ai/ui/icons";
-import { Box, Caption, Chip, EditorButton, FlexColumn, FlexRow, Text, Tooltip, SPACING, createPadding } from "../../ui_primitives";
+import { Box, Caption, Chip, EditorButton, FlexColumn, FlexRow, Text, Tooltip, SPACING } from "../../ui_primitives";
 import { useModelDownloadStore } from "../../../stores/ModelDownloadStore";
 import { DownloadProgress } from "../DownloadProgress";
 import {
@@ -33,7 +32,6 @@ const OnboardingModelRow: React.FC<OnboardingModelRowProps> = ({
   onDownload
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const downloadId = entry.model.repo_id || entry.model.id;
   const download = useModelDownloadStore((state) => state.downloads[downloadId]);
   const engine = getEngine(entry.engine);
@@ -45,7 +43,7 @@ const OnboardingModelRow: React.FC<OnboardingModelRowProps> = ({
   return (
     <FlexColumn
       gap={SPACING.xs}
-      sx={{ padding: createPadding(theme, SPACING.lg, SPACING.xl), border: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.paper }} className="nt-web-onboarding-model-row-e251c4-sx-1"
+      className="nt-web-onboarding-model-row-e251c4-sx-1"
     >
       <FlexRow gap={SPACING.md} align="flex-start" justify="space-between">
         <FlexColumn gap={SPACING.micro} className="nt-web-onboarding-model-row-e251c4-sx-2">
@@ -89,7 +87,7 @@ const OnboardingModelRow: React.FC<OnboardingModelRowProps> = ({
           {downloaded ? (
             <FlexRow gap={SPACING.micro} align="center">
               <CheckCircleIcon
-                sx={{ color: theme.vars.palette.success.main }} className="nt-web-onboarding-model-row-e251c4-sx-9"
+                className="nt-web-onboarding-model-row-e251c4-sx-9"
               />
               <Caption color="secondary">{t("i18n-next33.models.installed")}</Caption>
             </FlexRow>

@@ -3,6 +3,11 @@
     overflow: hidden;
   }
 
+  .nt-entity-picker-card-selected {
+    border-color: var(--nt-color-primary);
+    box-shadow: 0 0 0 1px var(--nt-color-primary);
+  }
+
   .nt-web-entity-picker-d16878-sx-2 {
     width: 100%;
     aspect-ratio: 1 / 1;

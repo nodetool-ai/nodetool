@@ -1,10 +1,7 @@
-import { useTheme } from "@mui/material/styles";
-
 import React, { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useBreakpointDown } from "@nodetool-ai/ui";
 import { isProduction } from "../../../lib/env";
-import type { PopoverOrigin } from "@mui/material";
-import { useMediaQuery } from "../../../hooks/useMediaQuery";
 import {
   Tooltip,
   Caption,
@@ -125,11 +122,15 @@ interface ModelMenuBaseProps<TModel extends ModelSelectorModel> {
   localCapabilities?: readonly string[];
 }
 
+interface PopoverOrigin {
+  vertical: "top" | "center" | "bottom" | number;
+  horizontal: "left" | "center" | "right" | number;
+}
+
 const EMPTY_MODELS: never[] = [];
 
 const POPOVER_WIDTH = 640;
 const POPOVER_HEIGHT = 560;
-const SIDEBAR_WIDTH = 176;
 
 const modelKey = (model: ModelSelectorModel): string =>
   `${model.provider ?? ""}:${model.id ?? ""}`;
@@ -176,10 +177,9 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
     isLoading: isLoading || isFetching
   });
   const isError = !!fetchedError;
-  const theme = useTheme();
   // Below `sm` the 640x560 popover no longer fits, so the menu takes over the
   // whole viewport and the provider rail becomes a horizontal strip.
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const isMobile = useBreakpointDown("sm");
 
   const setSearch = storeHook((s) => s.setSearch);
   const search = storeHook((s) => s.search);
@@ -720,9 +720,7 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
       className="nt-web-model-menu-dialog-base-496d4a-sx-1"
     >
       {modelPacks.length > 0 && (
-        <Box
-          sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-model-menu-dialog-base-496d4a-sx-2"
-        >
+        <Box className="nt-web-model-menu-dialog-base-496d4a-sx-2">
           {modelPacks.map((pack) => (
             <ModelPackCard
               key={pack.id}
@@ -790,7 +788,7 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
     <FlexColumn className="nt-web-model-menu-dialog-base-496d4a-sx-3">
       <Box
         onClickCapture={handleRailClickCapture}
-        sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-model-menu-dialog-base-496d4a-sx-4"
+        className="nt-web-model-menu-dialog-base-496d4a-sx-4"
       >
         {providerRail}
       </Box>
@@ -800,7 +798,7 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
     <FlexRow className="nt-web-model-menu-dialog-base-496d4a-sx-3">
       <FlexColumn
         onClickCapture={handleRailClickCapture}
-        sx={{ width: SIDEBAR_WIDTH, borderRight: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-model-menu-dialog-base-496d4a-sx-5"
+        className="nt-web-model-menu-dialog-base-496d4a-sx-5"
       >
         {providerRail}
       </FlexColumn>
@@ -826,9 +824,6 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
         paper: {
           // The picker is a menu with a search box, so it keeps the
           // Popover's menu surface. Full screen on a phone drops the frame.
-          sx: isMobile
-            ? { borderRadius: 0, border: 0, boxShadow: "none" }
-            : undefined,
           style: {
             width: isMobile ? "100vw" : `${POPOVER_WIDTH}px`,
             height: isMobile ? "100dvh" : `${POPOVER_HEIGHT}px`,
@@ -840,7 +835,8 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
             paddingTop: isMobile ? "env(safe-area-inset-top, 0px)" : undefined,
             paddingBottom: isMobile
               ? "env(safe-area-inset-bottom, 0px)"
-              : undefined
+              : undefined,
+            ...(isMobile ? { borderRadius: 0, border: 0, boxShadow: "none" } : undefined)
           }
         }
       }}
@@ -850,7 +846,7 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
           gap={SPACING.md}
           align="center"
           justify="space-between"
-          sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-model-menu-dialog-base-496d4a-sx-6"
+          className="nt-web-model-menu-dialog-base-496d4a-sx-6"
         >
           <Text weight={500} truncate>
             {dialogTitle}
@@ -868,7 +864,7 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
       <FlexRow
         gap={SPACING.xs}
         align="center"
-        sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-model-menu-dialog-base-496d4a-sx-6"
+        className="nt-web-model-menu-dialog-base-496d4a-sx-6"
       >
         <Box className="nt-web-model-menu-dialog-base-496d4a-sx-7">
           <SearchInput
@@ -899,7 +895,7 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
         <FlexRow
           gap={SPACING.md}
           align="center"
-          sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-model-menu-dialog-base-496d4a-sx-8"
+          className="nt-web-model-menu-dialog-base-496d4a-sx-8"
         >
           {(isLoading || isFetching) && (
             <LoadingSpinner
@@ -952,21 +948,6 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
           type="button"
           className="model-menu__add-key nt-web-model-menu-dialog-base-496d4a-sx-11"
           onClick={() => handleConnectProvider(null)}
-          sx={{
-            display: "flex",
-            alignItems: "center",
-            width: "100%",
-            border: "none",
-            background: "transparent",
-            textAlign: "left",
-            fontFamily: "inherit",
-            color: "inherit",
-            cursor: "pointer",
-            borderBottom: `1px solid ${theme.vars.palette.divider}`,
-            "&:hover": {
-              backgroundColor: theme.vars.palette.action.hover
-            }
-          }}
         >
           <KeyIcon fontSize="small" className="nt-web-model-menu-dialog-base-496d4a-sx-12" />
           <FlexColumn className="nt-web-model-menu-dialog-base-496d4a-sx-13">
@@ -982,7 +963,7 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
       <FlexRow
         justify="space-between"
         align="center"
-        sx={{ borderTop: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-model-menu-dialog-base-496d4a-sx-15"
+        className="nt-web-model-menu-dialog-base-496d4a-sx-15"
       >
         <Caption className="nt-web-model-menu-dialog-base-496d4a-sx-14">{t("screen_modelMenu.missingProvider")}</Caption>
         <EditorButton

@@ -8,7 +8,6 @@ import { Asset, AssetWithPath } from "../../../stores/ApiTypes";
 import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
 import { useAssetProjectScope } from "../../../hooks/assets/useAssetProjectScope";
 import { FlexColumn } from "../../ui_primitives";
-import { useTheme } from "@mui/material/styles";
 import "./AssetFilesPanel.css";
 
 interface AssetFilesPanelProps {
@@ -93,14 +92,12 @@ const AssetFilesPanel: React.FC<AssetFilesPanelProps> = ({
     ]
   );
 
-  const theme = useTheme();
-
   return (
     <FlexColumn
       fullHeight
-      sx={{ backgroundColor: compactDrawer
-          ? "transparent"
-          : theme.vars.palette.c_editor_bg_color }} className="nt-web-asset-files-panel-a9da0f-sx-1"
+      className={`nt-web-asset-files-panel-a9da0f-sx-1 ${
+        compactDrawer ? "asset-files-panel-compact" : "asset-files-panel-default"
+      }`}
     >
       <FlexColumn
         className={`asset-content-wrapper ${

@@ -9,10 +9,12 @@
   }
 
   .nt-web-effects-gallery-4ca3fb-sx-3 {
+    width: 320px;
     max-width: 100%;
   }
 
   .nt-web-effects-gallery-4ca3fb-sx-4 {
     flex: 1;
+    min-width: min(100%, 320px);
   }
 }

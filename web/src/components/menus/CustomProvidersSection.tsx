@@ -1,7 +1,6 @@
 import { memo, useCallback, useState, type ChangeEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useTheme } from "@mui/material/styles";
 import { AddOutlinedIcon as AddIcon, DeleteOutlineIcon as DeleteIcon, HubIcon } from "@nodetool-ai/ui/icons";
 import {
   customProviderBaseUrlError,
@@ -76,7 +75,6 @@ const ProviderRow = memo(function ProviderRow({
   testResult: TestResult | null;
 }) {
   const { t, i18n } = useTranslation();
-  const theme = useTheme();
   const handleEdit = useCallback(() => onEdit(provider), [onEdit, provider]);
   const handleDelete = useCallback(() => onDelete(provider), [onDelete, provider]);
   const handleTest = useCallback(() => onTest(provider), [onTest, provider]);
@@ -90,16 +88,16 @@ const ProviderRow = memo(function ProviderRow({
       variant="outlined"
       padding="spacious"
       radius="lg"
-      sx={{ flexDirection: { xs: "column", sm: "row" }, alignItems: { xs: "stretch", sm: "center" }, gap: theme.spacing(SPACING.lg), border: `1px solid ${theme.vars.palette.divider}`, "&:hover": { borderColor: theme.vars.palette.divider } }} className="nt-web-custom-providers-section-d7a8e5-sx-1"
+      className="nt-web-custom-providers-section-d7a8e5-sx-1"
     >
       <FlexRow align="flex-start" gap={SPACING.lg} className="nt-web-custom-providers-section-d7a8e5-sx-2">
         <FlexRow
           align="center"
           justify="center"
-          sx={{ backgroundColor: theme.vars.palette.background.default }} className="nt-web-custom-providers-section-d7a8e5-sx-3"
+          className="nt-web-custom-providers-section-d7a8e5-sx-3"
         >
           <HubIcon
-            sx={{ color: theme.vars.palette.text.secondary }} className="nt-web-custom-providers-section-d7a8e5-sx-4"
+            className="nt-web-custom-providers-section-d7a8e5-sx-4"
           />
         </FlexRow>
         <FlexColumn className="nt-web-custom-providers-section-d7a8e5-sx-2" gap={SPACING.xs}>
@@ -156,7 +154,7 @@ const ProviderRow = memo(function ProviderRow({
         align="center"
         gap={SPACING.md}
         wrap
-        sx={{ justifyContent: { xs: "flex-start", sm: "flex-end" } }} className="nt-web-custom-providers-section-d7a8e5-sx-7"
+        className="nt-web-custom-providers-section-d7a8e5-sx-7"
       >
         <EditorButton
           density="compact"

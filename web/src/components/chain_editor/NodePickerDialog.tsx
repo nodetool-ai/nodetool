@@ -5,7 +5,6 @@
 
 import React, { useState, useMemo, useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 
 import { BORDER_RADIUS, SPACING, getSpacingPx, Box, Dialog, EmptyState, FlexColumn, Text, TextInput, HighlightText } from "../ui_primitives";
 import { SearchIcon } from "@nodetool-ai/ui/icons";
@@ -26,13 +25,14 @@ interface NodePickerDialogProps {
   onClose: () => void;
 }
 
+const VIRTUAL_OVERSCAN_SMALL = 10;
+
 export const NodePickerDialog: React.FC<NodePickerDialogProps> = ({
   open,
   onSelect,
   onClose
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const [searchQuery, setSearchQuery] = useState("");
   const autoFocusEnabled = useAutoFocusEnabled();
   const allMetadata = useMetadataStore((s) => s.metadata);
@@ -83,7 +83,7 @@ export const NodePickerDialog: React.FC<NodePickerDialogProps> = ({
     count: searchResults.length,
     getScrollElement: () => listScrollRef.current,
     estimateSize: () => ROW_HEIGHT,
-    overscan: theme.virtualScroll.overscan.small
+    overscan: VIRTUAL_OVERSCAN_SMALL
   });
 
   return (
@@ -108,9 +108,7 @@ export const NodePickerDialog: React.FC<NodePickerDialogProps> = ({
           slotProps={{
             input: {
               startAdornment: (
-                <SearchIcon
-                  sx={{ color: theme.vars.palette.text.secondary }} className="nt-web-node-picker-dialog-b057ea-sx-2"
-                />
+                <SearchIcon className="nt-web-node-picker-dialog-b057ea-sx-2" />
               )
             }
           }}
@@ -184,6 +182,7 @@ export const NodePickerDialog: React.FC<NodePickerDialogProps> = ({
                     return (
                       <div
                         key={vi.key}
+                        className="nt-node-picker-result-row"
                         style={{
                           position: "absolute",
                           top: 0,
@@ -206,13 +205,6 @@ export const NodePickerDialog: React.FC<NodePickerDialogProps> = ({
                         onKeyDown={(e) => {
                           if (e.key === "Enter" || e.key === " ")
                             handleSelect(node);
-                        }}
-                        onMouseEnter={(e) => {
-                          e.currentTarget.style.backgroundColor =
-                            theme.vars.palette.action.hover;
-                        }}
-                        onMouseLeave={(e) => {
-                          e.currentTarget.style.backgroundColor = "transparent";
                         }}
                       >
                         <Text size="small" weight={500} component="span">

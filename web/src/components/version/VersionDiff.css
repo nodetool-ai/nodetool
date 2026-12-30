@@ -30,6 +30,14 @@
     margin-bottom: var(--nt-space-micro);
   }
 
+  .nt-version-diff-item--added {
+    background-color: color-mix(in srgb, var(--nt-color-success) 10%, transparent);
+  }
+
+  .nt-version-diff-item--removed {
+    background-color: color-mix(in srgb, var(--nt-color-error) 10%, transparent);
+  }
+
   .nt-web-version-diff-f099f4-sx-7 {
     background-color: color-mix(in srgb, var(--nt-color-warning) 10%, transparent);
     margin-bottom: var(--nt-space-micro);

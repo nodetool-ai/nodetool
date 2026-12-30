@@ -12,7 +12,6 @@ import {
   Tooltip,
   BORDER_RADIUS,
   SPACING,
-  selectableTileStyles,
   type StatusPillTone
 } from "../../ui_primitives";
 import { ImageOutlinedIcon, MovieOutlinedIcon, AudiotrackOutlinedIcon, AutoAwesomeOutlinedIcon, ErrorOutlineIcon, StopIcon } from "@nodetool-ai/ui/icons";
@@ -215,12 +214,11 @@ const GenerationTile = memo(function GenerationTile({
       }
       onClick={source ? handleOpen : undefined}
       onKeyDown={source ? handleKeyDown : undefined}
-      sx={(theme) => ({
-        ...selectableTileStyles(theme),
-        p: SPACING.xs,
-        minWidth: 0,
-        cursor: source ? "pointer" : "default"
-      })}
+      className={
+        source
+          ? "nt-web-generation-tile-root nt-web-generation-tile-clickable"
+          : "nt-web-generation-tile-root"
+      }
     >
       <Box className="nt-web-generation-tile-0bd004-sx-1">
         {thumbnail}

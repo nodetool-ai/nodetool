@@ -154,7 +154,8 @@ const DocumentCover = ({ source, icon }: DocumentCoverProps) => {
         align="center"
         justify="center"
         fullHeight
-        sx={{ color }} className="nt-web-document-cover-5577be-sx-2"
+        style={{ color }}
+        className="nt-web-document-cover-5577be-sx-2"
       >
         {icon}
       </FlexRow>
@@ -165,7 +166,10 @@ const DocumentCover = ({ source, icon }: DocumentCoverProps) => {
     <Box
       ref={ref}
       aria-hidden
-      sx={{ background: `linear-gradient(135deg, color-mix(in srgb, ${color} 18%, var(--palette-background-default)), var(--palette-background-default))`, backgroundClip: "padding-box" }} className="nt-web-document-cover-5577be-sx-3"
+      style={{
+        background: `linear-gradient(135deg, color-mix(in srgb, ${color} 18%, var(--nt-color-bg)), var(--nt-color-bg))`
+      }}
+      className="nt-web-document-cover-5577be-sx-3"
     >
       {hasBeenInView ? coverOf(source, placeholder) : null}
     </Box>

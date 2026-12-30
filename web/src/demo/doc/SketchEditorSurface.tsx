@@ -14,11 +14,11 @@
  * pointer, and history machinery has nothing to drive it here. The panel
  * callbacks are no-ops for the same reason — nothing in a replay clicks them.
  */
-import React, { useEffect, useLayoutEffect, useMemo, useState } from "react";
-import { useTheme } from "@mui/material/styles";
+import React, { useEffect, useLayoutEffect, useState } from "react";
 import { EditorLocaleProvider } from "@nodetool-ai/editor-kit/locale";
 import { sketchLocale } from "@nodetool-ai/sketch-editor";
 import { Box } from "../../components/ui_primitives";
+import "./SketchEditorSurface.css";
 
 import {
   ConnectedLayersPanel,
@@ -110,7 +110,6 @@ export function SketchEditorSurface({
   doc,
   ariaLabel
 }: SketchEditorSurfaceProps): React.JSX.Element {
-  const theme = useTheme();
   const [instance] = useState(createSketchInstance);
 
   // Seed before paint, the way the other two players seek.
@@ -125,36 +124,15 @@ export function SketchEditorSurface({
     [instance]
   );
 
-  const canvasStyle = useMemo(
-    () => ({
-      flex: 1,
-      minWidth: 0,
-      display: "flex",
-      padding: theme.spacing(1),
-      backgroundColor: theme.vars.palette.background.default
-    }),
-    [theme]
-  );
-
   return (
     // `active={false}`: a replay must never take over the imperative statics
     // (keyboard shortcuts, save) from a real editor mounted alongside it.
     <EditorLocaleProvider {...sketchLocale}>
     <SketchProvider instance={instance} active={false}>
-      <div
-        data-demo-sketch-editor
-        style={{
-          display: "flex",
-          flexDirection: "column",
-          width: "100%",
-          height: "100%",
-          overflow: "hidden",
-          backgroundColor: theme.vars.palette.background.default
-        }}
-      >
-        <div style={{ display: "flex", flex: 1, minHeight: 0 }}>
+      <div data-demo-sketch-editor className="nt-demo-sketch-editor">
+        <div className="nt-demo-sketch-editor-body">
           <ConnectedToolbar />
-          <div data-focus-id="sketch-canvas" style={canvasStyle}>
+          <div data-focus-id="sketch-canvas" className="nt-demo-sketch-editor-canvas">
             <SketchRenderer
               document={doc.document}
               showDimensions

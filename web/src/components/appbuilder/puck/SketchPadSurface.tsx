@@ -65,7 +65,6 @@ const MAX_STROKE_SIZE = 96;
 const FLATTEN_DELAY_MS = 200;
 
 const SWATCH_SIZE = 16;
-const SIZE_SLIDER_WIDTH = 96;
 
 interface PadToolbarProps {
   onUndo: () => void;
@@ -158,7 +157,7 @@ const PadToolbar: React.FC<PadToolbarProps> = ({ onUndo, onRedo, onClear }) => {
           onChange={(_, next) =>
             setSize(Array.isArray(next) ? next[0] : next)
           }
-          sx={{ width: SIZE_SLIDER_WIDTH }} className="nt-web-sketch-pad-surface-b14e29-sx-2"
+          className="nt-web-sketch-pad-surface-b14e29-sx-2"
         />
       ) : null}
 
@@ -308,7 +307,8 @@ const PadSurface: React.FC<SketchPadWidgetProps> = (props) => {
       {props.label ? <Caption color="secondary">{props.label}</Caption> : null}
       <FlexColumn
         fullWidth
-        sx={{ opacity: props.disabled ? 0.6 : 1 }} className="nt-web-sketch-pad-surface-b14e29-sx-4"
+        data-disabled={props.disabled ? "true" : undefined}
+        className="nt-web-sketch-pad-surface-b14e29-sx-4"
       >
         <PadToolbar
           onUndo={handleUndo}
@@ -316,7 +316,9 @@ const PadSurface: React.FC<SketchPadWidgetProps> = (props) => {
           onClear={handleClear}
         />
         <Box
-          sx={{ height, pointerEvents: interactive ? "auto" : "none" }} className="nt-web-sketch-pad-surface-b14e29-sx-5"
+          data-interactive={interactive ? "true" : "false"}
+          style={{ height }}
+          className="nt-web-sketch-pad-surface-b14e29-sx-5"
         >
           <SketchCanvasPane
             canvasReady={session.canvasReady}

@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router-dom";
@@ -10,7 +9,7 @@ import { creationProjectId, useWorkspaceTabsStore } from "../../stores/Workspace
 import useOnboardingStore from "../../stores/OnboardingStore";
 import { AutoGrid, EditorButton, EmptyState, LoadingSpinner, VideoPlayer } from "../ui_primitives";
 import { NO_EXAMPLE_NEEDS } from "../../utils/exampleNeeds";
-import { DashboardSectionHeader, useSectionWrap } from "./dashboardChrome";
+import { DashboardSectionHeader, SECTION_WRAP_CLASS } from "./dashboardChrome";
 import ExampleNeedsPill from "./ExampleNeedsPill";
 import "./DashboardExampleTimelines.css";
 
@@ -49,7 +48,6 @@ const TimelineCard = memo(function TimelineCard({ timeline, installing, onInstal
 
 const DashboardExampleTimelines = () => {
   const { t } = useTranslation();
-  const sectionWrap = useSectionWrap();
   const navigate = useNavigate();
   const openTab = useWorkspaceTabsStore((state) => state.openTab);
   const addNotification = useNotificationStore((state) => state.addNotification);
@@ -73,7 +71,7 @@ const DashboardExampleTimelines = () => {
   const timelines = data ?? [];
   return (
     <section className="nt-web-dashboard-example-timelines-b964d9-styles" aria-label={t("pass3_17.timelines.ariaLabel")}>
-      <div css={sectionWrap}>
+      <div className={SECTION_WRAP_CLASS}>
         <DashboardSectionHeader title={t("pass3_17.timelines.sectionTitle")} count={t("pass3_17.timelines.count", { count: timelines.length })} />
         <p className="timeline-lede">{t("pass3_17.timelines.lede")}</p>
         {isLoading ? (

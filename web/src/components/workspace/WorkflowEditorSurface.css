@@ -4,6 +4,7 @@
     flex-shrink: 0;
     align-self: center;
     box-sizing: border-box;
+    width: calc(100% - var(--nt-space-xs));
     max-width: 720px;
     margin-top: var(--nt-space-md);
     margin-bottom: var(--nt-space-md);

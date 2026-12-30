@@ -8,7 +8,6 @@
  * and found no way from a connected ComfyUI to making something (I3).
  */
 import { memo, useCallback, useEffect, useState } from "react";
-import { useTheme } from "@mui/material/styles";
 import { useQueryClient } from "@tanstack/react-query";
 import { CheckCircleRoundedIcon, ErrorOutlineRoundedIcon, HubOutlinedIcon } from "@nodetool-ai/ui/icons";
 
@@ -39,7 +38,6 @@ interface ComfyServerStatusLineProps {
  */
 export const ComfyServerStatusLine: React.FC<ComfyServerStatusLineProps> = memo(
   function ComfyServerStatusLine({ onStarted }) {
-    const theme = useTheme();
     const { data, error, isFetching, refetch, serverUrl } = useComfyServerStatus();
     const target = useRemoteSettingsStore((s) => s.getSettingValue("COMFY_TARGET") ?? "");
     const updateSettings = useRemoteSettingsStore((s) => s.updateSettings);
@@ -70,7 +68,7 @@ export const ComfyServerStatusLine: React.FC<ComfyServerStatusLineProps> = memo(
       return (
         <FlexRow role="status" aria-live="polite" gap={SPACING.sm} align="flex-start">
           <ErrorOutlineRoundedIcon
-            sx={{ color: theme.vars.palette.error.main }} className="nt-web-local-comfy-connect-d5b221-sx-1"
+            className="nt-web-local-comfy-connect-d5b221-sx-1 nt-comfy-icon--error"
           />
           <FlexColumn gap={SPACING.xs} className="nt-web-local-comfy-connect-d5b221-sx-2">
             <Caption color="error">{error.message}</Caption>
@@ -95,7 +93,7 @@ export const ComfyServerStatusLine: React.FC<ComfyServerStatusLineProps> = memo(
     return (
       <FlexRow role="status" aria-live="polite" gap={SPACING.sm} align="flex-start" wrap>
         <CheckCircleRoundedIcon
-          sx={{ color: theme.vars.palette.success.main }} className="nt-web-local-comfy-connect-d5b221-sx-1"
+          className="nt-web-local-comfy-connect-d5b221-sx-1 nt-comfy-icon--success"
         />
         <FlexColumn gap={SPACING.micro} className="nt-web-local-comfy-connect-d5b221-sx-4">
           <Text size="small">Connected to {describeComfyServer(data)}</Text>
@@ -131,7 +129,6 @@ interface LocalComfyConnectProps {
  * it and selects the server as the Comfy target, and the server's answer.
  */
 const LocalComfyConnect: React.FC<LocalComfyConnectProps> = ({ onStarted }) => {
-  const theme = useTheme();
   const queryClient = useQueryClient();
   const savedUrl = useRemoteSettingsStore((s) => s.getSettingValue("COMFY_SERVER_URL") ?? "");
   const fetchSettings = useRemoteSettingsStore((s) => s.fetchSettings);
@@ -176,15 +173,15 @@ const LocalComfyConnect: React.FC<LocalComfyConnectProps> = ({ onStarted }) => {
       component="article"
       aria-label="ComfyUI on this computer"
       gap={SPACING.md}
-      sx={{ backgroundColor: theme.vars.palette.background.paper }} className="nt-web-local-comfy-connect-d5b221-sx-6"
+      className="nt-web-local-comfy-connect-d5b221-sx-6"
     >
       <FlexRow align="center" gap={SPACING.lg}>
         <FlexRow
           align="center"
           justify="center"
-          sx={{ backgroundColor: theme.vars.palette.background.default }} className="nt-web-local-comfy-connect-d5b221-sx-7"
+          className="nt-web-local-comfy-connect-d5b221-sx-7"
         >
-          <HubOutlinedIcon sx={{ color: theme.vars.palette.text.secondary }} />
+          <HubOutlinedIcon className="nt-comfy-icon--muted" />
         </FlexRow>
         <FlexColumn gap={SPACING.micro} className="nt-web-local-comfy-connect-d5b221-sx-2">
           <Text>ComfyUI on this computer</Text>

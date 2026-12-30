@@ -40,7 +40,7 @@ export const SketchPadWidget: React.FC<SketchPadWidgetProps> = (props) => (
         align="center"
         justify="center"
         fullWidth
-        sx={{ height: clampPadSide(props.height, DEFAULT_PAD_HEIGHT) }} className="nt-web-sketch-pad-widget-c1d88e-sx-1"
+        style={{ height: clampPadSide(props.height, DEFAULT_PAD_HEIGHT) }} className="nt-web-sketch-pad-widget-c1d88e-sx-1"
       >
         <LoadingSpinner size="small" text="Loading pad" />
       </FlexColumn>

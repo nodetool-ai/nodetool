@@ -6,7 +6,6 @@
 
 import React, { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { SaveOutlinedIcon, AccountTreeOutlinedIcon } from "@nodetool-ai/ui/icons";
 import {
   FlexRow,
@@ -32,7 +31,6 @@ interface ChainEditorProps {
 }
 
 export const ChainEditor: React.FC<ChainEditorProps> = ({ onSave }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
@@ -103,12 +101,12 @@ export const ChainEditor: React.FC<ChainEditorProps> = ({ onSave }) => {
   }, [chain]);
 
   return (
-    <FlexColumn fullHeight fullWidth sx={{ backgroundColor: theme.vars.palette.background.default }}>
+    <FlexColumn fullHeight fullWidth className="nt-chain-editor-root">
       <FlexRow
         gap={SPACING.sm}
         align="center"
         padding={SPACING.sm}
-        sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.paper }} className="nt-web-chain-editor-bcd4eb-sx-1"
+        className="nt-web-chain-editor-bcd4eb-sx-1"
       >
         <TextInput
           size="small"
@@ -116,7 +114,7 @@ export const ChainEditor: React.FC<ChainEditorProps> = ({ onSave }) => {
           value={workflowName}
           onChange={(e) => setWorkflowName(e.target.value)}
           placeholder={t("pass3_0.chainEditor.workflowNamePlaceholder")}
-          slotProps={{ input: { disableUnderline: true, sx: { fontWeight: 600, fontSize: theme.fontSizeNormal } } }}
+          slotProps={{ input: { disableUnderline: true, className: "nt-chain-editor-title-input" } }}
           className="nt-web-chain-editor-bcd4eb-sx-2"
         />
         <ToolbarIconButton
@@ -126,7 +124,7 @@ export const ChainEditor: React.FC<ChainEditorProps> = ({ onSave }) => {
           onClick={handleSave}
           loading={saving}
           icon={<SaveOutlinedIcon size="lg" />}
-          sx={{ color: theme.vars.palette.text.secondary }}
+          className="nt-chain-editor-save-btn"
         />
       </FlexRow>
 
@@ -146,9 +144,7 @@ export const ChainEditor: React.FC<ChainEditorProps> = ({ onSave }) => {
         </Box>
       )}
 
-      <Box
-        sx={{ px: { xs: SPACING.sm, sm: SPACING.md }, py: SPACING.xs }} className="nt-web-chain-editor-bcd4eb-sx-4"
-      >
+      <Box className="nt-web-chain-editor-bcd4eb-sx-4">
         {chain.length === 0 ? (
           <FlexColumn align="center" justify="center" className="nt-web-chain-editor-bcd4eb-sx-5">
             <EmptyState

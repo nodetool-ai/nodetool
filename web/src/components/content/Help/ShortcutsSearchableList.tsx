@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { SxProps, Theme } from "@mui/material/styles";
-import { Caption, EmptyState, FlexColumn, FlexRow, SectionHeader, Text, TextInput, Box } from "../../ui_primitives";
+import { Caption, EmptyState, FlexColumn, FlexRow, SectionHeader, Text, TextInput, Box, cn } from "../../ui_primitives";
 import {
   getShortcutTooltip,
   SHORTCUT_CATEGORIES,
@@ -17,10 +16,10 @@ interface ShortcutsSearchableListProps {
   shortcuts: readonly Shortcut[];
   /** Catalog for resolving shortcut slugs in combo tooltips (defaults to `shortcuts`). */
   tooltipCatalog?: readonly Shortcut[];
-  /** Extra styles on the outer column wrapper. */
-  rootSx?: SxProps<Theme>;
-  /** Styles on the scrollable list region (e.g. maxHeight in compact layouts). */
-  scrollSx?: SxProps<Theme>;
+  /** Extra class name on the outer column wrapper. */
+  rootClassName?: string;
+  /** Extra class name on the scrollable list region (e.g. maxHeight in compact layouts). */
+  scrollClassName?: string;
   /** Search field placeholder override. */
   searchPlaceholder?: string;
 }
@@ -31,8 +30,8 @@ interface ShortcutsSearchableListProps {
 export const ShortcutsSearchableList: React.FC<ShortcutsSearchableListProps> = ({
   shortcuts,
   tooltipCatalog,
-  rootSx,
-  scrollSx,
+  rootClassName,
+  scrollClassName,
   searchPlaceholder
 }) => {
   const { t } = useTranslation();
@@ -67,10 +66,7 @@ export const ShortcutsSearchableList: React.FC<ShortcutsSearchableListProps> = (
 
   return (
     <FlexColumn
-      sx={{
-        minHeight: 0,
-        ...rootSx
-      }}
+      className={cn("shortcuts-searchable-list-root", rootClassName)}
     >
       <TextInput
         variant="outlined"
@@ -82,13 +78,7 @@ export const ShortcutsSearchableList: React.FC<ShortcutsSearchableListProps> = (
         className="nt-web-shortcuts-searchable-list-5b3384-sx-1"
       />
       <Box
-        sx={{
-          overflowY: "auto",
-          pr: 1,
-          flex: 1,
-          minHeight: 0,
-          ...scrollSx
-        }}
+        className={cn("shortcuts-searchable-list-scroll", scrollClassName)}
       >
         {!hasResults && (
           <EmptyState

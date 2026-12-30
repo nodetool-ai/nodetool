@@ -1,7 +1,6 @@
 import React, { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import { Box, FlexRow, FlexColumn, Text, BORDER_RADIUS, Z_INDEX } from "../ui_primitives";
+import { Box, FlexRow, FlexColumn, Text } from "../ui_primitives";
 import {
   providerColor,
   providerLabel,
@@ -41,7 +40,6 @@ const SpendOverTimeChartInternal: React.FC<SpendOverTimeChartProps> = ({
   rangeLabel
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const [hovered, setHovered] = useState<number | null>(null);
 
   const colorOf = useCallback(
@@ -85,9 +83,7 @@ const SpendOverTimeChartInternal: React.FC<SpendOverTimeChartProps> = ({
   }, [days, providers, stackOrder, isActive]);
 
   return (
-    <Box
-      sx={{ backgroundColor: theme.vars.palette.background.paper, border: `1px solid ${theme.vars.palette.divider}`, padding: theme.spacing(6, 6, 4) }} className="nt-web-spend-over-time-chart-31cda9-sx-1"
-    >
+    <Box className="nt-web-spend-over-time-chart-31cda9-sx-1">
       {/* header: title + legend */}
       <FlexRow
         justify="space-between"
@@ -109,15 +105,14 @@ const SpendOverTimeChartInternal: React.FC<SpendOverTimeChartProps> = ({
               key={p.id}
               gap={1}
               align="center"
-              sx={{ opacity: isActive(p.id) ? 1 : 0.35 }}
+              data-inactive={!isActive(p.id) ? "true" : undefined}
+              className="nt-spend-legend-item"
             >
               <Box
-                sx={{ backgroundColor: p.color }} className="nt-web-spend-over-time-chart-31cda9-sx-4"
+                style={{ backgroundColor: p.color }}
+                className="nt-web-spend-over-time-chart-31cda9-sx-4"
               />
-              <Text
-                size="small"
-                sx={{ color: theme.vars.palette.text.primary }}
-              >
+              <Text size="small" className="nt-spend-legend-label">
                 {p.label}
               </Text>
               <Text size="small" family="secondary" color="secondary">
@@ -129,19 +124,25 @@ const SpendOverTimeChartInternal: React.FC<SpendOverTimeChartProps> = ({
       </FlexRow>
 
       {/* plot */}
-      <Box sx={{ height: PLOT_HEIGHT + X_AXIS_HEIGHT }} className="nt-web-spend-over-time-chart-31cda9-sx-5">
+      <Box
+        style={{ height: PLOT_HEIGHT + X_AXIS_HEIGHT }}
+        className="nt-web-spend-over-time-chart-31cda9-sx-5"
+      >
         {/* gridlines + y labels */}
         {ticks.map((value, i) => {
           const top = (1 - value / axisMax) * PLOT_HEIGHT;
           return (
             <Box
               key={i}
-              sx={{ top, borderTop: `1px solid ${theme.vars.palette.divider}`, opacity: i === ticks.length - 1 ? 0.9 : 0.5 }} className="nt-web-spend-over-time-chart-31cda9-sx-6"
+              style={{ top }}
+              data-baseline={i === ticks.length - 1 ? "true" : undefined}
+              className="nt-web-spend-over-time-chart-31cda9-sx-6"
             >
               <Text
                 size="smaller"
                 family="secondary"
-                sx={{ width: Y_LABEL_WIDTH - 10, color: theme.vars.palette.text.secondary }} className="nt-web-spend-over-time-chart-31cda9-sx-7"
+                style={{ width: Y_LABEL_WIDTH - 10 }}
+                className="nt-web-spend-over-time-chart-31cda9-sx-7"
               >
                 {formatMoney(value)}
               </Text>
@@ -153,7 +154,8 @@ const SpendOverTimeChartInternal: React.FC<SpendOverTimeChartProps> = ({
         <FlexRow
           align="flex-end"
           gap={1}
-          sx={{ left: Y_LABEL_WIDTH, right: 0, top: 0, height: PLOT_HEIGHT }} className="nt-web-spend-over-time-chart-31cda9-sx-8"
+          style={{ left: Y_LABEL_WIDTH, right: 0, top: 0, height: PLOT_HEIGHT }}
+          className="nt-web-spend-over-time-chart-31cda9-sx-8"
         >
           {days.map((day, index) => {
             const visibleTotal = stackOrder.reduce(
@@ -168,12 +170,13 @@ const SpendOverTimeChartInternal: React.FC<SpendOverTimeChartProps> = ({
                 justify="flex-end"
                 onMouseEnter={() => setHovered(index)}
                 onMouseLeave={() => setHovered((h) => (h === index ? null : h))}
-                sx={{ height: PLOT_HEIGHT }} className="nt-web-spend-over-time-chart-31cda9-sx-9"
+                style={{ height: PLOT_HEIGHT }}
+                className="nt-web-spend-over-time-chart-31cda9-sx-9"
               >
                 <Box
-                  sx={{ height: Math.max(barPx, visibleTotal > 0 ? 2 : 0), borderRadius: BORDER_RADIUS.md + " " + BORDER_RADIUS.md + " 0 0", filter: isHovered ? "brightness(1.12)" : "none", outline: isHovered
-                      ? `1px solid ${theme.vars.palette.divider}`
-                      : "none" }} className="nt-web-spend-over-time-chart-31cda9-sx-10"
+                  style={{ height: Math.max(barPx, visibleTotal > 0 ? 2 : 0) }}
+                  data-hovered={isHovered ? "true" : undefined}
+                  className="nt-web-spend-over-time-chart-31cda9-sx-10"
                 >
                   {activeStackIds.map((id) => {
                     const segPx =
@@ -182,7 +185,8 @@ const SpendOverTimeChartInternal: React.FC<SpendOverTimeChartProps> = ({
                     return (
                       <Box
                         key={id}
-                        sx={{ height: segPx, backgroundColor: colorOf(id) }} className="nt-web-spend-over-time-chart-31cda9-sx-11"
+                        style={{ height: segPx, backgroundColor: colorOf(id) }}
+                        className="nt-web-spend-over-time-chart-31cda9-sx-11"
                       />
                     );
                   })}
@@ -204,7 +208,8 @@ const SpendOverTimeChartInternal: React.FC<SpendOverTimeChartProps> = ({
         {/* x axis */}
         <FlexRow
           gap={1}
-          sx={{ left: Y_LABEL_WIDTH, right: 0, top: PLOT_HEIGHT + 4, height: X_AXIS_HEIGHT }} className="nt-web-spend-over-time-chart-31cda9-sx-8"
+          style={{ left: Y_LABEL_WIDTH, right: 0, top: PLOT_HEIGHT + 4, height: X_AXIS_HEIGHT }}
+          className="nt-web-spend-over-time-chart-31cda9-sx-8"
         >
           {days.map((day, index) => (
             // Labels are centred on their bar without widening its column, so
@@ -218,7 +223,7 @@ const SpendOverTimeChartInternal: React.FC<SpendOverTimeChartProps> = ({
                   size="smaller"
                   family="secondary"
                   data-testid="spend-axis-date"
-                  sx={{ color: theme.vars.palette.text.secondary }} className="nt-web-spend-over-time-chart-31cda9-sx-13"
+                  className="nt-web-spend-over-time-chart-31cda9-sx-13"
                 >
                   {formatAxisDate(day.date)}
                 </Text>
@@ -238,15 +243,12 @@ const BarTooltip: React.FC<{
   isActive: (id: string) => boolean;
 }> = ({ day, stackOrder, colorOf, isActive }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const total = stackOrder.reduce(
     (sum, id) => (isActive(id) ? sum + (day.values[id] ?? 0) : sum),
     0
   );
   return (
-    <Box
-      sx={{ zIndex: Z_INDEX.base + 5, padding: theme.spacing(2, 3), backgroundColor: theme.vars.palette.background.default, border: `1px solid ${theme.vars.palette.divider}`, pointerEvents: "none" }} className="nt-web-spend-over-time-chart-31cda9-sx-14"
-    >
+    <Box className="nt-web-spend-over-time-chart-31cda9-sx-14">
       <Text size="small" weight={600} className="nt-web-spend-over-time-chart-31cda9-sx-15">
         {formatAxisDate(day.date)}
       </Text>
@@ -258,7 +260,8 @@ const BarTooltip: React.FC<{
             <FlexRow key={id} justify="space-between" align="center" gap={1.5}>
               <FlexRow gap={1} align="center">
                 <Box
-                  sx={{ backgroundColor: colorOf(id) }} className="nt-web-spend-over-time-chart-31cda9-sx-16"
+                  style={{ backgroundColor: colorOf(id) }}
+                  className="nt-web-spend-over-time-chart-31cda9-sx-16"
                 />
                 <Text size="smaller" color="secondary">
                   {providerLabel(id)}
@@ -269,9 +272,7 @@ const BarTooltip: React.FC<{
               </Text>
             </FlexRow>
           ))}
-        <Box
-          sx={{ borderTop: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-spend-over-time-chart-31cda9-sx-17"
-        >
+        <Box className="nt-web-spend-over-time-chart-31cda9-sx-17">
           <FlexRow justify="space-between" align="center">
             <Text size="smaller" weight={600}>
               {t("i18n-next71.spendOverTimeChart.total")}

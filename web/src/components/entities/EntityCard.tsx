@@ -6,7 +6,6 @@
 
 import React, { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { EditOutlinedIcon as EditIcon, DeleteOutlineIcon } from "@nodetool-ai/ui/icons";
 import type { Entity } from "@nodetool-ai/protocol";
 import { Card, Caption, TruncatedText, Chip, FlexRow, FlexColumn, ToolbarIconButton, SPACING } from "../ui_primitives";
@@ -26,7 +25,6 @@ const EntityCardInternal: React.FC<EntityCardProps> = ({
   onRemove
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const referenceImage = entity.reference_images?.[0];
 
   const handleEdit = useCallback(() => onEdit?.(entity), [onEdit, entity]);
@@ -42,14 +40,7 @@ const EntityCardInternal: React.FC<EntityCardProps> = ({
       className="entity-card nt-web-entity-card-2ceca6-sx-1"
      
     >
-      <div
-        style={{
-          width: "100%",
-          aspectRatio: "1 / 1",
-          background: theme.vars.palette.background.default,
-          overflow: "hidden"
-        }}
-      >
+      <div className="nt-entity-card-preview">
         <ImageRefPreview
           value={referenceImage}
           preferThumbnail
@@ -59,7 +50,7 @@ const EntityCardInternal: React.FC<EntityCardProps> = ({
               justify="center"
               fullWidth fullHeight
             >
-              <Caption sx={{ color: theme.vars.palette.text.disabled }}>
+              <Caption className="nt-entity-card-no-image">
                 {t("screens4_22.entities.noImage")}
               </Caption>
             </FlexRow>
@@ -81,9 +72,7 @@ const EntityCardInternal: React.FC<EntityCardProps> = ({
           />
         </FlexRow>
 
-        <Caption
-          sx={{ color: theme.vars.palette.text.secondary }} className="nt-web-entity-card-2ceca6-sx-4"
-        >
+        <Caption className="nt-web-entity-card-2ceca6-sx-4">
           {entity.descriptor}
         </Caption>
 

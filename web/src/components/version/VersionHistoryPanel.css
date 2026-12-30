@@ -9,8 +9,12 @@
     min-width: 0;
   }
 
+  .nt-version-history-compare-inactive {
+    color: var(--nt-color-text-secondary);
+  }
+
   .nt-web-version-history-panel-d91aba-sx-3 {
-    font-size: 14px !important;
+    --nt-icon-size: var(--nt-icon-size-xs);
     margin-right: var(--nt-space-micro);
   }
 

@@ -1,17 +1,12 @@
 import React, { memo } from "react";
-import { useTheme } from "@mui/material/styles";
 
 import {
   Box,
   Caption,
   Chip,
-  CONTROL,
   FlexRow,
-  SPACING,
   Text,
-  Tooltip,
-  selectableRowStyles,
-  selectedRowStyles
+  Tooltip
 } from "../../ui_primitives";
 import "./ModelMenuNavItem.css";
 
@@ -53,12 +48,16 @@ const ModelMenuNavItem: React.FC<ModelMenuNavItemProps> = ({
   onContextMenu,
   "data-provider": dataProvider
 }) => {
-  const theme = useTheme();
-
   if (orientation === "horizontal") {
     return (
       <Chip
-        className={[className, "nt-web-model-menu-nav-item-7cfbf5-sx-1"].filter(Boolean).join(" ")}
+        className={[
+          className,
+          "nt-web-model-menu-nav-item-7cfbf5-sx-1",
+          dimmed ? "nt-model-menu-nav-item--dimmed" : ""
+        ]
+          .filter(Boolean)
+          .join(" ")}
         label={label}
         icon={
           <FlexRow
@@ -73,7 +72,6 @@ const ModelMenuNavItem: React.FC<ModelMenuNavItemProps> = ({
         onClick={onClick}
         onContextMenu={onContextMenu}
         data-provider={dataProvider}
-        sx={{ opacity: dimmed ? 0.6 : 1 }}
       />
     );
   }
@@ -82,33 +80,22 @@ const ModelMenuNavItem: React.FC<ModelMenuNavItemProps> = ({
     <Box
       component="button"
       type="button"
-      className={[className, selected ? "Mui-selected" : ""].filter(Boolean).join(" ") || undefined}
+      className={[
+        "nt-model-menu-nav-item-row",
+        className,
+        selected ? "Mui-selected" : ""
+      ]
+        .filter(Boolean)
+        .join(" ")}
       aria-current={selected ? "true" : undefined}
       onClick={onClick}
       onContextMenu={onContextMenu}
       data-provider={dataProvider}
-      sx={{
-        ...selectableRowStyles(theme, { selected }),
-        ...(selected ? selectedRowStyles(theme) : undefined),
-        display: "flex",
-        alignItems: "center",
-        boxSizing: "border-box",
-        width: "100%",
-        border: "none",
-        textAlign: "left",
-        fontFamily: "inherit",
-        color: "inherit",
-        minHeight: CONTROL.height.md,
-        px: SPACING.md,
-        py: 0,
-        gap: SPACING.md,
-        flexGrow: 0
-      }}
     >
       <FlexRow
         align="center"
         justify="center"
-        sx={{ color: dimmed ? "text.disabled" : "text.secondary", opacity: dimmed ? 0.6 : 1 }} className="nt-web-model-menu-nav-item-7cfbf5-sx-3"
+        className={`nt-web-model-menu-nav-item-7cfbf5-sx-3${dimmed ? " nt-model-menu-nav-item-icon--dimmed" : ""}`}
       >
         {icon}
       </FlexRow>
@@ -116,7 +103,7 @@ const ModelMenuNavItem: React.FC<ModelMenuNavItemProps> = ({
         size="small"
         weight={500}
         truncate
-        sx={{ color: dimmed ? "text.disabled" : "text.primary" }} className="nt-web-model-menu-nav-item-7cfbf5-sx-4"
+        className={`nt-web-model-menu-nav-item-7cfbf5-sx-4${dimmed ? " nt-model-menu-nav-item-label--dimmed" : ""}`}
       >
         {label}
       </Text>

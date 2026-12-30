@@ -1,7 +1,6 @@
 import { memo, useCallback, useState, type ChangeEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useTheme } from "@mui/material/styles";
 import { AddOutlinedIcon as AddIcon, DeleteOutlineIcon as DeleteIcon, ExtensionOutlinedIcon } from "@nodetool-ai/ui/icons";
 import {
   MCP_SERVER_ID_PATTERN,
@@ -153,7 +152,6 @@ const ServerRow = memo(function ServerRow({
   probe: ProbeResult | null;
 }) {
   const { t: translate, i18n } = useTranslation();
-  const theme = useTheme();
   const handleEdit = useCallback(() => onEdit(server), [onEdit, server]);
   const handleDelete = useCallback(() => onDelete(server), [onDelete, server]);
   const handleProbe = useCallback(() => onProbe(server), [onProbe, server]);
@@ -166,13 +164,13 @@ const ServerRow = memo(function ServerRow({
     <Card
       variant="outlined"
       padding="normal"
-      sx={{ flexDirection: { xs: "column", sm: "row" }, alignItems: { xs: "stretch", sm: "center" }, border: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-external-mcp-servers-section-e418fc-sx-1"
+      className="nt-web-external-mcp-servers-section-e418fc-sx-1"
     >
       <FlexRow align="center" gap={SPACING.lg} className="nt-web-external-mcp-servers-section-e418fc-sx-2">
         <FlexRow
           align="center"
           justify="center"
-          sx={{ backgroundColor: theme.vars.palette.background.default, color: theme.vars.palette.text.secondary }} className="nt-web-external-mcp-servers-section-e418fc-sx-3"
+          className="nt-web-external-mcp-servers-section-e418fc-sx-3"
         >
           <ExtensionOutlinedIcon size="lg" />
         </FlexRow>

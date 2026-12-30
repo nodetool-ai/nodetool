@@ -1,7 +1,6 @@
 import { memo, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
-import { useTheme } from "@mui/material/styles";
 import type { UiDocumentRef } from "@nodetool-ai/protocol";
 
 import AssistantChatPanel, {
@@ -29,8 +28,7 @@ const EntityAgentPanel = ({
   compactHeaderHost
 }: EntityAgentPanelProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const isMobile = useMediaQuery("(max-width: 599.95px)");
 
   const focused = useMemo<UiDocumentRef>(
     () => ({ type: "entity", id: entityId, title: name?.trim() || null }),

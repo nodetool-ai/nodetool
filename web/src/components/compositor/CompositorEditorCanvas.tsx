@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * CompositorEditorCanvas — the interactive stage.
  *
@@ -16,9 +15,6 @@ import React, {
   useRef,
   useState
 } from "react";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import {
   defaultLayerTransform,
   type LayerTransform2D
@@ -36,6 +32,7 @@ import {
   type GizmoHandle,
   type Vec2
 } from "./geometry";
+import "./CompositorEditorCanvas.css";
 
 export interface CanvasLayer {
   id: string;
@@ -61,57 +58,6 @@ interface CompositorEditorCanvasProps {
 const HANDLE_HIT_RADIUS = 11;
 const ROTATE_OFFSET_PX = 26;
 
-const styles = (theme: Theme) =>
-  css({
-    "&.compositor-stage": {
-      position: "relative",
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      overflow: "hidden",
-      background: theme.vars.palette.background.default,
-      "--checker": theme.vars.palette.grey[800]
-    },
-    ".stage-box": {
-      position: "relative",
-      // Checkerboard backdrop for transparency.
-      backgroundColor: theme.vars.palette.grey[1000] ?? "#111",
-      backgroundImage:
-        "linear-gradient(45deg, var(--checker) 25%, transparent 25%), linear-gradient(-45deg, var(--checker) 25%, transparent 25%), linear-gradient(45deg, transparent 75%, var(--checker) 75%), linear-gradient(-45deg, transparent 75%, var(--checker) 75%)",
-      backgroundSize: "16px 16px",
-      backgroundPosition: "0 0, 0 8px, 8px -8px, -8px 0",
-      boxShadow: theme.shadows[6],
-      touchAction: "none"
-    },
-    ".preview-canvas": {
-      display: "block",
-      width: "100%",
-      height: "100%"
-    },
-    ".gizmo": {
-      position: "absolute",
-      inset: 0,
-      overflow: "visible",
-      pointerEvents: "none"
-    },
-    ".gizmo .outline": {
-      fill: "none",
-      stroke: theme.vars.palette.primary.main,
-      strokeWidth: 1.5
-    },
-    ".gizmo .handle": {
-      fill: theme.vars.palette.background.paper,
-      stroke: theme.vars.palette.primary.main,
-      strokeWidth: 1.5
-    },
-    ".gizmo .rotate-line": {
-      stroke: theme.vars.palette.primary.main,
-      strokeWidth: 1.5
-    }
-  });
-
 interface DragState {
   handle: GizmoHandle;
   layerId: string;
@@ -133,8 +79,6 @@ const CompositorEditorCanvasInner: React.FC<CompositorEditorCanvasProps> = ({
   onTransformPreview,
   onTransformCommit
 }) => {
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const containerRef = useRef<HTMLDivElement | null>(null);
   const boxRef = useRef<HTMLDivElement | null>(null);
@@ -382,7 +326,7 @@ const CompositorEditorCanvasInner: React.FC<CompositorEditorCanvasProps> = ({
   const handleSizeCanvas = (HANDLE_HIT_RADIUS * 1.4) / viewScale;
 
   return (
-    <div ref={containerRef} css={cssStyles} className="compositor-stage">
+    <div ref={containerRef} className="compositor-stage">
       <div ref={boxRef} className="stage-box" style={boxStyle}>
         <canvas ref={canvasRef} className="preview-canvas" />
         {gizmo && (

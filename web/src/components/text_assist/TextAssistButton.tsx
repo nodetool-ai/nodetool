@@ -11,7 +11,6 @@
 
 import React, { memo, useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { AutoAwesomeOutlinedIcon, ArrowUpwardIcon } from "@nodetool-ai/ui/icons";
 
 import useGlobalChatStore from "../../stores/GlobalChatStore";
@@ -26,7 +25,6 @@ import {
 } from "../../utils/textAssist";
 import "./TextAssistButton.css";
 
-const PANEL_WIDTH = 380;
 const SUGGESTION_MAX_HEIGHT = 240;
 
 export interface TextAssistButtonProps {
@@ -62,7 +60,6 @@ const TextAssistButtonInternal: React.FC<TextAssistButtonProps> = ({
   onOpenChange
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const anchorRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
   const [instruction, setInstruction] = useState("");
@@ -125,7 +122,7 @@ const TextAssistButtonInternal: React.FC<TextAssistButtonProps> = ({
         anchorEl={anchorRef.current}
         onClose={close}
         placement="bottom-right"
-        paperSx={{ width: PANEL_WIDTH, maxWidth: "calc(100vw - 32px)" }}
+        paperClassName="nt-text-assist-popover-paper"
         slotProps={{
           paper: {
             role: "dialog",
@@ -144,7 +141,7 @@ const TextAssistButtonInternal: React.FC<TextAssistButtonProps> = ({
               <Caption>{t("screen_chat.textAssist.suggestion")}</Caption>
               <Box
                 aria-live="polite"
-                sx={{ border: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.default }} className="nt-web-text-assist-button-daf7b7-sx-1"
+                className="nt-web-text-assist-button-daf7b7-sx-1"
               >
                 <ScrollArea
                   thin

@@ -1,5 +1,7 @@
 @layer nt.editors {
   .nt-web-workspace-tree-item-2870d9-sx-1 {
     flex-shrink: 0;
+    width: var(--nt-control-height-xs);
+    height: var(--nt-control-height-xs);
   }
 }

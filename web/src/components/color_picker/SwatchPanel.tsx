@@ -239,12 +239,13 @@ const SwatchPanel: React.FC<SwatchPanelProps> = ({
         >
           {PRESET_PALETTES.map((palette) => (
             <EditorMenuItem key={palette.id} onClick={handleLoadPresetPalette(palette)}>
-              <Text size="small" component="span" sx={{ flex: 1 }}>{palette.name}</Text>
+              <Text size="small" component="span" className="nt-swatch-preset-name">{palette.name}</Text>
               <FlexRow gap={0.5}>
                 {palette.colors.slice(0, 6).map((color, i) => (
                   <Box
                     key={`${palette.id}-${color}-${i}`}
-                    sx={{ backgroundColor: color }} className="nt-web-swatch-panel-f9f4ec-sx-1"
+                    style={{ backgroundColor: color }}
+                    className="nt-web-swatch-panel-f9f4ec-sx-1"
                   />
                 ))}
               </FlexRow>

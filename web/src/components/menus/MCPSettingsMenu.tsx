@@ -1,7 +1,6 @@
 import { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { useTheme } from "@mui/material/styles";
 import { CheckCircleOutlinedIcon, RadioButtonUncheckedIcon, AddCircleOutlineIcon, RemoveCircleOutlineIcon, InstallDesktopOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { Box, Caption, Card, CodeBlock, CollapsibleSection, CopyButton, EditorButton, FlexColumn, FlexRow, LoadingSpinner, SectionHeader, SPACING, Text } from "../ui_primitives";
 import { useNotificationStore } from "../../stores/NotificationStore";
@@ -55,7 +54,6 @@ async function uninstallMcp(
 
 const MCPSettingsMenu = () => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const queryClient = useQueryClient();
   const addNotification = useNotificationStore(
     (state) => state.addNotification
@@ -234,31 +232,23 @@ const MCPSettingsMenu = () => {
               <CodeBlock>{data.defaultLaunch}</CodeBlock>
 
               <FlexColumn gap={SPACING.md}>
-                {data.targets.map((target, index) => (
+                {data.targets.map((target) => (
                   <FlexRow
                     key={target.target}
                     align="center"
                     justify="space-between"
                     gap={SPACING.md}
                     wrap
-                    sx={
-                      index > 0
-                        ? {
-                            pt: SPACING.md,
-                            borderTop: "1px solid",
-                            borderColor: "divider"
-                          }
-                        : undefined
-                    }
+                    className="nt-mcp-target-row"
                   >
                     <FlexRow align="center" gap={SPACING.md} className="nt-web-mcpsettings-menu-847ca6-sx-2">
                       {target.installed ? (
                         <CheckCircleOutlinedIcon
-                          sx={{ color: theme.vars.palette.success.main }} className="nt-web-mcpsettings-menu-847ca6-sx-3"
+                          className="nt-web-mcpsettings-menu-847ca6-sx-3 nt-mcp-target-icon--installed"
                         />
                       ) : (
                         <RadioButtonUncheckedIcon
-                          sx={{ color: theme.vars.palette.text.disabled }} className="nt-web-mcpsettings-menu-847ca6-sx-3"
+                          className="nt-web-mcpsettings-menu-847ca6-sx-3 nt-mcp-target-icon--uninstalled"
                         />
                       )}
                       <FlexColumn gap={SPACING.micro} className="nt-web-mcpsettings-menu-847ca6-sx-4">

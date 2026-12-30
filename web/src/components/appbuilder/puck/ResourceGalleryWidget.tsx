@@ -9,7 +9,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { AutoGrid, Box, Caption, EmptyState, FlexColumn, Label, LoadingSpinner, TruncatedText, SPACING, selectableTileStyles } from "../../ui_primitives";
+import { AutoGrid, Box, Caption, EmptyState, FlexColumn, Label, LoadingSpinner, TruncatedText, SPACING } from "../../ui_primitives";
 import { trpc } from "../../../trpc/client";
 import { useImageThumbnail } from "../../../hooks/useImageThumbnail";
 import { useBoundResource, type ResourceItem } from "./useBoundResource";
@@ -91,12 +91,9 @@ const GalleryTile: React.FC<TileProps> = ({
     onClick={onSelect}
     onFocus={onFocus}
     gap={SPACING.xs}
-    sx={(theme) => ({
-      height: size,
-      p: SPACING.xs,
-      cursor: "pointer",
-      ...selectableTileStyles(theme, { selected })
-    })}
+    data-selected={selected ? "true" : undefined}
+    className="nt-resource-gallery-tile"
+    style={{ height: size }}
   >
     {isAsset ? <AssetThumbnail id={item.ref.id} enabled /> : null}
     <TruncatedText

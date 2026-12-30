@@ -27,8 +27,6 @@ interface FindReplaceBarProps {
   isVisible?: boolean;
 }
 
-const FIELD_SX = { width: "16em" };
-
 const FindReplaceBar = ({
   onFind,
   onReplace,
@@ -123,7 +121,6 @@ const FindReplaceBar = ({
           size="small"
           compact
           fullWidth={false}
-          sx={FIELD_SX}
           placeholder={t("screen_scripts_text.textEditor.find")}
           value={searchTerm}
           onChange={handleSearchChange}
@@ -170,7 +167,6 @@ const FindReplaceBar = ({
             size="small"
             compact
             fullWidth={false}
-            sx={FIELD_SX}
             placeholder={t("screen_scripts_text.textEditor.replaceWith")}
             value={replaceTerm}
             onChange={handleReplaceChange}

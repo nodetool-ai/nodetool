@@ -692,7 +692,7 @@ const GuidedFlowSurface = ({
 
   if (setupTarget && finishError) {
     return (
-      <FlexColumn gap={SPACING.md} sx={{ maxWidth: COLUMN_WIDTH }} className="nt-web-new-project-surface-3e2aa9-sx-2">
+      <FlexColumn gap={SPACING.md} style={{ maxWidth: COLUMN_WIDTH }} className="nt-web-new-project-surface-3e2aa9-sx-2">
         <AlertBanner
           severity="error"
           title={t("pass3_32.projects.home.openFailureTitle")}

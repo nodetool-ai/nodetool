@@ -1,4 +1,131 @@
 @layer nt.editors {
+  .nt-dashboard-example-apps {
+    padding-top: var(--nt-space-xxl);
+  }
+
+  .nt-dashboard-example-apps.is-compact {
+    padding-top: 0;
+  }
+
+  .nt-dashboard-example-apps-compact-wrap {
+    max-width: none;
+    padding: 0;
+  }
+
+  .nt-dashboard-example-apps.is-compact .sec-title h2 {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-body);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.5;
+  }
+
+  .nt-dashboard-example-apps .apps-lede {
+    margin: 0 0 var(--nt-space-xl);
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.4;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-dashboard-example-apps.is-compact .apps-lede {
+    margin: 0 0 var(--nt-space-sm);
+  }
+
+  .nt-dashboard-example-apps .apps-strip {
+    padding-bottom: var(--nt-space-xxl);
+  }
+
+  .nt-dashboard-example-apps.is-compact .apps-strip {
+    padding-bottom: var(--nt-space-sm);
+  }
+
+  .nt-dashboard-example-apps .app-card {
+    border-radius: var(--nt-radius-md);
+    border: 1px solid var(--nt-color-divider);
+    box-shadow: none;
+    transition: border-color var(--nt-motion-fast) ease, background-color var(--nt-motion-fast) ease, box-shadow var(--nt-motion-fast) ease;
+    display: flex;
+    flex-direction: column;
+    text-align: left;
+    padding: 0;
+    background: var(--nt-color-surface);
+    color: var(--nt-color-text);
+    cursor: pointer;
+    overflow: hidden;
+    min-width: 0;
+  }
+
+  .nt-dashboard-example-apps .app-card:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-dashboard-example-apps .app-card:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: var(--nt-focus-ring-offset);
+  }
+
+  .nt-dashboard-example-apps .app-thumb {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background: var(--nt-color-surface-overlay);
+    color: var(--nt-color-primary);
+    overflow: hidden;
+  }
+
+  .nt-dashboard-example-apps .app-thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .nt-dashboard-example-apps .app-body {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-xs);
+    padding: var(--nt-space-md);
+  }
+
+  .nt-dashboard-example-apps .app-name {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    line-height: 1.35;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .nt-dashboard-example-apps .app-desc {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.4;
+    color: var(--nt-color-text-secondary);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .nt-dashboard-example-apps .app-meta {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.4;
+    color: var(--nt-color-text-disabled);
+  }
+
+  .nt-dashboard-example-apps .apps-loading,
+  .nt-dashboard-example-apps .apps-empty {
+    display: flex;
+    justify-content: center;
+    padding: var(--nt-space-xl) 0;
+    color: var(--nt-color-text-secondary);
+  }
+
   .nt-web-dashboard-example-apps-0d046f-sx-1 {
     padding-inline: var(--nt-space-md);
     padding-bottom: var(--nt-space-md);
@@ -9,5 +136,11 @@
 
   .nt-web-dashboard-example-apps-0d046f-sx-2 {
     flex: 1;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-dashboard-example-apps .app-card {
+      transition: none;
+    }
   }
 }

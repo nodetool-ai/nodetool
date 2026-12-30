@@ -4,6 +4,7 @@
 import React, { Suspense, lazy } from "react";
 import { FlexColumn, LoadingSpinner } from "../ui_primitives";
 import type { Asset } from "../../stores/ApiTypes";
+import "./LazyModel3DViewer.css";
 
 const Model3DViewer = lazy(() =>
   import("./Model3DViewer").then((module) => ({
@@ -26,10 +27,8 @@ const Model3DViewerLoadingFallback: React.FC<{ compact?: boolean }> = ({
     align="center"
     justify="center"
     gap={compact ? 1 : 2}
-    sx={{
-      height: compact ? "100%" : "300px",
-      minHeight: compact ? "60px" : "300px"
-    }}
+    className="lazy-model-3d-fallback"
+    data-compact={compact ? "true" : undefined}
   >
     <LoadingSpinner
       size={compact ? "small" : "medium"}

@@ -1,6 +1,5 @@
 import { memo, useCallback, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { CheckCircleIcon, RadioButtonUncheckedIcon, DownloadIcon, FolderOpenIcon, CheckCircleRoundedIcon } from "@nodetool-ai/ui/icons";
 
 import ErrorBanner from "../support/ErrorBanner";
@@ -21,14 +20,13 @@ interface SetupStepProps {
 }
 
 const SetupStep: React.FC<SetupStepProps> = ({ index, title, children }) => {
-  const theme = useTheme();
   return (
     <FlexRow component="li" gap={SPACING.lg} align="flex-start">
       <FlexRow
         align="center"
         justify="center"
         aria-hidden
-        sx={{ border: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-chrome-extension-step-514e87-sx-1"
+        className="nt-web-chrome-extension-step-514e87-sx-1"
       >
         <Caption size="small">{index}</Caption>
       </FlexRow>
@@ -47,7 +45,6 @@ const SetupStep: React.FC<SetupStepProps> = ({ index, title, children }) => {
  */
 const ChromeExtensionStep: React.FC = () => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const { status, isLoading } = useExtensionStatus();
   const connected = status?.connected ?? false;
   const distPath = status?.distPath ?? "";
@@ -135,12 +132,12 @@ const ChromeExtensionStep: React.FC = () => {
         <FlexColumn
           component="ol"
           gap={SPACING.lg}
-          sx={{ border: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-chrome-extension-step-514e87-sx-5"
+          className="nt-web-chrome-extension-step-514e87-sx-5"
         >
           <SetupStep index={1} title={t("i18n-next7.chromeExtension.step1")}>
             {hostInstalled ? (
               <FlexRow gap={SPACING.xs} align="center">
-                <CheckCircleRoundedIcon sx={{ color: theme.vars.palette.success.main }} className="nt-web-chrome-extension-step-514e87-sx-6" />
+                <CheckCircleRoundedIcon className="nt-web-chrome-extension-step-514e87-sx-6" />
                 <Caption>{t("i18n-next7.chromeExtension.bridgeRegistered")}</Caption>
               </FlexRow>
             ) : host.isInstalling || !status ? (
@@ -201,7 +198,7 @@ const ChromeExtensionStep: React.FC = () => {
             title={t("i18n-next7.chromeExtension.step3")}
           >
             <FlexRow gap={SPACING.sm} align="center">
-              <Box component="code" sx={{ fontFamily: theme.fontFamily2 }}>
+              <Box component="code" className="nt-chrome-extension-code">
                 {CHROME_EXTENSIONS_URL}
               </Box>
               <CopyButton value={CHROME_EXTENSIONS_URL} tooltip={t("i18n-next7.chromeExtension.copyAddress")} />

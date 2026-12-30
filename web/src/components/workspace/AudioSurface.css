@@ -5,6 +5,10 @@
     min-height: 0;
   }
 
+  .nt-web-audio-surface-4c07bc-sx-1[data-hidden="true"] {
+    display: none;
+  }
+
   .nt-web-audio-surface-4c07bc-sx-2 {
     flex: 1;
     min-height: 0;

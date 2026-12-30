@@ -121,7 +121,11 @@ export const ModelListItemActions: React.FC<ModelListItemActionsProps> = ({
             variant="outlined"
             size="small"
             icon={<Check fontSize="small" />}
-            sx={{ cursor: handleShowInExplorer ? "pointer" : "default" }} className="nt-web-model-list-item-actions-06cf51-sx-1"
+            className={`nt-web-model-list-item-actions-06cf51-sx-1${
+              handleShowInExplorer
+                ? " nt-web-model-list-item-actions-06cf51-sx-1--clickable"
+                : ""
+            }`}
             onClick={handleShowInExplorer ? handleChipClick : undefined}
             clickable={!!handleShowInExplorer}
           />

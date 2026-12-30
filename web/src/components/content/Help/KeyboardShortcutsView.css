@@ -7,4 +7,12 @@
     margin-bottom: var(--nt-space-md);
     margin-left: var(--nt-space-md);
   }
+
+  .keyboard-shortcuts-category-toggle {
+    margin-left: var(--nt-space-xxxl);
+  }
+
+  .keyboard-shortcuts-category-toggle[data-image-editor="true"] {
+    margin-left: var(--nt-space-md);
+  }
 }

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
-import { useTheme } from "@mui/material/styles";
 import { TheatersIcon, AutoAwesomeIcon } from "@nodetool-ai/ui/icons";
 import {
   useWorkspaceTabsStore,
@@ -78,8 +77,7 @@ export const StoryboardWorkspaceLayout = ({
   hideAssistant = false
 }: StoryboardSurfaceProps & Pick<StoryboardViewProps, "loadState" | "retry">) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const isMobile = useMediaQuery((t) => t.breakpoints.down("sm"));
   const [mobilePane, setMobilePane] = useState<MobilePane>("board");
   const mobileTabs = [
     { value: "board", label: t("i18n-next51.storyboard.board"), icon: <TheatersIcon /> },
@@ -124,7 +122,7 @@ export const StoryboardWorkspaceLayout = ({
       conflicts={conflicts.items}
       onAccept={conflicts.accept}
       onDiscard={conflicts.discard}
-      sx={{ maxWidth: theme.breakpoints.values.sm, mx: "auto" }} className="nt-web-storyboard-surface-5de29d-sx-1"
+      className="nt-web-storyboard-surface-5de29d-sx-1"
     />
   );
 
@@ -285,12 +283,13 @@ export const StoryboardWorkspaceLayout = ({
           }}
           size="small"
           fullWidth
-          sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-storyboard-surface-5de29d-sx-3"
+          className="nt-web-storyboard-surface-5de29d-sx-3"
         />
       )}
       <FlexRow className="nt-web-storyboard-surface-5de29d-sx-4">
         <Box
-          sx={{ display: boardVisible ? "block" : "none" }} className="nt-web-storyboard-surface-5de29d-sx-5"
+          style={{ display: boardVisible ? "block" : "none" }}
+          className="nt-web-storyboard-surface-5de29d-sx-5"
         >
           {board}
         </Box>
@@ -298,7 +297,9 @@ export const StoryboardWorkspaceLayout = ({
           // Hidden, not unmounted: the conversation survives a toggle.
           <Box
             data-testid="storyboard-assistant-dock"
-            sx={{ display: assistantVisible ? "flex" : "none", flex: mobileEdit ? 1 : undefined, flexDirection: mobileEdit ? "column" : "row" }} className="nt-web-storyboard-surface-5de29d-sx-6"
+            data-mobile-edit={mobileEdit ? "true" : undefined}
+            style={{ display: assistantVisible ? "flex" : "none" }}
+            className="nt-web-storyboard-surface-5de29d-sx-6"
           >
             <ResizableSideDock
               storageKey="storyboard_assistant"

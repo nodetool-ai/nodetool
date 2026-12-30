@@ -1,7 +1,5 @@
 import React, { useState, useEffect, useCallback, memo } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { CheckCircleIcon, CancelIcon, ContentCopyIcon } from "@nodetool-ai/ui/icons";
 import {
   VERSION,
@@ -24,22 +22,10 @@ import {
   GAP,
   LoadingSpinner,
   PADDING,
-  SPACING,
   Text,
-  TextLink,
-  getSpacingPx
+  TextLink
 } from "../ui_primitives";
 import "./AboutMenu.css";
-
-const LABEL_COLUMN_WIDTH = "180px";
-
-const aboutLinkSx = (theme: Theme) => ({
-  color: theme.vars.palette.primary.main,
-  alignSelf: "flex-start",
-  [theme.getColorSchemeSelector("dark")]: {
-    color: theme.vars.palette.primary.light
-  }
-});
 
 // Note: This interface mirrors the SystemInfo type from window.d.ts
 // We use a local copy to avoid type export complexity
@@ -70,18 +56,17 @@ const InfoRow: React.FC<{
   onCopySuccess?: () => void;
   onCopyError?: (error: Error) => void;
 }> = memo(({ label, value, copyable = false, onCopySuccess, onCopyError }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
 
   return (
     <FlexRow
       align="flex-start"
       gap={GAP.comfortable}
-      sx={{ flexDirection: { xs: "column", sm: "row" }, borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-about-menu-038010-sx-1"
+      className="nt-web-about-menu-038010-sx-1 nt-about-info-row"
     >
       <Caption
         color="secondary"
-        sx={{ width: { xs: "100%", sm: LABEL_COLUMN_WIDTH }, paddingTop: { sm: getSpacingPx(SPACING.micro) } }} className="nt-web-about-menu-038010-sx-2"
+        className="nt-web-about-menu-038010-sx-2 nt-about-info-label"
       >
         {label}
       </Caption>
@@ -118,7 +103,6 @@ const FeatureStatus: React.FC<{
   available: boolean;
   version?: string | null;
 }> = memo(({ label, available, version }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
 
   return (
@@ -126,7 +110,7 @@ const FeatureStatus: React.FC<{
       justify="space-between"
       align="center"
       gap={GAP.comfortable}
-      sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-about-menu-038010-sx-1"
+      className="nt-web-about-menu-038010-sx-1"
     >
       <Text size="small" color="secondary">
         {label}
@@ -460,20 +444,20 @@ User Agent: ${navigator.userAgent}
             <TextLink
               href="https://github.com/nodetool-ai/nodetool"
               external
-              sx={aboutLinkSx}
+              className="nt-about-link"
             >
               {t("screens4_1.about.githubRepository")}
             </TextLink>
-            <TextLink href={DISCORD_INVITE_URL} external sx={aboutLinkSx}>
+            <TextLink href={DISCORD_INVITE_URL} external className="nt-about-link">
               {t("screens4_1.about.discord")}
             </TextLink>
-            <TextLink href="https://nodetool.ai" external sx={aboutLinkSx}>
+            <TextLink href="https://nodetool.ai" external className="nt-about-link">
               {t("screens4_1.about.website")}
             </TextLink>
-            <TextLink href="https://nodetool.ai/privacy" external sx={aboutLinkSx}>
+            <TextLink href="https://nodetool.ai/privacy" external className="nt-about-link">
               {t("screens4_1.about.privacyPolicy")}
             </TextLink>
-            <TextLink href="https://nodetool.ai/terms" external sx={aboutLinkSx}>
+            <TextLink href="https://nodetool.ai/terms" external className="nt-about-link">
               {t("screens4_1.about.termsOfUse")}
             </TextLink>
           </FlexColumn>

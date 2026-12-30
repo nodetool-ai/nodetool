@@ -1,6 +1,5 @@
 import React, { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { MemoryIcon, DeveloperBoardIcon } from "@nodetool-ai/ui/icons";
 import { Box, Card, Caption, Chip, Tooltip, FlexColumn, FlexRow, SelectField, Text, SPACING } from "../../ui_primitives";
 import { useModelManagerStore } from "../../../stores/ModelManagerStore";
@@ -43,7 +42,6 @@ const HardwareCard: React.FC<HardwareCardProps> = ({
   profile,
   dense = false
 }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
   const setVramOverrideGb = useModelManagerStore(
     (state) => state.setVramOverrideGb
@@ -75,9 +73,15 @@ const HardwareCard: React.FC<HardwareCardProps> = ({
       <FlexRow
         align="center"
         justify="center"
-        sx={{ width: dense ? 36 : 44, height: dense ? 36 : 44, minWidth: dense ? 36 : 44, backgroundColor: `rgba(${theme.vars.palette.primary.mainChannel} / 0.12)`, color: theme.vars.palette.primary.main }} className="nt-web-hardware-card-c4041b-sx-2"
+        className={`nt-web-hardware-card-c4041b-sx-2${
+          dense ? " nt-web-hardware-card-c4041b-sx-2--dense" : ""
+        }`}
       >
-        <DeveloperBoardIcon sx={{ fontSize: dense ? 20 : 22 }} />
+        <DeveloperBoardIcon
+          className={`nt-web-hardware-card-icon${
+            dense ? " nt-web-hardware-card-icon--dense" : ""
+          }`}
+        />
       </FlexRow>
       <FlexColumn className="nt-web-hardware-card-c4041b-sx-1">
         <FlexRow gap={SPACING.xs} align="center" wrap>
@@ -144,7 +148,7 @@ const HardwareCard: React.FC<HardwareCardProps> = ({
     <Card
       variant="outlined"
       padding="comfortable"
-      sx={{ border: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.paper }} className="nt-web-hardware-card-c4041b-sx-7"
+      className="nt-web-hardware-card-c4041b-sx-7"
     >
       {dense ? (
         <FlexColumn gap={SPACING.md}>

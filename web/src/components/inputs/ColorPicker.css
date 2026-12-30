@@ -1,9 +1,78 @@
 @layer nt.editors {
+  .nt-color-picker {
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .nt-color-picker .open-colors-button {
+    border-radius: var(--nt-radius-circle);
+    background-color: transparent;
+    border: 1px solid var(--nt-color-divider);
+    padding: 0;
+    min-width: unset !important;
+    min-height: unset !important;
+    box-shadow: 0 0 0 1px var(--nt-color-scrim-soft);
+    transition: all var(--nt-motion-fast);
+    color: var(--nt-color-primary-contrast);
+    cursor: pointer;
+  }
+
+  .nt-color-picker .open-colors-button:hover {
+    transform: scale(1.1);
+    box-shadow: 0 0 0 2px var(--nt-color-scrim);
+  }
+
+  .nt-color-picker-matrix {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--nt-space-xs);
+    padding: var(--nt-space-md);
+    margin-bottom: var(--nt-space-xs);
+    width: 100%;
+    max-width: 300px;
+  }
+
+  .nt-color-picker-matrix .pick-color-button {
+    border-radius: var(--nt-radius-circle);
+    border: 1px solid var(--nt-color-divider);
+    min-width: unset;
+    min-height: unset;
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    cursor: pointer;
+  }
+
+  .nt-color-picker-matrix .pick-color-button--empty {
+    border: 2px dashed var(--nt-color-text-secondary);
+    background-color: transparent;
+  }
+
+  .nt-color-picker-matrix .pick-color-button--swatch {
+    border: none;
+  }
+
+  .nt-color-picker-matrix .custom-button {
+    width: 100%;
+    margin-top: var(--nt-space-md);
+    font-size: var(--nt-font-size-caption);
+    text-transform: none;
+  }
+
   .nt-web-color-picker-8037d1-sx-1 {
     border-radius: var(--nt-radius-circle);
     cursor: pointer;
   }
+
   .nt-web-color-picker-8037d1-sx-1:hover {
     transform: scale(1.1);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-color-picker .open-colors-button {
+      transition: none;
+    }
   }
 }

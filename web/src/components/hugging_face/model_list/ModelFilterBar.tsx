@@ -1,7 +1,6 @@
 import React, { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { Box, Chip, FlexRow, NodeSlider, Text, Tooltip, SPACING } from "../../ui_primitives";
-import { useTheme } from "@mui/material/styles";
 import { useShallow } from "zustand/react/shallow";
 import { useModelManagerStore } from "../../../stores/ModelManagerStore";
 import type {
@@ -60,7 +59,6 @@ const ModelFilterBar: React.FC<ModelFilterBarProps> = ({
   availabilityCounts
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const {
     selectedGoal,
     setSelectedGoal,
@@ -105,9 +103,7 @@ const ModelFilterBar: React.FC<ModelFilterBarProps> = ({
   );
 
   return (
-    <Box
-      sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-model-filter-bar-4e2d41-sx-2"
-    >
+    <Box className="nt-web-model-filter-bar-4e2d41-sx-2">
       <FilterRow label={t("i18n-next29.filters.goal")}>
         {MODEL_GOALS.map((goal) => (
           <Tooltip

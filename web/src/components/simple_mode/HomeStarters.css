@@ -1,5 +1,7 @@
 @layer nt.editors {
   .nt-web-home-starters-3f64c2-sx-1 {
+    max-width: 900px;
+    margin-inline: auto;
     padding-top: var(--nt-space-xxl);
     width: 100%;
   }
@@ -22,6 +24,7 @@
   }
 
   .nt-web-home-starters-3f64c2-sx-6 {
+    color: var(--c_link, var(--nt-color-primary));
     font-size: var(--nt-font-size-label);
     font-weight: var(--nt-font-weight-medium);
     font-family: var(--nt-font-sans);

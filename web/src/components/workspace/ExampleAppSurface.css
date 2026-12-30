@@ -8,4 +8,20 @@
     min-height: 0;
     overflow: auto;
   }
+
+  .nt-web-example-app-surface-column {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    max-width: 1200px;
+    margin-inline: auto;
+    padding-inline: var(--nt-space-lg);
+    padding-top: var(--nt-space-sm);
+  }
+
+  @media (min-width: 900px) {
+    .nt-web-example-app-surface-column {
+      padding-inline: var(--nt-space-xxxl);
+    }
+  }
 }

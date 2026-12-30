@@ -1,6 +1,5 @@
 import React, { memo, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { ComputerIcon, StorageOutlinedIcon, CheckCircleOutlineIcon, OpenInNewIcon } from "@nodetool-ai/ui/icons";
 import { Card, Caption, EditorButton, FlexColumn, FlexRow, Text, SPACING } from "../../ui_primitives";
 import type { UnifiedModel } from "../../../stores/ApiTypes";
@@ -17,7 +16,6 @@ interface LocalModelsHeroProps {
 
 /** What this machine currently holds: how many models, and how much disk. */
 const LocalModelsHero: React.FC<LocalModelsHeroProps> = ({ models }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
 
   const stats = useMemo(() => {
@@ -36,14 +34,14 @@ const LocalModelsHero: React.FC<LocalModelsHeroProps> = ({ models }) => {
     <Card
       variant="outlined"
       padding="comfortable"
-      sx={{ border: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.paper }} className="nt-web-local-models-hero-808148-sx-1"
+      className="nt-web-local-models-hero-808148-sx-1"
     >
       <FlexColumn gap={SPACING.md}>
         <FlexRow align="center" gap={SPACING.md} className="nt-web-local-models-hero-808148-sx-2">
           <FlexRow
             align="center"
             justify="center"
-            sx={{ backgroundColor: `rgba(${theme.vars.palette.primary.mainChannel} / 0.12)`, color: theme.vars.palette.primary.main }} className="nt-web-local-models-hero-808148-sx-3"
+            className="nt-web-local-models-hero-808148-sx-3"
           >
             <ComputerIcon size="lg" />
           </FlexRow>
@@ -62,7 +60,7 @@ const LocalModelsHero: React.FC<LocalModelsHeroProps> = ({ models }) => {
             label={t("i18n-next70.localModelsHero.installed")}
             icon={
               <CheckCircleOutlineIcon
-                sx={{ color: theme.vars.palette.success.main }} className="nt-web-local-models-hero-808148-sx-5"
+                className="nt-web-local-models-hero-808148-sx-5 nt-web-local-models-hero-808148-sx-5--success"
               />
             }
           />
@@ -71,7 +69,7 @@ const LocalModelsHero: React.FC<LocalModelsHeroProps> = ({ models }) => {
             label={t("i18n-next70.localModelsHero.onDisk")}
             icon={
               <StorageOutlinedIcon
-                sx={{ color: theme.vars.palette.text.secondary }} className="nt-web-local-models-hero-808148-sx-5"
+                className="nt-web-local-models-hero-808148-sx-5 nt-web-local-models-hero-808148-sx-5--secondary"
               />
             }
           />

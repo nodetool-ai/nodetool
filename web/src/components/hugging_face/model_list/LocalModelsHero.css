@@ -1,5 +1,7 @@
 @layer nt.editors {
   .nt-web-local-models-hero-808148-sx-1 {
+    border: 1px solid var(--nt-color-divider);
+    background-color: var(--nt-color-surface);
     border-radius: var(--nt-radius-lg);
   }
 
@@ -12,6 +14,8 @@
     height: 36px;
     min-width: 36px;
     border-radius: var(--nt-radius-md);
+    background-color: color-mix(in srgb, var(--nt-color-primary) 12%, transparent);
+    color: var(--nt-color-primary);
   }
 
   .nt-web-local-models-hero-808148-sx-4 {
@@ -20,6 +24,14 @@
   }
 
   .nt-web-local-models-hero-808148-sx-5 {
-    font-size: var(--nt-icon-size-xs);
+    --nt-icon-size: var(--nt-icon-size-xs);
+  }
+
+  .nt-web-local-models-hero-808148-sx-5--success {
+    color: var(--nt-color-success);
+  }
+
+  .nt-web-local-models-hero-808148-sx-5--secondary {
+    color: var(--nt-color-text-secondary);
   }
 }

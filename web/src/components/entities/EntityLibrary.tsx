@@ -7,7 +7,6 @@
 import React, { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
-import { useTheme } from "@mui/material/styles";
 import { AddOutlinedIcon as AddIcon, ArrowBackIcon } from "@nodetool-ai/ui/icons";
 import type { Entity, EntityKind } from "@nodetool-ai/protocol";
 import {
@@ -21,10 +20,7 @@ import {
   ToggleGroup,
   ToggleOption
 } from "../ui_primitives";
-import {
-  PROJECT_PAGE_CONTAINER_SX,
-  ProjectPageHeader
-} from "../pages/ProjectPageHeader";
+import { ProjectPageHeader } from "../pages/ProjectPageHeader";
 import {
   useEntities,
   useDeleteEntity
@@ -50,8 +46,7 @@ const TILE_MIN_WIDTH = 180;
 
 const EntityLibraryInternal: React.FC = () => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const isMobile = useMediaQuery("(max-width: 599.95px)");
   const activeProjectId = useWorkspaceTabsStore(
     (state) => state.activeProjectId
   );
@@ -226,7 +221,7 @@ const EntityLibraryInternal: React.FC = () => {
   }
 
   return (
-    <FlexColumn gap={isMobile ? SPACING.lg : SPACING.xl} sx={PROJECT_PAGE_CONTAINER_SX}>
+    <FlexColumn gap={isMobile ? SPACING.lg : SPACING.xl} className="nt-entity-library-container">
       <ProjectPageHeader
         kicker={projectName}
         title={t("screens4_22.entities.entitiesLabel")}
