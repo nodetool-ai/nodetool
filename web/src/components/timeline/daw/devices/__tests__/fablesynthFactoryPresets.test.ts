@@ -1,7 +1,7 @@
 import { describe, expect, it } from "@jest/globals";
 import { findInstrumentPreset } from "@nodetool-ai/timeline";
 
-import { buildFablesynthFactoryPresets } from "../../../../../editor_host/timeline/components/daw/devices/fablesynthFactoryPresets";
+import { buildFablesynthFactoryPresets } from "@nodetool-ai/timeline-editor/daw";
 import { FACTORY_PRESETS } from "@nodetool-ai/timeline-editor/components/daw/fablesynth/presets";
 import { FACTORY_PATCHES } from "@nodetool-ai/timeline-editor/components/daw/fablesynth/bass/patches";
 import { FACTORY_KITS } from "@nodetool-ai/timeline-editor/components/daw/fablesynth/drum/kits";

@@ -64,6 +64,42 @@
       "import": "./dist/bindings.js",
       "default": "./dist/bindings.js"
     },
+    "./midi": {
+      "nodetool-dev": "./src/midi.ts",
+      "types": "./dist/midi.d.ts",
+      "import": "./dist/midi.js",
+      "default": "./dist/midi.js"
+    },
+    "./daw": {
+      "nodetool-dev": "./src/daw.ts",
+      "types": "./dist/daw.d.ts",
+      "import": "./dist/daw.js",
+      "default": "./dist/daw.js"
+    },
+    "./inspector": {
+      "nodetool-dev": "./src/inspector.ts",
+      "types": "./dist/inspector.d.ts",
+      "import": "./dist/inspector.js",
+      "default": "./dist/inspector.js"
+    },
+    "./transcript": {
+      "nodetool-dev": "./src/transcript.ts",
+      "types": "./dist/transcript.d.ts",
+      "import": "./dist/transcript.js",
+      "default": "./dist/transcript.js"
+    },
+    "./preview": {
+      "nodetool-dev": "./src/preview.ts",
+      "types": "./dist/preview.d.ts",
+      "import": "./dist/preview.js",
+      "default": "./dist/preview.js"
+    },
+    "./perf": {
+      "nodetool-dev": "./src/perf.ts",
+      "types": "./dist/perf.d.ts",
+      "import": "./dist/perf.js",
+      "default": "./dist/perf.js"
+    },
     "./components/*": {
       "nodetool-dev": "./src/components/*.ts"
     },
@@ -177,7 +213,9 @@
     "react-i18next": "^17.1.0",
     "@mui/icons-material": "^7.3.11",
     "three": "^0.185.1",
-    "meshoptimizer": "^1.1.1"
+    "meshoptimizer": "^1.1.1",
+    "lexical": "^0.46.0",
+    "@lexical/react": "^0.46.0"
   },
   "devDependencies": {
     "@types/react": "^19.2.17",
@@ -191,6 +229,12 @@
   },
   "peerDependenciesMeta": {
     "@tanstack/react-query": {
+      "optional": true
+    },
+    "lexical": {
+      "optional": true
+    },
+    "@lexical/react": {
       "optional": true
     }
   }

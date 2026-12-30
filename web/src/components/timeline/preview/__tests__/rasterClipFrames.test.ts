@@ -80,7 +80,7 @@ jest.mock("@nodetool-ai/timeline-editor/components/Tracks/model3dClipFrames", ()
     timelineTimeMs / 1000
 }));
 
-import { renderRasterClipFrames } from "../../../../editor_host/timeline/components/preview/rasterClipFrames";
+import { renderRasterClipFrames } from "@nodetool-ai/timeline-editor/preview";
 
 describe("renderRasterClipFrames", () => {
   beforeEach(() => {

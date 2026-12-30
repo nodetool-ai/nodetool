@@ -28,7 +28,7 @@ import {
   type TimelineInstance
 } from "../editor_host/timeline/TimelineInstance";
 import { timelineTemporalOf } from "../editor_host/timeline/TimelineStore";
-import { PianoRollPanel } from "../editor_host/timeline/components/pianoRoll/PianoRollPanel";
+import { PianoRollPanel } from "@nodetool-ai/timeline-editor/midi";
 
 export const CLIP_ID = "clip-pattern";
 

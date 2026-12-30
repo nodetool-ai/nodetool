@@ -3,7 +3,7 @@
 import { normalizePattern } from "@nodetool-ai/timeline";
 import type { StepRow } from "@nodetool-ai/timeline";
 
-import { paintStrip, stripPalette } from "../../../../editor_host/timeline/components/stepSequencer/stepStripPaint";
+import { paintStrip, stripPalette } from "@nodetool-ai/timeline-editor/midi";
 
 const lum = (hex: string): number => {
   const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((v) => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));

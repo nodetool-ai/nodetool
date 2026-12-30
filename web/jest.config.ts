@@ -136,6 +136,18 @@ export default {
       "<rootDir>/../packages/timeline-editor/src/readTimeline.ts",
     "^@nodetool-ai/timeline-editor/bindings$":
       "<rootDir>/../packages/timeline-editor/src/bindings.ts",
+    "^@nodetool-ai/timeline-editor/midi$":
+      "<rootDir>/../packages/timeline-editor/src/midi.ts",
+    "^@nodetool-ai/timeline-editor/daw$":
+      "<rootDir>/../packages/timeline-editor/src/daw.ts",
+    "^@nodetool-ai/timeline-editor/inspector$":
+      "<rootDir>/../packages/timeline-editor/src/inspector.ts",
+    "^@nodetool-ai/timeline-editor/transcript$":
+      "<rootDir>/../packages/timeline-editor/src/transcript.ts",
+    "^@nodetool-ai/timeline-editor/preview$":
+      "<rootDir>/../packages/timeline-editor/src/preview.ts",
+    "^@nodetool-ai/timeline-editor/perf$":
+      "<rootDir>/../packages/timeline-editor/src/perf.ts",
     "^@nodetool-ai/timeline-editor/hooks/useTimelineAutosave$":
       "<rootDir>/../packages/timeline-editor/src/hooks/useTimelineAutosave.ts",
     "^@nodetool-ai/timeline-editor/hooks/useLoadTimelineIntoStore$":

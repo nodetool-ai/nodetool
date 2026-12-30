@@ -11,7 +11,7 @@ import mockTheme from "../../../../__mocks__/themeMock";
 import {
   PianoRollRegionStrip,
   regionParamBadges
-} from "../../../../editor_host/timeline/components/pianoRoll/PianoRollRegionStrip";
+} from "@nodetool-ai/timeline-editor/midi";
 
 describe("regionParamBadges", () => {
   it("is empty for a clip with no active parameter", () => {

@@ -1,4 +1,3 @@
-import { lazy } from "react";
 import { fablesynthDevices } from "@nodetool-ai/timeline-editor/instruments";
 import type { CoreHost } from "@nodetool-ai/editor-kit/ports";
 import { getAssetMediaUrl } from "@nodetool-ai/editor-kit/assetMedia";
@@ -27,8 +26,6 @@ import { isolateSubject } from "../../utils/timelineIsolateSubject";
 import { webExportServices } from "./exportServices";
 import { createBrowserStepPatternLibrary } from "./browserStepPatternLibrary";
 import { guardWebHostCall, isWebHostActive } from "../webEditorHost";
-
-const VstDevice = lazy(() => import("./components/daw/devices/VstInstrument"));
 
 async function loadFontStyles(family: string, weights: string): Promise<string> {
   const base = "/api/assets/packages/timeline/fonts/google";
@@ -101,7 +98,6 @@ export function createWebTimelineServices(host: CoreHost): TimelineServices {
     openBugReport,
     ReportBugButton,
     vst: vstBridge(),
-    VstDevice,
     consumeVstHostAppliedState,
     isVstHostMutationInFlight
   };

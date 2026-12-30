@@ -4,7 +4,7 @@ import { render } from "../../../../../test-utils/renderTimeline";
 import { ThemeProvider } from "@mui/material/styles";
 
 import mockTheme from "../../../../../__mocks__/themeMock";
-import { DeviceCard, type DeviceCardProps } from "../../../../../editor_host/timeline/components/daw/dock/DeviceCard";
+import { DeviceCard, type DeviceCardProps } from "@nodetool-ai/timeline-editor/daw";
 
 function renderCard(props: Partial<DeviceCardProps> = {}) {
   const onToggleCollapsed = jest.fn();

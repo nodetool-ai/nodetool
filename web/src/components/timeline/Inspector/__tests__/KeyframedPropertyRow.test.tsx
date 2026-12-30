@@ -14,8 +14,7 @@ import {
   TimelineProvider,
   createTimelineInstance
 } from "../../../../editor_host/timeline/TimelineInstance";
-import { KeyframedPropertyRow } from "../../../../editor_host/timeline/components/Inspector/KeyframedPropertyRow";
-import { OPACITY_ROW, POSITION_ROW } from "@nodetool-ai/timeline-editor/components/Inspector/keyframeRows";
+import { KeyframedPropertyRow, OPACITY_ROW, POSITION_ROW } from "@nodetool-ai/timeline-editor/inspector";
 
 function setup(playheadMs: number, extra: Partial<TimelineClip> = {}) {
   const instance = createTimelineInstance();

@@ -16,7 +16,7 @@ import type { TimelineOp } from "@nodetool-ai/timeline/ops";
 
 import mockTheme from "../../../../__mocks__/themeMock";
 import "../../../../i18n/i18n";
-import { StepSequencerInspector, type InspectorStepTarget } from "../../../../editor_host/timeline/components/stepSequencer/StepSequencerInspector";
+import { StepSequencerInspector, type InspectorStepTarget } from "@nodetool-ai/timeline-editor/midi";
 
 const CLIP = "c1";
 

@@ -2,3 +2,7 @@
 @import "./styles/tracksOverlays.css";
 @import "./styles/automation.css";
 @import "./styles/tracksCore.css";
+@import "./styles/midiStep.css";
+@import "./styles/dawWorkspace.css";
+@import "./styles/inspector.css";
+@import "./styles/transcript.css";

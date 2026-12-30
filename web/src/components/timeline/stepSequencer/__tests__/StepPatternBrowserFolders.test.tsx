@@ -15,7 +15,7 @@ import { applyTimelineOp, createMemoryStepPatternLibrary, type TimelineOp, type 
 
 import mockTheme from "../../../../__mocks__/themeMock";
 import "../../../../i18n/i18n";
-import { StepPatternBrowser, STEP_PATTERN_DRAG_TYPE } from "@nodetool-ai/timeline-editor/views/stepSequencer/StepPatternBrowser";
+import { StepPatternBrowser, STEP_PATTERN_DRAG_TYPE } from "@nodetool-ai/timeline-editor/midi";
 
 const ROOT = "Step Patterns/Patterns";
 const PATTERN_ID = "0000000aa0a000000000000000000000";

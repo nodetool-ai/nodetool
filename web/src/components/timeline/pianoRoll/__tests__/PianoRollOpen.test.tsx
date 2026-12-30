@@ -21,16 +21,12 @@ import {
   type TimelineInstance
 } from "../../../../editor_host/timeline/TimelineInstance";
 import { TracksRegion } from "@nodetool-ai/timeline-editor/views/Tracks/TracksRegion";
-import { PianoRollPanel } from "../../../../editor_host/timeline/components/pianoRoll/PianoRollPanel";
+import { PianoRollPanel, midiAudition } from "@nodetool-ai/timeline-editor/midi";
 
 jest.mock("../../../../lib/rest-fetch", () => ({
   restFetch: jest.fn()
 }));
-jest.mock("../../../../editor_host/timeline/components/preview/audition", () => ({
-  playAuditionNote: jest.fn(() => Promise.resolve()),
-  AUDITION_NOTE_MS: 600,
-  AUDITION_DEFAULT_PITCH: 60
-}));
+jest.spyOn(midiAudition, "playAuditionNote").mockResolvedValue(undefined);
 jest.mock("@nodetool-ai/timeline-editor/components/Tracks/useClipThumbnails", () => ({
   useClipThumbnails: () => null
 }));

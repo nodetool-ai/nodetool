@@ -11,9 +11,9 @@ import type { StepRow, TimelineClip } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../../__mocks__/themeMock";
 import { TimelineProvider, createTimelineInstance } from "../../../../editor_host/timeline/TimelineInstance";
-import { PianoRollPanel } from "../../../../editor_host/timeline/components/pianoRoll/PianoRollPanel";
+import { PianoRollPanel, midiAudition } from "@nodetool-ai/timeline-editor/midi";
 
-jest.mock("../../../../editor_host/timeline/components/preview/audition", () => ({ playAuditionNote: jest.fn(() => Promise.resolve()) }));
+jest.spyOn(midiAudition, "playAuditionNote").mockResolvedValue(undefined);
 
 it("lists a pattern saved with Shift-Command-P while the browser is open (F24)", async () => {
   const user = userEvent.setup();

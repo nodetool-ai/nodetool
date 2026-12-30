@@ -23,7 +23,6 @@ import {
 } from "../../TimelineStore";
 import { useTimelineHistoryBatch } from "@nodetool-ai/timeline-editor/stores/useTimelineHistoryBatch";
 import { findClipById } from "@nodetool-ai/timeline-editor/stores/clipLookup";
-import { usePersistedFold } from "@nodetool-ai/timeline-editor/components/Inspector/usePersistedFold";
 import {
   Button,
   Caption,
@@ -38,34 +37,33 @@ import {
 import { trackTypeAccent } from "@nodetool-ai/timeline-editor/components/Tracks/trackVisuals";
 import { useClipSourceDuration } from "@nodetool-ai/timeline-editor/components/Tracks/useClipSourceDuration";
 import {
+  ClipCompositionInfo,
+  ClipGroupPanel,
   ClipIdentityCard,
+  ClipMidiSection,
+  ClipShapeSection,
+  ClipTransitionSection,
+  INSPECTOR_SECTION_CONTENT_CLASS,
   InspectorDivider,
   InspectorHeader,
   InspectorPillInput,
   InspectorRow,
+  InspectorSearch,
   InspectorSectionTitle,
   InspectorSelect,
   InspectorStaticValue,
   InspectorToggleRow,
-  sectionContentStyles
-} from "./InspectorPrimitives";
-import {
   formatTimecode,
   parseFiniteNumber,
   parseSeconds,
-  parseTimecode
-} from "@nodetool-ai/timeline-editor/components/Inspector/InspectorPrimitives.helpers";
+  parseTimecode,
+  usePersistedFold
+} from "@nodetool-ai/timeline-editor/inspector";
 import { ClipCaptionStyle } from "./ClipCaptionStyle";
 import { ClipStoryboardLink } from "./ClipStoryboardLink";
-import { ClipGroupPanel } from "./ClipGroupPanel";
-import { ClipCompositionInfo } from "./ClipTimeRemap";
-import { ClipMidiSection } from "./ClipMidiSection";
 import { ClipModel3DSection } from "./ClipModel3DSection";
-import { ClipShapeSection } from "./ClipShapeSection";
 import { ClipTextStyleSection } from "./ClipTextStyleSection";
-import { ClipTransitionSection } from "./ClipTransitionSection";
 import { ClipVersionHistory } from "./ClipVersionHistory";
-import InspectorSearch from "./InspectorSearch";
 import {
   ClipAiBody,
   ClipColorBody,
@@ -547,7 +545,7 @@ const TimelineInspectorContent: React.FC<{ consolidated?: boolean }> = memo(
           onToggle={setTimingOpen}
           unmountOnExit
         >
-          <FlexColumn css={sectionContentStyles(theme)}>
+          <FlexColumn className={INSPECTOR_SECTION_CONTENT_CLASS}>
             <InspectorRow label={t("pass3_30.timelineInspector.fields.start")}>
               <InspectorPillInput
                 value={formatTimecode(clip.startMs, fps)}
@@ -634,7 +632,7 @@ const TimelineInspectorContent: React.FC<{ consolidated?: boolean }> = memo(
           onToggle={setMediaOpen}
           unmountOnExit
         >
-          <FlexColumn css={sectionContentStyles(theme)}>
+          <FlexColumn className={INSPECTOR_SECTION_CONTENT_CLASS}>
             <InspectorRow label={t("pass3_30.timelineInspector.fields.type")}>
               <InspectorStaticValue value={clip.mediaType} />
             </InspectorRow>
@@ -677,7 +675,7 @@ const TimelineInspectorContent: React.FC<{ consolidated?: boolean }> = memo(
           onToggle={setGroupOpen}
           unmountOnExit
         >
-          <FlexColumn css={sectionContentStyles(theme)}>
+          <FlexColumn className={INSPECTOR_SECTION_CONTENT_CLASS}>
             <InspectorRow label={t("pass3_30.timelineInspector.fields.parent")}>
               <InspectorSelect
                 label={t("pass3_30.timelineInspector.fields.parentGroup")}
@@ -717,7 +715,7 @@ const TimelineInspectorContent: React.FC<{ consolidated?: boolean }> = memo(
         onToggle={setTimingOpen}
         unmountOnExit
       >
-        <FlexColumn css={sectionContentStyles(theme)}>
+        <FlexColumn className={INSPECTOR_SECTION_CONTENT_CLASS}>
           <InspectorRow label={t("pass3_30.timelineInspector.fields.start")}>
             <InspectorPillInput
               value={formatTimecode(clip.startMs, fps)}

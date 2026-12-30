@@ -42,11 +42,11 @@ import {
   AlertBanner
 } from "../../../../components/ui_primitives";
 import {
-  INSPECTOR_FORM_SX,
+  INSPECTOR_FORM_CLASS,
   InspectorSectionTitle,
-  InspectorSliderRow
-} from "./InspectorPrimitives";
-import { usePersistedFold } from "@nodetool-ai/timeline-editor/components/Inspector/usePersistedFold";
+  InspectorSliderRow,
+  usePersistedFold
+} from "@nodetool-ai/timeline-editor/inspector";
 
 interface AIEditClipPanelProps {
   clipId: string;
@@ -372,7 +372,7 @@ const AIEditClipPanel: React.FC<AIEditClipPanelProps> = ({ clipId }) => {
       onToggle={setOpen}
       unmountOnExit={false}
     >
-      <FlexColumn sx={INSPECTOR_FORM_SX}>
+      <FlexColumn className={INSPECTOR_FORM_CLASS}>
         {!eligibility.ok ? (
           <EmptyState
             variant="empty"

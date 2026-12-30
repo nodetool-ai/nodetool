@@ -12,7 +12,7 @@ import type { StepRow, TimelineClip } from "@nodetool-ai/timeline";
 
 import { TimelineProvider, createTimelineInstance } from "../../../../editor_host/timeline/TimelineInstance";
 import { timelineTemporalOf } from "../../../../editor_host/timeline/TimelineStore";
-import { useStepPatternOps } from "@nodetool-ai/timeline-editor/components/stepSequencer/useStepPatternOps";
+import { useStepPatternOps } from "@nodetool-ai/timeline-editor/midi";
 
 
 function setup() {

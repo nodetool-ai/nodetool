@@ -7,7 +7,7 @@ import { ThemeProvider } from "@mui/material/styles";
 
 import mockTheme from "../../../../__mocks__/themeMock";
 import { TimelineProvider, createTimelineInstance } from "../../../../editor_host/timeline/TimelineInstance";
-import { PatternRegionNotice } from "../../../../editor_host/timeline/components/stepSequencer/PatternRegionNotice";
+import { PatternRegionNotice } from "@nodetool-ai/timeline-editor/midi";
 
 
 it("shows the op error when Convert to MIDI Region fails (F43)", async () => {

@@ -4,24 +4,25 @@
  * audio clip with an asset opens the audio editor on its source window.
  */
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, screen } from "@testing-library/react";
+import { render } from "../../../../test-utils/renderTimeline";
 import { ThemeProvider } from "@mui/material/styles";
 import type { ClipAudioEffect, TimelineClip } from "@nodetool-ai/timeline";
 import { makeClip } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { ClipAudioEffects } from "../../../../editor_host/timeline/components/Inspector/ClipAudioEffects";
-import { openPersistedFold } from "@nodetool-ai/timeline-editor/components/Inspector/usePersistedFold";
+import {
+  ClipAudioEffects,
+  openPersistedFold,
+  type ClipAudioEditorDialogRenderProps
+} from "@nodetool-ai/timeline-editor/inspector";
 import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 
-jest.mock("../../../../editor_host/ClipAudioEditorDialog", () => ({
-  __esModule: true,
-  default: (props: { assetId: string; sourceWindow: { start: number; end: number } }) => (
-    <div data-testid="audio-editor">
-      {props.assetId} {props.sourceWindow.start}-{props.sourceWindow.end}
-    </div>
-  )
-}));
+const renderMockAudioEditor = (props: ClipAudioEditorDialogRenderProps) => (
+  <div data-testid="audio-editor">
+    {props.assetId} {props.sourceWindow.start}-{props.sourceWindow.end}
+  </div>
+);
 
 const echo: ClipAudioEffect = {
   id: "fx_echo",
@@ -59,7 +60,10 @@ function renderSection(overrides: Partial<TimelineClip> = {}): void {
   });
   render(
     <ThemeProvider theme={mockTheme}>
-      <ClipAudioEffects clip={clip} />
+      <ClipAudioEffects
+        clip={clip}
+        renderAudioEditorDialog={renderMockAudioEditor}
+      />
     </ThemeProvider>
   );
 }

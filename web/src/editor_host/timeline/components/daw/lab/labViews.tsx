@@ -13,10 +13,16 @@ import { WorkflowManagerProvider } from "../../../../../contexts/WorkflowManager
 import { useWorkspaceTabsStore } from "../../../../../stores/WorkspaceTabsStore";
 import { TimelineEffectControlsPanel } from "../../Inspector/TimelineClipPanels";
 import { TracksRegion } from "@nodetool-ai/timeline-editor/views/Tracks/TracksRegion";
-import { HarmonyPanel } from "../harmony/HarmonyPanel";
-import { MixerView } from "../mixer/MixerView";
-import { instrumentView } from "@nodetool-ai/timeline-editor/components/daw/devices/deviceViews";
-import { DawWorkspace } from "../dock/DawWorkspace";
+import {
+  DawWorkspace,
+  FABLE_FX_LABELS,
+  FABLE_FX_VIEWS,
+  HarmonyPanel,
+  MixerView,
+  instrumentView,
+  makeFableEffect
+} from "@nodetool-ai/timeline-editor/daw";
+import { TrackInstrumentPanel } from "../../Tracks/TrackInstrumentPanel";
 import { useTimelineLayoutStore, type DawDockTab } from "../../../TimelineLayoutStore";
 import { useTimelineStoreApi } from "../../../TimelineStore";
 import { useTimelineUIStoreApi } from "../../../TimelineUIStore";
@@ -28,7 +34,6 @@ import {
   type FableEffectKind
 } from "@nodetool-ai/timeline";
 import { useTimelinePlaybackStoreApi } from "../../../TimelinePlaybackStore";
-import { FABLE_FX_LABELS, makeFableEffect } from "@nodetool-ai/timeline-editor/components/daw/fx/fableFxParams";
 import { TimelineEditor } from "../../TimelineEditor";
 import { trpc } from "../../../../../trpc/client";
 import {
@@ -36,7 +41,6 @@ import {
   useTimelineEditorModeStore
 } from "../../../TimelineEditorMode";
 import { labDocument } from "./labDocument";
-import { FABLE_FX_VIEWS } from "@nodetool-ai/timeline-editor/views/daw/fx/FableFxDeviceView";
 
 export interface LabView {
   title: string;
@@ -135,6 +139,10 @@ function KeyframesLabView(): React.JSX.Element {
 
 const DOCK_TABS: readonly DawDockTab[] = ["mixer", "devices", "pianoRoll", "harmony"];
 
+const renderFallbackInstrument = (trackId: string) => (
+  <TrackInstrumentPanel trackId={trackId} />
+);
+
 /** DAW mode as the editor shows it. `&tab=` picks the dock tab. */
 function DawLabView(): React.JSX.Element {
   const docApi = useTimelineStoreApi();
@@ -154,7 +162,7 @@ function DawLabView(): React.JSX.Element {
   }, [docApi, uiApi]);
   return (
     <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-      <DawWorkspace />
+      <DawWorkspace renderFallbackInstrument={renderFallbackInstrument} />
     </div>
   );
 }

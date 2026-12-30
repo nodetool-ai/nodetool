@@ -7,7 +7,7 @@ import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import sharp from "sharp";
 import { resolveTimelineOutput } from "../../../packages/video-nodes/src/nodes/timeline/outputFormats.ts";
-import { validateTimelinePerfReport } from "../../src/editor_host/timeline/components/perf/report.ts";
+import { validateTimelinePerfReport } from "../../../packages/timeline-editor/src/components/perf/report.ts";
 
 const rendererModule = process.env.TIMELINE_SERVER_RENDERER_MODULE
   ? await import(pathToFileURL(resolve(process.env.TIMELINE_SERVER_RENDERER_MODULE)).href)

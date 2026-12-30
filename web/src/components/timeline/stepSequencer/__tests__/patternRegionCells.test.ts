@@ -7,7 +7,7 @@
 import { expandPattern, normalizePattern } from "@nodetool-ai/timeline";
 import type { StepPattern, StepRow } from "@nodetool-ai/timeline";
 
-import { patternRegionCells, playingSteps } from "@nodetool-ai/timeline-editor/components/stepSequencer/stepSequencerModel";
+import { patternRegionCells, playingSteps } from "@nodetool-ai/timeline-editor/midi";
 
 const pattern = (rows: Array<Partial<StepRow> & Pick<StepRow, "id" | "assignment">>, extra: Partial<StepPattern> = {}): StepPattern =>
   normalizePattern({ lengthSteps: 16, rows: rows as StepRow[], ...extra });

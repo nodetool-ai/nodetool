@@ -7,7 +7,7 @@ import {
   TimelineProvider,
   createTimelineInstance
 } from "../../../../editor_host/timeline/TimelineInstance";
-import { ClipReframe } from "../../../../editor_host/timeline/components/Inspector/ClipReframe";
+import { ClipReframe } from "@nodetool-ai/timeline-editor/inspector";
 
 const clipA = makeClip({
   id: "clip_a",

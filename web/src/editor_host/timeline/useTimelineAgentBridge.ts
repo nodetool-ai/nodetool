@@ -63,7 +63,7 @@ import {
   videoPlanFingerprint
 } from "./hooks/usePlanBeats";
 
-import { renderRasterClipFrames } from "./components/preview/rasterClipFrames";
+import { renderRasterClipFrames } from "@nodetool-ai/timeline-editor/preview";
 import { createBrowserPluginHost } from "./components/daw/devices/vstBridge";
 import {
   bindTimelineAgentHandler,

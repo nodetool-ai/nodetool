@@ -581,12 +581,6 @@
     "web/src/components/storyboard/__tests__/ShotDesignFrame.test.tsx": {
       "webOnlyAliasRefs": 1
     },
-    "web/src/components/timeline/Inspector/__tests__/ClipAudioEffects.test.tsx": {
-      "webOnlyAliasRefs": 1
-    },
-    "web/src/components/timeline/Inspector/__tests__/ClipEffectsList.ranges.test.tsx": {
-      "webOnlyAliasRefs": 1
-    },
     "web/src/components/timeline/Inspector/__tests__/ClipModel3DSection.test.tsx": {
       "webOnlyAliasRefs": 2
     },
@@ -594,9 +588,6 @@
       "webOnlyAliasRefs": 1
     },
     "web/src/components/timeline/Inspector/__tests__/InspectorPrimitives.helpers.test.ts": {
-      "webOnlyAliasRefs": 1
-    },
-    "web/src/components/timeline/Inspector/__tests__/KeyframedPropertyRow.test.tsx": {
       "webOnlyAliasRefs": 1
     },
     "web/src/components/timeline/Inspector/__tests__/keyframeRows.test.ts": {
@@ -609,7 +600,7 @@
       "webOnlyAliasRefs": 1
     },
     "web/src/components/timeline/SourceViewerPanel.test.tsx": {
-      "webOnlyAliasRefs": 4
+      "webOnlyAliasRefs": 3
     },
     "web/src/components/timeline/Tracks/__tests__/AddTextButton.test.tsx": {
       "webOnlyAliasRefs": 1
@@ -681,7 +672,7 @@
       "webOnlyAliasRefs": 1
     },
     "web/src/components/timeline/Tracks/__tests__/StepPatternTrackDrop.test.tsx": {
-      "webOnlyAliasRefs": 2
+      "webOnlyAliasRefs": 1
     },
     "web/src/components/timeline/Tracks/__tests__/TimeRuler.test.tsx": {
       "webOnlyAliasRefs": 1
@@ -906,7 +897,7 @@
       "webOnlyAliasRefs": 1
     },
     "web/src/components/timeline/daw/mixer/__tests__/EffectDevicePopover.test.tsx": {
-      "webOnlyAliasRefs": 2
+      "webOnlyAliasRefs": 1
     },
     "web/src/components/timeline/daw/transport/__tests__/loopRange.test.ts": {
       "webOnlyAliasRefs": 1
@@ -1150,24 +1141,6 @@
     },
     "web/src/components/timeline/status/__tests__/clipStatusReducer.test.ts": {
       "webOnlyAliasRefs": 2
-    },
-    "web/src/components/timeline/stepSequencer/__tests__/StepPatternBrowserFolders.test.tsx": {
-      "webOnlyAliasRefs": 1
-    },
-    "web/src/components/timeline/stepSequencer/__tests__/patternRegionCells.test.ts": {
-      "webOnlyAliasRefs": 1
-    },
-    "web/src/components/timeline/stepSequencer/__tests__/stepSequencerCommands.test.ts": {
-      "webOnlyAliasRefs": 1
-    },
-    "web/src/components/timeline/stepSequencer/__tests__/stepSequencerModel.test.ts": {
-      "webOnlyAliasRefs": 1
-    },
-    "web/src/components/timeline/stepSequencer/__tests__/useStepPatternOps.test.tsx": {
-      "webOnlyAliasRefs": 1
-    },
-    "web/src/components/timeline/stepSequencer/__tests__/useStepPatternOpsRound9.test.tsx": {
-      "webOnlyAliasRefs": 1
     },
     "web/src/demo/timeline/TimelineDemoPlayer.tsx": {
       "webOnlyAliasRefs": 2
@@ -1690,18 +1663,12 @@
       "emotionPragmas": 1,
       "muiIconBindings": 2,
       "muiSlotProps": 2,
-      "sxDynamic": 1,
-      "webOnlyAliasRefs": 2
+      "webOnlyAliasRefs": 1
     },
     "web/src/editor_host/timeline/components/Inspector/AddModelToSetDialog.tsx": {
       "muiIconBindings": 1,
       "sxDynamic": 2,
       "sxStatic": 1
-    },
-    "web/src/editor_host/timeline/components/Inspector/BakedCurvePreview.tsx": {
-      "emotionPragmas": 1,
-      "staticInlineStyles": 1,
-      "sxStatic": 2
     },
     "web/src/editor_host/timeline/components/Inspector/BlockoutReferenceSection.tsx": {
       "sxStatic": 1
@@ -1713,80 +1680,23 @@
       "muiIconBindings": 6,
       "webOnlyAliasRefs": 1
     },
-    "web/src/editor_host/timeline/components/Inspector/ClipAdjustments.tsx": {
-      "emotionPragmas": 1,
-      "muiCoreBindings": 1,
-      "muiIconBindings": 5,
-      "webOnlyAliasRefs": 4
-    },
-    "web/src/editor_host/timeline/components/Inspector/ClipAnimations.tsx": {
-      "muiCoreBindings": 1,
-      "muiIconBindings": 2,
-      "sxDynamic": 2,
-      "sxStatic": 1,
-      "webOnlyAliasRefs": 1
-    },
     "web/src/editor_host/timeline/components/Inspector/ClipAudioDrive.tsx": {
       "muiIconBindings": 1,
       "sxStatic": 1,
       "webOnlyAliasRefs": 1
     },
-    "web/src/editor_host/timeline/components/Inspector/ClipAudioEffects.tsx": {
-      "muiCoreBindings": 1,
-      "muiIconBindings": 7,
-      "muiSlotProps": 1,
-      "sxDynamic": 4,
-      "sxStatic": 1,
-      "webOnlyAliasRefs": 1
-    },
     "web/src/editor_host/timeline/components/Inspector/ClipCaptionStyle.tsx": {
       "emotionPragmas": 1,
-      "muiCoreBindings": 1,
-      "muiIconBindings": 1,
-      "webOnlyAliasRefs": 1
-    },
-    "web/src/editor_host/timeline/components/Inspector/ClipCustomCurves.tsx": {
-      "muiIconBindings": 1,
-      "sxDynamic": 2
-    },
-    "web/src/editor_host/timeline/components/Inspector/ClipEffectsList.tsx": {
-      "muiCoreBindings": 1,
-      "muiIconBindings": 5,
-      "muiSlotProps": 1,
-      "sxDynamic": 4,
-      "sxStatic": 4,
-      "webOnlyAliasRefs": 2
-    },
-    "web/src/editor_host/timeline/components/Inspector/ClipGroupPanel.tsx": {
-      "muiIconBindings": 2,
-      "sxStatic": 2,
-      "webOnlyAliasRefs": 2
+      "muiIconBindings": 1
     },
     "web/src/editor_host/timeline/components/Inspector/ClipMaskMatte.tsx": {
       "muiIconBindings": 6,
-      "sxDynamic": 3,
-      "sxStatic": 2,
-      "webOnlyAliasRefs": 1
-    },
-    "web/src/editor_host/timeline/components/Inspector/ClipMidiSection.tsx": {
-      "muiIconBindings": 1,
-      "sxStatic": 1,
-      "webOnlyAliasRefs": 1
+      "sxStatic": 2
     },
     "web/src/editor_host/timeline/components/Inspector/ClipModel3DSection.tsx": {
       "muiIconBindings": 5,
       "sxStatic": 3,
-      "webOnlyAliasRefs": 5
-    },
-    "web/src/editor_host/timeline/components/Inspector/ClipReframe.tsx": {
-      "muiIconBindings": 1,
-      "sxStatic": 1,
       "webOnlyAliasRefs": 1
-    },
-    "web/src/editor_host/timeline/components/Inspector/ClipShapeSection.tsx": {
-      "muiIconBindings": 1,
-      "sxDynamic": 1,
-      "webOnlyAliasRefs": 2
     },
     "web/src/editor_host/timeline/components/Inspector/ClipStoryboardLink.tsx": {
       "muiIconBindings": 1,
@@ -1795,24 +1705,11 @@
     "web/src/editor_host/timeline/components/Inspector/ClipTextStyleSection.tsx": {
       "muiIconBindings": 1,
       "muiSlotProps": 1,
-      "sxDynamic": 1,
-      "webOnlyAliasRefs": 3
-    },
-    "web/src/editor_host/timeline/components/Inspector/ClipTimeRemap.tsx": {
-      "muiIconBindings": 2,
-      "sxDynamic": 1,
-      "sxStatic": 2,
-      "webOnlyAliasRefs": 2
+      "webOnlyAliasRefs": 1
     },
     "web/src/editor_host/timeline/components/Inspector/ClipTracking.tsx": {
       "muiIconBindings": 3,
-      "sxDynamic": 2,
-      "webOnlyAliasRefs": 2
-    },
-    "web/src/editor_host/timeline/components/Inspector/ClipTransitionSection.tsx": {
-      "muiIconBindings": 1,
-      "sxStatic": 1,
-      "webOnlyAliasRefs": 3
+      "webOnlyAliasRefs": 1
     },
     "web/src/editor_host/timeline/components/Inspector/ClipVersionHistory.tsx": {
       "emotionImports": 1,
@@ -1838,12 +1735,6 @@
     "web/src/editor_host/timeline/components/Inspector/ExtendClipPanel.tsx": {
       "muiIconBindings": 1,
       "muiSlotProps": 1,
-      "sxDynamic": 1,
-      "sxStatic": 2,
-      "webOnlyAliasRefs": 1
-    },
-    "web/src/editor_host/timeline/components/Inspector/GeneratedClipHeader.tsx": {
-      "emotionPragmas": 1,
       "sxStatic": 2
     },
     "web/src/editor_host/timeline/components/Inspector/GeneratedClipPanel.tsx": {
@@ -1865,28 +1756,6 @@
       "sxStatic": 1,
       "webOnlyAliasRefs": 3
     },
-    "web/src/editor_host/timeline/components/Inspector/InspectorMotionFields.tsx": {
-      "muiSlotProps": 1,
-      "webOnlyAliasRefs": 1
-    },
-    "web/src/editor_host/timeline/components/Inspector/InspectorPrimitives.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
-      "muiCoreBindings": 2,
-      "sxStatic": 2,
-      "webOnlyAliasRefs": 1
-    },
-    "web/src/editor_host/timeline/components/Inspector/InspectorSearch.tsx": {
-      "sxStatic": 2
-    },
-    "web/src/editor_host/timeline/components/Inspector/KeyframedPropertyRow.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
-      "muiCoreBindings": 2,
-      "muiIconBindings": 6,
-      "sxStatic": 1,
-      "webOnlyAliasRefs": 2
-    },
     "web/src/editor_host/timeline/components/Inspector/LineDeliveryPanel.tsx": {
       "crossEditorHost": 1,
       "muiIconBindings": 1,
@@ -1894,20 +1763,12 @@
       "sxStatic": 1,
       "webOnlyAliasRefs": 2
     },
-    "web/src/editor_host/timeline/components/Inspector/Model3DCameraMoveMenu.tsx": {
-      "sxDynamic": 1,
-      "webOnlyAliasRefs": 2
-    },
-    "web/src/editor_host/timeline/components/Inspector/TimelineBatchedColorInput.tsx": {
-      "webOnlyAliasRefs": 1
-    },
     "web/src/editor_host/timeline/components/Inspector/TimelineClipPanels.tsx": {
       "emotionImports": 1,
       "emotionPragmas": 1,
-      "muiCoreBindings": 1,
       "muiIconBindings": 1,
       "sxDynamic": 1,
-      "webOnlyAliasRefs": 3
+      "webOnlyAliasRefs": 1
     },
     "web/src/editor_host/timeline/components/Inspector/TimelineInspector.tsx": {
       "emotionImports": 1,
@@ -1916,14 +1777,7 @@
       "muiIconBindings": 9,
       "sxDynamic": 5,
       "sxStatic": 9,
-      "webOnlyAliasRefs": 6
-    },
-    "web/src/editor_host/timeline/components/Inspector/ToneCurveEditor.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
-      "muiCoreBindings": 1,
-      "staticInlineStyles": 1,
-      "webOnlyAliasRefs": 1
+      "webOnlyAliasRefs": 4
     },
     "web/src/editor_host/timeline/components/Inspector/useModel3DSessionNames.ts": {
       "webOnlyAliasRefs": 2
@@ -1938,7 +1792,7 @@
       "muiCoreBindings": 2,
       "muiIconBindings": 3,
       "sxStatic": 3,
-      "webOnlyAliasRefs": 4
+      "webOnlyAliasRefs": 3
     },
     "web/src/editor_host/timeline/components/TimelineDocumentBar.tsx": {
       "muiIconBindings": 14,
@@ -2006,9 +1860,6 @@
       "sxDynamic": 1,
       "webOnlyAliasRefs": 1
     },
-    "web/src/editor_host/timeline/components/Tracks/FableSynthInstrumentEditors.tsx": {
-      "webOnlyAliasRefs": 1
-    },
     "web/src/editor_host/timeline/components/Tracks/ReplaceClipAssetDialog.tsx": {
       "sxDynamic": 2,
       "webOnlyAliasRefs": 1
@@ -2028,7 +1879,7 @@
       "emotionPragmas": 1,
       "muiCoreBindings": 2,
       "sxDynamic": 1,
-      "webOnlyAliasRefs": 2
+      "webOnlyAliasRefs": 1
     },
     "web/src/editor_host/timeline/components/Tracks/TransformClipDialog.tsx": {
       "webOnlyAliasRefs": 1
@@ -2043,84 +1894,13 @@
     "web/src/editor_host/timeline/components/UnsupportedTimeline.tsx": {
       "sxStatic": 1
     },
-    "web/src/editor_host/timeline/components/daw/devices/VstInstrument.tsx": {
-      "rawBarrelImports": 1,
-      "webOnlyAliasRefs": 2
-    },
-    "web/src/editor_host/timeline/components/daw/devices/fablesynthFactoryPresets.ts": {
-      "webOnlyAliasRefs": 6
-    },
-    "web/src/editor_host/timeline/components/daw/dock/DawDock.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
-      "muiCoreBindings": 2,
-      "muiIconBindings": 4,
-      "sxDynamic": 2,
-      "sxStatic": 1
-    },
-    "web/src/editor_host/timeline/components/daw/dock/DawWorkspace.tsx": {
-      "emotionPragmas": 1,
-      "sxStatic": 2,
-      "webOnlyAliasRefs": 3
-    },
-    "web/src/editor_host/timeline/components/daw/dock/DeviceCard.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
-      "muiCoreBindings": 2,
-      "muiIconBindings": 7
-    },
-    "web/src/editor_host/timeline/components/daw/dock/DeviceChainView.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
-      "muiCoreBindings": 2,
-      "muiIconBindings": 1,
-      "sxStatic": 2,
-      "webOnlyAliasRefs": 5
-    },
-    "web/src/editor_host/timeline/components/daw/harmony/HarmonyPanel.tsx": {
-      "sxStatic": 2,
-      "webOnlyAliasRefs": 5
-    },
     "web/src/editor_host/timeline/components/daw/lab/dawLabEntry.tsx": {
       "staticInlineStyles": 1,
       "webOnlyAliasRefs": 1
     },
     "web/src/editor_host/timeline/components/daw/lab/labViews.tsx": {
       "staticInlineStyles": 20,
-      "webOnlyAliasRefs": 5
-    },
-    "web/src/editor_host/timeline/components/daw/mixer/ChannelStrip.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
-      "muiCoreBindings": 2,
-      "webOnlyAliasRefs": 3
-    },
-    "web/src/editor_host/timeline/components/daw/mixer/EffectDevicePopover.tsx": {
-      "muiCoreBindings": 1,
-      "muiSlotProps": 1,
-      "sxDynamic": 3,
-      "sxStatic": 1,
       "webOnlyAliasRefs": 2
-    },
-    "web/src/editor_host/timeline/components/daw/mixer/InsertSlots.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
-      "muiCoreBindings": 2,
-      "muiIconBindings": 3,
-      "sxStatic": 1,
-      "webOnlyAliasRefs": 2
-    },
-    "web/src/editor_host/timeline/components/daw/mixer/MixerView.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
-      "muiCoreBindings": 2
-    },
-    "web/src/editor_host/timeline/components/daw/mixer/meterLevels.ts": {
-      "webOnlyAliasRefs": 1
-    },
-    "web/src/editor_host/timeline/components/dock/TimelineTracksPanel.tsx": {
-      "sxStatic": 2,
-      "webOnlyAliasRefs": 1
     },
     "web/src/editor_host/timeline/components/matchFrame.ts": {
       "webOnlyAliasRefs": 1
@@ -2128,94 +1908,8 @@
     "web/src/editor_host/timeline/components/model3dSet.ts": {
       "webOnlyAliasRefs": 1
     },
-    "web/src/editor_host/timeline/components/pianoRoll/LaneResizeHandle.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
-      "muiCoreBindings": 2
-    },
-    "web/src/editor_host/timeline/components/pianoRoll/NoteSelectionInspector.tsx": {
-      "muiSlotProps": 1,
-      "sxDynamic": 1
-    },
-    "web/src/editor_host/timeline/components/pianoRoll/PianoRoll.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
-      "muiCoreBindings": 2,
-      "muiSlotProps": 1,
-      "sxDynamic": 3,
-      "sxStatic": 4,
-      "webOnlyAliasRefs": 4
-    },
-    "web/src/editor_host/timeline/components/pianoRoll/PianoRollCurveLane.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
-      "muiCoreBindings": 2,
-      "staticInlineStyles": 1
-    },
-    "web/src/editor_host/timeline/components/pianoRoll/PianoRollGrid.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
-      "muiCoreBindings": 2
-    },
-    "web/src/editor_host/timeline/components/pianoRoll/PianoRollInspector.tsx": {
-      "muiCoreBindings": 1,
-      "muiIconBindings": 1,
-      "muiSlotProps": 1,
-      "sxDynamic": 2,
-      "sxStatic": 2,
-      "webOnlyAliasRefs": 1
-    },
-    "web/src/editor_host/timeline/components/pianoRoll/PianoRollKeyboard.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
-      "muiCoreBindings": 2
-    },
-    "web/src/editor_host/timeline/components/pianoRoll/PianoRollMenus.tsx": {
-      "muiIconBindings": 1,
-      "muiSlotProps": 2
-    },
-    "web/src/editor_host/timeline/components/pianoRoll/PianoRollPanel.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
-      "muiCoreBindings": 2,
-      "muiIconBindings": 1,
-      "sxDynamic": 1,
-      "webOnlyAliasRefs": 1
-    },
-    "web/src/editor_host/timeline/components/pianoRoll/PianoRollRegionStrip.tsx": {
-      "muiCoreBindings": 1,
-      "staticInlineStyles": 2,
-      "sxStatic": 3
-    },
-    "web/src/editor_host/timeline/components/pianoRoll/PianoRollRuler.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
-      "muiCoreBindings": 2,
-      "webOnlyAliasRefs": 1
-    },
-    "web/src/editor_host/timeline/components/pianoRoll/PianoRollToolbar.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
-      "muiCoreBindings": 2,
-      "muiIconBindings": 20,
-      "sxDynamic": 4,
-      "sxStatic": 2,
-      "webOnlyAliasRefs": 1
-    },
-    "web/src/editor_host/timeline/components/pianoRoll/PianoRollVelocityLane.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
-      "muiCoreBindings": 2,
-      "staticInlineStyles": 1
-    },
-    "web/src/editor_host/timeline/components/pianoRoll/pianoRollColors.ts": {
-      "muiCoreBindings": 1
-    },
     "web/src/editor_host/timeline/components/preview/audition.ts": {
       "webOnlyAliasRefs": 2
-    },
-    "web/src/editor_host/timeline/components/preview/rasterClipFrames.ts": {
-      "webOnlyAliasRefs": 7
     },
     "web/src/editor_host/timeline/components/shot/DerivedShotSection.tsx": {
       "crossEditorHost": 1
@@ -2231,100 +1925,10 @@
       "crossEditorHost": 4,
       "muiSlotProps": 1
     },
-    "web/src/editor_host/timeline/components/stepEditor/StepEditor.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
-      "muiCoreBindings": 3,
-      "staticInlineStyles": 3,
-      "sxDynamic": 1,
-      "sxStatic": 4,
-      "webOnlyAliasRefs": 4
-    },
-    "web/src/editor_host/timeline/components/stepEditor/StepEditorDialogs.tsx": {
-      "muiSlotProps": 1
-    },
-    "web/src/editor_host/timeline/components/stepEditor/StepEditorInspector.tsx": {
-      "muiCoreBindings": 1,
-      "muiSlotProps": 2,
-      "sxDynamic": 1,
-      "sxStatic": 4
-    },
-    "web/src/editor_host/timeline/components/stepEditor/StepEditorToolbar.tsx": {
-      "emotionPragmas": 1,
-      "muiCoreBindings": 1,
-      "muiIconBindings": 6,
-      "sxDynamic": 4,
-      "sxStatic": 2
-    },
-    "web/src/editor_host/timeline/components/stepEditor/StepLaneHeader.tsx": {
-      "muiCoreBindings": 1,
-      "muiIconBindings": 3,
-      "sxDynamic": 1,
-      "sxStatic": 1
-    },
-    "web/src/editor_host/timeline/components/stepEditor/stepEditorColors.ts": {
-      "muiCoreBindings": 1
-    },
-    "web/src/editor_host/timeline/components/stepSequencer/PatternRegionNotice.tsx": {
-      "muiCoreBindings": 1,
-      "sxDynamic": 5,
-      "sxStatic": 2,
-      "webOnlyAliasRefs": 2
-    },
-    "web/src/editor_host/timeline/components/stepSequencer/StepLearnKeyboard.tsx": {
-      "sxStatic": 1
-    },
-    "web/src/editor_host/timeline/components/stepSequencer/StepSequencer.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
-      "muiCoreBindings": 2,
-      "muiIconBindings": 17,
-      "muiSlotProps": 18,
-      "sxDynamic": 20,
-      "sxStatic": 12,
-      "webOnlyAliasRefs": 5
-    },
-    "web/src/editor_host/timeline/components/stepSequencer/StepSequencerGrid.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
-      "muiClassSelectors": 1,
-      "muiCoreBindings": 2,
-      "muiIconBindings": 13,
-      "muiSlotProps": 1,
-      "staticInlineStyles": 2,
-      "sxDynamic": 2,
-      "sxStatic": 10,
-      "webOnlyAliasRefs": 2
-    },
-    "web/src/editor_host/timeline/components/stepSequencer/StepSequencerInspector.tsx": {
-      "muiSlotProps": 1,
-      "sxDynamic": 1,
-      "sxStatic": 8,
-      "webOnlyAliasRefs": 1
-    },
-    "web/src/editor_host/timeline/components/stepSequencer/stepRowAssignments.ts": {
-      "webOnlyAliasRefs": 1
-    },
-    "web/src/editor_host/timeline/components/stepSequencer/stepSequencerCommands.ts": {
-      "webOnlyAliasRefs": 1
-    },
-    "web/src/editor_host/timeline/components/stepSequencer/stepStripPaint.ts": {
-      "webOnlyAliasRefs": 2
-    },
     "web/src/editor_host/timeline/components/storyboard/TimelineStoryboardPanel.tsx": {
       "crossEditorHost": 3,
       "sxDynamic": 1,
       "sxStatic": 9,
-      "webOnlyAliasRefs": 1
-    },
-    "web/src/editor_host/timeline/components/transcript/SceneBreakNode.tsx": {
-      "muiCoreBindings": 1
-    },
-    "web/src/editor_host/timeline/components/transcript/SlashCommandNode.tsx": {
-      "muiCoreBindings": 1
-    },
-    "web/src/editor_host/timeline/components/transcript/TranscriptEditor.tsx": {
-      "muiCoreBindings": 1,
       "webOnlyAliasRefs": 1
     },
     "web/src/editor_host/timeline/hooks/useBlockoutLink.ts": {
@@ -2380,7 +1984,7 @@
       "muiIconBindings": 6,
       "sxDynamic": 3,
       "sxStatic": 4,
-      "webOnlyAliasRefs": 3
+      "webOnlyAliasRefs": 2
     },
     "web/src/editor_host/timeline/stores/TimelineFixedLayoutStore.ts": {
       "webOnlyAliasRefs": 1
@@ -2425,7 +2029,7 @@
       "webOnlyAliasRefs": 1
     },
     "web/src/hooks/timeline/__tests__/useTimelineAgentBridge.stepPatternInstrument.test.tsx": {
-      "webOnlyAliasRefs": 3
+      "webOnlyAliasRefs": 2
     },
     "web/src/hooks/timeline/__tests__/useTimelineAgentBridge.test.tsx": {
       "webOnlyAliasRefs": 2

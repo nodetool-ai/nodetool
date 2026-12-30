@@ -15,9 +15,7 @@ import {
   TimelineProvider,
   createTimelineInstance
 } from "../../../../../editor_host/timeline/TimelineInstance";
-import { HarmonyPanel } from "../../../../../editor_host/timeline/components/daw/harmony/HarmonyPanel";
-
-jest.mock("../harmony.css", () => ({}));
+import { HarmonyPanel } from "@nodetool-ai/timeline-editor/daw";
 
 function renderPanel() {
   const instance = createTimelineInstance();

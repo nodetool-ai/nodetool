@@ -6,7 +6,7 @@ import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../../__mocks__/themeMock";
 import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
-import { ClipGroupPanel } from "../../../../editor_host/timeline/components/Inspector/ClipGroupPanel";
+import { ClipGroupPanel } from "@nodetool-ai/timeline-editor/inspector";
 
 const track = makeTrack({ type: "video", name: "V1" });
 

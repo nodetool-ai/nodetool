@@ -39,7 +39,7 @@ import {
 import { DEFAULT_TIMELINE_INSTRUMENT } from "@nodetool-ai/timeline-editor/stores/instrumentPresets";
 import { useAssetStore } from "../../../stores/AssetStore";
 import { useTimelineAgentBridge } from "../../../editor_host/timeline/useTimelineAgentBridge";
-import { useStepPatternOps } from "@nodetool-ai/timeline-editor/components/stepSequencer/useStepPatternOps";
+import { useStepPatternOps } from "@nodetool-ai/timeline-editor/midi";
 import { patternDropOps } from "@nodetool-ai/timeline-editor/components/Tracks/stepPatternDrop";
 
 let mockDoc: TimelineStoreApi;

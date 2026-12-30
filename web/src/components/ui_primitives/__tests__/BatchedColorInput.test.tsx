@@ -7,7 +7,7 @@ import {
   createTimelineInstance
 } from "../../../editor_host/timeline/TimelineInstance";
 import { timelineTemporalOf } from "../../../editor_host/timeline/TimelineStore";
-import { TimelineBatchedColorInput } from "../../../editor_host/timeline/components/Inspector/TimelineBatchedColorInput";
+import { TimelineBatchedColorInput } from "@nodetool-ai/timeline-editor/inspector";
 import { BatchedColorInput } from "../BatchedColorInput";
 
 describe("BatchedColorInput (F46)", () => {

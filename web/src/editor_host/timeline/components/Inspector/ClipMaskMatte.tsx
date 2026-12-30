@@ -40,8 +40,8 @@ import {
   LoadingSpinner,
   SPACING
 } from "../../../../components/ui_primitives";
-import { usePersistedFold } from "@nodetool-ai/timeline-editor/components/Inspector/usePersistedFold";
 import {
+  INSPECTOR_SECTION_CONTENT_CLASS,
   InspectorDivider,
   InspectorPillInput,
   InspectorRow,
@@ -49,9 +49,9 @@ import {
   InspectorSelect,
   InspectorSliderRow,
   InspectorToggleRow,
-  INSPECTOR_SECTION_CONTENT_SX
-} from "./InspectorPrimitives";
-import { TextCommitField } from "./InspectorMotionFields";
+  TextCommitField,
+  usePersistedFold
+} from "@nodetool-ai/timeline-editor/inspector";
 import type { BugReportContext } from "../../../../utils/bugReportBundle";
 
 const DEFAULT_MASK: ClipMask = {
@@ -255,7 +255,7 @@ export const ClipMaskMatte: React.FC<ClipMaskMatteProps> = memo(
           onToggle={setMaskOpen}
           unmountOnExit
         >
-          <FlexColumn sx={INSPECTOR_SECTION_CONTENT_SX}>
+          <FlexColumn className={INSPECTOR_SECTION_CONTENT_CLASS}>
             {mask === undefined ? (
               <Caption color="muted">
                 {t("pass3_25.timeline.inspector.maskMatte.enableMask")}
@@ -377,7 +377,7 @@ export const ClipMaskMatte: React.FC<ClipMaskMatteProps> = memo(
               onToggle={setMatteOpen}
               unmountOnExit
             >
-              <FlexColumn sx={INSPECTOR_SECTION_CONTENT_SX}>
+              <FlexColumn className={INSPECTOR_SECTION_CONTENT_CLASS}>
                 <InspectorRow
                   label={t("pass3_25.timeline.inspector.maskMatte.source")}
                 >
@@ -588,7 +588,7 @@ const SubjectMatteSection: React.FC<{ clip: TimelineClip }> = memo(
           onToggle={setOpen}
           unmountOnExit
         >
-          <FlexColumn sx={INSPECTOR_SECTION_CONTENT_SX}>
+          <FlexColumn className={INSPECTOR_SECTION_CONTENT_CLASS}>
             {model ? (
               <InspectorRow
                 label={t("pass3_25.timeline.inspector.maskMatte.model")}

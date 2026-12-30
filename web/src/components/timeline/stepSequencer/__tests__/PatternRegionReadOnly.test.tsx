@@ -6,13 +6,10 @@
 import React from "react";
 import { act, screen, within } from "@testing-library/react";
 
+import { midiAudition } from "@nodetool-ai/timeline-editor/midi";
 import { setup } from "../../../../test-utils/stepSequencerHarness";
 
-jest.mock("../../../../editor_host/timeline/components/preview/audition", () => ({
-  playAuditionNote: jest.fn(() => Promise.resolve()),
-  AUDITION_NOTE_MS: 600,
-  AUDITION_DEFAULT_PITCH: 60
-}));
+jest.spyOn(midiAudition, "playAuditionNote").mockResolvedValue(undefined);
 
 it.each(["pianoRoll", "stepEditor"] as const)("shows the expanded notes read-only on the %s tab (F21)", (tab) => {
   const instance = setup([{ id: "kick", assignment: { type: "note" as const, pitch: 36 }, steps: [{ on: true }, {}, {}, {}, { on: true }] } as never]);

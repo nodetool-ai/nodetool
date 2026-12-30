@@ -6,10 +6,9 @@
  * AI (generation, AI edit and extend, line delivery, subject matte, smart
  * reframe and tracking). Each panel shows the single selected clip.
  */
-import React, { memo } from "react";
+import React, { lazy, memo, Suspense, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
 import LayersOutlinedIcon from "@mui/icons-material/LayersOutlined";
 
 import type { TimelineClip } from "@nodetool-ai/timeline";
@@ -17,7 +16,20 @@ import type { TimelineClip } from "@nodetool-ai/timeline";
 import { useTimelineUIStore } from "../../TimelineUIStore";
 import { useTimelineStore } from "../../TimelineStore";
 import { findClipById } from "@nodetool-ai/timeline-editor/stores/clipLookup";
-import { usePersistedFold } from "@nodetool-ai/timeline-editor/components/Inspector/usePersistedFold";
+import {
+  ClipAdjustments,
+  ClipAnimations,
+  ClipEffectsList,
+  ClipReframe,
+  ClipTimeRemapSection,
+  INSPECTOR_SECTION_CONTENT_CLASS,
+  InspectorDivider,
+  InspectorSectionTitle,
+  KeyframedPropertyRow,
+  OPACITY_ROW,
+  usePersistedFold,
+  type ClipAudioEditorDialogRenderProps
+} from "@nodetool-ai/timeline-editor/inspector";
 import {
   CollapsibleSection,
   EmptyState,
@@ -26,27 +38,19 @@ import {
   SPACING,
   getSpacingPx
 } from "../../../../components/ui_primitives";
-import {
-  InspectorDivider,
-  InspectorSectionTitle,
-  sectionContentStyles
-} from "./InspectorPrimitives";
-import { ClipAdjustments } from "./ClipAdjustments";
-import { ClipAnimations } from "./ClipAnimations";
 import { ClipAudioDrive } from "./ClipAudioDrive";
-import { ClipEffectsList } from "./ClipEffectsList";
 import { ClipMaskMatte, ClipSubjectMatte } from "./ClipMaskMatte";
-import { ClipReframe } from "./ClipReframe";
-import { ClipTimeRemapSection } from "./ClipTimeRemap";
 import { ClipTracking } from "./ClipTracking";
-import { KeyframedPropertyRow } from "./KeyframedPropertyRow";
-import { OPACITY_ROW } from "@nodetool-ai/timeline-editor/components/Inspector/keyframeRows";
 import { GeneratedClipPanel } from "./GeneratedClipPanel";
 import { DirectGenClipPanel } from "./DirectGenClipPanel";
 import AIEditClipPanel from "./AIEditClipPanel";
 import ExtendClipPanel from "./ExtendClipPanel";
 import ImageToVideoPanel from "./ImageToVideoPanel";
 import LineDeliveryPanel from "./LineDeliveryPanel";
+
+const ClipAudioEditorDialog = lazy(
+  () => import("../../../ClipAudioEditorDialog")
+);
 
 const containerStyles = css({
   width: "100%",
@@ -160,7 +164,6 @@ const SingleClipPanel: React.FC<SingleClipPanelProps> = ({
 const AdjustmentEffectControls: React.FC<{ clip: TimelineClip }> = memo(
   ({ clip }) => {
     const { t } = useTranslation();
-    const theme = useTheme();
     const [renderOpen, setRenderOpen] = usePersistedFold("render");
     return (
       <>
@@ -175,7 +178,7 @@ const AdjustmentEffectControls: React.FC<{ clip: TimelineClip }> = memo(
           onToggle={setRenderOpen}
           unmountOnExit
         >
-          <FlexColumn css={sectionContentStyles(theme)}>
+          <FlexColumn className={INSPECTOR_SECTION_CONTENT_CLASS}>
             <KeyframedPropertyRow clip={clip} row={OPACITY_ROW} />
           </FlexColumn>
         </CollapsibleSection>
@@ -187,19 +190,39 @@ const AdjustmentEffectControls: React.FC<{ clip: TimelineClip }> = memo(
 );
 AdjustmentEffectControls.displayName = "AdjustmentEffectControls";
 
+const renderMaskMatte = (clip: TimelineClip): React.ReactNode => (
+  <ClipMaskMatte clip={clip} />
+);
+
+const renderAudioEditorDialog = (
+  props: ClipAudioEditorDialogRenderProps
+): React.ReactNode => (
+  <Suspense fallback={null}>
+    <ClipAudioEditorDialog {...props} />
+  </Suspense>
+);
+
 export const ClipEffectControlsBody: React.FC<{ clip: TimelineClip }> = ({
   clip
-}) =>
-  clip.mediaType === "adjustment" ? (
+}) => {
+  const renderMask = useCallback(renderMaskMatte, []);
+  const renderAudioEditor = useCallback(renderAudioEditorDialog, []);
+  return clip.mediaType === "adjustment" ? (
     <AdjustmentEffectControls clip={clip} />
   ) : (
     <>
-      <ClipAdjustments clip={clip} part="effectControls" />
+      <ClipAdjustments
+        clip={clip}
+        part="effectControls"
+        renderMaskMatte={renderMask}
+        renderAudioEditorDialog={renderAudioEditor}
+      />
       {clip.mediaType !== "midi" && clip.mediaType !== "group" && (
         <ClipTimeRemapSection clip={clip} />
       )}
     </>
   );
+};
 
 const renderEffectControls = (clip: TimelineClip): React.ReactNode => (
   <PanelFrame testId="timeline-effect-controls">

@@ -35,8 +35,7 @@ import {
   VideoPlayer,
   getSpacingPx
 } from "../../../components/ui_primitives";
-import { InspectorPillInput, InspectorRow } from "./Inspector/InspectorPrimitives";
-import { parseSeconds } from "@nodetool-ai/timeline-editor/components/Inspector/InspectorPrimitives.helpers";
+import { InspectorPillInput, InspectorRow, parseSeconds } from "@nodetool-ai/timeline-editor/inspector";
 import { assetMediaType } from "@nodetool-ai/timeline-editor/components/dnd/assetToClipAdapter";
 import { performSourceEdit, sourceRangeFor, type SourceEditKind } from "@nodetool-ai/timeline-editor/components/sourceEdit";
 import { TIMELINE_KEYMAPS, bindingKeys } from "@nodetool-ai/timeline-editor/components/timelineKeymap";

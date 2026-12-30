@@ -10,8 +10,7 @@ import type { ClipEffect, TimelineClip } from "@nodetool-ai/timeline";
 import { makeClip } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { ClipEffectsList } from "../../../../editor_host/timeline/components/Inspector/ClipEffectsList";
-import { openPersistedFold } from "@nodetool-ai/timeline-editor/components/Inspector/usePersistedFold";
+import { ClipEffectsList, openPersistedFold } from "@nodetool-ai/timeline-editor/inspector";
 import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 
 const lgg: ClipEffect = {

@@ -20,19 +20,19 @@ import {
   FlexColumn,
   TextArea
 } from "../../../../components/ui_primitives";
-import { TimelineBatchedColorInput as BatchedColorInput } from "./TimelineBatchedColorInput";
-import { usePersistedFold } from "@nodetool-ai/timeline-editor/components/Inspector/usePersistedFold";
 import {
+  FillFields,
+  INSPECTOR_SECTION_CONTENT_CLASS,
   InspectorDivider,
   InspectorPillInput,
   InspectorRow,
   InspectorSectionTitle,
   InspectorSelect,
   InspectorToggleRow,
-  INSPECTOR_SECTION_CONTENT_SX
-} from "./InspectorPrimitives";
-import { parseFiniteNumber } from "@nodetool-ai/timeline-editor/components/Inspector/InspectorPrimitives.helpers";
-import { FillFields } from "./InspectorMotionFields";
+  TimelineBatchedColorInput as BatchedColorInput,
+  parseFiniteNumber,
+  usePersistedFold
+} from "@nodetool-ai/timeline-editor/inspector";
 import { FontPicker } from "./FontPicker";
 
 // These colours are drawn into the exported frame by the compositor, not into
@@ -308,7 +308,7 @@ export const ClipTextStyleSection: React.FC<ClipTextStyleSectionProps> = memo(
           onToggle={setOpen}
           unmountOnExit
         >
-          <FlexColumn sx={INSPECTOR_SECTION_CONTENT_SX}>
+          <FlexColumn className={INSPECTOR_SECTION_CONTENT_CLASS}>
             <TextArea
               value={textStyle.text}
               minRows={3}

@@ -16,7 +16,7 @@ import { useTimelineStore } from "../../TimelineStore";
 import { useDirectGenPendingStore } from "../../hooks/directGenPending";
 import { useLineDeliveryRevision } from "../../hooks/useLineDeliveryRevision";
 import { useScriptStore, effectiveVoice } from "../../../script/ScriptStore";
-import { InspectorSectionTitle } from "./InspectorPrimitives";
+import { InspectorSectionTitle } from "@nodetool-ai/timeline-editor/inspector";
 import { usePersistedFold } from "@nodetool-ai/timeline-editor/components/Inspector/usePersistedFold";
 
 interface LineDeliveryPanelProps {

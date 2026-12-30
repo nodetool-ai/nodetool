@@ -7,7 +7,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-import { buildFablesynthFactoryPresets } from "../src/editor_host/timeline/components/daw/devices/fablesynthFactoryPresets";
+import { buildFablesynthFactoryPresets } from "../../packages/timeline-editor/src/components/daw/devices/fablesynthFactoryPresets.ts";
 
 const OUT = fileURLToPath(
   new URL("../../packages/timeline/src/midi/fablesynthPresets.gen.ts", import.meta.url)

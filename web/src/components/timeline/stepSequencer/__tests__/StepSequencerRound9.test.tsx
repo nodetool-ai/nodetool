@@ -4,18 +4,12 @@ import React from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
+import { midiAudition, pianoRollPlatform } from "@nodetool-ai/timeline-editor/midi";
 import { x, y, patternOf, rowOf, stepsOf, setup, type RowSeed } from "../../../../test-utils/stepSequencerHarness";
 
-jest.mock("../../../../editor_host/timeline/components/preview/audition", () => ({
-  playAuditionNote: jest.fn(() => Promise.resolve()),
-  AUDITION_NOTE_MS: 600,
-  AUDITION_DEFAULT_PITCH: 60
-}));
 const macPlatform = false;
-jest.mock("../../../../editor_host/timeline/components/pianoRoll/pianoRollTools", () => ({
-  ...jest.requireActual("../../../../editor_host/timeline/components/pianoRoll/pianoRollTools"),
-  isMacPlatform: () => macPlatform
-}));
+jest.spyOn(midiAudition, "playAuditionNote").mockResolvedValue(undefined);
+jest.spyOn(pianoRollPlatform, "isMacPlatform").mockImplementation(() => macPlatform);
 
 beforeAll(() => {
   HTMLElement.prototype.setPointerCapture = jest.fn();

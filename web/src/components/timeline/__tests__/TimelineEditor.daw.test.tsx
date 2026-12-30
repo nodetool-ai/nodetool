@@ -97,13 +97,13 @@ jest.mock("@nodetool-ai/timeline-editor/views/preview/PreviewArea", () => ({
 }));
 
 // The dock's tab bodies are other features with their own tests.
-jest.mock("../../../editor_host/timeline/components/daw/mixer/MixerView", () => ({
+jest.mock("../../../../../packages/timeline-editor/src/components/daw/mixer/MixerView", () => ({
   MixerView: () => React.createElement("div", { "data-testid": "mixer-view" }, "Mixer view")
 }));
-jest.mock("../../../editor_host/timeline/components/daw/harmony/HarmonyPanel", () => ({
+jest.mock("../../../../../packages/timeline-editor/src/components/daw/harmony/HarmonyPanel", () => ({
   HarmonyPanel: () => React.createElement("div", { "data-testid": "harmony-panel" }, "Harmony")
 }));
-jest.mock("../../../editor_host/timeline/components/daw/dock/DeviceChainView", () => ({
+jest.mock("../../../../../packages/timeline-editor/src/components/daw/dock/DeviceChainView", () => ({
   isDeviceTrack: (track: { type: string }) => track.type === "audio" || track.type === "midi",
   DeviceChainView: ({ target }: { target: { kind: string; trackId?: string } | null }) =>
     React.createElement(
@@ -112,7 +112,7 @@ jest.mock("../../../editor_host/timeline/components/daw/dock/DeviceChainView", (
       "Devices"
     )
 }));
-jest.mock("../../../editor_host/timeline/components/pianoRoll/PianoRollPanel", () => ({
+jest.mock("../../../../../packages/timeline-editor/src/components/pianoRoll/PianoRollPanel", () => ({
   PianoRollPanel: ({ docked }: { docked?: boolean }) =>
     React.createElement("div", { "data-testid": "piano-roll-panel", "data-docked": docked ? "true" : "false" })
 }));

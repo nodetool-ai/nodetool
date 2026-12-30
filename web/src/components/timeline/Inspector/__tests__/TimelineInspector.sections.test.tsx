@@ -13,7 +13,9 @@ import { makeTrack, makeClip } from "@nodetool-ai/timeline";
 import type { ClipColorEffect } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { SPACING } from "../../../ui_primitives";
+import {
+  INSPECTOR_SECTION_CONTENT_CLASS
+} from "@nodetool-ai/timeline-editor/inspector";
 import { TimelineInspector } from "../../../../editor_host/timeline/components/Inspector/TimelineInspector";
 import { TimelineColorPanel, TimelineEffectControlsPanel, TimelineMotionPanel } from "../../../../editor_host/timeline/components/Inspector/TimelineClipPanels";
 import { TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
@@ -125,13 +127,13 @@ describe("TimelineInspector section headers", () => {
     await user.click(media);
     const mediaBody = media.parentElement?.querySelector(".MuiCollapse-wrapperInner > div");
     expect(mediaBody).toBeTruthy();
-    expect(getComputedStyle(mediaBody!).paddingLeft).toBe(mockTheme.spacing(SPACING.xxxl));
+    expect(mediaBody).toHaveClass(INSPECTOR_SECTION_CONTENT_CLASS);
 
     const timing = screen.getByRole("button", { name: /^timing$/i });
     await user.click(timing);
     const timingBody = timing.parentElement?.querySelector(".MuiCollapse-wrapperInner > div");
     expect(timingBody).toBeTruthy();
-    expect(getComputedStyle(timingBody!).paddingLeft).toBe(mockTheme.spacing(SPACING.xxxl));
+    expect(timingBody).toHaveClass(INSPECTOR_SECTION_CONTENT_CLASS);
     expect(getComputedStyle(screen.getByText("Hidden").parentElement!).display).toBe("flex");
   });
 

@@ -77,7 +77,7 @@ import {
   ToggleOption
 } from "../../../../components/ui_primitives";
 import { GeneratedClipTopBar } from "./GeneratedClipTopBar";
-import { InspectorSectionTitle } from "./InspectorPrimitives";
+import { InspectorSectionTitle } from "@nodetool-ai/timeline-editor/inspector";
 import { usePersistedFold } from "@nodetool-ai/timeline-editor/components/Inspector/usePersistedFold";
 
 interface VideoModelChange {

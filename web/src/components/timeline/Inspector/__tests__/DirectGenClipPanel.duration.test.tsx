@@ -30,7 +30,6 @@ jest.mock("../../../properties/MusicModelSelect", () => () => null);
 jest.mock("../../../properties/TTSModelSelect", () => () => null);
 jest.mock("../../../costs/CostEstimateLine", () => () => null);
 jest.mock("../../../../editor_host/timeline/components/Inspector/ClipVersionHistory", () => ({ ClipVersionHistory: () => null }));
-jest.mock("../../../../editor_host/timeline/components/Inspector/ClipAdjustments", () => ({ ClipAdjustments: () => null }));
 jest.mock("../../../../editor_host/timeline/components/Inspector/GeneratedClipTopBar", () => ({ GeneratedClipTopBar: () => null }));
 jest.mock("../../../chat/composer/MediaSettingChips", () => ({
   MediaOptionChip: (props: {

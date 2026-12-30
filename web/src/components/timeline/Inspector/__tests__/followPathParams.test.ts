@@ -1,5 +1,5 @@
 import { parseSvgPath } from "@nodetool-ai/timeline/scene";
-import { shapeClipToFollowPathParams } from "../../../../editor_host/timeline/components/Inspector/followPathParams";
+import { shapeClipToFollowPathParams } from "@nodetool-ai/timeline-editor/inspector";
 
 describe("shapeClipToFollowPathParams", () => {
   it("returns null for an undefined shape style", () => {

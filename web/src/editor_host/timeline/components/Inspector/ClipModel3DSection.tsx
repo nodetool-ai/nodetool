@@ -60,17 +60,6 @@ import {
   SPACING,
   Tooltip
 } from "../../../../components/ui_primitives";
-import { TimelineBatchedColorInput as BatchedColorInput } from "./TimelineBatchedColorInput";
-import { useModel3DBake } from "../../hooks/useModel3DBake";
-import { useModel3DAssetRevision } from "../../hooks/useModel3DAssetRevision";
-import { usePersistedFold } from "@nodetool-ai/timeline-editor/components/Inspector/usePersistedFold";
-import { KeyframedPropertyRow } from "./KeyframedPropertyRow";
-import { cameraRowsFor } from "@nodetool-ai/timeline-editor/components/Inspector/keyframeRows";
-import { BlockoutReferenceSection } from "./BlockoutReferenceSection";
-import { AddModelToSetDialog } from "./AddModelToSetDialog";
-import { groundPointUnder } from "../addModelToSet";
-import { Model3DCameraMoveMenu } from "./Model3DCameraMoveMenu";
-import { keyFreeCameraPatch, orbitToFreeCameraPatch } from "@nodetool-ai/timeline-editor/components/Inspector/model3dFreeCamera";
 import {
   InspectorDivider,
   InspectorPillInput,
@@ -79,9 +68,21 @@ import {
   InspectorSelect,
   InspectorSliderRow,
   InspectorStaticValue,
-  InspectorToggleRow
-} from "./InspectorPrimitives";
-import { commitNumber } from "@nodetool-ai/timeline-editor/components/Inspector/InspectorPrimitives.helpers";
+  InspectorToggleRow,
+  KeyframedPropertyRow,
+  Model3DCameraMoveMenu,
+  TimelineBatchedColorInput as BatchedColorInput,
+  cameraRowsFor,
+  commitNumber,
+  keyFreeCameraPatch,
+  orbitToFreeCameraPatch,
+  usePersistedFold
+} from "@nodetool-ai/timeline-editor/inspector";
+import { useModel3DBake } from "../../hooks/useModel3DBake";
+import { useModel3DAssetRevision } from "../../hooks/useModel3DAssetRevision";
+import { BlockoutReferenceSection } from "./BlockoutReferenceSection";
+import { AddModelToSetDialog } from "./AddModelToSetDialog";
+import { groundPointUnder } from "../addModelToSet";
 import {
   useModel3DSessionNames,
   type Model3DSessionNames

@@ -9,7 +9,7 @@ import {
 } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { ClipCustomCurves } from "../../../../editor_host/timeline/components/Inspector/ClipCustomCurves";
+import { ClipCustomCurves } from "@nodetool-ai/timeline-editor/inspector";
 
 const renderCurves = (
   custom: CustomClipAnimation,

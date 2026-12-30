@@ -5,7 +5,10 @@ import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import { findInstrumentPreset, type MidiInstrument } from "@nodetool-ai/timeline";
 import mockTheme from "../../../../__mocks__/themeMock";
-import FableSynthInstrumentEditor, { InstrumentKeyboard } from "../../../../editor_host/timeline/components/Tracks/FableSynthInstrumentEditors";
+import {
+  FableSynthInstrumentEditor,
+  InstrumentKeyboard
+} from "@nodetool-ai/timeline-editor/daw";
 
 function setup(id: string) {
   const onChange = jest.fn();

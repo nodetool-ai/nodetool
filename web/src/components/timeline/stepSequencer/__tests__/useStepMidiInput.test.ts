@@ -3,7 +3,7 @@
 import { act, waitFor } from "@testing-library/react";
 import { renderHook } from "../../../../test-utils/renderTimeline";
 
-import { useStepMidiInput } from "../../../../editor_host/timeline/components/stepSequencer/useStepMidiInput";
+import { useStepMidiInput } from "@nodetool-ai/timeline-editor/midi";
 
 class FakeInput extends EventTarget {
   onmidimessage: ((e: unknown) => void) | null = null;

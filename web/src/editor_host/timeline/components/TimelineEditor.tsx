@@ -104,7 +104,7 @@ import {
   useTimelines
 } from "../../../hooks/useTimelineSequence";
 import { TracksRegion } from "@nodetool-ai/timeline-editor/views/Tracks/TracksRegion";
-import { PianoRollPanel } from "./pianoRoll/PianoRollPanel";
+import { PianoRollPanel } from "@nodetool-ai/timeline-editor/midi";
 import {
   useTimelineUIStore,
   useTimelineUIStoreApi,
@@ -126,7 +126,12 @@ import { trpc } from "../../../trpc/client";
 import { VideoLandingStrip } from "../../../components/setup/video/VideoLandingStrip";
 import { useReattachSequenceJobs } from "../hooks/useReattachSequenceJobs";
 import { PreviewArea } from "@nodetool-ai/timeline-editor/views/preview/PreviewArea";
-import { DawWorkspace } from "./daw/dock/DawWorkspace";
+import { DawWorkspace } from "@nodetool-ai/timeline-editor/daw";
+import { TrackInstrumentPanel } from "./Tracks/TrackInstrumentPanel";
+
+const renderFallbackInstrument = (trackId: string) => (
+  <TrackInstrumentPanel trackId={trackId} />
+);
 import { FieldDensityContext } from "../../../components/ui_primitives";
 import { TimelineInstrumentsPanel } from "./TimelineInstrumentsPanel";
 import { TimelineInspector } from "./Inspector/TimelineInspector";
@@ -171,7 +176,7 @@ import type { TimelinePanelId } from "@nodetool-ai/timeline-editor/stores/Timeli
 import { DockCanvas, type DockMaximizeController } from "../../../components/dock/DockCanvas";
 import { useDockPresentation, type DockPanelView } from "../../../components/dock/useDockPresentation";
 import { timelinePanelRegistrations } from "@nodetool-ai/timeline-editor/views/dock/timelinePanels";
-import { TimelineTracksPanel } from "./dock/TimelineTracksPanel";
+import { TimelineTracksPanel } from "@nodetool-ai/timeline-editor/preview";
 import {
   TimelineDockContext,
   createTimelineDockController,
@@ -1216,7 +1221,10 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
     {
       id: "program",
       node: dawActive ? (
-        <DawWorkspace onGenerate={openGenerate} />
+        <DawWorkspace
+          onGenerate={openGenerate}
+          renderFallbackInstrument={renderFallbackInstrument}
+        />
       ) : (
         <PreviewRegion
           isLoading={isLoading}
@@ -1729,7 +1737,10 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
             sx={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "hidden" }}
           >
             {dawActive ? (
-              <DawWorkspace onGenerate={openGenerate} />
+              <DawWorkspace
+                onGenerate={openGenerate}
+                renderFallbackInstrument={renderFallbackInstrument}
+              />
             ) : (
               <>
                 <FlexRow

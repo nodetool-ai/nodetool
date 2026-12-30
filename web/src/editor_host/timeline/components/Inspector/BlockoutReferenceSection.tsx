@@ -40,7 +40,7 @@ import {
   SPACING,
   VideoPlayer
 } from "../../../../components/ui_primitives";
-import { InspectorRow, InspectorSelect } from "./InspectorPrimitives";
+import { InspectorRow, InspectorSelect } from "@nodetool-ai/timeline-editor/inspector";
 
 /** The picker value of a clip linked to no shot. */
 const NO_SHOT = "";

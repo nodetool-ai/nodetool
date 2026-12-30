@@ -12,7 +12,7 @@ import React, { memo } from "react";
 
 import type { TimelineClip } from "@nodetool-ai/timeline";
 import { Toolbar, Z_INDEX } from "../../../../components/ui_primitives";
-import { GeneratedClipHeader } from "./GeneratedClipHeader";
+import { GeneratedClipHeader } from "@nodetool-ai/timeline-editor/inspector";
 import { ClipActions } from "./ClipActions";
 
 // Pinned stack of two rows rather than a single-row bar: the surface, rule and

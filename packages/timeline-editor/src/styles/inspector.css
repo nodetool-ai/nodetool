@@ -1,0 +1,250 @@
+@layer nt.editors {
+  /* InspectorPrimitives & shared section containers */
+  .nt-timeline-inspector-row-btn {
+    width: var(--nt-control-height-xs);
+    height: var(--nt-control-height-xs);
+  }
+
+  .nt-timeline-inspector-section-content {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-micro);
+    padding: var(--nt-space-micro) 0 var(--nt-space-md) var(--nt-space-xxxl);
+  }
+
+  .nt-timeline-inspector-form {
+    gap: var(--nt-space-md);
+    padding: var(--nt-space-xs) var(--nt-space-xs) var(--nt-space-lg);
+  }
+
+  .nt-timeline-inspector-section-body {
+    padding-block: var(--nt-space-xs);
+  }
+
+  .nt-timeline-inspector-header {
+    height: var(--nt-control-height-md);
+    padding: 0 var(--nt-space-xs);
+    gap: var(--nt-space-md);
+    user-select: none;
+  }
+
+  .nt-timeline-inspector-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-xs);
+    margin-bottom: var(--nt-space-md);
+  }
+
+  .nt-timeline-inspector-identity-name {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    line-height: 1.35;
+    color: var(--nt-color-text);
+    overflow-wrap: anywhere;
+  }
+
+  .nt-timeline-inspector-identity-meta-row {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--nt-space-sm);
+  }
+
+  .nt-timeline-inspector-identity-swatch {
+    width: var(--nt-space-md);
+    height: var(--nt-space-md);
+    border-radius: var(--nt-radius-circle);
+    flex-shrink: 0;
+    background-color: var(--nt-timeline-inspector-accent, var(--nt-color-secondary));
+  }
+
+  .nt-timeline-inspector-identity-meta {
+    color: var(--nt-color-text-secondary);
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.35;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .nt-timeline-inspector-divided-row {
+    border-top: 1px solid var(--nt-color-divider);
+    padding-top: var(--nt-space-md);
+  }
+
+  .nt-timeline-inspector-expand-btn {
+    flex: 1;
+    min-width: 0;
+    justify-content: flex-start;
+    color: var(--nt-color-text);
+    padding-inline: var(--nt-space-xs);
+  }
+
+  .nt-timeline-inspector-expand-btn[data-enabled="false"] {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-timeline-inspector-label-text {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    line-height: 1.35;
+  }
+
+  .nt-timeline-inspector-align-start {
+    align-self: flex-start;
+  }
+
+  .nt-timeline-inspector-justify-start {
+    justify-content: flex-start;
+  }
+
+  .nt-timeline-inspector-popover-body {
+    padding: var(--nt-space-md);
+  }
+
+  .nt-timeline-inspector-checkbox-wrap {
+    display: inline-flex;
+    align-items: center;
+    position: relative;
+  }
+
+  .nt-timeline-inspector-sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+    border: 0;
+  }
+
+  /* BakedCurvePreview */
+  .nt-timeline-baked-curve {
+    padding: var(--nt-space-xs);
+    border-radius: var(--nt-radius-md);
+    border: 1px solid var(--nt-color-divider);
+    background-color: var(--nt-color-bg);
+  }
+
+  .nt-timeline-baked-curve-svg {
+    display: block;
+    width: 100%;
+    height: 48px;
+  }
+
+  .nt-timeline-baked-curve-range {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-secondary);
+  }
+
+  /* InspectorSearch */
+  .nt-timeline-inspector-search {
+    padding: var(--nt-space-md) var(--nt-space-lg) 0;
+  }
+
+  /* GeneratedClipHeader */
+  .nt-timeline-generated-header {
+    padding: var(--nt-space-md) var(--nt-space-md) var(--nt-space-xs);
+  }
+
+  .nt-timeline-generated-header-title {
+    flex: 1;
+    font-weight: var(--nt-font-weight-medium);
+    color: var(--nt-color-text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* ToneCurveEditor */
+  .nt-timeline-tone-curve-graph {
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    border-radius: var(--nt-radius-md);
+    touch-action: none;
+    cursor: crosshair;
+  }
+
+  .nt-timeline-tone-curve-point {
+    cursor: grab;
+  }
+
+  /* KeyframedPropertyRow */
+  .nt-timeline-kf-nav-row {
+    padding: 0 var(--nt-space-xs) var(--nt-space-xs);
+  }
+
+  .nt-timeline-kf-lane {
+    position: relative;
+    flex: 1 1 auto;
+    min-width: 0;
+    height: 16px;
+    border-radius: var(--nt-radius-xs);
+    background: var(--nt-color-action-hover);
+    cursor: pointer;
+    touch-action: none;
+    opacity: 1;
+  }
+
+  .nt-timeline-kf-lane[data-disabled="true"] {
+    cursor: default;
+    opacity: 0.6;
+  }
+
+  .nt-timeline-kf-span {
+    position: absolute;
+    top: 50%;
+    height: 1px;
+    background: var(--nt-color-text-disabled);
+    pointer-events: none;
+  }
+
+  .nt-timeline-kf-playhead {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 1px;
+    transform: translateX(-50%);
+    background: var(--nt-color-error);
+    pointer-events: none;
+    z-index: calc(var(--nt-z-base) + 2);
+  }
+
+  .nt-timeline-kf-diamond {
+    position: absolute;
+    top: 50%;
+    width: 8px;
+    height: 8px;
+    padding: 0;
+    transform: translate(-50%, -50%) rotate(45deg);
+    background: var(--nt-color-text-secondary);
+    border: 1px solid var(--nt-color-surface);
+    cursor: ew-resize;
+    z-index: calc(var(--nt-z-base) + 3);
+  }
+
+  .nt-timeline-kf-diamond[data-current="true"] {
+    background: var(--nt-color-primary);
+  }
+
+  .nt-timeline-kf-diamond:focus-visible {
+    outline: 1px solid var(--nt-color-primary);
+    outline-offset: 1px;
+  }
+
+  .nt-timeline-kf-diamond::after {
+    content: "";
+    position: absolute;
+    inset: -5px;
+  }
+
+  /* Model3DCameraMoveMenu */
+  .nt-timeline-camera-move-menu {
+    width: calc(var(--nt-space-xxxl) * 9);
+    padding: var(--nt-space-lg);
+  }
+}

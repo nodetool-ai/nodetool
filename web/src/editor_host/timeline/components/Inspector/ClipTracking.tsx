@@ -22,16 +22,16 @@ import {
   FlexColumn
 } from "../../../../components/ui_primitives";
 import { useTrackingSelection } from "@nodetool-ai/timeline-editor/components/preview/useTrackingSelection";
-import { usePersistedFold } from "@nodetool-ai/timeline-editor/components/Inspector/usePersistedFold";
 import {
+  INSPECTOR_SECTION_CONTENT_CLASS,
   InspectorDivider,
   InspectorPillInput,
   InspectorRow,
   InspectorSectionTitle,
   InspectorSelect,
   InspectorSliderRow,
-  INSPECTOR_SECTION_CONTENT_SX
-} from "./InspectorPrimitives";
+  usePersistedFold
+} from "@nodetool-ai/timeline-editor/inspector";
 
 type LiveBindMode = "position" | "position_scale";
 
@@ -96,7 +96,7 @@ const TrackingSection: React.FC<ClipTrackingProps> = ({ clip }) => {
         onToggle={setOpen}
         unmountOnExit
       >
-        <FlexColumn sx={INSPECTOR_SECTION_CONTENT_SX}>
+        <FlexColumn className={INSPECTOR_SECTION_CONTENT_CLASS}>
           <EditorButton
             fullWidth
             onClick={startSelection}
@@ -288,7 +288,7 @@ const FollowObjectSection: React.FC<{ clip: TimelineClip }> = memo(
           onToggle={setOpen}
           unmountOnExit
         >
-          <FlexColumn sx={INSPECTOR_SECTION_CONTENT_SX}>
+          <FlexColumn className={INSPECTOR_SECTION_CONTENT_CLASS}>
             <Caption color="muted">
               {t("pass3_27.clipTracking.trackIdHelp")}
             </Caption>

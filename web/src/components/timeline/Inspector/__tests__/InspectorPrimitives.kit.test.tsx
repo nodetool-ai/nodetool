@@ -3,7 +3,7 @@ import { ThemeProvider } from "@mui/material/styles";
 
 import mockTheme from "../../../../__mocks__/themeMock";
 import { EYEBROW } from "../../../ui_primitives";
-import { InspectorHeader, InspectorStaticValue } from "../../../../editor_host/timeline/components/Inspector/InspectorPrimitives";
+import { InspectorHeader, InspectorStaticValue } from "@nodetool-ai/timeline-editor/inspector";
 import { InspectorStaticValue as SharedInspectorStaticValue } from "../../../ui_primitives";
 
 describe("timeline inspector kit", () => {

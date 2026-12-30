@@ -49,11 +49,11 @@ jest.mock("../ui_primitives", () => ({
   SPACING: { md: 1, xs: 1, sm: 1 },
   getSpacingPx: () => "1px"
 }));
-jest.mock("../../editor_host/timeline/components/Inspector/InspectorPrimitives", () => ({
+jest.mock("@nodetool-ai/timeline-editor/inspector", () => ({
   InspectorPillInput: ({ ariaLabel, value, onCommit }: { ariaLabel: string; value: string; onCommit: (value: string) => void }) => <input aria-label={ariaLabel} defaultValue={value} onBlur={(event) => onCommit(event.currentTarget.value)} />,
-  InspectorRow: ({ children }: React.PropsWithChildren) => <div>{children}</div>
+  InspectorRow: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
+  parseSeconds: (value: string) => Math.round(Number(value) * 1000)
 }));
-jest.mock("@nodetool-ai/timeline-editor/components/Inspector/InspectorPrimitives.helpers", () => ({ parseSeconds: (value: string) => Math.round(Number(value) * 1000) }));
 jest.mock("@nodetool-ai/timeline-editor/components/timelineKeymap", () => ({ TIMELINE_KEYMAPS: { premiere: { sourceAppend: ["A"], sourceInsert: ["I"], sourceOverwrite: ["O"] } }, bindingKeys: () => "A" }));
 
 describe("SourceViewerPanel", () => {

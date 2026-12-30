@@ -14,7 +14,7 @@ import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 
 import { trpcClient } from "../../../../trpc/client";
-import { InspectorSelect } from "./InspectorPrimitives";
+import { InspectorSelect } from "@nodetool-ai/timeline-editor/inspector";
 import type { SelectOption } from "../../../../components/ui_primitives";
 
 /** The empty option's value: "whatever the renderer defaults to". */

@@ -47,7 +47,7 @@ import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
 import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
 import StopRoundedIcon from "@mui/icons-material/StopRounded";
 import { GeneratedClipTopBar } from "./GeneratedClipTopBar";
-import { InspectorSectionTitle } from "./InspectorPrimitives";
+import { InspectorSectionTitle } from "@nodetool-ai/timeline-editor/inspector";
 import { usePersistedFold } from "@nodetool-ai/timeline-editor/components/Inspector/usePersistedFold";
 
 interface GeneratedClipPanelProps {

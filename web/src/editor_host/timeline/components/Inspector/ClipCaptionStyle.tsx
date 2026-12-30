@@ -16,7 +16,6 @@
 
 import React, { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import ClosedCaptionOutlinedIcon from "@mui/icons-material/ClosedCaptionOutlined";
 
 import type { CaptionStyle, TimelineClip } from "@nodetool-ai/timeline";
@@ -26,15 +25,15 @@ import {
   CollapsibleSection,
   FlexColumn
 } from "../../../../components/ui_primitives";
-import { TimelineBatchedColorInput as BatchedColorInput } from "./TimelineBatchedColorInput";
-import { usePersistedFold } from "@nodetool-ai/timeline-editor/components/Inspector/usePersistedFold";
 import {
+  INSPECTOR_SECTION_CONTENT_CLASS,
   InspectorDivider,
   InspectorPillInput,
   InspectorRow,
   InspectorSectionTitle,
-  sectionContentStyles
-} from "./InspectorPrimitives";
+  TimelineBatchedColorInput as BatchedColorInput,
+  usePersistedFold
+} from "@nodetool-ai/timeline-editor/inspector";
 import { FontPicker } from "./FontPicker";
 
 /** The colours `drawCaption` falls back to, so the swatches show what renders. */
@@ -63,7 +62,6 @@ interface ClipCaptionStyleProps {
 
 export const ClipCaptionStyle: React.FC<ClipCaptionStyleProps> = memo(
   ({ clip }) => {
-    const theme = useTheme();
     const { t } = useTranslation();
     const [open, setOpen] = usePersistedFold("caption");
     const patchClip = useTimelineStore((s) => s.patchClip);
@@ -155,7 +153,7 @@ export const ClipCaptionStyle: React.FC<ClipCaptionStyleProps> = memo(
           onToggle={setOpen}
           unmountOnExit
         >
-          <FlexColumn css={sectionContentStyles(theme)}>
+          <FlexColumn className={INSPECTOR_SECTION_CONTENT_CLASS}>
             <InspectorRow label={t("pass3_24.timeline.captionStyle.font")}>
               <FontPicker
                 label={t("pass3_24.timeline.captionStyle.fontFamily")}

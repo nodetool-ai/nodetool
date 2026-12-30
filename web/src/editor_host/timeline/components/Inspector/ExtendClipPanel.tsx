@@ -29,10 +29,10 @@ import {
   VideoPlayer
 } from "../../../../components/ui_primitives";
 import {
-  INSPECTOR_FORM_SX,
-  InspectorSectionTitle
-} from "./InspectorPrimitives";
-import { usePersistedFold } from "@nodetool-ai/timeline-editor/components/Inspector/usePersistedFold";
+  INSPECTOR_FORM_CLASS,
+  InspectorSectionTitle,
+  usePersistedFold
+} from "@nodetool-ai/timeline-editor/inspector";
 
 const TIMING_OPTIONS: ReadonlyArray<{
   value: ExtensionTiming;
@@ -179,7 +179,7 @@ const ExtendClipPanel: React.FC<{ clipId: string }> = ({ clipId }) => {
       open={open}
       onToggle={setOpen}
     >
-      <FlexColumn sx={INSPECTOR_FORM_SX}>
+      <FlexColumn className={INSPECTOR_FORM_CLASS}>
         {!eligibility?.ok ? (
           <Caption color="secondary">
             {eligibility &&

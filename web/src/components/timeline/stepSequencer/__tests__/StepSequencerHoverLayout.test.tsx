@@ -6,19 +6,16 @@
 import React from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react";
 
+import { midiAudition } from "@nodetool-ai/timeline-editor/midi";
 import { setup } from "../../../../test-utils/stepSequencerHarness";
 
-jest.mock("../../../../editor_host/timeline/components/preview/audition", () => ({
-  playAuditionNote: jest.fn(() => Promise.resolve()),
-  AUDITION_NOTE_MS: 600,
-  AUDITION_DEFAULT_PITCH: 60
-}));
+jest.spyOn(midiAudition, "playAuditionNote").mockResolvedValue(undefined);
 
 /** The hover buttons sit in a box that holds none of the header's right-end controls. */
 function expectContained(inline: HTMLElement, rightEnd: HTMLElement): void {
   const box = inline.parentElement!;
   expect(box.contains(rightEnd)).toBe(false);
-  expect(box).toHaveStyle({ position: "relative" });
+  expect(box).toHaveClass("nt-timeline-step-row-inline-host");
 }
 
 it("keeps the hover buttons off the right end of a short row and a subrow header", () => {

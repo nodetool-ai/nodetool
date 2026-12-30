@@ -14,8 +14,11 @@ import {
   TimelineProvider,
   createTimelineInstance
 } from "../../../../../editor_host/timeline/TimelineInstance";
-import { makeFableEffect } from "@nodetool-ai/timeline-editor/components/daw/fx/fableFxParams";
-import { EffectDevicePopover, effectParamCount } from "../../../../../editor_host/timeline/components/daw/mixer/EffectDevicePopover";
+import {
+  EffectDevicePopover,
+  effectParamCount,
+  makeFableEffect
+} from "@nodetool-ai/timeline-editor/daw";
 
 jest.mock("@nodetool-ai/timeline-editor/components/daw/devices/fxViews", () => ({
   fxView: (key: string) =>
@@ -62,7 +65,9 @@ describe("EffectDevicePopover", () => {
   it("keeps a built-in effect's editor at its natural width", () => {
     renderPopover({ id: "fx-gain", type: "gain", enabled: true, gainDb: 0 } as TrackEffect);
     const paper = paperOf(screen.getByRole("heading", { name: "Gain" }));
-    expect(getComputedStyle(paper).width).toBe("max-content");
+    const popoverRoot = paper.closest(".nt-timeline-effect-popover");
+    expect(popoverRoot).toBeInstanceOf(HTMLElement);
+    expect((popoverRoot as HTMLElement).style.getPropertyValue("--nt-timeline-effect-width")).toBe("max-content");
   });
 
   it("counts the parameters an insert's editor shows", () => {

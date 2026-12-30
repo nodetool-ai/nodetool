@@ -1,6 +1,6 @@
 import type { StepPattern } from "@nodetool-ai/timeline";
 import type { TimelineOp } from "@nodetool-ai/timeline/ops";
-import { withKeptSort } from "../../../../editor_host/timeline/components/stepSequencer/stepRowAssignments";
+import { withKeptSort } from "@nodetool-ai/timeline-editor/midi";
 
 const sorted = { rowSort: "typeAndNoteAsc" } as unknown as StepPattern;
 

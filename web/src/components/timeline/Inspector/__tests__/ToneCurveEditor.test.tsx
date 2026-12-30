@@ -4,7 +4,7 @@ import { render } from "../../../../test-utils/renderTimeline";
 import { ThemeProvider } from "@mui/material/styles";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { ToneCurveEditor } from "../../../../editor_host/timeline/components/Inspector/ToneCurveEditor";
+import { ToneCurveEditor } from "@nodetool-ai/timeline-editor/inspector";
 
 type Point = { x: number; y: number };
 

@@ -61,9 +61,9 @@ import {
 import {
   InspectorCard,
   InspectorDivider,
-  InspectorSectionTitle
-} from "../components/Inspector/InspectorPrimitives";
-import { usePersistedFold } from "@nodetool-ai/timeline-editor/components/Inspector/usePersistedFold";
+  InspectorSectionTitle,
+  usePersistedFold
+} from "@nodetool-ai/timeline-editor/inspector";
 import TimelineShotForm from "../components/shot/TimelineShotForm";
 import DerivedShotSection from "../components/shot/DerivedShotSection";
 import ShotBlockoutSection from "../components/shot/ShotBlockoutSection";

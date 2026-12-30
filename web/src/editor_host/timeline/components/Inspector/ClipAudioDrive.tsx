@@ -48,9 +48,9 @@ import {
   InspectorSectionTitle,
   InspectorSelect,
   InspectorSliderRow
-} from "./InspectorPrimitives";
+} from "@nodetool-ai/timeline-editor/inspector";
 import { usePersistedFold } from "@nodetool-ai/timeline-editor/components/Inspector/usePersistedFold";
-import { BakedCurvePreview, type BakedCurvePoint } from "./BakedCurvePreview";
+import { BakedCurvePreview, type BakedCurvePoint } from "@nodetool-ai/timeline-editor/inspector";
 
 /** The capability's own defaults, so an untouched form bakes what it would. */
 const DEFAULT_ATTACK_MS = 20;

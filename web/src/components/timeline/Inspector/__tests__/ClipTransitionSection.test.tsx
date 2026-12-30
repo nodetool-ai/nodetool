@@ -6,7 +6,7 @@ import { makeClip, makeTrack, type TimelineClip } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../../__mocks__/themeMock";
 import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
-import { ClipTransitionSection } from "../../../../editor_host/timeline/components/Inspector/ClipTransitionSection";
+import { ClipTransitionSection } from "@nodetool-ai/timeline-editor/inspector";
 
 const track = makeTrack({ type: "video", name: "V1" });
 

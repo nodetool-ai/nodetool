@@ -11,18 +11,11 @@ import userEvent from "@testing-library/user-event";
 
 import type { StepRow } from "@nodetool-ai/timeline";
 
+import { midiAudition, stepStripPainter } from "@nodetool-ai/timeline-editor/midi";
 import { x, stepsOf, setup } from "../../../../test-utils/stepSequencerHarness";
-import { paintStrip } from "../../../../editor_host/timeline/components/stepSequencer/stepStripPaint";
 
-jest.mock("../../../../editor_host/timeline/components/preview/audition", () => ({
-  playAuditionNote: jest.fn(() => Promise.resolve()),
-  AUDITION_NOTE_MS: 600,
-  AUDITION_DEFAULT_PITCH: 60
-}));
-jest.mock("../../../../editor_host/timeline/components/stepSequencer/stepStripPaint", () => {
-  const actual = jest.requireActual("../../../../editor_host/timeline/components/stepSequencer/stepStripPaint");
-  return { ...actual, paintStrip: jest.fn() };
-});
+jest.spyOn(midiAudition, "playAuditionNote").mockResolvedValue(undefined);
+const paintMock = jest.spyOn(stepStripPainter, "paintStrip").mockImplementation(() => undefined);
 
 const ctxStub = new Proxy({}, { get: (_t, k) => (k === "measureText" ? () => ({ width: 0 }) : () => undefined), set: () => true });
 class TestPointerEvent extends MouseEvent {
@@ -43,7 +36,6 @@ const press = (target: HTMLElement, cx: number, cy: number) => ({ keys: "[MouseL
 const move = (target: HTMLElement, cx: number, cy: number) => ({ target, coords: { clientX: cx, clientY: cy } }) as const;
 const release = (target: HTMLElement, cx: number, cy: number) => ({ keys: "[/MouseLeft]", target, coords: { clientX: cx, clientY: cy } }) as const;
 
-const paintMock = paintStrip as jest.Mock;
 const lastPaint = (rowId = "kick") =>
   [...paintMock.mock.calls].reverse().find((c) => (c[1] as { row: StepRow }).row.id === rowId)?.[1] as
     | { playStep?: number; preview: unknown }
@@ -151,7 +143,7 @@ describe("Step Sequencer review round 2", () => {
     const fs = require("fs") as typeof import("fs");
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const path = require("path") as typeof import("path");
-    const dir = path.resolve(__dirname, "../../../../editor_host/timeline/components/stepSequencer");
+    const dir = path.resolve(__dirname, "../../../../../../packages/timeline-editor/src/components/stepSequencer");
     const files = fs.readdirSync(dir).filter((f) => f.endsWith(".tsx"));
     expect(files.length).toBeGreaterThan(3);
     const filled = files.flatMap((f) =>

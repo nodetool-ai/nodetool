@@ -12,10 +12,13 @@ import { useTimelineStore } from "../../TimelineStore";
 import { useTimelineUIStore } from "../../TimelineUIStore";
 import { playAuditionNote } from "../preview/audition";
 import SamplerInstrumentEditor from "./SamplerInstrumentEditor";
-import FableSynthInstrumentEditor, { InstrumentKeyboard } from "./FableSynthInstrumentEditors";
+import {
+  FableSynthInstrumentEditor,
+  InstrumentKeyboard,
+  instrumentView
+} from "@nodetool-ai/timeline-editor/daw";
 import { Button, Caption, FlexColumn, LoadingSpinner, SelectField, SPACING } from "../../../../components/ui_primitives";
 import PanelErrorBoundary from "../../../../components/common/PanelErrorBoundary";
-import { instrumentView } from "@nodetool-ai/timeline-editor/components/daw/devices/deviceViews";
 export const AUDITION_DEBOUNCE_MS = 120;
 const containerStyles = (theme: Theme) => css({
   width: "100%", height: "100%", padding: theme.spacing(SPACING.xs),

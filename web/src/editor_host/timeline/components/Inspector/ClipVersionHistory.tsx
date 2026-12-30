@@ -49,7 +49,7 @@ import {
   getSpacingPx,
   ICON_SIZE
 } from "../../../../components/ui_primitives";
-import { InspectorSectionTitle } from "./InspectorPrimitives";
+import { InspectorSectionTitle } from "@nodetool-ai/timeline-editor/inspector";
 import { usePersistedFold } from "@nodetool-ai/timeline-editor/components/Inspector/usePersistedFold";
 
 function translateTakeError(error: string, t: ReturnType<typeof useTranslation>["t"]): string {

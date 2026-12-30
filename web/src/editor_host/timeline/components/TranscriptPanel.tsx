@@ -42,10 +42,11 @@ import { buildTranscriptDoc, isTranscriptClip } from "@nodetool-ai/timeline-edit
 import { useNotificationStore } from "../../../stores/NotificationStore";
 import { useAssetStore } from "../../../stores/AssetStore";
 import { useExtractScript } from "../../script/useExtractScript";
+import { registerComboCallback } from "../../../stores/KeyPressedStore";
 import {
   TranscriptEditor,
   type TranscriptEditorMode
-} from "./transcript/TranscriptEditor";
+} from "@nodetool-ai/timeline-editor/transcript";
 
 interface TranscriptPanelProps {
   /** An extra control at the end of the header actions. */
@@ -214,7 +215,11 @@ export const TranscriptPanel: React.FC<TranscriptPanelProps> = memo(({ headerAct
           </FlexRow>
         </FlexRow>
 
-        <TranscriptEditor mode={mode} onModeChange={setMode} />
+        <TranscriptEditor
+          mode={mode}
+          onModeChange={setMode}
+          registerShortcut={registerComboCallback}
+        />
       </FlexColumn>
     </Panel>
   );

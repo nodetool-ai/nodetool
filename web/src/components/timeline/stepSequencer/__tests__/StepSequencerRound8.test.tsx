@@ -11,18 +11,14 @@ import userEvent from "@testing-library/user-event";
 
 import { x, y, patternOf, rowOf, stepsOf, undoDepth, setup, type RowSeed } from "../../../../test-utils/stepSequencerHarness";
 import en from "../../../../i18n/locales/en.json";
-import { STEP_COMMANDS } from "../../../../editor_host/timeline/components/stepSequencer/stepSequencerCommands";
+import { STEP_COMMANDS, midiAudition, pianoRollPlatform } from "@nodetool-ai/timeline-editor/midi";
 
-jest.mock("../../../../editor_host/timeline/components/preview/audition", () => ({
-  playAuditionNote: jest.fn(() => Promise.resolve()),
-  AUDITION_NOTE_MS: 600,
-  AUDITION_DEFAULT_PITCH: 60
-}));
 let macPlatform = false;
-jest.mock("../../../../editor_host/timeline/components/pianoRoll/pianoRollTools", () => ({
-  ...jest.requireActual("../../../../editor_host/timeline/components/pianoRoll/pianoRollTools"),
-  isMacPlatform: () => macPlatform
-}));
+let auditionSpy: jest.SpyInstance;
+beforeEach(() => {
+  auditionSpy = jest.spyOn(midiAudition, "playAuditionNote").mockResolvedValue(undefined);
+  jest.spyOn(pianoRollPlatform, "isMacPlatform").mockImplementation(() => macPlatform);
+});
 
 beforeAll(() => {
   HTMLElement.prototype.setPointerCapture = jest.fn();
@@ -222,14 +218,15 @@ describe("Step Sequencer review round 8", () => {
   });
 
   describe("F31: audition during value drags", () => {
-    const audition = () => jest.requireMock("../../../../editor_host/timeline/components/preview/audition") as { playAuditionNote: jest.Mock };
+    const audition = () => ({ playAuditionNote: auditionSpy });
     let now = 0;
+    let nowSpy: jest.SpyInstance;
     beforeEach(() => {
       now = 1000;
-      jest.spyOn(performance, "now").mockImplementation(() => now);
-      audition().playAuditionNote.mockClear();
+      nowSpy = jest.spyOn(performance, "now").mockImplementation(() => now);
+      auditionSpy.mockClear();
     });
-    afterEach(() => jest.restoreAllMocks());
+    afterEach(() => nowSpy.mockRestore());
 
     it("a velocity drag auditions the dragged value, throttled", async () => {
       const user = userEvent.setup();
