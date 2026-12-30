@@ -69,7 +69,7 @@ The preview composites every visible, unmuted track in real time.
 
 - **Transport** — play/pause, stop, step one frame forward/back, and skip to the previous/next clip boundary.
 - **Timecode** — frame-accurate `HH:MM:SS:FF` readout, with the sequence FPS shown alongside. Click it to type a time. Digits fill from the frames, so `1000` is ten seconds, and `+12` or `-1:00` moves from where you are.
-- **Loop** — the loop button (`Shift + L`) repeats the in to out range. With loop off, Play runs past the marks and `Ctrl/⌘ + Shift + Space` plays from in to out once.
+- **Loop** — the loop button (`Ctrl/⌘ + Shift + L`, or `Ctrl/⌘ + L` in the Final Cut Pro layout) repeats the in to out range. With loop off, Play runs past the marks and `Ctrl/⌘ + Shift + Space` plays from in to out once.
 - **Match frame** — `F` opens the media of the clip under the playhead in the source monitor at the same frame. `Shift + F` only selects it in Assets.
 - **Zoom** — `Ctrl/⌘ + scroll` zooms the timeline anchored at the cursor. `Shift + scroll` pans. The timeline view control holds horizontal and vertical zoom sliders.
 - **Audio** — per-clip gain and fades, per-track mute/solo and volume, mixed to a master output.
