@@ -196,7 +196,9 @@ export function auditEditorDecoupling(root = repoRoot) {
       ...Object.keys(pkg.manifest.peerDependencies ?? {})
     ]);
     for (const dep of declaredDeps) {
-      if (isReservedF1Library(dep)) {
+      if (dep === "@nodetool-ai/ui-mui-compat") {
+        violations.push(`${manifestRel}: F5-only compatibility package declared in ${pkg.layer} (${dep})`);
+      } else if (isReservedF1Library(dep)) {
         violations.push(`${manifestRel}: F1-only UI/icon/positioning library declared in ${pkg.layer} (${dep})`);
       }
     }

@@ -42,6 +42,7 @@
     "@nodetool-ai/audio-editor": "*",
     "@nodetool-ai/document-client": "*",
     "@nodetool-ai/ui": "*",
+    "@nodetool-ai/ui-mui-compat": "*",
     "@nodetool-ai/editor-kit": "*",
     "@nodetool-ai/editor-host-memory": "*",
     "@nodetool-ai/editor-host-server": "*",

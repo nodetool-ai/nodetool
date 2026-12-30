@@ -1,7 +1,7 @@
 import React, { memo } from "react";
+import { ListSubheader } from "@mui/material";
 import {
   ContextMenu,
-  ListSubheader,
   MenuItemPrimitive
 } from "./index.js";
 

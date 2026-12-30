@@ -352,9 +352,13 @@ export function collectModuleDependencies(sf, { includeMocks = true } = {}) {
 }
 
 export function readMuiReexportSymbols(root) {
-  const file = join(root, "packages/ui/src/ui_primitives/muiReexports.ts");
+  const candidates = [
+    join(root, "packages/ui-mui-compat/src/muiReexports.ts"),
+    join(root, "packages/ui/src/ui_primitives/muiReexports.ts")
+  ];
+  const file = candidates.find((candidate) => existsSync(candidate));
   const symbols = new Set();
-  if (!existsSync(file)) { return symbols; }
+  if (!file) { return symbols; }
   const sf = parseSourceFile(file);
   for (const dep of collectModuleDependencies(sf, { includeMocks: false })) {
     if (dep.kind !== "export") { continue; }

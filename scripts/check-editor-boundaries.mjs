@@ -1119,7 +1119,7 @@ function webAliasSource(pkg, spec) {
 }
 
 function expectedLayer(dir) {
-  if (dir === "web" || dir === "electron") { return "F5"; }
+  if (dir === "web" || dir === "electron" || dir === "packages/ui-mui-compat") { return "F5"; }
   if (/^packages\/(protocol|gpu|canvas-core|timeline-core|timeline|storyboard|app-runtime|image-editor|model3d|presets|document-cores-wasm|document-client)$/.test(dir)) { return "F0"; }
   if (dir === "packages/canvas-stage") { return "FS"; }
   if (dir === "packages/ui") { return "F1"; }
@@ -1163,6 +1163,7 @@ function serverFiles({ manifest, dir }) {
 function packageAllows(layer, target, packages, isImport = false) {
   if (isBuiltin(target) || NODE_ENTRIES.has(target)) { return false; }
   const name = packageName(target);
+  if (name === "@nodetool-ai/ui-mui-compat") { return false; }
   if ((layer === "F2" || layer === "F3") && isReservedF1Library(target)) { return false; }
   if (layer === "F1" && name === "@nodetool-ai/protocol") { return true; }
   if (name.startsWith("@nodetool-ai/") || packages.has(name)) {
@@ -1193,11 +1194,11 @@ function scanPackage(root, packages, pkg, report) {
       fails(config, layer + " cannot depend on " + name);
     }
   }
-  if (layer === "F2" || layer === "F3") {
-    for (const name of Object.keys(manifest.peerDependencies ?? {})) {
-      if (!dependencies.has(name) && isReservedF1Library(name)) {
-        fails(config, layer + " cannot depend on " + name);
-      }
+  for (const name of Object.keys(manifest.peerDependencies ?? {})) {
+    if (!dependencies.has(name) &&
+        (name === "@nodetool-ai/ui-mui-compat" ||
+          ((layer === "F2" || layer === "F3") && isReservedF1Library(name)))) {
+      fails(config, layer + " cannot depend on " + name);
     }
   }
   if (layer === "F3") {

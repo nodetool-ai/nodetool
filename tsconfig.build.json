@@ -134,6 +134,7 @@
     { "path": "packages/audio-editor" },
     { "path": "packages/document-client" },
     { "path": "packages/ui" },
+    { "path": "packages/ui-mui-compat" },
     { "path": "packages/editor-kit" },
     { "path": "packages/editor-host-memory" },
     { "path": "packages/editor-host-server" },

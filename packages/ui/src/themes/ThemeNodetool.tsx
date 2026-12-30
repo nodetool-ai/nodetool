@@ -474,7 +474,7 @@ const nodetoolThemeOptions: ThemeOptions = {
         })
       }
     },
-    // The raw re-exports in ui_primitives/muiReexports.ts lean on these
+    // The raw re-exports in @nodetool-ai/ui-mui-compat lean on these
     // overrides — every override here matches the equivalent styled
     // primitive so the two systems agree.
     MuiTabs: {

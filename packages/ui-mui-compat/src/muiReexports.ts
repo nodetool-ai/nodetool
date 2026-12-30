@@ -1,32 +1,18 @@
 /**
  * Low-level MUI re-exports
  *
- * The single sanctioned home for the structural / control MUI components that
- * the app still needs but that have no richer primitive of their own (lists,
+ * The single sanctioned F5 compatibility home for the structural / control MUI
+ * components that the web app still needs while it drains off MUI (lists,
  * dialog sub-parts, form controls, plain menus/selects/switches, tabs, etc.).
  *
- * These are intentionally thin pass-throughs (same pattern as `Box.tsx`).
- * How they pick up the design system:
+ * This package is private to layer F5 (`web/`). No `F0`, `FS`, `F1`, `F2`,
+ * `F3`, or `F4` package may depend on or import `@nodetool-ai/ui-mui-compat`.
  *
- * - Interactive controls (Button, Tabs, Tab, ToggleButton, Accordion,
- *   LinearProgress, Modal, Tooltip, Select/Switch/Menu/MenuItem/
- *   OutlinedInput via editorControls) carry explicit `Mui*` overrides in
- *   `ThemeNodetool` / `themes/components/editorControls.ts`. If you re-export
- *   a new interactive control, add its override in the same PR or it renders
- *   stock MUI.
- * - Structural components (the List and Dialog sub-part families, form
- *   wrappers, InputAdornment, Fade, Drawer, Fab, IconButton) inherit
- *   palette + typography from the theme baseline and deliberately have no
- *   per-component override.
- *
- * Routing them through the primitives barrel means application code imports
- * from `ui_primitives`, never from `@mui/material` directly, so the design
- * system stays the single seam over MUI.
- *
- * Prefer a semantic primitive when one fits (`ToolbarIconButton` over
- * `IconButton`, `SelectField` over `Select`, `LabeledSwitch` over `Switch`,
- * `TabGroup` over `Tabs`, `CollapsibleSection` over `Accordion`, …). Reach for
- * these low-level forms only when you need the raw building block.
+ * Prefer a semantic primitive from `@nodetool-ai/ui` when one fits
+ * (`ToolbarIconButton` over `IconButton`, `SelectField` over `Select`,
+ * `LabeledSwitch` over `Switch`, `TabGroup` over `Tabs`, `CollapsibleSection`
+ * over `Accordion`, …). Reach for these low-level forms only when a web screen
+ * still requires the raw MUI building block.
  */
 
 // List family
@@ -50,7 +36,7 @@ export type {
   ListSubheaderProps
 } from "@mui/material";
 
-// Dialog sub-parts (the `Dialog` shell itself is the richer ./Dialog primitive)
+// Dialog sub-parts (the `Dialog` shell itself is the richer @nodetool-ai/ui Dialog primitive)
 export {
   DialogTitle,
   DialogContent,
@@ -144,10 +130,7 @@ export type {
 } from "@mui/material";
 
 // Raw escape hatches for the two components whose richer primitives
-// (`./Dialog`, `./Autocomplete`) intentionally reshape the API. A handful of
-// call sites need the unopinionated MUI component (custom `renderInput`,
-// composed `DialogTitle`/`DialogContent` children); they import these so the
-// dependency on `@mui/material` still lives only in the primitive layer.
+// (`Dialog`, `Autocomplete`) intentionally reshape the API.
 export { Autocomplete as MuiAutocomplete, Dialog as MuiDialog } from "@mui/material";
 export type {
   AutocompleteProps as MuiAutocompleteProps,

@@ -1,4 +1,5 @@
 export * from "@nodetool-ai/ui";
+export * from "@nodetool-ai/ui-mui-compat";
 
 // Keep web-specific host behavior at the compatibility entry.
 export { ConfirmDialog, type ConfirmDialogProps } from "./ConfirmDialog";

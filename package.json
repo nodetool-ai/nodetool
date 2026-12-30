@@ -140,6 +140,7 @@
     "packages/audio-editor",
     "packages/document-client",
     "packages/ui",
+    "packages/ui-mui-compat",
     "packages/editor-kit",
     "packages/editor-host-memory",
     "packages/editor-host-server",

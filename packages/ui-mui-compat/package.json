@@ -1,0 +1,45 @@
+{
+  "name": "@nodetool-ai/ui-mui-compat",
+  "version": "0.8.21",
+  "private": true,
+  "description": "Private F5 MUI compatibility re-exports for the web application",
+  "type": "module",
+  "sideEffects": false,
+  "nodetool": {
+    "layer": "F5"
+  },
+  "engines": {
+    "node": "24.22.1"
+  },
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "nodetool-dev": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "scripts": {
+    "build": "node ../../scripts/build-typescript-workspace.mjs",
+    "lint": "node ../../scripts/run-tsc.mjs --noEmit"
+  },
+  "peerDependencies": {
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "@mui/material": "^7.3.11",
+    "@mui/system": "^7.3.11",
+    "@emotion/react": "^11.14.0",
+    "@emotion/styled": "^11.14.1"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.17",
+    "@types/react-dom": "^19.2.3",
+    "typescript": "npm:@typescript/typescript6@6.0.2"
+  }
+}

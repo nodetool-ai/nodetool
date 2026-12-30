@@ -1243,4 +1243,81 @@ describe("editor package layers", () => {
       ]);
     });
   });
+
+  describe("F5 @nodetool-ai/ui-mui-compat and F1 @base-ui/react boundaries", () => {
+    const reactRange = "^19.2.7";
+
+    function setupCompat() {
+      write("package.json", {
+        workspaces: [
+          "web", "packages/canvas-core", "packages/canvas-stage", "packages/ui",
+          "packages/ui-mui-compat", "packages/editor-kit", "packages/script-editor",
+          "packages/editor-host-memory"
+        ]
+      });
+      write("web/package.json", {
+        name: "nodetool",
+        nodetool: { layer: "F5" },
+        dependencies: { react: reactRange, "react-dom": reactRange }
+      });
+      write("web/src/index.ts", 'export * from "@nodetool-ai/ui-mui-compat";');
+      workspace("canvas-core", "F0");
+      workspace("canvas-stage", "FS", { peerDependencies: { react: reactRange } });
+      workspace("ui", "F1", {
+        dependencies: { "@base-ui/react": "^1.10.0" },
+        peerDependencies: { react: reactRange, "react-dom": reactRange }
+      });
+      write("packages/ui/src/index.ts", 'export * from "@base-ui/react";');
+      workspace("ui-mui-compat", "F5");
+      workspace("editor-kit", "F2", { peerDependencies: { react: reactRange, "react-dom": reactRange } });
+      workspace("script-editor", "F3", { peerDependencies: { react: reactRange, "react-dom": reactRange } });
+      workspace("editor-host-memory", "F4");
+    }
+
+    it("requires nodetool.layer F5 on packages/ui-mui-compat and allows @base-ui/react in F1", () => {
+      setupCompat();
+      expect(auditEditorBoundaries(root).violations).toEqual([]);
+      workspace("ui-mui-compat", "F1");
+      expect(auditEditorBoundaries(root).violations).toContain(
+        "packages/ui-mui-compat/package.json: expected nodetool.layer F5"
+      );
+    });
+
+    it.each([
+      ["canvas-core", "F0"],
+      ["canvas-stage", "FS"],
+      ["ui", "F1"],
+      ["editor-kit", "F2"],
+      ["script-editor", "F3"],
+      ["editor-host-memory", "F4"]
+    ])("forbids %s (%s) from depending on or importing @nodetool-ai/ui-mui-compat", (dir, layer) => {
+      setupCompat();
+      const extraPeers = layer === "FS"
+        ? { react: reactRange }
+        : ["F1", "F2", "F3"].includes(layer)
+          ? { react: reactRange, "react-dom": reactRange }
+          : {};
+      workspace(dir, layer, {
+        dependencies: { "@nodetool-ai/ui-mui-compat": "*" },
+        peerDependencies: extraPeers
+      });
+      write(`packages/${dir}/src/index.ts`, 'export * from "@nodetool-ai/ui-mui-compat";');
+      const failures = auditEditorBoundaries(root).violations.filter((v) => v.includes(`packages/${dir}/`));
+      expect(failures).toEqual([
+        `packages/${dir}/package.json: ${layer} cannot depend on @nodetool-ai/ui-mui-compat`,
+        `packages/${dir}/src/index.ts: ${layer} cannot import @nodetool-ai/ui-mui-compat`
+      ]);
+    });
+
+    it("forbids optional peer dependency on @nodetool-ai/ui-mui-compat in F2/F3", () => {
+      setupCompat();
+      workspace("editor-kit", "F2", {
+        peerDependencies: { react: reactRange, "react-dom": reactRange, "@nodetool-ai/ui-mui-compat": "*" },
+        peerDependenciesMeta: { "@nodetool-ai/ui-mui-compat": { optional: true } }
+      });
+      expect(auditEditorBoundaries(root).violations).toContain(
+        "packages/editor-kit/package.json: F2 cannot depend on @nodetool-ai/ui-mui-compat"
+      );
+    });
+  });
 });
