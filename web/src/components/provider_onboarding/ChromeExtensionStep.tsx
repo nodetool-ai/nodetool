@@ -247,6 +247,7 @@ const ChromeExtensionStep: React.FC = () => {
               <ExternalLink href="https://chatgpt.com" size="small">chatgpt.com</ExternalLink>
               <ExternalLink href="https://gemini.google.com" size="small">gemini.google.com</ExternalLink>
               <ExternalLink href="https://flow.google.com" size="small">flow.google.com</ExternalLink>
+              <ExternalLink href="https://suno.com" size="small">suno.com</ExternalLink>
             </FlexRow>
           </SetupStep>
         </FlexColumn>

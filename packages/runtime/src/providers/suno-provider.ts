@@ -19,15 +19,17 @@
  * does.
  *
  * Cover, extend and stem separation start from a song in the user's Suno
- * library: Suno's MCP server takes no raw audio uploads outside ChatGPT. The
- * source is the clip id in `providerOptions.clipId`, or a song this process
- * generated earlier, recognized by its bytes.
+ * library: the clip id in `providerOptions.clipId`, or a song this process
+ * generated or uploaded earlier, recognized by its bytes. Suno's MCP server
+ * takes no raw audio outside ChatGPT, so any other source audio is uploaded
+ * through a signed-in suno.com tab in Chrome (`suno-upload.ts`).
  */
 import { createHash, randomUUID } from "node:crypto";
 import { PROVIDER_IDS, SUNO_MCP_URL } from "@nodetool-ai/protocol";
 import { probeDurationSec } from "../media/probe.js";
 import { sniffSpeechAudioMimeOrNull } from "./audio-mime.js";
 import { BaseProvider, type ProviderCapability } from "./base-provider.js";
+import { uploadSunoAudio } from "./suno-upload.js";
 import { downloadWithRetry, sleep } from "./http-transport.js";
 import { safeFetch } from "./safe-url.js";
 import {
@@ -358,6 +360,12 @@ export interface SunoProviderOptions {
   downloadFetch?: typeof fetch;
   /** Delay between polls; tests set 0. */
   pollDelayMs?: number;
+  /** Uploads source audio and returns its clip id. Defaults to the suno.com Chrome tab. */
+  uploadAudio?: (
+    source: Uint8Array,
+    mimeType: string | null | undefined,
+    signal?: AbortSignal
+  ) => Promise<string>;
 }
 
 export class SunoProvider extends BaseProvider {
@@ -370,6 +378,7 @@ export class SunoProvider extends BaseProvider {
   private readonly fetchImpl: typeof fetch | undefined;
   private readonly downloadFetch: typeof fetch;
   private readonly pollDelayMs: number | null;
+  private readonly uploadAudio: NonNullable<SunoProviderOptions["uploadAudio"]>;
 
   constructor(
     secrets: SunoProviderSecrets = {},
@@ -389,6 +398,7 @@ export class SunoProvider extends BaseProvider {
       options.downloadFetch ??
       ((input, init) => safeFetch(String(input), init));
     this.pollDelayMs = options.pollDelayMs ?? null;
+    this.uploadAudio = options.uploadAudio ?? uploadSunoAudio;
   }
 
   protected override declaredCapabilities(): readonly ProviderCapability[] {
@@ -572,22 +582,29 @@ export class SunoProvider extends BaseProvider {
     };
   }
 
-  /** The library clip a cover, extend or stem split starts from. */
-  private sourceClipId(
+  /**
+   * The library clip a cover, extend or stem split starts from: an explicit
+   * clip id, a clip this process made or uploaded, or a fresh upload.
+   */
+  private async sourceClipId(
     source: Uint8Array,
-    opts: Record<string, unknown>
-  ): string {
+    opts: Record<string, unknown>,
+    mimeType: string | null | undefined,
+    signal: AbortSignal | undefined
+  ): Promise<string> {
     const explicit =
       nonEmptyString(opts.clipId) ?? nonEmptyString(opts.clip_id);
     if (explicit) return explicit;
-    const known =
-      source.byteLength > 0 ? generatedClips.get(sha256(source)) : undefined;
+    if (source.byteLength === 0) {
+      throw new Error(
+        "Suno needs source audio, or providerOptions.clipId set to a song's Suno id"
+      );
+    }
+    const known = generatedClips.get(sha256(source));
     if (known) return known;
-    throw new Error(
-      "Suno can only edit songs in your Suno library: its MCP server takes no audio uploads. " +
-        "Use a song this provider generated, or set providerOptions.clipId to the song's Suno id " +
-        "(the id in its suno.com/song/<id> link)."
-    );
+    const uploaded = await this.uploadAudio(source, mimeType, signal);
+    rememberClip(source, uploaded);
+    return uploaded;
   }
 
   override async textToMusic(
@@ -701,7 +718,12 @@ export class SunoProvider extends BaseProvider {
     params: MusicCoverParams
   ): Promise<EncodedAudioResult> {
     const opts = params.providerOptions ?? {};
-    const clipId = this.sourceClipId(source, opts);
+    const clipId = await this.sourceClipId(
+      source,
+      opts,
+      params.sourceMimeType,
+      params.signal
+    );
     const spec = resolveSunoModelSpec(params.model?.id);
     const args: Record<string, unknown> = { id: clipId, model: spec.mcpModel };
     const prompt = params.prompt?.trim() ?? "";
@@ -744,7 +766,12 @@ export class SunoProvider extends BaseProvider {
       );
     }
     const opts = params.providerOptions ?? {};
-    const clipId = this.sourceClipId(source, opts);
+    const clipId = await this.sourceClipId(
+      source,
+      opts,
+      params.sourceMimeType,
+      params.signal
+    );
     const spec = resolveSunoModelSpec(params.model?.id);
 
     let continueAt = params.continueAtSeconds;
@@ -840,7 +867,12 @@ export class SunoProvider extends BaseProvider {
     const opts =
       (params as { providerOptions?: Record<string, unknown> | null })
         .providerOptions ?? {};
-    const clipId = this.sourceClipId(source, opts);
+    const clipId = await this.sourceClipId(
+      source,
+      opts,
+      params.sourceMimeType,
+      params.signal
+    );
     const mode = modelId === SUNO_STEMS_VOCALS_MODEL ? "two" : "twelve";
     const format = downloadFormat(params.audioFormat);
     const ctx = this.context(params.signal, timeoutMsOf(params.timeoutSeconds));

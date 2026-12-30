@@ -8,7 +8,8 @@ import {
   resetSunoClipRegistry,
   resolveSunoModelSpec,
   stemNameOf,
-  SunoProvider
+  SunoProvider,
+  type SunoProviderOptions
 } from "../../src/providers/suno-provider.js";
 import { SunoAuthError } from "../../src/providers/suno-mcp-client.js";
 import {
@@ -127,14 +128,18 @@ function fakeServer(
   return { fetchImpl, downloadFetch, calls, headers, downloads };
 }
 
-function provider(server: FakeServer): SunoProvider {
+function provider(
+  server: FakeServer,
+  uploadAudio?: SunoProviderOptions["uploadAudio"]
+): SunoProvider {
   return new SunoProvider(
     { SUNO_ACCESS_TOKEN: "tok-123" },
     {
       mcpUrl: MCP_URL,
       fetchImpl: server.fetchImpl,
       downloadFetch: server.downloadFetch,
-      pollDelayMs: 0
+      pollDelayMs: 0,
+      uploadAudio
     }
   );
 }
@@ -365,13 +370,17 @@ describe("SunoProvider", () => {
     ).rejects.toThrow(/audio-create failed: insufficient credits/);
   });
 
-  it("covers a song it generated, recognized by its bytes, and refuses unknown audio", async () => {
+  it("covers a song it generated, recognized by its bytes, and uploads unknown audio", async () => {
     const server = fakeServer(
       songTools({
         "audio-covers-create": () => ({ clip_ids: ["cover-1", "cover-2"] })
       })
     );
-    const p = provider(server);
+    const uploads: Array<{ bytes: number[]; mime: string | null | undefined }> = [];
+    const p = provider(server, async (bytes, mime) => {
+      uploads.push({ bytes: [...bytes], mime });
+      return "up-1";
+    });
     const song = await p.textToMusic({
       model: SONG_MODEL,
       prompt: "folk",
@@ -392,21 +401,28 @@ describe("SunoProvider", () => {
       model: "v6.1"
     });
 
-    await expect(
-      p.musicCover(new Uint8Array([9, 9, 9]), {
-        model: SONG_MODEL,
-        prompt: "jazz"
-      })
-    ).rejects.toThrow(/only edit songs in your Suno library/);
+    expect(uploads).toEqual([]);
 
-    await p.musicCover(new Uint8Array([9, 9, 9]), {
+    const own = new Uint8Array([9, 9, 9]);
+    await p.musicCover(own, {
+      model: SONG_MODEL,
+      prompt: "jazz",
+      sourceMimeType: "audio/wav"
+    });
+    await p.musicCover(own, { model: SONG_MODEL, prompt: "blues" });
+    expect(uploads).toEqual([{ bytes: [9, 9, 9], mime: "audio/wav" }]);
+
+    await p.musicCover(own, {
       model: SONG_MODEL,
       prompt: "jazz",
       providerOptions: { clipId: "lib-7" }
     });
     expect(
-      server.calls.filter((c) => c.name === "audio-covers-create")[1].args.id
-    ).toBe("lib-7");
+      server.calls
+        .filter((c) => c.name === "audio-covers-create")
+        .map((c) => c.args.id)
+    ).toEqual(["clip-a", "up-1", "up-1", "lib-7"]);
+    expect(uploads).toHaveLength(1);
   });
 
   it("extends from a point and joins the chain into one song", async () => {

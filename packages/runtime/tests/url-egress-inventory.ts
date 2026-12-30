@@ -1070,6 +1070,18 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     note: "Every gemini.google.com request runs in the user's Gemini tab, and the browser itself loads generated images (lh3.googleusercontent.com/gg-dl) and videos (contribution.usercontent.google.com) that the Gemini response named. A chat input image given as a URL is fetched server-side through fetchExternalMedia, which checks each redirect hop."
   },
   {
+    file: "packages/runtime/src/providers/suno-upload.ts",
+    owner: "Suno browser audio uploads",
+    inputSource: "provider-response",
+    schemes: ["https"],
+    authScope: "the browser tab's suno.com session and presigned S3 upload forms",
+    redirects: "runtime-follows",
+    dnsRebinding: "n/a",
+    policy: "browser",
+    guardedBy: [],
+    note: "Every suno.com upload API request and the presigned S3 audio upload run inside the user's logged-in Suno tab through ExtensionTab.evaluate. No server socket opens."
+  },
+  {
     file: "packages/game-renderer/src/standalone-assets.ts",
     owner: "verified standalone game media",
     inputSource: "fixed",

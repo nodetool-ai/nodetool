@@ -322,6 +322,7 @@ export {
   type SunoProviderSecrets
 } from "./suno-provider.js";
 export { SunoAuthError, SunoMcpClient } from "./suno-mcp-client.js";
+export { setSunoTab, setSunoTabFactory } from "./suno-upload.js";
 export {
   SUNO_MODEL_SPECS,
   SUNO_MUSIC_MODELS,
