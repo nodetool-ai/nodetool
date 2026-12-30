@@ -11,8 +11,13 @@ import { z } from "zod";
 interface ProviderCredential {
   readonly id: string;
   readonly name: string;
-  /** Every listed name must resolve. */
+  /** Every listed name must resolve when `credentialGroups` is unset. */
   readonly credentials: readonly string[];
+  /**
+   * Alternative credential groups (OR of ANDs), in precedence order. When set,
+   * the provider is usable as soon as any group has every key resolvable.
+   */
+  readonly credentialGroups?: readonly (readonly string[])[];
 }
 
 export const KEYED_PROVIDERS: readonly ProviderCredential[] = [
@@ -38,6 +43,10 @@ export const KEYED_PROVIDERS: readonly ProviderCredential[] = [
   { id: "imagineart", name: "ImagineArt", credentials: ["IMAGINE_API_KEY"] },
   { id: "atlascloud", name: "AtlasCloud", credentials: ["ATLASCLOUD_API_KEY"] },
   { id: "higgsfield", name: "Higgsfield", credentials: ["HIGGSFIELD_API_KEY_ID", "HIGGSFIELD_API_KEY_SECRET"] },
+  { id: "runway", name: "Runway", credentials: ["RUNWAY_ACCESS_TOKEN"] },
+  { id: "pika", name: "Pika", credentials: ["PIKA_ACCESS_TOKEN"] },
+  { id: "krea", name: "Krea (API key)", credentials: ["KREA_API_KEY"] },
+  { id: "krea_account", name: "Krea (your account)", credentials: ["KREA_ACCESS_TOKEN"] },
   { id: "useapi", name: "useapi.net", credentials: ["USEAPI_API_TOKEN"] },
   { id: "vgenv", name: "VGenV", credentials: ["VGENV_API_KEY"] },
   { id: "toapis", name: "ToAPIs", credentials: ["TOAPIS_API_KEY"] },
@@ -89,13 +98,34 @@ export const KEYED_PROVIDERS: readonly ProviderCredential[] = [
 /** Names a vendor's own SDK reads, accepted like the runtime registry does. */
 export const CREDENTIAL_ALIASES: ReadonlyMap<string, readonly string[]> = new Map([["FAL_API_KEY", ["FAL_KEY"]]]);
 
+/**
+ * OAuth access-token keys backed by rows in `nodetool_oauth_credentials`,
+ * mapped to the `provider` column value stored there.
+ */
+export const OAUTH_CREDENTIAL_PROVIDERS: ReadonlyMap<string, string> = new Map([
+  ["CODEX_ACCESS_TOKEN", "openai"],
+  ["RUNWAY_ACCESS_TOKEN", "runway"],
+  ["PIKA_ACCESS_TOKEN", "pika"],
+  ["KREA_ACCESS_TOKEN", "krea"]
+]);
+
+/** Normalized credential groups (OR of ANDs) for a keyed provider entry. */
+export function providerCredentialGroups(
+  provider: Pick<ProviderCredential, "credentials" | "credentialGroups">
+): readonly (readonly string[])[] {
+  if (provider.credentialGroups && provider.credentialGroups.length > 0) {
+    return provider.credentialGroups;
+  }
+  return provider.credentials.length > 0 ? [provider.credentials] : [];
+}
+
 /** Providers that an installed pack registers, keyed by pack id. */
 const PACK_PROVIDERS: readonly { readonly id: string; readonly name: string; readonly pack: string }[] = [
   { id: "transformers_js", name: "Transformers.js (local)", pack: "transformers-js" },
   { id: "whisper_cpp", name: "whisper.cpp (local)", pack: "whisper-cpp" }
 ];
 
-export type CredentialSource = "env" | "stored" | "claude CLI" | "codex CLI" | "pack" | "runtime";
+export type CredentialSource = "env" | "stored" | "oauth" | "claude CLI" | "codex CLI" | "pack" | "runtime";
 
 export interface ProviderState {
   readonly id: string;
@@ -110,6 +140,10 @@ export interface ProviderStateInput {
   readonly env: NodeJS.ProcessEnv;
   /** Secret names in the local encrypted store. */
   readonly storedKeys: ReadonlySet<string>;
+  /** OAuth provider ids stored in `nodetool_oauth_credentials` for the active user that are valid or refreshable. */
+  readonly oauthProviders?: ReadonlySet<string>;
+  /** OAuth provider ids whose stored user row is expired with no refresh token (blocks fallback to env/API key). */
+  readonly expiredOAuthProviders?: ReadonlySet<string>;
   /** Installed pack ids. */
   readonly installedPacks: ReadonlySet<string>;
 }
@@ -162,8 +196,30 @@ export function hasCodexCliLogin(env: NodeJS.ProcessEnv): boolean {
 }
 
 function credentialSource(name: string, input: ProviderStateInput): CredentialSource | null {
+  const oauthProvider = OAUTH_CREDENTIAL_PROVIDERS.get(name);
+  if (oauthProvider) {
+    if (input.oauthProviders?.has(oauthProvider)) {
+      return "oauth";
+    }
+    if (input.expiredOAuthProviders?.has(oauthProvider)) {
+      return null;
+    }
+    // Runtime resolves OAuth access-token keys from `OAuthCredential` (or env),
+    // never from ordinary `nodetool_secrets` rows.
+    return [name, ...CREDENTIAL_ALIASES.get(name) ?? []].some(candidate => input.env[candidate]) ? "env" : null;
+  }
   if (input.storedKeys.has(name)) { return "stored"; }
   return [name, ...CREDENTIAL_ALIASES.get(name) ?? []].some(candidate => input.env[candidate]) ? "env" : null;
+}
+
+function isGroupBlockedByExpiredOAuth(
+  group: readonly string[],
+  input: ProviderStateInput
+): boolean {
+  return group.some(name => {
+    const oauthProvider = OAUTH_CREDENTIAL_PROVIDERS.get(name);
+    return Boolean(oauthProvider && input.expiredOAuthProviders?.has(oauthProvider));
+  });
 }
 
 /** Check the same binary locations as the runtime provider, without loading it or starting sd-server. */
@@ -194,9 +250,25 @@ function hasAceStepRuntime(env: NodeJS.ProcessEnv): boolean {
 /** Credential state of every known provider, without reading any secret value. */
 export function providerStates(input: ProviderStateInput): ProviderState[] {
   const keyed = KEYED_PROVIDERS.map((provider): ProviderState => {
-    const sources = provider.credentials.map(name => credentialSource(name, input));
-    const usable = sources.every(source => source !== null);
-    const state = { id: provider.id, name: provider.name, requires: provider.credentials.join(" + "), usable, source: usable ? sources.includes("stored") ? "stored" as const : "env" as const : null };
+    const groups = providerCredentialGroups(provider);
+    const requires = groups.map(group => group.join(" + ")).join(" or ");
+    let winningSource: CredentialSource | null = null;
+    for (const group of groups) {
+      const sources = group.map(name => credentialSource(name, input));
+      if (sources.every(source => source !== null)) {
+        winningSource = sources.includes("oauth")
+          ? "oauth"
+          : sources.includes("stored")
+            ? "stored"
+            : "env";
+        break;
+      }
+      if (isGroupBlockedByExpiredOAuth(group, input)) {
+        break;
+      }
+    }
+    const usable = winningSource !== null;
+    const state: ProviderState = { id: provider.id, name: provider.name, requires, usable, source: winningSource };
     if (!usable && provider.id === "codex" && hasCodexCliLogin(input.env)) {
       return { ...state, usable: true, source: "codex CLI" };
     }

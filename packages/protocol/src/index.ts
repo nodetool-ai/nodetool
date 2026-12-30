@@ -115,6 +115,7 @@ export * from "./native-game-templates.js";
 export * from "./game-flow-prompt.js";
 export * from "./game-graph.js";
 export * from "./mcp-server-config.js";
+export * from "./mcp-oauth-providers.js";
 
 export * from "./game-authoring.js";
 

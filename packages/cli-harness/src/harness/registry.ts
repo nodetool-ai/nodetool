@@ -2134,6 +2134,22 @@ export const HARNESSES: HarnessEntry[] = [
     kind: "execution",
     capabilities: ["json"],
     docs: "native/timeline/README.md § Platforms and packaging (M6)"
+  },
+  {
+    id: "mcp-connections-cli",
+    title: "External MCP OAuth connections CLI (nodetool mcp connections list|connect|test|disconnect --json) and OAuth/provider contract suites",
+    command:
+      "npm run test --workspace=packages/cli-mcp -- mcp-connections-cli && " +
+      "npm run test --workspace=packages/websocket -- external-mcp-oauth",
+    kind: "execution",
+    capabilities: ["json", "no-db"],
+    docs: "docs/providers.md",
+    selfcheck: {
+      command:
+        "npm run test --workspace=packages/cli-mcp -- mcp-connections-cli && " +
+        "npm run test --workspace=packages/websocket -- external-mcp-oauth",
+      cost: "cheap"
+    }
   }
 ];
 
@@ -3802,6 +3818,17 @@ export const SURFACES: SurfaceEntry[] = [
       "These checks need a Qt and media build of native/timeline/. The dedicated native-timeline " +
       "workflow provides platform builds, while the root gate lists them as manual work. " +
       "Hardware decode, physical window behavior and frame budgets still require a reference machine."
+  },
+  {
+    id: "mcp-connections",
+    title: "External MCP OAuth connections (CLI, OAuth flow, generation profiles, spend policy, durable recovery)",
+    harnesses: ["mcp-connections-cli"],
+    paths: [
+      "packages/cli-mcp/src/commands/connections.ts",
+      "packages/runtime/src/providers/mcp-service-profile.ts",
+      "packages/runtime/src/providers/mcp-generation-provider.ts",
+      "packages/runtime/src/providers/mcp-profiles/"
+    ]
   }
 ];
 

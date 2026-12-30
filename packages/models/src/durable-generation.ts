@@ -13,6 +13,7 @@ import {
   getTableColumns
 } from "drizzle-orm";
 import { createHash } from "node:crypto";
+import { DURABLE_QUEUE_PROVIDER_IDS } from "@nodetool-ai/protocol";
 import { DBModel, createTimeOrderedUuid } from "./base-model.js";
 import { getPortableDb, withTransaction, type DbTransaction } from "./db-runtime.js";
 import { predictions } from "./schema/predictions.js";
@@ -1093,7 +1094,7 @@ export class GenerationAttempt extends DBModel {
       .from(generationAttempts)
       .where(
         and(
-          eq(generationAttempts.provider, "fal_ai"),
+          inArray(generationAttempts.provider, [...DURABLE_QUEUE_PROVIDER_IDS]),
           ownedGeneration(generationAttempts.generation_id, ownerId),
           inArray(generationAttempts.submission_status, [
             "accepted",

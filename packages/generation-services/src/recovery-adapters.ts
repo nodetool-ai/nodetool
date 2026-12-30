@@ -33,13 +33,18 @@ import {
   ensureBaselineTake
 } from "@nodetool-ai/timeline/generative";
 import type { GenerationAppRunHooks } from "./app-runs.js";
-import { stableGenerationOutputAssetId } from "./fal-output-decoder.js";
+import {
+  decodeFalOutputs,
+  stableGenerationOutputAssetId
+} from "./fal-output-decoder.js";
 import {
   DurableGenerationRecoveryWorker,
   UNRESOLVED_ATTEMPT_DEADLINE_MS,
   type DurableGenerationRecoveryOptions,
   type DurableRecoveryProvider,
-  type RecoveryOutputInput
+  type RecoveryAttempt,
+  type RecoveryOutputInput,
+  type RecoveryQueueOperations
 } from "./recovery-worker.js";
 import { generationStoreOf, type GenerationStore } from "./store.js";
 import type { GenerationWebhookInbox } from "./webhook-inbox.js";
@@ -59,6 +64,104 @@ export type RecoveryAdapterPort = GenerationStore &
     | "getStoryboard"
     | "updateStoryboard"
   >;
+
+/**
+ * Thrown by recovery when the user connected a different account than the one
+ * that submitted the job (Issue #8414 D6). Recovery halts so the old job is
+ * never queried with the new account's credentials.
+ */
+export class AccountMismatchRecoveryError extends Error {
+  readonly code = "account_mismatch" as const;
+  constructor(message: string) {
+    super(message);
+    this.name = "AccountMismatchRecoveryError";
+  }
+}
+
+/**
+ * Thrown by recovery when the connection's OAuth token expired and could not
+ * be refreshed (Issue #8414 D6). Recovery keeps the attempt open until the
+ * user reconnects.
+ */
+export class ReconnectRequiredRecoveryError extends Error {
+  readonly code = "reconnect_required" as const;
+  constructor(message = "Reconnect to finish this take") {
+    super(message);
+    this.name = "ReconnectRequiredRecoveryError";
+  }
+}
+
+export interface McpRecoveryAccountState {
+  readonly accountRef: string;
+  readonly reconnectRequired?: boolean;
+}
+
+export interface McpRecoveryQueueProviderOptions {
+  /** Resolve the user's current connection/account state for `attempt`. */
+  readonly resolveAccount: (
+    attempt: RecoveryAttempt
+  ) => Promise<McpRecoveryAccountState | null>;
+  /** Build a queue adapter bound to the verified account for `attempt`. */
+  readonly createQueue: (
+    attempt: RecoveryAttempt,
+    account: McpRecoveryAccountState
+  ) => RecoveryQueueOperations | Promise<RecoveryQueueOperations>;
+}
+
+/**
+ * Recovery queue provider for MCP / OAuth account-billed providers. Verifies
+ * account identity (`account_ref`) before polling and preserves the attempt
+ * when reauthentication is needed.
+ */
+export function createMcpRecoveryQueueProvider(
+  options: McpRecoveryQueueProviderOptions
+): DurableRecoveryProvider {
+  return {
+    queueFor: async (attempt) => {
+      const account = await options.resolveAccount(attempt);
+      if (!account) {
+        throw new ReconnectRequiredRecoveryError(
+          `Reconnect ${attempt.provider} to finish this take`
+        );
+      }
+      if (account.reconnectRequired) {
+        throw new ReconnectRequiredRecoveryError(
+          `Reconnect ${attempt.provider} to finish this take`
+        );
+      }
+      if (
+        attempt.provider_account_ref &&
+        account.accountRef !== attempt.provider_account_ref
+      ) {
+        throw new AccountMismatchRecoveryError(
+          `Connected ${attempt.provider} account changed; stopping recovery for prior account's job.`
+        );
+      }
+      return options.createQueue(attempt, account);
+    }
+  };
+}
+
+/**
+ * Route durable recovery queue lookups by `attempt.provider` so fal and MCP
+ * providers (Kling, Pika, Krea, Runway, ElevenLabs) share one recovery worker.
+ */
+export function createProviderRecoveryQueueRouter(
+  providers: Readonly<Record<string, DurableRecoveryProvider>>,
+  fallback?: DurableRecoveryProvider
+): DurableRecoveryProvider {
+  return {
+    queueFor: async (attempt) => {
+      const handler = providers[attempt.provider] ?? fallback;
+      if (!handler) {
+        throw new Error(
+          `No durable recovery queue adapter is registered for provider "${attempt.provider}"`
+        );
+      }
+      return handler.queueFor(attempt);
+    }
+  };
+}
 
 /** The queue of a recovered attempt, built with its owner's FAL key. */
 export function createFalRecoveryQueueProvider(
@@ -82,11 +185,22 @@ export function createFalRecoveryQueueProvider(
         key: "FAL_API_KEY"
       });
       if (!apiKey) throw new Error("FAL_API_KEY is not configured");
-      return createFalQueueOperations({
+      const falQueue = createFalQueueOperations({
         apiKey,
         ...(options.fetchFn && { fetchFn: options.fetchFn }),
         ...(options.origin && { origin: options.origin })
       });
+      return {
+        bind: (submission) =>
+          falQueue.bind({
+            ...submission,
+            provider: "fal_ai",
+            requestId: submission.providerRequestId
+          }),
+        wait: (binding, waitOptions) => falQueue.wait(binding, waitOptions),
+        cancel: (binding, cancelOptions) =>
+          falQueue.cancel(binding, cancelOptions)
+      };
     }
   };
 }
@@ -122,6 +236,8 @@ export function createRecoveryOutputFinalizer(
   options: {
     fetchMedia?: (url: string, init?: RequestInit) => Promise<Response>;
     downloadTimeoutMs?: number;
+    /** Re-poll the provider for a fresh download URL when a result link expires (HTTP 403/410). */
+    refreshExpiredUrl?: (input: RecoveryOutputInput) => Promise<string | null>;
   } = {}
 ): (input: RecoveryOutputInput) => Promise<GenerationOutputState> {
   return async (input) => {
@@ -184,9 +300,23 @@ export function createRecoveryOutputFinalizer(
     const fetchInit = {
       signal: AbortSignal.timeout(options.downloadTimeoutMs ?? 60_000)
     };
-    const response = options.fetchMedia
-      ? await options.fetchMedia(sourceUrl, fetchInit)
-      : await fetchExternalMedia(sourceUrl, fetchInit);
+    const fetchUrl = (targetUrl: string): Promise<Response> =>
+      options.fetchMedia
+        ? options.fetchMedia(targetUrl, fetchInit)
+        : fetchExternalMedia(targetUrl, fetchInit);
+    let activeUrl = sourceUrl;
+    let response = await fetchUrl(activeUrl);
+    if (
+      (response.status === 403 || response.status === 410) &&
+      options.refreshExpiredUrl
+    ) {
+      await response.body?.cancel().catch(() => undefined);
+      const refreshedUrl = await options.refreshExpiredUrl(input);
+      if (refreshedUrl) {
+        activeUrl = refreshedUrl;
+        response = await fetchUrl(activeUrl);
+      }
+    }
     if (!response.ok || !response.body) {
       await response.body?.cancel().catch(() => undefined);
       return {
@@ -194,19 +324,21 @@ export function createRecoveryOutputFinalizer(
         error: response.ok
           ? "Media download returned no body"
           : `Media download returned HTTP ${response.status}`,
-        provider_ref: sourceUrl,
+        provider_ref: activeUrl,
         raw_result: descriptor.rawResult
       };
     }
     const contentType =
       response.headers.get("content-type")?.split(";", 1)[0]?.trim() ||
       "application/octet-stream";
+    const assetPrefix =
+      generation.provider === "fal_ai" ? "fal" : generation.provider;
     const asset = await port.createAssetFromStream({
       id: stableId,
       userId,
       projectId: generation.project_id,
       ...placement,
-      name: `fal_${descriptor.outputKey}_${descriptor.outputIndex}`,
+      name: `${assetPrefix}_${descriptor.outputKey}_${descriptor.outputIndex}`,
       contentType,
       stream: response.body as unknown as AsyncIterable<Uint8Array>,
       onStaged: async (staged) => {
@@ -216,7 +348,7 @@ export function createRecoveryOutputFinalizer(
           state: {
             status: "saving",
             pending_import: staged,
-            provider_ref: sourceUrl,
+            provider_ref: activeUrl,
             raw_result: descriptor.rawResult
           },
           fence
@@ -228,7 +360,7 @@ export function createRecoveryOutputFinalizer(
         }
       }
     });
-    return readyState(asset, input, sourceUrl);
+    return readyState(asset, input, activeUrl);
   };
 }
 
@@ -622,9 +754,121 @@ export interface GenerationRecoveryWorkerOptions
 }
 
 /**
+ * Build a provider-aware `refreshExpiredUrl` callback for
+ * {@link createRecoveryOutputFinalizer}. When a signed result URL returns
+ * HTTP 403 or 410 during recovery, re-polls the owning provider queue for
+ * fresh output descriptors and matches the exact variation by stable output ID
+ * (or exact `outputKey` + `outputIndex` when no ID exists), never blindly
+ * falling back to index 0 (F88).
+ */
+export function createProviderExpiredUrlRefresher(
+  provider: DurableRecoveryProvider
+): (input: RecoveryOutputInput) => Promise<string | null> {
+  return async ({ attempt, descriptor, payload: originalPayload }) => {
+    if (!attempt.provider_request_id) return null;
+    const queue = await provider.queueFor(attempt);
+    const binding = await queue.bind({
+      provider: attempt.provider,
+      endpoint: attempt.endpoint ?? "",
+      providerRequestId: attempt.provider_request_id,
+      ...(attempt.provider_execution_id && {
+        statusLocator: attempt.provider_execution_id
+      })
+    });
+    const observation = await queue.wait(binding, {
+      signal: AbortSignal.timeout(15_000),
+      pollIntervalMs: 500
+    });
+    const obsRecord =
+      observation && typeof observation === "object"
+        ? (observation as {
+            result?: unknown;
+            payload?: unknown;
+            data?: unknown;
+          })
+        : null;
+    const payload =
+      obsRecord?.result ?? obsRecord?.payload ?? obsRecord?.data;
+    if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+      return null;
+    }
+    const refreshedDescriptors = decodeFalOutputs(
+      payload as Record<string, unknown>
+    );
+    const targetRawId =
+      descriptor.rawResult &&
+      typeof descriptor.rawResult === "object" &&
+      typeof (descriptor.rawResult as { id?: unknown }).id === "string" &&
+      (descriptor.rawResult as { id: string }).id.length > 0
+        ? (descriptor.rawResult as { id: string }).id
+        : null;
+    if (targetRawId) {
+      // Reject ambiguous original outputs: if the persisted attempt's original
+      // manifest or payload contains duplicate descriptors sharing `targetRawId`,
+      // refuse to map multiple original slots onto one refreshed URL (F101).
+      const originalManifest =
+        typeof attempt.raw_result_ref === "string" &&
+        attempt.raw_result_ref.length > 0
+          ? (() => {
+              try {
+                const parsed = JSON.parse(attempt.raw_result_ref) as unknown;
+                return parsed &&
+                  typeof parsed === "object" &&
+                  !Array.isArray(parsed)
+                  ? (parsed as Record<string, unknown>)
+                  : null;
+              } catch {
+                return null;
+              }
+            })()
+          : null;
+      const originalSource =
+        originalManifest ??
+        (originalPayload &&
+        typeof originalPayload === "object" &&
+        !Array.isArray(originalPayload)
+          ? (originalPayload as Record<string, unknown>)
+          : null);
+      if (originalSource) {
+        const originalDescriptors = decodeFalOutputs(originalSource);
+        const originalIdCount = originalDescriptors.filter(
+          (candidate) =>
+            candidate.rawResult &&
+            typeof candidate.rawResult === "object" &&
+            (candidate.rawResult as { id?: unknown }).id === targetRawId
+        ).length;
+        if (originalIdCount > 1) return null;
+      }
+      const matches = refreshedDescriptors.filter(
+        (candidate) =>
+          candidate.rawResult &&
+          typeof candidate.rawResult === "object" &&
+          (candidate.rawResult as { id?: unknown }).id === targetRawId
+      );
+      if (matches.length !== 1) return null;
+      return matches[0]?.providerRef ?? null;
+    }
+    const exactMatch = refreshedDescriptors.find(
+      (candidate) =>
+        candidate.outputKey === descriptor.outputKey &&
+        candidate.outputIndex === descriptor.outputIndex
+    );
+    if (exactMatch?.providerRef) return exactMatch.providerRef;
+    // Fallback when a legacy persisted result used a vendor key (e.g. `images`)
+    // while normalized queue polling returns canonical `outputs`: match by
+    // exact media index across refreshed media descriptors (never defaulting to 0).
+    const mediaDescriptors = refreshedDescriptors.filter(
+      (candidate) => candidate.outputType === "media" && Boolean(candidate.providerRef)
+    );
+    return mediaDescriptors[descriptor.outputIndex]?.providerRef ?? null;
+  };
+}
+
+/**
  * A recovery worker over a store port with the shared adapters: the owner's
- * FAL queue, the streaming finalizer and the clip and storyboard attachers.
- * `options` replaces any of them, as a test does with a scripted queue.
+ * FAL queue, the streaming finalizer (wired with provider-aware expired-link
+ * renewal) and the clip and storyboard attachers. `options` replaces any of
+ * them, as a test does with a scripted queue.
  */
 export function createGenerationRecoveryWorker(
   port: ProcessingContextModelInterfaces,
@@ -632,11 +876,14 @@ export function createGenerationRecoveryWorker(
 ): DurableGenerationRecoveryWorker {
   const store = generationStoreOf(port);
   const adapterPort = port as RecoveryAdapterPort;
+  const provider = options.provider ?? createFalRecoveryQueueProvider(port);
   return new DurableGenerationRecoveryWorker({
-    provider: createFalRecoveryQueueProvider(port),
+    provider,
     batchSize: 25,
     attachOutput: createRecoveryAttacher(adapterPort),
-    finalizeOutput: createRecoveryOutputFinalizer(adapterPort),
+    finalizeOutput: createRecoveryOutputFinalizer(adapterPort, {
+      refreshExpiredUrl: createProviderExpiredUrlRefresher(provider)
+    }),
     ...options,
     store
   });

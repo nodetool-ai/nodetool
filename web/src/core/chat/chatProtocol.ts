@@ -9,6 +9,7 @@
  * the store while message handling remains testable.
  */
 
+import type { AccountSpendNotice } from "@nodetool-ai/protocol";
 import { useDocumentProposalStore } from "../../stores/DocumentProposalStore";
 import { useGenerationBatchStore } from "../../stores/GenerationBatchStore";
 import { noteFirstResult } from "../../lib/firstResult";
@@ -128,6 +129,9 @@ interface ToolApprovalRequestMessage {
   asks_in_auto?: boolean;
   /** An Always allow answer is not saved for this call; the card hides it. */
   always_ask?: boolean;
+  /** Account-billed spend details for external-account generations (D7). */
+  spend_notice?: AccountSpendNotice;
+  account_spend_notice?: AccountSpendNotice;
 }
 
 /**

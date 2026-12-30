@@ -104,9 +104,30 @@ describe("isPublicAuthExemptRoute", () => {
 });
 
 describe("isPublicOAuthRequest", () => {
-  it("exempts only the two browser redirect targets", () => {
-    expect(isPublicOAuthRequest("/api/oauth/hf/callback")).toBe(true);
-    expect(isPublicOAuthRequest("/api/oauth/github/callback")).toBe(true);
+  it("exempts only the browser redirect callback targets and CIMD metadata GET", () => {
+    for (const path of [
+      "/api/oauth/hf/callback",
+      "/api/oauth/github/callback",
+      "/api/oauth/mcp/callback",
+      "/api/oauth/higgsfield/callback",
+      "/api/oauth/runway/callback",
+      "/api/oauth/pika/callback",
+      "/api/oauth/krea/callback"
+    ]) {
+      expect(isPublicOAuthRequest(path), path).toBe(true);
+    }
+    expect(
+      isPublicOAuthRequest("/api/oauth/mcp/client-metadata.json", "GET")
+    ).toBe(true);
+    expect(
+      isPublicAuthExemptRoute("/api/oauth/mcp/client-metadata.json", "GET")
+    ).toBe(true);
+    expect(
+      isPublicAuthExemptRoute("/api/oauth/mcp/client-metadata.json", "HEAD")
+    ).toBe(true);
+    expect(
+      isPublicAuthExemptRoute("/api/oauth/mcp/client-metadata.json", "POST")
+    ).toBe(false);
   });
 
   it("keeps credential read/write paths behind auth", () => {
@@ -120,9 +141,32 @@ describe("isPublicOAuthRequest", () => {
       "/api/oauth/github/user",
       "/api/oauth/openai/start",
       "/api/oauth/openai/tokens",
-      "/api/oauth/openai/disconnect"
+      "/api/oauth/openai/disconnect",
+      "/api/oauth/mcp/start",
+      "/api/oauth/mcp/complete",
+      "/api/oauth/mcp/status",
+      "/api/oauth/mcp/disconnect",
+      "/api/oauth/higgsfield/start",
+      "/api/oauth/higgsfield/status",
+      "/api/oauth/higgsfield/tokens",
+      "/api/oauth/higgsfield/disconnect",
+      "/api/oauth/higgsfield/tools",
+      "/api/oauth/runway/start",
+      "/api/oauth/runway/tokens",
+      "/api/oauth/runway/disconnect",
+      "/api/oauth/runway/tools",
+      "/api/oauth/pika/start",
+      "/api/oauth/pika/tokens",
+      "/api/oauth/pika/disconnect",
+      "/api/oauth/pika/tools",
+      "/api/oauth/krea/start",
+      "/api/oauth/krea/tokens",
+      "/api/oauth/krea/disconnect",
+      "/api/oauth/krea/tools"
     ]) {
-      expect(isPublicOAuthRequest(path)).toBe(false);
+      expect(isPublicOAuthRequest(path), path).toBe(false);
+      expect(isPublicAuthExemptRoute(path, "GET"), path).toBe(false);
+      expect(isPublicAuthExemptRoute(path, "POST"), path).toBe(false);
     }
   });
 });

@@ -2,6 +2,8 @@ import { describe, it, expect } from "@jest/globals";
 import {
   isHuggingFaceProvider,
   isLocalProvider,
+  isAccountBilledProvider,
+  accountBilledServiceName,
   getModelUrl,
   toTitleCase,
   getProviderBaseName,
@@ -35,7 +37,7 @@ describe("providerDisplay", () => {
       expect(isHuggingFaceProvider("face")).toBe(false);
       expect(isHuggingFaceProvider("")).toBe(false);
       expect(isHuggingFaceProvider(undefined)).toBe(false);
-      expect(isHuggingFaceProvider(null as any)).toBe(false);
+      expect(isHuggingFaceProvider(null as unknown as string)).toBe(false);
     });
   });
 
@@ -58,6 +60,30 @@ describe("providerDisplay", () => {
       expect(getProviderDisplayName("sidehop")).toBe("Sidehop");
       expect(getProviderUrl("sidehop")).toBe("https://sidehop.com/");
       expect(getProviderDisplayName(undefined)).toBe("");
+    });
+
+    it("distinguishes API-key and account-billed providers with plain-language labels", () => {
+      expect(getProviderDisplayName("kling")).toBe("Kling AI (API key)");
+      expect(getProviderDisplayName("kling_mcp")).toBe("Kling AI (your account)");
+      expect(getProviderDisplayName("elevenlabs")).toBe("ElevenLabs (API key)");
+      expect(getProviderDisplayName("elevenlabs_mcp")).toBe(
+        "ElevenLabs (your account)"
+      );
+      expect(getProviderDisplayName("krea")).toBe("Krea (API key)");
+      expect(getProviderDisplayName("krea_account")).toBe("Krea (your account)");
+      expect(getProviderDisplayName("runway")).toBe("Runway (your account)");
+      expect(getProviderDisplayName("pika")).toBe("Pika (your account)");
+
+      expect(isAccountBilledProvider("kling_mcp")).toBe(true);
+      expect(isAccountBilledProvider("elevenlabs_mcp")).toBe(true);
+      expect(isAccountBilledProvider("krea_account")).toBe(true);
+      expect(isAccountBilledProvider("runway")).toBe(true);
+      expect(isAccountBilledProvider("pika")).toBe(true);
+      expect(isAccountBilledProvider("kling")).toBe(false);
+      expect(isAccountBilledProvider("krea")).toBe(false);
+      expect(accountBilledServiceName("kling_mcp")).toBe("Kling AI");
+      expect(accountBilledServiceName("krea_account")).toBe("Krea");
+      expect(accountBilledServiceName("kling")).toBeNull();
     });
   });
 
@@ -126,7 +152,7 @@ describe("providerDisplay", () => {
     it("should handle empty or undefined input", () => {
       expect(getProviderBaseName("")).toBe("");
       expect(getProviderBaseName(undefined)).toBe("");
-      expect(getProviderBaseName(null as any)).toBe("");
+      expect(getProviderBaseName(null as unknown as string)).toBe("");
     });
 
     it("should handle whitespace", () => {
@@ -236,7 +262,7 @@ describe("providerDisplay", () => {
     it("should handle empty or undefined input", () => {
       expect(formatGenericProviderName("")).toBe("");
       expect(formatGenericProviderName(undefined)).toBe("");
-      expect(formatGenericProviderName(null as any)).toBe("");
+      expect(formatGenericProviderName(null as unknown as string)).toBe("");
     });
 
     it("should normalize multiple separators", () => {
@@ -336,7 +362,7 @@ describe("providerDisplay", () => {
     it("should handle empty or undefined input", () => {
       expect(getProviderUrl("")).toBeNull();
       expect(getProviderUrl(undefined)).toBeNull();
-      expect(getProviderUrl(null as any)).toBeNull();
+      expect(getProviderUrl(null as unknown as string)).toBeNull();
     });
 
     it("should handle partial matches", () => {

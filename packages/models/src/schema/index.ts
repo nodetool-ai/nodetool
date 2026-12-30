@@ -63,6 +63,7 @@ export {
   mcpOauthTokens,
   oauthPendingEntries
 } from "./mcp-oauth.js";
+export { mcpConnections } from "./mcp-connections.js";
 export { generationAttempts } from "./generation-attempts.js";
 export { generationWebhookDeliveries } from "./generation-webhook-deliveries.js";
 export { generationOutputs } from "./generation-outputs.js";

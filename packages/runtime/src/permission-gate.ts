@@ -13,6 +13,10 @@
  * packages/agents/docs/permission-gate.md § "Where the permission gate is set".
  */
 
+import type { AccountSpendNotice } from "@nodetool-ai/protocol/guest";
+
+export type { AccountSpendNotice };
+
 /**
  * ProcessingContext variable key under which a host publishes the
  * `PermissionGateOptions` every loop under it must gate through.
@@ -141,11 +145,16 @@ export interface ApprovalRequest {
   ruleKey?: string;
   /**
    * This prompt asks even in `auto` mode: an escalation (a high-risk code
-   * action, an Apify actor, a model download) or a capability that always
-   * asks. A client that answers its open prompts when the user switches to
-   * Auto must leave this one for the user.
+   * action, an Apify actor, a model download, account-billed MCP generation)
+   * or a capability that always asks. A client that answers its open prompts
+   * when the user switches to Auto must leave this one for the user.
    */
   asksInAuto?: boolean;
+  /**
+   * Account-billed generation spend notice attached when an MCP account
+   * connection would spend plan credits instead of a USD API key.
+   */
+  spendNotice?: AccountSpendNotice;
 }
 
 export type RequestApproval = (
@@ -233,6 +242,19 @@ export interface PermissionGateOptions {
    * empty transcript. Only invoked when {@link securityMonitor} is set.
    */
   recentTranscript?: () => string;
+  /**
+   * True when this gate represents a headless / unattended host with no human
+   * sitting at an approval dialog (e.g. {@link headlessGate}, triggers,
+   * schedules). Account-billed MCP generation checks `backgroundEnabled` on
+   * these runs rather than prompting unless `executionMode === "manual"`.
+   */
+  isHeadless?: boolean;
+  /**
+   * Distinguishes an explicitly user-triggered manual workflow run
+   * (`"manual"`) from an unattended/scheduled/trigger run (`"unattended"`),
+   * independent of whether a headless gate is installed on the context.
+   */
+  executionMode?: "manual" | "unattended";
 }
 
 /**
@@ -282,7 +304,10 @@ export function headlessDenialReason(hostName: string): string {
  * `hostName` names the caller so the refusal says which host had no one to
  * ask, rather than only that something was refused.
  */
-export function headlessGate(hostName: string): PermissionGateOptions {
+export function headlessGate(
+  hostName: string,
+  options?: { readonly executionMode?: "manual" | "unattended" }
+): PermissionGateOptions {
   const reason = headlessDenialReason(hostName);
   const headlessDeny: RequestApproval = async (request) => {
     // Loud on the refusal (I-4): a denial nobody can see reads as a tool that
@@ -293,6 +318,186 @@ export function headlessGate(hostName: string): PermissionGateOptions {
   return {
     mode: "auto",
     sessionAllow: new Set<string>(),
-    requestApproval: headlessDeny
+    requestApproval: headlessDeny,
+    isHeadless: true,
+    executionMode: options?.executionMode ?? "unattended"
   };
+}
+
+/** Rule-key prefix for standing "Always allow" approvals of account-billed MCP generation. */
+export const MCP_GENERATION_RULE_PREFIX = "mcp_generation:";
+
+/** Standing approval rule key for an MCP connection (`mcp_generation:<server_id>`). */
+export function mcpGenerationRuleKey(serverId: string): string {
+  return `${MCP_GENERATION_RULE_PREFIX}${serverId}`;
+}
+
+/**
+ * Notice attached when local polling stops on an account-billed generation
+ * without confirmed remote cancellation (Issue #8414 D6/D7).
+ */
+export const ACCOUNT_SPEND_LOCAL_ABORT_NOTE =
+  "Local polling stopped. The remote job may still finish and use credits on your account unless the service confirmed cancellation.";
+
+/** Format an {@link AccountSpendNotice} without mixing service credits into USD totals. */
+export function formatAccountSpendNotice(notice: AccountSpendNotice): string {
+  const account = notice.accountLabel
+    ? `${notice.service} (${notice.accountLabel})`
+    : `your ${notice.service} account`;
+  const count =
+    notice.requestCount === 1
+      ? "1 request"
+      : `${notice.requestCount} requests`;
+  const cost = notice.estimate
+    ? `Estimated: ${notice.estimate.amount} ${notice.estimate.unit}`
+    : `Cost not published by ${notice.service}`;
+  const balance = notice.balance
+    ? ` Balance: ${notice.balance.amount} ${notice.balance.unit}.`
+    : "";
+  return `Generate on ${account} (${count}). ${cost}.${balance}`;
+}
+
+export type AccountSpendSurface =
+  | "interactive_ui"
+  | "workflow_manual"
+  | "agent"
+  | "unattended";
+
+export type AccountSpendDenialCode =
+  | "generation_disabled"
+  | "background_disabled"
+  | "plan_mode"
+  | "no_gate"
+  | "denied";
+
+export class AccountSpendDeniedError extends Error {
+  readonly code: AccountSpendDenialCode;
+  readonly notice: AccountSpendNotice;
+
+  constructor(
+    code: AccountSpendDenialCode,
+    message: string,
+    notice: AccountSpendNotice
+  ) {
+    super(message);
+    this.name = "AccountSpendDeniedError";
+    this.code = code;
+    this.notice = notice;
+  }
+}
+
+export interface AccountSpendPolicyInput {
+  readonly serverId: string;
+  readonly providerId: string;
+  readonly service: string;
+  readonly notice: AccountSpendNotice;
+  readonly surface: AccountSpendSurface;
+  readonly generationEnabled: boolean;
+  readonly backgroundEnabled: boolean;
+  readonly gate: PermissionGateOptions | null;
+  readonly toolName?: string;
+}
+
+/**
+ * Enforce the Issue #8414 D7 spend policy in the generation seam before any
+ * account-billed MCP generation is dispatched:
+ * - Requires `generationEnabled` on the connection.
+ * - Unattended / background / headless runs require `backgroundEnabled: true`.
+ * - Direct UI clicks and user-started workflows act as approval (notice shown beside the trigger).
+ * - Agent / chat / sub-agent / sandbox calls ask even in `auto` mode unless
+ *   preapproved via `mcp_generation:<server_id>` (and are always blocked in `plan` mode).
+ */
+export async function enforceAccountSpendPolicy(
+  input: AccountSpendPolicyInput
+): Promise<void> {
+  const {
+    serverId,
+    providerId,
+    service,
+    notice,
+    surface,
+    generationEnabled,
+    backgroundEnabled,
+    gate,
+    toolName
+  } = input;
+
+  if (!generationEnabled) {
+    throw new AccountSpendDeniedError(
+      "generation_disabled",
+      `${service} generation is disabled for this connection. Enable "Use for generation" in Settings before generating.`,
+      notice
+    );
+  }
+
+  if (
+    surface === "unattended" ||
+    (gate?.isHeadless === true && gate.executionMode !== "manual")
+  ) {
+    if (!backgroundEnabled) {
+      throw new AccountSpendDeniedError(
+        "background_disabled",
+        `Unattended ${service} generation is disabled for this connection. Enable "Allow in background runs" in Settings to run without a prompt.`,
+        notice
+      );
+    }
+    return;
+  }
+
+  if (surface === "interactive_ui" || surface === "workflow_manual") {
+    return;
+  }
+
+  if (!gate) {
+    throw new AccountSpendDeniedError(
+      "no_gate",
+      `Cannot run account-billed ${service} generation without an active permission gate.`,
+      notice
+    );
+  }
+
+  if (gate.mode === "plan") {
+    throw new AccountSpendDeniedError(
+      "plan_mode",
+      `Cannot run account-billed ${service} generation in plan mode.`,
+      notice
+    );
+  }
+
+  const ruleKey = mcpGenerationRuleKey(serverId);
+  if (isPreapproved(gate, ruleKey)) {
+    return;
+  }
+
+  const summary = formatAccountSpendNotice(notice);
+  const resumeClock = gate.clock?.suspend();
+  let decision: ApprovalDecision;
+  try {
+    decision = await gate.requestApproval({
+      toolName: toolName ?? "mcp_generation",
+      category: "external",
+      args: {
+        provider: providerId,
+        server_id: serverId,
+        service
+      },
+      message: summary,
+      description: summary,
+      ruleKey,
+      asksInAuto: true,
+      spendNotice: notice
+    });
+  } finally {
+    resumeClock?.();
+  }
+
+  if (!isApprovingDecision(decision)) {
+    throw new AccountSpendDeniedError(
+      "denied",
+      `Account-billed ${service} generation was declined. ${summary}`,
+      notice
+    );
+  }
+
+  recordStandingApproval(gate, ruleKey, decision);
 }

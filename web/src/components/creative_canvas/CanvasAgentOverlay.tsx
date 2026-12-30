@@ -157,6 +157,7 @@ const PendingInput = ({ threadId }: { threadId: string }): React.ReactElement | 
             description={request.description}
             args={request.args}
             alwaysAsk={request.alwaysAsk}
+            accountSpendNotice={request.accountSpendNotice}
             onResolve={resolveApproval}
           />
         ))}

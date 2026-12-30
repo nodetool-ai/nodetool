@@ -5,19 +5,67 @@
 
 import { z } from "zod";
 import { TRPCError } from "@trpc/server";
-import { McpServerConfigSchema } from "@nodetool-ai/protocol";
+import { McpAccountUnverifiedError, McpConnection } from "@nodetool-ai/models";
+import {
+  clearMcpGenerationCatalogCache,
+  clearProviderCache
+} from "@nodetool-ai/runtime";
+import {
+  MCP_OAUTH_PRESETS,
+  McpServerConfigSchema
+} from "@nodetool-ai/protocol";
 import { router } from "../index.js";
 import { protectedProcedure } from "../middleware.js";
 import {
   deleteExternalMcpServer,
+  disconnectExternalMcpConnection,
   externalMcpAccessForUser,
   isLocalMcpAllowedFor,
   loadExternalMcpServers,
   probeExternalMcpServer,
-  saveExternalMcpServer
+  saveExternalMcpServer,
+  testExternalMcpConnection
 } from "../../external-mcp.js";
 
 const idInput = z.object({ id: z.string().min(1) });
+const serverIdInput = z.object({ server_id: z.string().min(1) });
+
+const mcpConnectionStateSchema = z.enum([
+  "connected",
+  "reconnect_required",
+  "revoked"
+]);
+
+const mcpConnectionSafeSchema = z.object({
+  id: z.string(),
+  user_id: z.string(),
+  server_id: z.string(),
+  resource: z.string(),
+  issuer: z.string(),
+  client_id: z.string(),
+  granted_scopes: z.array(z.string()),
+  token_type: z.string(),
+  expires_at: z.string().nullable(),
+  account_ref: z.string().nullable(),
+  account_label: z.string().nullable(),
+  state: mcpConnectionStateSchema,
+  generation_enabled: z.boolean(),
+  background_enabled: z.boolean(),
+  row_version: z.number().int(),
+  created_at: z.string(),
+  updated_at: z.string()
+});
+
+const mcpOAuthPresetSchema = z.object({
+  id: z.string(),
+  service: z.string(),
+  providerId: z.string().optional(),
+  displayName: z.string(),
+  mcpUrl: z.string(),
+  scopes: z.array(z.string()),
+  registrationPreference: z.enum(["cimd", "dcr"]),
+  supportsGenerationProfile: z.boolean()
+});
 
 const probeOutput = z.object({
   id: z.string(),
@@ -122,5 +170,108 @@ export const externalMcpRouter = router({
         return tool;
       });
       return { ...probe, tools };
-    })
+    }),
+
+  /** Built-in OAuth MCP server presets (Kling, ElevenLabs, etc.). */
+  presets: protectedProcedure
+    .output(z.object({ presets: z.array(mcpOAuthPresetSchema) }))
+    .query(() => ({
+      presets: MCP_OAUTH_PRESETS.map((preset) => ({
+        ...preset,
+        scopes: [...preset.scopes]
+      }))
+    })),
+
+  /** List the caller's persistent OAuth MCP connections (no tokens). */
+  listConnections: protectedProcedure
+    .output(z.object({ connections: z.array(mcpConnectionSafeSchema) }))
+    .query(async ({ ctx }) => {
+      const rows = await McpConnection.listForUser(ctx.userId);
+      return { connections: rows.map((row) => row.toSafeObject()) };
+    }),
+
+  /** Update generation and background-run consent switches for one connection. */
+  updateConnectionConsent: protectedProcedure
+    .input(
+      z.object({
+        server_id: z.string().min(1),
+        generation_enabled: z.boolean().optional(),
+        background_enabled: z.boolean().optional()
+      })
+    )
+    .output(z.object({ connection: mcpConnectionSafeSchema }))
+    .mutation(async ({ ctx, input }) => {
+      let updated: McpConnection | null;
+      try {
+        updated = await McpConnection.updateConsentFlags(
+          ctx.userId,
+          input.server_id,
+          {
+            ...(input.generation_enabled !== undefined
+              ? { generation_enabled: input.generation_enabled }
+              : {}),
+            ...(input.background_enabled !== undefined
+              ? { background_enabled: input.background_enabled }
+              : {})
+          }
+        );
+      } catch (err) {
+        if (err instanceof McpAccountUnverifiedError) {
+          throw new TRPCError({
+            code: "PRECONDITION_FAILED",
+            message: err.message
+          });
+        }
+        throw err;
+      }
+      if (!updated) {
+        throw new TRPCError({
+          code: "NOT_FOUND",
+          message: `MCP connection "${input.server_id}" not found`
+        });
+      }
+      clearProviderCache();
+      clearMcpGenerationCatalogCache();
+      return { connection: updated.toSafeObject() };
+    }),
+
+  /** Probe a connected external MCP server with its stored OAuth credentials. */
+  testConnection: protectedProcedure
+    .input(serverIdInput)
+    .output(
+      z.object({
+        server_id: z.string(),
+        ok: z.boolean(),
+        state: z.enum([
+          "connected",
+          "reconnect_required",
+          "revoked",
+          "disconnected"
+        ]),
+        tools: z.array(
+          z.object({
+            name: z.string(),
+            description: z.string().optional()
+          })
+        ),
+        error: z.string().nullable()
+      })
+    )
+    .mutation(async ({ ctx, input }) =>
+      testExternalMcpConnection(ctx.userId, input.server_id)
+    ),
+
+  /** Disconnect and revoke an external MCP OAuth connection. */
+  disconnectConnection: protectedProcedure
+    .input(serverIdInput)
+    .output(
+      z.object({
+        success: z.boolean(),
+        removed: z.boolean(),
+        remote_revoked: z.boolean()
+      })
+    )
+    .mutation(async ({ ctx, input }) =>
+      disconnectExternalMcpConnection(ctx.userId, input.server_id)
+    )
 });

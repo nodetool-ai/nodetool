@@ -115,11 +115,13 @@ import {
   isCloudProfileActive,
   isObjectLike,
   isRecord,
-  isString
+  isString,
+  type AccountSpendNotice
 } from "@nodetool-ai/protocol/guest";
 import { logProviderRequestFailure } from "./provider-request-log.js";
 import {
   annotateProviderError,
+  getErrorBillingCredential,
   markContextExceeded
 } from "./provider-error.js";
 import {
@@ -128,6 +130,7 @@ import {
   type ProviderCallFailureInput
 } from "./provider-call-failure.js";
 import {
+  creditAccountFor,
   markProviderCreditExhausted,
   readProviderCredit,
   type CreditAccount,
@@ -144,6 +147,38 @@ import { SpanStatusCode, context, trace } from "@opentelemetry/api";
 import { createLogger, getDefaultAssetsPath } from "@nodetool-ai/config";
 
 const log = createLogger("nodetool.runtime.provider");
+
+/** Options for {@link AccountSpendNoticeProvider.getAccountSpendNotice}. */
+export interface AccountSpendNoticeRequest {
+  readonly requestCount?: number;
+  readonly model?: string;
+  readonly userId?: string;
+  readonly estimate?: { readonly amount: number; readonly unit: string } | null;
+  readonly signal?: AbortSignal;
+}
+
+/**
+ * Shared contract for account-billed providers (such as MCP generation
+ * providers) that report a service-native spend notice before dispatch and
+ * account credit balance in Settings.
+ */
+export interface AccountSpendNoticeProvider {
+  getAccountSpendNotice(
+    options?: AccountSpendNoticeRequest
+  ): Promise<AccountSpendNotice | null>;
+}
+
+/** Narrow a provider instance that implements {@link AccountSpendNoticeProvider}. */
+export function isAccountSpendNoticeProvider(
+  provider: unknown
+): provider is AccountSpendNoticeProvider {
+  return (
+    typeof provider === "object" &&
+    provider !== null &&
+    typeof (provider as { getAccountSpendNotice?: unknown })
+      .getAccountSpendNotice === "function"
+  );
+}
 
 /**
  * Split the `turnBudget` argument into the run-level bounds (when the caller
@@ -449,8 +484,16 @@ export abstract class BaseProvider {
    * @internal
    */
   recordCallFailure(input: Omit<ProviderCallFailureInput, "provider">): void {
-    if (this._creditAccount && providerFailureKind(input.error) === "payment") {
-      markProviderCreditExhausted(this._creditAccount.key, this.provider);
+    if (providerFailureKind(input.error) === "payment") {
+      const errorCredential = getErrorBillingCredential(input.error);
+      const accountKey = errorCredential
+        ? creditAccountFor(this.provider, errorCredential, {
+            settings: this._creditAccountSettings
+          }).key
+        : this._creditAccount?.key;
+      if (accountKey) {
+        markProviderCreditExhausted(accountKey, this.provider);
+      }
     }
     logProviderRequestFailure({
       provider: this.provider,
@@ -672,6 +715,9 @@ export abstract class BaseProvider {
   }
 
   private _creditAccount: CreditAccount | null = null;
+  private _creditAccountSettings: Record<string, string> | undefined = undefined;
+  private _creditAccountResolver: (() => Promise<CreditAccount | null>) | null =
+    null;
 
   /**
    * Tie this instance to the credential it was built with, so its remaining
@@ -679,8 +725,26 @@ export abstract class BaseProvider {
    * The registry calls it right after construction.
    * @internal
    */
-  bindCreditAccount(account: CreditAccount): void {
+  bindCreditAccount(
+    account: CreditAccount,
+    settings?: Record<string, string>
+  ): void {
     this._creditAccount = account;
+    if (settings !== undefined) {
+      this._creditAccountSettings = settings;
+    }
+  }
+
+  /**
+   * Register a live credit-account resolver for OAuth-backed providers whose
+   * bearer can switch accounts between calls so {@link creditStatus} reflects
+   * the current account even before a new request runs.
+   * @internal
+   */
+  bindCreditAccountResolver(
+    resolver: () => Promise<CreditAccount | null>
+  ): void {
+    this._creditAccountResolver = resolver;
   }
 
   /**
@@ -691,6 +755,11 @@ export abstract class BaseProvider {
   async creditStatus(
     options: ReadProviderCreditOptions = {}
   ): Promise<ProviderCredit | null> {
+    if (this._creditAccountResolver) {
+      const resolved = await this._creditAccountResolver();
+      if (!resolved) return null;
+      this._creditAccount = resolved;
+    }
     if (!this._creditAccount) return null;
     return readProviderCredit(this._creditAccount, options);
   }

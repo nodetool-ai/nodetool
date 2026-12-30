@@ -41,7 +41,12 @@ export type DrizzleGenerationRecords = GenerationStore &
       ProcessingContextModelInterfaces,
       "listGenerationsToReconcile" | "listGenerationAttachments" | "recordGenerationAttempt"
     >
-  >;
+  > & {
+    listGenerationAttempts: (args: {
+      userId: string;
+      generationId: string;
+    }) => Promise<GenerationAttemptRecord[]>;
+  };
 
 function refused(error: WriteRefusal["error"]): WriteRefusal {
   return { ok: false, error };
@@ -428,15 +433,50 @@ export function drizzleGenerationRecords(): DrizzleGenerationRecords {
     },
     listGenerationAttachments: async ({ userId, targetType, targetId }) =>
       (await GenerationAttachment.forTarget(userId, targetType, targetId)).map(attachmentRecord),
-    recordGenerationAttempt: async ({ userId, generationId, provider }) => {
+    listGenerationAttempts: async ({
+      userId,
+      generationId
+    }: {
+      userId: string;
+      generationId: string;
+    }): Promise<GenerationAttemptRecord[]> => {
+      if (!(await ownedGeneration(userId, generationId))) return [];
+      return (await GenerationAttempt.forGeneration(generationId)).map(
+        attemptRecord
+      );
+    },
+    recordGenerationAttempt: async ({
+      userId,
+      generationId,
+      provider,
+      attemptNumber,
+      providerAccountRef,
+      endpoint,
+      submissionStatus,
+      providerStatus
+    }: {
+      userId: string;
+      generationId: string;
+      provider: string;
+      attemptNumber?: number;
+      providerAccountRef?: string | null;
+      endpoint?: string | null;
+      submissionStatus?: string;
+      providerStatus?: string;
+    }) => {
       if (!(await ownedGeneration(userId, generationId))) {
         throw new Error(`Generation not found: ${generationId}`);
       }
       const { attempt } = await GenerationAttempt.ensureForGeneration({
         generation_id: generationId,
         provider,
-        submission_status: "submitted",
-        provider_status: "succeeded"
+        ...(attemptNumber !== undefined && { attempt_number: attemptNumber }),
+        ...(providerAccountRef !== undefined && {
+          provider_account_ref: providerAccountRef
+        }),
+        ...(endpoint !== undefined && { endpoint }),
+        submission_status: submissionStatus ?? "submitted",
+        provider_status: providerStatus ?? "succeeded"
       });
       return attemptRecord(attempt);
     },

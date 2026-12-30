@@ -401,6 +401,12 @@ export interface GenerationRequest extends ProviderPredictionRequest {
   };
   /** Caller-side cancellation, chained with `cancel_generation`'s. */
   signal?: AbortSignal;
+  /**
+   * True when this generation was explicitly initiated by a human clicking a
+   * Generate/Render control (e.g. the chat media composer) rather than an
+   * autonomous agent tool call.
+   */
+  interactiveUserAction?: boolean;
   /** Optional destination attachment intent retained for durable recovery. */
   destination?: {
     document_id?: string | null;
@@ -457,7 +463,8 @@ export interface GenerationRunOptions {
     /** Positional media asset ids. Null preserves a failed save's index. */
     readonly assetIds: readonly (string | null)[];
   }) => void | Promise<void>;
-  /** Awaitable host hooks at the provider queue acceptance/binding boundary. */
+  /** Awaitable host hooks at the provider queue submission/acceptance/binding boundary. */
+  onSubmissionStarting?: GenerationReceiptScopeOptions["onSubmissionStarting"];
   onProviderRequestAccepted?: GenerationReceiptScopeOptions["onProviderRequestAccepted"];
   onProviderRequestBound?: GenerationReceiptScopeOptions["onProviderRequestBound"];
   /**
@@ -495,6 +502,7 @@ export interface GenerationOutputAsset {
 export type GenerationLifecycleHooks = Pick<
   GenerationRunOptions,
   | "onGenerationAccepted"
+  | "onSubmissionStarting"
   | "onProviderRequestAccepted"
   | "onProviderRequestBound"
   | "onGenerationTerminal"
@@ -967,6 +975,10 @@ export class ProcessingContext implements RuntimeNodeContext {
   private readonly _assetBytesResolver?: (reference: string) => Promise<Uint8Array | null>;
   /** Provider cache keyed by provider id. */
   private _providers = new Map<string, BaseProvider>();
+  /** Explicitly registered provider overrides (test doubles, custom mounts). */
+  private _explicitProviders = new Set<string>();
+  /** Credential identity each registry-resolved cached provider was built for. */
+  private _providerCredentialIds = new Map<string, string | null>();
   private _providerPromises = new Map<string, Promise<BaseProvider>>();
   /** In-context memory URI cache (memory:// key-value objects). */
   private _memory = new Map<string, unknown>();
@@ -1198,6 +1210,8 @@ export class ProcessingContext implements RuntimeNodeContext {
     next._sendControlEvent = this._sendControlEvent;
     next._injectedTools = this._injectedTools;
     next._providers = new Map(this._providers);
+    next._explicitProviders = new Set(this._explicitProviders);
+    next._providerCredentialIds = new Map(this._providerCredentialIds);
     next._hostExecAllowlist = new Map(this._hostExecAllowlist);
     next._costs = this._costs.clone();
     return next;
@@ -2086,7 +2100,7 @@ export class ProcessingContext implements RuntimeNodeContext {
       const {
         getProviderSecretKey,
         getRegisteredProvider,
-        resolveCredentialValue
+        resolveActiveProviderCredential
       } = await import("./providers/builtin-registry.js");
       if (!getRegisteredProvider(providerId)) {
         throw new HostError(
@@ -2097,16 +2111,17 @@ export class ProcessingContext implements RuntimeNodeContext {
       }
       const secretKey = getProviderSecretKey(providerId);
       if (secretKey) {
-        const credential = await resolveCredentialValue(secretKey, (k) =>
+        const active = await resolveActiveProviderCredential(providerId, (k) =>
           this.getSecret(k)
         );
-        if (!credential) {
+        if (!active) {
           throw new HostError(
             "not_granted",
             `Provider "${providerId}" has no configured credential (${secretKey}) on backend "${backend}"`,
             backend
           );
         }
+        const credential = active.value;
         if (providerId === "anthropic") {
           headers.set("x-api-key", credential);
         } else if (providerId === "gemini" || providerId === "google") {
@@ -2269,6 +2284,8 @@ export class ProcessingContext implements RuntimeNodeContext {
 
   registerProvider(providerId: string, provider: BaseProvider): void {
     this._providers.set(providerId, provider);
+    this._explicitProviders.add(providerId);
+    this._providerCredentialIds.delete(providerId);
   }
 
   async getProvider(providerId: string): Promise<BaseProvider> {
@@ -2276,29 +2293,106 @@ export class ProcessingContext implements RuntimeNodeContext {
       throw new Error("providerId is required");
     }
 
-    const cached = this._providers.get(providerId);
-    if (cached) return cached;
+    if (this._explicitProviders.has(providerId) || this._providerResolver) {
+      const cached = this._providers.get(providerId);
+      if (cached) return cached;
 
-    const pending = this._providerPromises.get(providerId);
+      const pending = this._providerPromises.get(providerId);
+      if (pending) return pending;
+
+      const resolution = (async () => {
+        const resolved = await this._providerResolver!(providerId);
+        this._providers.set(providerId, resolved);
+        resolved.setMessageEmitter((msg) =>
+          this.postMessage(msg as ProcessingMessage)
+        );
+        return resolved;
+      })();
+      this._providerPromises.set(providerId, resolution);
+      try {
+        return await resolution;
+      } finally {
+        this._providerPromises.delete(providerId);
+      }
+    }
+
+    const registry = await import("./providers/builtin-registry.js");
+    const hasSecret = registry.getProviderSecretKey(providerId) !== null;
+    const pinned = registry.currentBoundProviderCredential(providerId);
+    const active = pinned
+      ? pinned
+      : hasSecret
+        ? await registry.resolveActiveProviderCredential(providerId, (key) =>
+            this.getSecret(key)
+          )
+        : null;
+
+    const cached = this._providers.get(providerId);
+    const cachedLiveBearer =
+      cached !== undefined && registry.hasLiveBearerResolver(cached);
+    // Reuse by credential key ONLY for providers that actually carry a live
+    // `_resolveAccessToken` bearer resolver (Pika, Runway, OAuth-backed Krea).
+    // Static-bearer providers such as Codex keep the constructor bearer, so
+    // they must rebuild whenever the bearer value changes (F57).
+    const lookupIdentity = active
+      ? cachedLiveBearer
+        ? active.key
+        : `${active.key}\0${active.value}`
+      : null;
+
+    if (
+      cached &&
+      (!hasSecret ||
+        (lookupIdentity !== null &&
+          this._providerCredentialIds.get(providerId) === lookupIdentity))
+    ) {
+      if (
+        cachedLiveBearer &&
+        active &&
+        typeof cached.bindCreditAccount === "function"
+      ) {
+        cached.bindCreditAccount(
+          registry.creditAccountFor(providerId, active.value)
+        );
+      }
+      return cached;
+    }
+    if (cached) {
+      this._providers.delete(providerId);
+      this._providerCredentialIds.delete(providerId);
+    }
+
+    const pendingIdentity = active ? `${active.key}\0${active.value}` : "";
+    const pendingKey = `${providerId}\0${pendingIdentity}`;
+    const pending = this._providerPromises.get(pendingKey);
     if (pending) return pending;
 
     const resolution = (async () => {
-      const resolved = this._providerResolver
-        ? await this._providerResolver(providerId)
-        : await import("./providers/builtin-registry.js").then(({ getProvider }) =>
-            getProvider(providerId, (key) => this.getSecret(key), this.userId)
-          );
+      const resolved = await registry.getProvider(
+        providerId,
+        (key) => this.getSecret(key),
+        this.userId
+      );
+      const bound = registry.getBoundProviderCredential(resolved);
+      const actualCredential = bound !== undefined ? bound : active;
+      const actualLiveBearer = registry.hasLiveBearerResolver(resolved);
+      const actualIdentity = actualCredential
+        ? actualLiveBearer
+          ? actualCredential.key
+          : `${actualCredential.key}\0${actualCredential.value}`
+        : null;
       this._providers.set(providerId, resolved);
+      this._providerCredentialIds.set(providerId, actualIdentity);
       resolved.setMessageEmitter((msg) =>
         this.postMessage(msg as ProcessingMessage)
       );
       return resolved;
     })();
-    this._providerPromises.set(providerId, resolution);
+    this._providerPromises.set(pendingKey, resolution);
     try {
       return await resolution;
     } finally {
-      this._providerPromises.delete(providerId);
+      this._providerPromises.delete(pendingKey);
     }
   }
 

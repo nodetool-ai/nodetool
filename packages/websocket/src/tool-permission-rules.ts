@@ -19,7 +19,10 @@ import type {
   ToolPermissionGroup,
   ToolPermissionRule
 } from "@nodetool-ai/protocol/api-schemas/settings.js";
-import type { ProcessingContextModelInterfaces } from "@nodetool-ai/runtime";
+import {
+  MCP_GENERATION_RULE_PREFIX,
+  type ProcessingContextModelInterfaces
+} from "@nodetool-ai/runtime";
 import { serverModelInterfaces } from "./session/model-interfaces.js";
 
 export { TOOL_RULES_SETTING_KEY } from "@nodetool-ai/document-services/settings-module";
@@ -209,12 +212,22 @@ export function toolPermissionCatalog(
   for (const key of alwaysAllow) {
     if (!seen.has(key)) {
       seen.add(key);
-      tools.push({
-        name: key,
-        description: "",
-        category: "external",
-        group: "Other"
-      });
+      if (key.startsWith(MCP_GENERATION_RULE_PREFIX)) {
+        const serverId = key.slice(MCP_GENERATION_RULE_PREFIX.length);
+        tools.push({
+          name: key,
+          description: `Allow account-billed MCP generation on "${serverId}" without asking in chat.`,
+          category: "external",
+          group: "Media generation"
+        });
+      } else {
+        tools.push({
+          name: key,
+          description: "",
+          category: "external",
+          group: "Other"
+        });
+      }
     }
   }
 

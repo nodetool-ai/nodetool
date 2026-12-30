@@ -315,16 +315,56 @@ const PROVIDER_URLS: Record<string, string> = {
 
 /** Returns an external URL for a given provider name when known; otherwise null. */
 /**
+ * Plain-language picker labels for providers where API-key and account billing
+ * are distinct selectable choices (Issue #8414 D5/D9). Kept in `getProviderDisplayName`
+ * so pickers distinguish billing modes while keeping MCP/OAuth jargon out of
+ * model pickers and storyboards.
+ */
+const BILLING_PROVIDER_DISPLAY_NAMES: Readonly<Record<string, string>> = {
+  kling: "Kling AI (API key)",
+  kling_mcp: "Kling AI (your account)",
+  elevenlabs: "ElevenLabs (API key)",
+  elevenlabs_mcp: "ElevenLabs (your account)",
+  krea: "Krea (API key)",
+  krea_account: "Krea (your account)",
+  runway: "Runway (your account)",
+  pika: "Pika (your account)"
+};
+
+/** Services billed to the user's connected external account rather than an API key. */
+const ACCOUNT_BILLED_SERVICE_NAMES: Readonly<Record<string, string>> = {
+  kling_mcp: "Kling AI",
+  elevenlabs_mcp: "ElevenLabs",
+  krea_account: "Krea",
+  runway: "Runway",
+  pika: "Pika"
+};
+
+/** True when `provider` bills a user's signed-in external account rather than an API key. */
+export const isAccountBilledProvider = (provider?: string | null): boolean =>
+  Boolean(provider && ACCOUNT_BILLED_SERVICE_NAMES[provider.toLowerCase()]);
+
+/** Plain service name (e.g. "Kling AI") for an account-billed provider id, else null. */
+export const accountBilledServiceName = (
+  provider?: string | null
+): string | null =>
+  provider ? (ACCOUNT_BILLED_SERVICE_NAMES[provider.toLowerCase()] ?? null) : null;
+
+/**
  * The name a picker shows for a provider id: the hosting provider for a
- * HuggingFace route ("huggingface_groq" reads "Groq"), the formatted id
- * otherwise.
+ * HuggingFace route ("huggingface_groq" reads "Groq"), explicit API-key vs
+ * account labels for dual-billed services, and the formatted id otherwise.
  */
 export const getProviderDisplayName = (provider?: string): string => {
   // The Python worker's Hugging Face provider runs Diffusers and Transformers
   // on this computer. Its id would otherwise reduce to "Local". The picker
   // lists it under Local, so the name needs no suffix.
-  if (provider?.toLowerCase() === "huggingface-local") {
+  const lower = provider?.toLowerCase();
+  if (lower === "huggingface-local") {
     return "Hugging Face";
+  }
+  if (lower && BILLING_PROVIDER_DISPLAY_NAMES[lower]) {
+    return BILLING_PROVIDER_DISPLAY_NAMES[lower];
   }
   return isHuggingFaceProvider(provider)
     ? getProviderBaseName(provider)

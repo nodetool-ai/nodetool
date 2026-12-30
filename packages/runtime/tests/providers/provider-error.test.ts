@@ -4,6 +4,7 @@ import {
   httpStatusFromError,
   providerFailureDetail
 } from "../../src/providers/provider-error.js";
+import "../../src/providers/builtin-registry.js";
 import { registerProvider, unregisterProvider } from "../../src/providers/provider-registry.js";
 import { BaseProvider } from "../../src/providers/base-provider.js";
 import type { Message, ProviderStreamItem } from "../../src/providers/types.js";
@@ -13,18 +14,12 @@ class FailingProvider extends BaseProvider {
     super("gemini");
   }
 
-  async generateMessage(_args: {
-    messages: Message[];
-    model: string;
-  }): Promise<Message> {
+  async generateMessage(): Promise<Message> {
     throw this.failure;
   }
 
   // eslint-disable-next-line require-yield
-  async *generateMessages(_args: {
-    messages: Message[];
-    model: string;
-  }): AsyncGenerator<ProviderStreamItem> {
+  async *generateMessages(): AsyncGenerator<ProviderStreamItem> {
     throw this.failure;
   }
 }
@@ -187,5 +182,77 @@ describe("providerFailureDetail", () => {
     expect(providerFailureDetail(error)).toBeNull();
     expect(providerFailureDetail(new Error("plain"))).toBeNull();
     expect(providerFailureDetail(undefined)).toBeNull();
+  });
+
+  it("derives OAuth-only sign-in hints for Pika, Runway, and Krea (your account) without API-key instructions (F40)", () => {
+    for (const provider of ["pika", "runway", "krea_account"] as const) {
+      const err401 = httpError(401, "Unauthorized");
+      annotateProviderError(err401, { provider, model: "demo-model" });
+      expect(err401.message).toMatch(/sign in/i);
+      expect(err401.message).not.toMatch(/API key/i);
+      expect(err401.message).not.toContain("_ACCESS_TOKEN");
+      expect(providerFailureDetail(err401)).toEqual({
+        code: "provider_auth",
+        provider,
+        secretKey: null
+      });
+
+      const err403 = httpError(403, "Forbidden");
+      annotateProviderError(err403, { provider, model: "demo-model" });
+      expect(err403.message).not.toMatch(/API key/i);
+      expect(err403.message).toContain("Settings → Models & Providers");
+      expect(providerFailureDetail(err403)).toEqual({
+        code: "provider_auth",
+        provider,
+        secretKey: null
+      });
+    }
+  });
+
+  it("reports API-key hint for krea and dual-auth hints for credentialAlternatives providers (F40)", () => {
+    const krea401 = httpError(401, "Unauthorized");
+    annotateProviderError(krea401, { provider: "krea", model: "krea/krea-3" });
+    expect(krea401.message).toMatch(/API key for krea/i);
+    expect(krea401.message).not.toContain("KREA_ACCESS_TOKEN");
+    expect(providerFailureDetail(krea401)).toEqual({
+      code: "provider_auth",
+      provider: "krea",
+      secretKey: "KREA_API_KEY"
+    });
+
+    registerProvider(
+      "test-dual-auth",
+      FailingProvider as never,
+      {},
+      {},
+      {
+        displayName: "DualAuth",
+        credentialAlternatives: [["KREA_ACCESS_TOKEN"], ["DUAL_API_KEY"]]
+      }
+    );
+    try {
+      const err401 = httpError(401, "Unauthorized");
+      annotateProviderError(err401, { provider: "test-dual-auth", model: "m1" });
+      expect(err401.message).toMatch(/sign in to DualAuth/i);
+      expect(err401.message).toContain("DUAL_API_KEY");
+      expect(err401.message).not.toContain("KREA_ACCESS_TOKEN");
+      expect(providerFailureDetail(err401)).toEqual({
+        code: "provider_auth",
+        provider: "test-dual-auth",
+        secretKey: "DUAL_API_KEY"
+      });
+
+      const err403 = httpError(403, "Forbidden");
+      annotateProviderError(err403, { provider: "test-dual-auth", model: "m1" });
+      expect(err403.message).toContain("DUAL_API_KEY");
+      expect(err403.message).toMatch(/sign-in/i);
+      expect(providerFailureDetail(err403)).toEqual({
+        code: "provider_auth",
+        provider: "test-dual-auth",
+        secretKey: "DUAL_API_KEY"
+      });
+    } finally {
+      unregisterProvider("test-dual-auth");
+    }
   });
 });

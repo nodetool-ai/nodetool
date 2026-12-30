@@ -52,7 +52,9 @@ describe("externalMcpAccessForUser", () => {
   it("lists the owner's servers, their tools and the read-only hint, and calls them", async () => {
     await saveExternalMcpServer("1", stdio("fake"));
     const access = externalMcpAccessForUser("1");
-    expect(await access.servers()).toEqual([{ id: "fake", name: "fake" }]);
+    expect(await access.servers()).toEqual([
+      { id: "fake", name: "fake", transport: "stdio", stdioArgs: [FIXTURE] }
+    ]);
     const tools = await access.tools("fake");
     expect(tools.map((t) => [t.name, t.readOnly]).sort()).toEqual([
       ["echo_env", true],

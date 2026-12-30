@@ -61,6 +61,12 @@ export const MEDIA_ONLY_EXEMPTIONS: Record<string, string> = {
     "Music mode generation through a spawned or remote ace-server; generateMessage(s) always throws.",
   higgsfield:
     "Image/video generation provider; generateMessage(s) always throws.",
+  runway:
+    "Runway MCP image, video, and speech provider; generateMessage(s) always throws.",
+  pika:
+    "Pika MCP image, video, audio, and 3D provider; generateMessage(s) always throws.",
+  krea:
+    "Krea MCP image, video, audio, and 3D provider; generateMessage(s) always throws.",
   useapi:
     "Google Flow and Dreamina image/video provider; generateMessage(s) always throws.",
   vgenv: "MiniMax H3 video provider; generateMessage(s) always throws.",

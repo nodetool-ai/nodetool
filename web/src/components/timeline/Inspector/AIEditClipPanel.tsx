@@ -18,6 +18,7 @@ import { findClipById } from "../../../stores/timeline/clipLookup";
 import { useDirectGenPendingStore } from "../../../hooks/timeline/directGenPending";
 import { useVideoModelsByProvider } from "../../../hooks/useModelsByProvider";
 import { useTimelineDirectGenJob } from "../../../hooks/timeline/useTimelineDirectGenJob";
+import { useAccountSpendNotice } from "../../../hooks/useAccountSpendNotice";
 import { isElectron, isLocalhost } from "../../../lib/env";
 import { estimateGenerationCost } from "../../../utils/generationCostEstimate";
 import { generationCostLine } from "../../costs/costLine";
@@ -318,6 +319,7 @@ const AIEditClipPanel: React.FC<AIEditClipPanelProps> = ({ clipId }) => {
     seconds: Math.max(1, Math.round(clip.durationMs / 1000)),
     resolution: catalogModel?.resolutions?.[0] ?? clip.resolution
   });
+  const accountSpendNotice = useAccountSpendNotice(selectedModel?.provider);
   // VideoModel has no metadata declaring strength support for video edits.
   // Hide the control until providers expose that capability explicitly.
   const strengthSupported = false;
@@ -507,6 +509,7 @@ const AIEditClipPanel: React.FC<AIEditClipPanelProps> = ({ clipId }) => {
               <FlexRow justify="flex-end" fullWidth>
                 <CostEstimateLine
                   estimate={generationCostLine(costEstimate)}
+                  accountSpendNotice={accountSpendNotice}
                   title={t("pass3_22.timeline.inspector.aiEdit.estimatedCost")}
                 />
               </FlexRow>

@@ -6,8 +6,13 @@
  * signal the new-project surface's checklist reads — has one source to read
  * instead of its own hardcoded list.
  */
-import { PROVIDER_IDS, type ProviderId } from "@nodetool-ai/protocol";
+import {
+  PROVIDER_IDS,
+  isCloudProvider,
+  type ProviderId
+} from "@nodetool-ai/protocol";
 import { isElectron, isLocalhost } from "../../lib/env";
+import { isCloudProfile } from "../../lib/runtimeConfig";
 
 // Provider icons vendored from @lobehub/icons-static-svg (see src/icons/providers/README.md)
 import openaiIcon from "../../icons/providers/openai.svg";
@@ -90,7 +95,18 @@ export interface ProviderMeta {
    */
   mainlandChina?: boolean;
   /** Provider supports OAuth sign-in in place of (or alongside) an API key. */
-  oauth?: "openai" | "hf" | "claude";
+  oauth?: "openai" | "hf" | "claude" | "higgsfield" | "runway" | "pika" | "krea";
+  /**
+   * OAuth sign-in connects the user's account for MCP tool inspection without
+   * yet unlocking `providerId`'s runtime model catalog on its own (used while
+   * API keys remain required for the REST provider).
+   */
+  oauthPreviewOnly?: boolean;
+  /**
+   * Note kept visible while `oauthPreviewOnly` OAuth is connected without an
+   * API key so the remaining API-key requirement stays explicit.
+   */
+  oauthPreviewNote?: string;
   /**
    * Authentication is OAuth-only — there is no API key to store, so the card
    * shows sign-in/sign-out and nothing else. `key` is a display id, not a
@@ -142,9 +158,28 @@ export const providerMatchesSearch = (meta: ProviderMeta, query: string): boolea
     text.toLowerCase().includes(query)
   );
 
-/** Hosted deployments can't finish a same-machine sign-in — hide those cards. */
-export const isProviderAvailable = (meta: ProviderMeta): boolean =>
-  !meta.localOnly || isLocalhost || isElectron;
+/** True when the active cloud profile excludes this provider from the runtime. */
+export const isCloudExcludedProvider = (meta: ProviderMeta): boolean =>
+  isCloudProfile() &&
+  Boolean(meta.providerId && !isCloudProvider(meta.providerId));
+
+/**
+ * Whether a provider card can be configured in this deployment.
+ *
+ * Local-only providers require the browser and server to share a machine (and
+ * are excluded under the cloud profile). Providers outside the active cloud
+ * profile are likewise hidden so hosted deployments do not offer sign-ins the
+ * runtime excludes.
+ */
+export const isProviderAvailable = (meta: ProviderMeta): boolean => {
+  if (meta.localOnly && (isCloudProfile() || (!isLocalhost && !isElectron))) {
+    return false;
+  }
+  if (isCloudExcludedProvider(meta)) {
+    return false;
+  }
+  return true;
+};
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -616,6 +651,11 @@ export const PROVIDER_META: ProviderMeta[] = [
     section: "media",
     makes: ["pictures", "video"],
     docsUrl: "https://docs.higgsfield.ai/",
+    note: "Sign in with your Higgsfield account for Higgsfield MCP, or paste an API key for direct Higgsfield API models.",
+    oauth: "higgsfield",
+    oauthPreviewOnly: true,
+    oauthPreviewNote:
+      "Higgsfield MCP sign-in is connected for tool inspection. Direct Higgsfield API models still require pasting an API key.",
     fields: [
       { key: "HIGGSFIELD_API_KEY_ID", label: "API key ID", secret: true },
       { key: "HIGGSFIELD_API_KEY_SECRET", label: "API key secret", secret: true }
@@ -627,6 +667,42 @@ export const PROVIDER_META: ProviderMeta[] = [
         "Paste the complete Higgsfield API key in the key-id:secret format.",
       parse: parseHiggsfieldCredential
     }
+  },
+  {
+    key: "RUNWAY_ACCESS_TOKEN",
+    providerId: PROVIDER_IDS.RUNWAY,
+    name: "Runway",
+    description: "Gen-4.5, Seedance, Kling, Nano Banana, and speech on your Runway plan.",
+    section: "media",
+    makes: ["pictures", "video", "voice"],
+    docsUrl: "https://mcp.runwayml.com/",
+    note: "Sign in with your Runway Pro or Max account. Generations spend your Runway plan credits.",
+    oauth: "runway",
+    oauthOnly: true
+  },
+  {
+    key: "PIKA_ACCESS_TOKEN",
+    providerId: PROVIDER_IDS.PIKA,
+    name: "Pika",
+    description: "Image, video, music, sound effects, speech, and 3D models on your Pika account.",
+    section: "media",
+    makes: ["pictures", "video", "music", "voice", "3d"],
+    docsUrl: "https://pika.art/mcp",
+    note: "Sign in with your Pika account. Generations spend your Pika plan credits.",
+    oauth: "pika",
+    oauthOnly: true
+  },
+  {
+    key: "KREA_API_KEY",
+    providerId: PROVIDER_IDS.KREA,
+    oauthProviderId: PROVIDER_IDS.KREA_ACCOUNT,
+    name: "Krea",
+    description: "Image, video, upscaling, 3D, and audio models through Krea.",
+    section: "media",
+    makes: ["pictures", "video", "music", "voice", "3d"],
+    docsUrl: "https://www.krea.ai/docs/developers/mcp",
+    note: "Sign in with your Krea account (Krea (your account)) or paste an API key (Krea (API key)).",
+    oauth: "krea"
   },
   {
     key: "VGENV_API_KEY",
@@ -1021,3 +1097,21 @@ export const PROVIDER_META: ProviderMeta[] = [
 
 export const getProviderMeta = (key: string): ProviderMeta | undefined =>
   PROVIDER_META.find((p) => p.key === key);
+
+/**
+ * OAuth providers pruned by the cloud profile. On hosted cloud deployments
+ * they are hidden from the catalog so users cannot start new sign-ins, while
+ * any previously stored token still renders a disconnect card.
+ */
+export type CloudExcludedOAuthMeta = ProviderMeta & {
+  oauth: NonNullable<ProviderMeta["oauth"]>;
+};
+
+export const CLOUD_EXCLUDED_OAUTH_META: readonly CloudExcludedOAuthMeta[] =
+  PROVIDER_META.filter(
+    (meta): meta is CloudExcludedOAuthMeta =>
+      Boolean(meta.oauth) &&
+      !meta.localOnly &&
+      meta.providerId !== undefined &&
+      !isCloudProvider(meta.providerId)
+  );

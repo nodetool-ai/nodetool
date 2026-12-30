@@ -950,6 +950,11 @@ sec(
   "Higgsfield",
   "Higgsfield API key secret. Get credentials at https://platform.higgsfield.ai/"
 );
+sec(
+  "KREA_API_KEY",
+  "Krea",
+  "Krea API key for image, video, 3D, and audio generation. Optional when signed in with Krea OAuth. Get yours at https://www.krea.ai/settings/api-tokens"
+);
 sec("USEAPI_API_TOKEN", "useapi.net", "API token for Google Flow and Dreamina through useapi.net. Get yours at https://useapi.net/");
 s("USEAPI_GOOGLE_FLOW_EMAIL", "useapi.net", "Google Flow account email for reference image uploads");
 s("USEAPI_DREAMINA_ACCOUNT", "useapi.net", "Dreamina account ID (region:email) for reference image uploads");

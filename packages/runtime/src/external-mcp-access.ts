@@ -1,4 +1,5 @@
 import type { JsonSchema } from "@nodetool-ai/protocol/zod-schema";
+import { AsyncLocalStorage } from "./async-local-storage.js";
 
 /**
  * A user's external MCP servers, as a workflow run sees them.
@@ -32,6 +33,44 @@ export interface ExternalMcpCallResult {
 export interface ExternalMcpServerInfo {
   id: string;
   name: string;
+  /** Configured transport kind (`http` or `stdio`). */
+  transport?: "http" | "stdio";
+  /** Normalized endpoint URL for HTTP servers. */
+  url?: string;
+  /** Command arguments for legacy stdio bridge servers (e.g. `mcp-remote`). */
+  stdioArgs?: readonly string[];
+  /** Configured HTTP auth mode (`oauth` or `headers`). */
+  authType?: "oauth" | "headers";
+  /** True when an OAuth server currently has an active connected grant. */
+  connected?: boolean;
+  /** Persistent OAuth connection row ID when backed by `nodetool_mcp_connections`. */
+  connectionId?: string;
+  /** Immutable sign-in timestamp that advances only on replacement sign-in (not token refresh). */
+  signInAt?: string;
+  /** Monotonic connection row version from `nodetool_mcp_connections` (advances on token refresh). */
+  rowVersion?: number;
+  /** Stable service-side account identifier for the signed-in account. */
+  accountRef?: string;
+  /** Human-readable account label shown in pickers and spend notices. */
+  accountLabel?: string;
+  /** Whether the user opted in to media generation on this connection. */
+  generationEnabled?: boolean;
+  /** Whether the user opted in to unattended/background generation runs. */
+  backgroundEnabled?: boolean;
+  /** True when stored OAuth credentials require reauthentication. */
+  reconnectRequired?: boolean;
+}
+
+/**
+ * Expected persisted OAuth connection identity forwarded through
+ * {@link ExternalMcpAccess.call} so the transport enforces the exact approved
+ * sign-in/account before sending a billable submission or poll without
+ * interrupting routine OAuth token refreshes.
+ */
+export interface ExpectedMcpConnection {
+  readonly connectionId?: string;
+  readonly accountRef?: string | null;
+  readonly signInAt?: string;
 }
 
 /**
@@ -47,8 +86,31 @@ export interface ExternalMcpAccess {
     serverId: string,
     toolName: string,
     args: Record<string, unknown>,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    timeoutMs?: number,
+    expectedConnection?: ExpectedMcpConnection
   ): Promise<ExternalMcpCallResult>;
+  /** Re-sync or reopen an evicted pooled connection before retrying a read-only poll. */
+  reopen?(serverId: string): Promise<void>;
+}
+
+const boundMcpServerStore = new AsyncLocalStorage<ExternalMcpServerInfo>();
+
+/**
+ * Pin the exact {@link ExternalMcpServerInfo} selected during consent/approval
+ * across provider dispatch so spend policy, catalog verification, submission,
+ * and recovery all use the same connection.
+ */
+export function runWithBoundMcpServer<T>(
+  server: ExternalMcpServerInfo,
+  fn: () => Promise<T>
+): Promise<T> {
+  return boundMcpServerStore.run(server, fn);
+}
+
+/** Return the pinned MCP server for the active generation scope, if any. */
+export function currentBoundMcpServer(): ExternalMcpServerInfo | null {
+  return boundMcpServerStore.getStore() ?? null;
 }
 
 export type ExternalMcpResolver = (userId: string) => ExternalMcpAccess | null;

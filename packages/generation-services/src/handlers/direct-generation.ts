@@ -27,6 +27,7 @@ import {
   detectImageMime,
   expandEntitiesForGeneration,
   generateStructured,
+  getAttachedGenerationOutputs,
   messageText
 } from "@nodetool-ai/runtime/generation";
 import type {
@@ -1809,7 +1810,11 @@ export class DirectGenerationService {
     }
 
     const assetIds: string[] = [];
-    for (const [index, bytes] of generated.output.entries()) {
+    const outputBuffers =
+      getAttachedGenerationOutputs(generated.output)?.map(
+        (entry) => entry.bytes
+      ) ?? generated.output;
+    for (const [index, bytes] of outputBuffers.entries()) {
       const mimeType = detectImageMime(bytes);
       assetIds.push(
         seamAssetId(generated, index) ??

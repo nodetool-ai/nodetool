@@ -41,7 +41,10 @@ import {
   NO_MODEL_SELECTED_MESSAGE,
   noMediaModelSelectedMessage
 } from "@nodetool-ai/protocol";
-import type { ReasoningEffort } from "@nodetool-ai/protocol";
+import type {
+  AccountSpendNotice,
+  ReasoningEffort
+} from "@nodetool-ai/protocol";
 import { DEFAULT_MODEL } from "../config/constants";
 import { ConnectionState } from "../lib/websocket/WebSocketManager";
 import { globalWebSocketManager } from "../lib/websocket/GlobalWebSocketManager";
@@ -118,6 +121,8 @@ interface PendingApproval {
   asksInAuto: boolean;
   /** An Always allow answer is not saved for this call. */
   alwaysAsk: boolean;
+  /** Account-billed spend details for external-account generations (D7). */
+  accountSpendNotice?: AccountSpendNotice;
 }
 
 /** Server → client tool-approval request payload. */
@@ -137,6 +142,9 @@ interface ToolApprovalRequest {
   asks_in_auto?: boolean;
   /** An Always allow answer is not saved for this call; the card hides it. */
   always_ask?: boolean;
+  /** Account-billed spend details for external-account generations (D7). */
+  spend_notice?: AccountSpendNotice;
+  account_spend_notice?: AccountSpendNotice;
 }
 
 /** A step of a proposed agent plan, as serialized on the wire. */
@@ -734,7 +742,9 @@ const useGlobalChatStore = create<GlobalChatState>()(
               description: req.description ?? "",
               args: req.args,
               asksInAuto: req.asks_in_auto === true || req.always_ask === true,
-              alwaysAsk: req.always_ask === true
+              alwaysAsk: req.always_ask === true,
+              accountSpendNotice:
+                req.spend_notice ?? req.account_spend_notice
             }
           }
         })),

@@ -1318,6 +1318,7 @@ export const PROVIDER_IDS = {
   // card, and a provider id on cost records; the `lib.comfy` nodes call it.
   COMFY_CLOUD: "comfy_cloud",
   ELEVENLABS: "elevenlabs",
+  ELEVENLABS_MCP: "elevenlabs_mcp",
   DEEPGRAM: "deepgram",
   ASSEMBLYAI: "assemblyai",
   TOPAZ: "topaz",
@@ -1325,11 +1326,16 @@ export const PROVIDER_IDS = {
   IMAGINEART: "imagineart",
   ATLASCLOUD: "atlascloud",
   HIGGSFIELD: "higgsfield",
+  RUNWAY: "runway",
+  PIKA: "pika",
+  KREA: "krea",
+  KREA_ACCOUNT: "krea_account",
   USEAPI: "useapi",
   VGENV: "vgenv",
   TOAPIS: "toapis",
   STUDIOROUTER: "studiorouter",
   KLING: "kling",
+  KLING_MCP: "kling_mcp",
   BFL: "bfl",
   GIKY: "giky",
   LOOPLING: "loopling",
@@ -1362,6 +1368,35 @@ export const PROVIDER_IDS = {
 
 /** A provider identifier known to the registry above. */
 export type KnownProviderId = (typeof PROVIDER_IDS)[keyof typeof PROVIDER_IDS];
+
+/**
+ * Providers whose generation attempts run through the durable recovery queue
+ * (`nodetool_generation_attempts` + `RecoveryWorker`). Shared across
+ * `@nodetool-ai/models`, `@nodetool-ai/execution`,
+ * `@nodetool-ai/generation-services`, and `@nodetool-ai/websocket`.
+ */
+export const DURABLE_QUEUE_PROVIDER_IDS = [
+  "fal_ai",
+  "kling_mcp",
+  "elevenlabs_mcp"
+] as const;
+
+export type DurableQueueProviderId =
+  (typeof DURABLE_QUEUE_PROVIDER_IDS)[number];
+
+/**
+ * Spend notice attached to generation requests billed to a user's external
+ * account (e.g. Kling, ElevenLabs, Krea account, Runway, Pika). Credits are
+ * kept in the service's own unit and never added to USD totals.
+ */
+export interface AccountSpendNotice {
+  readonly service: string;
+  readonly accountLabel: string | null;
+  readonly requestCount: number;
+  /** In the service's own unit. Null when the service does not publish a cost. */
+  readonly estimate: { readonly amount: number; readonly unit: string } | null;
+  readonly balance: { readonly amount: number; readonly unit: string } | null;
+}
 
 /**
  * Codex (ChatGPT-backed) OAuth constants, shared across packages so the login

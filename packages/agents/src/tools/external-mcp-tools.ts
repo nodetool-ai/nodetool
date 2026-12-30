@@ -16,10 +16,12 @@
  * first turn has awaited it.
  */
 
+import { AsyncLocalStorage } from "node:async_hooks";
 import { createLogger } from "@nodetool-ai/config";
 import type { JsonSchema, ProcessingContext } from "@nodetool-ai/runtime";
 import {
   mcpToolName,
+  parseWwwAuthenticateChallenge,
   resolveSecretReferences,
   type McpServerConfig
 } from "@nodetool-ai/protocol";
@@ -66,13 +68,33 @@ export interface McpRemoteTool {
   readOnly?: boolean;
 }
 
+/**
+ * Expected connection binding enforced at the OAuth transport boundary (F61/F87)
+ * so a connection/account replacement or consent revocation between approval
+ * and tool dispatch cannot spend credits under a different account, while
+ * routine token refreshes (same `signInAt`, advancing `rowVersion`) continue
+ * uninterrupted.
+ */
+export interface McpExpectedConnection {
+  readonly connectionId?: string;
+  readonly accountRef?: string | null;
+  /** Immutable sign-in identity timestamp (`McpConnection.created_at`). */
+  readonly signInAt?: string;
+  readonly rowVersion?: number;
+  readonly requireGenerationEnabled?: boolean;
+}
+
+const expectedConnectionStorage = new AsyncLocalStorage<McpExpectedConnection>();
+
 /** What a belt tool needs from a connection: the pool, or a host's access wrapper. */
 export interface McpCaller {
   call(
     serverId: string,
     remoteName: string,
     args: Record<string, unknown>,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    timeoutMs?: number,
+    expectedConnection?: McpExpectedConnection
   ): Promise<McpCallResult>;
 }
 
@@ -157,8 +179,144 @@ function redactedError(err: unknown, secrets: ReadonlySet<string>): Error {
 /** Callback the pool takes to report a server that could not be reached. */
 export type McpConnectError = (serverId: string, error: Error) => void;
 
+/**
+ * OAuth bearer token provider for external HTTP MCP servers configured with
+ * `transport.auth.type === "oauth"`.
+ *
+ * Tokens are injected only on requests targeting the exact origin of the
+ * configured MCP URL, added to the connection's redaction set, refreshed and
+ * retried once on HTTP 401, and converted into a reconnect prompt on HTTP 403
+ * `insufficient_scope`.
+ */
+export interface McpTokenSource {
+  getAccessToken(
+    serverId: string,
+    expectedConnection?: McpExpectedConnection
+  ): Promise<string | null>;
+  refreshToken(
+    serverId: string,
+    failedAccessToken?: string,
+    expectedConnection?: McpExpectedConnection
+  ): Promise<string | null>;
+  markInsufficientScope?(
+    serverId: string,
+    requiredScope?: string
+  ): Promise<void>;
+}
+
+class McpOAuthReconnectError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "McpOAuthReconnectError";
+  }
+}
+
+function extractRequestUrl(input: Parameters<typeof fetch>[0]): string {
+  if (typeof input === "string") return input;
+  if (input instanceof URL) return input.toString();
+  return input.url;
+}
+
+function buildAuthedFetchArgs(
+  input: Parameters<typeof fetch>[0],
+  init: Parameters<typeof fetch>[1],
+  token: string
+): [Parameters<typeof fetch>[0], RequestInit] {
+  const headers = new Headers(
+    init?.headers ?? (input instanceof Request ? input.headers : undefined)
+  );
+  headers.set("authorization", `Bearer ${token}`);
+  if (input instanceof Request) {
+    return [input.clone(), { ...init, headers }];
+  }
+  return [input, { ...init, headers }];
+}
+
+export function createOAuthFetch(
+  serverId: string,
+  expectedOrigin: string,
+  tokenSource: McpTokenSource,
+  secrets: Set<string>,
+  baseFetch: typeof fetch
+): typeof fetch {
+  return async (input, init) => {
+    const rawUrl = extractRequestUrl(input);
+    let targetOrigin: string;
+    try {
+      targetOrigin = new URL(rawUrl).origin;
+    } catch {
+      return baseFetch(input, init);
+    }
+
+    // Origin check: never attach bearer tokens to any origin other than the
+    // configured MCP resource origin.
+    if (targetOrigin !== expectedOrigin) {
+      return baseFetch(input, init);
+    }
+
+    const expectedConnection = expectedConnectionStorage.getStore();
+    const token = await tokenSource.getAccessToken(
+      serverId,
+      expectedConnection
+    );
+    if (!token) {
+      throw new McpOAuthReconnectError(
+        `MCP server "${serverId}" is not connected. Reconnect to grant access.`
+      );
+    }
+    rememberSecret(secrets, token);
+    rememberSecret(secrets, `Bearer ${token}`);
+
+    const [firstInput, firstInit] = buildAuthedFetchArgs(input, init, token);
+    let response = await baseFetch(firstInput, firstInit);
+
+    if (response.status === 401) {
+      await response.body?.cancel().catch(() => undefined);
+      const refreshed = await tokenSource.refreshToken(
+        serverId,
+        token,
+        expectedConnection
+      );
+      if (!refreshed) {
+        throw new McpOAuthReconnectError(
+          `MCP server "${serverId}" session expired. Reconnect to grant access.`
+        );
+      }
+      rememberSecret(secrets, refreshed);
+      rememberSecret(secrets, `Bearer ${refreshed}`);
+      const [retryInput, retryInit] = buildAuthedFetchArgs(
+        input,
+        init,
+        refreshed
+      );
+      response = await baseFetch(retryInput, retryInit);
+    }
+
+    if (response.status === 403) {
+      const wwwAuth = response.headers.get("www-authenticate");
+      const challenge = parseWwwAuthenticateChallenge(wwwAuth);
+      const isInsufficientScope =
+        challenge?.error === "insufficient_scope" ||
+        (wwwAuth !== null && /\binsufficient_scope\b/i.test(wwwAuth));
+      if (isInsufficientScope) {
+        await response.body?.cancel().catch(() => undefined);
+        await tokenSource.markInsufficientScope?.(serverId, challenge?.scope);
+        throw new McpOAuthReconnectError(
+          `MCP server "${serverId}" requires additional permissions. Reconnect to grant access.`
+        );
+      }
+    }
+
+    return response;
+  };
+}
+
 export interface McpClientPoolOptions {
   getSecret?: McpSecretResolver;
+  /**
+   * Token source for HTTP MCP servers with `transport.auth.type === "oauth"`.
+   */
+  tokenSource?: McpTokenSource;
   /**
    * The fetch HTTP transports use. A host that must not reach private
    * networks passes its guarded fetch here; the default is the global one,
@@ -192,6 +350,7 @@ export interface McpClientPoolOptions {
 export class McpClientPool {
   private readonly entries = new Map<string, PoolEntry>();
   private readonly getSecret: McpSecretResolver;
+  private readonly tokenSource: McpTokenSource | undefined;
   private readonly fetchImpl: typeof fetch | undefined;
   private readonly connectFn: (
     config: McpServerConfig,
@@ -204,6 +363,7 @@ export class McpClientPool {
 
   constructor(options: McpClientPoolOptions = {}) {
     this.getSecret = options.getSecret ?? (async () => undefined);
+    this.tokenSource = options.tokenSource;
     this.fetchImpl = options.fetch;
     this.connectFn =
       options.connect ??
@@ -400,7 +560,9 @@ export class McpClientPool {
     serverId: string,
     remoteName: string,
     args: Record<string, unknown>,
-    signal?: AbortSignal
+    signal?: AbortSignal,
+    timeoutMs?: number,
+    expectedConnection?: McpExpectedConnection
   ): Promise<McpCallResult> {
     const entry = this.entries.get(serverId);
     if (entry === undefined) {
@@ -415,15 +577,34 @@ export class McpClientPool {
       }
       throw redactedError(err, entry.secrets);
     }
+    const validTimeout =
+      timeoutMs !== undefined && Number.isFinite(timeoutMs) && timeoutMs > 0
+        ? timeoutMs
+        : undefined;
+    const timeoutSignal =
+      validTimeout !== undefined
+        ? AbortSignal.timeout(validTimeout)
+        : undefined;
+    const effectiveSignal =
+      signal !== undefined && timeoutSignal !== undefined
+        ? AbortSignal.any([signal, timeoutSignal])
+        : (signal ?? timeoutSignal);
+    const invoke = () =>
+      client.callTool({ name: remoteName, arguments: args }, undefined, {
+        ...(effectiveSignal !== undefined ? { signal: effectiveSignal } : {}),
+        ...(validTimeout !== undefined ? { timeout: validTimeout } : {})
+      });
     try {
-      const result = await client.callTool(
-        { name: remoteName, arguments: args },
-        undefined,
-        signal === undefined ? {} : { signal }
-      );
+      const result = expectedConnection
+        ? await expectedConnectionStorage.run(expectedConnection, invoke)
+        : await invoke();
       return redactResult(normalizeCallResult(result), entry.secrets);
     } catch (err) {
-      if (signal?.aborted !== true && isConnectionFailure(err)) {
+      if (
+        signal?.aborted !== true &&
+        timeoutSignal?.aborted !== true &&
+        isConnectionFailure(err)
+      ) {
         await this.serialized(() => this.evict(entry));
       }
       throw redactedError(err, entry.secrets);
@@ -498,8 +679,30 @@ export class McpClientPool {
     );
     rememberResolved(transport.headers, headers, secrets);
     const url = new URL(transport.url);
+    const isOAuth = transport.auth?.type === "oauth";
+    let transportFetch: typeof fetch | undefined = this.fetchImpl;
+    if (isOAuth) {
+      if (!this.tokenSource) {
+        throw new McpOAuthReconnectError(
+          `MCP server "${config.id}" requires OAuth authentication. Reconnect to grant access.`
+        );
+      }
+      // Strip any static authorization header before attaching the OAuth token source.
+      for (const key of Object.keys(headers)) {
+        if (key.toLowerCase() === "authorization") {
+          delete headers[key];
+        }
+      }
+      transportFetch = createOAuthFetch(
+        config.id,
+        url.origin,
+        this.tokenSource,
+        secrets,
+        this.fetchImpl ?? globalThis.fetch
+      );
+    }
     const fetchOpt =
-      this.fetchImpl === undefined ? {} : { fetch: this.fetchImpl };
+      transportFetch === undefined ? {} : { fetch: transportFetch };
     const { StreamableHTTPClientTransport } = await import(
       "@modelcontextprotocol/sdk/client/streamableHttp.js"
     );
@@ -512,8 +715,10 @@ export class McpClientPool {
       return client;
     } catch (err) {
       await client.close().catch(() => undefined);
-      // A cancelled entry must not fall through and open a second transport.
+      // A cancelled entry or an explicit OAuth reconnect error must not fall
+      // through and open a second transport.
       if (signal.aborted) throw cancelledError(config.id);
+      if (err instanceof McpOAuthReconnectError) throw err;
       log.debug("Streamable HTTP failed, trying SSE", {
         server: config.id,
         error: describeError(err, secrets)

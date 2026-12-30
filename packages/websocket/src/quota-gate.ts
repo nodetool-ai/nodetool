@@ -21,14 +21,23 @@
  * lacks one of the reads refuses, so a missing read never lifts a limit.
  */
 import { createLogger } from "@nodetool-ai/config";
-import { setProviderCredentialKeyResolver } from "@nodetool-ai/models";
+import {
+  credentialSource,
+  getSecret,
+  getSecretWithSource,
+  setProviderCredentialKeyResolver
+} from "@nodetool-ai/models";
 import {
   PROVIDER_MODEL_TYPES,
   type NodeMetadataLike
 } from "@nodetool-ai/node-sdk/cost-estimate";
 import {
+  currentBoundProviderCredential,
   getProviderSecretKey,
   getRegisteredProvider,
+  resolveActiveProviderCredential,
+  setAtomicSecretWithSourceLookup,
+  setCredentialSourceLookup,
   type ProcessingContextModelInterfaces
 } from "@nodetool-ai/runtime";
 
@@ -120,9 +129,41 @@ export function providerCredentialKey(provider: string): string | null {
   return `${provider.toUpperCase()}_API_KEY`;
 }
 
+/**
+ * Resolve the actual credential key that would bill a call for `(provider, userId)`.
+ * For providers with `credentialAlternatives` (e.g. Krea OAuth vs API key),
+ * preserves declared precedence so OAuth sign-ins attribute to `"user"` while
+ * server-env API keys still attribute to `"server"`.
+ */
+export async function resolveProviderCredentialKey(
+  provider: string,
+  userId?: string
+): Promise<string | null> {
+  if (!provider) return null;
+  const bound = currentBoundProviderCredential(provider);
+  if (bound) return bound.key;
+  const registration = getRegisteredProvider(provider);
+  if (!registration) return providerCredentialKey(provider);
+  const alternatives = registration.metadata.credentialAlternatives;
+  if (alternatives && alternatives.length > 0 && userId) {
+    const active = await resolveActiveProviderCredential(provider, (key) =>
+      getSecret(key, userId)
+    );
+    return active?.key ?? null;
+  }
+  return getProviderSecretKey(provider);
+}
+
 /** Called once at server start, so every new ledger row records its payer. */
 export function installQuotaLedger(): void {
-  setProviderCredentialKeyResolver(providerCredentialKey);
+  setProviderCredentialKeyResolver(
+    resolveProviderCredentialKey,
+    (provider) => currentBoundProviderCredential(provider)?.keySource ?? null
+  );
+  setCredentialSourceLookup((key, userId) => credentialSource(key, userId));
+  setAtomicSecretWithSourceLookup((key, userId) =>
+    getSecretWithSource(key, userId)
+  );
 }
 
 const formatTokens = (value: number): string =>

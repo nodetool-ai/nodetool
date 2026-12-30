@@ -301,11 +301,13 @@ describe("a live fal output saved before a stop", () => {
       onPublished: () => firstPublished()
     });
     const { context, live } = liveContext(memory, fal);
-    let stopped = false;
+    let liveStopped = false;
     fal.beforeMedia = async (url) => {
-      if (stopped || !url.endsWith("out-1.png")) return;
-      stopped = true;
-      await published;
+      if (!url.endsWith("out-1.png")) return;
+      if (!liveStopped) {
+        liveStopped = true;
+        await published;
+      }
       throw new Error("The process stopped before the second download");
     };
 
@@ -322,6 +324,7 @@ describe("a live fal output saved before a stop", () => {
         );
       })
     ).rejects.toThrow(/stopped before the second download/u);
+    fal.beforeMedia = undefined;
     const [liveAssetId] = [...memory.assets.keys()];
     expect(memory.assets.size).toBe(1);
 

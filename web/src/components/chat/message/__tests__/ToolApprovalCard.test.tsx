@@ -2,6 +2,7 @@ import "@testing-library/jest-dom";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
+import type { AccountSpendNotice } from "@nodetool-ai/protocol";
 import ToolApprovalCard from "../ToolApprovalCard";
 import mockTheme from "../../../../__mocks__/themeMock";
 
@@ -16,6 +17,7 @@ interface CardProps {
   description?: string;
   args?: Record<string, unknown>;
   alwaysAsk?: boolean;
+  accountSpendNotice?: AccountSpendNotice;
 }
 
 const renderCard = (overrides: CardProps = {}) =>
@@ -35,6 +37,7 @@ const renderCard = (overrides: CardProps = {}) =>
           overrides.args ?? { title: "Deleting the old workflows", risk: "high", code: CODE }
         }
         alwaysAsk={overrides.alwaysAsk}
+        accountSpendNotice={overrides.accountSpendNotice}
         onResolve={onResolve}
       />
     </ThemeProvider>
@@ -145,5 +148,50 @@ describe("ToolApprovalCard", () => {
     });
     expect(screen.queryByText(/Estimated cost/)).not.toBeInTheDocument();
     expect(screen.getByText("A fox.")).toBeInTheDocument();
+  });
+
+  it("renders AccountSpendNoticeBanner for account-billed generations without mixing credits into USD", () => {
+    renderCard({
+      toolName: "animate_image",
+      category: "write",
+      description: "Generate a 5s video using your Kling AI account.",
+      args: { provider: "kling_mcp", model: "kling-v2", prompt: "A fox runs." },
+      accountSpendNotice: {
+        service: "Kling AI",
+        accountLabel: "studio@example.com",
+        requestCount: 1,
+        estimate: null,
+        balance: { amount: 42, unit: "credits" }
+      }
+    });
+
+    expect(
+      screen.getByText("Billed to your Kling AI account (studio@example.com)")
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText("Cost not published by Kling AI")
+    ).toBeInTheDocument();
+    expect(screen.getByText("Balance: 42 credits")).toBeInTheDocument();
+    expect(screen.queryByText(/\$/)).not.toBeInTheDocument();
+  });
+
+  it("renders batch request count on account-billed spend notices (F75)", () => {
+    renderCard({
+      toolName: "generate_image",
+      category: "write",
+      description: "Generate 4 images using your Kling AI account.",
+      args: { provider: "kling_mcp", model: "kling-v2", num_images: 4 },
+      accountSpendNotice: {
+        service: "Kling AI",
+        accountLabel: "studio@example.com",
+        requestCount: 4,
+        estimate: { amount: 8, unit: "credits" },
+        balance: { amount: 42, unit: "credits" }
+      }
+    });
+
+    expect(screen.getByText("4 requests")).toBeInTheDocument();
+    expect(screen.getByText("Estimated cost: 8 credits")).toBeInTheDocument();
+    expect(screen.getByText("Balance: 42 credits")).toBeInTheDocument();
   });
 });
