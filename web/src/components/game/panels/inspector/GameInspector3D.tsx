@@ -18,6 +18,7 @@ import EnvironmentPresetEditor from "../../inspector/editors/EnvironmentPresetEd
 import DecalEditor3D from "../../inspector/editors/DecalEditor3D";
 import { AddButton, RowAction } from "../../inspector/InspectorParts";
 import { gameSchemaFields } from "../../inspector/schemaForm";
+import "./GameInspector3D.css";
 
 interface GameInspector3DProps {
   readonly document: GameDocument3D;
@@ -59,10 +60,10 @@ export default function GameInspector3D({ document, sceneId, entityId, onOps, on
   };
   if (!entity) {
     const { id: _sceneId, entities: _entities, ...settings } = scene ?? {};
-    return <FlexColumn sx={{ minHeight: 0, px: SPACING.lg }}>
+    return <FlexColumn className="nt-web-game-inspector3-d-859b91-sx-1">
       <FlexRow gap={SPACING.sm} align="center" sx={HEADER_SX}>
         <PublicOutlinedIcon sx={ICON_SX} />
-        <FlexColumn sx={{ flex: 1, minWidth: 0 }}>
+        <FlexColumn className="nt-web-game-inspector3-d-859b91-sx-2">
           <Text weight={500} truncate>{scene?.name ?? t("i18n-next2.gameInspector3d.scene")}</Text>
           <Caption>{t("i18n-next2.gameInspector3d.sceneHelp")}</Caption>
         </FlexColumn>
@@ -112,11 +113,11 @@ export default function GameInspector3D({ document, sceneId, entityId, onOps, on
         }} />)}
     </InspectorFieldRow>;
   const { id: _id, name: _name, transform3d: _transform, behaviors: _behaviors, ...components } = entity;
-  return <FlexColumn sx={{ minHeight: 0, px: SPACING.lg }}>
+  return <FlexColumn className="nt-web-game-inspector3-d-859b91-sx-1">
     <FlexRow gap={SPACING.sm} align="center" sx={HEADER_SX}>
       <ViewInArOutlinedIcon sx={ICON_SX} />
       <FieldDensityContext.Provider value="compact">
-        <TextInput label={t("i18n-next2.gameInspector3d.name")} hideLabel compact value={entity.name} placeholder={entity.id} title={t("i18n-next2.gameInspector3d.id", { id: entity.id })} sx={{ flex: 1, minWidth: 0 }}
+        <TextInput label={t("i18n-next2.gameInspector3d.name")} hideLabel compact value={entity.name} placeholder={entity.id} title={t("i18n-next2.gameInspector3d.id", { id: entity.id })} className="nt-web-game-inspector3-d-859b91-sx-2"
           onChange={(event) => replaceEntity({ ...entity, name: event.target.value }, t("i18n-next2.gameInspector3d.renameEntity"))} />
       </FieldDensityContext.Provider>
       <ToolbarIconButton icon={<DeleteOutlineIcon fontSize="small" />} tooltip={t("i18n-next2.gameInspector3d.deleteEntity")} variant="error" sx={ACTION_SX}
@@ -137,9 +138,9 @@ export default function GameInspector3D({ document, sceneId, entityId, onOps, on
       }} />
     <InspectorSection title={t("i18n-next2.gameInspector3d.behaviors")}>
       {entity.behaviors.length === 0 && <Caption>{t("i18n-next2.gameInspector3d.noBehaviors")}</Caption>}
-      {entity.behaviors.map((behavior, index) => <FlexColumn key={`${behavior.kind}:${index}`} gap={SPACING.xs} sx={{ width: "100%", minWidth: 0 }}>
-        <FlexRow gap={SPACING.xs} align="center" sx={{ minHeight: CONTROL.height.sm }}>
-          <Label component="span" sx={{ mb: 0, flex: 1, minWidth: 0, color: "text.primary" }}>{index + 1}. {behavior.kind}</Label>
+      {entity.behaviors.map((behavior, index) => <FlexColumn key={`${behavior.kind}:${index}`} gap={SPACING.xs} className="nt-web-game-inspector3-d-859b91-sx-3">
+        <FlexRow gap={SPACING.xs} align="center" className="nt-web-game-inspector3-d-859b91-sx-4">
+          <Label component="span" className="nt-web-game-inspector3-d-859b91-sx-5">{index + 1}. {behavior.kind}</Label>
           {behavior.kind === "script" && <RowAction icon={<CodeIcon />} label={t("i18n-next2.gameInspector3d.editScript")} onClick={() => onScript(index)} />}
           <RowAction icon={<CloseIcon />} label={t("i18n-next2.gameInspector3d.removeBehavior")} onClick={() => onOps([{ op: "remove_behavior", scene_id: sceneId, entity_id: entity.id, index }])} />
         </FlexRow>

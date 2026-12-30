@@ -1,0 +1,13 @@
+@layer nt.editors {
+  .nt-web-creative-canvas-47c32f-sx-1 {
+    align-items: center;
+    justify-content: center;
+    gap: var(--nt-space-lg);
+    pointer-events: none;
+  }
+
+  .nt-web-creative-canvas-47c32f-sx-2 {
+    gap: var(--nt-space-md);
+    pointer-events: auto;
+  }
+}

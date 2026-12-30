@@ -1,0 +1,13 @@
+@layer nt.editors {
+  .nt-web-type-filter-chips-c26763-sx-1 {
+    padding: var(--nt-space-xl);
+  }
+
+  .nt-web-type-filter-chips-c26763-sx-2 {
+    margin-bottom: var(--nt-space-xl);
+  }
+
+  .nt-web-type-filter-chips-c26763-sx-3 {
+    margin-bottom: var(--nt-space-xs);
+  }
+}

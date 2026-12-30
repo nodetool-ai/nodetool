@@ -41,6 +41,7 @@ import {
   ToggleOption,
   selectableTileStyles
 } from "../ui_primitives";
+import "./GenerateReferenceDialog.css";
 
 type ReferenceAspectRatio = "1:1" | "2:3" | "3:2";
 
@@ -414,7 +415,7 @@ export const GenerateReferenceDialog = ({
                   preferThumbnail
                   alt=""
                   aspectRatio="1/1"
-                  sx={{ width: CURRENT_THUMB_SIZE, flexShrink: 0 }}
+                  sx={{ width: CURRENT_THUMB_SIZE }} className="nt-web-generate-reference-dialog-217237-sx-1"
                 />
                 <LabeledSwitch
                   label={t(

@@ -24,6 +24,7 @@ import {
 import { NO_EXAMPLE_NEEDS } from "../../utils/exampleNeeds";
 import { DashboardSectionHeader, useSectionWrap } from "./dashboardChrome";
 import ExampleNeedsPill from "./ExampleNeedsPill";
+import "./DashboardExampleTimelines.css";
 
 const styles = (theme: Theme) => css({
   paddingTop: getSpacingPx(SPACING.xxl),
@@ -77,7 +78,7 @@ const TimelineCard = memo(function TimelineCard({ timeline, installing, onInstal
           density="compact"
           loading={installing}
           onClick={() => onInstall(timeline)}
-          sx={{ alignSelf: "flex-start" }}
+          className="nt-web-dashboard-example-timelines-b964d9-sx-1"
         >
           {installing ? t("pass3_17.timelines.adding") : t("pass3_17.timelines.install")}
         </EditorButton>

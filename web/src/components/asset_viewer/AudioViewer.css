@@ -1,0 +1,16 @@
+@layer nt.editors {
+  .nt-web-audio-viewer-f3ac26-sx-1 {
+    padding: var(--nt-space-xl);
+    overflow: auto;
+  }
+
+  .nt-web-audio-viewer-f3ac26-sx-2 {
+    width: 100%;
+    max-width: 960px;
+    padding: var(--nt-space-xl);
+    background-color: var(--nt-color-surface);
+    border: 1px solid;
+    border-color: var(--nt-color-divider);
+    border-radius: var(--nt-radius-lg);
+  }
+}

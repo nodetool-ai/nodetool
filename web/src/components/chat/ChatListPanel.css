@@ -1,0 +1,18 @@
+@layer nt.editors {
+  .nt-web-chat-list-panel-3ad3d9-sx-1 {
+    min-height: 0;
+  }
+
+  .nt-web-chat-list-panel-3ad3d9-sx-2 {
+    padding-block: var(--nt-space-md);
+  }
+
+  .nt-web-chat-list-panel-3ad3d9-sx-3 {
+    flex: 1;
+  }
+
+  .nt-web-chat-list-panel-3ad3d9-sx-4 {
+    flex: 1;
+    padding-inline: var(--nt-space-md);
+  }
+}

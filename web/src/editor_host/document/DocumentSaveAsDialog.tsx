@@ -28,6 +28,7 @@ import {
   type SelectOption
 } from "../../components/ui_primitives";
 import { splitDocumentFilename } from "./DocumentTitleHeader";
+import "./DocumentSaveAsDialog.css";
 
 export type SaveAsFormat = "md" | "txt" | "pdf" | "html" | "google_doc";
 
@@ -290,13 +291,9 @@ export const DocumentSaveAsDialog = ({
                   align="center"
                   justify="space-between"
                   gap={GAP.tight}
-                  sx={{
-                    padding: PADDING.compact,
-                    borderBottom: 1,
-                    borderColor: "divider"
-                  }}
+                  className="nt-web-document-save-as-dialog-2ff719-sx-1"
                 >
-                  <FlexRow align="center" gap={GAP.tight} sx={{ minWidth: 0 }}>
+                  <FlexRow align="center" gap={GAP.tight} className="nt-web-document-save-as-dialog-2ff719-sx-2">
                     <ToolbarIconButton
                       icon={<ArrowUpwardIcon fontSize="small" />}
                       tooltip={t(
@@ -320,14 +317,14 @@ export const DocumentSaveAsDialog = ({
                   {loadingFolders ? (
                     <FlexRow
                       justify="center"
-                      sx={{ padding: PADDING.comfortable }}
+                      padding={PADDING.comfortable}
                     >
                       <LoadingSpinner size="small" />
                     </FlexRow>
                   ) : folders.length === 0 ? (
                     <FlexRow
                       justify="center"
-                      sx={{ padding: PADDING.comfortable }}
+                      padding={PADDING.comfortable}
                     >
                       <Caption color="secondary">
                         {t(
@@ -355,7 +352,7 @@ export const DocumentSaveAsDialog = ({
                             <FolderOutlinedIcon fontSize="small" />
                             <Text
                               size="small"
-                              sx={{ flex: 1, minWidth: 0 }}
+                              className="nt-web-document-save-as-dialog-2ff719-sx-3"
                               truncate
                             >
                               {folder.name}

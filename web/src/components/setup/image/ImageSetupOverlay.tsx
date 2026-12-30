@@ -24,7 +24,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 
-import { Box, PADDING, ScrollArea, Z_INDEX } from "../../ui_primitives";
+import { Box, ScrollArea } from "../../ui_primitives";
 import { useSketchStore } from "../../../editor_host/sketch/stores/SketchInstance";
 import { useSketchSessionStore } from "../../../editor_host/sketch/stores/SketchSessionStore";
 import { useOnboardingStore } from "../../../stores/OnboardingStore";
@@ -38,6 +38,7 @@ import { SetupFlow } from "../SetupFlow";
 import { ContactSheet } from "./ContactSheet";
 import { MediaGalleryProvider } from "../MediaGallery";
 import { useImageSetupFlow } from "./useImageSetupFlow";
+import "./ImageSetupOverlay.css";
 
 export interface ImageSetupOverlayProps {
   /** Runs whenever the flow hands the document back to the editor. */
@@ -278,18 +279,11 @@ export const ImageSetupOverlay: React.FC<ImageSetupOverlayProps> = ({
       ref={surfaceRef}
       tabIndex={-1}
       data-image-setup
-      sx={{
-        position: "absolute",
-        inset: 0,
-        zIndex: Z_INDEX.sticky,
-        backgroundColor: theme.vars.palette.background.default,
-        overflow: "hidden",
-        outline: "none"
-      }}
+      sx={{ backgroundColor: theme.vars.palette.background.default }} className="nt-web-image-setup-overlay-d3abef-sx-1"
     >
       <ScrollArea fullHeight>
         {batch.length > 0 ? (
-          <Box sx={{ padding: PADDING.section }}>
+          <Box className="nt-web-image-setup-overlay-d3abef-sx-2">
             <MediaGalleryProvider>
               <ContactSheet
                 layerIds={batch}

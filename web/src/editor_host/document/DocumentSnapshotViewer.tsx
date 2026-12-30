@@ -19,18 +19,7 @@ import { identifyBlocks, splitMarkdownBlocks } from "@nodetool-ai/protocol";
 import { newDocumentId } from "../../lib/newDocumentId";
 import { relativeTime } from "../../utils/formatDateAndTime";
 import ErrorBanner from "../../components/support/ErrorBanner";
-import {
-  Caption,
-  Chip,
-  EmptyState,
-  FlexColumn,
-  FlexRow,
-  GAP,
-  LoadingSpinner,
-  PADDING,
-  PanelHeader,
-  cn
-} from "../../components/ui_primitives";
+import { Caption, Chip, EmptyState, FlexColumn, FlexRow, GAP, LoadingSpinner, PanelHeader, cn } from "../../components/ui_primitives";
 import {
   documentPaperThemeClass,
   type DocumentPaperTheme
@@ -47,6 +36,7 @@ import {
   DocumentOutlinePlugin,
   type DocumentOutline
 } from "@nodetool-ai/document-editor/lexical";
+import "./DocumentSnapshotViewer.css";
 
 export interface SnapshotVersionMeta {
   version: number;
@@ -118,12 +108,7 @@ export const DocumentSnapshotViewer = ({
       <FlexColumn
         fullWidth
         fullHeight
-        sx={{
-          flex: 1,
-          minHeight: 0,
-          alignItems: "center",
-          justifyContent: "center"
-        }}
+        className="nt-web-document-snapshot-viewer-f40477-sx-1"
       >
         <EmptyState
           title={t(
@@ -152,7 +137,7 @@ export const DocumentSnapshotViewer = ({
     <FlexColumn
       fullWidth
       fullHeight
-      sx={{ flex: 1, minHeight: 0, minWidth: 0 }}
+      className="nt-web-document-snapshot-viewer-f40477-sx-2"
     >
       <PanelHeader
         title={title}
@@ -173,13 +158,7 @@ export const DocumentSnapshotViewer = ({
         <FlexColumn
           fullWidth
           fullHeight
-          sx={{
-            flex: 1,
-            minHeight: 0,
-            alignItems: "center",
-            justifyContent: "center",
-            padding: PADDING.normal
-          }}
+          className="nt-web-document-snapshot-viewer-f40477-sx-3"
         >
           <ErrorBanner
             report={{
@@ -198,12 +177,7 @@ export const DocumentSnapshotViewer = ({
         <FlexColumn
           fullWidth
           fullHeight
-          sx={{
-            flex: 1,
-            minHeight: 0,
-            alignItems: "center",
-            justifyContent: "center"
-          }}
+          className="nt-web-document-snapshot-viewer-f40477-sx-1"
         >
           <LoadingSpinner />
         </FlexColumn>
@@ -211,12 +185,7 @@ export const DocumentSnapshotViewer = ({
         <FlexColumn
           fullWidth
           fullHeight
-          sx={{
-            flex: 1,
-            minHeight: 0,
-            alignItems: "center",
-            justifyContent: "center"
-          }}
+          className="nt-web-document-snapshot-viewer-f40477-sx-1"
         >
           <EmptyState
             title={t(

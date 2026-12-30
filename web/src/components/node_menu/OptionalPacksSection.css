@@ -1,0 +1,76 @@
+@layer nt.editors {
+  .nt-web-optional-packs-section-5a1f87-styles {
+    margin-top: var(--nt-space-md);
+    padding-top: var(--nt-space-md);
+    border-top: 1px solid var(--nt-color-divider);
+  }
+  .nt-web-optional-packs-section-5a1f87-styles .optional-packs-trigger {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-md);
+    width: 100%;
+    cursor: pointer;
+    padding: var(--nt-space-md) var(--nt-space-md);
+    border: none;
+    background: transparent;
+    border-radius: var(--nt-radius-md);
+    color: var(--nt-color-text-secondary);
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    text-align: left;
+    transition: background-color var(--nt-motion-medium) ease;
+  }
+  .nt-web-optional-packs-section-5a1f87-styles .optional-packs-trigger:hover {
+    background-color: var(--nt-color-action-hover);
+    color: var(--nt-color-text);
+  }
+  .nt-web-optional-packs-section-5a1f87-styles .optional-packs-trigger .label {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .nt-web-optional-packs-section-5a1f87-styles .optional-packs-trigger .count {
+    flex-shrink: 0;
+    font-size: var(--nt-font-size-caption);
+    font-weight: 600;
+    color: var(--nt-color-primary);
+  }
+  .nt-web-optional-packs-section-5a1f87-styles .optional-packs-trigger .icon {
+    flex-shrink: 0;
+    font-size: 1.1em;
+    --nt-icon-size: 1.1em;
+    color: inherit;
+  }
+
+  .nt-web-optional-packs-section-5a1f87-popover-styles {
+    padding: var(--nt-space-xl);
+  }
+  .nt-web-optional-packs-section-5a1f87-popover-styles .pack-row {
+    padding: var(--nt-space-sm) 0;
+  }
+  .nt-web-optional-packs-section-5a1f87-popover-styles .provider-row .provider-name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .nt-web-optional-packs-section-5a1f87-popover-styles .provider-row .key-set {
+    flex-shrink: 0;
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-xs);
+    color: var(--nt-color-success);
+  }
+  .nt-web-optional-packs-section-5a1f87-popover-styles .provider-row .key-set svg {
+    font-size: 1em;
+    --nt-icon-size: 1em;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-optional-packs-section-5a1f87-styles .optional-packs-trigger {
+      transition: none;
+    }
+  }
+}

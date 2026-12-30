@@ -42,6 +42,7 @@ import {
 import { getProviderDisplayName } from "../../utils/providerDisplay";
 
 import type { Theme } from "@mui/material/styles";
+import "./ModelList.css";
 
 // Rows are spaced 2px apart so neighbouring hover and selection fills do not
 // touch.
@@ -369,18 +370,14 @@ function ModelList<TModel extends ModelSelectorModel>({
             <FlexRow
               gap={SPACING.md}
               align="baseline"
-              sx={{ flex: 1, minWidth: 0, overflow: "hidden" }}
+              className="nt-web-model-list-d21894-sx-1"
             >
               {isCurrent && (
                 <CheckIcon
-                  className="model-current-check"
+                  className="model-current-check nt-web-model-list-d21894-sx-2"
                   titleAccess={t("screen_modelMenu.currentModel")}
                   fontSize="small"
-                  sx={{
-                    color: "primary.main",
-                    flexShrink: 0,
-                    alignSelf: "center"
-                  }}
+                 
                 />
               )}
               <Box component="span" className="model-name" sx={NAME_SX}>
@@ -398,18 +395,18 @@ function ModelList<TModel extends ModelSelectorModel>({
               {badge && (
                 <Tooltip title={badge.tooltip} placement="top">
                   <Chip
-                    className="model-row-badge"
+                    className="model-row-badge nt-web-model-list-d21894-sx-3"
                     label={badge.label}
                     compact
                     color={badge.color}
                     tabIndex={0}
                     aria-label={`${badge.label}: ${badge.tooltip}`}
-                    sx={{ flexShrink: 0, alignSelf: "center" }}
+                   
                   />
                 </Tooltip>
               )}
             </FlexRow>
-            <FlexRow gap={0} align="center" sx={{ flexShrink: 0 }}>
+            <FlexRow gap={0} align="center" className="nt-web-model-list-d21894-sx-4">
               <FavoriteStar provider={m.provider} id={m.id} size="small" />
               <DefaultModelPin
                 modelType={modelType}
@@ -439,13 +436,13 @@ function ModelList<TModel extends ModelSelectorModel>({
                 placement="top"
               >
                 <Chip
-                  className={`badge-execution badge-${execution.kind}`}
+                  className={`badge-execution badge-${execution.kind} nt-web-model-list-d21894-sx-4`}
                   label={execution.label}
                   compact
                   color={executionColor(execution)}
                   tabIndex={0}
                   aria-label={t("screen_modelMenu.executionStatusLabel", { label: execution.label, reason: execution.reason ?? execution.label })}
-                  sx={{ flexShrink: 0 }}
+                 
                 />
               </Tooltip>
             )}
@@ -484,13 +481,13 @@ function ModelList<TModel extends ModelSelectorModel>({
                 <Tooltip
                   title={t("screen_modelMenu.downloadsLandOn", { target: downloadTargetLabel })}
                 >
-                  <Caption sx={{ color: "text.secondary", whiteSpace: "nowrap" }}>
+                  <Caption className="nt-web-model-list-d21894-sx-6">
                     {t("screen_modelMenu.toTarget", { target: downloadTargetLabel })}
                   </Caption>
                 </Tooltip>
               )
             }
-            sx={{ px: SPACING.md, height: "100%", alignItems: "flex-end" }}
+            className="nt-web-model-list-d21894-sx-5"
           />
         );
       }
@@ -510,7 +507,7 @@ function ModelList<TModel extends ModelSelectorModel>({
   );
 
   return (
-    <Box sx={{ height: "100%", minHeight: 320, overflow: "hidden" }}>
+    <Box className="nt-web-model-list-d21894-sx-7">
       {flatRows.length === 0 ? (
         searchTerm.trim().length > 0 ? (
           <EmptyState
@@ -542,15 +539,9 @@ function ModelList<TModel extends ModelSelectorModel>({
       ) : (
         <VirtualList
           css={listStyles(theme)}
-          className="model-menu__models-list"
+          className="model-menu__models-list nt-web-model-list-d21894-sx-8"
           direction="both"
-          sx={{
-            height: "100%",
-            width: "100%",
-            minHeight: 320,
-            px: SPACING.sm,
-            py: SPACING.xs
-          }}
+         
           items={flatRows}
           estimateSize={estimateSize}
           overscan={theme.virtualScroll.overscan.large}

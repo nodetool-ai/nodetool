@@ -7,27 +7,26 @@ import {
   SPACING,
   getSpacingPx
 } from "../ui_primitives";
+import "./EmptyCollectionState.css";
 
 const EmptyCollectionState = () => {
   const { t } = useTranslation();
   return (
-    <Box sx={{ marginTop: 2, maxWidth: 600 }}>
+    <Box className="nt-web-empty-collection-state-4133cf-sx-1">
       <Text
         size="big"
-        sx={{
-          margin: `${getSpacingPx(SPACING.xl)} 0 ${getSpacingPx(SPACING.md)} 0`
-        }}
+        className="nt-web-empty-collection-state-4133cf-sx-2"
       >
         {t("i18n-next1.collections.title")}
       </Text>
-      <Text sx={{ marginBottom: 1 }}>
+      <Text className="nt-web-empty-collection-state-4133cf-sx-3">
         {t("i18n-next1.collections.description")}
       </Text>
-      <Text sx={{ marginBottom: 2 }}>
+      <Text className="nt-web-empty-collection-state-4133cf-sx-4">
         {t("i18n-next1.collections.semanticSearchDescription")}
       </Text>
 
-      <Divider sx={{ my: 3 }} />
+      <Divider className="nt-web-empty-collection-state-4133cf-sx-5" />
 
       <FlexColumn gap={2}>
         <Text size="big">{t("i18n-next1.collections.emptyTitle")}</Text>

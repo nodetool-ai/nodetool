@@ -14,8 +14,9 @@
 import React, { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import { Caption, FlexColumn, Surface, MOTION, BORDER_RADIUS, SPACING, getSpacingPx } from "../ui_primitives";
+import { Caption, FlexColumn, Surface } from "../ui_primitives";
 import { Graph } from "../../stores/ApiTypes";
+import "./WorkflowMiniPreview.css";
 
 // Data structure that has graph - can be WorkflowVersion or Workflow
 interface WorkflowWithGraph {
@@ -242,27 +243,11 @@ export const WorkflowMiniPreview: React.FC<WorkflowMiniPreviewProps> = ({
   if (nodeCount === 0) {
     return (
       <Surface
-        sx={{
-          width,
-          height,
-          backgroundColor: theme.vars.palette.background.paper,
-          border: "1px solid",
-          borderColor: theme.vars.palette.divider,
-          borderRadius: BORDER_RADIUS.sm,
-          transition: MOTION.all
-        }}
+        sx={{ width, height, backgroundColor: theme.vars.palette.background.paper, borderColor: theme.vars.palette.divider }} className="nt-web-workflow-mini-preview-d0ddbc-sx-1"
       >
         <FlexColumn fullWidth fullHeight align="center" justify="center">
           <Caption
-            sx={{
-              color: theme.vars.palette.text.disabled,
-              fontFamily: "var(--fontFamily2)",
-              textAlign: "center",
-              fontSize: "var(--fontSizeSmaller)",
-              lineHeight: "1.2",
-              textTransform: "uppercase",
-              letterSpacing: "0.08em"
-            }}
+            sx={{ color: theme.vars.palette.text.disabled }} className="nt-web-workflow-mini-preview-d0ddbc-sx-2"
           >
             {t("versionHistory.emptyWorkflow")}
           </Caption>
@@ -273,20 +258,9 @@ export const WorkflowMiniPreview: React.FC<WorkflowMiniPreviewProps> = ({
 
   return (
     <Surface
-      sx={{
-        width,
-        height,
-        backgroundColor: theme.vars.palette.background.paper,
-        border: "1px solid",
-        borderColor: theme.vars.palette.divider,
-        borderRadius: BORDER_RADIUS.sm,
-        overflow: "hidden",
-        position: "relative",
-        transition: MOTION.all,
-        "&:hover": {
+      sx={{ width, height, backgroundColor: theme.vars.palette.background.paper, borderColor: theme.vars.palette.divider, "&:hover": {
           borderColor: theme.vars.palette.action.disabled
-        }
-      }}
+        } }} className="nt-web-workflow-mini-preview-d0ddbc-sx-3"
     >
       <svg
         width="100%"
@@ -373,20 +347,7 @@ export const WorkflowMiniPreview: React.FC<WorkflowMiniPreviewProps> = ({
 
       {/* Node count — gives a sense of scale for large graphs */}
       <Caption
-        sx={{
-          position: "absolute",
-          bottom: 4,
-          right: 6,
-          color: theme.vars.palette.text.secondary,
-          backgroundColor: `rgb(${theme.vars.palette.background.paperChannel} / 0.7)`,
-          borderRadius: BORDER_RADIUS.xs,
-          padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.sm)}`, // was 1px 5px
-          fontFamily: "var(--fontFamily2)",
-          fontSize: "var(--fontSizeSmaller)",
-          lineHeight: 1.3,
-          letterSpacing: "0.02em",
-          pointerEvents: "none"
-        }}
+        sx={{ color: theme.vars.palette.text.secondary, backgroundColor: `rgb(${theme.vars.palette.background.paperChannel} / 0.7)` }} className="nt-web-workflow-mini-preview-d0ddbc-sx-4"
       >
         {t("versionHistory.nodeCount", { count: nodeCount })}
       </Caption>

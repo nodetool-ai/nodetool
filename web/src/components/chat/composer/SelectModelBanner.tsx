@@ -2,6 +2,7 @@ import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { AutoAwesomeIcon } from "@nodetool-ai/ui/icons";
 import { AlertBanner, EditorButton } from "../../ui_primitives";
+import "./SelectModelBanner.css";
 
 interface SelectModelBannerProps {
   reason: string;
@@ -32,7 +33,7 @@ const SelectModelBanner: React.FC<SelectModelBannerProps> = ({
           {t("i18n-next18.chat.composer.selectModel")}
         </EditorButton>
       }
-      sx={{ mx: 1, mb: 0.5, alignItems: "center" }}
+      className="nt-web-select-model-banner-fa4dd1-sx-1"
     >
       {reason}
     </AlertBanner>

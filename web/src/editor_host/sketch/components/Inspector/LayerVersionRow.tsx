@@ -1,11 +1,7 @@
-/** @jsxImportSource @emotion/react */
 /** One row in the generated-layer version history list. */
 
 import React, { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { RestoreIcon, DeleteOutlineIcon as DeleteIcon } from "@nodetool-ai/ui/icons";
 
 import type { LayerVersion } from "@nodetool-ai/image-editor";
@@ -20,16 +16,7 @@ import {
   ToolbarIconButton,
   HoverActionGroup
 } from "../../../../components/ui_primitives";
-
-const rowStyles = (theme: Theme) =>
-  css({
-    padding: `${theme.spacing(1)} ${theme.spacing(1)}`,
-    borderRadius: theme.rounded.sm,
-    cursor: "default",
-    "&:hover": {
-      backgroundColor: theme.vars.palette.action.hover
-    }
-  });
+import "./LayerVersionRow.css";
 
 function formatTimestamp(iso: string): string {
   const date = new Date(iso);
@@ -78,7 +65,6 @@ export const LayerVersionRow: React.FC<LayerVersionRowProps> = memo(
     isFavoriting = false,
     isDeleting = false
   }) => {
-    const theme = useTheme();
     const { t } = useTranslation();
     const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
 
@@ -114,7 +100,7 @@ export const LayerVersionRow: React.FC<LayerVersionRowProps> = memo(
           align="center"
           justify="space-between"
           fullWidth
-          css={rowStyles(theme)}
+          className="nt-web-layer-version-row-653915-row-styles"
         >
           <FlexColumn gap={0.5}>
             <Text size="small">{formatTimestamp(version.createdAt)}</Text>

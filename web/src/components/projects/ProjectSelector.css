@@ -1,0 +1,32 @@
+@layer nt.editors {
+  .nt-web-project-selector-ff8766-sx-1 {
+    text-align: center;
+    line-height: 1;
+  }
+
+  .nt-web-project-selector-ff8766-sx-2 {
+    margin-inline: var(--nt-space-sm);
+    margin-block: var(--nt-space-xs);
+  }
+
+  .nt-web-project-selector-ff8766-sx-3 {
+    padding-inline: var(--nt-space-lg);
+    padding-block: var(--nt-space-sm);
+  }
+
+  .nt-web-project-selector-ff8766-sx-4 {
+    flex: 1;
+  }
+
+  .nt-web-project-selector-ff8766-sx-5 {
+    padding: var(--nt-space-sm);
+  }
+
+  .nt-web-project-selector-ff8766-sx-6 {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow-y: hidden;
+  }
+}

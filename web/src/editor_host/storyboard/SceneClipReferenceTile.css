@@ -1,0 +1,33 @@
+@layer nt.editors {
+  .nt-web-scene-clip-reference-tile-24ab1a-sx-1 {
+    transition: opacity var(--nt-motion-medium) ease;
+  }
+
+  .nt-web-scene-clip-reference-tile-24ab1a-sx-2 {
+    aspect-ratio: 1 / 1;
+    padding-inline: var(--nt-space-xs);
+    text-align: center;
+  }
+
+  .nt-web-scene-clip-reference-tile-24ab1a-sx-3 {
+    padding-inline: var(--nt-space-xs);
+    padding-block: var(--nt-space-micro);
+  }
+
+  .nt-web-scene-clip-reference-tile-24ab1a-sx-4 {
+    display: block;
+  }
+
+  .nt-web-scene-clip-reference-tile-24ab1a-sx-5 {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-scene-clip-reference-tile-24ab1a-sx-1 {
+      transition: none;
+    }
+  }
+}

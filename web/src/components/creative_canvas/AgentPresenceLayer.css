@@ -1,0 +1,47 @@
+@layer nt.editors {
+  .nt-web-agent-presence-layer-aff575-sx-1 {
+    align-items: center;
+    padding-inline: var(--nt-space-md);
+    padding-block: var(--nt-space-xs);
+    border-radius: var(--nt-radius-pill);
+    white-space: nowrap;
+  }
+
+  .nt-web-agent-presence-layer-aff575-sx-2 {
+    position: absolute;
+    overflow: hidden;
+    pointer-events: none;
+    border-radius: var(--nt-radius-sm);
+  }
+
+  .nt-web-agent-presence-layer-aff575-sx-3 {
+    position: absolute;
+    left: var(--nt-space-lg);
+    bottom: var(--nt-space-md);
+  }
+
+  .nt-web-agent-presence-layer-aff575-sx-4 {
+    display: block;
+    transform: scaleX(-1);
+  }
+
+  .nt-web-agent-presence-layer-aff575-sx-5 {
+    width: max-content;
+    margin-left: var(--nt-space-lg);
+  }
+}
+
+@layer nt.editors {
+  .nt-web-agent-presence-layer-aff575-cursor-css {
+    position: absolute;
+    top: 0;
+    left: 0;
+    pointer-events: none;
+    transition: transform var(--nt-motion-slow) ease;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-agent-presence-layer-aff575-cursor-css {
+      transition: none;
+    }
+  }
+}

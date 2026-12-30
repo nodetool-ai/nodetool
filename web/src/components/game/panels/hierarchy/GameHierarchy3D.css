@@ -1,0 +1,116 @@
+@layer nt.editors {
+  .nt-web-game-hierarchy3-d-3a94cb-sx-1 {
+    height: 100%;
+    min-height: 0;
+  }
+
+  .nt-web-game-hierarchy3-d-3a94cb-sx-2 {
+    flex-shrink: 0;
+    min-height: var(--nt-control-height-md);
+    box-sizing: border-box;
+    padding-inline: var(--nt-space-sm);
+  }
+
+  .nt-web-game-hierarchy3-d-3a94cb-sx-3 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-game-hierarchy3-d-3a94cb-sx-4 .search-icon, .nt-web-game-hierarchy3-d-3a94cb-sx-4 .clear-button svg {
+    font-size: var(--nt-font-size-body);
+    --nt-icon-size: var(--nt-font-size-body);
+  }
+
+  .nt-web-game-hierarchy3-d-3a94cb-sx-5 {
+    flex-shrink: 0;
+    padding-inline: var(--nt-space-sm);
+    padding-block: var(--nt-space-xs);
+    border-bottom: 1px solid;
+    border-color: var(--nt-color-divider);
+  }
+
+  .nt-web-game-hierarchy3-d-3a94cb-sx-6 {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding-block: var(--nt-space-xs);
+    padding-inline: var(--nt-space-xs);
+  }
+
+  .nt-web-game-hierarchy3-d-3a94cb-sx-7 {
+    padding-inline: var(--nt-space-sm);
+    padding-block: var(--nt-space-xs);
+  }
+
+  .nt-web-game-hierarchy3-d-3a94cb-sx-8 {
+    padding-right: var(--nt-space-sm);
+    min-height: var(--nt-control-height-xs);
+    gap: var(--nt-space-micro);
+  }
+
+  .nt-web-game-hierarchy3-d-3a94cb-sx-9 {
+    flex-shrink: 0;
+    width: var(--nt-space-xl);
+    height: var(--nt-space-xl);
+    padding: 0;
+    border: 0;
+    background-color: transparent;
+    color: var(--nt-color-text-secondary);
+    cursor: pointer;
+    border-radius: var(--nt-radius-sm);
+  }
+  .nt-web-game-hierarchy3-d-3a94cb-sx-9:hover {
+    color: var(--nt-color-text);
+  }
+  .nt-web-game-hierarchy3-d-3a94cb-sx-9[aria-disabled='true'] {
+    cursor: default;
+  }
+  .nt-web-game-hierarchy3-d-3a94cb-sx-9:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .nt-web-game-hierarchy3-d-3a94cb-sx-10 {
+    font-size: var(--nt-font-size-body);
+  }
+
+  .nt-web-game-hierarchy3-d-3a94cb-sx-11 {
+    width: var(--nt-space-xl);
+    flex-shrink: 0;
+  }
+
+  .nt-web-game-hierarchy3-d-3a94cb-sx-12 {
+    flex: 1;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background-color: transparent;
+    color: inherit;
+    font: inherit;
+    text-align: left;
+    cursor: inherit;
+  }
+  .nt-web-game-hierarchy3-d-3a94cb-sx-12:focus-visible {
+    outline: none;
+  }
+
+  .nt-web-game-hierarchy3-d-3a94cb-sx-13 {
+    flex: 1;
+    min-width: 0;
+    color: inherit;
+  }
+
+  .nt-web-game-hierarchy3-d-3a94cb-sx-14 {
+    flex-shrink: 0;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-game-hierarchy3-d-3a94cb-sx-15 {
+    flex-shrink: 0;
+    max-height: 45%;
+    overflow-y: auto;
+    border-top: 1px solid;
+    border-color: var(--nt-color-divider);
+    padding-inline: var(--nt-space-sm);
+  }
+}

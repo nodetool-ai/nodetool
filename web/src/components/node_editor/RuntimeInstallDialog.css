@@ -1,0 +1,34 @@
+@layer nt.editors {
+  .nt-web-runtime-install-dialog-bd1fbb-sx-1 {
+    border-radius: var(--nt-radius-md);
+    padding: var(--nt-space-xs);
+  }
+
+  .nt-web-runtime-install-dialog-bd1fbb-sx-2 {
+    align-self: flex-start;
+    background: none;
+    border: none;
+    padding: 0;
+    text-decoration: underline;
+  }
+
+  .nt-web-runtime-install-dialog-bd1fbb-sx-3 {
+    padding: var(--nt-space-xs) var(--nt-space-sm);
+    border-radius: var(--nt-radius-sm);
+  }
+
+  .nt-web-runtime-install-dialog-bd1fbb-sx-4 {
+    font-size: var(--nt-icon-size-sm);
+    color: var(--nt-color-success);
+  }
+
+  .nt-web-runtime-install-dialog-bd1fbb-sx-5 {
+    font-size: var(--nt-icon-size-sm);
+    color: var(--nt-color-error);
+  }
+
+  .nt-web-runtime-install-dialog-bd1fbb-sx-6 {
+    font-size: var(--nt-icon-size-sm);
+    color: var(--nt-color-text-secondary);
+  }
+}

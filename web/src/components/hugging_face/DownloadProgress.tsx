@@ -10,6 +10,7 @@ import { useModelDownloadStore } from "../../stores/ModelDownloadStore";
 import { useShallow } from "zustand/react/shallow";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
+import "./DownloadProgress.css";
 
 // Threshold in ms to consider a download stalled (30 seconds)
 const STALL_THRESHOLD_MS = 30000;
@@ -250,20 +251,16 @@ export const DownloadProgress: React.FC<{
           component="span"
           align="center"
           gap={1}
-          sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
+          className="nt-web-download-progress-80afda-sx-1"
         >
-          <FlexColumn component="span" gap={0.5} sx={{ width: 120 }}>
+          <FlexColumn component="span" gap={0.5} className="nt-web-download-progress-80afda-sx-2">
             <FlexRow component="span" align="center" justify="space-between">
-              <Caption sx={{ lineHeight: 1, fontVariantNumeric: "tabular-nums" }}>
+              <Caption className="nt-web-download-progress-80afda-sx-3">
                 {label}
               </Caption>
               {sizeLabel && (
                 <Caption
-                  sx={{
-                    lineHeight: 1,
-                    color: "text.secondary",
-                    fontVariantNumeric: "tabular-nums"
-                  }}
+                  className="nt-web-download-progress-80afda-sx-4"
                 >
                   {sizeLabel}
                 </Caption>
@@ -281,7 +278,7 @@ export const DownloadProgress: React.FC<{
               buttonSize="small"
               tooltip={t("i18n-next7.downloadProgress.cancelDownload")}
               nodrag={false}
-              sx={{ flexShrink: 0 }}
+              className="nt-web-download-progress-80afda-sx-5"
             />
           )}
         </FlexRow>
@@ -306,27 +303,16 @@ export const DownloadProgress: React.FC<{
         <FlexRow align="flex-start" justify="space-between" gap={1} fullWidth>
           <Box
             component="div"
-            sx={{
-              flex: 1,
-              minWidth: 0,
-              userSelect: "text",
-              cursor: "text",
-              WebkitUserSelect: "text"
-            }}
+            className="nt-web-download-progress-80afda-sx-6"
           >
             <Text
-              className="download-message"
+              className="download-message nt-web-download-progress-80afda-sx-7"
               component="div"
               size="small"
-              sx={{
-                color:
+              sx={{ color:
                   download.status === "error"
                     ? "var(--palette-error-main)"
-                    : "var(--palette-info-main)",
-                whiteSpace: "pre-wrap",
-                wordBreak: "break-word",
-                userSelect: "text"
-              }}
+                    : "var(--palette-info-main)" }}
             >
               {download.message}
             </Text>
@@ -336,7 +322,7 @@ export const DownloadProgress: React.FC<{
             tooltip={t("i18n-next7.downloadProgress.copyFullMessage")}
             buttonSize="small"
             nodrag={false}
-            sx={{ flexShrink: 0, mt: `-${getSpacingPx(SPACING.micro)}` }}
+            className="nt-web-download-progress-80afda-sx-8"
           />
         </FlexRow>
       )}
@@ -383,7 +369,7 @@ export const DownloadProgress: React.FC<{
       {showDetails && (
         <>
           <FlexRow className="meta-row" align="center" justify="space-between" gap={1} fullWidth>
-            <Caption sx={{ opacity: 0.85 }}>
+            <Caption className="nt-web-download-progress-80afda-sx-9">
               {percent.toFixed(0)}%
             </Caption>
             {isStalled && (
@@ -394,9 +380,9 @@ export const DownloadProgress: React.FC<{
                     : t("i18n-next7.downloadProgress.noProgress", { time: timeSinceUpdate })
                 }
               >
-                <FlexRow align="center" gap={0.5} sx={{ color: "var(--palette-warning-main)" }}>
+                <FlexRow align="center" gap={0.5} className="nt-web-download-progress-80afda-sx-10">
                   <WarningAmberIcon fontSize="small" />
-                  <Caption sx={{ fontWeight: 500 }}>
+                  <Caption className="nt-web-download-progress-80afda-sx-11">
                     {isDisconnected
                       ? t("i18n-next7.downloadProgress.disconnected")
                       : isReconnecting
@@ -408,12 +394,7 @@ export const DownloadProgress: React.FC<{
                       density="compact"
                       variant="text"
                       onClick={reconnectWebSocket}
-                      sx={{
-                        ml: 1,
-                        minWidth: "auto",
-                        padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.md)}`,
-                        fontSize: "var(--fontSizeSmall)"
-                      }}
+                      className="nt-web-download-progress-80afda-sx-12"
                     >
                       {t("i18n-next7.downloadProgress.reconnect")}
                     </EditorButton>

@@ -13,6 +13,7 @@ import {
   selectableRowStyles,
   selectedRowStyles
 } from "../../ui_primitives";
+import "./ModelMenuNavItem.css";
 
 interface ModelMenuNavItemProps {
   label: string;
@@ -57,12 +58,12 @@ const ModelMenuNavItem: React.FC<ModelMenuNavItemProps> = ({
   if (orientation === "horizontal") {
     return (
       <Chip
-        className={className}
+        className={[className, "nt-web-model-menu-nav-item-7cfbf5-sx-1"].filter(Boolean).join(" ")}
         label={label}
         icon={
           <FlexRow
             align="center"
-            sx={{ "& svg, & img": { width: 14, height: 14, "--nt-icon-size": "14px" } }}
+            className="nt-web-model-menu-nav-item-7cfbf5-sx-2"
           >
             {icon}
           </FlexRow>
@@ -72,7 +73,7 @@ const ModelMenuNavItem: React.FC<ModelMenuNavItemProps> = ({
         onClick={onClick}
         onContextMenu={onContextMenu}
         data-provider={dataProvider}
-        sx={{ flexShrink: 0, opacity: dimmed ? 0.6 : 1 }}
+        sx={{ opacity: dimmed ? 0.6 : 1 }}
       />
     );
   }
@@ -98,14 +99,7 @@ const ModelMenuNavItem: React.FC<ModelMenuNavItemProps> = ({
       <FlexRow
         align="center"
         justify="center"
-        sx={{
-          width: 16,
-          height: 16,
-          flexShrink: 0,
-          color: dimmed ? "text.disabled" : "text.secondary",
-          opacity: dimmed ? 0.6 : 1,
-          "& svg, & img": { width: 16, height: 16, "--nt-icon-size": "16px" }
-        }}
+        sx={{ color: dimmed ? "text.disabled" : "text.secondary", opacity: dimmed ? 0.6 : 1 }} className="nt-web-model-menu-nav-item-7cfbf5-sx-3"
       >
         {icon}
       </FlexRow>
@@ -113,17 +107,13 @@ const ModelMenuNavItem: React.FC<ModelMenuNavItemProps> = ({
         size="small"
         weight={500}
         truncate
-        sx={{
-          flex: 1,
-          minWidth: 0,
-          color: dimmed ? "text.disabled" : "text.primary"
-        }}
+        sx={{ color: dimmed ? "text.disabled" : "text.primary" }} className="nt-web-model-menu-nav-item-7cfbf5-sx-4"
       >
         {label}
       </Text>
       {trailing ??
         (count !== undefined && count > 0 && (
-          <Caption sx={{ color: "text.secondary", flexShrink: 0 }}>
+          <Caption className="nt-web-model-menu-nav-item-7cfbf5-sx-5">
             {count}
           </Caption>
         ))}

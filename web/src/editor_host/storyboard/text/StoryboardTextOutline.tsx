@@ -8,6 +8,7 @@ import { useTranslation } from "react-i18next";
 import type { StoryboardMarkdownResult } from "@nodetool-ai/protocol";
 
 import { Caption, FlexColumn, ScrollArea, Text, TreeRow, EYEBROW, SPACING } from "../../../components/ui_primitives";
+import "./StoryboardTextOutline.css";
 
 interface StoryboardTextOutlineProps {
   result: StoryboardMarkdownResult | null;
@@ -73,8 +74,8 @@ const StoryboardTextOutline: React.FC<StoryboardTextOutlineProps> = ({ result, c
   const warnings = result?.warnings ?? [];
 
   return (
-    <ScrollArea thin sx={{ minHeight: 0, flex: 1 }}>
-      <FlexColumn gap={SPACING.xs} sx={{ paddingBlock: SPACING.sm }}>
+    <ScrollArea thin className="nt-web-storyboard-text-outline-acee54-sx-1">
+      <FlexColumn gap={SPACING.xs} className="nt-web-storyboard-text-outline-acee54-sx-2">
         <Caption sx={EYEBROW}>{t("storyboardText.outline")}</Caption>
         {entries.length === 0 && <Caption color="secondary">{t("storyboardText.outlineEmpty")}</Caption>}
         {entries.map((entry, i) => (
@@ -101,7 +102,7 @@ const StoryboardTextOutline: React.FC<StoryboardTextOutlineProps> = ({ result, c
         ))}
         {warnings.length > 0 && (
           <>
-            <Caption sx={{ ...EYEBROW, marginTop: SPACING.md, color: "warning.main" }}>
+            <Caption className="nt-web-storyboard-text-outline-acee54-sx-3">
               {t("storyboardText.issuesTitle")}
             </Caption>
             {warnings.map((warning) => (

@@ -98,6 +98,7 @@ import {
   NODES_MIN_DRAWER_WIDTH,
   effectiveLeftDrawerWidth
 } from "../../config/constants";
+import "./PanelLeft.css";
 
 const HEADER_HEIGHT = 77;
 const HEADER_HEIGHT_MOBILE = 40;
@@ -405,7 +406,7 @@ const LibraryDrawerBody = memo(function LibraryDrawerBody({
   return (
     <>
       {isMobile ? (
-        <Box sx={{ pt: SPACING.xs, pb: SPACING.xs, flexShrink: 0 }}>
+        <Box className="nt-web-panel-left-cc0218-sx-1">
           {scopeToggle}
         </Box>
       ) : (
@@ -423,10 +424,7 @@ const LibraryDrawerBody = memo(function LibraryDrawerBody({
             />
           }
           onClose={onClose}
-          sx={{
-            gap: SPACING.xs,
-            "& .panel-header-title": { flexShrink: 0 }
-          }}
+          className="nt-web-panel-left-cc0218-sx-2"
         >
           {scopeToggle}
         </PanelHeader>
@@ -568,10 +566,10 @@ const PanelViewContent = memo(function PanelViewContent({
     <>
       {activeView === "library" && (
         <FlexColumn
-          className="library-container"
+          className="library-container nt-web-panel-left-cc0218-sx-3"
           fullWidth
           fullHeight
-          sx={{ overflow: "hidden" }}
+         
         >
           <AssetGridStoreProvider persistKey={LIBRARY_ASSET_GRID_STORE_KEY}>
             <LibraryDrawerBody
@@ -586,10 +584,10 @@ const PanelViewContent = memo(function PanelViewContent({
       )}
       {activeView === "files" && (
         <FlexColumn
-          className="project-files-container"
+          className="project-files-container nt-web-panel-left-cc0218-sx-3"
           fullWidth
           fullHeight
-          sx={{ overflow: "hidden" }}
+         
         >
           {!isMobile && (
             <PanelHeader
@@ -619,10 +617,10 @@ const PanelViewContent = memo(function PanelViewContent({
       )}
       {activeView === "chats" && (
         <FlexColumn
-          className="chat-list-container"
+          className="chat-list-container nt-web-panel-left-cc0218-sx-3"
           fullWidth
           fullHeight
-          sx={{ overflow: "hidden" }}
+         
         >
           {!isMobile && (
             <PanelHeader
@@ -631,7 +629,7 @@ const PanelViewContent = memo(function PanelViewContent({
               onClose={closePanel}
             />
           )}
-          <Box sx={{ pt: SPACING.md, flexShrink: 0 }}>
+          <Box className="nt-web-panel-left-cc0218-sx-4">
             <EditorButton
               variant="contained"
               density="compact"
@@ -647,10 +645,10 @@ const PanelViewContent = memo(function PanelViewContent({
       )}
       {activeView === "skills" && (
         <FlexColumn
-          className="skill-list-container"
+          className="skill-list-container nt-web-panel-left-cc0218-sx-3"
           fullWidth
           fullHeight
-          sx={{ overflow: "hidden" }}
+         
         >
           {!isMobile && (
             <PanelHeader
@@ -843,8 +841,8 @@ const MobileBrowseSheetBody = memo(function MobileBrowseSheetBody({
   const showSkills = !hiddenViews.includes("skills");
 
   return (
-    <ScrollArea fullHeight thin sx={{ flex: 1, minHeight: 0 }}>
-      <FlexColumn gap={SPACING.md} sx={{ px: SPACING.xl, py: SPACING.md }}>
+    <ScrollArea fullHeight thin className="nt-web-panel-left-cc0218-sx-5">
+      <FlexColumn gap={SPACING.md} className="nt-web-panel-left-cc0218-sx-6">
         <FlexColumn>
           <SectionHeader
             title={t("i18n-cont-panels-12.left.mobile.projectSection", "Project")}
@@ -863,17 +861,11 @@ const MobileBrowseSheetBody = memo(function MobileBrowseSheetBody({
               aria-expanded={projectsExpanded}
               onClick={() => setProjectsExpanded((open) => !open)}
             >
-              <Caption color="secondary" sx={{ ml: "auto" }}>
+              <Caption color="secondary" className="nt-web-panel-left-cc0218-sx-7">
                 {t("i18n-cont-panels-12.left.mobile.switchProject", "Switch")}
               </Caption>
               <ExpandMoreOutlinedIcon
-                sx={{
-                  fontSize: ICON_SIZE.md,
-                  color: "text.secondary",
-                  transform: projectsExpanded ? "rotate(180deg)" : "none",
-                  transition: MOTION.transform,
-                  ...reducedMotion({ transition: MOTION.none })
-                }}
+                sx={{ transform: projectsExpanded ? "rotate(180deg)" : "none" }} className="nt-web-panel-left-cc0218-sx-8"
                 aria-hidden
               />
             </ListItemRow>
@@ -973,7 +965,7 @@ const MobileBrowseSheetBody = memo(function MobileBrowseSheetBody({
             onClick={() => onSelectSubView("chats")}
           >
             <ChevronRightOutlinedIcon
-              sx={{ ml: "auto", fontSize: ICON_SIZE.sm, color: "text.secondary" }}
+              className="nt-web-panel-left-cc0218-sx-9"
               aria-hidden
             />
           </ListItemRow>
@@ -985,7 +977,7 @@ const MobileBrowseSheetBody = memo(function MobileBrowseSheetBody({
             onClick={() => onSelectSubView("library")}
           >
             <ChevronRightOutlinedIcon
-              sx={{ ml: "auto", fontSize: ICON_SIZE.sm, color: "text.secondary" }}
+              className="nt-web-panel-left-cc0218-sx-9"
               aria-hidden
             />
           </ListItemRow>
@@ -998,7 +990,7 @@ const MobileBrowseSheetBody = memo(function MobileBrowseSheetBody({
               onClick={() => onSelectSubView("nodes")}
             >
               <ChevronRightOutlinedIcon
-                sx={{ ml: "auto", fontSize: ICON_SIZE.sm, color: "text.secondary" }}
+                className="nt-web-panel-left-cc0218-sx-9"
                 aria-hidden
               />
             </ListItemRow>
@@ -1020,7 +1012,7 @@ const MobileBrowseSheetBody = memo(function MobileBrowseSheetBody({
                 onClick={() => onSelectSubView("files")}
               >
                 <ChevronRightOutlinedIcon
-                  sx={{ ml: "auto", fontSize: ICON_SIZE.sm, color: "text.secondary" }}
+                  className="nt-web-panel-left-cc0218-sx-9"
                   aria-hidden
                 />
               </ListItemRow>
@@ -1034,7 +1026,7 @@ const MobileBrowseSheetBody = memo(function MobileBrowseSheetBody({
                 onClick={() => onSelectSubView("skills")}
               >
                 <ChevronRightOutlinedIcon
-                  sx={{ ml: "auto", fontSize: ICON_SIZE.sm, color: "text.secondary" }}
+                  className="nt-web-panel-left-cc0218-sx-9"
                   aria-hidden
                 />
               </ListItemRow>
@@ -1174,12 +1166,7 @@ const MobilePanelLeft: React.FC<{
         ariaLabel={t("i18n-cont-panels-12.left.projectNavigationPanel")}
       >
         <FlexColumn
-          sx={{
-            height: "70vh",
-            minHeight: 0,
-            flexShrink: 1,
-            overflow: "hidden"
-          }}
+          className="nt-web-panel-left-cc0218-sx-10"
         >
           {subView ? (
             <ContextMenuProvider>
@@ -1188,7 +1175,7 @@ const MobilePanelLeft: React.FC<{
                 <FlexColumn
                   fullWidth
                   fullHeight
-                  sx={{ minHeight: 0, overflow: "hidden", px: SPACING.md }}
+                  className="nt-web-panel-left-cc0218-sx-11"
                 >
                   <PanelViewContent
                     activeView={subView}

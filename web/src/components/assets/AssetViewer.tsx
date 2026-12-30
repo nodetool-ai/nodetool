@@ -76,19 +76,11 @@ import {
   MenuItemPrimitive,
   ToolbarDivider
 } from "../ui_primitives";
+import "./AssetViewer.css";
 
 // A drag that starts on these belongs to them: player controls, sliders,
 // the 3D view's orbit, and a zoomed image's pan.
 const SWIPE_EXCLUDED = "input, textarea, [role=slider], .controls, canvas, [data-zoomed=true]";
-
-const containerStyles = css({
-  width: "100%",
-  height: "100%",
-  overflow: "hidden",
-  margin: 0,
-  position: "relative",
-  pointerEvents: "none"
-});
 
 const styles = (theme: Theme) =>
   css({
@@ -754,7 +746,7 @@ const AssetViewer: React.FC<AssetViewerProps> = (props) => {
   }
 
   return (
-    <div ref={containerRef} css={containerStyles}>
+    <div ref={containerRef} className="nt-web-asset-viewer-cefb2c-container-styles">
       <Dialog
         css={styles(theme)}
         maxWidth={false}
@@ -829,9 +821,9 @@ const AssetViewer: React.FC<AssetViewerProps> = (props) => {
           and would otherwise take precedence for equal/ambiguous stacking.
         */}
         <FloatingToolbar
-          className="actions"
+          className="actions nt-web-asset-viewer-cefb2c-sx-1"
           aria-label={t("assetViewer.label")}
-          sx={{ zIndex: Z_INDEX.tooltip }}
+         
         >
           {currentAsset && !compareMode && (
             <OverlayLayerProvider value={theme.zIndex.floating}>

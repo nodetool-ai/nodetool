@@ -23,6 +23,7 @@ import {
 import { SearchIcon, ArrowUpwardIcon, ArrowDownwardIcon } from "@nodetool-ai/ui/icons";
 import { CloseButton, SHADOW } from "../ui_primitives";
 import { useFindInWorkflow } from "../../hooks/useFindInWorkflow";
+import "./FindInWorkflowDialog.css";
 
 const RESULT_BUTTON_SX = {
   px: 4,
@@ -304,7 +305,7 @@ const FindInWorkflowDialog: React.FC<FindInWorkflowDialogProps> = memo(
             shortcut={["Esc"]}
             buttonSize="small"
             nodrag={false}
-            sx={{ marginLeft: getSpacingPx(SPACING.md) }}
+            className="nt-web-find-in-workflow-dialog-b366f5-sx-1"
           />
         </Box>
 

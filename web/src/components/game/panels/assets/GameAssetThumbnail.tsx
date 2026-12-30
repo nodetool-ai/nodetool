@@ -7,6 +7,7 @@ import { BORDER_RADIUS, Box, Caption, FlexRow, ResponsiveImage, TYPOGRAPHY, getS
 import { asResolvedMediaUrl } from "../../../../utils/resolveMediaUri";
 import type { GameAssetSource } from "./gameAssetBrowserModel";
 import { audioWaveform, gameAssetLocator, gameFontFamily, modelThumbnail } from "./gameAssetMedia";
+import "./GameAssetThumbnail.css";
 
 export interface GameAssetThumbnailProps {
   readonly source: GameAssetSource;
@@ -78,7 +79,7 @@ export default function GameAssetThumbnail({ source, mediaKind, digest, label, b
     return <ResponsiveImage src={modelUrl} alt={label} fit="contain" sx={frame} />;
   }
   return <FlexRow align="center" justify="center" sx={frame} role="img" aria-label={label}>
-    {mediaKind === "audio" && peaks ? <Box sx={{ width: "100%", height: "50%" }}><Waveform peaks={peaks} /></Box>
+    {mediaKind === "audio" && peaks ? <Box className="nt-web-game-asset-thumbnail-5967b4-sx-1"><Waveform peaks={peaks} /></Box>
       : mediaKind === "audio" ? <AudiotrackOutlinedIcon fontSize="small" />
       : mediaKind === "image" ? <ImageOutlinedIcon fontSize="small" />
       : mediaKind === "font" ? <Caption sx={family ? { fontFamily: family } : undefined}>Aa</Caption>

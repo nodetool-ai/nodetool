@@ -5,6 +5,7 @@ import { DeleteOutlineIcon } from "@nodetool-ai/ui/icons";
 
 import { Box, Caption, Checkbox, CONTROL, FieldError, FlexColumn, FlexRow, InspectorValueInput, ScrollArea, SPACING, ToolbarIconButton, TruncatedText } from "../../../ui_primitives";
 import { AddButton } from "../InspectorParts";
+import "./CollisionMatrixEditor.css";
 
 const ACTION_SX = { width: CONTROL.height.xs, height: CONTROL.height.xs, p: SPACING.none, flexShrink: 0 } as const;
 
@@ -74,7 +75,7 @@ function CollisionMatrixEditor({ document, onDocument }: CollisionMatrixEditorPr
     onDocument({ ...document, collisionLayers: [...layers, `layer${index}`] }, t("game.collision.actions.addLayer"));
   };
   const cells: ReactNode[] = [<Box key="corner" />];
-  layers.forEach((layer, column) => cells.push(<Caption key={`head:${layer}`} title={layer} sx={{ textAlign: "center" }}>{column + 1}</Caption>));
+  layers.forEach((layer, column) => cells.push(<Caption key={`head:${layer}`} title={layer} className="nt-web-collision-matrix-editor-4bbd8e-sx-1">{column + 1}</Caption>));
   layers.forEach((row, rowIndex) => {
     cells.push(<TruncatedText key={`row:${row}`} variant="caption" showTooltip>{`${rowIndex + 1} ${row}`}</TruncatedText>);
     layers.forEach((column, columnIndex) => cells.push(columnIndex > rowIndex ? <Box key={`${row}:${column}`} /> :
@@ -83,10 +84,10 @@ function CollisionMatrixEditor({ document, onDocument }: CollisionMatrixEditorPr
         onChange={(_event, checked) => onDocument({ ...document, collisionMatrix: setCollisionPair(matrix, row, column, checked) },
           checked ? t("game.collision.actions.enable") : t("game.collision.actions.disable"))} />));
   });
-  return <FlexColumn gap={SPACING.xs} sx={{ width: "100%", minWidth: 0 }}>
+  return <FlexColumn gap={SPACING.xs} className="nt-web-collision-matrix-editor-4bbd8e-sx-2">
     <Caption>{t("game.collision.description")}</Caption>
-    {layers.map((layer, index) => <FlexRow key={`${index}:${layer}`} gap={SPACING.sm} align="center" sx={{ minHeight: CONTROL.height.sm }}>
-      <Caption sx={{ minWidth: CONTROL.height.xs, textAlign: "right" }}>{index + 1}</Caption>
+    {layers.map((layer, index) => <FlexRow key={`${index}:${layer}`} gap={SPACING.sm} align="center" className="nt-web-collision-matrix-editor-4bbd8e-sx-3">
+      <Caption className="nt-web-collision-matrix-editor-4bbd8e-sx-4">{index + 1}</Caption>
       <InspectorValueInput grow ariaLabel={t("game.collision.accessibility.layerName", { index: index + 1 })} value={layer} onCommit={(raw) => rename(layer, raw)} />
       <ToolbarIconButton icon={<DeleteOutlineIcon fontSize="small" />} tooltip={t("game.collision.actions.removeLayer", { name: layer })} sx={ACTION_SX}
         onClick={() => onDocument(removeCollisionLayer3D(document, layer), t("game.collision.actions.removeLayerLabel"))} />
@@ -94,8 +95,7 @@ function CollisionMatrixEditor({ document, onDocument }: CollisionMatrixEditorPr
     {renameError && <FieldError alert>{renameError}</FieldError>}
     <AddButton disabled={layers.length >= MAX_COLLISION_LAYERS_3D} onClick={addLayer}>{t("game.collision.actions.addLayerButton")}</AddButton>
     {layers.length > 0 && <ScrollArea direction="horizontal" thin>
-      <Box role="group" aria-label={t("game.collision.accessibility.matrix")} sx={{ display: "grid", gridTemplateColumns: `minmax(0, max-content) repeat(${layers.length}, max-content)`,
-        alignItems: "center", columnGap: SPACING.micro }}>{cells}</Box>
+      <Box role="group" aria-label={t("game.collision.accessibility.matrix")} sx={{ gridTemplateColumns: `minmax(0, max-content) repeat(${layers.length}, max-content)` }} className="nt-web-collision-matrix-editor-4bbd8e-sx-5">{cells}</Box>
     </ScrollArea>}
   </FlexColumn>;
 }

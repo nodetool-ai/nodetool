@@ -1,0 +1,42 @@
+@layer nt.editors {
+  .nt-web-document-proposal-panel-61c030-sx-1 {
+    flex-shrink: 0;
+    padding: var(--nt-space-md) var(--nt-space-lg);
+  }
+
+  .nt-web-document-proposal-panel-61c030-sx-2 {
+    padding-block: var(--nt-space-micro);
+  }
+
+  .nt-web-document-proposal-panel-61c030-sx-3 {
+    padding: var(--nt-space-md);
+  }
+
+  .nt-web-document-proposal-panel-61c030-sx-4 {
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-mono);
+    line-height: 1.5;
+    display: flex;
+    align-items: flex-start;
+    gap: var(--nt-space-md);
+    padding-inline: var(--nt-space-md);
+    padding-block: var(--nt-space-micro);
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .nt-web-document-proposal-panel-61c030-sx-5 {
+    flex-shrink: 0;
+    user-select: none;
+  }
+
+  .nt-web-document-proposal-panel-61c030-sx-6 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-document-proposal-panel-61c030-sx-7 {
+    justify-content: space-between;
+  }
+}

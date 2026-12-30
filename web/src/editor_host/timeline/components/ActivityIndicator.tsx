@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * ActivityIndicator
  *
@@ -15,9 +14,6 @@
 import React, { memo, useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
 import {
   FlexRow,
@@ -33,41 +29,7 @@ import {
 import { useTimelineStore } from "../TimelineStore";
 import { clipsById } from "@nodetool-ai/timeline-editor/stores";
 import { useTimelineUIStore } from "../TimelineUIStore";
-
-const badgeButtonStyles = (theme: Theme) =>
-  css({
-    cursor: "pointer",
-    borderRadius: theme.rounded.xs,
-    padding: `${theme.spacing(0.5)} ${theme.spacing(1)}`,
-    border: "none",
-    background: "transparent",
-    display: "inline-flex",
-    alignItems: "center",
-    gap: theme.spacing(0.5),
-    "&:hover": {
-      backgroundColor: theme.vars.palette.action.hover
-    },
-    "&:focus-visible": {
-      outline: `2px solid ${theme.vars.palette.primary.main}`
-    }
-  });
-
-const popoverContentStyles = (theme: Theme) =>
-  css({
-    minWidth: 200,
-    maxWidth: 320,
-    padding: theme.spacing(1)
-  });
-
-const clipRowStyles = (theme: Theme) =>
-  css({
-    padding: theme.spacing(0.5, 1),
-    borderRadius: theme.rounded.xs,
-    cursor: "pointer",
-    "&:hover": {
-      backgroundColor: theme.vars.palette.action.hover
-    }
-  });
+import "./ActivityIndicator.css";
 
 interface ClipListPopoverProps {
   clipIds: string[];
@@ -86,7 +48,6 @@ const AFFECTED_ENTRY_SEP = "\u0000";
 const ClipListPopover: React.FC<ClipListPopoverProps> = memo(
   ({ clipIds, title, anchorEl, onClose }) => {
     const { t } = useTranslation();
-    const theme = useTheme();
     const selectClip = useTimelineUIStore((s) => s.selectClip);
 
     const handleSelectClip = useCallback(
@@ -129,8 +90,8 @@ const ClipListPopover: React.FC<ClipListPopoverProps> = memo(
         onClose={onClose}
         placement="bottom-right"
       >
-        <FlexColumn css={popoverContentStyles(theme)} gap={0.5}>
-          <Caption color="secondary" sx={{ pb: 0.5 }}>
+        <FlexColumn className="nt-web-activity-indicator-5f304d-popover-content-styles" gap={0.5}>
+          <Caption color="secondary" className="nt-web-activity-indicator-5f304d-sx-1">
             {title}
           </Caption>
 
@@ -140,7 +101,7 @@ const ClipListPopover: React.FC<ClipListPopoverProps> = memo(
             affectedClips.map((clip) => (
               <FlexRow
                 key={clip.id}
-                css={clipRowStyles(theme)}
+                className="nt-web-activity-indicator-5f304d-clip-row-styles"
                 align="center"
                 gap={1}
                 onClick={() => handleSelectClip(clip.id)}
@@ -168,8 +129,6 @@ ClipListPopover.displayName = "ClipListPopover";
 
 export const ActivityIndicator: React.FC = memo(() => {
   const { t } = useTranslation();
-  const theme = useTheme();
-
   const generatingIds = useGeneratingClipIds();
   const failedIds = useFailedClipIds();
 
@@ -211,7 +170,7 @@ export const ActivityIndicator: React.FC = memo(() => {
           <button
             type="button"
             ref={generatingAnchorRef}
-            css={badgeButtonStyles(theme)}
+            className="nt-web-activity-indicator-5f304d-badge-button-styles"
             onClick={handleGeneratingClick}
             aria-haspopup="true"
             aria-expanded={Boolean(generatingPopoverEl)}
@@ -243,7 +202,7 @@ export const ActivityIndicator: React.FC = memo(() => {
           <button
             type="button"
             ref={failedAnchorRef}
-            css={badgeButtonStyles(theme)}
+            className="nt-web-activity-indicator-5f304d-badge-button-styles"
             onClick={handleFailedClick}
             aria-haspopup="true"
             aria-expanded={Boolean(failedPopoverEl)}

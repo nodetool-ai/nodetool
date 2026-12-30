@@ -1,0 +1,11 @@
+@layer nt.editors {
+  .nt-web-image-list-property-e9d8b5-inline-1 {
+    color: var(--nt-color-text-disabled);
+    font-size: var(--nt-font-size-label);
+    text-align: center;
+    padding: var(--nt-space-xl) var(--nt-space-md);
+    outline: 1px dashed var(--nt-color-overlay-strong);
+    border-radius: var(--nt-radius-md);
+    margin: var(--nt-space-sm) 0;
+  }
+}

@@ -1,0 +1,26 @@
+@layer nt.editors {
+  .nt-web-public-workflow-page-324676-sx-1 {
+    height: 100vh;
+  }
+
+  .nt-web-public-workflow-page-324676-sx-2 {
+    height: 100vh;
+    padding-inline: var(--nt-space-lg);
+  }
+
+  .nt-web-public-workflow-page-324676-sx-3 {
+    height: 100vh;
+    padding: var(--nt-space-lg);
+    box-sizing: border-box;
+  }
+
+  .nt-web-public-workflow-page-324676-sx-4 {
+    justify-content: space-between;
+    gap: var(--nt-space-md);
+  }
+
+  .nt-web-public-workflow-page-324676-sx-5 {
+    flex: 1;
+    min-height: 0;
+  }
+}

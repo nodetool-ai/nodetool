@@ -1,0 +1,15 @@
+@layer nt.editors {
+  .nt-web-default-models-menu-236f36-sx-1 {
+    margin-bottom: var(--nt-space-xl);
+  }
+
+  .nt-web-default-models-menu-236f36-sx-2 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-default-models-menu-236f36-sx-3 {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+}

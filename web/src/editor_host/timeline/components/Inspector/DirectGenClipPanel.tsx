@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * DirectGenClipPanel
  *
@@ -15,9 +14,6 @@
 import React, { memo, useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
 import { useTimelineStore } from "../../TimelineStore";
 import { findClipById, useTimelineHistoryBatch } from "@nodetool-ai/timeline-editor/stores";
@@ -72,6 +68,7 @@ import {
 } from "../../../../components/ui_primitives";
 import { GeneratedClipTopBar } from "./GeneratedClipTopBar";
 import { InspectorSectionTitle, usePersistedFold } from "@nodetool-ai/timeline-editor/inspector";
+import "./DirectGenClipPanel.css";
 
 interface VideoModelChange {
   type: "video_model";
@@ -84,11 +81,6 @@ interface DirectGenClipPanelProps {
   clipId: string;
   additionalSections?: React.ReactNode;
 }
-
-const sectionStyles = (theme: Theme) =>
-  css({
-    padding: theme.spacing(SPACING.sm)
-  });
 
 const panelSx = {
   width: "100%",
@@ -122,7 +114,6 @@ const DirectGenClipPanelInner: React.FC<DirectGenClipPanelProps> = ({
   additionalSections
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const [promptOpen, setPromptOpen] = usePersistedFold("direct-gen-prompt", true);
 
   const clip = useTimelineStore((s) => findClipById(s.clips, clipId));
@@ -399,7 +390,7 @@ const DirectGenClipPanelInner: React.FC<DirectGenClipPanelProps> = ({
           open={promptOpen}
           onToggle={setPromptOpen}
         >
-          <FlexColumn gap={SPACING.sm} css={sectionStyles(theme)}>
+          <FlexColumn gap={SPACING.sm} className="nt-web-direct-gen-clip-panel-fa8201-section-styles">
             {kind === "image" && (
               <ToggleGroup
                 exclusive
@@ -509,7 +500,7 @@ const DirectGenClipPanelInner: React.FC<DirectGenClipPanelProps> = ({
             {/* Output settings — the same fields as the header generation
                 panel (media chat composer) for the matching mode. */}
             {kind === "image" && (
-              <FlexRow gap={0.5} align="center" sx={{ flexWrap: "wrap" }}>
+              <FlexRow gap={0.5} align="center" wrap>
                 <MediaOptionChip
                   icon={<TvIcon fontSize="small" />}
                   header={t("pass3_27.directGenClip.resolution")}
@@ -549,7 +540,7 @@ const DirectGenClipPanelInner: React.FC<DirectGenClipPanelProps> = ({
               </FlexRow>
             )}
             {kind === "video" && (
-              <FlexRow gap={0.5} align="center" sx={{ flexWrap: "wrap" }}>
+              <FlexRow gap={0.5} align="center" wrap>
                 <MediaOptionChip
                   icon={<AccessTimeIcon fontSize="small" />}
                   label={t("pass3_27.directGenClip.durationValue", { count: videoDuration })}

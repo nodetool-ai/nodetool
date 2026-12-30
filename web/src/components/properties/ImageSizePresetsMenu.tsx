@@ -14,6 +14,7 @@ import {
 import { SearchIcon as Search } from "@nodetool-ai/ui/icons";
 import { IMAGE_SIZE_PRESETS, PresetOption } from "../../config/constants";
 import { useAutoFocusEnabled } from "../../hooks/useAutoFocusEnabled";
+import "./ImageSizePresetsMenu.css";
 
 interface ImageSizePresetsMenuProps {
   anchorEl: null | HTMLElement;
@@ -125,17 +126,7 @@ export const ImageSizePresetsMenu: React.FC<ImageSizePresetsMenuProps> = ({
         }
       }}
     >
-      <FlexRow className="presets-search-container" align="center" sx={{
-        p: 1,
-        position: 'sticky',
-        top: 0,
-        backgroundColor: (theme) => theme.vars.palette.Paper.overlay,
-        zIndex: Z_INDEX.sticky,
-        borderBottom: 1,
-        borderColor: 'divider',
-        height: '48px',
-        boxSizing: 'border-box'
-      }}>
+      <FlexRow className="presets-search-container nt-web-image-size-presets-menu-94b519-sx-1" align="center" sx={{ backgroundColor: (theme) => theme.vars.palette.Paper.overlay }}>
         <NodeTextField
           className="presets-search-field"
           fullWidth

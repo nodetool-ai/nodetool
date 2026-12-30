@@ -1,0 +1,29 @@
+@layer nt.editors {
+  .nt-web-property-label-4942c2-sx-1 {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .nt-web-property-label-4942c2-sx-2 {
+    flex: 0 0 auto;
+    flex-shrink: 0;
+  }
+}
+
+@layer nt.editors {
+  .nt-web-property-label-4942c2-label-main-styles {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+  }
+
+  .nt-web-property-label-4942c2-inline-description-styles {
+    display: block;
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-disabled);
+    line-height: 1.3;
+    margin-top: var(--nt-space-micro);
+    margin-bottom: var(--nt-space-micro);
+    user-select: none;
+  }
+}

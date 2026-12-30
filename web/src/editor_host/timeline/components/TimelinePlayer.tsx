@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * TimelinePlayer — standalone, self-loading timeline viewer.
  *
@@ -14,9 +13,6 @@
 
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import { css } from "@emotion/react";
-import type { Theme } from "@mui/material/styles";
 
 import { EmptyState, FlexColumn, LoadingSpinner } from "../../../components/ui_primitives";
 
@@ -24,16 +20,7 @@ import { TimelineProvider } from "../TimelineInstance";
 import { useTimeline } from "../../../hooks/useTimelineSequence";
 import { useLoadTimelineIntoStore } from "@nodetool-ai/timeline-editor/hooks";
 import { PreviewArea } from "@nodetool-ai/timeline-editor/preview";
-
-const containerStyles = (theme: Theme) =>
-  css({
-    width: "100%",
-    height: "100%",
-    overflow: "hidden",
-    backgroundColor: theme.vars.palette.background.default,
-    alignItems: "center",
-    justifyContent: "center"
-  });
+import "./TimelinePlayer.css";
 
 interface TimelinePlayerProps {
   /** Sequence id to load and play. */
@@ -48,7 +35,6 @@ interface TimelinePlayerProps {
 const TimelinePlayerBody: React.FC<Omit<TimelinePlayerProps, "active">> = memo(
   ({ sequenceId }) => {
     const { t } = useTranslation();
-    const theme = useTheme();
     const { data: sequence, isLoading, isError } = useTimeline(sequenceId);
 
     // Mirror the fetched sequence into this instance's TimelineStore so the
@@ -59,7 +45,7 @@ const TimelinePlayerBody: React.FC<Omit<TimelinePlayerProps, "active">> = memo(
     const unavailable = !isLoading && (isError || !sequence);
 
     return (
-      <FlexColumn fullWidth fullHeight css={containerStyles(theme)}>
+      <FlexColumn fullWidth fullHeight className="nt-web-timeline-player-ba768f-container-styles">
         {isLoading ? (
           <LoadingSpinner text={t("i18n-next65.timeline.player.loading")} />
         ) : unavailable ? (

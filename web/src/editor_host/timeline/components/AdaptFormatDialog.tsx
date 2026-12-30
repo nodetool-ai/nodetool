@@ -30,6 +30,7 @@ import {
   type CreateFormatAdaptationOptions,
   useCreateFormatAdaptation
 } from "../hooks/useCreateFormatAdaptation";
+import "./AdaptFormatDialog.css";
 
 const FORMAT_OPTIONS = [
   { value: "9:16", label: "9:16", dimensions: "1080 × 1920" },
@@ -221,7 +222,7 @@ const AdaptFormatDialogInternal: React.FC<AdaptFormatDialogProps> = ({
                 setSafeMarginPercent(Array.isArray(value) ? value[0] : value)
               }
               aria-label={t("i18n-next3.timeline.adaptFormat.safeMargin")}
-              sx={{ flex: 1 }}
+              className="nt-web-adapt-format-dialog-bb7e9a-sx-1"
             />
             <Text size="small">{safeMarginPercent}%</Text>
           </FlexRow>

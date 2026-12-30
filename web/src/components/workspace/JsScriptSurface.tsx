@@ -51,6 +51,7 @@ import type { JsScriptRunRequest } from "../../editor_host/jsScript/JsScriptRunD
 import ResizableSideDock from "../chat/assistant/ResizableSideDock";
 import DocumentLoadStatus from "./DocumentLoadStatus";
 import { WithDocumentBar, useDocumentBarHost } from "./documentBarParts";
+import "./JsScriptSurface.css";
 
 interface JsScriptSurfaceProps {
   refId: string;
@@ -170,7 +171,7 @@ function WorkspaceLayout({
       conflicts={conflicts.items}
       onAccept={conflicts.accept}
       onDiscard={conflicts.discard}
-      sx={{ mx: SPACING.md, flexShrink: 0 }}
+      className="nt-web-js-script-surface-44b3b1-sx-1"
     />
   );
 
@@ -259,7 +260,7 @@ function WorkspaceLayout({
 
   if (isMobile) {
     return (
-      <FlexColumn fullHeight sx={{ minHeight: 0 }}>
+      <FlexColumn fullHeight className="nt-web-js-script-surface-44b3b1-sx-2">
         {barHost}
         {conflictBanner}
         <TabGroup
@@ -272,24 +273,15 @@ function WorkspaceLayout({
           }}
           size="small"
           fullWidth
-          sx={{
-            flexShrink: 0,
-            borderBottom: `1px solid ${theme.vars.palette.divider}`
-          }}
+          sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-js-script-surface-44b3b1-sx-3"
         />
-        <Box sx={{ flex: 1, minHeight: 0, position: "relative" }}>
+        <Box className="nt-web-js-script-surface-44b3b1-sx-4">
           {MOBILE_PANES.map((pane) => (
             <FlexColumn
               key={pane}
               fullWidth
               padding={pane === "code" ? SPACING.xs : 0}
-              sx={{
-                position: "absolute",
-                inset: 0,
-                minHeight: 0,
-                overflow: "hidden",
-                display: mobilePane === pane ? "flex" : "none"
-              }}
+              sx={{ display: mobilePane === pane ? "flex" : "none" }} className="nt-web-js-script-surface-44b3b1-sx-5"
             >
               {pane === "code"
                 ? editor
@@ -306,27 +298,22 @@ function WorkspaceLayout({
   }
 
   return (
-    <FlexColumn fullHeight sx={{ minHeight: 0 }}>
+    <FlexColumn fullHeight className="nt-web-js-script-surface-44b3b1-sx-2">
       {barHost}
-      <FlexRow sx={{ flex: 1, minHeight: 0 }}>
-        <FlexColumn fullHeight sx={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+      <FlexRow className="nt-web-js-script-surface-44b3b1-sx-6">
+        <FlexColumn fullHeight className="nt-web-js-script-surface-44b3b1-sx-7">
           {conflictBanner}
           <FlexColumn
             fullWidth
             padding={SPACING.xs}
-            sx={{ flex: 1, minHeight: 0 }}
+            className="nt-web-js-script-surface-44b3b1-sx-6"
           >
             {editor}
           </FlexColumn>
 
           <FlexColumn
             fullWidth
-            sx={{
-              height: CONSOLE_HEIGHT,
-              flexShrink: 0,
-              minHeight: 0,
-              borderTop: `1px solid ${theme.vars.palette.divider}`
-            }}
+            sx={{ height: CONSOLE_HEIGHT, borderTop: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-js-script-surface-44b3b1-sx-8"
           >
             {runConsole}
           </FlexColumn>
@@ -340,7 +327,7 @@ function WorkspaceLayout({
           >
             <FlexColumn
               fullWidth
-              sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}
+              className="nt-web-js-script-surface-44b3b1-sx-9"
             >
               {dockTab === "settings" ? settings : assistant}
             </FlexColumn>

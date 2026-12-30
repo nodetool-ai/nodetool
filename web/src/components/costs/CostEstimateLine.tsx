@@ -13,6 +13,7 @@
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { Caption, FlexColumn, Text, Tooltip } from "../ui_primitives";
+import "./CostEstimateLine.css";
 
 /** A figure to show, plus what produced it. */
 export interface CostLineDetail {
@@ -68,9 +69,9 @@ const CostEstimateLineInternal: React.FC<CostEstimateLineProps> = ({
       <Caption
         component="span"
         color="muted"
-        className="cost-estimate-line"
+        className="cost-estimate-line nt-web-cost-estimate-line-417aa5-sx-1"
         aria-label={`${resolvedAriaPrefix} ${estimate.label}`}
-        sx={{ fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" }}
+       
       >
         {prefix}&nbsp;{estimate.label}
       </Caption>

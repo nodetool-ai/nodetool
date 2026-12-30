@@ -1,0 +1,7 @@
+@layer nt.editors {
+  .nt-web-game-player3-d-7e3dce-sx-1 {
+    height: 100%;
+    min-height: 0;
+    padding: var(--nt-space-md);
+  }
+}

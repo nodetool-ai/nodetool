@@ -11,6 +11,7 @@ import { DocumentMoreMenu } from "../../workspace/documentBarParts";
 import { useGameCommandShortcut } from "./useGameCommands";
 import GameExportButton from "./GameExportButton";
 import type { GameExportTarget } from "../../../utils/gameExportZip";
+import "./GameToolbar.css";
 
 interface GameToolbarProps {
   name: string;
@@ -119,11 +120,9 @@ export default function GameToolbar({ name, playing, playSession, loading, savin
       });
   }
 
-  return <Toolbar component="header" sx={{
-    display: "grid", gridTemplateColumns: "minmax(0, 1fr) auto minmax(0, 1fr)", columnGap: SPACING.lg
-  }}>
-    <FlexRow gap={SPACING.sm} align="center" sx={{ minWidth: 0 }}>
-      <VideogameAssetOutlinedIcon fontSize="small" sx={{ color: "text.secondary", flexShrink: 0 }} />
+  return <Toolbar component="header" className="nt-web-game-toolbar-65d043-sx-1">
+    <FlexRow gap={SPACING.sm} align="center" className="nt-web-game-toolbar-65d043-sx-2">
+      <VideogameAssetOutlinedIcon fontSize="small" className="nt-web-game-toolbar-65d043-sx-3" />
       <Text weight={500} truncate title={name}>{name}</Text>
       <GameSaveState saveStatus={saveStatus} />
       {(onUndo || onRedo) && <>
@@ -135,7 +134,7 @@ export default function GameToolbar({ name, playing, playSession, loading, savin
 
     {transport}
 
-    <FlexRow gap={SPACING.xs} align="center" justify="flex-end" sx={{ minWidth: 0 }}>
+    <FlexRow gap={SPACING.xs} align="center" justify="flex-end" className="nt-web-game-toolbar-65d043-sx-2">
       <ToolbarIconButton icon={<FileDownloadOutlinedIcon fontSize="small" />} tooltip={t("screen_game.toolbar.savePlayState")} onClick={onSave} disabled={loading || !playSession} />
       <ToolbarIconButton icon={<FileUploadOutlinedIcon fontSize="small" />} tooltip={t("screen_game.toolbar.loadPlayState")} onClick={onLoad} disabled={loading || !playSession} />
       <ToolbarIconButton icon={<OpenInNewIcon fontSize="small" />} tooltip={t("screen_game.toolbar.playInNewTab")} component="a"

@@ -1,0 +1,10 @@
+@layer nt.editors {
+  .nt-web-game-status-bar-acc116-sx-1 {
+    color: var(--nt-color-text-disabled);
+  }
+
+  .nt-web-game-status-bar-acc116-sx-2 {
+    font-variant-numeric: tabular-nums;
+    color: var(--nt-color-text);
+  }
+}

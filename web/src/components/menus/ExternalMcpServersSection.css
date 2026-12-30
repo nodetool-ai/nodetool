@@ -1,0 +1,42 @@
+@layer nt.editors {
+  .nt-web-external-mcp-servers-section-e418fc-sx-1 {
+    display: flex;
+    gap: var(--nt-space-lg);
+    border-radius: var(--nt-radius-lg);
+    transition: border-color var(--nt-motion-normal) ease;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-external-mcp-servers-section-e418fc-sx-1 {
+      transition: none;
+    }
+  }
+
+  .nt-web-external-mcp-servers-section-e418fc-sx-2 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-external-mcp-servers-section-e418fc-sx-3 {
+    width: 44px;
+    height: 44px;
+    min-width: 44px;
+    border-radius: var(--nt-radius-lg);
+  }
+
+  .nt-web-external-mcp-servers-section-e418fc-sx-4 {
+    word-break: break-all;
+  }
+
+  .nt-web-external-mcp-servers-section-e418fc-sx-5 {
+    line-height: 1.5;
+  }
+
+  .nt-web-external-mcp-servers-section-e418fc-sx-6 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-external-mcp-servers-section-e418fc-sx-7 {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+}

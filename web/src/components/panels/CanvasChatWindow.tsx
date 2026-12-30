@@ -49,6 +49,7 @@ import { useDraggable } from "../../hooks/useDraggable";
 import { cn } from "../editor_ui/editorUtils";
 import ChatErrorBanner from "../chat/containers/ChatErrorBanner";
 import CanvasMediaComposer from "./CanvasMediaComposer";
+import "./CanvasChatWindow.css";
 
 type ThreadStatus = React.ComponentProps<typeof ChatThreadView>["status"];
 
@@ -629,18 +630,11 @@ const CanvasChatWindow: React.FC<CanvasChatWindowProps> = ({
         </span>
         <Text
           size="small"
-          sx={{
-            color: theme.vars.palette.text.primary,
-            fontWeight: 500,
-            minWidth: 0,
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap"
-          }}
+          sx={{ color: theme.vars.palette.text.primary }} className="nt-web-canvas-chat-window-7d92c3-sx-1"
         >
           {title || t("i18n-next5.conversation.title")}
         </Text>
-        <FlexRow gap={SPACING.micro} align="center" sx={{ ml: "auto", flexShrink: 0 }}>
+        <FlexRow gap={SPACING.micro} align="center" className="nt-web-canvas-chat-window-7d92c3-sx-2">
           <Tooltip title={t("i18n-next5.conversation.openWorkspaceTab")}>
             <button
               type="button"
@@ -693,11 +687,11 @@ const CanvasChatWindow: React.FC<CanvasChatWindowProps> = ({
             <ForumOutlinedIcon />
             <Text
               size="small"
-              sx={{ color: theme.vars.palette.grey[200], fontWeight: 500 }}
+              sx={{ color: theme.vars.palette.grey[200] }} className="nt-web-canvas-chat-window-7d92c3-sx-3"
             >
               {t("i18n-next5.conversation.toolBuilderTitle", "Tool builder")}
             </Text>
-            <Text size="small" sx={{ color: "inherit" }}>
+            <Text size="small" className="nt-web-canvas-chat-window-7d92c3-sx-4">
               {t(
                 "i18n-next5.conversation.toolBuilderDescription",
                 "Edit this workflow, expose inputs so anyone can reuse it, or turn it into an app."
@@ -705,7 +699,7 @@ const CanvasChatWindow: React.FC<CanvasChatWindowProps> = ({
             </Text>
             <FlexColumn
               gap={SPACING.xs}
-              sx={{ width: "100%", maxWidth: 280, pt: SPACING.sm }}
+              className="nt-web-canvas-chat-window-7d92c3-sx-5"
             >
               {TOOL_BUILDER_STARTERS.map((starter) => (
                 <EditorButton
@@ -714,7 +708,7 @@ const CanvasChatWindow: React.FC<CanvasChatWindowProps> = ({
                   color="inherit"
                   density="compact"
                   onClick={() => handleStarterPrompt(starter.prompt)}
-                  sx={{ justifyContent: "flex-start", textAlign: "left" }}
+                  className="nt-web-canvas-chat-window-7d92c3-sx-6"
                 >
                   {t(
                     `i18n-next5.conversation.toolBuilderStarters.${starter.key}`,

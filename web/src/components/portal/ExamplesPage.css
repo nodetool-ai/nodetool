@@ -1,0 +1,7 @@
+@layer nt.editors {
+  .nt-web-examples-page-b5d909-sx-1 {
+    flex-shrink: 0;
+    border-bottom: 1px solid;
+    border-color: var(--nt-color-divider);
+  }
+}

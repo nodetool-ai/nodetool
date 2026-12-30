@@ -41,6 +41,7 @@ import {
   UploadButton
 } from "../../ui_primitives";
 import type { Asset } from "../../../stores/ApiTypes";
+import "./ComposerAttachDialog.css";
 
 export type AttachTab = "assets" | "entities" | "documents" | "upload";
 
@@ -203,9 +204,9 @@ const DocumentsTab: React.FC<{
               onClick={() =>
                 onSelect({ name, uri: documentResourceUri(entry) })
               }
-              sx={{ minWidth: 0 }}
+              className="nt-web-composer-attach-dialog-f6555b-sx-1"
             >
-              <FlexRow align="center" gap={SPACING.sm} sx={{ minWidth: 0 }}>
+              <FlexRow align="center" gap={SPACING.sm} className="nt-web-composer-attach-dialog-f6555b-sx-1">
                 <Box
                   component="span"
                   aria-hidden
@@ -215,13 +216,7 @@ const DocumentsTab: React.FC<{
                 </Box>
                 <Label
                   title={name}
-                  sx={{
-                    mb: 0,
-                    flex: 1,
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap"
-                  }}
+                  className="nt-web-composer-attach-dialog-f6555b-sx-2"
                 >
                   {name}
                 </Label>

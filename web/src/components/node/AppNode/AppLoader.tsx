@@ -9,14 +9,7 @@ import { useNodes } from "../../../contexts/NodeContext";
 import { useWorkflowManager } from "../../../contexts/WorkflowManagerContext";
 import useMetadataStore from "../../../stores/MetadataStore";
 import { useApplication, useApplications } from "../../../hooks/useApplications";
-import {
-  FlexColumn,
-  GAP,
-  LoadingSpinner,
-  MuiAutocomplete as Autocomplete,
-  SPACING,
-  TextField
-} from "../../ui_primitives";
+import { FlexColumn, GAP, LoadingSpinner, MuiAutocomplete as Autocomplete, TextField } from "../../ui_primitives";
 import isEqual from "../../../utils/isEqual";
 import { isObjectLike, isString } from "../../../utils/typePredicates";
 import type { NodeData } from "../../../stores/NodeData";
@@ -27,6 +20,7 @@ import {
   type AppNodeMetadataLookup
 } from "./appNodeIO";
 import ErrorBanner from "../../support/ErrorBanner";
+import "./AppLoader.css";
 
 interface AppOption {
   id: string;
@@ -286,7 +280,7 @@ export const AppLoader: React.FC<AppLoaderProps> = memo(({ nodeId, data }) => {
     error ?? (appError ? t("i18n-next37.appLoader.appLoadFailed") : null);
 
   return (
-    <FlexColumn gap={GAP.tight} sx={{ px: SPACING.sm, py: SPACING.xs }}>
+    <FlexColumn gap={GAP.tight} className="nt-web-app-loader-2eb5f8-sx-1">
       <Autocomplete
         size="small"
         options={appOptions}

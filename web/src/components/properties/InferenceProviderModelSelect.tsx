@@ -8,6 +8,7 @@ import { useQuery } from "@tanstack/react-query";
 import isEqual from "../../utils/isEqual";
 import Select from "../inputs/Select";
 import type { PropertyProps } from "../node/PropertyInput";
+import "./InferenceProviderModelSelect.css";
 
 interface HuggingFaceModel {
   id: string;
@@ -139,7 +140,7 @@ const InferenceProviderModelSelect = ({
     return (
         <FlexColumn gap={2}>
             <div>
-                <Text size="small" sx={{ mb: 1 }}>
+                <Text size="small" className="nt-web-inference-provider-model-select-6f522a-sx-1">
                     {t("inference.provider")}
                 </Text>
                 <Select
@@ -156,7 +157,7 @@ const InferenceProviderModelSelect = ({
 
             {value.provider && (
                 <div>
-                    <Text size="small" sx={{ mb: 1 }}>
+                    <Text size="small" className="nt-web-inference-provider-model-select-6f522a-sx-1">
                         {t("inference.model")}
                     </Text>
                     <Select

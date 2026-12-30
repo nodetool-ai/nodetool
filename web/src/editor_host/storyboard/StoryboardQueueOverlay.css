@@ -1,0 +1,58 @@
+@layer nt.editors {
+  .nt-web-storyboard-queue-overlay-a59ba8-sx-1 {
+    flex: 0 0 auto;
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-sans);
+    line-height: 1.4;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+
+  .nt-web-storyboard-queue-overlay-a59ba8-sx-2 {
+    min-width: 0;
+  }
+
+  .nt-web-storyboard-queue-overlay-a59ba8-sx-3 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-storyboard-queue-overlay-a59ba8-sx-4 {
+    margin-top: var(--nt-space-xs);
+  }
+
+  .nt-web-storyboard-queue-overlay-a59ba8-sx-5 {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-storyboard-queue-overlay-a59ba8-sx-6 {
+    padding-inline: var(--nt-space-md);
+    padding-block: var(--nt-space-sm);
+    flex: 0 0 auto;
+  }
+
+  .nt-web-storyboard-queue-overlay-a59ba8-sx-7 {
+    font-size: inherit;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-storyboard-queue-overlay-a59ba8-sx-8 {
+    flex: 1;
+  }
+
+  .nt-web-storyboard-queue-overlay-a59ba8-sx-9 {
+    padding-inline: var(--nt-space-md);
+  }
+
+  .nt-web-storyboard-queue-overlay-a59ba8-sx-10 {
+    flex: 1;
+    min-height: 0;
+    padding-inline: var(--nt-space-md);
+    padding-bottom: var(--nt-space-md);
+  }
+
+  .nt-web-storyboard-queue-overlay-a59ba8-sx-11 {
+    padding-top: var(--nt-space-sm);
+  }
+}

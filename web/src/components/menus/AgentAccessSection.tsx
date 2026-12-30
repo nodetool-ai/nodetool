@@ -25,6 +25,7 @@ import {
 } from "../ui_primitives";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { trpcClient } from "../../trpc/client";
+import "./AgentAccessSection.css";
 
 type Connection = agentAccess.McpConnectionOutput;
 type TokenSummary = agentAccess.AccessTokenSummary;
@@ -197,7 +198,7 @@ const AgentAccessSection = () => {
         <FlexColumn gap={SPACING.lg}>
           <FormField label={t("screens4_1.agentAccess.serverUrl")}>
             <FlexRow align="center" gap={SPACING.sm}>
-              <CodeBlock sx={{ flex: 1 }}>{url}</CodeBlock>
+              <CodeBlock className="nt-web-agent-access-section-905f11-sx-1">{url}</CodeBlock>
               <CopyButton
                 value={url}
                 tooltip={t("screens4_1.agentAccess.copyServerUrl")}
@@ -207,7 +208,7 @@ const AgentAccessSection = () => {
 
           <FlexColumn gap={SPACING.sm}>
             <FlexRow align="flex-end" gap={SPACING.md} wrap>
-              <Box sx={{ flex: "1 1 220px", minWidth: 0 }}>
+              <Box className="nt-web-agent-access-section-905f11-sx-2">
                 <TextInput
                   label={t("screens4_1.agentAccess.tokenName")}
                   placeholder={t("screens4_1.agentAccess.tokenNamePlaceholder")}
@@ -217,7 +218,7 @@ const AgentAccessSection = () => {
                   onChange={(event) => setName(event.target.value)}
                 />
               </Box>
-              <Box sx={{ flex: "0 1 160px", minWidth: 140 }}>
+              <Box className="nt-web-agent-access-section-905f11-sx-3">
                 <SelectField
                   label={t("screens4_1.agentAccess.expires")}
                   value={expiry}
@@ -234,7 +235,7 @@ const AgentAccessSection = () => {
                 loading={createToken.isPending}
                 disabled={!name.trim() || createToken.isPending}
                 onClick={handleCreate}
-                sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
+                className="nt-web-agent-access-section-905f11-sx-4"
               >
                 {t("screens4_1.agentAccess.createToken")}
               </EditorButton>
@@ -253,7 +254,7 @@ const AgentAccessSection = () => {
                 {t("screens4_1.agentAccess.tokenShownOnce")}
               </AlertBanner>
               <FlexRow align="center" gap={SPACING.sm}>
-                <CodeBlock sx={{ flex: 1 }}>{freshToken}</CodeBlock>
+                <CodeBlock className="nt-web-agent-access-section-905f11-sx-1">{freshToken}</CodeBlock>
                 <CopyButton
                   value={freshToken}
                   tooltip={t("screens4_1.agentAccess.copyToken")}
@@ -264,7 +265,7 @@ const AgentAccessSection = () => {
                 {t("screens4_1.agentAccess.runInClaudeCode")}
               </Caption>
               <FlexRow align="center" gap={SPACING.sm}>
-                <CodeBlock sx={{ flex: 1 }}>{snippets.cli}</CodeBlock>
+                <CodeBlock className="nt-web-agent-access-section-905f11-sx-1">{snippets.cli}</CodeBlock>
                 <CopyButton
                   value={snippets.cli}
                   tooltip={t("screens4_1.agentAccess.copyCommand")}
@@ -275,7 +276,7 @@ const AgentAccessSection = () => {
                 {t("screens4_1.agentAccess.pasteMcpConfig")}
               </Caption>
               <FlexRow align="flex-start" gap={SPACING.sm}>
-                <CodeBlock sx={{ flex: 1 }}>{snippets.json}</CodeBlock>
+                <CodeBlock className="nt-web-agent-access-section-905f11-sx-1">{snippets.json}</CodeBlock>
                 <CopyButton
                   value={snippets.json}
                   tooltip={t("screens4_1.agentAccess.copyConfiguration")}
@@ -312,7 +313,7 @@ const AgentAccessSection = () => {
                   gap={SPACING.md}
                   wrap
                 >
-                  <FlexColumn gap={SPACING.micro} sx={{ flex: 1, minWidth: 0 }}>
+                  <FlexColumn gap={SPACING.micro} className="nt-web-agent-access-section-905f11-sx-5">
                     <Text size="small" weight={500}>
                       {token.name}
                     </Text>
@@ -351,7 +352,7 @@ const AgentAccessSection = () => {
                     startIcon={<RemoveCircleOutlineIcon />}
                     disabled={revokeToken.isPending}
                     onClick={() => revokeToken.mutate(token.id)}
-                    sx={{ flexShrink: 0 }}
+                    className="nt-web-agent-access-section-905f11-sx-6"
                   >
                     {t("screens4_1.agentAccess.revoke")}
                   </EditorButton>
@@ -381,7 +382,7 @@ const AgentAccessSection = () => {
                   gap={SPACING.md}
                   wrap
                 >
-                  <FlexColumn gap={SPACING.micro} sx={{ flex: 1, minWidth: 0 }}>
+                  <FlexColumn gap={SPACING.micro} className="nt-web-agent-access-section-905f11-sx-5">
                     <Text size="small" weight={500}>
                       {grant.client_name}
                     </Text>
@@ -403,7 +404,7 @@ const AgentAccessSection = () => {
                     startIcon={<RemoveCircleOutlineIcon />}
                     disabled={revokeGrant.isPending}
                     onClick={() => setGrantToRevoke(grant)}
-                    sx={{ flexShrink: 0 }}
+                    className="nt-web-agent-access-section-905f11-sx-6"
                   >
                     {t("screens4_1.agentAccess.revoke")}
                   </EditorButton>

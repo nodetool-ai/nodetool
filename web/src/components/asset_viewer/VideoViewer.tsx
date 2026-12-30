@@ -2,7 +2,8 @@ import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
 
 import { Asset } from "../../stores/ApiTypes";
-import { FlexColumn, SPACING, VideoPlayer } from "../ui_primitives";
+import { FlexColumn, VideoPlayer } from "../ui_primitives";
+import "./VideoViewer.css";
 
 interface VideoViewerProps {
   asset?: Asset;
@@ -17,15 +18,11 @@ const VideoViewer: React.FC<VideoViewerProps> = memo(function VideoViewer({ asse
   const { t } = useTranslation();
   return (
     <FlexColumn
-      className="video-viewer"
+      className="video-viewer nt-web-video-viewer-3e52cf-sx-1"
       align="center"
       justify="center"
       fullWidth
-      sx={{
-        height: "80%",
-        mt: SPACING.xxxl,
-        "& .video-viewer-player": { width: "60%", maxHeight: "90%" }
-      }}
+     
     >
       <VideoPlayer
         className="video-viewer-player"

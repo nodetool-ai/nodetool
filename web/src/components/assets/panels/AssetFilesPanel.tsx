@@ -10,6 +10,7 @@ import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
 import { useAssetProjectScope } from "../../../hooks/assets/useAssetProjectScope";
 import { FlexColumn } from "../../ui_primitives";
 import { useTheme } from "@mui/material/styles";
+import "./AssetFilesPanel.css";
 
 interface AssetFilesPanelProps {
   assets?: Asset[];
@@ -98,25 +99,17 @@ const AssetFilesPanel: React.FC<AssetFilesPanelProps> = ({
   return (
     <FlexColumn
       fullHeight
-      sx={{
-        minHeight: 0,
-        overflow: "hidden",
-        backgroundColor: compactDrawer
+      sx={{ backgroundColor: compactDrawer
           ? "transparent"
-          : theme.vars.palette.c_editor_bg_color
-      }}
+          : theme.vars.palette.c_editor_bg_color }} className="nt-web-asset-files-panel-a9da0f-sx-1"
     >
       <FlexColumn
         className={`asset-content-wrapper ${
           showGlobalSearchResults
             ? "global-search-mode"
             : "normal-grid-mode"
-        }`}
-        sx={{
-          flex: 1,
-          minHeight: 0,
-          overflow: "hidden"
-        }}
+        } nt-web-asset-files-panel-a9da0f-sx-2`}
+       
         ref={containerRef}
       >
         {showGlobalSearchResults ? (

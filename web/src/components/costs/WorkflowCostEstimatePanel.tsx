@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * WorkflowCostEstimatePanel
  *
@@ -12,37 +11,14 @@
  * the section header and reads the live estimate for one open workflow.
  */
 
-import { css } from "@emotion/react";
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { Box, Caption, CollapsibleSection, FlexRow, Label, SPACING, EYEBROW } from "../ui_primitives";
+import { Box, Caption, CollapsibleSection, FlexRow, Label, SPACING } from "../ui_primitives";
 import { useWorkflowCostEstimate } from "../../hooks/useWorkflowCostEstimate";
 import { CostEstimateSummary } from "./CostEstimateSummary";
 import { useCostEstimateSummary } from "./useCostEstimateSummary";
-
-const styles = (theme: Theme) =>
-  css({
-    display: "flex",
-    flexDirection: "column",
-    gap: theme.spacing(3),
-    padding: theme.spacing(4),
-
-    ".cost-head": {
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(0.5)
-    },
-    ".cost-title": {
-      ...EYEBROW,
-      color: theme.vars.palette.text.secondary
-    },
-    ".cost-subtitle": {
-      fontSize: theme.fontSizeSmall,
-      color: theme.vars.palette.text.disabled
-    }
-  });
+import "./WorkflowCostEstimatePanel.css";
 
 interface WorkflowCostEstimatePanelProps {
   workflowId: string;
@@ -84,19 +60,15 @@ const WorkflowCostEstimatePanelInternal: React.FC<
             </Caption>
           </FlexRow>
         }
-        sx={{
-          px: SPACING.lg,
-          py: SPACING.xs,
-          "& > [role=button]": {
+        sx={{ "& > [role=button]": {
             minHeight: 28,
             "&:focus-visible": {
               outline: `2px solid ${theme.vars.palette.primary.main}`,
               outlineOffset: -2
             }
-          }
-        }}
+          } }} className="nt-web-workflow-cost-estimate-panel-51a8da-sx-1"
       >
-        <Box sx={{ py: SPACING.md }}>
+        <Box className="nt-web-workflow-cost-estimate-panel-51a8da-sx-2">
           <CostEstimateSummary estimate={estimate} />
         </Box>
       </CollapsibleSection>
@@ -104,7 +76,7 @@ const WorkflowCostEstimatePanelInternal: React.FC<
   }
 
   return (
-    <Box css={styles(theme)} className="cost-estimate">
+    <Box className="cost-estimate nt-web-workflow-cost-estimate-panel-51a8da-styles">
       <div className="cost-head">
         <div className="cost-title">
           {t("i18n-next71.workflowCostEstimatePanel.title")}

@@ -18,6 +18,7 @@ import ThreadList from "../thread/ThreadList";
 import type { ThreadInfo } from "../types/thread.types";
 import { threadPreview } from "../utils/threadUtils";
 import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
+import "./ChatPanelHeader.css";
 
 interface ChatPanelHeaderProps {
   /** Start a fresh chat. Panel-specific (the app builder re-binds its workflow). */
@@ -154,10 +155,7 @@ const ChatPanelHeader: React.FC<ChatPanelHeaderProps> = ({
     <PanelHeader
       title={title}
       description={description}
-      sx={{
-        // Match the header's own title icon instead of MUI's 20px "small".
-        "& .panel-header-actions svg": { fontSize: "var(--fontSizeNormal)" }
-      }}
+      className="nt-web-chat-panel-header-674f5f-sx-1"
       actions={
         <>
           {extraActions}

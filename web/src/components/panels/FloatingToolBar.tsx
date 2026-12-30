@@ -34,6 +34,7 @@ import CanvasChatWindow from "./CanvasChatWindow";
 import TriggerActivationButton from "./TriggerActivationButton";
 import ComfyTargetSelector from "./ComfyTargetSelector";
 import RunReadinessHint from "./RunReadinessHint";
+import "./FloatingToolBar.css";
 
 const MOBILE_DOCK_LAYER_STYLE: React.CSSProperties = {
   bottom: "calc(8px + env(safe-area-inset-bottom, 0px))"
@@ -413,13 +414,7 @@ const FloatingToolBar: React.FC = memo(function FloatingToolBar() {
                 color="primary"
                 size="small"
                 max={Infinity}
-                sx={{
-                  position: "absolute",
-                  top: `-${getSpacingPx(SPACING.micro)}`,
-                  right: `-${getSpacingPx(SPACING.micro)}`,
-                  border: "2px solid",
-                  borderColor: "grey.900"
-                }}
+                className="nt-web-floating-tool-bar-0d564e-sx-1"
               />
             )}
           </button>

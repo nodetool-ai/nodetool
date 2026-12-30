@@ -1,0 +1,19 @@
+@layer nt.editors {
+  .nt-web-effect-source-picker-35f3f4-sx-1 {
+    min-width: 0;
+  }
+
+  .nt-web-effect-source-picker-35f3f4-sx-2 {
+    aspect-ratio: 16/10;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+  }
+
+  .nt-web-effect-source-picker-35f3f4-sx-3 {
+    color: var(--nt-color-text-secondary);
+    text-align: center;
+    padding: var(--nt-space-md);
+  }
+}

@@ -47,6 +47,7 @@ import { gamePlaytestPrompt, gameScriptErrorPrompt, gameSelectionPrompt } from "
 import GameViewport3D, { type GameViewportAction3D } from "./viewport3d/GameViewport3D";
 import { scriptFailure } from "./useGamePlaySession";
 import { EMPTY_INPUT_3D, useGamePlaySession3D } from "./useGamePlaySession3D";
+import "./GameEditor3D.css";
 
 async function openDiagnosticSession(document: GameDocument3D, signal: AbortSignal): Promise<GameDiagnosticSession> {
   const session = await openGameDiagnosticSession3D(document, signal);
@@ -339,7 +340,7 @@ function GameEditor3DContent({ refId, active, document, name, projectId, documen
         backend: host.backend,
         hint: selected ? t("i18n-next26.game.selected", { name: selected.name || selected.id }) : t("i18n-next26.game.entitiesInScene", { count: scene?.entities.length ?? 0, scene: scene?.name ?? t("i18n-next26.game.scene") }) }}
     notices={<>
-    {notice && <FlexColumn gap={SPACING.xs} sx={{ px: SPACING.md, py: SPACING.xs, borderBottom: 1, borderColor: "divider", bgcolor: "background.paper" }}>
+    {notice && <FlexColumn gap={SPACING.xs} className="nt-web-game-editor3-d-32d781-sx-1">
       {(host.error || draftError || operationError) && <ErrorBanner
         onRetry={host.error ? () => void host.replayBeforeError() : undefined} retryLabel={t("i18n-next26.game.replayBeforeError")}
         report={{ source: "panel-crash", summary: t("i18n-next26.game.editorFailed"), errorText: host.error ?? draftError ?? operationError ?? "",
@@ -358,13 +359,13 @@ function GameEditor3DContent({ refId, active, document, name, projectId, documen
         node: <>
 <GameHierarchy3D document={document} scene={scene} selectedIds={selectedIds} onSelect={select} onAdd={add}
           onSelectScene={(value) => { setSceneId(value); getGameDraftStore(refId).getState().selectMany([]); }}
-          footer={<CollapsibleSection title={<Label component="span" sx={{ mb: 0 }}>{t("i18n-next26.game.modelAssets")}</Label>} compact defaultOpen={false}>
-            <FlexColumn gap={SPACING.sm} sx={{ pb: SPACING.md }}>
+          footer={<CollapsibleSection title={<Label component="span" className="nt-web-game-editor3-d-32d781-sx-2">{t("i18n-next26.game.modelAssets")}</Label>} compact defaultOpen={false}>
+            <FlexColumn gap={SPACING.sm} className="nt-web-game-editor3-d-32d781-sx-3">
               <TextInput label={t("i18n-next26.game.ownedModelAssetId")} compact value={assetId} onChange={(event) => setAssetId(event.target.value)} />
               <TextInput label={t("i18n-next26.game.modelSlot")} compact value={assetSlot} onChange={(event) => setAssetSlot(event.target.value)} />
               <EditorButton variant="outlined" disabled={!assetId || !assetSlot} onClick={() => void installModel()}>{t("i18n-next26.game.prepareInstallModel")}</EditorButton>
               {Object.entries(document.assets).map(([slot, binding]) => <FlexRow key={slot} gap={SPACING.xs} align="center">
-                <Caption sx={{ flex: 1, minWidth: 0 }}>{slot} · {binding.mediaKind}</Caption>
+                <Caption className="nt-web-game-editor3-d-32d781-sx-4">{slot} · {binding.mediaKind}</Caption>
                 {binding.mediaKind === "model" && <EditorButton onClick={() => useWorkspaceTabsStore.getState().openTab({
                   type: "model3d", ref: binding.sourceAssetId ?? binding.assetId, mode: "edit", title: slot, projectId
                 })}>{t("i18n-next26.game.editModel")}</EditorButton>}
@@ -401,9 +402,9 @@ function GameEditor3DContent({ refId, active, document, name, projectId, documen
           inspection={host.playDocument ? host.inspection : null} onOps={onOps} /> },
       { id: "inspector",
         node: <>
-        <FlexColumn sx={{ flex: 1, minHeight: 0, overflowY: "auto" }}>
+        <FlexColumn className="nt-web-game-editor3-d-32d781-sx-5">
           <GameInspector3D document={document} sceneId={activeSceneId} entityId={selected?.id} onOps={onOps} onOperationError={(message) => getGameDraftStore(refId).getState().reportOperationError(message)} onScript={(index) => { if (selected) { setScriptKey({ sceneId: activeSceneId, entityId: selected.id, index }); layoutStore.getState().dispatch({ type: "reveal", panelId: "scripts" }); } }} />
-          {host.playDocument && !host.playing && <CollapsibleSection title={t("i18n-next26.game.runtimeState")} compact sx={{ px: SPACING.md }}><Caption>{JSON.stringify(host.inspection?.entities.find((entity) => entity.id === selected?.id))}</Caption></CollapsibleSection>}
+          {host.playDocument && !host.playing && <CollapsibleSection title={t("i18n-next26.game.runtimeState")} compact className="nt-web-game-editor3-d-32d781-sx-6"><Caption>{JSON.stringify(host.inspection?.entities.find((entity) => entity.id === selected?.id))}</Caption></CollapsibleSection>}
         </FlexColumn>
       </> },
       { id: "assistant",

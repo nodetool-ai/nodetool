@@ -1,11 +1,7 @@
-/** @jsxImportSource @emotion/react */
 import React, { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { css } from "@emotion/react";
-import { BORDER_RADIUS, SPACING, getSpacingPx } from "../ui_primitives";
 import { isValid, parseISO } from "../../utils/dateFormat";
+import "./DatePicker.css";
 
 interface CustomDatePickerProps {
   value: string;
@@ -25,26 +21,6 @@ const toLocalInputValue = (value: string): string => {
   )}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
 };
 
-const inputStyles = (theme: Theme) =>
-  css({
-    width: "100%",
-    boxSizing: "border-box",
-    padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.sm)}`,
-    fontFamily: theme.fontFamily1,
-    fontSize: theme.fontSizeNormal,
-    color: theme.vars.palette.text.primary,
-    backgroundColor: theme.vars.palette.background.paper,
-    border: `1px solid ${theme.vars.palette.divider}`,
-    borderRadius: BORDER_RADIUS.sm,
-    outline: "none",
-    "&:focus": {
-      borderColor: theme.vars.palette.primary.main
-    },
-    "&::-webkit-calendar-picker-indicator": {
-      cursor: "pointer"
-    }
-  });
-
 /**
  * Datetime input with the same contract as the old MUI X DateTimePicker
  * wrapper: `value` is any parseable date string, `onChange` receives an ISO
@@ -55,7 +31,6 @@ const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
   onChange
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const [inputValue, setInputValue] = useState<string>(() =>
     toLocalInputValue(value)
   );
@@ -94,7 +69,7 @@ const CustomDatePicker: React.FC<CustomDatePickerProps> = ({
   return (
     <input
       type="datetime-local"
-      css={inputStyles(theme)}
+      className="nt-web-date-picker-61348f-input-styles"
       value={inputValue}
       onChange={handleInputChange}
       onBlur={commit}

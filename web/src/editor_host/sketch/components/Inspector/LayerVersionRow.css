@@ -1,0 +1,10 @@
+@layer nt.editors {
+  .nt-web-layer-version-row-653915-row-styles {
+    padding: var(--nt-space-xs) var(--nt-space-xs);
+    border-radius: var(--nt-radius-sm);
+    cursor: default;
+  }
+  .nt-web-layer-version-row-653915-row-styles:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+}

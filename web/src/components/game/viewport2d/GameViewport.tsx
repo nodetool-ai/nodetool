@@ -11,6 +11,7 @@ import DockPanelHeader from "../../dock/DockPanelHeader";
 import { isMac } from "../../../utils/platform";
 import { useGameCommandHandlers, useGameCommandShortcut } from "../shell/useGameCommands";
 import { selectionDescendants, localTransform, selectionRoots, worldTransforms, hitEntityIcons, hitSprites, spriteHandle, spriteRotationAt, spriteScaleAt, worldPoint } from "./viewportGeometry";
+import "./GameViewport.css";
 
 type OverlayKey = "selection" | "grid" | "colliders" | "lights" | "backgrounds" | "camera";
 
@@ -481,7 +482,7 @@ export default function GameViewport({ canvasRef, frame, document, sceneId, play
   };
 
   return (
-    <FlexColumn sx={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+    <FlexColumn className="nt-web-game-viewport-6b6259-sx-1">
       <DockPanelHeader title={t("screen_game.viewport.viewport")} label={playing ? t("screen_game.viewport.game") : t("screen_game.viewport.scene")}
         icon={playing ? <SportsEsportsOutlinedIcon sx={HEADER_ICON_SX} /> : <GridViewOutlinedIcon sx={HEADER_ICON_SX} />}>
         {!playing && <>
@@ -499,7 +500,7 @@ export default function GameViewport({ canvasRef, frame, document, sceneId, play
           </FlexRow>
         </>}
       </DockPanelHeader>
-      <Box ref={stageRef} sx={{ position: "relative", flex: 1, minWidth: 0, minHeight: 0, overflow: "hidden", bgcolor: "background.default" }}>
+      <Box ref={stageRef} className="nt-web-game-viewport-6b6259-sx-2">
         <Box component="canvas" ref={canvasRef} width={512} height={288} aria-label={t("screen_game.viewport.gameViewport")} role="group" tabIndex={0}
           onKeyDown={(event) => {
             if (!playing && event.code === "Space") { event.preventDefault(); spaceHeldRef.current = true; }
@@ -507,7 +508,7 @@ export default function GameViewport({ canvasRef, frame, document, sceneId, play
           }}
           onKeyUp={(event) => { if (event.code === "Space") spaceHeldRef.current = false; onKeyUp(event); }}
           onBlur={() => { spaceHeldRef.current = false; onPointerCancel(); onBlur(); }}
-          sx={{ width: "100%", height: "100%", objectFit: "contain" }} />
+          className="nt-web-game-viewport-6b6259-sx-3" />
         {(!playing || paused) && frame && <Box component="canvas" ref={overlayRef} width={Math.round(frame.width * frame.pixelsPerUnit)} height={Math.round(frame.height * frame.pixelsPerUnit)}
           aria-label={t("screen_game.viewport.gameEditOverlay")} role="group"
           onContextMenu={(event) => event.preventDefault()}
@@ -539,8 +540,7 @@ export default function GameViewport({ canvasRef, frame, document, sceneId, play
             onCamera({ x: before.x - (pixel.x - canvas.width / 2) / (zoom * frame.pixelsPerUnit),
               y: before.y + (pixel.y - canvas.height / 2) / (zoom * frame.pixelsPerUnit), zoom });
           }}
-          sx={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "contain", touchAction: "none",
-            cursor: isPanning ? "grabbing" : panTool ? "grab" : undefined }} />}
+          sx={{ cursor: isPanning ? "grabbing" : panTool ? "grab" : undefined }} className="nt-web-game-viewport-6b6259-sx-4" />}
       </Box>
     </FlexColumn>
   );

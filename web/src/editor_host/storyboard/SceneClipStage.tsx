@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 import type { VideoRef } from "@nodetool-ai/protocol";
 
 import { Box, VideoPlayer } from "../../components/ui_primitives";
+import "./SceneClipStage.css";
 
 export interface SceneClipStageProps {
   locator: VideoRef;
@@ -59,7 +60,7 @@ export const SceneClipStage: React.FC<SceneClipStageProps> = ({
   return (
     <Box
       data-testid="scene-clip-stage"
-      sx={{ position: "relative", width: "100%", height: "100%" }}
+      className="nt-web-scene-clip-stage-45637e-sx-1"
     >
       <VideoPlayer
         locator={locator}
@@ -80,15 +81,7 @@ export const SceneClipStage: React.FC<SceneClipStageProps> = ({
           event.stopPropagation();
           onToggle();
         }}
-        sx={{
-          position: "absolute",
-          inset: 0,
-          p: 0,
-          bgcolor: "transparent",
-          border: "2px solid",
-          borderColor: "primary.main",
-          cursor: "pointer"
-        }}
+        className="nt-web-scene-clip-stage-45637e-sx-2"
       />
     </Box>
   );

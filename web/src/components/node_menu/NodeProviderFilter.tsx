@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { ArrowDropDownIcon } from "@nodetool-ai/ui/icons";
 
 import { Chip, ContextMenu, MenuItemPrimitive } from "../ui_primitives";
+import "./NodeProviderFilter.css";
 
 export interface NodeProviderOption {
   id: string;
@@ -55,7 +56,7 @@ const NodeProviderFilterImpl: React.FC<NodeProviderFilterProps> = ({
   return (
     <>
       <Chip
-        className={className}
+        className={[className, "nt-web-node-provider-filter-1f3654-sx-1"].filter(Boolean).join(" ")}
         compact
         clickable
         active={selected !== undefined}
@@ -69,23 +70,12 @@ const NodeProviderFilterImpl: React.FC<NodeProviderFilterProps> = ({
         aria-haspopup="menu"
         aria-expanded={anchorEl !== null}
         onClick={handleOpen}
-        sx={{
-          flexShrink: 0,
-          maxWidth: "45%",
-          "& .MuiChip-label": {
+        sx={{ "& .MuiChip-label": {
             display: "inline-flex",
             alignItems: "center",
             minWidth: 0,
             paddingRight: 0
-          },
-          "& .node-provider-filter-label": {
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap"
-          },
-          "--nt-icon-size": "var(--fontSizeBig)",
-          "& .MuiSvgIcon-root, & .nt-icon": { fontSize: "var(--fontSizeBig)" }
-        }}
+          }, "& .MuiSvgIcon-root, & .nt-icon": { fontSize: "var(--fontSizeBig)" } }}
       />
       <ContextMenu
         open={anchorEl !== null}

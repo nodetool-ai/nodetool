@@ -1,10 +1,6 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import React, { useMemo, useCallback, memo } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { Text, Tooltip, Box, focusRing, MOTION, BORDER_RADIUS, SPACING, Z_INDEX, getSpacingPx, SHADOW } from "../ui_primitives";
+import { Text, Tooltip, Box } from "../ui_primitives";
 import { CopyButton } from "../ui_primitives";
 import {
   HarmonyType,
@@ -12,70 +8,7 @@ import {
   getHarmonyInfo
 } from "../../utils/colorHarmonies";
 import { getContrastingTextColor, hexToRgb, rgbToHex } from "../../utils/colorConversion";
-
-const styles = (theme: Theme) =>
-  css({
-    "&": {
-      display: "flex",
-      flexDirection: "column",
-      gap: getSpacingPx(SPACING.lg)
-    },
-    ".harmony-section": {
-      display: "flex",
-      flexDirection: "column",
-      gap: getSpacingPx(SPACING.sm)
-    },
-    ".harmony-header": {
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "space-between"
-    },
-    ".harmony-title": {
-      fontSize: "var(--fontSizeSmall)",
-      fontWeight: 600,
-      color: theme.vars.palette.text.primary
-    },
-    ".harmony-description": {
-      fontSize: "var(--fontSizeSmaller)",
-      color: theme.vars.palette.text.secondary,
-      marginTop: getSpacingPx(SPACING.micro)
-    },
-    ".harmony-colors": {
-      display: "flex",
-      gap: getSpacingPx(SPACING.xs)
-    },
-    ".harmony-color": {
-      flex: 1,
-      height: "32px",
-      borderRadius: BORDER_RADIUS.sm,
-      cursor: "pointer",
-      border: `1px solid ${theme.vars.palette.divider}`,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      transition: `${MOTION.transform}, box-shadow ${MOTION.fast}`,
-      "&:hover": {
-        transform: "scale(1.05)",
-        boxShadow: SHADOW(theme).md,
-        zIndex: Z_INDEX.raised
-      }
-    },
-    ".color-hex": {
-      fontSize: "var(--fontSizeSmaller)",
-      fontWeight: 600,
-      textTransform: "uppercase",
-      opacity: 0,
-      transition: `opacity ${MOTION.fast}`
-    },
-    ".harmony-color:focus-visible": focusRing(theme, 2),
-    ".harmony-color:hover .color-hex, .harmony-color:focus-visible .color-hex": {
-      opacity: 1
-    },
-    // A touch screen never hovers, so show the hex outright there.
-    "@media (hover: none)": {
-      ".color-hex": { opacity: 1 }
-    }
-  });
+import "./HarmonyPicker.css";
 
 interface HarmonyPickerProps {
   color: string; // hex color
@@ -91,7 +24,6 @@ const HarmonyPicker: React.FC<HarmonyPickerProps> = ({
   onHarmonyChange
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const harmonyInfo = useMemo(() => getHarmonyInfo(), []);
 
   const harmonies = useMemo(() => {
@@ -121,7 +53,7 @@ const HarmonyPicker: React.FC<HarmonyPickerProps> = ({
   );
 
   return (
-    <Box css={styles(theme)}>
+    <Box className="nt-web-harmony-picker-faaf43-styles">
       {harmonies.map((harmony) => (
         <div
           key={harmony.type}

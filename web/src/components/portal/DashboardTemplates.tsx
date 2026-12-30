@@ -51,6 +51,7 @@ import { matchesSearch } from "../../utils/matchesSearch";
 import { listExampleApps } from "../../utils/exampleApps";
 import { useOpenExampleApp } from "../../hooks/useOpenExampleApp";
 import { EXAMPLE_APPS_QUERY_KEY } from "./DashboardExampleApps";
+import "./DashboardTemplates.css";
 
 /** Rows shown on the dashboard before the user searches or opens the Examples tab. */
 const MAX_VISIBLE = 18;
@@ -433,7 +434,7 @@ const DashboardTemplates: React.FC<DashboardTemplatesProps> = ({
             wrap
             role="group"
             aria-label={t("pass3_17.templates.matchingApps")}
-            sx={{ paddingBottom: SPACING.md }}
+            className="nt-web-dashboard-templates-9616f0-sx-1"
           >
             <Caption color="secondary">
               {t("pass3_17.templates.matchingApps")}

@@ -33,6 +33,7 @@ import {
   ProjectLinkedFilesError,
   type LinkedProjectFile
 } from "../../utils/projectArchive";
+import "./ProjectLifecycleActions.css";
 
 interface ErrorWithMessage {
   readonly message: string;
@@ -368,7 +369,7 @@ const ProjectLifecycleActions = ({
       component="span"
       onClick={stopBubbling}
       onKeyDown={stopKeyBubbling}
-      sx={{ display: "contents" }}
+      className="nt-web-project-lifecycle-actions-3e5bde-sx-1"
     >
       {actions}
       <Dialog
@@ -385,7 +386,7 @@ const ProjectLifecycleActions = ({
           <Text size="small">
             {t("pass3_33.projects.lifecycle.linkedBody")}
           </Text>
-          <FlexColumn component="ul" gap={SPACING.xs} sx={{ m: 0, pl: SPACING.lg }}>
+          <FlexColumn component="ul" gap={SPACING.xs} className="nt-web-project-lifecycle-actions-3e5bde-sx-2">
             {(linkedFiles ?? []).map((file) => (
               <Text key={file.id} component="li" size="small">
                 {file.name}
@@ -422,7 +423,7 @@ const ProjectLifecycleActions = ({
                   size="small"
                   family="secondary"
                   color="secondary"
-                  sx={{ overflowWrap: "anywhere" }}
+                  className="nt-web-project-lifecycle-actions-3e5bde-sx-3"
                 >
                   {project.folder.path}
                 </Text>

@@ -25,6 +25,7 @@ import { relativeTime } from "../../utils/formatDateAndTime";
 import { formatDateTime } from "../../utils/formatUtils";
 import { WorkflowVersion } from "../../stores/ApiTypes";
 import { WorkflowMiniPreview } from "./WorkflowMiniPreview";
+import "./VersionListItem.css";
 
 interface VersionListItemProps {
   version: WorkflowVersion & { save_type: SaveType; size_bytes: number; is_pinned?: boolean };
@@ -145,13 +146,7 @@ const VersionListItem = React.memo(function VersionListItem({
           <Caption
             size="smaller"
             color="muted"
-            sx={{
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap",
-              maxWidth: 180,
-              display: "block"
-            }}
+            className="nt-web-version-list-item-cf81ef-sx-1"
           >
             {version.description}
           </Caption>
@@ -169,7 +164,7 @@ const VersionListItem = React.memo(function VersionListItem({
             onClick={handleClick}
             tooltip={t("versionHistory.selectForComparison")}
             icon={<CompareIcon size="xs" />}
-            sx={{ padding: getSpacingPx(SPACING.micro) }}
+            className="nt-web-version-list-item-cf81ef-sx-2"
             nodrag={false}
           />
         ) : isRestoring ? (
@@ -181,13 +176,13 @@ const VersionListItem = React.memo(function VersionListItem({
               onClick={handleRestore}
               tooltip={t("versionHistory.restore")}
               icon={<RestoreIcon size="xs" />}
-              sx={{ padding: getSpacingPx(SPACING.micro) }}
+              className="nt-web-version-list-item-cf81ef-sx-2"
               nodrag={false}
             />
             <DeleteButton
               onClick={handleDelete}
               tooltip={t("versionHistory.delete")}
-              sx={{ padding: getSpacingPx(SPACING.micro), "--nt-icon-size": `${ICON_SIZE.xs}px`, "& .MuiSvgIcon-root, & .nt-icon": { fontSize: ICON_SIZE.xs } }}
+              sx={{ "& .MuiSvgIcon-root, & .nt-icon": { fontSize: ICON_SIZE.xs } }} className="nt-web-version-list-item-cf81ef-sx-3"
             />
           </>
         )}

@@ -44,23 +44,11 @@ import { trpcClient } from "../../trpc/client";
 import { queryClient } from "../../queryClient";
 import { getErrorMessage } from "../../utils/errorHandling";
 import ErrorBanner from "../support/ErrorBanner";
-import {
-  BORDER_RADIUS,
-  Box,
-  Caption,
-  FlexColumn,
-  FlexRow,
-  ICON_SIZE,
-  InlineEditableText,
-  LoadingSpinner,
-  SPACING,
-  SPACING_PX,
-  Text,
-  ToolbarIconButton
-} from "../ui_primitives";
+import { Box, Caption, FlexColumn, FlexRow, InlineEditableText, LoadingSpinner, SPACING, SPACING_PX, Text, ToolbarIconButton } from "../ui_primitives";
 import { SHOT_STILL_HEIGHT } from "./layout";
 import { useCanvasBoard } from "./useCanvasBoard";
 import { useShowTakes } from "./useShowTakes";
+import "./StoryboardStripNode.css";
 
 /** The strip and lane borders a child shot node does not sit inside. */
 const LANE_BORDER_OFFSET = 2;
@@ -282,30 +270,11 @@ const SceneLaneHeader = memo(
     return (
       <FlexColumn
         data-testid={`scene-strip-${sceneKey}`}
-        sx={{
-          height: scene.height,
-          flexShrink: 0,
-          borderRadius: BORDER_RADIUS.sm,
-          border: `1px solid ${theme.vars.palette.divider}`,
-          bgcolor: `rgb(${theme.vars.palette.common.onBackgroundChannel} / 0.025)`,
-          boxSizing: "border-box",
-          overflow: "hidden",
-          pointerEvents: "none"
-        }}
+        sx={{ height: scene.height, border: `1px solid ${theme.vars.palette.divider}`, bgcolor: `rgb(${theme.vars.palette.common.onBackgroundChannel} / 0.025)` }} className="nt-web-storyboard-strip-node-2ab78b-sx-1"
       >
         <FlexRow
           data-stage-interactive="drag select"
-          sx={{
-            height: SCENE_HEADER_HEIGHT,
-            flexShrink: 0,
-            alignItems: "center",
-            gap: SPACING.sm,
-            px: SPACING.md,
-            borderBottom: collapsed ? "none" : `1px solid ${theme.vars.palette.divider}`,
-            bgcolor: `rgb(${theme.vars.palette.common.onBackgroundChannel} / 0.03)`,
-            boxSizing: "border-box",
-            pointerEvents: "auto"
-          }}
+          sx={{ height: SCENE_HEADER_HEIGHT, borderBottom: collapsed ? "none" : `1px solid ${theme.vars.palette.divider}`, bgcolor: `rgb(${theme.vars.palette.common.onBackgroundChannel} / 0.03)` }} className="nt-web-storyboard-strip-node-2ab78b-sx-2"
         >
           <ToolbarIconButton
             icon={collapsed ? <ExpandMoreIcon /> : <ExpandLessIcon />}
@@ -318,13 +287,13 @@ const SceneLaneHeader = memo(
               onToggleCollapse(sceneKey);
             }}
           />
-          <Text size="smaller" weight={600} color="secondary" sx={{ whiteSpace: "nowrap" }}>
+          <Text size="smaller" weight={600} color="secondary" className="nt-web-storyboard-strip-node-2ab78b-sx-3">
             {`Scene ${sceneNumber}`}
           </Text>
 
           {group.sceneId ? (
             <>
-              <Box sx={{ flex: 1, minWidth: 100 }}>
+              <Box className="nt-web-storyboard-strip-node-2ab78b-sx-4">
                 <InlineEditableText
                   value={slugline}
                   editing={editingSlugline}
@@ -333,26 +302,15 @@ const SceneLaneHeader = memo(
                   allowEmpty
                   placeholder="Add slugline…"
                   ariaLabel={`Scene ${sceneNumber} slugline`}
-                  className="nodrag nopan"
+                  className="nodrag nopan nt-web-storyboard-strip-node-2ab78b-sx-5"
                   displayAsInput
-                  sx={{
-                    width: "100%",
-                    fontSize: "var(--fontSizeSmall)",
-                    fontWeight: 500,
-                    color: theme.vars.palette.text.primary
-                  }}
+                  sx={{ color: theme.vars.palette.text.primary }}
                 />
               </Box>
               <FlexRow
-                sx={{
-                  alignItems: "center",
-                  gap: SPACING.micro,
-                  minWidth: 96,
-                  maxWidth: 180,
-                  color: theme.vars.palette.text.secondary
-                }}
+                sx={{ color: theme.vars.palette.text.secondary }} className="nt-web-storyboard-strip-node-2ab78b-sx-6"
               >
-                <WbSunnyOutlinedIcon sx={{ fontSize: ICON_SIZE.xs, flexShrink: 0 }} />
+                <WbSunnyOutlinedIcon className="nt-web-storyboard-strip-node-2ab78b-sx-7" />
                 <InlineEditableText
                   value={lighting}
                   editing={editingLighting}
@@ -361,23 +319,19 @@ const SceneLaneHeader = memo(
                   allowEmpty
                   placeholder="Lighting…"
                   ariaLabel={`Scene ${sceneNumber} lighting`}
-                  className="nodrag nopan"
+                  className="nodrag nopan nt-web-storyboard-strip-node-2ab78b-sx-8"
                   displayAsInput
-                  sx={{
-                    width: "100%",
-                    fontSize: "var(--fontSizeSmaller)",
-                    color: theme.vars.palette.text.secondary
-                  }}
+                  sx={{ color: theme.vars.palette.text.secondary }}
                 />
               </FlexRow>
             </>
           ) : (
-            <Caption color="secondary" sx={{ flex: 1 }}>
+            <Caption color="secondary" className="nt-web-storyboard-strip-node-2ab78b-sx-9">
               Unscened shots
             </Caption>
           )}
 
-          <Caption color="secondary" sx={{ whiteSpace: "nowrap" }}>
+          <Caption color="secondary" className="nt-web-storyboard-strip-node-2ab78b-sx-3">
             {`${group.shots.length} shot${group.shots.length === 1 ? "" : "s"}`}
           </Caption>
           <ToolbarIconButton
@@ -394,12 +348,7 @@ const SceneLaneHeader = memo(
 
         {!collapsed && (
           <Box
-            sx={{
-              position: "relative",
-              height: scene.laneHeight,
-              flexShrink: 0,
-              pointerEvents: "none"
-            }}
+            sx={{ height: scene.laneHeight }} className="nt-web-storyboard-strip-node-2ab78b-sx-10"
           >
             {group.shots.map((shot, col) => {
               const cell = brackets.cells.get(shot.id);
@@ -412,13 +361,7 @@ const SceneLaneHeader = memo(
                     <Box
                     data-bracket-shot-id={shot.id}
                     data-stage-interactive="drag select"
-                    sx={{
-                        position: "absolute",
-                        left,
-                        top: SCENE_LANE_PADDING_Y + SHOT_HEIGHT,
-                        width: SHOT_WIDTH,
-                        pointerEvents: "auto"
-                      }}
+                    sx={{ left, top: SCENE_LANE_PADDING_Y + SHOT_HEIGHT, width: SHOT_WIDTH }} className="nt-web-storyboard-strip-node-2ab78b-sx-11"
                     >
                       {cell ? (
                         <SceneClipBracket cell={cell} overhang={SHOT_GAP / 2} />
@@ -437,20 +380,13 @@ const SceneLaneHeader = memo(
                 // Under the shot node, which clears its still while this plays.
                 <Box
                   key="scene-clip-stage"
-                  sx={{
-                    position: "absolute",
-                    left:
+                  sx={{ left:
                       SCENE_LANE_PADDING_X -
                       LANE_BORDER_OFFSET +
                       group.shots.findIndex(
                         (shot) => shot.id === brackets.stage?.currentShotId
                       ) *
-                        SHOT_PITCH,
-                    top: SCENE_LANE_PADDING_Y - LANE_BORDER_OFFSET,
-                    width: SHOT_WIDTH,
-                    height: SHOT_STILL_HEIGHT,
-                    pointerEvents: "auto"
-                  }}
+                        SHOT_PITCH, top: SCENE_LANE_PADDING_Y - LANE_BORDER_OFFSET, width: SHOT_WIDTH, height: SHOT_STILL_HEIGHT }} className="nt-web-storyboard-strip-node-2ab78b-sx-11"
                 >
                   <SceneClipStage {...brackets.stage} />
                 </Box>
@@ -592,43 +528,25 @@ const StoryboardStripNodeInner = ({
   return (
     <Box
       data-testid={`storyboard-strip-node-${item.storyboardId}`}
-      sx={{ position: "relative", width: "100%", height: "100%" }}
+      className="nt-web-storyboard-strip-node-2ab78b-sx-12"
     >
       <FlexColumn
-        sx={{
-          width: "100%",
-          height: "100%",
-          borderRadius: BORDER_RADIUS.md,
-          bgcolor: theme.vars.palette.background.paper,
-          border: `1px solid ${
+        sx={{ bgcolor: theme.vars.palette.background.paper, border: `1px solid ${
             selected ? theme.vars.palette.primary.main : theme.vars.palette.divider
-          }`,
-          boxShadow: theme.shadows[4],
-          overflow: "hidden",
-          boxSizing: "border-box"
-        }}
+          }`, boxShadow: theme.shadows[4] }} className="nt-web-storyboard-strip-node-2ab78b-sx-13"
       >
         {/* Strip header bar */}
         <FlexRow
-          sx={{
-            height: STRIP_HEADER_HEIGHT,
-            flexShrink: 0,
-            alignItems: "center",
-            gap: SPACING.sm,
-            px: SPACING.lg,
-            borderBottom: `1px solid ${theme.vars.palette.divider}`,
-            bgcolor: `rgb(${theme.vars.palette.common.onBackgroundChannel} / 0.03)`,
-            boxSizing: "border-box"
-          }}
+          sx={{ height: STRIP_HEADER_HEIGHT, borderBottom: `1px solid ${theme.vars.palette.divider}`, bgcolor: `rgb(${theme.vars.palette.common.onBackgroundChannel} / 0.03)` }} className="nt-web-storyboard-strip-node-2ab78b-sx-14"
         >
-          <MovieOutlinedIcon sx={{ fontSize: ICON_SIZE.sm, color: theme.vars.palette.primary.main }} />
-          <Text size="normal" weight={600} lineClamp={1} sx={{ flex: 1 }}>
+          <MovieOutlinedIcon sx={{ color: theme.vars.palette.primary.main }} className="nt-web-storyboard-strip-node-2ab78b-sx-15" />
+          <Text size="normal" weight={600} lineClamp={1} className="nt-web-storyboard-strip-node-2ab78b-sx-9">
             {board?.title || "Storyboard"}
           </Text>
-          <Caption color="secondary" sx={{ whiteSpace: "nowrap" }}>
+          <Caption color="secondary" className="nt-web-storyboard-strip-node-2ab78b-sx-3">
             {`${allGroups.length} scene${allGroups.length === 1 ? "" : "s"} · ${totalShots} shot${totalShots === 1 ? "" : "s"}`}
           </Caption>
-          <FlexRow data-stage-interactive="drag select" sx={{ alignItems: "center", gap: SPACING.xs }}>
+          <FlexRow data-stage-interactive="drag select" align="center" gap={SPACING.xs}>
             {!item.sceneId && (
               <Box
                 component="button"
@@ -637,21 +555,10 @@ const StoryboardStripNodeInner = ({
                   event.stopPropagation();
                   handleAddScene();
                 }}
-                sx={{
-                  border: `1px solid ${theme.vars.palette.divider}`,
-                  borderRadius: BORDER_RADIUS.sm,
-                  bgcolor: "transparent",
-                  color: theme.vars.palette.text.secondary,
-                  px: SPACING.sm,
-                  py: SPACING.micro,
-                  cursor: "pointer",
-                  font: "inherit",
-                  fontSize: "var(--fontSizeSmaller)",
-                  "&:hover": {
+                sx={{ border: `1px solid ${theme.vars.palette.divider}`, color: theme.vars.palette.text.secondary, "&:hover": {
                     color: theme.vars.palette.text.primary,
                     borderColor: theme.vars.palette.primary.main
-                  }
-                }}
+                  } }} className="nt-web-storyboard-strip-node-2ab78b-sx-16"
               >
                 + Scene
               </Box>
@@ -665,21 +572,10 @@ const StoryboardStripNodeInner = ({
                   layout.scenes[layout.scenes.length - 1]?.group.shots.slice(-1)[0]?.id ?? null
                 );
               }}
-              sx={{
-                border: `1px solid ${theme.vars.palette.divider}`,
-                borderRadius: BORDER_RADIUS.sm,
-                bgcolor: "transparent",
-                color: theme.vars.palette.text.secondary,
-                px: SPACING.sm,
-                py: SPACING.micro,
-                cursor: "pointer",
-                font: "inherit",
-                fontSize: "var(--fontSizeSmaller)",
-                "&:hover": {
+              sx={{ border: `1px solid ${theme.vars.palette.divider}`, color: theme.vars.palette.text.secondary, "&:hover": {
                   color: theme.vars.palette.text.primary,
                   borderColor: theme.vars.palette.primary.main
-                }
-              }}
+                } }} className="nt-web-storyboard-strip-node-2ab78b-sx-16"
             >
               + Shot
             </Box>
@@ -698,29 +594,16 @@ const StoryboardStripNodeInner = ({
 
         {/* Scene lanes body (non-blocking for child StoryboardShotNode items) */}
         <FlexColumn
-          sx={{
-            flex: 1,
-            minHeight: 0,
-            p: SPACING.md,
-            gap: SPACING.md,
-            pointerEvents: "none",
-            boxSizing: "border-box"
-          }}
+          className="nt-web-storyboard-strip-node-2ab78b-sx-17"
         >
           {effectiveLoading ? (
-            <FlexRow sx={{ flex: 1, alignItems: "center", justifyContent: "center" }}>
+            <FlexRow className="nt-web-storyboard-strip-node-2ab78b-sx-18">
               <LoadingSpinner size="small" />
             </FlexRow>
           ) : effectiveError ? (
             <FlexRow
               data-stage-interactive="drag select"
-              sx={{
-                flex: 1,
-                alignItems: "center",
-                justifyContent: "center",
-                p: SPACING.md,
-                pointerEvents: "auto"
-              }}
+              className="nt-web-storyboard-strip-node-2ab78b-sx-19"
             >
               <ErrorBanner
                 compact
@@ -730,20 +613,14 @@ const StoryboardStripNodeInner = ({
                   errorText: effectiveError
                 }}
                 onRetry={handleRetryLoad}
-                sx={{ maxWidth: "100%" }}
+                className="nt-web-storyboard-strip-node-2ab78b-sx-20"
               >
                 {effectiveError}
               </ErrorBanner>
             </FlexRow>
           ) : layout.scenes.length === 0 ? (
             <FlexColumn
-              sx={{
-                flex: 1,
-                alignItems: "center",
-                justifyContent: "center",
-                gap: SPACING.sm,
-                p: SPACING.lg
-              }}
+              className="nt-web-storyboard-strip-node-2ab78b-sx-21"
             >
               <Caption color="secondary">
                 {item.sceneId ? "This scene has no shots yet." : "This storyboard has no shots yet."}

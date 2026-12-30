@@ -1,0 +1,9 @@
+@layer nt.editors {
+  .nt-web-timeline-instruments-panel-3d223a-sx-1 {
+    padding: var(--nt-space-md);
+  }
+
+  .nt-web-timeline-instruments-panel-3d223a-sx-2 {
+    min-height: 0;
+  }
+}

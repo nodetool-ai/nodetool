@@ -33,6 +33,7 @@ import {
   orderJobs,
   type ActivityFilter
 } from "./activityItems";
+import "./ActivityPanel.css";
 
 /** Narrowest run row before the list drops a column. */
 const ROW_MIN_WIDTH = 360;
@@ -121,36 +122,27 @@ const ActivityPanel = memo(function ActivityPanel({
 
   return (
     <FlexColumn
-      className="activity-panel"
+      className="activity-panel nt-web-activity-panel-464edb-sx-1"
       fullWidth
       fullHeight
-      sx={{ overflow: "hidden" }}
+     
     >
       <FlexRow
-        sx={{ flex: 1, minHeight: 0, flexWrap: "wrap", alignItems: "stretch" }}
+        className="nt-web-activity-panel-464edb-sx-2"
       >
         <FlexColumn
           component="section"
           aria-label={t("i18n-next31.panels.activity.listLabel")}
           gap={SPACING.sm}
-          sx={{
-            flex: "1 1 360px",
-            minWidth: 0,
-            minHeight: 0,
-            height: "100%",
-            px: SPACING.lg,
-            pt: SPACING.sm,
-            borderRight: 1,
-            borderColor: "divider"
-          }}
+          className="nt-web-activity-panel-464edb-sx-3"
         >
           {counts.all > 0 && (
-            <FlexRow gap={SPACING.xs} sx={{ alignItems: "center" }}>
+            <FlexRow gap={SPACING.xs} align="center">
             <FlexRow
               gap={SPACING.xs}
               role="group"
               aria-label={t("i18n-next31.panels.activity.filterLabel")}
-              sx={{ flex: 1, flexWrap: "wrap" }}
+              className="nt-web-activity-panel-464edb-sx-4"
             >
               {FILTERS.filter(
                 (item) => item.id === "all" || counts[item.id] > 0
@@ -175,9 +167,9 @@ const ActivityPanel = memo(function ActivityPanel({
             )}
             </FlexRow>
           )}
-          <ScrollArea sx={{ flex: 1, minHeight: 0, pb: SPACING.md }}>
+          <ScrollArea className="nt-web-activity-panel-464edb-sx-5">
             {isLoading && allGenerations.length === 0 ? (
-              <FlexColumn align="center" justify="center" sx={{ py: SPACING.xl }}>
+              <FlexColumn align="center" justify="center" className="nt-web-activity-panel-464edb-sx-6">
                 <LoadingSpinner size="small" />
               </FlexColumn>
             ) : counts.all === 0 ? (
@@ -201,7 +193,7 @@ const ActivityPanel = memo(function ActivityPanel({
                       aria-label={t("i18n-next31.panels.activity.runs")}
                     >
                       {visibleJobs.map((job) => (
-                        <Box key={job.id} role="listitem" sx={{ minWidth: 0 }}>
+                        <Box key={job.id} role="listitem" className="nt-web-activity-panel-464edb-sx-7">
                           <JobItem job={job} />
                         </Box>
                       ))}
@@ -224,7 +216,7 @@ const ActivityPanel = memo(function ActivityPanel({
                         <Box
                           key={generation.id}
                           role="listitem"
-                          sx={{ minWidth: 0 }}
+                          className="nt-web-activity-panel-464edb-sx-7"
                         >
                           <GenerationTile generation={generation} now={now} />
                         </Box>
@@ -240,16 +232,16 @@ const ActivityPanel = memo(function ActivityPanel({
         <FlexColumn
           component="section"
           aria-label={t("i18n-next31.panels.activity.details")}
-          sx={{ flex: "1.4 1 420px", minWidth: 0, minHeight: 0, height: "100%" }}
+          className="nt-web-activity-panel-464edb-sx-8"
         >
           <FlexRow
             gap={SPACING.sm}
-            sx={{ alignItems: "center", px: SPACING.lg, pt: SPACING.sm }}
+            className="nt-web-activity-panel-464edb-sx-9"
           >
             <SectionHeader
               size="small"
               title={t("i18n-next31.panels.activity.details")}
-              sx={{ flex: 1 }}
+              className="nt-web-activity-panel-464edb-sx-10"
             />
             <ToggleGroup
               size="small"

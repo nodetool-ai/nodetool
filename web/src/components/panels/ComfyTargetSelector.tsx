@@ -20,6 +20,7 @@ import {
   SPACING,
   TextInput
 } from "../ui_primitives";
+import "./ComfyTargetSelector.css";
 
 const hostOf = (url: string): string => {
   try {
@@ -197,7 +198,7 @@ const TargetMenu: React.FC = () => {
         />
         <FlexRow
           gap={SPACING.sm}
-          sx={{ px: SPACING.md, py: SPACING.sm }}
+          className="nt-web-comfy-target-selector-f28169-sx-1"
           onKeyDown={(event: React.KeyboardEvent) => event.stopPropagation()}
         >
           <TextInput

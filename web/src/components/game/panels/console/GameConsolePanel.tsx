@@ -6,15 +6,13 @@ import { AutoAwesomeOutlinedIcon, ErrorRoundedIcon, InfoOutlinedIcon, WarningRou
 
 import { getGameConsoleStore } from "../../../../stores/game/GameConsoleStore";
 import DockPanelHeader from "../../../dock/DockPanelHeader";
-import {
-  Box, BORDER_RADIUS, Caption, CONTROL, ToolbarDivider, EditorButton, FieldDensityContext, FlexColumn, FlexRow, FONT_SIZE_SANS, ScrollArea,
-  SearchInput, SPACING, TextLink, Tooltip, ToolbarIconButton, TYPOGRAPHY
-} from "../../../ui_primitives";
+import { Box, Caption, ToolbarDivider, EditorButton, FieldDensityContext, FlexColumn, FlexRow, FONT_SIZE_SANS, ScrollArea, SearchInput, SPACING, TextLink, Tooltip, ToolbarIconButton } from "../../../ui_primitives";
 import { gameConsolePrompt } from "../../gameAssistantPrompt";
 import {
   countGameConsoleLevels, filterGameConsoleGroups, GAME_CONSOLE_LEVELS, gameConsoleEntityScene,
   type GameConsoleEntry, type GameConsoleGroup, type GameConsoleLevel
 } from "./gameConsoleModel";
+import "./GameConsolePanel.css";
 
 interface ConsoleDocument {
   readonly scenes: readonly { readonly id: string; readonly entities: readonly { readonly id: string; readonly name?: string }[] }[];
@@ -77,11 +75,11 @@ export default function GameConsolePanel({ gameId, document, liveEntries = NO_EN
       return next;
     });
   };
-  return <FlexColumn sx={{ height: "100%", minHeight: 0 }}>
+  return <FlexColumn className="nt-web-game-console-panel-072121-sx-1">
     <DockPanelHeader title={t("screen_game.console.title")} fill>
       <FieldDensityContext.Provider value="compact">
         <SearchInput value={query} onChange={setQuery} placeholder={t("screen_game.console.filterPlaceholder")} ariaLabel={t("screen_game.console.filterLabel")} size="small"
-          sx={{ flex: 1, minWidth: 0 }} />
+          className="nt-web-game-console-panel-072121-sx-2" />
       </FieldDensityContext.Provider>
       <ToolbarDivider />
       {GAME_CONSOLE_LEVELS.map((level) => {
@@ -90,58 +88,42 @@ export default function GameConsolePanel({ gameId, document, liveEntries = NO_EN
         return <Tooltip key={level} title={on ? t("screen_game.console.hideLevel", { level: label }) : t("screen_game.console.showLevel", { level: label })}>
           <EditorButton aria-pressed={on} aria-label={t("screen_game.console.levelCount", { level: label, count: counts[level] })} onClick={() => toggle(level)}
             startIcon={<LevelIcon level={level} color={on ? levelColor(theme, level) : theme.vars.palette.text.disabled} />}
-            sx={{
-              height: CONTROL.height.sm, px: SPACING.sm, gap: SPACING.xs, color: on ? "text.primary" : "text.disabled",
-              backgroundColor: on ? theme.vars.palette.action.selected : "transparent", fontVariantNumeric: "tabular-nums",
-              "& .MuiButton-startIcon": { m: 0 },
-              "&:hover": { backgroundColor: on ? theme.vars.palette.action.selected : theme.vars.palette.action.hover }
-            }}>{counts[level]}</EditorButton>
+            sx={{ color: on ? "text.primary" : "text.disabled", backgroundColor: on ? theme.vars.palette.action.selected : "transparent", "& .MuiButton-startIcon": { m: 0 }, "&:hover": { backgroundColor: on ? theme.vars.palette.action.selected : theme.vars.palette.action.hover } }} className="nt-web-game-console-panel-072121-sx-3">{counts[level]}</EditorButton>
         </Tooltip>;
       })}
       <ToolbarDivider />
       <EditorButton disabled={stored.length === 0} onClick={() => store.getState().clear()}
-        sx={{ height: CONTROL.height.sm, color: "text.secondary" }}>{t("screen_game.console.clear")}</EditorButton>
+        className="nt-web-game-console-panel-072121-sx-4">{t("screen_game.console.clear")}</EditorButton>
     </DockPanelHeader>
-    <ScrollArea role="log" aria-label={t("screen_game.console.title")} sx={{ flex: 1, minHeight: 0 }}>
+    <ScrollArea role="log" aria-label={t("screen_game.console.title")} className="nt-web-game-console-panel-072121-sx-5">
       {visible.length === 0
-        ? <FlexColumn align="center" gap={SPACING.micro} sx={{ px: SPACING.lg, py: SPACING.xl, textAlign: "center" }}>
+        ? <FlexColumn align="center" gap={SPACING.micro} className="nt-web-game-console-panel-072121-sx-6">
           <Caption size="small" color="secondary">{groups.length === 0 ? t("screen_game.console.noOutput") : t("screen_game.console.noMatches")}</Caption>
           {groups.length === 0 && <Caption color="muted">{t("screen_game.console.emptyDescription")}</Caption>}
         </FlexColumn>
-        : <Box component="ul" aria-label={t("i18n-next101.game.console.linesAria")} sx={{ listStyle: "none", m: 0, p: 0 }}>
+        : <Box component="ul" aria-label={t("i18n-next101.game.console.linesAria")} className="nt-web-game-console-panel-072121-sx-7">
           {visible.map((group) => {
             const name = group.entityId ? entityNames.get(JSON.stringify([gameConsoleEntityScene(document, group.entityId, group.sceneId), group.entityId])) : undefined;
             const sceneId = group.entityId ? gameConsoleEntityScene(document, group.entityId, group.sceneId) : undefined;
             const ticks = tickLabel(group, t);
             return <FlexRow key={group.id} component="li" gap={SPACING.sm} align="flex-start" data-level={group.level}
-              sx={{
-                minHeight: CONTROL.height.sm, boxSizing: "border-box", px: SPACING.md, py: SPACING.xs,
-                borderBottom: `1px solid ${theme.vars.palette.divider}`,
-                "&:hover": { backgroundColor: theme.vars.palette.action.hover },
-                "& .console-ask": { opacity: 0 },
-                "&:hover .console-ask, &:focus-within .console-ask": { opacity: 1 }
-              }}>
+              sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}`, "&:hover": { backgroundColor: theme.vars.palette.action.hover } }} className="nt-web-game-console-panel-072121-sx-8">
               <Box component="span" role="img" aria-label={t(`screen_game.console.levels.${group.level}`)}
-                sx={{ display: "flex", alignItems: "center", height: "1.5em", ...TYPOGRAPHY.mono.code }}>
+                className="nt-web-game-console-panel-072121-sx-9">
                 <LevelIcon level={group.level} color={levelColor(theme, group.level)} />
               </Box>
-              <Box component="span" id={`${lineId}-${group.id}`} sx={{
-                ...TYPOGRAPHY.mono.code, flex: 1, minWidth: 0, color: "text.primary", overflowWrap: "anywhere", whiteSpace: "pre-wrap"
-              }}>{group.message}</Box>
-              <FlexRow gap={SPACING.sm} align="center" sx={{ flexShrink: 0, minHeight: "1.5em", ...TYPOGRAPHY.mono.code }}>
-                {group.count > 1 && <Caption component="span" color="secondary" aria-label={t("screen_game.console.repeated", { count: group.count })} sx={{
-                  px: SPACING.xs, borderRadius: BORDER_RADIUS.pill, backgroundColor: theme.vars.palette.action.selected,
-                  fontVariantNumeric: "tabular-nums"
-                }}>{`×${group.count}`}</Caption>}
+              <Box component="span" id={`${lineId}-${group.id}`} className="nt-web-game-console-panel-072121-sx-10">{group.message}</Box>
+              <FlexRow gap={SPACING.sm} align="center" className="nt-web-game-console-panel-072121-sx-11">
+                {group.count > 1 && <Caption component="span" color="secondary" aria-label={t("screen_game.console.repeated", { count: group.count })} sx={{ backgroundColor: theme.vars.palette.action.selected }} className="nt-web-game-console-panel-072121-sx-12">{`×${group.count}`}</Caption>}
                 {group.entityId && (sceneId
                   ? <TextLink asButton onClick={() => onSelectEntity(sceneId, group.entityId ?? "")} aria-label={t("screen_game.console.selectEntity", { name: name || group.entityId })}>
                     <Caption component="span" color="inherit">{name || group.entityId}</Caption></TextLink>
                   : <Caption component="span" color="muted">{group.entityId}</Caption>)}
-                {ticks && <Caption component="span" color="muted" sx={{ fontVariantNumeric: "tabular-nums" }}>{ticks}</Caption>}
-                <ToolbarIconButton className="console-ask" icon={<AutoAwesomeOutlinedIcon sx={{ fontSize: FONT_SIZE_SANS.body }} />}
+                {ticks && <Caption component="span" color="muted" className="nt-web-game-console-panel-072121-sx-13">{ticks}</Caption>}
+                <ToolbarIconButton className="console-ask nt-web-game-console-panel-072121-sx-14" icon={<AutoAwesomeOutlinedIcon className="nt-web-game-console-panel-072121-sx-15" />}
                   tooltip={t("screen_game.console.askAssistant")} aria-describedby={`${lineId}-${group.id}`}
                   onClick={() => onAskAssistant(gameConsolePrompt(group, name))}
-                  sx={{ p: SPACING.micro, my: -SPACING.micro }} />
+                  sx={{ my: -SPACING.micro }} />
               </FlexRow>
             </FlexRow>;
           })}

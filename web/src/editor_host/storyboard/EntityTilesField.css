@@ -1,0 +1,16 @@
+@layer nt.editors {
+  .nt-web-entity-tiles-field-66237d-sx-1 {
+    aspect-ratio: 3 / 4;
+    color: var(--nt-color-text-disabled);
+  }
+
+  .nt-web-entity-tiles-field-66237d-sx-2 {
+    justify-content: space-between;
+  }
+
+  .nt-web-entity-tiles-field-66237d-sx-3 {
+    padding: var(--nt-space-md);
+    width: 28rem;
+    max-width: 100%;
+  }
+}

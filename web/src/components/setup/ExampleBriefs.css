@@ -1,0 +1,19 @@
+@layer nt.editors {
+  .nt-web-example-briefs-84653b-sx-1 {
+    font-size: var(--nt-font-size-body);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-sans);
+    line-height: 1.45;
+    color: var(--nt-color-text-secondary);
+    height: auto;
+    padding-block: var(--nt-space-sm);
+    justify-content: flex-start;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    max-width: 100%;
+  }
+  .nt-web-example-briefs-84653b-sx-1:hover {
+    color: var(--nt-color-text);
+  }
+}

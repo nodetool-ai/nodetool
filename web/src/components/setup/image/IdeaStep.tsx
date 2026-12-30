@@ -41,6 +41,7 @@ import type { AlternativeEntry } from "../AlternativesColumn";
 import type { UploadFirstLayerResult } from "../../../editor_host/sketch/hooks/useUploadFirstLayer";
 import { readEntityIds, readReferences } from "./setupContext";
 import { ModelListState, type LookStepControls } from "./LookStep";
+import "./IdeaStep.css";
 
 /**
  * Three briefs that read like something a person would type. The storyboard
@@ -135,15 +136,10 @@ const IdeaStepInternal: React.FC<IdeaStepProps> = ({
 
   return (
     <Box
-      sx={{
-        display: "grid",
-        gridTemplateColumns: {
+      sx={{ gridTemplateColumns: {
           xs: "1fr",
           md: "minmax(0, 2fr) minmax(240px, 1fr)"
-        },
-        gap: GAP.spacious,
-        alignItems: "start"
-      }}
+        } }} className="nt-web-idea-step-f86020-sx-1"
     >
       <FlexColumn gap={GAP.comfortable}>
         <FlexColumn gap={GAP.tight}>
@@ -215,7 +211,7 @@ const IdeaStepInternal: React.FC<IdeaStepProps> = ({
                       locator={reference.uri}
                       kind="image"
                       caption={reference.name}
-                      sx={{ width: "100%" }}
+                      className="nt-web-idea-step-f86020-sx-2"
                     >
                       <ResponsiveImage
                         locator={reference.uri}

@@ -302,7 +302,7 @@ const ImageToVideoPanel: React.FC<ImageToVideoPanelProps> = ({ clipId }) => {
       open={open}
       onToggle={setOpen}
     >
-      <FlexColumn gap={SPACING.sm} sx={{ p: SPACING.md }}>
+      <FlexColumn gap={SPACING.sm} padding={SPACING.md}>
         {!assetId ? (
           <EmptyState
             variant="empty"

@@ -21,6 +21,7 @@ import {
   getSpacingPx,
   reducedMotion
 } from "../../components/ui_primitives";
+import "./DocumentTitleHeader.css";
 
 const MARKDOWN_EXTENSION_PATTERN = /(\.(?:md|markdown))$/i;
 const DEFAULT_EXTENSION = ".md";
@@ -184,15 +185,8 @@ export const DocumentTitleHeader = ({
 
   return (
     <Box
-      className="doc-title-header"
-      sx={{
-        flexShrink: 0,
-        width: "100%",
-        boxSizing: "border-box",
-        padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.sm)}`,
-        borderBottom: `1px solid ${theme.vars.palette.divider}`,
-        backgroundColor: theme.vars.palette.background.paper
-      }}
+      className="doc-title-header nt-web-document-title-header-d2e653-sx-1"
+      sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.paper }}
     >
       <InlineEditableText
         value={stem}
@@ -270,10 +264,7 @@ export const DocumentTitleHeader = ({
         <Caption
           role="alert"
           color="error"
-          sx={{
-            display: "block",
-            padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.sm)} 0`
-          }}
+          className="nt-web-document-title-header-d2e653-sx-2"
         >
           {validationError}
         </Caption>

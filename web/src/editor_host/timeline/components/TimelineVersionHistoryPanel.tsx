@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * TimelineVersionHistoryPanel
  *
@@ -15,9 +14,6 @@
  * diff, and the metadata plus a restore is what the history is for.
  */
 
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import React, { memo, useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -35,26 +31,8 @@ import {
 import { relativeTime } from "../../../utils/formatDateAndTime";
 import { notifyMutationError } from "../../../utils/notifyMutationError";
 import ErrorBanner from "../../../components/support/ErrorBanner";
-import {
-  AlertBanner,
-  Button,
-  Caption,
-  Chip,
-  Dialog,
-  EditorButton,
-  EmptyState,
-  FlexColumn,
-  FlexRow,
-  LoadingSpinner,
-  ScrollArea,
-  Text,
-  TextInput,
-  BORDER_RADIUS,
-  MOTION,
-  SPACING,
-  getSpacingPx,
-  PanelHeader
-} from "../../../components/ui_primitives";
+import { AlertBanner, Button, Caption, Chip, Dialog, EditorButton, EmptyState, FlexColumn, FlexRow, LoadingSpinner, ScrollArea, Text, TextInput, SPACING, PanelHeader } from "../../../components/ui_primitives";
+import "./TimelineVersionHistoryPanel.css";
 
 const hasTimelineDocumentChanged = (
   next: TimelineStoreState,
@@ -83,26 +61,6 @@ const SAVE_TYPE_COLOR = {
   autosave: "default",
   restore: "info"
 } satisfies Record<TimelineVersionSaveType, "primary" | "default" | "info">;
-
-const listStyles = (theme: Theme) =>
-  css({
-    ".version-row": {
-      padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.lg)}`,
-      borderBottom: `1px solid ${theme.vars.palette.divider}`,
-      transition: MOTION.background,
-      "&:hover": {
-        backgroundColor: theme.vars.palette.action.hover
-      },
-      "&:hover .version-actions, &:focus-within .version-actions": {
-        opacity: 1
-      }
-    },
-    ".version-actions": {
-      opacity: 0,
-      transition: MOTION.fast,
-      borderRadius: BORDER_RADIUS.sm
-    }
-  });
 
 interface VersionRowProps {
   version: TimelineVersionListItem;
@@ -141,10 +99,10 @@ const VersionRow: React.FC<VersionRowProps> = memo(
             </Text>
           ) : null}
           <FlexRow
-            className="version-actions"
+            className="version-actions nt-web-timeline-version-history-panel-a1ca93-sx-1"
             gap={0.5}
             align="center"
-            sx={{ marginLeft: "auto" }}
+           
           >
             <EditorButton
               density="compact"
@@ -161,7 +119,7 @@ const VersionRow: React.FC<VersionRowProps> = memo(
               disabled={busy}
               onClick={handleDelete}
               aria-label={t("i18n-next3.timeline.history.deleteVersionLabel", { version: version.version })}
-              sx={{ color: "text.secondary" }}
+              className="nt-web-timeline-version-history-panel-a1ca93-sx-2"
             >
               {t("i18n-next3.timeline.history.delete")}
             </EditorButton>
@@ -189,7 +147,6 @@ export const TimelineVersionHistoryPanel: React.FC<
   TimelineVersionHistoryPanelProps
 > = ({ sequenceId }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const store = useTimelineStoreApi();
   const {
     versions,
@@ -353,7 +310,7 @@ export const TimelineVersionHistoryPanel: React.FC<
   );
 
   return (
-    <FlexColumn fullWidth fullHeight sx={{ minHeight: 0, overflow: "hidden" }}>
+    <FlexColumn fullWidth fullHeight className="nt-web-timeline-version-history-panel-a1ca93-sx-3">
       <PanelHeader
         title={t("i18n-next3.timeline.history.title")}
         count={ordered.length}
@@ -387,13 +344,13 @@ export const TimelineVersionHistoryPanel: React.FC<
         </AlertBanner>
       )}
 
-      <ScrollArea css={listStyles(theme)} sx={{ flex: 1, minHeight: 0 }}>
+      <ScrollArea className="nt-web-timeline-version-history-panel-a1ca93-sx-4 nt-web-timeline-version-history-panel-a1ca93-list-styles">
         {isLoading ? (
-          <FlexColumn align="center" justify="center" sx={{ py: 4 }}>
+          <FlexColumn align="center" justify="center" className="nt-web-timeline-version-history-panel-a1ca93-sx-5">
             <LoadingSpinner size="small" text={t("i18n-next3.timeline.history.loading")} />
           </FlexColumn>
         ) : error ? (
-          <FlexColumn gap={0.5} sx={{ p: 2 }}>
+          <FlexColumn gap={0.5} className="nt-web-timeline-version-history-panel-a1ca93-sx-6">
             <ErrorBanner
               title={t("i18n-next3.timeline.history.loadError")}
               report={{
@@ -406,7 +363,7 @@ export const TimelineVersionHistoryPanel: React.FC<
             </ErrorBanner>
           </FlexColumn>
         ) : ordered.length === 0 ? (
-          <FlexColumn align="center" sx={{ py: 4, px: 2 }}>
+          <FlexColumn align="center" className="nt-web-timeline-version-history-panel-a1ca93-sx-7">
             <EmptyState
               title={t("i18n-next3.timeline.history.emptyTitle")}
               description={t("i18n-next3.timeline.history.emptyDescription")}

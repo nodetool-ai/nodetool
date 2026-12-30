@@ -1,0 +1,7 @@
+@layer nt.editors {
+  .nt-web-document-side-panel-03d65b-sx-1 {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+}

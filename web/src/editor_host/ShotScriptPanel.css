@@ -1,0 +1,10 @@
+@layer nt.editors {
+  .nt-web-shot-script-panel-d749a7-sx-1 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-shot-script-panel-d749a7-sx-2 {
+    flex: 1;
+    min-width: 0;
+  }
+}

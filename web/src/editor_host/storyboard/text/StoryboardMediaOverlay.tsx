@@ -12,8 +12,9 @@ import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext
 import { useTheme } from "@mui/material/styles";
 import type { StoryboardMarkdownResult } from "@nodetool-ai/protocol";
 
-import { Box, ResponsiveImage, BORDER_RADIUS } from "../../../components/ui_primitives";
+import { Box, ResponsiveImage } from "../../../components/ui_primitives";
 import { STILL_THUMB_HEIGHT, STILL_THUMB_WIDTH } from "./storyboardTextStyles";
+import "./StoryboardMediaOverlay.css";
 
 interface StoryboardMediaOverlayProps {
   result: StoryboardMarkdownResult | null;
@@ -84,16 +85,7 @@ const StoryboardMediaOverlay: React.FC<StoryboardMediaOverlayProps> = ({ result 
         <Box
           key={`${item.line}:${item.uri}`}
           aria-hidden
-          sx={{
-            position: "absolute",
-            top: item.top,
-            left: item.left,
-            width: theme.spacing(STILL_THUMB_WIDTH),
-            height: theme.spacing(STILL_THUMB_HEIGHT - 1),
-            pointerEvents: "none",
-            borderRadius: BORDER_RADIUS.md,
-            overflow: "hidden"
-          }}
+          sx={{ top: item.top, left: item.left, width: theme.spacing(STILL_THUMB_WIDTH), height: theme.spacing(STILL_THUMB_HEIGHT - 1) }} className="nt-web-storyboard-media-overlay-37a568-sx-1"
         >
           <ResponsiveImage locator={item.uri} preferThumbnail alt={t("storyboardText.stillOf", { shot: item.shot })} fit="cover" aspectRatio="16 / 9" showSkeleton />
         </Box>

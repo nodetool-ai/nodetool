@@ -17,6 +17,7 @@ import {
   isChromeExtensionProvider,
   openBrowserExtensionSettings
 } from "../../../lib/chromeExtensionProvider";
+import "./PromptExtensionBanner.css";
 
 export function usePromptExtensionAlerts(selectedProvider: string | null) {
   const needsExtensionCheck =
@@ -71,7 +72,7 @@ const PromptExtensionBanner = ({
               {t("screens4_6.settings.sidebar.items.browserExtension")}
             </EditorButton>
           }
-          sx={{ alignItems: "center" }}
+          className="nt-web-prompt-extension-banner-f0ea7b-sx-1"
         >
           {t("i18n-next7.chromeExtension.notConnected")}
         </AlertBanner>
@@ -99,7 +100,7 @@ const PromptExtensionBanner = ({
                     })}
             </EditorButton>
           }
-          sx={{ alignItems: "center" }}
+          className="nt-web-prompt-extension-banner-f0ea7b-sx-1"
         >
           {extensionMismatch === "host_outdated"
             ? t("i18n-next7.chromeExtension.hostOutdated", {

@@ -1,0 +1,11 @@
+@layer nt.editors {
+  .nt-web-game-editor-10d293-sx-1 {
+    margin-inline: var(--nt-space-md);
+    margin-block: var(--nt-space-xs);
+  }
+
+  .nt-web-game-editor-10d293-sx-2 {
+    padding-inline: var(--nt-space-md);
+    padding-block: var(--nt-space-xs);
+  }
+}

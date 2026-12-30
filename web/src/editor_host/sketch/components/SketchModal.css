@@ -1,0 +1,117 @@
+@layer nt.editors {
+  .nt-web-sketch-modal-9cb297-sx-1 {
+    font-weight: 500;
+    margin-right: auto;
+  }
+
+  .nt-web-sketch-modal-9cb297-sx-2 {
+    row-gap: var(--nt-space-xs);
+  }
+
+  .nt-web-sketch-modal-9cb297-sx-3 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-sketch-modal-9cb297-sx-4 {
+    column-gap: var(--nt-space-xxxl);
+    row-gap: var(--nt-space-xl);
+    padding-block: var(--nt-space-micro);
+    padding-left: var(--nt-space-xs);
+    margin-left: var(--nt-space-micro);
+    min-width: 0;
+  }
+
+  .nt-web-sketch-modal-9cb297-sx-5 {
+    gap: var(--nt-space-micro);
+  }
+
+  .nt-web-sketch-modal-9cb297-sx-6 {
+    padding-inline: var(--nt-space-lg);
+    padding-block: var(--nt-space-md);
+  }
+
+  .nt-web-sketch-modal-9cb297-sx-7 {
+    margin-top: var(--nt-space-micro);
+  }
+
+  .nt-web-sketch-modal-9cb297-sx-8 {
+    color: var(--nt-color-warning);
+    white-space: nowrap;
+  }
+
+  .nt-web-sketch-modal-9cb297-sx-9 {
+    color: var(--nt-color-error);
+    --nt-icon-size: var(--nt-icon-size-sm);
+  }
+
+  .nt-web-sketch-modal-9cb297-sx-10 {
+    flex: 1;
+    position: relative;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .nt-web-sketch-modal-9cb297-sx-11 {
+    position: absolute;
+    inset: 0;
+  }
+
+  .nt-web-sketch-modal-9cb297-sx-12 {
+    position: absolute;
+    top: max(48px, 9vh);
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(920px, calc(100% - 24px));
+    height: 80vh;
+    max-height: 80vh;
+    border-radius: var(--nt-radius-xs);
+    overflow: hidden;
+  }
+
+  .nt-web-sketch-modal-9cb297-sx-13 {
+    padding-inline: var(--nt-space-sm);
+    padding-block: var(--nt-space-xs);
+    flex-shrink: 0;
+  }
+
+  .nt-web-sketch-modal-9cb297-sx-14 {
+    font-weight: 600;
+  }
+
+  .nt-web-sketch-modal-9cb297-sx-15 {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .nt-web-sketch-modal-9cb297-sx-16 {
+    flex-shrink: 0;
+    padding-inline: var(--nt-space-sm);
+    padding-top: var(--nt-space-xs);
+  }
+
+  .nt-web-sketch-modal-9cb297-sx-17 {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    padding-inline: var(--nt-space-sm);
+    padding-bottom: var(--nt-space-sm);
+    padding-top: var(--nt-space-xs);
+  }
+
+  .nt-web-sketch-modal-9cb297-sx-18 {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    padding-block: 0;
+  }
+
+  .nt-web-sketch-modal-9cb297-sx-19 {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding-block: 0;
+  }
+}

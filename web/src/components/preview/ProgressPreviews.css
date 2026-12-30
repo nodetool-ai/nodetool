@@ -1,0 +1,15 @@
+@layer nt.editors {
+  .nt-web-progress-previews-2dde7f-sx-1 {
+    padding: var(--nt-space-xl);
+    min-width: 0;
+  }
+
+  .nt-web-progress-previews-2dde7f-sx-2 {
+    padding: var(--nt-space-xxl);
+    min-height: 100vh;
+  }
+
+  .nt-web-progress-previews-2dde7f-sx-3 > * {
+    flex: 1;
+  }
+}

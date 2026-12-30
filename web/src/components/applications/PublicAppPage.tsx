@@ -36,6 +36,7 @@ import {
   createPublicAppSession,
   fetchPublicApplication
 } from "./publicAppClient";
+import "./PublicAppPage.css";
 
 /** Re-mint with a margin, so a session never lapses between two runs. */
 const SESSION_REFRESH_MS = (APP_DEPLOYMENT_SESSION_TTL_SECONDS - 300) * 1000;
@@ -78,7 +79,7 @@ const Unavailable: React.FC = () => {
     align="center"
     justify="center"
     gap={SPACING.md}
-    sx={{ height: "100vh", px: SPACING.lg }}
+    className="nt-web-public-app-page-2ef50e-sx-1"
   >
     <EmptyState
       variant="error"
@@ -97,7 +98,7 @@ const Updated: React.FC = () => {
     align="center"
     justify="center"
     gap={SPACING.md}
-    sx={{ height: "100vh", px: SPACING.lg }}
+    className="nt-web-public-app-page-2ef50e-sx-1"
   >
     <EmptyState
       variant="empty"
@@ -207,7 +208,7 @@ const PublicAppPage: React.FC = () => {
 
   if (isLoading) {
     return (
-      <FlexColumn align="center" justify="center" sx={{ height: "100vh" }}>
+      <FlexColumn align="center" justify="center" className="nt-web-public-app-page-2ef50e-sx-2">
         <LoadingSpinner size="large" text={t("screen_apps.common.loadingApp")} />
       </FlexColumn>
     );
@@ -225,7 +226,7 @@ const PublicAppPage: React.FC = () => {
         align="center"
         justify="center"
         gap={SPACING.md}
-        sx={{ height: "100vh", px: SPACING.lg }}
+        className="nt-web-public-app-page-2ef50e-sx-1"
       >
         <EmptyState
           variant="empty"
@@ -237,8 +238,8 @@ const PublicAppPage: React.FC = () => {
   }
 
   return (
-    <FlexColumn gap={0} fullWidth sx={{ height: "100vh", minHeight: 0 }}>
-      <FlexColumn gap={0} sx={{ px: SPACING.lg, py: SPACING.md }}>
+    <FlexColumn gap={0} fullWidth className="nt-web-public-app-page-2ef50e-sx-3">
+      <FlexColumn gap={0} className="nt-web-public-app-page-2ef50e-sx-4">
         <Text component="h1" size="big">
           {app.name}
         </Text>

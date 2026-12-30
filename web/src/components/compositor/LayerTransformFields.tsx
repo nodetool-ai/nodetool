@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * LayerTransformFields — numeric transform controls for the selected layer.
  *
@@ -7,37 +6,18 @@
  * canvas write the same transform.
  */
 
-import React, { memo, useCallback, useMemo } from "react";
+import React, { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
 import { Caption, FlexColumn, FlexRow } from "../ui_primitives";
 import NumberInput from "../inputs/NumberInput";
 import type { LayerTransform2D } from "./types";
+import "./LayerTransformFields.css";
 
 const DEG = 180 / Math.PI;
 
 /** Round to 2 decimals for display so scale fields don't show raw float noise. */
 const round2 = (v: number): number => Math.round(v * 100) / 100;
-
-const styles = (theme: Theme) =>
-  css({
-    "&.transform-fields": {
-      gap: theme.spacing(0.5)
-    },
-    ".field": {
-      flex: 1,
-      minWidth: 0
-    },
-    ".field-label": {
-      color: theme.vars.palette.text.secondary,
-      fontFamily: theme.fontFamily2,
-      fontSize: theme.fontSizeSmaller,
-      marginBottom: 2
-    }
-  });
 
 interface LayerTransformFieldsProps {
   transform: LayerTransform2D;
@@ -49,9 +29,6 @@ const LayerTransformFieldsInner: React.FC<LayerTransformFieldsProps> = ({
   onChange
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
-
   const patch = useCallback(
     (next: Partial<LayerTransform2D>, complete: boolean) =>
       onChange({ ...transform, ...next }, complete),
@@ -87,7 +64,7 @@ const LayerTransformFieldsInner: React.FC<LayerTransformFieldsProps> = ({
   );
 
   return (
-    <FlexColumn css={cssStyles} className="transform-fields">
+    <FlexColumn className="transform-fields nt-web-layer-transform-fields-1f2612-styles">
       <Caption>{t("screen_sketch.compositor.transform")}</Caption>
       <FlexRow gap={0.5}>
         {field("X", "x", Math.round(transform.x), (v) => ({ x: v }))}

@@ -11,6 +11,7 @@ import {
   LoadingSpinner,
   SPACING
 } from "../ui_primitives";
+import "./LegacyAppRedirect.css";
 
 /**
  * Resolves the app that binds a workflow, by scanning the user's apps for an
@@ -65,7 +66,7 @@ const LegacyAppRedirect = () => {
 
   if (isLoading) {
     return (
-      <FlexColumn align="center" justify="center" sx={{ height: "100vh" }}>
+      <FlexColumn align="center" justify="center" className="nt-web-legacy-app-redirect-446729-sx-1">
         <LoadingSpinner size="large" text={t("screen_apps.legacy.loading")} />
       </FlexColumn>
     );
@@ -77,7 +78,7 @@ const LegacyAppRedirect = () => {
         align="center"
         justify="center"
         gap={SPACING.md}
-        sx={{ height: "100vh", px: SPACING.lg }}
+        className="nt-web-legacy-app-redirect-446729-sx-2"
       >
         <EmptyState
           variant="error"

@@ -16,17 +16,7 @@ import { useTranslation } from "react-i18next";
 import { GraphicEqIcon, CleaningServicesIcon, UploadFileIcon, EditNoteIcon, EditOutlinedIcon, CheckIcon } from "@nodetool-ai/ui/icons";
 import { useShallow } from "zustand/react/shallow";
 
-import {
-  Panel,
-  FlexColumn,
-  FlexRow,
-  Text,
-  Caption,
-  EditorButton,
-  ToolbarIconButton,
-  SPACING,
-  ICON_SIZE
-} from "../../../components/ui_primitives";
+import { Panel, FlexColumn, FlexRow, Text, Caption, EditorButton, ToolbarIconButton, SPACING } from "../../../components/ui_primitives";
 
 import {
   useTimelineStore,
@@ -42,6 +32,7 @@ import {
   TranscriptEditor,
   type TranscriptEditorMode
 } from "@nodetool-ai/timeline-editor/transcript";
+import "./TranscriptPanel.css";
 
 interface TranscriptPanelProps {
   /** An extra control at the end of the header actions. */
@@ -121,12 +112,7 @@ export const TranscriptPanel: React.FC<TranscriptPanelProps> = memo(({ headerAct
       data-testid="transcript-panel"
       background="default"
       bordered={false}
-      sx={{
-        height: "100%",
-        minHeight: 0,
-        display: "flex",
-        flexDirection: "column"
-      }}
+      className="nt-web-transcript-panel-a40b76-sx-1"
     >
       <input
         ref={fileInputRef}
@@ -139,20 +125,20 @@ export const TranscriptPanel: React.FC<TranscriptPanelProps> = memo(({ headerAct
           if (file) void onImportFile(file);
         }}
       />
-      <FlexColumn gap={SPACING.md} sx={{ p: 0.5, flex: 1, minHeight: 0 }}>
+      <FlexColumn gap={SPACING.md} className="nt-web-transcript-panel-a40b76-sx-2">
         <FlexRow gap={SPACING.xs} align="center">
-          <GraphicEqIcon sx={{ fontSize: ICON_SIZE.sm, color: "primary.main" }} />
-          <Text size="smaller" sx={{ letterSpacing: "0.1em" }}>
+          <GraphicEqIcon className="nt-web-transcript-panel-a40b76-sx-3" />
+          <Text size="smaller" className="nt-web-transcript-panel-a40b76-sx-4">
             {t("i18n-next65.timeline.transcript.transcriptLabel")}
           </Text>
         </FlexRow>
 
         <FlexRow align="center" justify="space-between">
           <FlexRow gap={SPACING.xs} align="baseline">
-            <Text size="smaller" sx={{ letterSpacing: "0.08em" }}>
+            <Text size="smaller" className="nt-web-transcript-panel-a40b76-sx-5">
               {t("i18n-next65.timeline.transcript.wordsLabel")}
             </Text>
-            <Caption sx={{ color: "text.disabled" }}>
+            <Caption className="nt-web-transcript-panel-a40b76-sx-6">
               {t("i18n-next65.timeline.transcript.paragraphs", {
                 count: segments.length
               })}

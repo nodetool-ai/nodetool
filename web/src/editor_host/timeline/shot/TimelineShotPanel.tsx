@@ -59,6 +59,7 @@ import TimelineShotForm from "../components/shot/TimelineShotForm";
 import DerivedShotSection from "../components/shot/DerivedShotSection";
 import ShotBlockoutSection from "../components/shot/ShotBlockoutSection";
 import { useShotBlockout } from "../hooks/useShotBlockout";
+import "./TimelineShotPanel.css";
 
 /** Whether a clip plays a storyboard shot's take. */
 export const isShotClip = (
@@ -240,7 +241,7 @@ const ShotContent = memo(({ clip, boardId, shot }: ShotContentProps) => {
           open={takesOpen}
           onToggle={setTakesOpen}
         >
-          <FlexColumn gap={SPACING.sm} sx={{ py: SPACING.sm }}>
+          <FlexColumn gap={SPACING.sm} className="nt-web-timeline-shot-panel-4b788e-sx-1">
             {(shot.clip_versions?.length ?? 0) === 0 && !shot.clip && (
               <Caption color="secondary">
                 {t("batch2_28.panel.noTakes")}
@@ -297,7 +298,7 @@ const ShotContent = memo(({ clip, boardId, shot }: ShotContentProps) => {
               open={blockoutOpen}
               onToggle={setBlockoutOpen}
             >
-              <FlexColumn sx={{ py: SPACING.sm }}>
+              <FlexColumn className="nt-web-timeline-shot-panel-4b788e-sx-1">
                 <ShotBlockoutSection
                   clip={clip}
                   boardId={boardId}
@@ -321,7 +322,7 @@ const ShotContent = memo(({ clip, boardId, shot }: ShotContentProps) => {
           open={formOpen}
           onToggle={setFormOpen}
         >
-          <FlexColumn sx={{ py: SPACING.sm }}>
+          <FlexColumn className="nt-web-timeline-shot-panel-4b788e-sx-1">
             <TimelineShotForm boardId={boardId} shot={shot} />
           </FlexColumn>
         </CollapsibleSection>
@@ -339,7 +340,7 @@ const ShotContent = memo(({ clip, boardId, shot }: ShotContentProps) => {
               open={deriveOpen}
               onToggle={setDeriveOpen}
             >
-              <FlexColumn sx={{ py: SPACING.sm }}>
+              <FlexColumn className="nt-web-timeline-shot-panel-4b788e-sx-1">
                 <DerivedShotSection clipId={clip.id} />
               </FlexColumn>
             </CollapsibleSection>

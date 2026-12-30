@@ -22,6 +22,7 @@ import { AlternativesColumn } from "../AlternativesColumn";
 import type { AlternativeEntry } from "../AlternativesColumn";
 import ReportBugButton from "../../support/ReportBugButton";
 import { APP_EXAMPLE_BRIEF_IDS } from "./appSetupModel";
+import "./IdeaStep.css";
 
 export interface AppIdeaStepProps {
   brief: string;
@@ -81,15 +82,10 @@ const IdeaStepInternal: React.FC<AppIdeaStepProps> = ({
 
   return (
     <Box
-      sx={{
-        display: "grid",
-        gridTemplateColumns: {
+      sx={{ gridTemplateColumns: {
           xs: "1fr",
           md: "minmax(0, 2fr) minmax(240px, 1fr)"
-        },
-        gap: GAP.spacious,
-        alignItems: "start"
-      }}
+        } }} className="nt-web-idea-step-324e63-sx-1"
     >
       <FlexColumn gap={GAP.comfortable}>
         <FlexColumn gap={GAP.tight}>

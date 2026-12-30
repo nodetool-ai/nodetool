@@ -1,0 +1,23 @@
+@layer nt.editors {
+  .nt-web-asset-type-filter-bar-78c028-sx-1 {
+    margin-left: var(--nt-space-xs);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-asset-type-filter-bar-78c028-sx-2 {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+  }
+
+  .nt-web-asset-type-filter-bar-78c028-sx-3 {
+    padding-inline: var(--nt-space-md);
+    padding-top: var(--nt-space-sm);
+    padding-bottom: 0;
+    flex-shrink: 0;
+  }
+
+  .nt-web-asset-type-filter-bar-78c028-sx-4 {
+    margin-left: auto;
+  }
+}

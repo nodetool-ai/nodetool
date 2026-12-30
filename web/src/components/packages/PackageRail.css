@@ -1,0 +1,21 @@
+@layer nt.editors {
+  .nt-web-package-rail-ed7bb3-sx-1 {
+    display: flex;
+    gap: var(--nt-space-xs);
+    min-width: 0;
+  }
+
+  .nt-web-package-rail-ed7bb3-sx-2 {
+    position: absolute;
+    left: 4px;
+    top: 9px;
+    bottom: 9px;
+    width: 3px;
+    border-radius: var(--nt-radius-sm);
+    background-color: var(--nt-color-primary);
+  }
+
+  .nt-web-package-rail-ed7bb3-sx-3 {
+    min-width: 0;
+  }
+}

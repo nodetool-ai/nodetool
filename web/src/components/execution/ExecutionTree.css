@@ -1,0 +1,10 @@
+@layer nt.editors {
+  .nt-web-execution-tree-f2a1d9-sx-1 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-execution-tree-f2a1d9-sx-2 {
+    background-color: var(--nt-color-action-disabled);
+  }
+}

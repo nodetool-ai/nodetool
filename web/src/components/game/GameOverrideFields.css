@@ -1,0 +1,16 @@
+@layer nt.editors {
+  .nt-web-game-override-fields-bc6359-sx-1 {
+    padding-block: var(--nt-space-xs);
+  }
+
+  .nt-web-game-override-fields-bc6359-sx-2 {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .nt-web-game-override-fields-bc6359-sx-3 {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}

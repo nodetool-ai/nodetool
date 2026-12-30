@@ -1,0 +1,17 @@
+@layer nt.editors {
+  .nt-web-asset-list-view-09992f-sx-1 {
+    font-size: var(--nt-icon-size-sm);
+    color: var(--nt-color-text-secondary);
+    transition: transform var(--nt-motion-fast) ease;
+  }
+
+  .nt-web-asset-list-view-09992f-sx-2 {
+    font-size: var(--nt-icon-size-sm);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-asset-list-view-09992f-sx-1 {
+      transition: none;
+    }
+  }
+}

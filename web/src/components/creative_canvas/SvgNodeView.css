@@ -1,0 +1,56 @@
+@layer nt.editors {
+  .nt-web-svg-node-view-ca7dd1-sx-1 {
+    position: relative;
+    width: 100%;
+    height: 100%;
+  }
+
+  .nt-web-svg-node-view-ca7dd1-sx-2 {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    border-radius: var(--nt-radius-md);
+    box-sizing: border-box;
+    transition: all var(--nt-motion-normal) ease;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-svg-node-view-ca7dd1-sx-2 {
+      transition: none;
+    }
+  }
+
+  .nt-web-svg-node-view-ca7dd1-sx-3 {
+    padding-inline: var(--nt-space-md);
+    padding-block: var(--nt-space-sm);
+    align-items: center;
+    flex-shrink: 0;
+  }
+
+  .nt-web-svg-node-view-ca7dd1-sx-4 {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    padding: var(--nt-space-md);
+    overflow: hidden;
+    box-sizing: border-box;
+    pointer-events: none;
+  }
+
+  .nt-web-svg-node-view-ca7dd1-sx-5 {
+    position: absolute;
+    top: var(--nt-space-md);
+    left: var(--nt-space-md);
+    padding-inline: var(--nt-space-sm);
+    padding-block: var(--nt-space-micro);
+    border-radius: var(--nt-radius-pill);
+  }
+
+  .nt-web-svg-node-view-ca7dd1-sx-6 {
+    position: absolute;
+    top: 100%;
+    left: 0;
+    right: 0;
+    padding-top: var(--nt-space-sm);
+    gap: var(--nt-space-micro);
+  }
+}

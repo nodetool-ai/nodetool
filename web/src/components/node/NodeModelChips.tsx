@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * NodeModelChips
  *
@@ -11,33 +10,13 @@
  */
 
 import React, { memo, useMemo } from "react";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
 import type { NodeMetadata } from "../../stores/ApiTypes";
 import type { NodeData } from "../../stores/NodeData";
 import { NodeInputs } from "./NodeInputs";
 import { SPACING } from "../ui_primitives";
 import { resolveModelChipNames } from "../../utils/exposedInputs";
-
-const styles = (theme: Theme) =>
-  css({
-    "&.node-model-chips": {
-      flex: "0 0 auto",
-      width: "100%"
-    },
-    "& .node-inputs": {
-      marginTop: 0,
-      marginBottom: 0
-    },
-    "& .node-property": {
-      marginBottom: theme.spacing(SPACING.micro)
-    },
-    "&.node-model-chips--single .model-property > .property-label": {
-      display: "none"
-    }
-  });
+import "./NodeModelChips.css";
 
 interface NodeModelChipsProps {
   id: string;
@@ -54,8 +33,6 @@ const NodeModelChipsImpl: React.FC<NodeModelChipsProps> = ({
   data,
   className
 }) => {
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   const { exposedInputs, exposedInputsLabeled, exposedInputsHidden } = data;
   const chipProperties = useMemo(() => {
     const names = new Set(
@@ -74,10 +51,10 @@ const NodeModelChipsImpl: React.FC<NodeModelChipsProps> = ({
 
   return (
     <div
-      css={cssStyles}
+     
       className={`node-model-chips${
         chipProperties.length === 1 ? " node-model-chips--single" : ""
-      } nodrag ${className ?? ""}`}
+      } nodrag ${className ?? ""} nt-web-node-model-chips-fb67f5-styles`}
     >
       <NodeInputs
         id={id}

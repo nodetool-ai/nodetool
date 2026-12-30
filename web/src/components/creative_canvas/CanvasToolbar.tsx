@@ -10,19 +10,8 @@ import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasSt
 import { isImageUploadActive } from "./imageUploadState";
 import { RecoverableCompletionsControl } from "./RecoverableCompletionsControl";
 import type { CanvasTool } from "./types";
-import {
-  Box,
-  Divider,
-  FlexRow,
-  FloatingToolbar,
-  InlineEditableText,
-  SPACING,
-  Text,
-  ToolbarIconButton,
-  UndoRedoButtons,
-  Z_INDEX,
-  getSpacingPx
-} from "../ui_primitives";
+import { Box, Divider, FlexRow, FloatingToolbar, InlineEditableText, SPACING, Text, ToolbarIconButton, UndoRedoButtons, getSpacingPx } from "../ui_primitives";
+import "./CanvasToolbar.css";
 
 const EDGE = getSpacingPx(SPACING.xl);
 
@@ -108,7 +97,7 @@ export const CanvasToolbar = ({
   return (
     <>
       <FlexRow
-        sx={{ position: "absolute", top: EDGE, left: EDGE, zIndex: Z_INDEX.sticky, alignItems: "center", gap: SPACING.md }}
+        sx={{ top: EDGE, left: EDGE }} className="nt-web-canvas-toolbar-207e34-sx-1"
       >
         <InlineEditableText
           value={title}
@@ -126,7 +115,7 @@ export const CanvasToolbar = ({
       <FloatingToolbar
         orientation="vertical"
         aria-label="Canvas tools"
-        sx={{ position: "absolute", left: EDGE, top: "50%", transform: "translateY(-50%)", zIndex: Z_INDEX.sticky }}
+        sx={{ left: EDGE, top: "50%" }} className="nt-web-canvas-toolbar-207e34-sx-2"
       >
         {TOOLS.map((entry) => (
           <ToolbarIconButton
@@ -174,7 +163,7 @@ export const CanvasToolbar = ({
         />
       </FloatingToolbar>
 
-      <FloatingToolbar sx={{ position: "absolute", top: EDGE, right: EDGE, zIndex: Z_INDEX.sticky }}>
+      <FloatingToolbar sx={{ top: EDGE, right: EDGE }} className="nt-web-canvas-toolbar-207e34-sx-3">
         <RecoverableCompletionsControl />
         <UndoRedoButtons
           canUndo={canUndo}

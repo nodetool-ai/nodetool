@@ -1,0 +1,18 @@
+@layer nt.editors {
+  .nt-web-node-library-be027f-sx-1 {
+    border-bottom: 1px solid;
+    border-color: var(--nt-color-divider);
+    flex-shrink: 0;
+  }
+
+  .nt-web-node-library-be027f-sx-2 {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .nt-web-node-library-be027f-sx-3 {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+}

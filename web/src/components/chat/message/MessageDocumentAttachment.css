@@ -1,0 +1,14 @@
+@layer nt.editors {
+  .nt-web-message-document-attachment-6f9fcf-sx-1 {
+    min-width: 0;
+  }
+
+  .nt-web-message-document-attachment-6f9fcf-sx-2 {
+    font-size: var(--nt-icon-size-lg);
+  }
+
+  .nt-web-message-document-attachment-6f9fcf-sx-3 {
+    min-width: 0;
+    flex: 1;
+  }
+}

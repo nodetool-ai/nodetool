@@ -1,0 +1,16 @@
+@layer nt.editors {
+  .nt-web-document-save-as-dialog-2ff719-sx-1 {
+    padding: var(--nt-space-sm);
+    border-bottom: 1px solid;
+    border-color: var(--nt-color-divider);
+  }
+
+  .nt-web-document-save-as-dialog-2ff719-sx-2 {
+    min-width: 0;
+  }
+
+  .nt-web-document-save-as-dialog-2ff719-sx-3 {
+    flex: 1;
+    min-width: 0;
+  }
+}

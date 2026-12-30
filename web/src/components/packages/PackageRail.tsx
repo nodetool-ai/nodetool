@@ -18,6 +18,7 @@ import {
   SPACING
 } from "../ui_primitives";
 import type { PMCount } from "./usePackageManager";
+import "./PackageRail.css";
 
 interface PackageRailProps {
   categories: PMCount[];
@@ -52,13 +53,7 @@ const PackageRail = ({
   >
     {/* Column of categories on desktop, one scrollable row on a phone. */}
     <Box
-      sx={{
-        display: "flex",
-        flexDirection: { xs: "row", sm: "column" },
-        gap: SPACING.xs,
-        minWidth: 0,
-        overflowX: { xs: "auto", sm: "visible" }
-      }}
+      sx={{ flexDirection: { xs: "row", sm: "column" }, overflowX: { xs: "auto", sm: "visible" } }} className="nt-web-package-rail-ed7bb3-sx-1"
     >
       {categories.map((c) => {
         const active = c.id === activeCat;
@@ -100,18 +95,10 @@ const PackageRail = ({
             {active && (
               <Box
                 aria-hidden
-                sx={(theme) => ({
-                  position: "absolute",
-                  left: 4,
-                  top: 9,
-                  bottom: 9,
-                  width: 3,
-                  borderRadius: BORDER_RADIUS.sm,
-                  backgroundColor: theme.vars.palette.primary.main
-                })}
+                className="nt-web-package-rail-ed7bb3-sx-2"
               />
             )}
-            <FlexColumn sx={{ minWidth: 0 }}>
+            <FlexColumn className="nt-web-package-rail-ed7bb3-sx-3">
               <Text
                 size="small"
                 sx={{ color: active ? "text.primary" : "text.secondary" }}

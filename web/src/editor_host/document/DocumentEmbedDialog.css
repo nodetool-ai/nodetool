@@ -1,0 +1,17 @@
+@layer nt.editors {
+  .nt-web-document-embed-dialog-0e4f21-sx-1 {
+    flex: 1;
+  }
+
+  .nt-web-document-embed-dialog-0e4f21-sx-2 {
+    min-width: 9rem;
+  }
+
+  .nt-web-document-embed-dialog-0e4f21-sx-3 {
+    width: 100%;
+  }
+
+  .nt-web-document-embed-dialog-0e4f21-sx-4 {
+    padding-top: var(--nt-space-md);
+  }
+}

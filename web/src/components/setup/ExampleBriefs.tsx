@@ -1,14 +1,7 @@
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  Caption,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  GAP,
-  SPACING,
-  TYPOGRAPHY
-} from "../ui_primitives";
+import { Caption, EditorButton, FlexColumn, FlexRow, GAP } from "../ui_primitives";
+import "./ExampleBriefs.css";
 
 export interface ExampleBriefsProps {
   examples: readonly string[];
@@ -98,18 +91,7 @@ export function ExampleBriefs({
           onClick={() => apply(text)}
           // Quiet rows rather than a stack of blue links: the examples are
           // a nudge beside the brief, not the loudest thing on the step.
-          sx={{
-            ...TYPOGRAPHY.sans.body,
-            color: "text.secondary",
-            "&:hover": { color: "text.primary" },
-            height: "auto",
-            paddingY: SPACING.sm,
-            justifyContent: "flex-start",
-            textAlign: "left",
-            whiteSpace: "normal",
-            overflowWrap: "anywhere",
-            maxWidth: "100%"
-          }}
+          className="nt-web-example-briefs-84653b-sx-1"
         >
           {text}
         </EditorButton>

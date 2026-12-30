@@ -1,0 +1,40 @@
+@layer nt.editors {
+  .nt-web-openverse-dialog-0e13c2-sx-1 {
+    min-width: 0;
+  }
+
+  .nt-web-openverse-dialog-0e13c2-sx-2 {
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    font-family: var(--nt-font-sans);
+    line-height: 1.35;
+    min-width: 0;
+  }
+
+  .nt-web-openverse-dialog-0e13c2-sx-3 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-openverse-dialog-0e13c2-sx-4 {
+    width: 240px;
+    flex-shrink: 0;
+  }
+
+  .nt-web-openverse-dialog-0e13c2-sx-5 {
+    flex: 1;
+  }
+
+  .nt-web-openverse-dialog-0e13c2-sx-6 {
+    min-height: 0;
+  }
+
+  .nt-web-openverse-dialog-0e13c2-sx-7 {
+    flex: 1;
+    min-width: 200px;
+  }
+
+  .nt-web-openverse-dialog-0e13c2-sx-8 {
+    max-height: 60vh;
+  }
+}

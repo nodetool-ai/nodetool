@@ -1,0 +1,12 @@
+@layer nt.editors {
+  .nt-web-asset-actions-a803d9-sx-1 {
+    flex-grow: 1;
+    min-width: 0;
+  }
+
+  .nt-web-asset-actions-a803d9-sx-2 {
+    width: 140px;
+    flex-shrink: 0;
+    color: var(--nt-color-text-secondary);
+  }
+}

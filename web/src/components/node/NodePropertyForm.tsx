@@ -1,5 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 
 import { FlexRow, EditorButton, Dialog, TextInput } from "../ui_primitives";
 import { AddOutlinedIcon as Add } from "@nodetool-ai/ui/icons";
@@ -11,6 +9,7 @@ import { useDynamicOutput } from "../../hooks/nodes/useDynamicOutput";
 import { TypeMetadata } from "../../stores/ApiTypes";
 import { validateIdentifierName } from "../../utils/identifierValidation";
 import AddDynamicOutputDialog from "./AddDynamicOutputDialog";
+import "./NodePropertyForm.css";
 
 interface NodePropertyFormProps {
   id: string;
@@ -83,11 +82,8 @@ const NodePropertyForm: React.FC<NodePropertyFormProps> = ({
 
   return (
     <div
-      className="node-property-form"
-      css={css({
-        width: "100%",
-        position: "relative"
-      })}
+      className="node-property-form nt-web-node-property-form-eae7e4-inline-1"
+     
     >
       {isDynamic && (
         <FlexRow
@@ -95,9 +91,7 @@ const NodePropertyForm: React.FC<NodePropertyFormProps> = ({
           gap={1}
           justify="flex-start"
           fullWidth
-          css={css({
-            position: "relative"
-          })}
+          className="nt-web-node-property-form-eae7e4-inline-2"
         >
           <EditorButton
             density="normal"
@@ -116,11 +110,7 @@ const NodePropertyForm: React.FC<NodePropertyFormProps> = ({
             gap={1}
             justify="flex-end"
             fullWidth
-            css={css({
-              position: "relative",
-              right: 0,
-              top: 0
-            })}
+            className="nt-web-node-property-form-eae7e4-inline-3"
           >
             <EditorButton
               density="normal"

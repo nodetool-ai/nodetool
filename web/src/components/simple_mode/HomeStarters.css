@@ -1,0 +1,30 @@
+@layer nt.editors {
+  .nt-web-home-starters-3f64c2-sx-1 {
+    padding-top: var(--nt-space-xxl);
+    width: 100%;
+  }
+
+  .nt-web-home-starters-3f64c2-sx-2 {
+    text-align: center;
+  }
+
+  .nt-web-home-starters-3f64c2-sx-3 {
+    width: 100%;
+  }
+
+  .nt-web-home-starters-3f64c2-sx-4 {
+    text-align: left;
+    height: 100%;
+  }
+
+  .nt-web-home-starters-3f64c2-sx-5 {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-home-starters-3f64c2-sx-6 {
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    font-family: var(--nt-font-sans);
+    line-height: 1.35;
+  }
+}

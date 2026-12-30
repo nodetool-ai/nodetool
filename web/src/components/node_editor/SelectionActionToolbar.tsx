@@ -1,15 +1,6 @@
 import React, { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  Caption,
-  FlexColumn,
-  FlexRow,
-  FloatingToolbar,
-  Popover,
-  ToolbarDivider,
-  ToolbarIconButton,
-  Z_INDEX
-} from "../ui_primitives";
+import { Caption, FlexColumn, FlexRow, FloatingToolbar, Popover, ToolbarDivider, ToolbarIconButton } from "../ui_primitives";
 import { AlignHorizontalCenterIcon as AlignHorizontalCenter, AlignHorizontalLeftIcon as AlignHorizontalLeft, AlignHorizontalRightIcon as AlignHorizontalRight, AlignVerticalBottomIcon as AlignVerticalBottom, AlignVerticalCenterIcon as AlignVerticalCenter, AlignVerticalTopIcon as AlignVerticalTop, ArrowDropDownIcon as ArrowDropDown, ContentCopyIcon as ContentCopy, DeleteOutlineIcon as Delete, LayersIcon as Layers, LinkIcon, PlayArrowIcon as PlayArrow, PowerSettingsNewIcon as PowerSettingsNew, ViewColumnIcon as ViewColumn, ViewStreamIcon as ViewStream } from "@nodetool-ai/ui/icons";
 import { useNodes } from "../../contexts/NodeContext";
 import { useSettingsStore } from "../../stores/SettingsStore";
@@ -17,6 +8,7 @@ import { useSelectionActions } from "../../hooks/useSelectionActions";
 import { useRunSelectedNodes } from "../../hooks/nodes/useRunSelectedNodes";
 import { getShortcutTooltip } from "../../config/shortcuts";
 import { isString } from "../../utils/typePredicates";
+import "./SelectionActionToolbar.css";
 
 interface SelectionActionToolbarProps {
   visible: boolean;
@@ -243,18 +235,11 @@ const SelectionActionToolbar: React.FC<SelectionActionToolbarProps> = memo(
 
     return (
       <FloatingToolbar
-        className="selection-action-toolbar"
+        className="selection-action-toolbar nt-web-selection-action-toolbar-a72617-sx-1"
         role="region"
         aria-label={t("i18n-next32.selectionToolbar.ariaLabel")}
         onKeyDown={handleKeyDown}
-        sx={{
-          position: "absolute",
-          bottom: "auto",
-          top: 30,
-          left: "50%",
-          transform: "translateX(-50%)",
-          zIndex: Z_INDEX.dropdown
-        }}
+       
       >
         <ToolbarIconButton
           icon={

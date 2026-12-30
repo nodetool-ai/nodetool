@@ -1,0 +1,33 @@
+@layer nt.editors {
+  .nt-web-storyboard-review-page-6da480-sx-1 {
+    height: 100dvh;
+  }
+
+  .nt-web-storyboard-review-page-6da480-sx-2 {
+    height: 100dvh;
+    padding-inline: var(--nt-space-lg);
+  }
+
+  .nt-web-storyboard-review-page-6da480-sx-3 {
+    justify-content: space-between;
+    gap: var(--nt-space-md);
+  }
+
+  .nt-web-storyboard-review-page-6da480-sx-4 {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .nt-web-storyboard-review-page-6da480-sx-5 {
+    height: 100%;
+  }
+
+  .nt-web-storyboard-review-page-6da480-sx-6 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-storyboard-review-page-6da480-sx-7 {
+    padding-bottom: var(--nt-space-xs);
+    justify-content: safe center;
+  }
+}

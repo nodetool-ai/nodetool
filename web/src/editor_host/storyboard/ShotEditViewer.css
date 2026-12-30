@@ -1,0 +1,25 @@
+@layer nt.editors {
+  .nt-web-shot-edit-viewer-1c15b5-sx-1 {
+    min-width: 0;
+  }
+
+  .nt-web-shot-edit-viewer-1c15b5-sx-2 {
+    transform-origin: center;
+    max-width: 100%;
+    max-height: 100%;
+  }
+
+  @media (pointer: coarse) {
+    .nt-web-shot-edit-viewer-1c15b5-sx-3 {
+      display: none;
+    }
+  }
+
+  .nt-web-shot-edit-viewer-1c15b5-sx-4 {
+    flex: 1;
+  }
+
+  .nt-web-shot-edit-viewer-1c15b5-sx-5 {
+    padding: var(--nt-space-sm);
+  }
+}

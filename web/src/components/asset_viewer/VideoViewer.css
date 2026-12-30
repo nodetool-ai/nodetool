@@ -1,0 +1,10 @@
+@layer nt.editors {
+  .nt-web-video-viewer-3e52cf-sx-1 {
+    height: 80%;
+    margin-top: var(--nt-space-xxxl);
+  }
+  .nt-web-video-viewer-3e52cf-sx-1 .video-viewer-player {
+    width: 60%;
+    max-height: 90%;
+  }
+}

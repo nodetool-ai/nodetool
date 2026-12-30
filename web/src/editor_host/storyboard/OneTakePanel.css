@@ -1,0 +1,14 @@
+@layer nt.editors {
+  .nt-web-one-take-panel-905635-sx-1 {
+    width: 100%;
+  }
+
+  .nt-web-one-take-panel-905635-sx-2 {
+    flex: 0 0 auto;
+  }
+
+  .nt-web-one-take-panel-905635-sx-3 {
+    flex: 1;
+    min-width: 0;
+  }
+}

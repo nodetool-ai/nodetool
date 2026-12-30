@@ -63,6 +63,7 @@ import PanelErrorBoundary from "../common/PanelErrorBoundary";
 
 // icons
 import { CheckIcon, ErrorOutlineIcon, PlaylistPlayIcon } from "@nodetool-ai/ui/icons";
+import "./PanelBottom.css";
 
 const HEADER_HEIGHT = CONTROL.height.md;
 
@@ -498,7 +499,7 @@ const PanelBottom: React.FC = () => {
             onResize={handleResize}
             onResizeStart={handleResizeStart}
             onResizeEnd={handleResizeEnd}
-            sx={{ top: getSpacingPx(-SPACING.xs), zIndex: Z_INDEX.overlay }}
+            sx={{ top: getSpacingPx(-SPACING.xs) }} className="nt-web-panel-bottom-3246ac-sx-1"
           />
         )}
         <div className="panel-content">

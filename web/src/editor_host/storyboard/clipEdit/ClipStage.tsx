@@ -8,16 +8,8 @@ import React, { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ClipEditMark, VideoRef } from "@nodetool-ai/protocol";
 
-import {
-  Box,
-  Caption,
-  ResponsiveImage,
-  TextInput,
-  VideoPlayer,
-  BORDER_RADIUS,
-  SPACING,
-  Z_INDEX
-} from "../../../components/ui_primitives";
+import { Box, Caption, ResponsiveImage, TextInput, VideoPlayer, BORDER_RADIUS, Z_INDEX } from "../../../components/ui_primitives";
+import "./ClipStage.css";
 
 export type MarkTool = "pen" | "note";
 
@@ -128,7 +120,7 @@ const ClipStageInner: React.FC<ClipStageProps> = ({
             locator={`asset://${stillAssetId}`}
             alt={t("storyboardClipEdit.frameProposed")}
             fit="contain"
-            sx={{ width: "100%", height: "100%" }}
+            className="nt-web-clip-stage-78e26d-sx-1"
           />
         </Box>
       )}
@@ -194,15 +186,7 @@ const ClipStageInner: React.FC<ClipStageProps> = ({
           mark.kind === "note" ? (
             <Box
               key={index}
-              sx={{
-                position: "absolute",
-                left: `${mark.x * 100}%`,
-                top: `${mark.y * 100}%`,
-                px: SPACING.sm,
-                borderRadius: BORDER_RADIUS.sm,
-                bgcolor: "warning.main",
-                color: "warning.contrastText"
-              }}
+              sx={{ left: `${mark.x * 100}%`, top: `${mark.y * 100}%` }} className="nt-web-clip-stage-78e26d-sx-2"
             >
               <Caption color="inherit">{mark.text}</Caption>
             </Box>
@@ -210,14 +194,7 @@ const ClipStageInner: React.FC<ClipStageProps> = ({
         )}
         {note && (
           <Box
-            sx={{
-              position: "absolute",
-              left: `${Math.min(note.x, 0.6) * 100}%`,
-              top: `${Math.min(note.y, 0.85) * 100}%`,
-              width: "40%",
-              bgcolor: "background.paper",
-              borderRadius: BORDER_RADIUS.sm
-            }}
+            sx={{ left: `${Math.min(note.x, 0.6) * 100}%`, top: `${Math.min(note.y, 0.85) * 100}%` }} className="nt-web-clip-stage-78e26d-sx-3"
             onPointerDown={(event: React.PointerEvent) =>
               event.stopPropagation()
             }

@@ -16,20 +16,7 @@ import React, {
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import { LaunchIcon } from "@nodetool-ai/ui/icons";
-import {
-  Popover,
-  Divider,
-  Text,
-  Caption,
-  FlexColumn,
-  FlexRow,
-  LoadingSpinner,
-  ExternalLink,
-  MenuItemPrimitive,
-  BORDER_RADIUS,
-  Z_INDEX,
-  EYEBROW
-} from "../ui_primitives";
+import { Popover, Divider, Text, Caption, FlexColumn, FlexRow, LoadingSpinner, ExternalLink, MenuItemPrimitive, BORDER_RADIUS, Z_INDEX } from "../ui_primitives";
 import { EditorButton } from "../editor_ui";
 import type { NodeMetadata, ProviderCost } from "../../stores/ApiTypes";
 import { isKieNodeMetadata } from "../../utils/isKieNode";
@@ -50,6 +37,7 @@ import {
   kiePricingExternalUrl,
 } from "../../utils/formatKieUnitPricing";
 import { isNumber } from "../../utils/typePredicates";
+import "./KieCreditsFooter.css";
 
 /**
  * Format a kie node's actual last-run charge. Since #3426, `provider_cost.amount`
@@ -227,22 +215,15 @@ const KieCreditsFooterInternal: React.FC<KieCreditsFooterProps> = ({
       >
         {pricing ? (
           <>
-            <FlexColumn gap={0} sx={{ px: 2, py: 1 }}>
+            <FlexColumn gap={0} className="nt-web-kie-credits-footer-231ab1-sx-1">
               <Caption
-                sx={{
-                  ...EYEBROW,
-                  color: tier.main,
-                }}
+                sx={{ color: tier.main }} className="nt-web-kie-credits-footer-231ab1-sx-2"
               >
                 {t("screen_editor.kieCredits.pricing")}
               </Caption>
               <Text
                 size="small"
-                sx={{
-                  mt: 0.5,
-                  whiteSpace: "pre-line",
-                  color: theme.vars.palette.text.secondary,
-                }}
+                sx={{ color: theme.vars.palette.text.secondary }} className="nt-web-kie-credits-footer-231ab1-sx-3"
               >
                 {formatKieUnitPricingTooltip(pricing)}
               </Text>
@@ -251,21 +232,15 @@ const KieCreditsFooterInternal: React.FC<KieCreditsFooterProps> = ({
           </>
         ) : (
           <>
-            <FlexColumn gap={0} sx={{ px: 2, py: 1 }}>
+            <FlexColumn gap={0} className="nt-web-kie-credits-footer-231ab1-sx-1">
               <Caption
-                sx={{
-                  ...EYEBROW,
-                  color: tier.main,
-                }}
+                sx={{ color: tier.main }} className="nt-web-kie-credits-footer-231ab1-sx-2"
               >
                 kie.ai
               </Caption>
               <Text
                 size="small"
-                sx={{
-                  mt: 0.5,
-                  color: theme.vars.palette.text.secondary,
-                }}
+                sx={{ color: theme.vars.palette.text.secondary }} className="nt-web-kie-credits-footer-231ab1-sx-4"
               >
                 {t("screen_editor.kieCredits.noBundledPrice")}
               </Text>
@@ -274,17 +249,14 @@ const KieCreditsFooterInternal: React.FC<KieCreditsFooterProps> = ({
           </>
         )}
 
-        <FlexColumn gap={0} sx={{ px: 2, py: 1 }}>
+        <FlexColumn gap={0} className="nt-web-kie-credits-footer-231ab1-sx-1">
           <Caption
-            sx={{
-              ...EYEBROW,
-              color: theme.vars.palette.text.secondary,
-            }}
+            sx={{ color: theme.vars.palette.text.secondary }} className="nt-web-kie-credits-footer-231ab1-sx-2"
           >
             {t("screen_editor.kieCredits.accountCredits")}
           </Caption>
           {creditsLoading ? (
-            <FlexRow gap={1} align="center" sx={{ mt: 0.5 }}>
+            <FlexRow gap={1} align="center" className="nt-web-kie-credits-footer-231ab1-sx-4">
               <LoadingSpinner inline size={14} />
               <Text
                 size="small"
@@ -298,22 +270,15 @@ const KieCreditsFooterInternal: React.FC<KieCreditsFooterProps> = ({
           ) : creditsData === "error" || creditsData === null ? (
             <Text
               size="small"
-              sx={{
-                color: theme.vars.palette.text.disabled,
-                mt: 0.5,
-              }}
+              sx={{ color: theme.vars.palette.text.disabled }} className="nt-web-kie-credits-footer-231ab1-sx-4"
             >
               {creditsData === "error" ? t("screen_editor.kieCredits.loadError") : "—"}
             </Text>
           ) : creditsData.unavailable ? (
-            <FlexColumn gap={0.5} sx={{ mt: 0.5 }}>
+            <FlexColumn gap={0.5} className="nt-web-kie-credits-footer-231ab1-sx-4">
               <Text
                 size="small"
-                sx={{
-                  color: theme.vars.palette.warning.main,
-                  lineHeight: 1.4,
-                  wordBreak: "break-word",
-                }}
+                sx={{ color: theme.vars.palette.warning.main }} className="nt-web-kie-credits-footer-231ab1-sx-5"
               >
                 {creditsData.detail ?? t("screen_editor.kieCredits.unavailable")}
               </Text>
@@ -330,11 +295,7 @@ const KieCreditsFooterInternal: React.FC<KieCreditsFooterProps> = ({
           ) : (
             <Text
               size="small"
-              sx={{
-                fontWeight: 600,
-                color: theme.vars.palette.success.main,
-                mt: 0.5,
-              }}
+              sx={{ color: theme.vars.palette.success.main }} className="nt-web-kie-credits-footer-231ab1-sx-6"
             >
               {t("screen_editor.kieCredits.remaining", { credits: formatKieCredits(creditsData) })}
             </Text>
@@ -344,22 +305,15 @@ const KieCreditsFooterInternal: React.FC<KieCreditsFooterProps> = ({
         {lastRunCost?.provider === "kie" ? (
           <>
             <Divider />
-            <FlexColumn gap={0} sx={{ px: 2, py: 1 }}>
+            <FlexColumn gap={0} className="nt-web-kie-credits-footer-231ab1-sx-1">
               <Caption
-                sx={{
-                  ...EYEBROW,
-                  color: theme.vars.palette.text.secondary,
-                }}
+                sx={{ color: theme.vars.palette.text.secondary }} className="nt-web-kie-credits-footer-231ab1-sx-2"
               >
                 {t("screen_editor.kieCredits.lastRun")}
               </Caption>
               <Text
                 size="small"
-                sx={{
-                  fontWeight: 600,
-                  color: theme.vars.palette.info.main,
-                  mt: 0.5,
-                }}
+                sx={{ color: theme.vars.palette.info.main }} className="nt-web-kie-credits-footer-231ab1-sx-6"
               >
                 {formatKieLastRun(lastRunCost)}
               </Text>

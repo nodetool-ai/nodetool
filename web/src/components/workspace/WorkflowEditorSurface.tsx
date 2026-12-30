@@ -57,16 +57,7 @@ import {
   useSubgraphTabsStore
 } from "../../stores/SubgraphTabsStore";
 import { useSettingsStore } from "../../stores/SettingsStore";
-import {
-  BORDER_RADIUS,
-  CloseButton,
-  ConflictBanner,
-  Box,
-  FlexColumn,
-  LoadingSpinner,
-  EmptyState,
-  SPACING
-} from "../ui_primitives";
+import { CloseButton, ConflictBanner, Box, FlexColumn, LoadingSpinner, EmptyState, SPACING } from "../ui_primitives";
 import { useDocumentConflicts } from "../../hooks/useDocumentConflicts";
 import { useBrowserPreviewsOnLoad } from "../../hooks/nodes/useBrowserPreviewsOnLoad";
 import WorkflowGraphPreview from "../version/WorkflowGraphPreview";
@@ -75,6 +66,7 @@ import WorkflowDocumentBar from "./WorkflowDocumentBar";
 import { COMFY_RUN_MODE } from "@nodetool-ai/protocol";
 import { useComfyCatalogForCanvas } from "../../serverState/useComfyNodeMetadata";
 import { WithDocumentBar } from "./documentBarParts";
+import "./WorkflowEditorSurface.css";
 
 // Floating editor status message: sits above the canvas and node overlays but
 // below the node-info panel (15000) and find dialog (20000). Beyond the shared
@@ -528,7 +520,7 @@ const WorkflowEditorSurface = ({
         <FlexColumn
           fullWidth
           fullHeight
-          sx={{ alignItems: "center", justifyContent: "center" }}
+          align="center" justify="center"
         >
           <LoadingSpinner />
         </FlexColumn>
@@ -586,30 +578,10 @@ const WorkflowEditorSurface = ({
               {visibleLanding && (
                 <Box
                   data-testid="workflow-landing"
-                  sx={{
-                    // In flow, above the canvas: the canvas shrinks to make
-                    // room, so the panel never covers a node.
-                    position: "relative",
-                    flexShrink: 0,
-                    alignSelf: "center",
-                    boxSizing: "border-box",
-                    width: `calc(100% - ${SPACING.md * 2}px)`,
-                    maxWidth: 720,
-                    marginTop: SPACING.md,
-                    marginBottom: SPACING.md,
-                    padding: SPACING.lg,
-                    backgroundColor: "background.paper",
-                    border: 1,
-                    borderColor: "divider",
-                    borderRadius: BORDER_RADIUS.md
-                  }}
+                  sx={{ width: `calc(100% - ${SPACING.md * 2}px)` }} className="nt-web-workflow-editor-surface-d4eed0-sx-1"
                 >
                   <Box
-                    sx={{
-                      position: "absolute",
-                      top: SPACING.sm,
-                      right: SPACING.sm
-                    }}
+                    className="nt-web-workflow-editor-surface-d4eed0-sx-2"
                   >
                     <CloseButton
                       tooltip={t("i18n-next119.workspace.dismiss")}
@@ -722,15 +694,7 @@ const WorkflowConflictBanner: React.FC<{ workflowId: string }> = ({
       conflicts={conflicts.items}
       onAccept={conflicts.accept}
       onDiscard={conflicts.discard}
-      sx={{
-        position: "absolute",
-        top: SPACING.md,
-        left: SPACING.md,
-        right: SPACING.md,
-        zIndex: STATUS_MESSAGE_Z_INDEX + 1,
-        maxWidth: 640,
-        margin: "0 auto"
-      }}
+      sx={{ zIndex: STATUS_MESSAGE_Z_INDEX + 1 }} className="nt-web-workflow-editor-surface-d4eed0-sx-3"
     />
   );
 };

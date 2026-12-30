@@ -23,6 +23,7 @@ import {
   SelectField,
   SPACING
 } from "../../../../components/ui_primitives";
+import "./SamplerInstrumentEditor.css";
 
 interface SamplerInstrumentEditorProps {
   readonly instrument: SamplerMidiInstrument;
@@ -241,7 +242,7 @@ export default function SamplerInstrumentEditor({
         }
       />
       <FlexRow gap={SPACING.md}>
-        <FormField label={t("i18n-cont-music-09.sampler.attackMs")} compact sx={{ flex: 1, minWidth: 0 }}>
+        <FormField label={t("i18n-cont-music-09.sampler.attackMs")} compact className="nt-web-sampler-instrument-editor-596822-sx-1">
           <NumericField
             label={t("i18n-cont-music-09.sampler.attackMs")}
             value={instrument.attackMs}
@@ -255,7 +256,7 @@ export default function SamplerInstrumentEditor({
             }
           />
         </FormField>
-        <FormField label={t("i18n-cont-music-09.sampler.releaseMs")} compact sx={{ flex: 1, minWidth: 0 }}>
+        <FormField label={t("i18n-cont-music-09.sampler.releaseMs")} compact className="nt-web-sampler-instrument-editor-596822-sx-1">
           <NumericField
             label={t("i18n-cont-music-09.sampler.releaseMs")}
             value={instrument.releaseMs}
@@ -269,7 +270,7 @@ export default function SamplerInstrumentEditor({
             }
           />
         </FormField>
-        <FormField label={t("i18n-cont-music-09.sampler.gainDb")} compact sx={{ flex: 1, minWidth: 0 }}>
+        <FormField label={t("i18n-cont-music-09.sampler.gainDb")} compact className="nt-web-sampler-instrument-editor-596822-sx-1">
           <NumericField
             label={t("i18n-cont-music-09.sampler.gainDb")}
             value={instrument.gainDb}
@@ -288,7 +289,7 @@ export default function SamplerInstrumentEditor({
         <FlexColumn key={zone.id} gap={SPACING.md}>
           <Label>{zone.name}</Label>
           <FlexRow gap={SPACING.md}>
-            <FormField label={t("i18n-cont-music-09.sampler.rootNote")} compact sx={{ flex: 1, minWidth: 0 }}>
+            <FormField label={t("i18n-cont-music-09.sampler.rootNote")} compact className="nt-web-sampler-instrument-editor-596822-sx-1">
               <NumericField
                 label={t("i18n-cont-music-09.sampler.zoneRootNote", { name: zone.name })}
                 value={zone.rootNote}
@@ -306,7 +307,7 @@ export default function SamplerInstrumentEditor({
                 }}
               />
             </FormField>
-            <FormField label={t("i18n-cont-music-09.sampler.lowestKey")} compact sx={{ flex: 1, minWidth: 0 }}>
+            <FormField label={t("i18n-cont-music-09.sampler.lowestKey")} compact className="nt-web-sampler-instrument-editor-596822-sx-1">
               <NumericField
                 label={t("i18n-cont-music-09.sampler.zoneLowestKey", { name: zone.name })}
                 value={zone.lowNote}
@@ -323,7 +324,7 @@ export default function SamplerInstrumentEditor({
             <FormField
               label={t("i18n-cont-music-09.sampler.highestKey")}
               compact
-              sx={{ flex: 1, minWidth: 0 }}
+              className="nt-web-sampler-instrument-editor-596822-sx-1"
             >
               <NumericField
                 label={t("i18n-cont-music-09.sampler.zoneHighestKey", { name: zone.name })}
@@ -339,7 +340,7 @@ export default function SamplerInstrumentEditor({
               />
             </FormField>
           </FlexRow>
-          <FormField label={t("i18n-cont-music-09.sampler.gainDb")} compact sx={{ flex: 1, minWidth: 0 }}>
+          <FormField label={t("i18n-cont-music-09.sampler.gainDb")} compact className="nt-web-sampler-instrument-editor-596822-sx-1">
             <NumericField
               label={t("i18n-cont-music-09.sampler.zoneGainDb", { name: zone.name })}
               value={zone.gainDb}

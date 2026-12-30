@@ -2,14 +2,7 @@ import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
 //mui
 
-import {
-  Caption,
-  Divider,
-  ContextMenu,
-  ListSubheader,
-  SPACING,
-  getSpacingPx
-} from "../ui_primitives";
+import { Caption, Divider, ContextMenu, ListSubheader } from "../ui_primitives";
 import { shallow } from "zustand/shallow";
 import useContextMenuStore from "../../stores/ContextMenuStore";
 import ContextMenuItem from "./ContextMenuItem";
@@ -35,6 +28,7 @@ import { useNotificationStore } from "../../stores/NotificationStore";
 import { useExposedInputToggle } from "../../hooks/nodes/useExposedInputToggle";
 import { isObjectLike } from "../../utils/typePredicates";
 import { runAsOneUndoEntry } from "../../utils/runAsOneUndoEntry";
+import "./PropertyContextMenu.css";
 
 /** Payload from inspector multi-edit: reset/copy/remove apply to every id. */
 function resolvePropertyMenuTargetNodeIds(
@@ -325,11 +319,7 @@ const PropertyContextMenuComponent: React.FC = () => {
         <Caption
           component="div"
           color="secondary"
-          sx={{
-            whiteSpace: "normal",
-            maxWidth: "300px",
-            padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.lg)}`
-          }}
+          className="nt-web-property-context-menu-29181b-sx-1"
         >
           {description}
         </Caption>

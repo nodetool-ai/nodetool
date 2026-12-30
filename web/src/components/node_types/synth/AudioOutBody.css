@@ -1,0 +1,62 @@
+@layer nt.editors {
+  .nt-web-audio-out-body-1eed3d-styles.audio-out-body {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-xs);
+    padding: var(--nt-space-xs);
+    min-height: 0;
+    border-radius: var(--nt-radius-sm);
+  }
+  .nt-web-audio-out-body-1eed3d-styles > .handle-column {
+    top: var(--nt-space-xs);
+    bottom: var(--nt-space-xs);
+    left: 0;
+  }
+  .nt-web-audio-out-body-1eed3d-styles .module-label {
+    align-self: center;
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-semibold);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    line-height: 1;
+    color: var(--nt-color-text-secondary);
+    padding: var(--nt-space-micro) var(--nt-space-xs);
+    border-radius: var(--nt-radius-sm);
+  }
+  .nt-web-audio-out-body-1eed3d-styles .player {
+    flex: 1 1 auto;
+    min-height: 0;
+    padding: 0 var(--nt-space-micro);
+  }
+  .nt-web-audio-out-body-1eed3d-styles .idle-hint {
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-secondary);
+    text-align: center;
+  }
+  .nt-web-audio-out-body-1eed3d-styles .outputs-row {
+    flex: 0 0 auto;
+  }
+  .node-body.collapsed .nt-web-audio-out-body-1eed3d-styles.audio-out-body {
+    padding: 0;
+    gap: 0;
+    min-height: 0;
+    height: 0;
+    overflow: visible;
+  }
+  .node-body.collapsed .nt-web-audio-out-body-1eed3d-styles.audio-out-body > .module-label, .node-body.collapsed .nt-web-audio-out-body-1eed3d-styles.audio-out-body > .player, .node-body.collapsed .nt-web-audio-out-body-1eed3d-styles.audio-out-body > .idle-hint {
+    display: none;
+  }
+  .node-body.collapsed .nt-web-audio-out-body-1eed3d-styles.audio-out-body > .outputs-row {
+    height: 0;
+    min-height: 0;
+    padding: 0;
+  }
+}

@@ -45,6 +45,7 @@ import {
   usePublicSharedStoryboard,
   type PublicSharedStoryboardShot
 } from "../../serverState/useDocumentSharing";
+import "./StoryboardReviewPage.css";
 
 /** How long a still holds when its shot states no running time. */
 const DEFAULT_HOLD_SECONDS = 3;
@@ -236,7 +237,7 @@ const StoryboardReviewPageInner: React.FC = () => {
 
   if (isLoading) {
     return (
-      <FlexColumn align="center" justify="center" sx={{ height: "100dvh" }}>
+      <FlexColumn align="center" justify="center" className="nt-web-storyboard-review-page-6da480-sx-1">
         <LoadingSpinner text={t("shareDocument.review.loading")} />
       </FlexColumn>
     );
@@ -247,7 +248,7 @@ const StoryboardReviewPageInner: React.FC = () => {
       <FlexColumn
         align="center"
         justify="center"
-        sx={{ height: "100dvh", px: SPACING.lg }}
+        className="nt-web-storyboard-review-page-6da480-sx-2"
       >
         <EmptyState
           variant="error"
@@ -273,7 +274,7 @@ const StoryboardReviewPageInner: React.FC = () => {
         title={board.name}
         subtitle={caption || undefined}
         truncateTitle
-        sx={{ justifyContent: "space-between", gap: SPACING.md }}
+        className="nt-web-storyboard-review-page-6da480-sx-3"
         actions={
           <LabeledSwitch
             id="storyboard-review-autoplay"
@@ -285,7 +286,7 @@ const StoryboardReviewPageInner: React.FC = () => {
         }
       />
 
-      <FlexRow align="stretch" gap={SPACING.sm} sx={{ flex: 1, minHeight: 0 }}>
+      <FlexRow align="stretch" gap={SPACING.sm} className="nt-web-storyboard-review-page-6da480-sx-4">
         <FlexRow align="center">
           <ToolbarIconButton
             icon={<ChevronLeftIcon />}
@@ -327,7 +328,7 @@ const StoryboardReviewPageInner: React.FC = () => {
                 src={publicShotMediaUrl(token, slide.id, "still")}
                 alt={t("screens4_21.storyboardSlideshow.stillAlt", { caption })}
                 fit="contain"
-                sx={{ height: "100%" }}
+                className="nt-web-storyboard-review-page-6da480-sx-5"
               />
             </Box>
           ) : (
@@ -353,12 +354,12 @@ const StoryboardReviewPageInner: React.FC = () => {
         </Text>
       )}
 
-      <ScrollArea thin sx={{ flexShrink: 0 }}>
+      <ScrollArea thin className="nt-web-storyboard-review-page-6da480-sx-6">
         <FlexRow
           gap={SPACING.sm}
           role="group"
           aria-label={t("screens4_21.storyboardSlideshow.shots")}
-          sx={{ pb: SPACING.xs, justifyContent: "safe center" }}
+          className="nt-web-storyboard-review-page-6da480-sx-7"
         >
           {shots.map((shot, shotIndex) => {
             const active = shotIndex === index;

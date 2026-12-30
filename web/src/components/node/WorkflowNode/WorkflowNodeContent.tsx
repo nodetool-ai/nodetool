@@ -8,6 +8,7 @@ import { useDynamicProperty } from "../../../hooks/nodes/useDynamicProperty";
 import { WorkflowLoader } from "./WorkflowLoader";
 import type { NodeMetadata } from "../../../stores/ApiTypes";
 import type { NodeData } from "../../../stores/NodeData";
+import "./WorkflowNodeContent.css";
 
 interface WorkflowNodeContentProps {
   id: string;
@@ -41,49 +42,12 @@ export const WorkflowNodeContent: React.FC<WorkflowNodeContentProps> = memo(
       <FlexColumn
         fullWidth
         fullHeight
-        sx={{
-          position: "relative",
-          minHeight: 0,
-          paddingTop: 3,
-        }}
+        className="nt-web-workflow-node-content-fd2790-sx-1"
       >
         <WorkflowLoader nodeId={id} data={data} />
         <FlexColumn
-          className="workflow-node-inputs"
-          sx={{
-            flex: "1 1 auto",
-            minHeight: 40,
-            overflow: "visible",
-            visibility: "visible",
-            "& .node-inputs": {
-              visibility: "visible"
-            },
-            "& .node-property": {
-              visibility: "visible",
-              opacity: 1
-            },
-            "& .node-property *": {
-              visibility: "visible",
-              opacity: 1
-            },
-            "& .node-property .react-flow__handle": {
-              visibility: "visible",
-              opacity: 1
-            },
-            "& .node-property .property-label": {
-              visibility: "visible",
-              opacity: 1
-            },
-            "& .node-property .property-label label": {
-              visibility: "visible",
-              opacity: 1,
-              color: "var(--palette-text-secondary, inherit)"
-            },
-            "& .node-property .property-input-container": {
-              visibility: "visible",
-              opacity: 1
-            }
-          }}
+          className="workflow-node-inputs nt-web-workflow-node-content-fd2790-sx-2"
+         
         >
           <NodeInputs
             id={id}
@@ -107,7 +71,7 @@ export const WorkflowNodeContent: React.FC<WorkflowNodeContentProps> = memo(
               nodeType={nodeType}
             />
           )}
-        <Box sx={{ flexShrink: 0 }}>
+        <Box className="nt-web-workflow-node-content-fd2790-sx-3">
           <NodeOutputs
             id={id}
             outputs={nodeMetadata.outputs}
@@ -117,14 +81,7 @@ export const WorkflowNodeContent: React.FC<WorkflowNodeContentProps> = memo(
           <NodeProgress id={id} workflowId={workflowId} />
         )}
         <Box
-          sx={{
-            flexShrink: 0,
-            mt: 0.5,
-            px: 1,
-            py: 0.5,
-            borderTop: 1,
-            borderColor: "divider"
-          }}
+          className="nt-web-workflow-node-content-fd2790-sx-4"
         >
           <Caption />
 

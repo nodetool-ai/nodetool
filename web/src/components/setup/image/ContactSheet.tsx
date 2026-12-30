@@ -44,6 +44,7 @@ import {
 } from "../../../editor_host/sketch/hooks/useDirectGenJob";
 import { variationSeeds } from "../../../editor_host/sketch/hooks/useGenerateVariations";
 import { resolveMediaUri } from "../../../utils/resolveMediaUri";
+import "./ContactSheet.css";
 
 export interface ContactSheetProps {
   /** The batch, in the order it was enqueued. */
@@ -380,12 +381,7 @@ const ContactSheetInternal: React.FC<ContactSheetProps> = ({
       <Box
         role="group"
         aria-label={t("pass3_7.imageSetup.contact.variations")}
-        sx={{
-          display: "grid",
-          gridTemplateColumns:
-            "repeat(auto-fill, minmax(min(100%, 220px), 1fr))",
-          gap: GAP.comfortable
-        }}
+        className="nt-web-contact-sheet-d0c948-sx-1"
       >
         {tiles.map((tile) => (
           // Every tile repeats the same buttons, so each is a named group: a
@@ -402,18 +398,11 @@ const ContactSheetInternal: React.FC<ContactSheetProps> = ({
                 label: tile.label
               })}
               aria-busy={tile.pending}
-              className={MEDIA_GALLERY_HOST_CLASS}
+              className={[MEDIA_GALLERY_HOST_CLASS, "nt-web-contact-sheet-d0c948-sx-2"].filter(Boolean).join(" ")}
               // A click on the still picks it, the same as `Sketch editor`
               // beneath it, which stays the keyboard route.
               onClick={tile.assetId ? () => pick(tile.layerId) : undefined}
-              sx={{
-                position: "relative",
-                aspectRatio: "1/1",
-                overflow: "hidden",
-                borderRadius: BORDER_RADIUS.sm,
-                cursor: tile.assetId ? "pointer" : "default",
-                "& img": { pointerEvents: "none", userSelect: "none" }
-              }}
+              sx={{ cursor: tile.assetId ? "pointer" : "default" }}
             >
               {tile.assetId ? (
                 <>
@@ -433,14 +422,7 @@ const ContactSheetInternal: React.FC<ContactSheetProps> = ({
                 </>
               ) : (
                 <Box
-                  sx={{
-                    height: "100%",
-                    display: "grid",
-                    placeItems: "center",
-                    borderRadius: BORDER_RADIUS.sm,
-                    border: "1px solid",
-                    borderColor: "divider"
-                  }}
+                  className="nt-web-contact-sheet-d0c948-sx-3"
                 >
                   <Caption color="secondary">
                     {t(`pass3_7.imageSetup.contact.status.${tile.status}`, {
@@ -569,7 +551,7 @@ const ContactSheetInternal: React.FC<ContactSheetProps> = ({
             : t("pass3_7.imageSetup.contact.makeMore")}
         </EditorButton>
         {makeMoreDetail && !makeMorePending ? (
-          <Caption color="secondary" sx={{ alignSelf: "center" }}>
+          <Caption color="secondary" className="nt-web-contact-sheet-d0c948-sx-4">
             {makeMoreDetail}
           </Caption>
         ) : null}

@@ -31,6 +31,7 @@ import {
 } from "../runtime/AppRuntimeContext";
 import { useWidgetRuntime } from "./useWidgetRuntime";
 import { resolveImageSrc } from "./widgets";
+import "./MediaWidgets.css";
 
 interface ReadWidgetProps {
   id: string;
@@ -62,12 +63,7 @@ const Empty: React.FC<{ height: number; text: string }> = ({ height, text }) => 
     align="center"
     justify="center"
     fullWidth
-    sx={{
-      height,
-      border: "1px dashed",
-      borderColor: "divider",
-      borderRadius: BORDER_RADIUS.md
-    }}
+    sx={{ height }} className="nt-web-media-widgets-36a805-sx-1"
   >
     <Caption color="secondary">{text}</Caption>
   </FlexColumn>
@@ -87,12 +83,7 @@ export const Model3DWidget: React.FC<
   }
   return (
     <Box
-      sx={{
-        width: "100%",
-        height,
-        borderRadius: BORDER_RADIUS.md,
-        overflow: "hidden"
-      }}
+      sx={{ height }} className="nt-web-media-widgets-36a805-sx-2"
     >
       <LazyModel3DViewer url={src} compact />
     </Box>
@@ -111,12 +102,7 @@ export const PDFWidget: React.FC<ReadWidgetProps & { height?: number }> = (
   }
   return (
     <Box
-      sx={{
-        width: "100%",
-        height,
-        borderRadius: BORDER_RADIUS.md,
-        overflow: "hidden"
-      }}
+      sx={{ height }} className="nt-web-media-widgets-36a805-sx-2"
     >
       <LazyPDFViewer url={src} />
     </Box>
@@ -289,12 +275,7 @@ export const GalleryWidget: React.FC<
     <FlexColumn gap={SPACING.xs} fullWidth>
       {props.label ? <Caption color="secondary">{props.label}</Caption> : null}
       <Box
-        sx={{
-          display: "grid",
-          gap: SPACING.sm,
-          width: "100%",
-          gridTemplateColumns: `repeat(auto-fill, minmax(${size}px, 1fr))`
-        }}
+        sx={{ gridTemplateColumns: `repeat(auto-fill, minmax(${size}px, 1fr))` }} className="nt-web-media-widgets-36a805-sx-3"
       >
         {entries.map((entry, index) => (
           <GalleryTile

@@ -27,6 +27,7 @@ import {
 } from "../ui_primitives";
 import { alphaSurfaceBg } from "../../styles/AlphaSurface";
 import { isString } from "../../utils/typePredicates";
+import "./PreviewImageGrid.css";
 
 export type ImageSource = Uint8Array | string;
 
@@ -134,12 +135,12 @@ const ImageTile = memo<ImageTileProps>(({
       )}
       {selectionMode && (
         <Checkbox
-          className="select-checkbox"
+          className="select-checkbox nt-web-preview-image-grid-4491a3-sx-1"
           checked={isSelected}
           onClick={handleCheckboxClick}
           icon={<CheckBoxOutlineBlankIcon fontSize="small" />}
           checkedIcon={<CheckBoxIcon fontSize="small" />}
-          sx={{ padding: getSpacingPx(SPACING.micro) }}
+         
         />
       )}
     </div>
@@ -575,7 +576,7 @@ const PreviewImageGrid: React.FC<PreviewImageGridProps> = ({
           >
             <ClearIcon fontSize="small" />
           </ToolbarIconButton>
-          <Box sx={{ fontSize: "var(--fontSizeSmall)", color: "grey.400", ml: SPACING.xs }}>
+          <Box className="nt-web-preview-image-grid-4491a3-sx-2">
             {t("i18n-next66.node.previewImageGrid.selectedCount", {
               count: selectedIndices.size
             })}
@@ -592,19 +593,11 @@ const PreviewImageGrid: React.FC<PreviewImageGridProps> = ({
           maxWidth={false}
           aria-label={t("i18n-next66.node.previewImageGrid.compareOutputs")}
         >
-          <Box sx={{ width: "90vw", height: "90vh", position: "relative" }}>
+          <Box className="nt-web-preview-image-grid-4491a3-sx-3">
             <ToolbarIconButton
               title={t("i18n-next66.node.previewImageGrid.closeComparison")}
               onClick={handleCloseCompare}
-              sx={{
-                position: "absolute",
-                top: getSpacingPx(SPACING.md),
-                right: getSpacingPx(SPACING.md),
-                zIndex: Z_INDEX.dropdown,
-                backgroundColor: theme.vars.palette.c_scrim,
-                color: theme.vars.palette.common.white,
-                "&:hover": { backgroundColor: `rgba(${theme.vars.palette.common.blackChannel} / 0.8)` }
-              }}
+              sx={{ backgroundColor: theme.vars.palette.c_scrim, color: theme.vars.palette.common.white, "&:hover": { backgroundColor: `rgba(${theme.vars.palette.common.blackChannel} / 0.8)` } }} className="nt-web-preview-image-grid-4491a3-sx-4"
             >
               <ClearIcon />
             </ToolbarIconButton>

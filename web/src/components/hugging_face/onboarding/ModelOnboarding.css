@@ -1,0 +1,23 @@
+@layer nt.editors {
+  .nt-web-model-onboarding-4bc208-sx-1 {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding-bottom: var(--nt-space-xl);
+    padding-right: var(--nt-space-xs);
+  }
+
+  .nt-web-model-onboarding-4bc208-sx-2 {
+    width: 40px;
+    height: 40px;
+    border-radius: var(--nt-radius-md);
+  }
+
+  .nt-web-model-onboarding-4bc208-sx-3 {
+    opacity: 0.7;
+  }
+
+  .nt-web-model-onboarding-4bc208-sx-4 {
+    margin-top: var(--nt-space-xs);
+  }
+}

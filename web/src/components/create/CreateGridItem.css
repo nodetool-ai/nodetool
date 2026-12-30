@@ -1,0 +1,18 @@
+@layer nt.editors {
+  .nt-web-create-grid-item-7e7f5e-sx-1 {
+    position: relative;
+  }
+
+  .nt-web-create-grid-item-7e7f5e-sx-2 {
+    min-width: 0;
+    padding-inline: var(--nt-space-micro);
+  }
+
+  .nt-web-create-grid-item-7e7f5e-sx-3 {
+    max-width: 100%;
+  }
+
+  .nt-web-create-grid-item-7e7f5e-sx-4 {
+    padding-inline: var(--nt-space-micro);
+  }
+}

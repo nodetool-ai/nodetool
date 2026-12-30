@@ -2,21 +2,8 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import {
-  AlertBanner,
-  BORDER_RADIUS,
-  Caption,
-  Chip,
-  ConfirmDialog,
-  Dialog,
-  EditorButton,
-  EmptyState,
-  FlexColumn,
-  FlexRow,
-  SPACING,
-  Text,
-  TextInput
-} from "../ui_primitives";
+import { AlertBanner, Caption, Chip, ConfirmDialog, Dialog, EditorButton, EmptyState, FlexColumn, FlexRow, SPACING, Text, TextInput } from "../ui_primitives";
+import "./VaultsSettings.css";
 
 const DEFAULT_VAULT_ID = "default";
 
@@ -132,7 +119,7 @@ const VaultsSettings: React.FC = () => {
             <Caption
               size="small"
               color="secondary"
-              sx={{ lineHeight: 1.5, maxWidth: "60ch" }}
+              className="nt-web-vaults-settings-fa8301-sx-1"
             >
               {t(
                 "screens4_7.vaults.switchImpact",
@@ -150,12 +137,7 @@ const VaultsSettings: React.FC = () => {
             />
           ) : (
             <FlexColumn
-              sx={{
-                border: `1px solid ${theme.vars.palette.divider}`,
-                borderRadius: BORDER_RADIUS.lg,
-                backgroundColor: theme.vars.palette.background.paper,
-                overflow: "hidden"
-              }}
+              sx={{ border: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.paper }} className="nt-web-vaults-settings-fa8301-sx-2"
             >
               {vaults.map((vault) => {
                 const isActive = vault.id === activeVaultId;
@@ -167,13 +149,9 @@ const VaultsSettings: React.FC = () => {
                     justify="space-between"
                     gap={SPACING.lg}
                     wrap
-                    sx={{
-                      padding: SPACING.xl,
-                      borderBottom: `1px solid ${theme.vars.palette.divider}`,
-                      "&:last-child": { borderBottom: 0 }
-                    }}
+                    sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-vaults-settings-fa8301-sx-3"
                   >
-                    <FlexRow align="center" gap={SPACING.md} wrap sx={{ minWidth: 0 }}>
+                    <FlexRow align="center" gap={SPACING.md} wrap className="nt-web-vaults-settings-fa8301-sx-4">
                       <Text>{vault.name}</Text>
                       {isActive && (
                         <Chip
@@ -183,7 +161,7 @@ const VaultsSettings: React.FC = () => {
                         />
                       )}
                     </FlexRow>
-                    <FlexRow gap={SPACING.sm} align="center" wrap sx={{ flexShrink: 0 }}>
+                    <FlexRow gap={SPACING.sm} align="center" wrap className="nt-web-vaults-settings-fa8301-sx-5">
                       {!isActive && (
                         <EditorButton
                           variant="contained"
@@ -191,7 +169,7 @@ const VaultsSettings: React.FC = () => {
                           disabled={busy}
                           aria-label={t("screens4_7.vaults.switchVault", { name: vault.name })}
                           onClick={() => handleSwitch(vault.id)}
-                          sx={{ whiteSpace: "nowrap" }}
+                          className="nt-web-vaults-settings-fa8301-sx-6"
                         >
                           {t("screens4_7.vaults.switch")}
                         </EditorButton>
@@ -203,7 +181,7 @@ const VaultsSettings: React.FC = () => {
                         disabled={busy || isDefault}
                         aria-label={t("screens4_7.vaults.renameVault", { name: vault.name })}
                         onClick={() => handleRename(vault)}
-                        sx={{ whiteSpace: "nowrap" }}
+                        className="nt-web-vaults-settings-fa8301-sx-6"
                       >
                         {t("screens4_7.vaults.rename")}
                       </EditorButton>
@@ -214,7 +192,7 @@ const VaultsSettings: React.FC = () => {
                         disabled={busy || isDefault || isActive}
                         aria-label={t("screens4_7.vaults.deleteVault", { name: vault.name })}
                         onClick={() => setDeleteTarget(vault)}
-                        sx={{ whiteSpace: "nowrap" }}
+                        className="nt-web-vaults-settings-fa8301-sx-6"
                       >
                         {t("screens4_7.vaults.delete")}
                       </EditorButton>
@@ -238,14 +216,14 @@ const VaultsSettings: React.FC = () => {
                   handleCreate();
                 }
               }}
-              sx={{ flex: "1 1 220px", maxWidth: "24em" }}
+              className="nt-web-vaults-settings-fa8301-sx-7"
             />
             <EditorButton
               variant="contained"
               size="small"
               disabled={busy || newName.trim().length === 0}
               onClick={handleCreate}
-              sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
+              className="nt-web-vaults-settings-fa8301-sx-8"
             >
               {t("screens4_7.vaults.create")}
             </EditorButton>

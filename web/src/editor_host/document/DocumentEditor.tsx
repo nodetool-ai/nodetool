@@ -100,6 +100,7 @@ import {
 } from "@nodetool-ai/document-editor/lexical";
 import DocumentEmbedDialog from "./DocumentEmbedDialog";
 import { DocumentEmbedDropPlugin } from "./DocumentEmbedDropPlugin";
+import "./DocumentEditor.css";
 
 /** How often an edited document records an interval version (R11). */
 const AUTOSAVE_VERSION_INTERVAL_MS = 10 * 60 * 1000;
@@ -665,7 +666,7 @@ const DocumentEditorBody = ({
         <FlexColumn
           fullWidth
           fullHeight
-          sx={{ alignItems: "center", justifyContent: "center" }}
+          align="center" justify="center"
         >
           <ErrorBanner
             report={{
@@ -693,8 +694,8 @@ const DocumentEditorBody = ({
       ) : (
         <DocumentBar title={currentAsset.name ?? ""} {...barSlots} />
       )}
-      <FlexRow ref={workspaceRef} sx={{ flex: 1, minHeight: 0 }}>
-        <FlexColumn sx={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+      <FlexRow ref={workspaceRef} className="nt-web-document-editor-3ee83c-sx-1">
+        <FlexColumn className="nt-web-document-editor-3ee83c-sx-2">
           <DocumentTitleHeader
             title={currentAsset.name ?? ""}
             onRename={handleRename}
@@ -725,13 +726,13 @@ const DocumentEditorBody = ({
             <FlexColumn
               fullWidth
               fullHeight
-              sx={{ alignItems: "center", justifyContent: "center" }}
+              align="center" justify="center"
             >
               <LoadingSpinner />
             </FlexColumn>
           )}
           {view === "markdown" && loadState === "ready" && (
-            <FlexColumn sx={{ flex: 1, minHeight: 0, position: "relative" }}>
+            <FlexColumn className="nt-web-document-editor-3ee83c-sx-3">
               <MonacoPane
                 value={source}
                 language="markdown"
@@ -763,13 +764,7 @@ const DocumentEditorBody = ({
         </FlexColumn>
         {snapshotsMode && !narrow && loadState === "ready" && (
           <FlexColumn
-            sx={{
-              flex: 1,
-              minWidth: 0,
-              minHeight: 0,
-              borderLeft: 1,
-              borderColor: "divider"
-            }}
+            className="nt-web-document-editor-3ee83c-sx-4"
           >
             <DocumentSnapshotViewer
               version={activeSnapshot}
@@ -792,12 +787,7 @@ const DocumentEditorBody = ({
               <>
                 <FlexColumn
                   fullWidth
-                  sx={{
-                    height: snapshotSplitHeight,
-                    flexShrink: 0,
-                    minHeight: 0,
-                    overflow: "hidden"
-                  }}
+                  sx={{ height: snapshotSplitHeight }} className="nt-web-document-editor-3ee83c-sx-5"
                 >
                   <DocumentSnapshotsList
                     versions={sortedVersions}
@@ -834,13 +824,7 @@ const DocumentEditorBody = ({
             )}
             <FlexColumn
               fullWidth
-              sx={{
-                flex: 1,
-                minHeight: 0,
-                overflow: "hidden",
-                borderTop: snapshotsMode ? 1 : 0,
-                borderColor: "divider"
-              }}
+              sx={{ borderTop: snapshotsMode ? 1 : 0, borderColor: "divider" }} className="nt-web-document-editor-3ee83c-sx-6"
             >
               <DocumentSidePanel
                 assetId={asset.id}

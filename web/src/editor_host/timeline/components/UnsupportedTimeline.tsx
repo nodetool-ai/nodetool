@@ -8,7 +8,7 @@ export function UnsupportedTimeline({
   sequence: TimelineSequence;
 }): React.ReactElement {
   return (
-    <FlexColumn gap={SPACING.md} sx={{ p: SPACING.md }}>
+    <FlexColumn gap={SPACING.md} padding={SPACING.md}>
       <Text>{sequence.name}</Text>
       <AlertBanner severity="warning">
         This timeline uses color version {sequence.workingColorSpaceVersion}.

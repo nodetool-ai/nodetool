@@ -1,0 +1,19 @@
+@layer nt.editors {
+  .nt-web-media-widgets-36a805-sx-1 {
+    border: 1px dashed;
+    border-color: var(--nt-color-divider);
+    border-radius: var(--nt-radius-md);
+  }
+
+  .nt-web-media-widgets-36a805-sx-2 {
+    width: 100%;
+    border-radius: var(--nt-radius-md);
+    overflow: hidden;
+  }
+
+  .nt-web-media-widgets-36a805-sx-3 {
+    display: grid;
+    gap: var(--nt-space-sm);
+    width: 100%;
+  }
+}

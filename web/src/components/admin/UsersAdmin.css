@@ -1,0 +1,10 @@
+@layer nt.editors {
+  .nt-web-users-admin-83eb4e-sx-1 {
+    white-space: nowrap;
+  }
+
+  .nt-web-users-admin-83eb4e-sx-2 {
+    flex: 1;
+    min-width: 0;
+  }
+}

@@ -1,0 +1,18 @@
+@layer nt.editors {
+  .nt-web-gemini-plan-row-2c4d00-sx-1 {
+    padding: var(--nt-space-xl);
+  }
+
+  .nt-web-gemini-plan-row-2c4d00-sx-2 {
+    flex: 1 1 180px;
+    min-width: 0;
+  }
+
+  .nt-web-gemini-plan-row-2c4d00-sx-3 {
+    margin-left: auto;
+  }
+
+  .nt-web-gemini-plan-row-2c4d00-sx-4 {
+    font-size: var(--nt-icon-size-md);
+  }
+}

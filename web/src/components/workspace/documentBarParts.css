@@ -1,0 +1,11 @@
+@layer nt.editors {
+  .nt-web-document-bar-parts-764475-sx-1 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-document-bar-parts-764475-sx-2 {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+  }
+}

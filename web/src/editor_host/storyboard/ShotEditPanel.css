@@ -1,0 +1,29 @@
+@layer nt.editors {
+  .nt-web-shot-edit-panel-5a667d-sx-1 {
+    min-width: 0;
+    background-color: var(--nt-color-bg);
+    container-type: inline-size;
+  }
+
+  .nt-web-shot-edit-panel-5a667d-sx-2 {
+    justify-self: start;
+  }
+
+  .nt-web-shot-edit-panel-5a667d-sx-3 {
+    min-width: 0;
+  }
+
+  .nt-web-shot-edit-panel-5a667d-sx-4 {
+    justify-self: end;
+    min-width: 0;
+  }
+
+  .nt-web-shot-edit-panel-5a667d-sx-5 {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .nt-web-shot-edit-panel-5a667d-sx-6 {
+    padding-top: var(--nt-space-md);
+  }
+}

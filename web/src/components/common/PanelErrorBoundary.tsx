@@ -4,6 +4,7 @@ import { Text, EditorButton, FlexColumn, SPACING } from "../ui_primitives";
 import ReportBugButton from "../support/ReportBugButton";
 import { reportClientError, type ClientErrorRunContext } from "../../utils/errorTraceReporting";
 import { useRunInspection } from "../../hooks/useRunInspection";
+import "./PanelErrorBoundary.css";
 
 interface PanelErrorBoundaryProps {
   fallback?: React.ReactNode;
@@ -33,7 +34,7 @@ function PanelFailure({ panel, error, run }: PanelFailureProps): React.ReactElem
   const { openRunInspection } = useRunInspection();
   const panelLabel = panel || t("batch2_10.panelError.panel");
   return <FlexColumn align="center" justify="center" gap={SPACING.sm}
-    sx={{ padding: SPACING.lg, minHeight: 200, bgcolor: "error.dark", color: "error.contrastText" }}>
+    className="nt-web-panel-error-boundary-2b19c4-sx-1">
     <Text size="small" component="div">{t("batch2_10.panelError.failedToRender", { panel: panelLabel })}</Text>
     {run ? <EditorButton onClick={() => openRunInspection({ runId: run.app_run_id, spanId: run.span_id })}>{t("batch2_10.panelError.viewTrace")}</EditorButton> : null}
     <ReportBugButton variant="outlined" label={t("batch2_10.panelError.reportBug")} context={{ source: "panel-crash",

@@ -23,6 +23,7 @@ import {
   selectableTileStyles
 } from "../ui_primitives";
 import { DashboardSearchBox, useSectionWrap } from "./dashboardChrome";
+import "./portalGallery.css";
 
 export type PortalScope = "all" | "mine" | "examples";
 
@@ -175,7 +176,7 @@ export const PortalCardTitle = memo(function PortalCardTitle({
   return (
     <TruncatedText
       component="span"
-      sx={{ ...TYPOGRAPHY.sans.label, color: "text.primary" }}
+      className="nt-web-portal-gallery-578816-sx-1"
     >
       {children}
     </TruncatedText>
@@ -204,7 +205,7 @@ export const PortalCardThumbnail = memo(function PortalCardThumbnail({
           fit="cover"
           showErrorFallback={false}
           onError={() => setFailed(true)}
-          sx={{ width: "100%", height: "100%" }}
+          className="nt-web-portal-gallery-578816-sx-2"
         />
       ) : (
         fallback
@@ -266,7 +267,7 @@ export const PortalGalleryShell = memo(function PortalGalleryShell({
             gap={SPACING.lg}
             wrap
           >
-            <FlexColumn gap={SPACING.xs} sx={{ flex: 1, minWidth: 0 }}>
+            <FlexColumn gap={SPACING.xs} className="nt-web-portal-gallery-578816-sx-3">
               <Text component="h1" size="giant" weight={600}>
                 {title}
               </Text>
@@ -292,7 +293,7 @@ export const PortalGalleryShell = memo(function PortalGalleryShell({
                 startIcon={<AddOutlinedIcon />}
                 loading={creating}
                 onClick={onCreate}
-                sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
+                className="nt-web-portal-gallery-578816-sx-4"
               >
                 {createLabel}
               </EditorButton>

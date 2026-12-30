@@ -1,0 +1,10 @@
+@layer nt.editors {
+  .nt-web-privacy-menu-7ba192-sx-1 {
+    margin: 0;
+    padding-left: var(--nt-space-xl);
+  }
+
+  .nt-web-privacy-menu-7ba192-sx-2 {
+    margin-bottom: var(--nt-space-xs);
+  }
+}

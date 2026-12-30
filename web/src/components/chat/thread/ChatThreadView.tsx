@@ -2,16 +2,7 @@
 import React, { useRef, useCallback, useEffect, useMemo, useState, memo } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import {
-  Caption,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  SPACING,
-  SPACING_PX,
-  ShimmerText,
-  Text
-} from "../../ui_primitives";
+import { Caption, EditorButton, FlexColumn, FlexRow, SPACING, ShimmerText, Text } from "../../ui_primitives";
 import {
   Message,
   MessageContent,
@@ -44,6 +35,7 @@ import { hasVisibleContent, replyEnds } from "../utils/messageUtils";
 import { collapseToolCallOnlyMessages } from "../message/groupToolCalls";
 import type { ChatStatus } from "../types/chat.types";
 import { useChatScrollAnchor } from "./useChatScrollAnchor";
+import "./ChatThreadView.css";
 
 interface ChatThreadViewProps {
   /** Conversation rendered by this ChatView instance. */
@@ -586,7 +578,7 @@ const ChatThreadView: React.FC<ChatThreadViewProps> = ({
           aria-label={t("i18n-next54.thread.conversation")}
         >
           <div ref={realContentRef} className="chat-messages-real-content">
-            <FlexRow justify="center" sx={{ minHeight: SPACING_PX.xxxl }}>
+            <FlexRow justify="center" className="nt-web-chat-thread-view-2f40ae-sx-1">
               {olderCursor && (
                 <EditorButton
                   onClick={loadOlderMessages}

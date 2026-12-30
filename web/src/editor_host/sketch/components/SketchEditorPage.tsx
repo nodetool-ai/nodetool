@@ -12,6 +12,7 @@ import { useParams } from "react-router-dom";
 
 import { EmptyState, FlexColumn } from "../../../components/ui_primitives";
 import StandaloneSketchEditor from "./StandaloneSketchEditor";
+import "./SketchEditorPage.css";
 
 const SketchEditorPage: React.FC = memo(function SketchEditorPage() {
   const { t } = useTranslation();
@@ -22,7 +23,7 @@ const SketchEditorPage: React.FC = memo(function SketchEditorPage() {
       <FlexColumn
         align="center"
         justify="center"
-        sx={{ flex: 1, width: "100%", height: "100%" }}
+        className="nt-web-sketch-editor-page-d63e28-sx-1"
       >
         <EmptyState
           variant="error"

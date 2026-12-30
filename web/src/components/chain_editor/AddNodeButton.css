@@ -1,0 +1,36 @@
+@layer nt.editors {
+  .nt-web-add-node-button-b54d70-sx-1 {
+    margin-top: var(--nt-space-lg);
+    padding-inline: var(--nt-space-xl);
+    padding-block: var(--nt-space-sm);
+    border-radius: var(--nt-radius-sm);
+    font-size: var(--nt-font-size-body);
+    font-weight: 600;
+    text-transform: none;
+  }
+
+  .nt-web-add-node-button-b54d70-sx-2 {
+    padding-block: var(--nt-space-micro);
+  }
+
+  .nt-web-add-node-button-b54d70-sx-3 {
+    width: 2px;
+    height: 14px;
+  }
+
+  .nt-web-add-node-button-b54d70-sx-4 {
+    width: 28px;
+    height: 28px;
+    transition: all var(--nt-motion-normal) ease;
+  }
+
+  .nt-web-add-node-button-b54d70-sx-5 {
+    font-size: var(--nt-icon-size-sm);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-add-node-button-b54d70-sx-4 {
+      transition: none;
+    }
+  }
+}

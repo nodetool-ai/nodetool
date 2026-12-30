@@ -1,0 +1,34 @@
+@layer nt.editors {
+  .nt-web-entity-picker-d16878-sx-1 {
+    overflow: hidden;
+  }
+
+  .nt-web-entity-picker-d16878-sx-2 {
+    width: 100%;
+    aspect-ratio: 1 / 1;
+    overflow: hidden;
+    background-color: var(--nt-color-bg);
+  }
+
+  .nt-web-entity-picker-d16878-sx-3 {
+    width: 100%;
+    height: 100%;
+    color: var(--nt-color-text-disabled);
+  }
+
+  .nt-web-entity-picker-d16878-sx-4 {
+    padding: var(--nt-space-sm);
+    min-width: 0;
+  }
+
+  .nt-web-entity-picker-d16878-sx-5 {
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .nt-web-entity-picker-d16878-sx-6 {
+    overflow-y: auto;
+  }
+}

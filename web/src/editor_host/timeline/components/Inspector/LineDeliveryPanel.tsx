@@ -101,7 +101,7 @@ const LineDeliveryPanel: React.FC<LineDeliveryPanelProps> = ({ clipId }) => {
       open={open}
       onToggle={setOpen}
     >
-      <FlexColumn gap={SPACING.sm} sx={{ p: SPACING.md }}>
+      <FlexColumn gap={SPACING.sm} padding={SPACING.md}>
         <Caption color="secondary">
           {voice
             ? t("pass3_30.lineDelivery.usingVoice", {

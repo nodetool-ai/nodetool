@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * CodePanel — the timeline editor's "Code" tab.
  *
@@ -21,28 +20,9 @@
 
 import React, { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
 import ErrorBanner from "../../../components/support/ErrorBanner";
-import {
-  AlertBanner,
-  Chip,
-  ConflictBanner,
-  type ConflictBannerConflict,
-  EditorButton,
-  EmptyState,
-  FlexColumn,
-  FlexRow,
-  LoadingSpinner,
-  ScrollArea,
-  Text,
-  BORDER_RADIUS,
-  SPACING,
-  getSpacingPx,
-  PanelHeader
-} from "../../../components/ui_primitives";
+import { AlertBanner, Chip, ConflictBanner, type ConflictBannerConflict, EditorButton, EmptyState, FlexColumn, FlexRow, LoadingSpinner, ScrollArea, Text, SPACING, PanelHeader } from "../../../components/ui_primitives";
 import { useMonacoEditor } from "../../../hooks/editor/useMonacoEditor";
 import { useTimelineStore } from "../TimelineStore";
 import {
@@ -56,39 +36,20 @@ import {
 } from "../../../serverState/useTimelineCode";
 import { useDocumentDraftStore } from "../../../stores/DocumentDraftStore";
 import { notifyMutationError } from "../../../utils/notifyMutationError";
-
-const editorBoxStyles = (theme: Theme) =>
-  css({
-    flex: 1,
-    minHeight: 0,
-    border: `1px solid ${theme.vars.palette.divider}`,
-    borderRadius: BORDER_RADIUS.sm,
-    overflow: "hidden"
-  });
-
-const sceneRowStyles = (theme: Theme) =>
-  css({
-    padding: `${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.md)}`,
-    borderBottom: `1px solid ${theme.vars.palette.divider}`,
-    cursor: "pointer",
-    "&:hover": {
-      backgroundColor: theme.vars.palette.action.hover
-    }
-  });
+import "./CodePanel.css";
 
 const SceneRow: React.FC<{
   scene: TimelineCodeScene;
   onSelect: (groupId: string) => void;
 }> = memo(({ scene, onSelect }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const handleClick = useCallback(
     () => onSelect(scene.groupId),
     [onSelect, scene.groupId]
   );
   return (
     <FlexRow
-      css={sceneRowStyles(theme)}
+      className="nt-web-code-panel-0eca6f-scene-row-styles"
       align="center"
       justify="space-between"
       gap={1}
@@ -124,7 +85,6 @@ const emptyBakeResult: TimelineCodeBakeResult = {
 
 export const CodePanel: React.FC = memo(() => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const sequenceId = useTimelineStore((s) => s.sequenceId);
   const clips = useTimelineStore((s) => s.clips);
   const uiStoreApi = useTimelineUIStoreApi();
@@ -283,7 +243,7 @@ export const CodePanel: React.FC = memo(() => {
 
   if (isLoading) {
     return (
-      <FlexColumn align="center" justify="center" fullHeight sx={{ flex: 1 }}>
+      <FlexColumn align="center" justify="center" fullHeight className="nt-web-code-panel-0eca6f-sx-1">
         <LoadingSpinner size="small" text={t("timeline.code.loading")} />
       </FlexColumn>
     );
@@ -291,7 +251,7 @@ export const CodePanel: React.FC = memo(() => {
 
   if (error) {
     return (
-      <FlexColumn gap={SPACING.micro} sx={{ p: SPACING.md }}>
+      <FlexColumn gap={SPACING.micro} padding={SPACING.md}>
         <ErrorBanner
           title={t("timeline.code.loadErrorTitle")}
           report={{
@@ -312,7 +272,7 @@ export const CodePanel: React.FC = memo(() => {
         align="center"
         justify="center"
         fullHeight
-        sx={{ flex: 1, px: SPACING.md }}
+        className="nt-web-code-panel-0eca6f-sx-2"
       >
         <EmptyState
           title={t("timeline.code.noCodeTitle")}
@@ -323,17 +283,17 @@ export const CodePanel: React.FC = memo(() => {
   }
 
   return (
-    <FlexColumn fullWidth fullHeight sx={{ minHeight: 0, overflow: "hidden" }}>
+    <FlexColumn fullWidth fullHeight className="nt-web-code-panel-0eca6f-sx-3">
       <PanelHeader
         title={t("timeline.code.title")}
         count={scenes.length || undefined}
         actions={toolbarActions}
       />
-      <ScrollArea sx={{ flex: "0 0 auto", maxHeight: "40%" }}>
+      <ScrollArea className="nt-web-code-panel-0eca6f-sx-4">
         {bakeResult.errors.length > 0 && (
           <ErrorBanner
             compact
-            sx={{ m: SPACING.sm }}
+            className="nt-web-code-panel-0eca6f-sx-5"
             report={{
               source: "operation-failure",
               summary: "Timeline code bake failed",
@@ -344,13 +304,13 @@ export const CodePanel: React.FC = memo(() => {
           </ErrorBanner>
         )}
         {bakeResult.warnings.length > 0 && (
-          <AlertBanner severity="warning" compact sx={{ m: SPACING.sm }}>
+          <AlertBanner severity="warning" compact className="nt-web-code-panel-0eca6f-sx-5">
             {bakeResult.warnings.join("\n")}
           </AlertBanner>
         )}
         {conflictRows.length > 0 && (
           <ConflictBanner
-            sx={{ m: SPACING.sm }}
+            className="nt-web-code-panel-0eca6f-sx-5"
             conflicts={conflictRows}
             acceptLabel={t("timeline.code.overwriteWithCode")}
             discardLabel={t("timeline.code.detach")}
@@ -370,7 +330,7 @@ export const CodePanel: React.FC = memo(() => {
           </FlexColumn>
         )}
       </ScrollArea>
-      <FlexColumn css={editorBoxStyles(theme)} sx={{ m: SPACING.sm }}>
+      <FlexColumn className="nt-web-code-panel-0eca6f-sx-5 nt-web-code-panel-0eca6f-editor-box-styles">
         {MonacoEditor ? (
           <MonacoEditor
             value={draftCode}

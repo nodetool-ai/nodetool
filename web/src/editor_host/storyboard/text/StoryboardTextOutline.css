@@ -1,0 +1,21 @@
+@layer nt.editors {
+  .nt-web-storyboard-text-outline-acee54-sx-1 {
+    min-height: 0;
+    flex: 1;
+  }
+
+  .nt-web-storyboard-text-outline-acee54-sx-2 {
+    padding-block: var(--nt-space-sm);
+  }
+
+  .nt-web-storyboard-text-outline-acee54-sx-3 {
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-sans);
+    line-height: 1.4;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    margin-top: var(--nt-space-md);
+    color: var(--nt-color-warning);
+  }
+}

@@ -26,6 +26,7 @@ import {
   MOTION,
   SPACING
 } from "../../components/ui_primitives";
+import "./EntityTilesField.css";
 
 export interface EntityTilesFieldProps {
   /** The entities shown as tiles, in order. */
@@ -105,7 +106,7 @@ const EntityTile: React.FC<{
         <FlexRow
           align="center"
           justify="center"
-          sx={{ aspectRatio: "3 / 4", color: "text.disabled" }}
+          className="nt-web-entity-tiles-field-66237d-sx-1"
         >
           <Icon fontSize="large" />
         </FlexRow>
@@ -173,7 +174,7 @@ const EntityTilesFieldInner: React.FC<EntityTilesFieldProps> = ({
                 onClick={() => setPickerOpen(true)}
                 aria-haspopup="dialog"
                 aria-expanded={pickerOpen}
-                sx={{ justifyContent: "space-between" }}
+                className="nt-web-entity-tiles-field-66237d-sx-2"
               >
                 {t("screens4_13.storyboard.entityTiles.chooseEntities")}
               </EditorButton>
@@ -186,7 +187,7 @@ const EntityTilesFieldInner: React.FC<EntityTilesFieldProps> = ({
               placement="bottom-left"
               maxWidth="28rem"
             >
-              <Box sx={{ p: SPACING.md, width: "28rem", maxWidth: "100%" }}>
+              <Box className="nt-web-entity-tiles-field-66237d-sx-3">
                 <EntityPicker
                   onSelect={onPick}
                   selectedIds={selectedIds}

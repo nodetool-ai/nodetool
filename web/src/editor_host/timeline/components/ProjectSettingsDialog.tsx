@@ -30,6 +30,7 @@ import {
 import type { SelectOption } from "../../../components/ui_primitives";
 import { useTimelineStore } from "../TimelineStore";
 import { useTimelineProjectSettings } from "../hooks/useTimelineProjectSettings";
+import "./ProjectSettingsDialog.css";
 
 // ── Constants ────────────────────────────────────────────────────────────────
 
@@ -266,7 +267,7 @@ const ProjectSettingsDialogInternal: React.FC<ProjectSettingsDialogProps> = ({
               min={MIN_DIM}
               max={MAX_DIM}
               step={2}
-              sx={{ flex: 1 }}
+              className="nt-web-project-settings-dialog-32e8e4-sx-1"
             />
             <NumberField
               label={t("i18n-next3.timeline.projectSettings.height")}
@@ -281,7 +282,7 @@ const ProjectSettingsDialogInternal: React.FC<ProjectSettingsDialogProps> = ({
               min={MIN_DIM}
               max={MAX_DIM}
               step={2}
-              sx={{ flex: 1 }}
+              className="nt-web-project-settings-dialog-32e8e4-sx-1"
             />
           </FlexRow>
         </FormSection>
@@ -289,7 +290,7 @@ const ProjectSettingsDialogInternal: React.FC<ProjectSettingsDialogProps> = ({
         {/* ── Frame rate ──────────────────────────────────────────── */}
         <FormSection label={t("i18n-next3.timeline.projectSettings.frameRate")}>
           <FlexRow gap={SPACING.lg} align="flex-start">
-            <FlexColumn sx={{ flex: 2 }}>
+            <FlexColumn className="nt-web-project-settings-dialog-32e8e4-sx-2">
               <SelectField
                 label={t("i18n-next3.timeline.projectSettings.frameRatePreset")}
                 hideLabel
@@ -313,7 +314,7 @@ const ProjectSettingsDialogInternal: React.FC<ProjectSettingsDialogProps> = ({
               min={MIN_FPS}
               max={MAX_FPS}
               step={1}
-              sx={{ flex: 1 }}
+              className="nt-web-project-settings-dialog-32e8e4-sx-1"
             />
           </FlexRow>
         </FormSection>
@@ -332,7 +333,7 @@ const ProjectSettingsDialogInternal: React.FC<ProjectSettingsDialogProps> = ({
               min={MIN_BPM}
               max={MAX_BPM}
               step={1}
-              sx={{ flex: 1 }}
+              className="nt-web-project-settings-dialog-32e8e4-sx-1"
             />
             <NumberField
               label={t("i18n-next3.timeline.projectSettings.beatsPerBar")}
@@ -347,9 +348,9 @@ const ProjectSettingsDialogInternal: React.FC<ProjectSettingsDialogProps> = ({
               min={MIN_BEATS_PER_BAR}
               max={MAX_BEATS_PER_BAR}
               step={1}
-              sx={{ flex: 1 }}
+              className="nt-web-project-settings-dialog-32e8e4-sx-1"
             />
-            <FlexColumn sx={{ flex: 1 }}>
+            <FlexColumn className="nt-web-project-settings-dialog-32e8e4-sx-1">
               <SelectField
                 label={t("i18n-next3.timeline.projectSettings.beatUnit")}
                 variant="outlined"
@@ -371,7 +372,7 @@ const ProjectSettingsDialogInternal: React.FC<ProjectSettingsDialogProps> = ({
             min={0}
             step={1}
             fullWidth={false}
-            sx={{ alignSelf: "flex-start" }}
+            className="nt-web-project-settings-dialog-32e8e4-sx-3"
           />
           {midiClipCount > 0 && (
             <Caption color="secondary">

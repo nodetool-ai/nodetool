@@ -1,0 +1,9 @@
+@layer nt.editors {
+  .nt-web-model-setup-callout-0d4037-sx-1 {
+    padding-right: var(--nt-space-md);
+  }
+
+  .nt-web-model-setup-callout-0d4037-sx-2 {
+    align-self: flex-start;
+  }
+}

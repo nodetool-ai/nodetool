@@ -6,14 +6,13 @@ import {
 } from "@nodetool-ai/editor-host-memory/readOnly";
 import type { TimelineSequence } from "@nodetool-ai/timeline";
 import { TimelineViewer } from "@nodetool-ai/timeline-editor/viewer";
-import {
-  BORDER_RADIUS, Caption, FlexColumn, LoadingSpinner, MOTION, SPACING, ThemeRoot
-} from "@nodetool-ai/ui-mui-compat";
+import { Caption, FlexColumn, LoadingSpinner, SPACING, ThemeRoot } from "@nodetool-ai/ui-mui-compat";
 import { ThemeNodetool } from "@nodetool-ai/ui-mui-compat/themes";
 
 import "../../../styles/bootstrap.css";
 import "../../../styles/base.css";
 import "@nodetool-ai/timeline-editor/fonts.css";
+import "./timelineEmbedEntry.css";
 
 interface ExampleBundle {
   name: string;
@@ -95,7 +94,7 @@ function Embed({ slug, id, host }: Film): React.JSX.Element {
   );
 
   return (
-    <FlexColumn fullWidth fullHeight sx={{ overflow: "hidden", position: "relative" }}>
+    <FlexColumn fullWidth fullHeight className="nt-web-timeline-embed-entry-36c740-sx-1">
       <TimelineViewer
         host={host}
         documentId={id}
@@ -106,21 +105,7 @@ function Embed({ slug, id, host }: Film): React.JSX.Element {
       <FlexColumn
         role="status"
         aria-live="polite"
-        sx={{
-          position: "absolute",
-          left: "50%",
-          top: (theme) => theme.spacing(SPACING.md),
-          transform: "translateX(-50%)",
-          pointerEvents: "none",
-          opacity: noteShown ? 1 : 0,
-          transition: MOTION.opacity,
-          bgcolor: "background.paper",
-          border: 1,
-          borderColor: "divider",
-          borderRadius: BORDER_RADIUS.sm,
-          px: SPACING.md,
-          py: SPACING.xs
-        }}
+        sx={{ top: (theme) => theme.spacing(SPACING.md), opacity: noteShown ? 1 : 0 }} className="nt-web-timeline-embed-entry-36c740-sx-2"
       >
         {noteShown && <Caption>This demo is read-only. Open NodeTool to edit a copy.</Caption>}
       </FlexColumn>

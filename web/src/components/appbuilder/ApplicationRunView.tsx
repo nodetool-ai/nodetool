@@ -18,19 +18,12 @@ import {
   useApplication,
   useReleasedApplicationDocument
 } from "../../hooks/useApplications";
-import {
-  Caption,
-  AlertBanner,
-  EditorButton,
-  EmptyState,
-  FlexColumn,
-  LoadingSpinner,
-  SPACING
-} from "../ui_primitives";
+import { Caption, AlertBanner, EditorButton, EmptyState, FlexColumn, LoadingSpinner } from "../ui_primitives";
 import { parseApplicationDocument, type AppDocument } from "./appData";
 import type { ServerAppInstance } from "./runtime/appInstanceApi";
 import AppRuntimeView from "./AppRuntimeView";
 import ReportBugButton from "../support/ReportBugButton";
+import "./ApplicationRunView.css";
 
 interface ApplicationRunViewProps {
   applicationId: string;
@@ -218,9 +211,9 @@ const ApplicationRunView: React.FC<ApplicationRunViewProps> = ({
   }
 
   return (
-    <FlexColumn gap={0} fullWidth sx={{ height: "100%", minHeight: 0 }}>
+    <FlexColumn gap={0} fullWidth className="nt-web-application-run-view-74da36-sx-1">
       {previewDraft && (
-        <Caption color="secondary" sx={{ px: SPACING.lg, py: SPACING.xs }}>
+        <Caption color="secondary" className="nt-web-application-run-view-74da36-sx-2">
           {t("i18n-next8.appBuilder.run.previewDraftNotice")}
         </Caption>
       )}

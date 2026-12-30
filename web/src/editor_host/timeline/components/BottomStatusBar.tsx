@@ -8,20 +8,13 @@
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import {
-  FlexRow,
-  Caption,
-  StatusBar,
-  ZoomControls,
-  StatusIndicator,
-  StatusDot,
-  ICON_SIZE
-} from "../../../components/ui_primitives";
+import { FlexRow, Caption, StatusBar, ZoomControls, StatusIndicator, StatusDot } from "../../../components/ui_primitives";
 import type { StatusType } from "../../../components/ui_primitives";
 import CostEstimateLine, {
   type CostLineDetail
 } from "../../../components/costs/CostEstimateLine";
 import { CloudIcon, ComputerIcon } from "@nodetool-ai/ui/icons";
+import "./BottomStatusBar.css";
 
 interface BottomStatusBarProps {
   /** Whether the session is local or cloud */
@@ -73,14 +66,14 @@ export const BottomStatusBar: React.FC<BottomStatusBarProps> = memo(
     const ModeIcon = mode === "cloud" ? CloudIcon : ComputerIcon;
 
     return (
-      <StatusBar sx={{ justifyContent: "space-between" }}>
+      <StatusBar className="nt-web-bottom-status-bar-999894-sx-1">
         {/* Left: panel toggle + local/cloud + counts */}
-        <FlexRow gap={2} align="center" sx={{ minWidth: 0 }}>
+        <FlexRow gap={2} align="center" className="nt-web-bottom-status-bar-999894-sx-2">
           {actionSlot}
 
           <FlexRow gap={1} align="center">
             <ModeIcon
-              sx={{ fontSize: ICON_SIZE.xs, color: theme.vars.palette.text.secondary }}
+              sx={{ color: theme.vars.palette.text.secondary }} className="nt-web-bottom-status-bar-999894-sx-3"
               aria-hidden={true}
             />
             <StatusIndicator status={modeStatus} label={modeLabel} size="small" />

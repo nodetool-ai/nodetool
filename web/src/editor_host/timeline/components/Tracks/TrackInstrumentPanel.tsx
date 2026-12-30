@@ -1,10 +1,6 @@
-/** @jsxImportSource @emotion/react */
 /** The selected MIDI track's instrument in the right-panel Instruments tab. */
 import React, { Suspense, memo, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { findInstrumentPreset, auditionPitch } from "@nodetool-ai/timeline";
 import type { MidiInstrument } from "@nodetool-ai/timeline";
 import { DEFAULT_TIMELINE_INSTRUMENT, INSTRUMENT_TYPE_OPTIONS, instrumentForType, instrumentSelection } from "@nodetool-ai/timeline-editor/stores";
@@ -19,14 +15,8 @@ import {
 } from "@nodetool-ai/timeline-editor/daw";
 import { Button, Caption, FlexColumn, LoadingSpinner, SelectField, SPACING } from "../../../../components/ui_primitives";
 import PanelErrorBoundary from "../../../../components/common/PanelErrorBoundary";
+import "./TrackInstrumentPanel.css";
 export const AUDITION_DEBOUNCE_MS = 120;
-const containerStyles = (theme: Theme) => css({
-  width: "100%", height: "100%", padding: theme.spacing(SPACING.xs),
-  backgroundColor: theme.vars.palette.background.default,
-  color: theme.vars.palette.text.primary, boxSizing: "border-box",
-  overflowY: "auto", overflowX: "hidden", overscrollBehavior: "contain"
-});
-
 interface TrackInstrumentPanelProps {
   trackId: string;
 }
@@ -34,7 +24,6 @@ interface TrackInstrumentPanelProps {
 export const TrackInstrumentPanel: React.FC<TrackInstrumentPanelProps> = memo(
   ({ trackId }) => {
     const { t } = useTranslation();
-    const theme = useTheme();
     const [auditionError, setAuditionError] = useState("");
     const instrument = useTimelineStore(
       (s) =>
@@ -81,7 +70,7 @@ export const TrackInstrumentPanel: React.FC<TrackInstrumentPanelProps> = memo(
 
     if (instrument.type === "juce" || !["subtractive", "sampler", "bass", "wavetable", "drum", "modal", "vst"].includes(instrument.type)) {
       const name = "device" in instrument && typeof instrument.device === "string" ? instrument.device : instrument.type;
-      return <div css={containerStyles(theme)} data-testid={`track-instrument-panel-${trackId}`}>
+      return <div className="nt-web-track-instrument-panel-59f9e5-container-styles" data-testid={`track-instrument-panel-${trackId}`}>
         <FlexColumn gap={SPACING.xs}>
           <Caption>{name}</Caption>
           <Caption color="muted">{t("i18n-next59.instrument.desktopOnly")}</Caption>
@@ -91,13 +80,13 @@ export const TrackInstrumentPanel: React.FC<TrackInstrumentPanelProps> = memo(
 
     return (
       <div
-        css={containerStyles(theme)}
+        className="nt-web-track-instrument-panel-59f9e5-container-styles"
         data-testid={`track-instrument-panel-${trackId}`}
       >
         <FlexColumn gap={SPACING.md}>
           <SelectField
             label={t("i18n-next59.instrument.type")}
-            css={css({ width: "100%", alignSelf: "flex-start" })}
+            className="nt-web-track-instrument-panel-59f9e5-inline-1"
             size="small"
             value={selection.type}
             options={INSTRUMENT_TYPE_OPTIONS}
@@ -109,7 +98,7 @@ export const TrackInstrumentPanel: React.FC<TrackInstrumentPanelProps> = memo(
           {selection.presetOptions.length > 1 && (
             <SelectField
               label={t("i18n-next59.instrument.preset")}
-              css={css({ width: "100%", alignSelf: "flex-start" })}
+              className="nt-web-track-instrument-panel-59f9e5-inline-2"
               size="small"
               value={selection.presetId}
               options={selection.presetOptions}
@@ -120,7 +109,7 @@ export const TrackInstrumentPanel: React.FC<TrackInstrumentPanelProps> = memo(
             />
           )}
           <Button size="small" variant="text" aria-pressed={showKeyboard}
-            sx={{ alignSelf: "flex-start", color: showKeyboard ? "primary.main" : "text.secondary", backgroundColor: showKeyboard ? "action.selected" : "transparent" }}
+            sx={{ color: showKeyboard ? "primary.main" : "text.secondary", backgroundColor: showKeyboard ? "action.selected" : "transparent" }} className="nt-web-track-instrument-panel-59f9e5-sx-1"
             onClick={() => toggleKeyboard(trackId)}>{t("i18n-next59.instrument.keyboard")}</Button>
           {showKeyboard && <div className={`fs-editor fs-${instrument.type}`}>
             <InstrumentKeyboard start={instrument.type === "sampler" ? Math.min(103, auditionPitch(instrument)) : instrument.type === "drum" ? instrument.baseNote : instrument.type === "bass" ? 36 : 48}

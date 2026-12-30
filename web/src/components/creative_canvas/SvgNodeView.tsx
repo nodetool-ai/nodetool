@@ -12,16 +12,8 @@ import { useTheme } from "@mui/material/styles";
 import type { CanvasNodeProps } from "./CanvasNodes";
 import type { SvgItem } from "./types";
 import { looksLikeSvg } from "../../utils/sanitizeSvg";
-import {
-  BORDER_RADIUS,
-  Box,
-  FlexColumn,
-  FlexRow,
-  MOTION,
-  SPACING,
-  Text,
-  reducedMotion
-} from "../ui_primitives";
+import { Box, FlexColumn, FlexRow, Text } from "../ui_primitives";
+import "./SvgNodeView.css";
 
 const SVG_PURIFY_CONFIG = {
   USE_PROFILES: { svg: true, svgFilters: true },
@@ -133,37 +125,17 @@ const SvgNodeViewComponent = ({ data }: CanvasNodeProps): React.ReactElement => 
   const approved = item.status === "approved";
 
   return (
-    <Box sx={{ position: "relative", width: "100%", height: "100%" }}>
+    <Box className="nt-web-svg-node-view-ca7dd1-sx-1">
 
       <FlexColumn
-        sx={{
-          width: "100%",
-          height: "100%",
-          overflow: "hidden",
-          borderRadius: BORDER_RADIUS.md,
-          bgcolor: theme.vars.palette.background.paper,
-          border: `1px solid ${theme.vars.palette.divider}`,
-          boxSizing: "border-box",
-          outline:
+        sx={{ bgcolor: theme.vars.palette.background.paper, border: `1px solid ${theme.vars.palette.divider}`, outline:
             picked || approved
               ? `3px solid ${theme.vars.palette.success.main}`
-              : "none",
-          outlineOffset: 3,
-          opacity: setAside ? 0.32 : 1,
-          filter: setAside ? "grayscale(0.9)" : "none",
-          transition: MOTION.all,
-          ...reducedMotion({ transition: MOTION.none })
-        }}
+              : "none", outlineOffset: 3, opacity: setAside ? 0.32 : 1, filter: setAside ? "grayscale(0.9)" : "none" }} className="nt-web-svg-node-view-ca7dd1-sx-2"
       >
         {item.title && (
           <FlexRow
-            sx={{
-              px: SPACING.md,
-              py: SPACING.sm,
-              borderBottom: `1px solid ${theme.vars.palette.divider}`,
-              alignItems: "center",
-              flexShrink: 0
-            }}
+            sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-svg-node-view-ca7dd1-sx-3"
           >
             <Text size="small" weight={600} lineClamp={1} title={item.title}>
               {item.title}
@@ -173,37 +145,20 @@ const SvgNodeViewComponent = ({ data }: CanvasNodeProps): React.ReactElement => 
         <FlexRow
           align="center"
           justify="center"
-          sx={{
-            flex: 1,
-            minHeight: 0,
-            width: "100%",
-            p: SPACING.md,
-            overflow: "hidden",
-            boxSizing: "border-box",
-            pointerEvents: "none"
-          }}
+          className="nt-web-svg-node-view-ca7dd1-sx-4"
           dangerouslySetInnerHTML={{ __html: sanitized }}
         />
       </FlexColumn>
 
       {(picked || approved || setAside) && (
         <Box
-          sx={{
-            position: "absolute",
-            top: SPACING.md,
-            left: SPACING.md,
-            px: SPACING.sm,
-            py: SPACING.micro,
-            borderRadius: BORDER_RADIUS.pill,
-            bgcolor:
+          sx={{ bgcolor:
               picked || approved
                 ? theme.vars.palette.success.main
-                : theme.vars.palette.grey[700],
-            color:
+                : theme.vars.palette.grey[700], color:
               picked || approved
                 ? theme.vars.palette.success.contrastText
-                : theme.vars.palette.text.primary
-          }}
+                : theme.vars.palette.text.primary }} className="nt-web-svg-node-view-ca7dd1-sx-5"
         >
           <Text size="smaller" weight={600} color="inherit">
             {approved ? "Approved" : picked ? "Picked" : "Set aside"}
@@ -213,15 +168,7 @@ const SvgNodeViewComponent = ({ data }: CanvasNodeProps): React.ReactElement => 
 
       {(item.caption || item.reason) && (
         <FlexColumn
-          sx={{
-            position: "absolute",
-            top: "100%",
-            left: 0,
-            right: 0,
-            pt: SPACING.sm,
-            gap: SPACING.micro,
-            opacity: setAside ? 0.5 : 1
-          }}
+          sx={{ opacity: setAside ? 0.5 : 1 }} className="nt-web-svg-node-view-ca7dd1-sx-6"
         >
           {item.caption && (
             <Text size="small" color="secondary" lineClamp={2}>

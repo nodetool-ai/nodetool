@@ -19,15 +19,7 @@ import { useAssembleTimeline } from "../../editor_host/storyboard/useAssembleTim
 import { useDocumentUndoShortcuts } from "../../hooks/useDocumentUndoShortcuts";
 import { useContextCommands } from "../../hooks/useContextCommands";
 import type { ContextCommand } from "../../stores/CommandMenuStore";
-import {
-  Box,
-  FlexColumn,
-  FlexRow,
-  TabGroup,
-  ConflictBanner,
-  Z_INDEX,
-  SPACING
-} from "../ui_primitives";
+import { Box, FlexColumn, FlexRow, TabGroup, ConflictBanner } from "../ui_primitives";
 import { useDocumentConflicts } from "../../hooks/useDocumentConflicts";
 import StoryboardBoard from "../../editor_host/storyboard/StoryboardBoard";
 import type { StoryboardReviewRequest } from "../../editor_host/storyboard/StoryboardBoard";
@@ -42,6 +34,7 @@ import {
   useStoryboardSetupFlow,
   useStoryboardSetupStage
 } from "../setup/storyboard/useStoryboardSetupFlow";
+import "./StoryboardSurface.css";
 
 interface StoryboardSurfaceProps {
   refId: string;
@@ -131,17 +124,7 @@ export const StoryboardWorkspaceLayout = ({
       conflicts={conflicts.items}
       onAccept={conflicts.accept}
       onDiscard={conflicts.discard}
-      sx={{
-        position: "absolute",
-        top: SPACING.md,
-        left: SPACING.md,
-        right: SPACING.md,
-        zIndex: Z_INDEX.sticky,
-        // The banner reads as a document-level notice, not a full-width
-        // bar: one breakpoint step wide, centred over the surface.
-        maxWidth: theme.breakpoints.values.sm,
-        mx: "auto"
-      }}
+      sx={{ maxWidth: theme.breakpoints.values.sm, mx: "auto" }} className="nt-web-storyboard-surface-5de29d-sx-1"
     />
   );
 
@@ -261,7 +244,7 @@ export const StoryboardWorkspaceLayout = ({
   if (setupStage !== "done") {
     return (
       <WithDocumentBar tab={tab}>
-        <FlexColumn fullHeight sx={{ minHeight: 0, position: "relative" }}>
+        <FlexColumn fullHeight className="nt-web-storyboard-surface-5de29d-sx-2">
           {conflictBanner}
           <SetupFlow config={setupConfig} readOnly={mode === "view"} />
         </FlexColumn>
@@ -288,7 +271,7 @@ export const StoryboardWorkspaceLayout = ({
   );
 
   return (
-    <FlexColumn fullHeight sx={{ minHeight: 0, position: "relative" }}>
+    <FlexColumn fullHeight className="nt-web-storyboard-surface-5de29d-sx-2">
       {barHost}
       {conflictBanner}
       {mobileEdit && assistantAvailable && (
@@ -302,21 +285,12 @@ export const StoryboardWorkspaceLayout = ({
           }}
           size="small"
           fullWidth
-          sx={{
-            flexShrink: 0,
-            borderBottom: `1px solid ${theme.vars.palette.divider}`
-          }}
+          sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-storyboard-surface-5de29d-sx-3"
         />
       )}
-      <FlexRow sx={{ flex: 1, minHeight: 0 }}>
+      <FlexRow className="nt-web-storyboard-surface-5de29d-sx-4">
         <Box
-          sx={{
-            flex: 1,
-            minWidth: 0,
-            minHeight: 0,
-            position: "relative",
-            display: boardVisible ? "block" : "none"
-          }}
+          sx={{ display: boardVisible ? "block" : "none" }} className="nt-web-storyboard-surface-5de29d-sx-5"
         >
           {board}
         </Box>
@@ -324,14 +298,7 @@ export const StoryboardWorkspaceLayout = ({
           // Hidden, not unmounted: the conversation survives a toggle.
           <Box
             data-testid="storyboard-assistant-dock"
-            sx={{
-              display: assistantVisible ? "flex" : "none",
-              // A phone gives the pane the whole width; the dock sizes itself.
-              flex: mobileEdit ? 1 : undefined,
-              flexDirection: mobileEdit ? "column" : "row",
-              minWidth: 0,
-              minHeight: 0
-            }}
+            sx={{ display: assistantVisible ? "flex" : "none", flex: mobileEdit ? 1 : undefined, flexDirection: mobileEdit ? "column" : "row" }} className="nt-web-storyboard-surface-5de29d-sx-6"
           >
             <ResizableSideDock
               storageKey="storyboard_assistant"

@@ -20,30 +20,14 @@ import { useAssetGridStore } from "../../stores/AssetGridStore";
 import { ExpandMoreIcon, VideoFileIcon } from "@nodetool-ai/ui/icons";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import {
-  Caption,
-  EmptyState,
-  MOTION,
-  Text,
-  Box,
-  MediaThumbnail,
-  BORDER_RADIUS,
-  EYEBROW,
-  TYPOGRAPHY,
-  Z_INDEX,
-  getSpacingPx,
-  SPACING,
-  focusRing,
-  selectableRowStyles,
-  selectedRowStyles,
-  ICON_SIZE
-} from "../ui_primitives";
+import { Caption, EmptyState, Text, Box, MediaThumbnail, BORDER_RADIUS, EYEBROW, TYPOGRAPHY, Z_INDEX, getSpacingPx, SPACING, focusRing, selectableRowStyles, selectedRowStyles, ICON_SIZE } from "../ui_primitives";
 import { useSettingsStore } from "../../stores/SettingsStore";
 import { isCoarsePointer } from "../../utils/isCoarsePointer";
 import { useVideoThumbnail } from "../../hooks/useVideoThumbnail";
 import AssetArt from "./art/AssetArt";
 import { assetArtKind } from "./art/assetArtKind";
 import { useImageThumbnail } from "../../hooks/useImageThumbnail";
+import "./AssetListView.css";
 
 interface AssetListViewProps {
   assets: Asset[];
@@ -426,16 +410,11 @@ const AssetListView: React.FC<AssetListViewProps> = ({
           }}
         >
           <ExpandMoreIcon
-            sx={{
-              fontSize: ICON_SIZE.sm,
-              color: "text.secondary",
-              transform: isExpanded ? "none" : "rotate(-90deg)",
-              transition: MOTION.transform
-            }}
+            sx={{ transform: isExpanded ? "none" : "rotate(-90deg)" }} className="nt-web-asset-list-view-09992f-sx-1"
           />
           <AssetGroupIcon
             group={type}
-            sx={{ fontSize: ICON_SIZE.sm, color: colorForType(type) }}
+            sx={{ color: colorForType(type) }} className="nt-web-asset-list-view-09992f-sx-2"
           />
           <Text component="span" className="asset-content-type-title">
             {t(`types.${type}`, { defaultValue: assetTypeLabel(type) })}

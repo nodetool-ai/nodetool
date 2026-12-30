@@ -24,19 +24,10 @@ import {
 import { TYPE_GLYPH } from "../workspace/tabTypeIdentity";
 import { openSettingsTab } from "../workspace/openPageTab";
 import ErrorBanner from "../support/ErrorBanner";
-import {
-  BORDER_RADIUS,
-  Caption,
-  FlexColumn,
-  FlexRow,
-  GAP,
-  PADDING,
-  ResponsiveImage,
-  SPACING_PX,
-  Text
-} from "../ui_primitives";
+import { Caption, FlexColumn, FlexRow, GAP, ResponsiveImage, Text } from "../ui_primitives";
 import { openResource } from "../../lib/chat/openResource";
 import { isElectron } from "../../utils/browser";
+import "./LibrarySearchCommands.css";
 
 const KIND_GLYPH: Record<SearchKind, string> = {
   image: TYPE_GLYPH.image,
@@ -78,20 +69,14 @@ const HitIcon = ({ hit }: { hit: SearchHit }): React.ReactElement =>
       preferThumbnail
       alt=""
       loading="lazy"
-      sx={{
-        width: SPACING_PX.xxxl,
-        height: SPACING_PX.xxxl,
-        flexShrink: 0,
-        objectFit: "cover",
-        borderRadius: BORDER_RADIUS.sm
-      }}
+      className="nt-web-library-search-commands-29b644-sx-1"
     />
   ) : (
     <Text
       size="normal"
       component="span"
       aria-hidden="true"
-      sx={{ width: SPACING_PX.xxxl, flexShrink: 0, textAlign: "center" }}
+      className="nt-web-library-search-commands-29b644-sx-2"
     >
       {KIND_GLYPH[hit.kind]}
     </Text>
@@ -169,7 +154,7 @@ const LibrarySearchCommands: React.FC<LibrarySearchCommandsProps> = ({ search })
     <>
       {offerSetup && status && (
         <Command.Group heading={t("librarySearch.setup.heading")} forceMount>
-          <Caption sx={{ px: PADDING.normal }}>{t("librarySearch.setup.description")}</Caption>
+          <Caption className="nt-web-library-search-commands-29b644-sx-3">{t("librarySearch.setup.description")}</Caption>
           <Command.Item value="library-setup-local" forceMount onSelect={chooseLocalModel}>
             {t("librarySearch.setup.local", { size: status.local_model.download_megabytes })}
           </Command.Item>
@@ -185,7 +170,7 @@ const LibrarySearchCommands: React.FC<LibrarySearchCommandsProps> = ({ search })
         </Command.Group>
       )}
       {libraryIndexBusy(status) && status && (
-        <Caption sx={{ px: PADDING.normal, py: PADDING.compact }} data-testid="library-index-status">
+        <Caption className="nt-web-library-search-commands-29b644-sx-4" data-testid="library-index-status">
           {status.items.pending > 0
             ? t("librarySearch.palette.indexing", { ready: status.items.ready, total: status.items.total })
             : t("librarySearch.palette.embedding", { count: status.semantic.remaining })}
@@ -203,14 +188,14 @@ const LibrarySearchCommands: React.FC<LibrarySearchCommandsProps> = ({ search })
                 forceMount
                 onSelect={() => open(hit)}
               >
-                <FlexRow gap={GAP.normal} align="center" sx={{ minWidth: 0 }}>
+                <FlexRow gap={GAP.normal} align="center" className="nt-web-library-search-commands-29b644-sx-5">
                   <HitIcon hit={hit} />
-                  <FlexColumn gap={GAP.micro} sx={{ minWidth: 0 }}>
+                  <FlexColumn gap={GAP.micro} className="nt-web-library-search-commands-29b644-sx-5">
                     <Text size="small" truncate>
                       {hit.title}
                     </Text>
                     {match && match.field !== "title" && (
-                      <Caption sx={{ overflowWrap: "anywhere" }}>
+                      <Caption className="nt-web-library-search-commands-29b644-sx-6">
                         {match.snippet || t(`librarySearch.field.${match.field}`)}
                       </Caption>
                     )}
@@ -223,7 +208,7 @@ const LibrarySearchCommands: React.FC<LibrarySearchCommandsProps> = ({ search })
         </Command.Group>
       )}
       {data?.index.note && hits.length > 0 && (
-        <Caption sx={{ px: PADDING.normal }}>{data.index.note}</Caption>
+        <Caption className="nt-web-library-search-commands-29b644-sx-3">{data.index.note}</Caption>
       )}
       {isError && (
         <ErrorBanner
@@ -234,13 +219,13 @@ const LibrarySearchCommands: React.FC<LibrarySearchCommandsProps> = ({ search })
             summary: "Library search failed in the command palette",
             errorText: error ?? undefined
           }}
-          sx={{ mx: PADDING.normal, my: PADDING.compact }}
+          className="nt-web-library-search-commands-29b644-sx-7"
         >
           {t("librarySearch.palette.failed")}
         </ErrorBanner>
       )}
       {noMatch && (
-        <Caption sx={{ px: PADDING.normal, py: PADDING.compact }} data-testid="library-no-match">
+        <Caption className="nt-web-library-search-commands-29b644-sx-4" data-testid="library-no-match">
           {t("librarySearch.palette.noMatch", { query })}
         </Caption>
       )}

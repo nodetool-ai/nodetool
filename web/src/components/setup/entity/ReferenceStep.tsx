@@ -16,6 +16,7 @@ import {
 } from "../../ui_primitives";
 import { SETUP_CONTENT_WIDTH, SETUP_MEDIA_WIDTH } from "../layout";
 import { GalleryFrame } from "../MediaGallery";
+import "./ReferenceStep.css";
 
 interface ReferenceStepProps {
   readonly name: string;
@@ -80,11 +81,7 @@ export const ReferenceStep = ({
             fit="contain"
             borderRadius={BORDER_RADIUS.md}
             showErrorFallback
-            sx={{
-              width: SETUP_MEDIA_WIDTH,
-              maxWidth: "100%",
-              maxHeight: "48vh"
-            }}
+            sx={{ width: SETUP_MEDIA_WIDTH }} className="nt-web-reference-step-acf78c-sx-1"
           />
         </GalleryFrame>
       ) : null}

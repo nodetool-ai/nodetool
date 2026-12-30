@@ -1,0 +1,9 @@
+@layer nt.editors {
+  .nt-web-color-picker-8037d1-sx-1 {
+    border-radius: var(--nt-radius-circle);
+    cursor: pointer;
+  }
+  .nt-web-color-picker-8037d1-sx-1:hover {
+    transform: scale(1.1);
+  }
+}

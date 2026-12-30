@@ -1,0 +1,16 @@
+@layer nt.editors {
+  .nt-web-dreamina-card-6215bb-sx-1 {
+    padding: var(--nt-space-xl);
+  }
+  .nt-web-dreamina-card-6215bb-sx-1:last-child {
+    border-bottom: 0;
+  }
+
+  .nt-web-dreamina-card-6215bb-sx-2 {
+    line-height: 1.5;
+  }
+
+  .nt-web-dreamina-card-6215bb-sx-3 {
+    align-self: flex-start;
+  }
+}

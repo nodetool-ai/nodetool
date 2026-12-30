@@ -57,6 +57,7 @@ import GameViewport from "./viewport2d/GameViewport";
 import { pastedEntities } from "./gameClipboard";
 import { EMPTY_INPUT, useGamePlaySession } from "./useGamePlaySession";
 import { localTransform, selectionRoots, worldTransforms } from "./viewport2d/viewportGeometry";
+import "./GameEditor.css";
 
 interface GameEditorProps {
   refId: string;
@@ -468,12 +469,12 @@ const LegacyGameEditor = ({ refId, active, documentBar }: GameEditorProps) => {
     }}
     status={{ tick: playState.tick, score: playState.score, won: playState.won, backend }}
     notices={<>
-      {(error || draftError) && <ErrorBanner sx={{ mx: SPACING.md, my: SPACING.xs }}
+      {(error || draftError) && <ErrorBanner className="nt-web-game-editor-10d293-sx-1"
         report={{ source: "panel-crash", summary: t("game.editor.errors.editorFailed"), errorText: error ?? draftError ?? "" }}>
         {error ?? draftError}
       </ErrorBanner>}
       {conflicts.items.length > 0 && <ConflictBanner conflicts={conflicts.items} onAccept={conflicts.accept} onDiscard={conflicts.discard} />}
-      {needsPlayRestart && <Caption role="status" sx={{ px: SPACING.md, py: SPACING.xs }}>{t("game.editor.draftChanged")}</Caption>}
+      {needsPlayRestart && <Caption role="status" className="nt-web-game-editor-10d293-sx-2">{t("game.editor.draftChanged")}</Caption>}
       <GameAuthoringPreview key={refId} gameId={refId} document={document} flush={flushDraft} onHighlight={setHighlightedIds} />
       <GameChanges gameId={refId} document={document} onOps={onOps} onHover={setHighlightedIds}
         onFocusMessage={(threadId, messageId) => {

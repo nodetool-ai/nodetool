@@ -1,6 +1,7 @@
 import React, { memo } from "react";
 import { useTheme } from "@mui/material/styles";
 import { Caption, FlexColumn, FlexRow, Text, SPACING } from "../ui_primitives";
+import "./ModelStat.css";
 
 export interface ModelStatProps {
   label: string;
@@ -15,24 +16,20 @@ export const ModelStat: React.FC<ModelStatProps> = memo(
   ({ label, value, icon, highlight = false }) => {
     const theme = useTheme();
     return (
-      <FlexColumn align="flex-start" gap={SPACING.micro} sx={{ minWidth: 0 }}>
+      <FlexColumn align="flex-start" gap={SPACING.micro} className="nt-web-model-stat-bd4cce-sx-1">
         <FlexRow align="center" gap={SPACING.xs}>
           {icon}
           <Text
             size="big"
             weight={600}
-            sx={{
-              lineHeight: 1.1,
-              fontVariantNumeric: "tabular-nums",
-              color: highlight
+            sx={{ color: highlight
                 ? theme.vars.palette.primary.main
-                : theme.vars.palette.text.primary
-            }}
+                : theme.vars.palette.text.primary }} className="nt-web-model-stat-bd4cce-sx-2"
           >
             {value}
           </Text>
         </FlexRow>
-        <Caption sx={{ opacity: 0.6, whiteSpace: "nowrap" }}>{label}</Caption>
+        <Caption className="nt-web-model-stat-bd4cce-sx-3">{label}</Caption>
       </FlexColumn>
     );
   }

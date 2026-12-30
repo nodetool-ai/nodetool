@@ -34,6 +34,7 @@ import {
 import { NO_EXAMPLE_NEEDS } from "../../utils/exampleNeeds";
 import { DashboardSectionHeader, useSectionWrap } from "./dashboardChrome";
 import ExampleNeedsPill from "./ExampleNeedsPill";
+import "./DashboardExampleGames.css";
 
 const styles = (theme: Theme) =>
   css({
@@ -97,7 +98,7 @@ const GameCard = memo(function GameCard({
             density="compact"
             loading={installing}
             onClick={handleClick}
-            sx={{ alignSelf: "flex-start" }}
+            className="nt-web-dashboard-example-games-a9867c-sx-1"
           >
             {installing
               ? t("pass3_16.portal.games.adding")
@@ -193,7 +194,7 @@ const DashboardExampleGames = ({ onMakeGame }: DashboardExampleGamesProps) => {
         </DashboardSectionHeader>
         <Caption
           color="secondary"
-          sx={{ marginBottom: getSpacingPx(SPACING.sm) }}
+          className="nt-web-dashboard-example-games-a9867c-sx-2"
         >
           {t("pass3_16.portal.games.description")}
         </Caption>

@@ -4,7 +4,7 @@ import React, { useMemo, memo } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import { Text, Caption, Box, BORDER_RADIUS, SPACING, getSpacingPx, ICON_SIZE } from "../ui_primitives";
+import { Text, Caption, Box, BORDER_RADIUS, SPACING, getSpacingPx } from "../ui_primitives";
 import { CheckCircleIcon, CancelIcon } from "@nodetool-ai/ui/icons";
 import {
   hexToRgb,
@@ -12,6 +12,7 @@ import {
   rgbToHex,
   simulateColorBlindness
 } from "../../utils/colorConversion";
+import "./ContrastChecker.css";
 
 const styles = (theme: Theme) =>
   css({
@@ -161,9 +162,9 @@ const ContrastChecker: React.FC<ContrastCheckerProps> = React.memo(({
 
   const ComplianceIcon = ({ passed }: { passed: boolean }) =>
     passed ? (
-      <CheckCircleIcon sx={{ fontSize: ICON_SIZE.sm, color: "success.main" }} />
+      <CheckCircleIcon className="nt-web-contrast-checker-6e291e-sx-1" />
     ) : (
-      <CancelIcon sx={{ fontSize: ICON_SIZE.sm, color: "error.main" }} />
+      <CancelIcon className="nt-web-contrast-checker-6e291e-sx-2" />
     );
 
   return (
@@ -203,7 +204,7 @@ const ContrastChecker: React.FC<ContrastCheckerProps> = React.memo(({
           {compliance.ratio}:1
         </Text>
         <Caption
-          sx={{ textAlign: "center", display: "block", color: "grey.500" }}
+          className="nt-web-contrast-checker-6e291e-sx-3"
         >
           {t("i18n-cont-color-07.contrast.contrastRatio")}
         </Caption>

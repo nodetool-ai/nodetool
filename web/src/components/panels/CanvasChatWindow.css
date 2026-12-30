@@ -1,0 +1,33 @@
+@layer nt.editors {
+  .nt-web-canvas-chat-window-7d92c3-sx-1 {
+    font-weight: 500;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .nt-web-canvas-chat-window-7d92c3-sx-2 {
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+
+  .nt-web-canvas-chat-window-7d92c3-sx-3 {
+    font-weight: 500;
+  }
+
+  .nt-web-canvas-chat-window-7d92c3-sx-4 {
+    color: inherit;
+  }
+
+  .nt-web-canvas-chat-window-7d92c3-sx-5 {
+    width: 100%;
+    max-width: 280px;
+    padding-top: var(--nt-space-sm);
+  }
+
+  .nt-web-canvas-chat-window-7d92c3-sx-6 {
+    justify-content: flex-start;
+    text-align: left;
+  }
+}

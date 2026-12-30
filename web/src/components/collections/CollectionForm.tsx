@@ -20,6 +20,7 @@ import { trpcClient } from "../../trpc/client";
 import { AddCircleOutlineIcon } from "@nodetool-ai/ui/icons";
 import EmbeddingModelSelect from "../properties/EmbeddingModelSelect";
 import { useTranslation } from "react-i18next";
+import "./CollectionForm.css";
 
 const slideIn = keyframes`
   from {
@@ -110,7 +111,7 @@ const CollectionForm = ({ onClose, onSuccess }: CollectionFormProps) => {
       <FlexRow gap={SPACING.lg} align="center" wrap>
         <TextInput
           label={t("screen_assets.collections.name")}
-          sx={{ flex: 1, minWidth: 180 }}
+          className="nt-web-collection-form-f0d7fc-sx-1"
           value={formData.name}
           onChange={(e) =>
             setFormData((prev: { name: string; embedding_model: string }) => ({
@@ -129,7 +130,7 @@ const CollectionForm = ({ onClose, onSuccess }: CollectionFormProps) => {
         <FormField
           label={t("screen_assets.collections.embeddingModel")}
           compact
-          sx={{ flex: 1, minWidth: 200 }}
+          className="nt-web-collection-form-f0d7fc-sx-2"
         >
           <EmbeddingModelSelect
             value={formData.embedding_model}
@@ -143,7 +144,7 @@ const CollectionForm = ({ onClose, onSuccess }: CollectionFormProps) => {
           variant="contained"
           disabled={isSubmitDisabled}
           disableElevation
-          sx={{ alignSelf: "flex-end", mb: 0.5 }}
+          className="nt-web-collection-form-f0d7fc-sx-3"
           loading={createMutation.isPending}
           startIcon={<AddCircleOutlineIcon />}
         >
@@ -152,7 +153,7 @@ const CollectionForm = ({ onClose, onSuccess }: CollectionFormProps) => {
       </FlexRow>
 
       {createMutation.isError && (
-        <AlertBanner severity="error" sx={{ mt: SPACING.lg }}>
+        <AlertBanner severity="error" className="nt-web-collection-form-f0d7fc-sx-4">
           {createMutation.error instanceof Error
             ? createMutation.error.message
             : t("screen_assets.collections.createFailed")}

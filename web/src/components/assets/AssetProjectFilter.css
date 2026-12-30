@@ -1,0 +1,14 @@
+@layer nt.editors {
+  .nt-web-asset-project-filter-559ac3-sx-1 {
+    max-width: 200px;
+  }
+
+  .nt-web-asset-project-filter-559ac3-sx-2 {
+    font-size: inherit;
+  }
+
+  .nt-web-asset-project-filter-559ac3-sx-3 {
+    margin-inline: var(--nt-space-sm);
+    margin-block: var(--nt-space-xs);
+  }
+}

@@ -19,6 +19,7 @@ import {
   Text
 } from "../../../components/ui_primitives";
 import { EmbedCard } from "./EmbedCard";
+import "./ScriptEmbed.css";
 
 const AVATAR_SIZE = 24;
 
@@ -46,7 +47,7 @@ const ScriptLineRow = ({
       <FlexColumn
         component="span"
         gap={GAP.tight}
-        sx={{ flex: 1, minWidth: 0 }}
+        className="nt-web-script-embed-882979-sx-1"
       >
         {speaker && (
           <Label size="small" component="span">

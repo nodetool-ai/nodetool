@@ -1,0 +1,33 @@
+@layer nt.editors {
+  .nt-web-logs-table-03a603-sx-1 {
+    padding: var(--nt-space-micro);
+  }
+
+  .nt-web-logs-table-03a603-sx-2 {
+    padding: var(--nt-space-md);
+  }
+
+  .nt-web-logs-table-03a603-sx-3 {
+    margin-top: var(--nt-space-xs);
+    padding-top: var(--nt-space-xs);
+    border-top: 1px solid;
+    border-color: var(--nt-color-divider);
+  }
+
+  .nt-web-logs-table-03a603-sx-4 {
+    background: none;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    color: var(--nt-color-primary);
+  }
+
+  .nt-web-logs-table-03a603-sx-5 {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .nt-web-logs-table-03a603-sx-6 {
+    min-height: 0;
+  }
+}

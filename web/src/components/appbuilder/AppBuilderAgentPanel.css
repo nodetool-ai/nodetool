@@ -1,0 +1,11 @@
+@layer nt.editors {
+  .nt-web-app-builder-agent-panel-d4670f-sx-1 {
+    min-height: 0;
+    background-color: var(--nt-color-surface);
+  }
+
+  .nt-web-app-builder-agent-panel-d4670f-sx-2 {
+    flex: 1;
+    min-height: 0;
+  }
+}

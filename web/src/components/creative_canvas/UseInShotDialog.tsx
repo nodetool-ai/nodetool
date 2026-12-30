@@ -15,20 +15,7 @@ import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasSt
 import { useMediaUrl } from "./mediaStore";
 import { placeInShot } from "./placeInShot";
 import type { ImageItem, StoryboardStripItem } from "./types";
-import {
-  BORDER_RADIUS,
-  Box,
-  Caption,
-  Dialog,
-  FlexColumn,
-  FlexRow,
-  LoadingSpinner,
-  ResponsiveImage,
-  SPACING,
-  SelectField,
-  Text,
-  type SelectOption
-} from "../ui_primitives";
+import { Box, Caption, Dialog, FlexColumn, FlexRow, LoadingSpinner, ResponsiveImage, SPACING, SelectField, Text, type SelectOption } from "../ui_primitives";
 import ErrorBanner from "../support/ErrorBanner";
 import { trpc, trpcClient } from "../../trpc/client";
 import { responseToBoard } from "@nodetool-ai/storyboard-editor/sync";
@@ -39,6 +26,7 @@ import {
 import { assetLocator } from "../../utils/mediaRef";
 import { asResolvedMediaUrl } from "../../utils/resolveMediaUri";
 import { getErrorMessage } from "../../utils/errorHandling";
+import "./UseInShotDialog.css";
 
 export interface UseInShotDialogProps {
   open: boolean;
@@ -317,9 +305,9 @@ export const UseInShotDialog: React.FC<UseInShotDialogProps> = ({
       confirmDisabled={!canConfirm}
       cancelDisabled={submitting}
     >
-      <FlexColumn gap={SPACING.lg} sx={{ pt: SPACING.xs }}>
-        <FlexRow gap={SPACING.md} sx={{ alignItems: "flex-start" }}>
-          <Box sx={{ flex: 1, minWidth: 0 }}>
+      <FlexColumn gap={SPACING.lg} className="nt-web-use-in-shot-dialog-2ef725-sx-1">
+        <FlexRow gap={SPACING.md} align="flex-start">
+          <Box className="nt-web-use-in-shot-dialog-2ef725-sx-2">
             <SelectField
               label="Storyboard"
               value={selectedStoryboardId}
@@ -333,7 +321,7 @@ export const UseInShotDialog: React.FC<UseInShotDialogProps> = ({
               size="small"
             />
           </Box>
-          <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Box className="nt-web-use-in-shot-dialog-2ef725-sx-2">
             <SelectField
               label="Shot"
               value={selectedShotId}
@@ -355,35 +343,28 @@ export const UseInShotDialog: React.FC<UseInShotDialogProps> = ({
             align="center"
             justify="center"
             gap={SPACING.sm}
-            sx={{ py: SPACING.xl }}
+            className="nt-web-use-in-shot-dialog-2ef725-sx-3"
           >
             <LoadingSpinner size="small" />
             <Caption color="secondary">Loading storyboard shots…</Caption>
           </FlexRow>
         ) : (
-          <FlexRow gap={SPACING.md} sx={{ alignItems: "stretch" }}>
-            <FlexColumn gap={SPACING.xs} sx={{ flex: 1, minWidth: 0 }}>
+          <FlexRow gap={SPACING.md} align="stretch">
+            <FlexColumn gap={SPACING.xs} className="nt-web-use-in-shot-dialog-2ef725-sx-2">
               <Text size="small" weight={600} color="secondary">
                 Before · Current keyframe
               </Text>
               <FlexRow
                 align="center"
                 justify="center"
-                sx={{
-                  aspectRatio: "16 / 9",
-                  width: "100%",
-                  borderRadius: BORDER_RADIUS.md,
-                  overflow: "hidden",
-                  border: `1px solid ${theme.vars.palette.divider}`,
-                  bgcolor: theme.vars.palette.background.default
-                }}
+                sx={{ border: `1px solid ${theme.vars.palette.divider}`, bgcolor: theme.vars.palette.background.default }} className="nt-web-use-in-shot-dialog-2ef725-sx-4"
               >
                 {selectedShot?.keyframe ? (
                   <ResponsiveImage
                     locator={selectedShot.keyframe}
                     alt="Current shot keyframe"
                     fit="cover"
-                    sx={{ width: "100%", height: "100%" }}
+                    className="nt-web-use-in-shot-dialog-2ef725-sx-5"
                   />
                 ) : (
                   <Caption color="secondary">No keyframe yet</Caption>
@@ -391,35 +372,28 @@ export const UseInShotDialog: React.FC<UseInShotDialogProps> = ({
               </FlexRow>
             </FlexColumn>
 
-            <FlexColumn gap={SPACING.xs} sx={{ flex: 1, minWidth: 0 }}>
+            <FlexColumn gap={SPACING.xs} className="nt-web-use-in-shot-dialog-2ef725-sx-2">
               <Text size="small" weight={600} color="primary">
                 After · Canvas image
               </Text>
               <FlexRow
                 align="center"
                 justify="center"
-                sx={{
-                  aspectRatio: "16 / 9",
-                  width: "100%",
-                  borderRadius: BORDER_RADIUS.md,
-                  overflow: "hidden",
-                  border: `1px solid ${theme.vars.palette.primary.main}`,
-                  bgcolor: theme.vars.palette.background.default
-                }}
+                sx={{ border: `1px solid ${theme.vars.palette.primary.main}`, bgcolor: theme.vars.palette.background.default }} className="nt-web-use-in-shot-dialog-2ef725-sx-4"
               >
                 {image.assetId ? (
                   <ResponsiveImage
                     locator={assetLocator(image.assetId)}
                     alt={image.caption ?? "Selected canvas image"}
                     fit="cover"
-                    sx={{ width: "100%", height: "100%" }}
+                    className="nt-web-use-in-shot-dialog-2ef725-sx-5"
                   />
                 ) : localMediaUrl ? (
                   <ResponsiveImage
                     src={asResolvedMediaUrl(localMediaUrl) ?? ""}
                     alt={image.caption ?? "Selected canvas image"}
                     fit="cover"
-                    sx={{ width: "100%", height: "100%" }}
+                    className="nt-web-use-in-shot-dialog-2ef725-sx-5"
                   />
                 ) : (
                   <Caption color="secondary">Loading preview…</Caption>

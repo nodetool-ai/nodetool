@@ -34,6 +34,7 @@ import {
 import { useCreateGeneratedLayer } from "../../hooks/useCreateGeneratedLayer";
 import { useAutoFocusEnabled } from "../../../../hooks/useAutoFocusEnabled";
 import { isString } from "../../../../utils/typePredicates";
+import "./CreateGeneratedLayerDialog.css";
 
 const IMAGE_OUTPUT_TYPES = new Set([
   "nodetool.output.ImageOutput",
@@ -52,17 +53,6 @@ interface PickerWorkflow {
   description: string | null;
   outputNodes: ImageOutputNode[];
 }
-
-const listStyles = (theme: Theme) =>
-  css({
-    gap: theme.spacing(GAP.tight),
-    maxHeight: 360,
-    overflow: "auto",
-    padding: theme.spacing(SPACING.micro),
-    border: `1px solid ${theme.vars.palette.divider}`,
-    borderRadius: theme.shape.borderRadius,
-    backgroundColor: theme.vars.palette.background.default
-  });
 
 const rowStyles = (theme: Theme, selected: boolean) =>
   css({
@@ -251,7 +241,7 @@ const CreateGeneratedLayerDialogBody: React.FC<{
           />
 
           {isLoading && (
-            <FlexRow justify="center" sx={{ py: SPACING.lg }}>
+            <FlexRow justify="center" className="nt-web-create-generated-layer-dialog-5500f4-sx-1">
               <LoadingSpinner size="small" />
             </FlexRow>
           )}
@@ -274,7 +264,7 @@ const CreateGeneratedLayerDialogBody: React.FC<{
           )}
 
           {!isLoading && !isError && filteredWorkflows.length > 0 && (
-            <FlexColumn css={listStyles(theme)}>
+            <FlexColumn className="nt-web-create-generated-layer-dialog-5500f4-list-styles">
               {filteredWorkflows.map((w) => {
                 const selected = w.id === selectedWorkflowId;
                 return (
@@ -294,7 +284,7 @@ const CreateGeneratedLayerDialogBody: React.FC<{
                   >
                     <FlexColumn gap={SPACING.micro}>
                       <FlexRow align="center" gap={SPACING.xs}>
-                        <Label noWrap sx={{ flex: 1 }}>
+                        <Label noWrap className="nt-web-create-generated-layer-dialog-5500f4-sx-2">
                           {w.name}
                         </Label>
                         <Caption color="secondary">
@@ -321,7 +311,7 @@ const CreateGeneratedLayerDialogBody: React.FC<{
             filter.trim() !== "" &&
             filteredWorkflows.length === 0 &&
             pickerWorkflows.length > 0 && (
-              <Caption color="secondary" sx={{ pl: SPACING.xs }}>
+              <Caption color="secondary" className="nt-web-create-generated-layer-dialog-5500f4-sx-3">
                 {t("screens4_25.sketch.createGeneratedLayer.noSearchResults", { filter })}
               </Caption>
             )}

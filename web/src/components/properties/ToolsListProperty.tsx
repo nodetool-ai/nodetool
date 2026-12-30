@@ -1,18 +1,7 @@
 import React, { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import {
-  ToolbarIconButton,
-  FlexRow,
-  Checkbox,
-  EditorMenu,
-  EditorMenuItem,
-  MOTION,
-  SPACING,
-  getSpacingPx,
-  ListItemIcon,
-  ListItemText
-} from "../ui_primitives";
+import { ToolbarIconButton, FlexRow, Checkbox, EditorMenu, EditorMenuItem, ListItemIcon, ListItemText } from "../ui_primitives";
 import PropertyLabel from "../node/PropertyLabel";
 import { PropertyProps } from "../node/PropertyInput";
 import isEqual from "../../utils/isEqual";
@@ -22,6 +11,7 @@ interface Tool {
   name: string;
 }
 import { SearchIcon as Search, LanguageIcon as Language, AddOutlinedIcon as Add, DescriptionIcon as Description, EditNoteIcon as EditNote, FolderOutlinedIcon as Folder, LockIcon as Lock } from "@nodetool-ai/ui/icons";
+import "./ToolsListProperty.css";
 
 const BROWSER_TOOL_IDS = [
   "browser_view",
@@ -77,37 +67,37 @@ const AVAILABLE_TOOLS: ToolEntry[] = [
   {
     id: "read_file",
     description: "Read file in workspace",
-    icon: <Description fontSize="small" sx={{ mr: 0.5 }} />,
+    icon: <Description fontSize="small" className="nt-web-tools-list-property-1c75b0-sx-1" />,
     toolIds: ["read_file"]
   },
   {
     id: "write_file",
     description: "Write file in workspace",
-    icon: <EditNote fontSize="small" sx={{ mr: 0.5 }} />,
+    icon: <EditNote fontSize="small" className="nt-web-tools-list-property-1c75b0-sx-1" />,
     toolIds: ["write_file"]
   },
   {
     id: "list_directory",
     description: "List files in workspace",
-    icon: <Folder fontSize="small" sx={{ mr: 0.5 }} />,
+    icon: <Folder fontSize="small" className="nt-web-tools-list-property-1c75b0-sx-1" />,
     toolIds: ["list_directory"]
   },
   {
     id: "google_search",
     description: "Search the web",
-    icon: <Search fontSize="small" sx={{ mr: 0.5 }} />,
+    icon: <Search fontSize="small" className="nt-web-tools-list-property-1c75b0-sx-1" />,
     toolIds: ["google_search"]
   },
   {
     id: "browser",
     description: "Browse the web",
-    icon: <Language fontSize="small" sx={{ mr: 0.5 }} />,
+    icon: <Language fontSize="small" className="nt-web-tools-list-property-1c75b0-sx-1" />,
     toolIds: BROWSER_TOOL_IDS
   },
   {
     id: "sandbox",
     description: "Sandbox shell, files, and browser",
-    icon: <Lock fontSize="small" sx={{ mr: 0.5 }} />,
+    icon: <Lock fontSize="small" className="nt-web-tools-list-property-1c75b0-sx-1" />,
     toolIds: SANDBOX_TOOL_IDS
   }
 ];
@@ -168,9 +158,9 @@ const ToolsListProperty = (props: PropertyProps<Tool[]>) => {
       />
 
       <FlexRow
-        className="tools-list-items"
+        className="tools-list-items nt-web-tools-list-property-1c75b0-sx-2"
         gap={1}
-        sx={{ mt: 1, flexWrap: "wrap" }}
+       
       >
         {selectedEntries.map((entry) => (
           <ToolbarIconButton
@@ -181,19 +171,7 @@ const ToolsListProperty = (props: PropertyProps<Tool[]>) => {
             size="small"
             onClick={handleToolClick}
             data-tool={entry.id}
-            sx={{
-              padding: getSpacingPx(SPACING.micro), // was 1px
-              marginLeft: "0 !important",
-              transition: `color ${MOTION.normal}`,
-              color: "c_hl1",
-              "&:hover": {
-                color: "c_hl1"
-              },
-              "& svg": {
-                fontSize: "var(--fontSizeNormal)",
-                "--nt-icon-size": "var(--fontSizeNormal)"
-              }
-            }}
+            className="nt-web-tools-list-property-1c75b0-sx-3"
           />
         ))}
 
@@ -203,18 +181,7 @@ const ToolsListProperty = (props: PropertyProps<Tool[]>) => {
           icon={<Add fontSize="small" />}
           size="small"
           onClick={openMenu}
-          sx={{
-            padding: getSpacingPx(SPACING.micro), // was 1px
-            marginLeft: "0 !important",
-            color: "palette-grey-400",
-            "&:hover": {
-              color: "palette-grey-100"
-            },
-            "& svg": {
-              fontSize: "var(--fontSizeNormal)",
-              "--nt-icon-size": "var(--fontSizeNormal)"
-            }
-          }}
+          className="nt-web-tools-list-property-1c75b0-sx-4"
         />
       </FlexRow>
 
@@ -238,7 +205,7 @@ const ToolsListProperty = (props: PropertyProps<Tool[]>) => {
               <Checkbox
                 checked={selected}
                 size="small"
-                sx={{ p: 0 }}
+                className="nt-web-tools-list-property-1c75b0-sx-5"
                 disableRipple
               />
             </EditorMenuItem>

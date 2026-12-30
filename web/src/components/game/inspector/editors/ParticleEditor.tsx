@@ -7,6 +7,7 @@ import ErrorBanner from "../../../support/ErrorBanner";
 import SchemaFields from "../SchemaFields";
 import type { GameComponentEditorProps } from "../componentEditors";
 import ParticlePreview from "./ParticlePreview";
+import "./ParticleEditor.css";
 
 const CURVE_FIELDS = ["sizeOverLifetime", "speedOverLifetime", "opacityOverLifetime"] as const;
 const CUSTOM_FIELDS = new Set<string>([...CURVE_FIELDS, "colorOverLifetime"]);
@@ -64,7 +65,7 @@ export default function ParticleEditor({ value, onChange, schema, assets, dimens
       <InspectorSelect grow label={t("i18n-next2.particleEditor.particlePreset")} value={preset} options={[
         { value: "", label: t("i18n-next2.particleEditor.choosePreset") }, ...GAME_PARTICLE_PRESET_IDS.map((id) => ({ value: id, label: t(`i18n-next2.particleEditor.presetNames.${id}`) }))
       ]} onChange={setPreset} />
-      <EditorButton disabled={!preset} sx={{ flexShrink: 0, whiteSpace: "nowrap" }} onClick={() => { commit(getGameParticlePreset(preset, dimension)); setSelected(0); }}>{t("i18n-next2.particleEditor.applyPreset")}</EditorButton>
+      <EditorButton disabled={!preset} className="nt-web-particle-editor-08d352-sx-1" onClick={() => { commit(getGameParticlePreset(preset, dimension)); setSelected(0); }}>{t("i18n-next2.particleEditor.applyPreset")}</EditorButton>
     </InspectorFieldRow>
     <Caption>{t("i18n-next2.particleEditor.presetHint")}</Caption>
     <ParticlePreview particles={particles} dimension={dimension} assets={assets} />

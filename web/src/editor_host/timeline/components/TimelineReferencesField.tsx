@@ -25,6 +25,7 @@ import {
   BORDER_RADIUS,
   SPACING
 } from "../../../components/ui_primitives";
+import "./TimelineReferencesField.css";
 
 export interface TimelineReferences {
   /** Image asset ids, in `[Image N]` order. */
@@ -78,7 +79,7 @@ const ImageThumb: React.FC<{
         aspectRatio="3 / 4"
         fit="cover"
       />
-      <TruncatedText variant="caption" sx={{ px: SPACING.xs }}>
+      <TruncatedText variant="caption" className="nt-web-timeline-references-field-d17179-sx-1">
         {caption}
       </TruncatedText>
       {onRemove && (

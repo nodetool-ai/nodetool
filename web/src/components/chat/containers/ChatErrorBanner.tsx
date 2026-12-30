@@ -44,6 +44,7 @@ import {
   trailingRepeatCount,
   type ProviderFailureSummary
 } from "../../../utils/providerFailure";
+import "./ChatErrorBanner.css";
 
 interface ChatErrorBannerProps {
   error: string;
@@ -163,7 +164,7 @@ const ChatErrorBanner = ({
           <Text
             component="span"
             size="small"
-            sx={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}
+            className="nt-web-chat-error-banner-54753f-sx-1"
           >
             {error}
           </Text>
@@ -182,7 +183,7 @@ const ChatErrorBanner = ({
       compact
       onClose={onDismiss}
     >
-      <FlexColumn gap={SPACING.xs} sx={{ minWidth: 0 }}>
+      <FlexColumn gap={SPACING.xs} className="nt-web-chat-error-banner-54753f-sx-2">
         <Text component="span" size="small">
           {t(`providerFailure.title.${summary.category}`, { target })}
         </Text>
@@ -193,8 +194,8 @@ const ChatErrorBanner = ({
         </Text>
         <Caption
           component="span"
-          sx={{ overflowWrap: "anywhere" }}
-          className="chat-error-detail"
+         
+          className="chat-error-detail nt-web-chat-error-banner-54753f-sx-3"
         >
           {error}
         </Caption>

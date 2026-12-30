@@ -1,0 +1,6 @@
+@layer nt.editors {
+  .nt-web-comfy-target-selector-f28169-sx-1 {
+    padding-inline: var(--nt-space-md);
+    padding-block: var(--nt-space-sm);
+  }
+}

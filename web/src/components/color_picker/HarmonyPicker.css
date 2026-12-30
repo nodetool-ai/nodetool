@@ -1,0 +1,75 @@
+@layer nt.editors {
+  .nt-web-harmony-picker-faaf43-styles {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-lg);
+  }
+  .nt-web-harmony-picker-faaf43-styles .harmony-section {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-sm);
+  }
+  .nt-web-harmony-picker-faaf43-styles .harmony-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .nt-web-harmony-picker-faaf43-styles .harmony-title {
+    font-size: var(--nt-font-size-label);
+    font-weight: 600;
+    color: var(--nt-color-text);
+  }
+  .nt-web-harmony-picker-faaf43-styles .harmony-description {
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-secondary);
+    margin-top: var(--nt-space-micro);
+  }
+  .nt-web-harmony-picker-faaf43-styles .harmony-colors {
+    display: flex;
+    gap: var(--nt-space-xs);
+  }
+  .nt-web-harmony-picker-faaf43-styles .harmony-color {
+    flex: 1;
+    height: 32px;
+    border-radius: var(--nt-radius-sm);
+    cursor: pointer;
+    border: 1px solid var(--nt-color-divider);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    transition: transform var(--nt-motion-fast) ease, box-shadow var(--nt-motion-fast) ease;
+  }
+  .nt-web-harmony-picker-faaf43-styles .harmony-color:hover {
+    transform: scale(1.05);
+    box-shadow: var(--nt-shadow-md);
+    z-index: var(--nt-z-raised);
+  }
+  .nt-web-harmony-picker-faaf43-styles .color-hex {
+    font-size: var(--nt-font-size-caption);
+    font-weight: 600;
+    text-transform: uppercase;
+    opacity: 0;
+    transition: opacity var(--nt-motion-fast) ease;
+  }
+  .nt-web-harmony-picker-faaf43-styles .harmony-color:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: var(--nt-focus-ring-offset);
+  }
+  .nt-web-harmony-picker-faaf43-styles .harmony-color:hover .color-hex, .nt-web-harmony-picker-faaf43-styles .harmony-color:focus-visible .color-hex {
+    opacity: 1;
+  }
+  @media (hover: none) {
+    .nt-web-harmony-picker-faaf43-styles .color-hex {
+      opacity: 1;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-harmony-picker-faaf43-styles .harmony-color {
+      transition: none;
+    }
+    .nt-web-harmony-picker-faaf43-styles .color-hex {
+      transition: none;
+    }
+  }
+}

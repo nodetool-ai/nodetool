@@ -17,22 +17,14 @@ import { useNotificationStore } from "../../stores/NotificationStore";
 import { useComfyServerStatus } from "../../serverState/useComfyServerStatus";
 import { refreshComfyNodeCatalog } from "../../serverState/useComfyNodeMetadata";
 import { useStartComfyWorkflow } from "../../hooks/useStartComfyWorkflow";
-import {
-  Caption,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  Text,
-  TextInput,
-  BORDER_RADIUS,
-  SPACING
-} from "../ui_primitives";
+import { Caption, EditorButton, FlexColumn, FlexRow, Text, TextInput, SPACING } from "../ui_primitives";
 import { pickStarterCheckpoint } from "../../lib/comfy/comfyStarterGraph";
 import {
   COMFY_SERVER_STATUS_KEY,
   describeComfyModels,
   describeComfyServer
 } from "../../lib/comfy/comfyServerStatus";
+import "./LocalComfyConnect.css";
 
 export const COMFY_DEFAULT_ADDRESS = "http://127.0.0.1:8188";
 
@@ -78,9 +70,9 @@ export const ComfyServerStatusLine: React.FC<ComfyServerStatusLineProps> = memo(
       return (
         <FlexRow role="status" aria-live="polite" gap={SPACING.sm} align="flex-start">
           <ErrorOutlineRoundedIcon
-            sx={{ fontSize: "1.2em", color: theme.vars.palette.error.main, mt: SPACING.micro }}
+            sx={{ color: theme.vars.palette.error.main }} className="nt-web-local-comfy-connect-d5b221-sx-1"
           />
-          <FlexColumn gap={SPACING.xs} sx={{ flex: "1 1 auto", minWidth: 0 }}>
+          <FlexColumn gap={SPACING.xs} className="nt-web-local-comfy-connect-d5b221-sx-2">
             <Caption color="error">{error.message}</Caption>
             <EditorButton
               density="compact"
@@ -88,7 +80,7 @@ export const ComfyServerStatusLine: React.FC<ComfyServerStatusLineProps> = memo(
               variant="text"
               loading={isFetching}
               onClick={() => void refetch()}
-              sx={{ alignSelf: "flex-start" }}
+              className="nt-web-local-comfy-connect-d5b221-sx-3"
             >
               Check again
             </EditorButton>
@@ -103,9 +95,9 @@ export const ComfyServerStatusLine: React.FC<ComfyServerStatusLineProps> = memo(
     return (
       <FlexRow role="status" aria-live="polite" gap={SPACING.sm} align="flex-start" wrap>
         <CheckCircleRoundedIcon
-          sx={{ fontSize: "1.2em", color: theme.vars.palette.success.main, mt: SPACING.micro }}
+          sx={{ color: theme.vars.palette.success.main }} className="nt-web-local-comfy-connect-d5b221-sx-1"
         />
-        <FlexColumn gap={SPACING.micro} sx={{ flex: "1 1 200px", minWidth: 0 }}>
+        <FlexColumn gap={SPACING.micro} className="nt-web-local-comfy-connect-d5b221-sx-4">
           <Text size="small">Connected to {describeComfyServer(data)}</Text>
           {models && <Caption>{models}</Caption>}
           {!checkpoint && data.models.checkpoints && (
@@ -120,7 +112,7 @@ export const ComfyServerStatusLine: React.FC<ComfyServerStatusLineProps> = memo(
           disabled={!checkpoint}
           loading={starting}
           onClick={() => void handleStart()}
-          sx={{ whiteSpace: "nowrap" }}
+          className="nt-web-local-comfy-connect-d5b221-sx-5"
         >
           Start a Comfy workflow
         </EditorButton>
@@ -184,25 +176,19 @@ const LocalComfyConnect: React.FC<LocalComfyConnectProps> = ({ onStarted }) => {
       component="article"
       aria-label="ComfyUI on this computer"
       gap={SPACING.md}
-      sx={{ p: SPACING.xl, backgroundColor: theme.vars.palette.background.paper }}
+      sx={{ backgroundColor: theme.vars.palette.background.paper }} className="nt-web-local-comfy-connect-d5b221-sx-6"
     >
       <FlexRow align="center" gap={SPACING.lg}>
         <FlexRow
           align="center"
           justify="center"
-          sx={{
-            width: 42,
-            height: 42,
-            minWidth: 42,
-            borderRadius: BORDER_RADIUS.lg,
-            backgroundColor: theme.vars.palette.background.default
-          }}
+          sx={{ backgroundColor: theme.vars.palette.background.default }} className="nt-web-local-comfy-connect-d5b221-sx-7"
         >
           <HubOutlinedIcon sx={{ color: theme.vars.palette.text.secondary }} />
         </FlexRow>
-        <FlexColumn gap={SPACING.micro} sx={{ flex: "1 1 auto", minWidth: 0 }}>
+        <FlexColumn gap={SPACING.micro} className="nt-web-local-comfy-connect-d5b221-sx-2">
           <Text>ComfyUI on this computer</Text>
-          <Caption size="small" sx={{ lineHeight: 1.5 }}>
+          <Caption size="small" className="nt-web-local-comfy-connect-d5b221-sx-8">
             Run your own checkpoints and LoRAs on the ComfyUI you already have. No account or key.
           </Caption>
         </FlexColumn>
@@ -228,7 +214,7 @@ const LocalComfyConnect: React.FC<LocalComfyConnectProps> = ({ onStarted }) => {
           variant="contained"
           loading={saving}
           onClick={() => void connect()}
-          sx={{ whiteSpace: "nowrap" }}
+          className="nt-web-local-comfy-connect-d5b221-sx-5"
         >
           Connect
         </EditorButton>

@@ -1,0 +1,7 @@
+@layer nt.editors {
+  .nt-web-assistant-dock-46af02-sx-1 {
+    padding-inline: var(--nt-space-md);
+    padding-block: var(--nt-space-sm);
+    flex-shrink: 0;
+  }
+}

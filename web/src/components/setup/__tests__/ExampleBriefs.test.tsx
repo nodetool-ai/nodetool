@@ -1,8 +1,21 @@
 import React, { useRef, useState } from "react";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
 import { ExampleBriefs } from "../ExampleBriefs";
+
+const exampleBriefsCss = readFileSync(
+  resolve(__dirname, "../ExampleBriefs.css"),
+  "utf8"
+);
+
+const cssRuleBody = (css: string, selector: string): string => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`));
+  return (match?.[1] ?? "").replace(/\s+/g, " ");
+};
 
 it("wraps full examples, excludes the current brief, and selects the full text", () => {
   const text =
@@ -21,11 +34,11 @@ it("wraps full examples, excludes the current brief, and selects the full text",
     screen.queryByRole("button", { name: "Same brief" })
   ).not.toBeInTheDocument();
   const button = screen.getByRole("button", { name: text });
-  expect(button).toHaveStyle({
-    height: "auto",
-    whiteSpace: "normal",
-    overflowWrap: "anywhere"
-  });
+  expect(button).toHaveClass("nt-web-example-briefs-84653b-sx-1");
+  const rule = cssRuleBody(exampleBriefsCss, ".nt-web-example-briefs-84653b-sx-1");
+  expect(rule).toContain("height: auto;");
+  expect(rule).toContain("white-space: normal;");
+  expect(rule).toContain("overflow-wrap: anywhere;");
   expect(screen.getAllByRole("button")).toHaveLength(1);
   fireEvent.click(button);
   expect(onSelect).toHaveBeenCalledWith(text);

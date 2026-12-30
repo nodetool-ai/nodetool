@@ -20,6 +20,7 @@ import { usePanelStore } from "../../../stores/PanelStore";
 import { useNodes } from "../../../contexts/NodeContext";
 import { shallow } from "zustand/shallow";
 import { useTranslation } from "react-i18next";
+import "./DraggableNodeDocumentation.css";
 
 // Above every tier on the shared Z_INDEX scale, so it keeps its own value.
 const DOCUMENTATION_PANEL_Z_INDEX = 1000;
@@ -138,9 +139,9 @@ const DraggableNodeDocumentation: React.FC<DraggableNodeDocumentationProps> = ({
           <EditorButton
             variant="outlined"
             density="compact"
-            className="open-node-menu-button"
+            className="open-node-menu-button nt-web-draggable-node-documentation-bdf8eb-sx-1"
             onClick={handleOpenNodeMenu}
-            sx={{ marginTop: getSpacingPx(SPACING.lg) }}
+           
           >
             {t("i18n-next113.help.searchSimilarNodes")}
           </EditorButton>
@@ -153,7 +154,7 @@ const DraggableNodeDocumentation: React.FC<DraggableNodeDocumentationProps> = ({
           variant="contained"
           density="normal"
           onClick={handleAddNode}
-          sx={{ marginTop: getSpacingPx(SPACING.lg), marginRight: getSpacingPx(SPACING.lg) }}
+          className="nt-web-draggable-node-documentation-bdf8eb-sx-2"
         >
           {t("i18n-next113.help.addNode")}
         </EditorButton>

@@ -18,6 +18,7 @@ import type {
   DocumentBarSlots
 } from "../ui_primitives";
 import WorkspaceDocumentBar from "./WorkspaceDocumentBar";
+import "./documentBarParts.css";
 
 /** The bar of one workspace tab, drawn from an editor's slots. */
 export const workspaceDocumentBar =
@@ -42,7 +43,7 @@ export const useDocumentBarHost = (tab: WorkspaceTab, view?: React.ReactNode) =>
         : null,
     [hostElement, tab, view]
   );
-  const host = <Box ref={setHostElement} sx={{ flexShrink: 0 }} />;
+  const host = <Box ref={setHostElement} className="nt-web-document-bar-parts-764475-sx-1" />;
   return { host, render };
 };
 
@@ -66,7 +67,7 @@ export const WithDocumentBar = ({
   ) : (
     <>
       <WorkspaceDocumentBar tab={tab} {...slots} />
-      <FlexColumn sx={{ flex: 1, minHeight: 0, position: "relative" }}>
+      <FlexColumn className="nt-web-document-bar-parts-764475-sx-2">
         {children}
       </FlexColumn>
     </>

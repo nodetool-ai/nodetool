@@ -47,6 +47,7 @@ import type { ContextCommand } from "../../stores/CommandMenuStore";
 import JsScriptRunDialog, {
   type JsScriptRunRequest
 } from "./JsScriptRunDialog";
+import "./JsScriptRunConsole.css";
 
 interface JsScriptRunConsoleProps {
   scriptId: string;
@@ -193,7 +194,7 @@ const JsScriptRunConsole = ({
     );
 
   return (
-    <FlexColumn fullWidth gap={SPACING.sm} sx={{ minHeight: 0, flex: 1 }}>
+    <FlexColumn fullWidth gap={SPACING.sm} className="nt-web-js-script-run-console-1ee85f-sx-1">
       {documentBar ? (
         <>
           {documentBar(
@@ -232,7 +233,7 @@ const JsScriptRunConsole = ({
           {(readOnly && tests.length > 0) || lastTest ? (
             <FlexRow gap={SPACING.lg} align="flex-start">
               {readOnly && tests.length > 0 && (
-                <FlexColumn gap={SPACING.sm} sx={{ flex: 1, minWidth: 0 }}>
+                <FlexColumn gap={SPACING.sm} className="nt-web-js-script-run-console-1ee85f-sx-2">
                   <Label>{t("tests.savedCases")}</Label>
                   {tests.map((test) => (
                     <FlexColumn key={test.name} gap={SPACING.xs}>
@@ -245,7 +246,7 @@ const JsScriptRunConsole = ({
                 </FlexColumn>
               )}
               {lastTest && (
-                <FlexColumn gap={SPACING.sm} sx={{ flex: 1, minWidth: 0 }}>
+                <FlexColumn gap={SPACING.sm} className="nt-web-js-script-run-console-1ee85f-sx-2">
                   <FlexRow gap={SPACING.sm} align="center">
                     <Label>{t("tests.title")}</Label>
                     <Chip

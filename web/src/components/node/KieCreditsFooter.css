@@ -1,0 +1,34 @@
+@layer nt.editors {
+  .nt-web-kie-credits-footer-231ab1-sx-1 {
+    padding-inline: var(--nt-space-md);
+    padding-block: var(--nt-space-xs);
+  }
+
+  .nt-web-kie-credits-footer-231ab1-sx-2 {
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-sans);
+    line-height: 1.4;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+
+  .nt-web-kie-credits-footer-231ab1-sx-3 {
+    margin-top: var(--nt-space-micro);
+    white-space: pre-line;
+  }
+
+  .nt-web-kie-credits-footer-231ab1-sx-4 {
+    margin-top: var(--nt-space-micro);
+  }
+
+  .nt-web-kie-credits-footer-231ab1-sx-5 {
+    line-height: 1.4;
+    word-break: break-word;
+  }
+
+  .nt-web-kie-credits-footer-231ab1-sx-6 {
+    font-weight: 600;
+    margin-top: var(--nt-space-micro);
+  }
+}

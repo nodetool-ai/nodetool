@@ -18,8 +18,7 @@ import {
   MenuItemPrimitive,
   BORDER_RADIUS,
   SPACING,
-  getSpacingPx,
-  ICON_SIZE
+  getSpacingPx
 } from "../ui_primitives";
 import { AddOutlinedIcon as AddIcon, DeleteOutlineIcon as DeleteIcon, FolderOpenIcon } from "@nodetool-ai/ui/icons";
 import { DeleteButton, ColorSwatch } from "../ui_primitives";
@@ -28,6 +27,7 @@ import {
   PRESET_PALETTES,
   ColorPalette
 } from "../../stores/ColorPickerStore";
+import "./SwatchPanel.css";
 
 const styles = (theme: Theme) =>
   css({
@@ -320,12 +320,7 @@ const SwatchPanel: React.FC<SwatchPanelProps> = ({
                 {palette.colors.slice(0, 6).map((color, i) => (
                   <Box
                     key={`${palette.id}-${color}-${i}`}
-                    sx={{
-                      width: 12,
-                      height: 12,
-                      borderRadius: BORDER_RADIUS.xs,
-                      backgroundColor: color
-                    }}
+                    sx={{ backgroundColor: color }} className="nt-web-swatch-panel-f9f4ec-sx-1"
                   />
                 ))}
               </FlexRow>

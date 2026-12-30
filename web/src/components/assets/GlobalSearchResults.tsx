@@ -37,6 +37,7 @@ import {
 } from "../../lib/dragdrop";
 import { useDragDropStore } from "../../lib/dragdrop/store";
 import { useImageThumbnail } from "../../hooks/useImageThumbnail";
+import "./GlobalSearchResults.css";
 
 interface GlobalSearchResultsProps {
   results: AssetWithPath[];
@@ -722,7 +723,7 @@ const GlobalSearchResults: React.FC<GlobalSearchResultsProps> = ({
             <FlexRow
               justify="center"
               align="center"
-              sx={{ py: SPACING.lg }}
+              className="nt-web-global-search-results-126298-sx-1"
               data-testid="global-search-load-more-container"
             >
               {isLoadingMore ? (

@@ -41,6 +41,7 @@ import { useBoard } from "./StoryboardStore";
 import { useAssetsForLocators } from "../../hooks/assets/useAssetsForLocators";
 import { assetIdOf } from "../../utils/mediaRef";
 import { useResolvedMedia } from "../../hooks/useResolvedMediaUri";
+import "./ShotMediaViewer.css";
 
 interface ShotMediaViewerProps {
   /** The board whose media the gallery pages through. */
@@ -178,7 +179,7 @@ const ShotMediaGallery: React.FC<ShotMediaGalleryProps> = ({
       <Box
         onClick={swallowEvent}
         onDoubleClick={swallowEvent}
-        sx={{ display: "contents" }}
+        className="nt-web-shot-media-viewer-37ac2d-sx-1"
       >
         <AssetViewer
           asset={activeAsset}

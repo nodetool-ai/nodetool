@@ -1,0 +1,13 @@
+@layer nt.editors {
+  .nt-web-dashboard-example-apps-0d046f-sx-1 {
+    padding-inline: var(--nt-space-md);
+    padding-bottom: var(--nt-space-md);
+    padding-top: var(--nt-space-xs);
+    border-top: 1px solid;
+    border-color: var(--nt-color-divider);
+  }
+
+  .nt-web-dashboard-example-apps-0d046f-sx-2 {
+    flex: 1;
+  }
+}

@@ -2,18 +2,7 @@
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import {
-  Text,
-  Chip,
-  FlexRow,
-  FlexColumn,
-  Box,
-  EditorButton,
-  BORDER_RADIUS,
-  SPACING,
-  SPACING_PX,
-  getSpacingPx
-} from "../../ui_primitives";
+import { Text, Chip, FlexRow, FlexColumn, Box, EditorButton, SPACING, SPACING_PX, getSpacingPx } from "../../ui_primitives";
 import { AutoAwesomeIcon, KeyRoundedIcon } from "@nodetool-ai/ui/icons";
 import { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
@@ -28,6 +17,7 @@ import { dayPartFor, firstNameOf } from "../utils/greeting";
 import openaiIcon from "../../../icons/providers/openai.svg";
 import anthropicIcon from "../../../icons/providers/anthropic.svg";
 import geminiColorIcon from "../../../icons/providers/gemini-color.svg";
+import "./WelcomePlaceholder.css";
 
 /** Keeps the subtitle to a readable line length on a wide column. */
 const WELCOME_TEXT_MAX_WIDTH = 520;
@@ -204,7 +194,7 @@ const WelcomePlaceholder: React.FC<WelcomePlaceholderProps> = ({
     <div css={cssStyles} className="chat-welcome">
       <div className="welcome-inner">
         {noProvider ? (
-          <FlexColumn align="center" gap={SPACING.lg} sx={{ textAlign: "center" }}>
+          <FlexColumn align="center" gap={SPACING.lg} className="nt-web-welcome-placeholder-c806a8-sx-1">
             <KeyRoundedIcon className="welcome-icon" />
             <Text className="welcome-title">
               {t("i18n-next23.chat.welcome.connectProviderTitle")}
@@ -220,13 +210,7 @@ const WelcomePlaceholder: React.FC<WelcomePlaceholderProps> = ({
                   key={provider.name}
                   align="center"
                   gap={SPACING.xs}
-                  sx={{
-                    px: SPACING.sm,
-                    py: SPACING.micro,
-                    borderRadius: BORDER_RADIUS.pill,
-                    border: `1px solid ${theme.vars.palette.divider}`,
-                    backgroundColor: theme.vars.palette.background.paper
-                  }}
+                  sx={{ border: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.paper }} className="nt-web-welcome-placeholder-c806a8-sx-2"
                 >
                   <Box
                     component="img"
@@ -261,7 +245,7 @@ const WelcomePlaceholder: React.FC<WelcomePlaceholderProps> = ({
           <div className="chat-suggestions-block">
             <h1 className="welcome-greeting">
               <AutoAwesomeIcon className="welcome-icon" aria-hidden />
-              <Text component="span" sx={{ font: "inherit", color: "inherit" }}>
+              <Text component="span" className="nt-web-welcome-placeholder-c806a8-sx-3">
                 {greeting}
               </Text>
             </h1>

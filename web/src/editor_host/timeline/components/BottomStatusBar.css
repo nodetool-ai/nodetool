@@ -1,0 +1,13 @@
+@layer nt.editors {
+  .nt-web-bottom-status-bar-999894-sx-1 {
+    justify-content: space-between;
+  }
+
+  .nt-web-bottom-status-bar-999894-sx-2 {
+    min-width: 0;
+  }
+
+  .nt-web-bottom-status-bar-999894-sx-3 {
+    font-size: var(--nt-icon-size-xs);
+  }
+}

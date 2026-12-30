@@ -1,0 +1,67 @@
+@layer nt.editors {
+  .nt-web-panel-left-cc0218-sx-1 {
+    padding-top: var(--nt-space-xs);
+    padding-bottom: var(--nt-space-xs);
+    flex-shrink: 0;
+  }
+
+  .nt-web-panel-left-cc0218-sx-2 {
+    gap: var(--nt-space-xs);
+  }
+  .nt-web-panel-left-cc0218-sx-2 .panel-header-title {
+    flex-shrink: 0;
+  }
+
+  .nt-web-panel-left-cc0218-sx-3 {
+    overflow: hidden;
+  }
+
+  .nt-web-panel-left-cc0218-sx-4 {
+    padding-top: var(--nt-space-md);
+    flex-shrink: 0;
+  }
+
+  .nt-web-panel-left-cc0218-sx-5 {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .nt-web-panel-left-cc0218-sx-6 {
+    padding-inline: var(--nt-space-xl);
+    padding-block: var(--nt-space-md);
+  }
+
+  .nt-web-panel-left-cc0218-sx-7 {
+    margin-left: auto;
+  }
+
+  .nt-web-panel-left-cc0218-sx-8 {
+    font-size: var(--nt-icon-size-md);
+    color: var(--nt-color-text-secondary);
+    transition: transform var(--nt-motion-fast) ease;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-panel-left-cc0218-sx-8 {
+      transition: none;
+    }
+  }
+
+  .nt-web-panel-left-cc0218-sx-9 {
+    margin-left: auto;
+    font-size: var(--nt-icon-size-sm);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-panel-left-cc0218-sx-10 {
+    height: 70vh;
+    min-height: 0;
+    flex-shrink: 1;
+    overflow: hidden;
+  }
+
+  .nt-web-panel-left-cc0218-sx-11 {
+    min-height: 0;
+    overflow: hidden;
+    padding-inline: var(--nt-space-md);
+  }
+}

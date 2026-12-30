@@ -9,6 +9,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { KeyboardArrowDownIcon, DataObjectIcon } from "@nodetool-ai/ui/icons";
 import { CopyButton } from "../ui_primitives";
 import { formatTimeOfDay } from "../../utils/formatUtils";
+import "./LogsTable.css";
 
 export type Severity = "info" | "warning" | "error";
 
@@ -349,8 +350,8 @@ const RowItem = memo(({
             value={row.content}
             tooltip={t("batch2_10.logs.copyLog")}
             tooltipPlacement="top"
-            className="copy-btn"
-            sx={{ padding: getSpacingPx(SPACING.micro) }}
+            className="copy-btn nt-web-logs-table-03a603-sx-1"
+           
           />
           {row.data !== undefined && row.data !== null && (
             <>
@@ -359,7 +360,7 @@ const RowItem = memo(({
                 tooltip={t("batch2_10.logs.viewLogData")}
               onClick={handleClick}
               size="small"
-              sx={{ padding: getSpacingPx(SPACING.micro) }}
+              className="nt-web-logs-table-03a603-sx-1"
             />
               <Popover
                 open={open}
@@ -369,22 +370,16 @@ const RowItem = memo(({
                 maxWidth={400}
                 maxHeight={300}
               >
-                <FlexColumn gap={0} sx={{ p: 2 }}>
+                <FlexColumn gap={0} className="nt-web-logs-table-03a603-sx-2">
                   <pre style={{ margin: 0, fontSize: "var(--fontSizeSmall)", fontFamily: "var(--fontFamily2)" }}>
                     {JSON.stringify(row.data, null, 2)}
                   </pre>
-                  <FlexRow justify="flex-end" sx={{ mt: 1, pt: 1, borderTop: 1, borderColor: "divider" }}>
+                  <FlexRow justify="flex-end" className="nt-web-logs-table-03a603-sx-3">
                     <Text
                       component="button"
                       type="button"
                       size="small"
-                      sx={{
-                        background: "none",
-                        border: "none",
-                        padding: 0,
-                        cursor: "pointer",
-                        color: "primary.main"
-                      }}
+                      className="nt-web-logs-table-03a603-sx-4"
                       onClick={handleClose}
                     >
                       {t("batch2_10.logs.close")}
@@ -546,14 +541,14 @@ export const LogsTable: React.FC<LogsTableProps> = ({
 
   return (
     <FlexColumn css={styles} style={height ? { height } : undefined} fullWidth>
-      <Card variant="outlined" className="table" sx={{ flex: 1, minHeight: 0 }}>
-        <FlexColumn fullWidth fullHeight sx={{ minHeight: 0 }}>
+      <Card variant="outlined" className="table nt-web-logs-table-03a603-sx-5">
+        <FlexColumn fullWidth fullHeight className="nt-web-logs-table-03a603-sx-6">
           <div className="header" style={{ gridTemplateColumns: columns }}>
             <span>{t("batch2_10.logs.message")}</span>
             {showTimestampColumn && <span>{t("batch2_10.logs.time")}</span>}
             <span style={{ textAlign: "right" }}></span>
           </div>
-          <FlexColumn className="list-container" fullWidth sx={{ flex: 1, minHeight: 0 }}>
+          <FlexColumn className="list-container nt-web-logs-table-03a603-sx-5" fullWidth>
             {filteredRows.length === 0 ? (
               <FlexColumn className="empty" fullWidth fullHeight align="center" justify="center">
                 <Text size="small">{emptyText ?? t("batch2_10.logs.empty")}</Text>

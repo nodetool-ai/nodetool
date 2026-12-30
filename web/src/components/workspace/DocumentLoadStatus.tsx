@@ -2,6 +2,7 @@ import ReportBugButton from "../support/ReportBugButton";
 import { useTranslation } from "react-i18next";
 import type { DocumentLoadState } from "../../stores/documentSync";
 import { EditorButton, EmptyState, FlexColumn, LoadingSpinner } from "../ui_primitives";
+import "./DocumentLoadStatus.css";
 
 interface DocumentLoadStatusProps {
   state: Exclude<DocumentLoadState, "ready">;
@@ -30,7 +31,7 @@ const DocumentLoadStatus = ({ state, label, onRetry, onClose, closeLabel }: Docu
     fullHeight
     align="center"
     justify="center"
-    sx={{ minHeight: 0 }}
+    className="nt-web-document-load-status-699510-sx-1"
   >
     {state === "loading" ? (
       <LoadingSpinner text={t("batch2_0.loadingDocument", { label })} />

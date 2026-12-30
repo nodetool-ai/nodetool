@@ -1,0 +1,7 @@
+@layer nt.editors {
+  .nt-web-task-plan-view-c47694-css-styles .task-list-title {
+    margin: var(--nt-space-xl) var(--nt-space-xl);
+    font-weight: 600;
+    font-size: var(--nt-font-size-body);
+  }
+}

@@ -27,7 +27,7 @@ import {
   useReactFlow,
   useNodesInitialized
 } from "@xyflow/react";
-import { Box, BORDER_RADIUS, FlexRow } from "../ui_primitives";
+import { Box, FlexRow } from "../ui_primitives";
 import useMetadataStore from "../../stores/MetadataStore";
 import { NodeData } from "../../stores/NodeData";
 import { createReadOnlyNodeStore } from "../../stores/readOnlyNodeStore";
@@ -44,6 +44,7 @@ import ControlEdge from "../node_editor/ControlEdge";
 import { GROUP_NODE_TYPE, COMMENT_NODE_TYPE } from "../../constants/nodeTypes";
 import { usePlaceholderNodeTypes } from "../node_types/usePlaceholderNodeTypes";
 import { useIsDarkMode } from "../../hooks/useIsDarkMode";
+import "./WorkflowGraphPreview.css";
 
 interface WorkflowGraphPreviewProps {
   graph: Graph | null | undefined;
@@ -148,14 +149,7 @@ export const WorkflowGraphPreview: React.FC<WorkflowGraphPreviewProps> = ({
       <FlexRow
         align="center"
         justify="center"
-        sx={{
-          width,
-          height,
-          border: "1px solid var(--palette-divider)",
-          borderRadius: BORDER_RADIUS.md,
-          color: "text.secondary",
-          fontSize: "var(--fontSizeSmaller)"
-        }}
+        sx={{ width, height }} className="nt-web-workflow-graph-preview-02eba1-sx-1"
       >
           {t("versionHistory.emptyWorkflow")}
       </FlexRow>
@@ -164,18 +158,7 @@ export const WorkflowGraphPreview: React.FC<WorkflowGraphPreviewProps> = ({
 
   return (
     <Box
-      sx={{
-        width,
-        height,
-        border: "1px solid var(--palette-divider)",
-        borderRadius: BORDER_RADIUS.md,
-        overflow: "hidden",
-        backgroundColor: "var(--palette-background-default)",
-        // Nodes render with the real editor components but must be inert:
-        // disable pointer events on nodes/edges while keeping pane pan/zoom.
-        "& .react-flow__node": { pointerEvents: "none !important" },
-        "& .react-flow__edge": { pointerEvents: "none !important" }
-      }}
+      sx={{ width, height }} className="nt-web-workflow-graph-preview-02eba1-sx-2"
     >
       {/* Same class + generated data-type CSS as NodeEditor's wrapper, so
           node/handle/edge colors resolve identically in the preview. The

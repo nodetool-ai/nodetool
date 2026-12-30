@@ -1,0 +1,21 @@
+@layer nt.editors {
+  .nt-web-clip-stage-78e26d-sx-1 {
+    width: 100%;
+    height: 100%;
+  }
+
+  .nt-web-clip-stage-78e26d-sx-2 {
+    position: absolute;
+    padding-inline: var(--nt-space-sm);
+    border-radius: var(--nt-radius-sm);
+    background-color: var(--nt-color-warning);
+    color: warning.contrastText;
+  }
+
+  .nt-web-clip-stage-78e26d-sx-3 {
+    position: absolute;
+    width: 40%;
+    background-color: var(--nt-color-surface);
+    border-radius: var(--nt-radius-sm);
+  }
+}

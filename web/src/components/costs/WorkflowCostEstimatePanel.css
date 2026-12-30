@@ -1,0 +1,37 @@
+@layer nt.editors {
+  .nt-web-workflow-cost-estimate-panel-51a8da-sx-1 {
+    padding-inline: var(--nt-space-lg);
+    padding-block: var(--nt-space-xs);
+  }
+
+  .nt-web-workflow-cost-estimate-panel-51a8da-sx-2 {
+    padding-block: var(--nt-space-md);
+  }
+}
+
+@layer nt.editors {
+  .nt-web-workflow-cost-estimate-panel-51a8da-styles {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-lg);
+    padding: var(--nt-space-xl);
+  }
+  .nt-web-workflow-cost-estimate-panel-51a8da-styles .cost-head {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-micro);
+  }
+  .nt-web-workflow-cost-estimate-panel-51a8da-styles .cost-title {
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-sans);
+    line-height: 1.4;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--nt-color-text-secondary);
+  }
+  .nt-web-workflow-cost-estimate-panel-51a8da-styles .cost-subtitle {
+    font-size: var(--nt-font-size-label);
+    color: var(--nt-color-text-disabled);
+  }
+}

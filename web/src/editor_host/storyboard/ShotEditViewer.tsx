@@ -55,6 +55,7 @@ import { useStoryboardCrossEditorSlots } from "./storyboardCrossEditorContext";
 import { isShotGenerating } from "./ShotStatusPill";
 import { copiedStill, flippedStill } from "./shotImageEdits";
 import { syncShotClipToTimeline } from "../storyboardTimelineSync";
+import "./ShotEditViewer.css";
 
 export type ShotEditMedium = "still" | "clip";
 
@@ -533,7 +534,7 @@ const ShotEditViewerInner: React.FC<ShotEditViewerProps> = ({
   const generating = jobActive || isShotGenerating(shot);
 
   return (
-    <FlexColumn gap={SPACING.md} fullHeight sx={{ minWidth: 0 }}>
+    <FlexColumn gap={SPACING.md} fullHeight className="nt-web-shot-edit-viewer-1c15b5-sx-1">
       <Box
         // Unzoomed, a vertical swipe scrolls the editor instead of being
         // trapped by the stage.
@@ -557,20 +558,13 @@ const ShotEditViewerInner: React.FC<ShotEditViewerProps> = ({
       >
         <Box
           data-testid="shot-edit-media-transform"
-          sx={{
-            transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
-            transformOrigin: "center",
-            width:
+          sx={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, width:
               shot.graphics && shot.graphics.mode !== "none"
                 ? "100%"
-                : undefined,
-            height:
+                : undefined, height:
               shot.graphics && shot.graphics.mode !== "none"
                 ? "100%"
-                : undefined,
-            maxWidth: "100%",
-            maxHeight: "100%"
-          }}
+                : undefined }} className="nt-web-shot-edit-viewer-1c15b5-sx-2"
         >
           {shot.graphics && shot.graphics.mode !== "none" ? (
             renderShotDesignFrame?.({
@@ -679,7 +673,7 @@ const ShotEditViewerInner: React.FC<ShotEditViewerProps> = ({
             role="group"
             aria-label={t("screens4_16.shotEditViewer.panControls")}
             gap={SPACING.micro}
-            sx={{ "@media (pointer: coarse)": { display: "none" } }}
+            className="nt-web-shot-edit-viewer-1c15b5-sx-3"
           >
             <ToolbarIconButton
               icon={<ArrowUpwardIcon fontSize="inherit" />}
@@ -711,7 +705,7 @@ const ShotEditViewerInner: React.FC<ShotEditViewerProps> = ({
             />
           </FlexRow>
         )}
-        <Box sx={{ flex: 1 }} />
+        <Box className="nt-web-shot-edit-viewer-1c15b5-sx-4" />
         <EditorButton
           size="small"
           onClick={(event) => setZoomAnchor(event.currentTarget)}
@@ -730,7 +724,7 @@ const ShotEditViewerInner: React.FC<ShotEditViewerProps> = ({
           onClose={() => setZoomAnchor(null)}
           placement="top-right"
         >
-          <Box sx={{ p: SPACING.sm }}>
+          <Box className="nt-web-shot-edit-viewer-1c15b5-sx-5">
             <ZoomControls
               zoom={zoom}
               onZoomChange={handleZoom}

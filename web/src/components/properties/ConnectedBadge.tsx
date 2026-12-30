@@ -1,24 +1,10 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import { memo } from "react";
 import { LinkIcon } from "@nodetool-ai/ui/icons";
-
-const badgeStyles = css({
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  flexShrink: 0,
-  color: "var(--palette-text-secondary)",
-  userSelect: "none",
-  "& svg": {
-    fontSize: "var(--fontSizeNormal)",
-    "--nt-icon-size": "var(--fontSizeNormal)"
-  }
-});
+import "./ConnectedBadge.css";
 
 /** Shown next to a property input that has an incoming edge. */
 const ConnectedBadge: React.FC = () => (
-  <div className="connected-badge" css={badgeStyles}>
+  <div className="connected-badge nt-web-connected-badge-03b564-badge-styles">
     <LinkIcon />
   </div>
 );

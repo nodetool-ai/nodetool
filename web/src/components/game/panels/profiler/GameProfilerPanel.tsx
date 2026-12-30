@@ -4,16 +4,14 @@ import { useTranslation } from "react-i18next";
 import { FiberManualRecordIcon, StopRoundedIcon } from "@nodetool-ai/ui/icons";
 
 import DockPanelHeader from "../../../dock/DockPanelHeader";
-import {
-  Box, BORDER_RADIUS, Caption, CONTROL, ToolbarDivider, EditorButton, EmptyState, FlexColumn, FlexRow, FONT_SIZE_SANS, getSpacingPx, ScrollArea,
-  SPACING, Text, TYPOGRAPHY
-} from "../../../ui_primitives";
+import { Box, Caption, ToolbarDivider, EditorButton, EmptyState, FlexColumn, FlexRow, getSpacingPx, ScrollArea, SPACING, Text } from "../../../ui_primitives";
 import { GAME_PROFILER_OTHER_ENTITIES, type GameProfileCapture, type GameProfiler } from "./gameProfiler";
 import {
   downloadGameProfile, formatGameProfileBytes, formatGameProfileMs, gameProfileExport, summarizeGameProfile,
   type GameProfileSource, type GameProfileStat
 } from "./gameProfileModel";
 import { useGameProfilerView } from "./useGameProfilerView";
+import "./GameProfilerPanel.css";
 
 interface ProfilerDocument {
   readonly scenes: readonly { readonly entities: readonly { readonly id: string; readonly name?: string }[] }[];
@@ -53,8 +51,7 @@ function Sparkline({ values, budget, label }: { readonly values: readonly number
   const over = budget !== undefined && values.some((value) => value > budget);
   const budgetY = budget === undefined ? null : height - (budget / top) * height;
   return <Box component="svg" role="img" aria-label={label} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none"
-    sx={{ width: "100%", height: CONTROL.height.xl, flexShrink: 0, borderRadius: BORDER_RADIUS.sm,
-      backgroundColor: theme.vars.palette.action.hover }}>
+    sx={{ backgroundColor: theme.vars.palette.action.hover }} className="nt-web-game-profiler-panel-761c4f-sx-1">
     {budgetY !== null && <line x1={0} x2={width} y1={budgetY} y2={budgetY} vectorEffect="non-scaling-stroke" strokeDasharray="4 4"
       stroke={over ? theme.vars.palette.warning.main : theme.vars.palette.text.disabled} strokeWidth={1} />}
     {values.length > 1 && <polyline points={points} fill="none" vectorEffect="non-scaling-stroke" strokeWidth={1.5}
@@ -63,15 +60,15 @@ function Sparkline({ values, budget, label }: { readonly values: readonly number
 }
 
 function Row({ label, children }: { readonly label: ReactNode; readonly children: ReactNode }): ReactElement {
-  return <FlexRow align="center" justify="space-between" gap={SPACING.md} sx={{ minWidth: 0, py: SPACING.micro }}>
-    <Caption component="span" color="secondary" sx={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{label}</Caption>
-    <Caption component="span" sx={{ flexShrink: 0, fontVariantNumeric: "tabular-nums", color: "text.primary" }}>{children}</Caption>
+  return <FlexRow align="center" justify="space-between" gap={SPACING.md} className="nt-web-game-profiler-panel-761c4f-sx-2">
+    <Caption component="span" color="secondary" className="nt-web-game-profiler-panel-761c4f-sx-3">{label}</Caption>
+    <Caption component="span" className="nt-web-game-profiler-panel-761c4f-sx-4">{children}</Caption>
   </FlexRow>;
 }
 
 function Section({ title, children }: { readonly title: string; readonly children: ReactNode }): ReactElement {
-  return <FlexColumn component="section" aria-label={title} gap={SPACING.xs} sx={{ minWidth: 0 }}>
-    <Text component="h3" size="small" sx={{ ...TYPOGRAPHY.sans.label, m: 0, color: "text.primary" }}>{title}</Text>
+  return <FlexColumn component="section" aria-label={title} gap={SPACING.xs} className="nt-web-game-profiler-panel-761c4f-sx-5">
+    <Text component="h3" size="small" className="nt-web-game-profiler-panel-761c4f-sx-6">{title}</Text>
     {children}
   </FlexColumn>;
 }
@@ -122,30 +119,29 @@ export default function GameProfilerPanel({ profiler, source, document }: GamePr
   const status = view.capturing ? t("i18n-next2.profiler.recordingStatus")
     : viewingCapture ? t("i18n-next2.profiler.captureStatus", { seconds: captureSeconds, count: count(summary?.ticks ?? 0), full: capture.full ? t("i18n-next2.profiler.stoppedWhenFull") : "" })
       : t("i18n-next2.profiler.liveStatus", { count: count(summary?.ticks ?? 0) });
-  return <FlexColumn ref={root} sx={{ height: "100%", minHeight: 0 }}>
+  return <FlexColumn ref={root} className="nt-web-game-profiler-panel-761c4f-sx-7">
     <DockPanelHeader title={t("i18n-next2.profiler.title")} fill>
-      <Caption role="status" data-testid="profiler-status" color="secondary" sx={{ flex: 1, minWidth: 0, pl: SPACING.xs, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+      <Caption role="status" data-testid="profiler-status" color="secondary" className="nt-web-game-profiler-panel-761c4f-sx-8">
         {status}
       </Caption>
       <EditorButton disabled={!profiler} onClick={toggleCapture}
         startIcon={view.capturing
-          ? <StopRoundedIcon aria-hidden sx={{ fontSize: FONT_SIZE_SANS.body }} />
-          : <FiberManualRecordIcon aria-hidden sx={{ fontSize: FONT_SIZE_SANS.body, color: theme.vars.palette.error.main }} />}
-        sx={{ height: CONTROL.height.sm, px: SPACING.sm, "& .MuiButton-startIcon": { mr: SPACING.xs } }}>
+          ? <StopRoundedIcon aria-hidden className="nt-web-game-profiler-panel-761c4f-sx-10" />
+          : <FiberManualRecordIcon aria-hidden sx={{ color: theme.vars.palette.error.main }} className="nt-web-game-profiler-panel-761c4f-sx-10" />}
+        sx={{ "& .MuiButton-startIcon": { mr: SPACING.xs } }} className="nt-web-game-profiler-panel-761c4f-sx-9">
         {view.capturing ? t("i18n-next2.profiler.stop") : t("i18n-next2.profiler.record")}
       </EditorButton>
-      {viewingCapture && <EditorButton onClick={() => setLiveOver(capture)} sx={{ height: CONTROL.height.sm, color: "text.secondary" }}>{t("i18n-next2.profiler.live")}</EditorButton>}
+      {viewingCapture && <EditorButton onClick={() => setLiveOver(capture)} className="nt-web-game-profiler-panel-761c4f-sx-11">{t("i18n-next2.profiler.live")}</EditorButton>}
       <ToolbarDivider />
-      <EditorButton disabled={view.capturing || empty} onClick={exportProfile} sx={{ height: CONTROL.height.sm }}>{t("i18n-next2.profiler.exportJson")}</EditorButton>
+      <EditorButton disabled={view.capturing || empty} onClick={exportProfile} className="nt-web-game-profiler-panel-761c4f-sx-12">{t("i18n-next2.profiler.exportJson")}</EditorButton>
       <EditorButton disabled={!profiler} onClick={() => { profiler?.clear(); refresh(); }}
-        sx={{ height: CONTROL.height.sm, color: "text.secondary" }}>{t("i18n-next2.profiler.clear")}</EditorButton>
+        className="nt-web-game-profiler-panel-761c4f-sx-11">{t("i18n-next2.profiler.clear")}</EditorButton>
     </DockPanelHeader>
-    <ScrollArea sx={{ flex: 1, minHeight: 0 }}>
+    <ScrollArea className="nt-web-game-profiler-panel-761c4f-sx-13">
       {empty || !summary || !metrics
         ? <EmptyState variant="no-data" size="small" title={t("i18n-next2.profiler.noSamples")}
           description={t("i18n-next2.profiler.noSamplesDescription")} />
-        : <Box sx={{ display: "grid", gridTemplateColumns: `repeat(auto-fill, minmax(${getSpacingPx(SPACING.xxl * 10)}, 1fr))`,
-          gap: getSpacingPx(SPACING.lg), p: SPACING.md, alignItems: "start" }}>
+        : <Box sx={{ gridTemplateColumns: `repeat(auto-fill, minmax(${getSpacingPx(SPACING.xxl * 10)}, 1fr))` }} className="nt-web-game-profiler-panel-761c4f-sx-14">
           <Section title={t("i18n-next2.profiler.frameTime")}>
             <Sparkline values={frameValues} budget={tickBudgetMs}
               label={t("i18n-next2.profiler.frameSparkline", { stats: msStat(metrics.frameMs), budget: formatGameProfileMs(tickBudgetMs) })} />
@@ -157,8 +153,7 @@ export default function GameProfilerPanel({ profiler, source, document }: GamePr
             <Row label={t("i18n-next2.profiler.step")}>{msStat(metrics.stepMs)}</Row>
             {summary.systems.map((system) => <FlexColumn key={system.system} gap={SPACING.micro}>
               <Row label={system.system}>{t("i18n-next2.profiler.averageMaximum", { avg: formatGameProfileMs(system.avgMs), max: formatGameProfileMs(system.maxMs) })}</Row>
-              <Box aria-hidden sx={{ height: getSpacingPx(SPACING.micro), borderRadius: BORDER_RADIUS.pill, backgroundColor: theme.vars.palette.primary.main,
-                width: `${Math.max(1, (system.avgMs / slowestSystem) * 100)}%` }} />
+              <Box aria-hidden sx={{ backgroundColor: theme.vars.palette.primary.main, width: `${Math.max(1, (system.avgMs / slowestSystem) * 100)}%` }} className="nt-web-game-profiler-panel-761c4f-sx-15" />
             </FlexColumn>)}
           </Section>
           <Section title={t("i18n-next2.profiler.scripts")}>

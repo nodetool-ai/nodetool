@@ -22,24 +22,7 @@ import useMediaQuery from "@mui/material/useMediaQuery";
 import { AddOutlinedIcon as AddIcon, AppsIcon, ArrowUpwardIcon, AttachFileOutlinedIcon, AutoAwesomeIcon } from "@nodetool-ai/ui/icons";
 import { isModelSelected, type Entity } from "@nodetool-ai/protocol";
 
-import {
-  BORDER_RADIUS,
-  Caption,
-  CONTROL,
-  ContextMenu,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  FONT_WEIGHT,
-  ListSubheader,
-  LoadingSpinner,
-  MenuItemPrimitive,
-  SPACING,
-  StatusDot,
-  Text,
-  Tooltip,
-  TYPOGRAPHY
-} from "../../ui_primitives";
+import { Caption, ContextMenu, EditorButton, FlexColumn, FlexRow, ListSubheader, LoadingSpinner, MenuItemPrimitive, SPACING, StatusDot, Text, Tooltip } from "../../ui_primitives";
 import useGlobalChatStore from "../../../stores/GlobalChatStore";
 import useMediaGenerationStore from "../../../stores/MediaGenerationStore";
 import type { MediaGenerationRequest } from "../../../stores/MediaGenerationStore";
@@ -127,6 +110,7 @@ import { useTextareaSkillMention } from "./useTextareaSkillMention";
 import { useVoiceInput } from "./voice/useVoiceInput";
 import { VoiceInputControl } from "./voice/VoiceInputControl";
 import { VoiceRecordingBar } from "./voice/VoiceRecordingBar";
+import "./PromptBar.css";
 
 export type { PromptAttachment } from "./promptAttachment";
 export type { PromptKind, PromptMode } from "./PromptModeSwitch";
@@ -1584,12 +1568,7 @@ const PromptBar: React.FC<PromptBarProps> = ({
       loading={isSubmitting}
       disabled={disabled || isUploading}
       onClick={handleSend}
-      sx={{
-        fontWeight: FONT_WEIGHT.semibold,
-        borderRadius: BORDER_RADIUS.pill,
-        px: SPACING.lg,
-        flexShrink: 0
-      }}
+      className="nt-web-prompt-bar-ddb6ce-sx-1"
     >
       {t("create_view.generate")}
     </EditorButton>
@@ -1744,14 +1723,8 @@ const PromptBar: React.FC<PromptBarProps> = ({
                   ? t("i18n-next54.composer.mode.chat")
                   : t(`create_view.kinds.${kind}`)
               }
-              className="prompt-kind-button"
-              sx={{
-                ...TYPOGRAPHY.sans.label,
-                flexShrink: 0,
-                height: CONTROL.height.lg,
-                borderRadius: BORDER_RADIUS.pill,
-                px: SPACING.md
-              }}
+              className="prompt-kind-button nt-web-prompt-bar-ddb6ce-sx-2"
+             
             >
               <span className="prompt-kind-label">
                 {kind === "chat"
@@ -1850,7 +1823,7 @@ const PromptBar: React.FC<PromptBarProps> = ({
           <FlexRow
             gap={SPACING.micro}
             align="center"
-            sx={{ px: SPACING.xs, color: "text.secondary" }}
+            className="nt-web-prompt-bar-ddb6ce-sx-3"
           >
             <Text size="small" color="secondary">
               {t("i18n-next54.composer.messageQueued", {
@@ -1862,14 +1835,7 @@ const PromptBar: React.FC<PromptBarProps> = ({
                 size="small"
                 component="button"
                 type="button"
-                sx={{
-                  ml: "auto",
-                  background: "none",
-                  border: "none",
-                  padding: 0,
-                  cursor: "pointer",
-                  color: "primary.main"
-                }}
+                className="nt-web-prompt-bar-ddb6ce-sx-4"
                 onClick={sendQueuedNow}
               >
                 {t("i18n-next54.composer.sendNow")}
@@ -1879,14 +1845,7 @@ const PromptBar: React.FC<PromptBarProps> = ({
               size="small"
               component="button"
               type="button"
-              sx={{
-                ml: 0,
-                background: "none",
-                border: "none",
-                padding: 0,
-                cursor: "pointer",
-                color: "error.main"
-              }}
+              className="nt-web-prompt-bar-ddb6ce-sx-5"
               onClick={cancelQueued}
             >
               {t("common.cancel")}

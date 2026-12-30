@@ -21,36 +21,14 @@ import {
   type Entity,
   type EntityKind
 } from "@nodetool-ai/protocol";
-import {
-  AlertBanner,
-  Autocomplete,
-  type AutocompleteOption,
-  BORDER_RADIUS,
-  Box,
-  Caption,
-  Chip,
-  CloseButton,
-  CONTROL,
-  Divider,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  FormField,
-  MOTION,
-  SPACING,
-  Text,
-  TextArea,
-  TextInput,
-  TYPOGRAPHY,
-  ToggleGroup,
-  ToggleOption
-} from "../ui_primitives";
+import { AlertBanner, Autocomplete, type AutocompleteOption, Box, Caption, Chip, CloseButton, Divider, EditorButton, FlexColumn, FlexRow, FormField, SPACING, Text, TextArea, TextInput, ToggleGroup, ToggleOption } from "../ui_primitives";
 import { useSaveEntity } from "../../serverState/useEntities";
 import { mediaRefFromAsset } from "../../utils/mediaRef";
 import { entityAssistContext } from "../../utils/textAssist";
 import ImageRefPreview from "../node/ImageRefPreview";
 import EntityAssetPickerDialog from "./EntityAssetPickerDialog";
 import GenerateReferenceDialog from "./GenerateReferenceDialog";
+import "./EntityEditorForm.css";
 
 export interface EntityPaletteSwatch {
   readonly name?: string;
@@ -681,14 +659,7 @@ const EntityEditorFieldsInternal: React.FC<EntityEditorFieldsProps> = ({
           <FormField label={t("screens4_22.entities.image")}>
             <FlexRow gap={SPACING.md} align="center" wrap>
               <Box
-                sx={{
-                  width: previewSize,
-                  height: previewSize,
-                  flexShrink: 0,
-                  overflow: "hidden",
-                  borderRadius: BORDER_RADIUS.sm,
-                  backgroundColor: theme.vars.palette.background.default
-                }}
+                sx={{ width: previewSize, height: previewSize, backgroundColor: theme.vars.palette.background.default }} className="nt-web-entity-editor-form-16b009-sx-1"
               >
                 <ImageRefPreview
                   value={mediaRefFromAsset(
@@ -778,7 +749,7 @@ const EntityEditorFieldsInternal: React.FC<EntityEditorFieldsProps> = ({
                 size="small"
               />
             ) : (
-              <Box sx={{ alignSelf: "flex-start" }}>
+              <Box className="nt-web-entity-editor-form-16b009-sx-2">
                 <EditorButton
                   variant="text"
                   color="inherit"
@@ -854,26 +825,11 @@ const EntityEditorFieldsInternal: React.FC<EntityEditorFieldsProps> = ({
             >
               <Box
                 onClick={() => tagInputRef.current?.focus()}
-                sx={{
-                  display: "flex",
-                  flexWrap: "wrap",
-                  alignItems: "center",
-                  gap: SPACING.xs,
-                  minHeight: CONTROL.height.md,
-                  px: SPACING.sm,
-                  py: SPACING.xs,
-                  borderRadius: BORDER_RADIUS.sm,
-                  border: `1px solid ${theme.vars.palette.divider}`,
-                  backgroundColor: theme.vars.palette.background.paper,
-                  cursor: "text",
-                  transition: MOTION.border,
-                  "&:hover": {
+                sx={{ border: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.paper, "&:hover": {
                     borderColor: theme.vars.palette.text.secondary
-                  },
-                  "&:focus-within": {
+                  }, "&:focus-within": {
                     borderColor: theme.vars.palette.primary.main
-                  }
-                }}
+                  } }} className="nt-web-entity-editor-form-16b009-sx-3"
               >
                 {values.tags.map((tag, idx) => (
                   <Chip
@@ -905,24 +861,15 @@ const EntityEditorFieldsInternal: React.FC<EntityEditorFieldsProps> = ({
                           defaultValue: "Add tag…"
                         })
                   }
-                  sx={{
-                    flex: 1,
-                    minWidth: 100,
-                    border: "none",
-                    outline: "none",
-                    background: "transparent",
-                    color: theme.vars.palette.text.primary,
-                    ...TYPOGRAPHY.sans.body,
-                    "&::placeholder": {
+                  sx={{ color: theme.vars.palette.text.primary, "&::placeholder": {
                       color: theme.vars.palette.text.secondary,
                       opacity: 1
-                    }
-                  }}
+                    } }} className="nt-web-entity-editor-form-16b009-sx-4"
                 />
               </Box>
             </FormField>
           ) : (
-            <Box sx={{ alignSelf: "flex-start" }}>
+            <Box className="nt-web-entity-editor-form-16b009-sx-2">
               <EditorButton
                 variant="text"
                 color="inherit"
@@ -958,14 +905,7 @@ const EntityEditorFieldsInternal: React.FC<EntityEditorFieldsProps> = ({
                           key={`${swatch.hex}-${idx}`}
                           align="center"
                           gap={SPACING.sm}
-                          sx={{
-                            border: `1px solid ${theme.vars.palette.divider}`,
-                            borderRadius: BORDER_RADIUS.sm,
-                            backgroundColor: theme.vars.palette.background.paper,
-                            pl: SPACING.xs,
-                            pr: SPACING.xs,
-                            py: SPACING.micro
-                          }}
+                          sx={{ border: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.paper }} className="nt-web-entity-editor-form-16b009-sx-5"
                         >
                           <Box
                             component="input"
@@ -980,25 +920,7 @@ const EntityEditorFieldsInternal: React.FC<EntityEditorFieldsProps> = ({
                                 defaultValue: "Pick a color"
                               }
                             )}
-                            sx={{
-                              width: 22,
-                              height: 22,
-                              p: 0,
-                              border: `1px solid ${theme.vars.palette.divider}`,
-                              borderRadius: BORDER_RADIUS.xs,
-                              background: "transparent",
-                              cursor: "pointer",
-                              flexShrink: 0,
-                              "&::-webkit-color-swatch-wrapper": { p: 0 },
-                              "&::-webkit-color-swatch": {
-                                border: "none",
-                                borderRadius: BORDER_RADIUS.xs
-                              },
-                              "&::-moz-color-swatch": {
-                                border: "none",
-                                borderRadius: BORDER_RADIUS.xs
-                              }
-                            }}
+                            sx={{ border: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-entity-editor-form-16b009-sx-6"
                           />
                           <FlexRow align="baseline" gap={SPACING.xs}>
                             {swatch.name && (
@@ -1006,7 +928,7 @@ const EntityEditorFieldsInternal: React.FC<EntityEditorFieldsProps> = ({
                             )}
                             <Caption
                               color="secondary"
-                              sx={{ ...TYPOGRAPHY.mono.caption }}
+                              className="nt-web-entity-editor-form-16b009-sx-7"
                             >
                               {swatch.hex}
                             </Caption>
@@ -1039,27 +961,9 @@ const EntityEditorFieldsInternal: React.FC<EntityEditorFieldsProps> = ({
                       aria-label={t("screens4_22.entities.palettePickColor", {
                         defaultValue: "Pick a color"
                       })}
-                      sx={{
-                        width: CONTROL.height.sm,
-                        height: CONTROL.height.sm,
-                        p: 0,
-                        border: `1px solid ${theme.vars.palette.divider}`,
-                        borderRadius: BORDER_RADIUS.sm,
-                        background: "transparent",
-                        cursor: "pointer",
-                        flexShrink: 0,
-                        "&::-webkit-color-swatch-wrapper": { p: 0 },
-                        "&::-webkit-color-swatch": {
-                          border: "none",
-                          borderRadius: BORDER_RADIUS.xs
-                        },
-                        "&::-moz-color-swatch": {
-                          border: "none",
-                          borderRadius: BORDER_RADIUS.xs
-                        }
-                      }}
+                      sx={{ border: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-entity-editor-form-16b009-sx-8"
                     />
-                    <Box sx={{ width: 108, flexShrink: 0 }}>
+                    <Box className="nt-web-entity-editor-form-16b009-sx-9">
                       <TextInput
                         placeholder={t(
                           "screens4_22.entities.paletteHexPlaceholder",
@@ -1076,7 +980,7 @@ const EntityEditorFieldsInternal: React.FC<EntityEditorFieldsProps> = ({
                         size="small"
                       />
                     </Box>
-                    <Box sx={{ flex: 1, minWidth: 130 }}>
+                    <Box className="nt-web-entity-editor-form-16b009-sx-10">
                       <TextInput
                         placeholder={t(
                           "screens4_22.entities.paletteNamePlaceholder",
@@ -1100,7 +1004,7 @@ const EntityEditorFieldsInternal: React.FC<EntityEditorFieldsProps> = ({
                       startIcon={<AddOutlinedIcon />}
                       disabled={!normalizedNewHex}
                       onClick={handleAddSwatch}
-                      sx={{ flexShrink: 0 }}
+                      className="nt-web-entity-editor-form-16b009-sx-11"
                     >
                       {t("screens4_22.entities.paletteAdd", {
                         defaultValue: "Add color"
@@ -1110,7 +1014,7 @@ const EntityEditorFieldsInternal: React.FC<EntityEditorFieldsProps> = ({
                 </FlexColumn>
               </FormField>
             ) : (
-              <Box sx={{ alignSelf: "flex-start" }}>
+              <Box className="nt-web-entity-editor-form-16b009-sx-2">
                 <EditorButton
                   variant="text"
                   color="inherit"

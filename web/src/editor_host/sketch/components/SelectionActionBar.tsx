@@ -55,6 +55,7 @@ import type { Point } from "@nodetool-ai/sketch-editor/model";
 import { SKETCH_Z_INDEX } from "@nodetool-ai/sketch-editor/controls";
 import { RefineSelectionPopover } from "@nodetool-ai/sketch-editor/controls";
 import { useAlertNotifier } from "../../../hooks/useAlertNotifier";
+import "./SelectionActionBar.css";
 
 /** Gap in CSS px between the selection edge and the bar. */
 const BAR_GAP = 12;
@@ -364,20 +365,9 @@ const SelectionActionBarInner: React.FC<SelectionActionBarProps> = ({
       {isBusy && regionStyle && (
         <Box
           aria-hidden
-          className="sketch-selection-processing"
+          className="sketch-selection-processing nt-web-selection-action-bar-48c005-sx-1"
           data-testid="sketch-selection-processing"
-          sx={{
-            position: "absolute",
-            left: regionStyle.left,
-            top: regionStyle.top,
-            width: regionStyle.width,
-            height: regionStyle.height,
-            minWidth: 8,
-            minHeight: 8,
-            pointerEvents: "none",
-            zIndex: SKETCH_Z_INDEX.overlay + 4,
-            borderRadius: BORDER_RADIUS.sm
-          }}
+          sx={{ left: regionStyle.left, top: regionStyle.top, width: regionStyle.width, height: regionStyle.height, zIndex: SKETCH_Z_INDEX.overlay + 4 }}
         >
           <MagicGenerationFill framed borderRadius={BORDER_RADIUS.sm} />
         </Box>
@@ -405,7 +395,7 @@ const SelectionActionBarInner: React.FC<SelectionActionBarProps> = ({
       >
         {/* Mode toggle: Edit (image-to-image, no mask) vs Inpaint (selection
             as a mask). The picked mode drives the model filter and the run. */}
-        <FlexRow gap={0} sx={{ flexShrink: 0, mr: 0.5 }}>
+        <FlexRow gap={0} className="nt-web-selection-action-bar-48c005-sx-2">
           <Tooltip
             title={t("i18n-next52.sketch.selection.editTip")}
             placement={placeAbove ? "top" : "bottom"}
@@ -457,15 +447,15 @@ const SelectionActionBarInner: React.FC<SelectionActionBarProps> = ({
               startAdornment: (
                 <AutoAwesomeIcon
                   fontSize="small"
-                  sx={{ mr: 0.5, color: theme.vars.palette.primary.main }}
+                  sx={{ color: theme.vars.palette.primary.main }} className="nt-web-selection-action-bar-48c005-sx-4"
                 />
               )
             }
           }}
-          sx={{ width: 280 }}
+          className="nt-web-selection-action-bar-48c005-sx-3"
         />
 
-        <Box sx={{ width: 120, flexShrink: 0 }}>
+        <Box className="nt-web-selection-action-bar-48c005-sx-5">
           <ImageModelSelect
             value={model}
             provider={provider}

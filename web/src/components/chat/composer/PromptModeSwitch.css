@@ -1,0 +1,23 @@
+@layer nt.editors {
+  .nt-web-prompt-mode-switch-b8dce7-sx-1 {
+    flex-shrink: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .nt-web-prompt-mode-switch-b8dce7-sx-1::-webkit-scrollbar {
+    display: none;
+  }
+  .nt-web-prompt-mode-switch-b8dce7-sx-1 > * {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  @media (max-width: 599.95px) {
+    .nt-web-prompt-mode-switch-b8dce7-sx-1 {
+      flex-basis: 100%;
+    }
+    .nt-web-prompt-mode-switch-b8dce7-sx-1 > * {
+      flex: 1 0 auto;
+    }
+  }
+}

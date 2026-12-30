@@ -28,6 +28,7 @@ import type {
   TokenPolicy
 } from "../../hooks/useWorkers";
 import WorkerApiKeySetup, { WORKER_PROVIDER_LABEL } from "./WorkerApiKeySetup";
+import "./WorkerProfilesDialog.css";
 
 // A profile is a reusable template (target, image, GPU spec, token policy,
 // lifecycle limits); provisioning rents a GPU box from it.
@@ -534,7 +535,7 @@ const WorkerProfilesDialog: React.FC<WorkerProfilesDialogProps> = ({
             title={<InspectorSectionTitle title={t("screens4_8.workers.profiles.advanced")} />}
             defaultOpen={false}
           >
-            <FlexColumn gap={SPACING.lg} sx={{ pt: SPACING.xs }}>
+            <FlexColumn gap={SPACING.lg} className="nt-web-worker-profiles-dialog-020ebd-sx-1">
               <SelectField
                 label={t("screens4_8.workers.profiles.imagePresetLabel")}
                 value={

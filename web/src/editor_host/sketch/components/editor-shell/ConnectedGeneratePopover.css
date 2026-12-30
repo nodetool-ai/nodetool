@@ -1,0 +1,9 @@
+@layer nt.editors {
+  .nt-web-connected-generate-popover-8ccd4a-sx-1 {
+    padding: var(--nt-space-md);
+  }
+
+  .nt-web-connected-generate-popover-8ccd4a-sx-2 {
+    align-self: flex-end;
+  }
+}

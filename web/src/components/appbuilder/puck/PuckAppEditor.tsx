@@ -27,9 +27,9 @@ import {
   Box,
   EditorButton,
   ToggleGroup,
-  ToggleOption,
-  ICON_SIZE
+  ToggleOption
 } from "../../ui_primitives";
+import "./PuckAppEditor.css";
 
 interface PuckAppEditorProps {
   /** The application being edited — the id the agent's `ui_app_*` tools take. */
@@ -203,8 +203,8 @@ const PuckAppEditor: React.FC<PuckAppEditorProps> = ({
           <Box
             className={`appbuilder-editor${
               previewWidth !== "fit" ? ` preview-${previewWidth}` : ""
-            }`}
-            sx={{ width: "100%", height: "100%" }}
+            } nt-web-puck-app-editor-8d5a9f-sx-1`}
+           
           >
             <Puck
               config={appConfig}

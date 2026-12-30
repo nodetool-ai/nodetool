@@ -1,0 +1,15 @@
+@layer nt.editors {
+  .nt-web-sandbox-pack-disclosure-8ce361-sx-1 {
+    margin: 0;
+    padding: var(--nt-space-xs);
+    max-height: 280px;
+    overflow: auto;
+    white-space: pre-wrap;
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-mono);
+    line-height: 1.5;
+    border-radius: var(--nt-radius-md);
+    background-color: var(--nt-color-action-hover);
+  }
+}

@@ -1,10 +1,7 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { useMediaQuery } from "@mui/material";
 
 import { useAssetById } from "../../serverState/useAssetById";
@@ -42,6 +39,7 @@ import {
   explicitSaveStatus,
   useMonacoHistory } from "./documentBarParts";
 import { useDebouncedAutosave } from "./useDebouncedAutosave";
+import "./SvgSurface.css";
 
 const SVG_CONTENT_TYPE = "image/svg+xml";
 
@@ -82,31 +80,6 @@ const svgAssetKey = (id: string) => ["svgAsset", id] as const;
 
 const ASSISTANT_WIDTH = 340;
 
-const styles = (theme: Theme) =>
-  css({
-    width: "100%",
-    height: "100%",
-    display: "flex",
-    flexDirection: "column",
-    minHeight: 0,
-    backgroundColor: theme.vars.palette.background.default,
-    ".panes": {
-      flex: 1,
-      minHeight: 0,
-      display: "flex"
-    },
-    ".source-pane": {
-      flex: "1 1 50%",
-      minWidth: 0,
-      position: "relative",
-      borderRight: `1px solid ${theme.vars.palette.divider}`
-    },
-    ".preview-pane": {
-      flex: "1 1 50%",
-      minWidth: 0
-    }
-  });
-
 /**
  * The document surface for an SVG asset tab. `refId` is an Asset id.
  *
@@ -121,7 +94,6 @@ const styles = (theme: Theme) =>
 const SvgSurface = ({ refId, mode, tab }: SvgSurfaceProps) => {
   const { t } = useTranslation();
   const theme = useTheme();
-  const surfaceStyles = useMemo(() => styles(theme), [theme]);
   const queryClient = useQueryClient();
   const { data: asset, isLoading, error, refetch: refetchAsset } = useAssetById(refId);
   const setTabTitle = useWorkspaceTabsStore((state) => state.setTitle);
@@ -473,7 +445,7 @@ const SvgSurface = ({ refId, mode, tab }: SvgSurfaceProps) => {
     }
 
     return (
-      <div css={surfaceStyles}>
+      <div className="nt-web-svg-surface-e1538c-styles">
         {conflicted && (
           <AlertBanner
             severity="warning"
@@ -523,7 +495,7 @@ const SvgSurface = ({ refId, mode, tab }: SvgSurfaceProps) => {
             >
               <FlexColumn
                 fullWidth
-                sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}
+                className="nt-web-svg-surface-e1538c-sx-1"
               >
                 <AssetAgentPanel
                   type="svg"

@@ -46,6 +46,7 @@ import { workflowCostLine } from "../../../../components/costs/costLine";
 import { TuneOutlinedIcon, AutoAwesomeOutlinedIcon, StopRoundedIcon } from "@nodetool-ai/ui/icons";
 import { GeneratedClipTopBar } from "./GeneratedClipTopBar";
 import { InspectorSectionTitle, usePersistedFold } from "@nodetool-ai/timeline-editor/inspector";
+import "./GeneratedClipPanel.css";
 
 interface GeneratedClipPanelProps {
   clipId: string;
@@ -262,7 +263,7 @@ export const GeneratedClipPanel: React.FC<GeneratedClipPanelProps> = memo(
           {workflowId && (
             <FlexColumn
               gap={SPACING.xs}
-              sx={{ px: SPACING.md, pb: SPACING.md }}
+              className="nt-web-generated-clip-panel-e09ecb-sx-1"
             >
               <FlexRow justify="flex-end" fullWidth>
                 <CostEstimateLine

@@ -18,20 +18,9 @@ import {
   type MessageDocumentContent
 } from "@nodetool-ai/protocol";
 
-import {
-  BORDER_RADIUS,
-  Caption,
-  FlexColumn,
-  FlexRow,
-  GAP,
-  ICON_SIZE,
-  MOTION,
-  SPACING,
-  TruncatedText,
-  focusRing,
-  reducedMotion
-} from "../../ui_primitives";
+import { BORDER_RADIUS, Caption, FlexColumn, FlexRow, GAP, MOTION, SPACING, TruncatedText, focusRing, reducedMotion } from "../../ui_primitives";
 import { useResolvedMediaUri } from "../../../hooks/useResolvedMediaUri";
+import "./MessageDocumentAttachment.css";
 
 const ICON_TILE_SIZE = 36;
 const CARD_MAX_WIDTH = 320;
@@ -136,7 +125,7 @@ export const MessageDocumentAttachment: React.FC<MessageDocumentAttachmentProps>
       data-testid="message-document-attachment"
       css={cardStyles}
     >
-      <FlexRow gap={GAP.comfortable} align="center" sx={{ minWidth: 0 }}>
+      <FlexRow gap={GAP.comfortable} align="center" className="nt-web-message-document-attachment-6f9fcf-sx-1">
         <FlexRow
           align="center"
           justify="center"
@@ -156,9 +145,9 @@ export const MessageDocumentAttachment: React.FC<MessageDocumentAttachmentProps>
                 : `rgb(${theme.vars.palette[tone].mainChannel} / 0.12)`
           })}
         >
-          <Icon sx={{ fontSize: ICON_SIZE.lg }} />
+          <Icon className="nt-web-message-document-attachment-6f9fcf-sx-2" />
         </FlexRow>
-        <FlexColumn gap={GAP.micro} sx={{ minWidth: 0, flex: 1 }}>
+        <FlexColumn gap={GAP.micro} className="nt-web-message-document-attachment-6f9fcf-sx-3">
           <TruncatedText variant="body2">{name}</TruncatedText>
           {detail ? <Caption color="muted">{detail}</Caption> : null}
         </FlexColumn>

@@ -14,7 +14,8 @@ import { useWorkflowManager } from "../../contexts/WorkflowManagerContext";
 import { useWorkflowActions } from "../../hooks/useWorkflowActions";
 import { runsAsIs } from "../../utils/exampleNeeds";
 import { matchesSearch } from "../../utils/matchesSearch";
-import { Caption, Chip, FlexRow, GAP, SPACING } from "../ui_primitives";
+import { Caption, Chip, FlexRow, GAP } from "../ui_primitives";
+import "./MatchingWorkflows.css";
 
 /** Chips shown before the row stops; the Workflows tab lists the rest. */
 const MAX_MATCHES = 6;
@@ -60,7 +61,7 @@ const MatchingWorkflows = ({ query }: MatchingWorkflowsProps) => {
       wrap
       role="group"
       aria-label={t("pass3_16.portal.apps.matchingWorkflows")}
-      sx={{ paddingBottom: SPACING.md }}
+      className="nt-web-matching-workflows-77ee8e-sx-1"
     >
       <Caption color="secondary">
         {t("pass3_16.portal.apps.matchingWorkflows")}

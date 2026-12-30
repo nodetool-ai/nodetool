@@ -1,14 +1,7 @@
 import type { ReactNode } from "react";
 
-import {
-  BORDER_RADIUS,
-  Caption,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  GAP,
-  PADDING
-} from "../../../components/ui_primitives";
+import { Caption, EditorButton, FlexColumn, FlexRow, GAP } from "../../../components/ui_primitives";
+import "./EmbedCard.css";
 
 interface EmbedCardProps {
   /** The caption under the content, such as the document's name. */
@@ -32,15 +25,7 @@ export const EmbedCard = ({
     component="span"
     gap={GAP.tight}
     data-testid={testId}
-    sx={{
-      display: "block",
-      width: "100%",
-      maxWidth: "100%",
-      p: PADDING.compact,
-      border: 1,
-      borderColor: "divider",
-      borderRadius: BORDER_RADIUS.md
-    }}
+    className="nt-web-embed-card-5b5d12-sx-1"
   >
     {children}
     <FlexRow

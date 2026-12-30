@@ -26,6 +26,7 @@ import {
 
 import DocumentLoadStatus from "./DocumentLoadStatus";
 import { WithDocumentBar, workspaceDocumentBar } from "./documentBarParts";
+import "./Model3DSurface.css";
 
 const Model3DEditor = React.lazy(
   () => import("../../editor_host/model3d/Model3DEditor")
@@ -151,7 +152,7 @@ const Model3DSurface = ({ refId, mode, active, tab }: Model3DSurfaceProps) => {
         <FlexColumn
           fullWidth
           fullHeight
-          sx={{ minHeight: 0, display: showEditor ? "flex" : "none" }}
+          sx={{ display: showEditor ? "flex" : "none" }} className="nt-web-model3-dsurface-1e347e-sx-1"
         >
           <Suspense
             fallback={
@@ -159,7 +160,7 @@ const Model3DSurface = ({ refId, mode, active, tab }: Model3DSurfaceProps) => {
                 <FlexColumn
                   fullWidth
                   fullHeight
-                  sx={{ alignItems: "center", justifyContent: "center" }}
+                  align="center" justify="center"
                 >
                   <LoadingSpinner />
                 </FlexColumn>

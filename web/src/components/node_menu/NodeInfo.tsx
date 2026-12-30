@@ -25,6 +25,7 @@ import {
   isKieVagueBillingSummary,
 } from "../../utils/formatKieUnitPricing";
 import isEqual from "../../utils/isEqual";
+import "./NodeInfo.css";
 
 interface NodeInfoProps {
   nodeMetadata: NodeMetadata;
@@ -257,13 +258,13 @@ const NodeInfo: React.FC<NodeInfoProps> = ({
         )}
       </Text>
 
-      <Divider sx={{ opacity: 0.5, margin: `${getSpacingPx(SPACING.micro)} 0` }} />
+      <Divider className="nt-web-node-info-af462f-sx-1" />
 
       {nodeMetadata.fal_unit_pricing && (
         <Tooltip
           placement="top-start"
           title={
-            <Text sx={{ whiteSpace: "pre-line" }}>
+            <Text className="nt-web-node-info-af462f-sx-2">
               {formatFalUnitPricingTooltip(nodeMetadata.fal_unit_pricing)}
             </Text>
           }
@@ -271,12 +272,9 @@ const NodeInfo: React.FC<NodeInfoProps> = ({
           <Text
             size="small"
             weight={600}
-            sx={{
-              color: isFalVagueBillingSummary(nodeMetadata.fal_unit_pricing)
+            sx={{ color: isFalVagueBillingSummary(nodeMetadata.fal_unit_pricing)
                 ? theme.vars.palette.warning.main
-                : theme.vars.palette.success.main,
-              cursor: "default"
-            }}
+                : theme.vars.palette.success.main }} className="nt-web-node-info-af462f-sx-3"
           >
             FAL: {formatFalUnitPricingShort(nodeMetadata.fal_unit_pricing)}
           </Text>
@@ -287,7 +285,7 @@ const NodeInfo: React.FC<NodeInfoProps> = ({
         <Tooltip
           placement="top-start"
           title={
-            <Text sx={{ whiteSpace: "pre-line" }}>
+            <Text className="nt-web-node-info-af462f-sx-2">
               {formatKieUnitPricingTooltip(nodeMetadata.kie_unit_pricing)}
             </Text>
           }
@@ -295,12 +293,9 @@ const NodeInfo: React.FC<NodeInfoProps> = ({
           <Text
             size="small"
             weight={600}
-            sx={{
-              color: isKieVagueBillingSummary(nodeMetadata.kie_unit_pricing)
+            sx={{ color: isKieVagueBillingSummary(nodeMetadata.kie_unit_pricing)
                 ? theme.vars.palette.warning.main
-                : theme.vars.palette.success.main,
-              cursor: "default"
-            }}
+                : theme.vars.palette.success.main }} className="nt-web-node-info-af462f-sx-3"
           >
             KIE: {formatKieUnitPricingShort(nodeMetadata.kie_unit_pricing)}
           </Text>

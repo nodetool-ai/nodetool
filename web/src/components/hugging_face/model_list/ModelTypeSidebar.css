@@ -1,0 +1,40 @@
+@layer nt.editors {
+  .nt-web-model-type-sidebar-dee718-sx-1 {
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-sans);
+    line-height: 1.4;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--nt-color-text-secondary);
+    padding-inline: var(--nt-space-sm);
+    padding-bottom: var(--nt-space-xs);
+  }
+
+  .nt-web-model-type-sidebar-dee718-sx-2 {
+    margin-bottom: calc(var(--nt-space-xs) * 0.25);
+    border-radius: var(--nt-radius-md);
+    overflow: hidden;
+  }
+
+  .nt-web-model-type-sidebar-dee718-sx-3 {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .nt-web-model-type-sidebar-dee718-sx-3 img {
+    vertical-align: middle;
+  }
+
+  .nt-web-model-type-sidebar-dee718-sx-4 {
+    opacity: 0.7;
+  }
+  .nt-web-model-type-sidebar-dee718-sx-4:hover {
+    opacity: 1;
+  }
+
+  .nt-web-model-type-sidebar-dee718-sx-5 {
+    margin-left: var(--nt-space-xs);
+  }
+}

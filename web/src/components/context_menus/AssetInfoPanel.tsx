@@ -32,6 +32,7 @@ import {
 import { useWorkflowManager } from "../../contexts/WorkflowManagerContext";
 import { useOpenAssetWorkflow } from "../../hooks/useOpenAssetWorkflow";
 import { useJobSnapshot } from "../../serverState/useJobSnapshot";
+import "./AssetInfoPanel.css";
 
 /** Metadata keys rendered by their own section, not by the raw dump. */
 const RENDERED_METADATA_KEYS = new Set(["prompt", "generation", "openverse"]);
@@ -223,7 +224,7 @@ const AssetInfoPanel: React.FC<AssetInfoPanelProps> = ({
           {folderName && <InfoRow label={t("screen_editor.folder")} value={folderName} />}
           {workflowName && <InfoRow label={t("screen_editor.workflow")} value={workflowName} />}
           {(asset.workflow_id || runGraphSnapshot) && (
-            <FlexRow gap={SPACING.xs} wrap sx={{ pt: SPACING.xs }}>
+            <FlexRow gap={SPACING.xs} wrap className="nt-web-asset-info-panel-29fb81-sx-1">
               {asset.workflow_id && (
                 <EditorButton
                   variant="outlined"

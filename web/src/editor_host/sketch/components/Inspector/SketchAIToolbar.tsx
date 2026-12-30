@@ -17,6 +17,7 @@ import { useSketchSessionStore } from "../../stores/SketchSessionStore";
 import { useRegenerateStaleLayers } from "../../hooks/useRegenerateStaleLayers";
 import { CreateGeneratedLayerDialog } from "./CreateGeneratedLayerDialog";
 import { useAlertNotifier } from "../../../../hooks/useAlertNotifier";
+import "./SketchAIToolbar.css";
 
 const SketchAIToolbarInner: React.FC = () => {
   const theme = useTheme();
@@ -58,11 +59,7 @@ const SketchAIToolbarInner: React.FC = () => {
       <FlexRow
         align="center"
         gap={0.5}
-        sx={{
-          padding: theme.spacing(0.5, 1),
-          borderBottom: `1px solid ${theme.vars.palette.divider}`,
-          flexWrap: "wrap"
-        }}
+        sx={{ padding: theme.spacing(0.5, 1), borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-sketch-aitoolbar-029578-sx-1"
       >
         <Tooltip
           title={t("i18n-next52.sketch.ai.generateTitle")}

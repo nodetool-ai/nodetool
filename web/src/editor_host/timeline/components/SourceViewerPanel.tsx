@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * SourceViewerPanel — the source monitor: the asset selected in the explorer,
  * an in and out point on it, and Append / Insert / Overwrite into the
@@ -7,9 +6,6 @@
  */
 import React, { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { PlaylistAddOutlinedIcon, KeyboardTabOutlinedIcon, FlipToFrontOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import { useLibrarySelectedAsset } from "../../../stores/AssetGridStore";
@@ -17,22 +13,7 @@ import { usePanelStore } from "../../../stores/PanelStore";
 import { useTimelineStoreApi } from "../TimelineStore";
 import { useTimelineUIStore, useTimelineUIStoreApi } from "../TimelineUIStore";
 import { useTimelinePlaybackStoreApi } from "../TimelinePlaybackStore";
-import {
-  AudioPlayback,
-  Button,
-  Caption,
-  FlexColumn,
-  FlexRow,
-  FONT_WEIGHT,
-  ResponsiveImage,
-  ShortcutHint,
-  SPACING,
-  Text,
-  Tooltip,
-  TruncatedText,
-  VideoPlayer,
-  getSpacingPx
-} from "../../../components/ui_primitives";
+import { AudioPlayback, Button, Caption, FlexColumn, FlexRow, ResponsiveImage, ShortcutHint, SPACING, Text, Tooltip, TruncatedText, VideoPlayer } from "../../../components/ui_primitives";
 import { InspectorPillInput, InspectorRow, parseSeconds } from "@nodetool-ai/timeline-editor/inspector";
 import {
   assetMediaType,
@@ -43,27 +24,12 @@ import {
   bindingKeys
 } from "@nodetool-ai/timeline-editor/tracks";
 import { useSettingsStore } from "../../../stores/SettingsStore";
-
-const panelStyles = (theme: Theme) =>
-  css({
-    padding: getSpacingPx(SPACING.md),
-    overflowY: "auto",
-    color: theme.vars.palette.text.primary
-  });
-
-const mediaBoxStyles = (theme: Theme) =>
-  css({
-    background: theme.vars.palette.background.default,
-    borderRadius: theme.shape.borderRadius,
-    overflow: "hidden",
-    "& video": { width: "100%", display: "block" }
-  });
+import "./SourceViewerPanel.css";
 
 const formatSeconds = (ms: number): string => (ms / 1000).toFixed(2);
 
 export const SourceViewerPanel: React.FC = memo(() => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const isLibraryActive = usePanelStore(
     (s) => s.panel.activeView === "library" || s.panel.activeView === "assets"
   );
@@ -124,7 +90,7 @@ export const SourceViewerPanel: React.FC = memo(() => {
 
   if (!asset) {
     return (
-      <div css={panelStyles(theme)}>
+      <div className="nt-web-source-viewer-panel-e638a0-panel-styles">
         <Text size="small">
           {t("timeline.source.selectAsset")}
         </Text>
@@ -166,7 +132,7 @@ export const SourceViewerPanel: React.FC = memo(() => {
 
   return (
     <div
-      css={panelStyles(theme)}
+      className="nt-web-source-viewer-panel-e638a0-panel-styles"
       data-testid="source-viewer"
       role="region"
       aria-label={t("timeline.source.monitor")}
@@ -174,10 +140,10 @@ export const SourceViewerPanel: React.FC = memo(() => {
       onKeyDown={handleKeyDown}
     >
       <FlexColumn gap={SPACING.md}>
-        <TruncatedText variant="body2" sx={{ fontWeight: FONT_WEIGHT.medium }} showTooltip>
+        <TruncatedText variant="body2" className="nt-web-source-viewer-panel-e638a0-sx-1" showTooltip>
           {asset.name}
         </TruncatedText>
-        <div css={mediaBoxStyles(theme)}>
+        <div className="nt-web-source-viewer-panel-e638a0-media-box-styles">
           {mediaType === "video" && (
             <VideoPlayer
               locator={locator}
@@ -240,11 +206,11 @@ export const SourceViewerPanel: React.FC = memo(() => {
             )}
           </FlexRow>
         </InspectorRow>
-        <Caption sx={{ opacity: 0.7 }}>
+        <Caption className="nt-web-source-viewer-panel-e638a0-sx-2">
           {t("timeline.source.rangeSummary", { duration: formatSeconds(range.outMs - range.inMs) })}
         </Caption>
 
-        <FlexRow gap={SPACING.sm} sx={{ flexWrap: "wrap" }}>
+        <FlexRow gap={SPACING.sm} wrap>
           <Tooltip title={<ShortcutHint shortcut={keys("sourceAppend")} />}>
             <Button size="small" variant="outlined" startIcon={<PlaylistAddOutlinedIcon />} onClick={() => run("append")} disabled={!mediaType}>
               {t("timeline.source.append")}

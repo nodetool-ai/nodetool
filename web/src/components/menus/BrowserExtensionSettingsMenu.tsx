@@ -27,6 +27,7 @@ import {
   type ExtensionPairInfo
 } from "../../serverState/useExtensionStatus";
 import { BASE_URL } from "../../stores/BASE_URL";
+import "./BrowserExtensionSettingsMenu.css";
 
 const CHROME_EXTENSIONS_URL = "chrome://extensions";
 
@@ -463,7 +464,7 @@ const BrowserExtensionSettingsMenu = () => {
               iconPosition="end"
               unmountOnExit
             >
-              <Box sx={{ pt: SPACING.md }}>{setupContent}</Box>
+              <Box className="nt-web-browser-extension-settings-menu-a20ce4-sx-1">{setupContent}</Box>
             </CollapsibleSection>
           ) : (
             setupContent
@@ -483,7 +484,7 @@ const BrowserExtensionSettingsMenu = () => {
             iconPosition="end"
             unmountOnExit
           >
-            <FlexColumn gap={SPACING.md} sx={{ pt: SPACING.md }}>
+            <FlexColumn gap={SPACING.md} className="nt-web-browser-extension-settings-menu-a20ce4-sx-1">
               <Caption color="secondary">
                 {t("screens4_1.browserExtension.manualPairingHint", {
                   defaultValue:
@@ -583,7 +584,7 @@ const BrowserExtensionSettingsMenu = () => {
               iconPosition="end"
               unmountOnExit
             >
-              <FlexColumn gap={SPACING.md} sx={{ pt: SPACING.md }}>
+              <FlexColumn gap={SPACING.md} className="nt-web-browser-extension-settings-menu-a20ce4-sx-1">
                 {distExists && (
                   <FlexColumn gap={SPACING.sm}>
                     <FlexRow gap={SPACING.sm} wrap>

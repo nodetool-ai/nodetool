@@ -16,6 +16,7 @@ import {
   SPACING,
   getSpacingPx
 } from "../ui_primitives";
+import "./ModelSetupCallout.css";
 
 const enter = keyframes({
   from: { opacity: 0, transform: "translateY(-4px)" },
@@ -108,7 +109,7 @@ const ModelSetupCallout: React.FC<ModelSetupCalloutProps> = ({ onDismiss }) => {
         ) : (
           <TuneRoundedIcon className="callout-icon" />
         )}
-        <Text size="small" sx={{ pr: SPACING.md }}>
+        <Text size="small" className="nt-web-model-setup-callout-0d4037-sx-1">
           {noProvider
             ? t("i18n-next36.nodeEditor.modelSetupCallout.connectProvider")
             : t("i18n-next36.nodeEditor.modelSetupCallout.pickModel")}
@@ -121,7 +122,7 @@ const ModelSetupCallout: React.FC<ModelSetupCalloutProps> = ({ onDismiss }) => {
           size="small"
           startIcon={<KeyRoundedIcon />}
           onClick={handleConnect}
-          sx={{ alignSelf: "flex-start" }}
+          className="nt-web-model-setup-callout-0d4037-sx-2"
         >
           {t("batch2_7.providerOnboarding.title")}
         </EditorButton>

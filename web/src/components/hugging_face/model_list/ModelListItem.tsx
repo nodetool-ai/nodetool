@@ -33,6 +33,7 @@ import ModelCompatibilityDialog from "./ModelCompatibilityDialog";
 import { classifyModelFit, estimateRequiredGb } from "./modelFit";
 import type { FitLevel } from "../onboarding/onboardingCatalog";
 import { executionForDisplay } from "../../../utils/modelNormalization";
+import "./ModelListItem.css";
 
 const IMPORTANT_TAGS = new Set(["gguf", "mlx"]);
 
@@ -216,7 +217,7 @@ const ModelListItem: React.FC<
                           : "default"
                   }
                   variant="outlined"
-                  sx={{ cursor: "help" }}
+                  className="nt-web-model-list-item-455b10-sx-1"
                 />
               </Tooltip>
               {tags.map((tag) => (
@@ -237,7 +238,7 @@ const ModelListItem: React.FC<
                       label={model.pipeline_tag}
                       compact
                       component="span"
-                      sx={{ cursor: "pointer" }}
+                      className="nt-web-model-list-item-455b10-sx-2"
                     />
                   </TextLink>
                 </Tooltip>
@@ -252,7 +253,7 @@ const ModelListItem: React.FC<
                     component="span"
                     color={FIT_CHIP[fit].color}
                     variant="outlined"
-                    sx={{ cursor: "help" }}
+                    className="nt-web-model-list-item-455b10-sx-1"
                   />
                 </Tooltip>
               )}
@@ -268,19 +269,14 @@ const ModelListItem: React.FC<
                       style={{ fontSize: ICON_SIZE.sm }}
                     />
                   }
-                  sx={{
-                    background:
-                      "rgba(var(--palette-primary-mainChannel) / 0.1)",
-                    cursor: "pointer",
-                    "&:hover": {
+                  sx={{ background:
+                      "rgba(var(--palette-primary-mainChannel) / 0.1)", "&:hover": {
                       background:
                         "rgba(var(--palette-primary-mainChannel) / 0.2)"
-                    },
-                    "& .MuiChip-icon": {
+                    }, "& .MuiChip-icon": {
                       color: "inherit",
                       marginLeft: getSpacingPx(SPACING.xs)
-                    }
-                  }}
+                    } }} className="nt-web-model-list-item-455b10-sx-2"
                 />
               )}
             </div>

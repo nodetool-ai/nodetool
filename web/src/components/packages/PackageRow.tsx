@@ -17,6 +17,7 @@ import {
   MOTION,
   SPACING
 } from "../ui_primitives";
+import "./PackageRow.css";
 
 interface PackageRowProps {
   name: string;
@@ -45,15 +46,15 @@ const PackageRow = ({ name, meta, description, actions }: PackageRowProps) => (
       }
     })}
   >
-    <FlexColumn gap={1} sx={{ minWidth: 0, flex: 1 }}>
-      <FlexRow gap={1} align="center" sx={{ flexWrap: "wrap" }}>
+    <FlexColumn gap={1} className="nt-web-package-row-0bf52a-sx-1">
+      <FlexRow gap={1} align="center" wrap>
         <Text size="normal" weight={600} truncate>
           {name}
         </Text>
         {meta}
       </FlexRow>
       {description && (
-        <Text size="small" color="secondary" sx={{ maxWidth: "62ch" }}>
+        <Text size="small" color="secondary" className="nt-web-package-row-0bf52a-sx-2">
           {description}
         </Text>
       )}
@@ -63,7 +64,7 @@ const PackageRow = ({ name, meta, description, actions }: PackageRowProps) => (
       gap={1}
       align="center"
       justify="flex-end"
-      sx={{ flexShrink: 0, minWidth: 132 }}
+      className="nt-web-package-row-0bf52a-sx-3"
     >
       {actions}
     </FlexRow>

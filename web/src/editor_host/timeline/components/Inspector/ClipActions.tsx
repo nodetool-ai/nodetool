@@ -1,10 +1,6 @@
-/** @jsxImportSource @emotion/react */
 
 import React, { memo, useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { useNavigate } from "react-router-dom";
 import { ContentCopyIcon, LockIcon, LockOpenIcon, ImageIcon, OpenInNewIcon, AutoAwesomeMotionIcon } from "@nodetool-ai/ui/icons";
 
@@ -14,16 +10,9 @@ import { findClipById } from "@nodetool-ai/timeline-editor/stores";
 import { ReplaceClipAssetDialog } from "../Tracks/ReplaceClipAssetDialog";
 import { ToolbarIconButton, FlexRow, SPACING } from "../../../../components/ui_primitives";
 import { useAlertNotifier } from "../../../../hooks/useAlertNotifier";
+import "./ClipActions.css";
 
 // ── Styles ─────────────────────────────────────────────────────────────────
-
-const actionsRowStyles = (theme: Theme) =>
-  css({
-    padding: theme.spacing(SPACING.micro, SPACING.xs),
-    gap: theme.spacing(SPACING.micro),
-    flexWrap: "wrap",
-    alignItems: "center"
-  });
 
 // ── Component ──────────────────────────────────────────────────────────────
 
@@ -35,7 +24,6 @@ interface ClipActionsProps {
 export const ClipActions: React.FC<ClipActionsProps> = memo(
   ({ clipId, duplicateOffsetMs = 0 }) => {
     const { t } = useTranslation();
-    const theme = useTheme();
     const navigate = useNavigate();
 
     const clip = useTimelineStore((s) => findClipById(s.clips, clipId));
@@ -139,7 +127,7 @@ export const ClipActions: React.FC<ClipActionsProps> = memo(
 
     return (
       <>
-        <FlexRow css={actionsRowStyles(theme)}>
+        <FlexRow className="nt-web-clip-actions-f426b4-actions-row-styles">
           {/* Generation has its own primary button in the prompt / inputs
               panel; this toolbar is for clip operations only. */}
           <ToolbarIconButton

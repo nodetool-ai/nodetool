@@ -16,6 +16,7 @@ import {
 } from "../ui_primitives";
 import { CheckCircleRoundedIcon, RadioButtonUncheckedRoundedIcon } from "@nodetool-ai/ui/icons";
 import { Step } from "../../stores/ApiTypes";
+import "./StepView.css";
 
 const styles = (theme: Theme) =>
   css({
@@ -106,7 +107,7 @@ const StepView: React.FC<StepViewProps> = memo(({ step }) => {
           <FlexRow
             align="center"
             justify="center"
-            sx={{ height: "20px" }}
+            className="nt-web-step-view-821217-sx-1"
           >
             {isRunning ? (
               <LoadingSpinner size="small" className="step-running-spinner" />

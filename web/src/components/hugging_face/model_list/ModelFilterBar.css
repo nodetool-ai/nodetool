@@ -1,0 +1,28 @@
+@layer nt.editors {
+  .nt-web-model-filter-bar-4e2d41-sx-1 {
+    white-space: nowrap;
+    padding-top: var(--nt-space-micro);
+  }
+
+  .nt-web-model-filter-bar-4e2d41-sx-2 {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    column-gap: var(--nt-space-md);
+    row-gap: var(--nt-space-sm);
+    margin-bottom: var(--nt-space-md);
+    padding-bottom: var(--nt-space-md);
+  }
+
+  .nt-web-model-filter-bar-4e2d41-sx-3 {
+    width: 160px;
+    padding-inline: var(--nt-space-xs);
+  }
+
+  .nt-web-model-filter-bar-4e2d41-sx-4 {
+    white-space: nowrap;
+    min-width: 46px;
+    font-variant-numeric: tabular-nums;
+    border-radius: var(--nt-radius-sm);
+  }
+}

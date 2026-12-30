@@ -1,7 +1,5 @@
-/** @jsxImportSource @emotion/react */
 import React, { memo, useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import { DeleteOutlineOutlinedIcon, PermMediaOutlinedIcon, ScheduleOutlinedIcon, FolderOutlinedIcon, LayersOutlinedIcon, AnimationOutlinedIcon, PaletteOutlinedIcon, AutoFixHighOutlinedIcon, MovieCreationOutlinedIcon } from "@nodetool-ai/ui/icons";
 
@@ -14,17 +12,7 @@ import {
   useTimelineStoreApi
 } from "../../TimelineStore";
 import { useTimelineHistoryBatch, findClipById } from "@nodetool-ai/timeline-editor/stores";
-import {
-  Button,
-  Caption,
-  CollapsibleSection,
-  EmptyState,
-  FlexColumn,
-  Panel,
-  Text,
-  SPACING,
-  getSpacingPx
-} from "../../../../components/ui_primitives";
+import { Button, Caption, CollapsibleSection, EmptyState, FlexColumn, Panel, Text, SPACING } from "../../../../components/ui_primitives";
 import { trackTypeAccent, useClipSourceDuration } from "@nodetool-ai/timeline-editor/tracks";
 import {
   ClipCompositionInfo,
@@ -64,17 +52,9 @@ import {
   supportsMotion
 } from "./TimelineClipPanels";
 import TimelineShotPanel, { isShotClip } from "../../shot/TimelineShotPanel";
+import "./TimelineInspector.css";
 
 // ── Styles ─────────────────────────────────────────────────────────────────
-
-const containerStyles = css({
-  width: "100%",
-  minWidth: 0,
-  maxWidth: "100%",
-  boxSizing: "border-box",
-  padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.lg)} ${getSpacingPx(SPACING.xxl)}`,
-  overflow: "auto"
-});
 
 const inspectorPanelSx = {
   height: "100%",
@@ -131,7 +111,7 @@ const ConsolidatedClipSections: React.FC<{ clip: TimelineClip }> = memo(
           onToggle={setEffectsOpen}
           unmountOnExit
         >
-          <FlexColumn gap={SPACING.xs} sx={{ minWidth: 0 }}>
+          <FlexColumn gap={SPACING.xs} className="nt-web-timeline-inspector-040b69-sx-1">
             <ClipEffectControlsBody clip={clip} />
           </FlexColumn>
         </CollapsibleSection>
@@ -150,7 +130,7 @@ const ConsolidatedClipSections: React.FC<{ clip: TimelineClip }> = memo(
             onToggle={setMotionOpen}
             unmountOnExit
           >
-            <FlexColumn gap={SPACING.xs} sx={{ minWidth: 0 }}>
+            <FlexColumn gap={SPACING.xs} className="nt-web-timeline-inspector-040b69-sx-1">
               <ClipMotionBody clip={clip} />
             </FlexColumn>
           </CollapsibleSection>
@@ -170,7 +150,7 @@ const ConsolidatedClipSections: React.FC<{ clip: TimelineClip }> = memo(
             onToggle={setColorOpen}
             unmountOnExit
           >
-            <FlexColumn gap={SPACING.xs} sx={{ minWidth: 0 }}>
+            <FlexColumn gap={SPACING.xs} className="nt-web-timeline-inspector-040b69-sx-1">
               <ClipColorBody clip={clip} />
             </FlexColumn>
           </CollapsibleSection>
@@ -192,10 +172,7 @@ const ConsolidatedClipSections: React.FC<{ clip: TimelineClip }> = memo(
           >
             <FlexColumn
               gap={SPACING.xs}
-              sx={{
-                minWidth: 0,
-                "& > *": { height: "auto", maxHeight: "none", overflow: "visible" }
-              }}
+              className="nt-web-timeline-inspector-040b69-sx-2"
             >
               <ClipAiBody clip={clip} />
             </FlexColumn>
@@ -216,7 +193,7 @@ const ConsolidatedClipSections: React.FC<{ clip: TimelineClip }> = memo(
             onToggle={setShotOpen}
             unmountOnExit
           >
-            <FlexColumn gap={SPACING.xs} sx={{ minWidth: 0 }}>
+            <FlexColumn gap={SPACING.xs} className="nt-web-timeline-inspector-040b69-sx-1">
               <TimelineShotPanel />
             </FlexColumn>
           </CollapsibleSection>
@@ -430,7 +407,7 @@ const TimelineInspectorContent: React.FC<{ consolidated?: boolean }> = memo(
       <Panel
         background="default"
         bordered={false}
-        css={containerStyles}
+        className="nt-web-timeline-inspector-040b69-container-styles"
         sx={inspectorPanelSx}
       >
         <InspectorHeader eyebrow={t("pass3_30.timelineInspector.title")} />
@@ -449,7 +426,7 @@ const TimelineInspectorContent: React.FC<{ consolidated?: boolean }> = memo(
       <Panel
         background="default"
         bordered={false}
-        css={containerStyles}
+        className="nt-web-timeline-inspector-040b69-container-styles"
         sx={inspectorPanelSx}
       >
         <InspectorHeader
@@ -465,7 +442,7 @@ const TimelineInspectorContent: React.FC<{ consolidated?: boolean }> = memo(
             }
           ]}
         />
-        <FlexColumn gap={SPACING.md} sx={{ px: SPACING.micro }}>
+        <FlexColumn gap={SPACING.md} className="nt-web-timeline-inspector-040b69-sx-3">
           <Button
             size="small"
             variant="outlined"
@@ -474,7 +451,7 @@ const TimelineInspectorContent: React.FC<{ consolidated?: boolean }> = memo(
           >
             {t("pass3_30.timelineInspector.groupSelectedClips")}
           </Button>
-          <Text size="small" sx={{ color: "text.secondary" }}>
+          <Text size="small" className="nt-web-timeline-inspector-040b69-sx-4">
             {t("pass3_30.timelineInspector.groupSelectionHelp")}
           </Text>
         </FlexColumn>
@@ -492,7 +469,7 @@ const TimelineInspectorContent: React.FC<{ consolidated?: boolean }> = memo(
       <Panel
         background="default"
         bordered={false}
-        css={containerStyles}
+        className="nt-web-timeline-inspector-040b69-container-styles"
         sx={inspectorPanelSx}
       >
         <ClipIdentityCard
@@ -515,7 +492,7 @@ const TimelineInspectorContent: React.FC<{ consolidated?: boolean }> = memo(
       <Panel
         background="default"
         bordered={false}
-        css={containerStyles}
+        className="nt-web-timeline-inspector-040b69-container-styles"
         sx={inspectorPanelSx}
       >
         <ClipIdentityCard
@@ -579,7 +556,7 @@ const TimelineInspectorContent: React.FC<{ consolidated?: boolean }> = memo(
     <Panel
       background="default"
       bordered={false}
-      css={containerStyles}
+      className="nt-web-timeline-inspector-040b69-container-styles"
       sx={inspectorPanelSx}
     >
       <ClipIdentityCard
@@ -785,14 +762,14 @@ export const TimelineInspector: React.FC<TimelineInspectorProps> = ({
     selectedClipIds.size === 1 ? [...selectedClipIds][0] : null;
 
   return (
-    <FlexColumn gap={SPACING.none} sx={{ height: "100%", minHeight: 0 }}>
+    <FlexColumn gap={SPACING.none} className="nt-web-timeline-inspector-040b69-sx-5">
       {selectedId && (
         <InspectorSearch key={selectedId} contentRef={contentRef} />
       )}
       <FlexColumn
         ref={contentRef}
         gap={SPACING.none}
-        sx={{ flex: 1, minHeight: 0 }}
+        className="nt-web-timeline-inspector-040b69-sx-6"
       >
         <TimelineInspectorContent consolidated={consolidated} />
       </FlexColumn>

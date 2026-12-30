@@ -1,0 +1,22 @@
+@layer nt.editors {
+  .nt-web-find-replace-bar-61de68-sx-1 {
+    flex-wrap: wrap;
+    padding-block: var(--nt-space-xs);
+    padding-left: var(--nt-space-xl);
+  }
+}
+
+@layer nt.editors {
+  .nt-web-find-replace-bar-61de68-styles .match-info {
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-mono);
+    line-height: 1.4;
+    color: var(--nt-color-text-disabled);
+    min-width: 4em;
+    text-align: center;
+  }
+  .nt-web-find-replace-bar-61de68-styles .match-info.has-matches {
+    color: var(--nt-color-text);
+  }
+}

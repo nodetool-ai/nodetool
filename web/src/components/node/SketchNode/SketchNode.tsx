@@ -84,6 +84,7 @@ import {
   sketchNodeOutputImageTypeMetadata
 } from "./sketchNodeIO";
 import { isObjectLike, isString } from "../../../utils/typePredicates";
+import "./SketchNode.css";
 
 const SKETCH_IMAGE_OUTPUT = {
   name: "image",
@@ -1346,10 +1347,7 @@ const SketchNode: React.FC<SketchNodeProps> = (props) => {
                     />
                     <div className="edit-overlay">
                       <EditIcon
-                        sx={{
-                          fontSize: 32,
-                          color: theme.vars.palette.common.white
-                        }}
+                        sx={{ color: theme.vars.palette.common.white }} className="nt-web-sketch-node-da25e0-sx-1"
                       />
                       <span className="edit-overlay-label">
                         {t("i18n-next82.node.sketch.edit")}

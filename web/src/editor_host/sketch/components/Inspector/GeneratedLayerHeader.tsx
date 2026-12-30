@@ -19,6 +19,7 @@ import {
   StatusIndicator
 } from "../../../../components/ui_primitives";
 import { LAYER_STATUS_MAP } from "@nodetool-ai/sketch-editor/controls";
+import "./GeneratedLayerHeader.css";
 
 function formatTimestamp(isoString: string, locale: string): string {
   try {
@@ -44,9 +45,9 @@ export const GeneratedLayerHeader: React.FC<GeneratedLayerHeaderProps> = memo(
       binding.versions[binding.versions.length - 1] ?? null;
 
     return (
-      <FlexColumn gap={1} sx={{ px: 1, pt: 0.5, pb: 0.5 }}>
+      <FlexColumn gap={1} className="nt-web-generated-layer-header-470ae5-sx-1">
         <FlexRow align="center" gap={1}>
-          <Label noWrap sx={{ flex: 1 }}>
+          <Label noWrap className="nt-web-generated-layer-header-470ae5-sx-2">
             {layer.name}
           </Label>
           <StatusIndicator

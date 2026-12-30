@@ -17,6 +17,7 @@ import { nodeErrorToDisplayString } from "../../stores/ErrorStore";
 import { useNodeError } from "../../hooks/nodes/useNodeExecState";
 import type { NodeData } from "../../stores/NodeData";
 import { absoluteNodePosition } from "../../utils/absoluteNodePosition";
+import "./NodeInfoPanel.css";
 
 const PrettyNamespace = memo<{ namespace: string }>(({ namespace }) => {
   const parts = namespace.split(".");
@@ -394,11 +395,11 @@ const NodeInfoPanelContent: React.FC<{ inspectedNodeId: string }> = memo(
             <span>
               <Text
                 component="span"
-                sx={{ fontSize: "var(--fontSizeSmall)", fontWeight: 500 }}
+                className="nt-web-node-info-panel-9d191c-sx-1"
               >
                 {nodeInfo.namespace}
               </Text>
-              <Text component="span" sx={{ display: "block" }}>
+              <Text component="span" className="nt-web-node-info-panel-9d191c-sx-2">
                 {t("nodeInfoPanel.clickToShowInNodeMenu")}
               </Text>
             </span>

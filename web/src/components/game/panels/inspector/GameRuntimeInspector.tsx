@@ -2,6 +2,7 @@ import type { GameSnapshot } from "@nodetool-ai/protocol/game.js";
 import { useTranslation } from "react-i18next";
 
 import { Caption, FlexColumn, InspectorFieldRow, SPACING, Text, TYPOGRAPHY } from "../../../ui_primitives";
+import "./GameRuntimeInspector.css";
 
 interface GameRuntimeInspectorProps {
   tick: number;
@@ -13,7 +14,7 @@ const VALUE_SX = { ...TYPOGRAPHY.mono.code, color: "text.primary", minWidth: 0, 
 export default function GameRuntimeInspector({ tick, entity }: GameRuntimeInspectorProps) {
   const { t } = useTranslation();
   return <FlexColumn gap={SPACING.micro} role="status" aria-label={t("game.runtime.ariaLabel")}
-    sx={{ px: SPACING.lg, py: SPACING.sm, borderBottom: 1, borderColor: "divider" }}>
+    className="nt-web-game-runtime-inspector-e17eab-sx-1">
     <Text weight={500}>{t("game.runtime.state", { tick })}</Text>
     {entity ? <>
       <InspectorFieldRow label={t("game.runtime.fields.entity")}><Caption sx={VALUE_SX}>{entity.id} · {entity.active ? t("game.runtime.active") : t("game.runtime.inactive")}</Caption></InspectorFieldRow>

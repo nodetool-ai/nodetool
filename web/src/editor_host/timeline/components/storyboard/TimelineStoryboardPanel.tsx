@@ -22,25 +22,13 @@ import { useTimelinePlaybackStoreApi } from "../../TimelinePlaybackStore";
 import { trpc } from "../../../../trpc/client";
 import { useLinkedBoardIds } from "../../hooks/useLinkedBoardIds";
 import { useTimelineCrossEditor } from "../../timelineCrossEditorContext";
-import {
-  Box,
-  BORDER_RADIUS,
-  Caption,
-  EmptyState,
-  FlexColumn,
-  FlexRow,
-  MOTION,
-  ResponsiveImage,
-  ScrollArea,
-  SelectField,
-  SPACING,
-  TruncatedText
-} from "../../../../components/ui_primitives";
+import { Box, Caption, EmptyState, FlexColumn, FlexRow, ResponsiveImage, ScrollArea, SelectField, SPACING, TruncatedText } from "../../../../components/ui_primitives";
 import {
   serializeDragData,
   type StoryboardShotDragPayload
 } from "../../../../lib/dragdrop";
 import { dropShotOnTrack } from "@nodetool-ai/timeline-editor/tracks";
+import "./TimelineStoryboardPanel.css";
 
 const shotNumber = (shot: Shot): string =>
   `SH ${String(shot.index + 1).padStart(2, "0")}`;
@@ -126,23 +114,9 @@ const ShotTile = memo(({ boardId, shot, placement, untitled }: ShotTileProps) =>
           : t("batch2_29.storyboardPanel.shotUnrendered", { shot: label })
       }
       data-testid={`storyboard-panel-shot-${shot.id}`}
-      sx={{
-        borderRadius: BORDER_RADIUS.md,
-        border: 1,
-        borderColor: "divider",
-        overflow: "hidden",
-        cursor: payload ? "grab" : "default",
-        opacity: payload ? 1 : 0.5,
-        transition: MOTION.border,
-        "&:hover": payload ? { borderColor: "primary.main" } : undefined,
-        "&:focus-visible": {
-          outline: 2,
-          outlineColor: "primary.main",
-          outlineOffset: 2
-        }
-      }}
+      sx={{ cursor: payload ? "grab" : "default", opacity: payload ? 1 : 0.5, "&:hover": payload ? { borderColor: "primary.main" } : undefined }} className="nt-web-timeline-storyboard-panel-e577b1-sx-1"
     >
-      <Box sx={{ aspectRatio: "16 / 9", bgcolor: "action.hover" }}>
+      <Box className="nt-web-timeline-storyboard-panel-e577b1-sx-2">
         {shot.keyframe ? (
           <ResponsiveImage
             locator={shot.keyframe}
@@ -150,7 +124,7 @@ const ShotTile = memo(({ boardId, shot, placement, untitled }: ShotTileProps) =>
             loading="lazy"
             alt=""
             fit="cover"
-            sx={{ height: "100%" }}
+            className="nt-web-timeline-storyboard-panel-e577b1-sx-3"
             draggable={false}
           />
         ) : null}
@@ -159,10 +133,10 @@ const ShotTile = memo(({ boardId, shot, placement, untitled }: ShotTileProps) =>
         gap={SPACING.sm}
         align="center"
         justify="space-between"
-        sx={{ px: SPACING.sm, py: SPACING.xs }}
+        className="nt-web-timeline-storyboard-panel-e577b1-sx-4"
       >
         <TruncatedText variant="body2">{label}</TruncatedText>
-        <Caption color="secondary" sx={{ flexShrink: 0 }}>
+        <Caption color="secondary" className="nt-web-timeline-storyboard-panel-e577b1-sx-5">
           {placement
             ? formatSeconds(placement.durationMs)
             : t("batch2_29.storyboardPanel.unrendered")}
@@ -223,8 +197,8 @@ const TimelineStoryboardPanelInner = () => {
 
   const untitled = t("batch2_28.link.untitledShot");
   return (
-    <FlexColumn fullHeight sx={{ minHeight: 0 }} data-testid="timeline-storyboard-panel">
-      <FlexColumn gap={SPACING.xs} sx={{ p: SPACING.sm }}>
+    <FlexColumn fullHeight className="nt-web-timeline-storyboard-panel-e577b1-sx-6" data-testid="timeline-storyboard-panel">
+      <FlexColumn gap={SPACING.xs} padding={SPACING.sm}>
         <SelectField
           label={t("batch2_28.link.storyboardLabel")}
           hideLabel
@@ -241,21 +215,17 @@ const TimelineStoryboardPanelInner = () => {
         ) : null}
       </FlexColumn>
       {boardId === "" ? null : ordered.length === 0 ? (
-        <Caption color="secondary" sx={{ px: SPACING.sm }}>
+        <Caption color="secondary" className="nt-web-timeline-storyboard-panel-e577b1-sx-7">
           {boardLoading
             ? t("batch2_28.link.loadingStoryboards")
             : t("batch2_29.storyboardPanel.noShots")}
         </Caption>
       ) : (
-        <ScrollArea thin sx={{ flex: 1, minHeight: 0, px: SPACING.sm, pb: SPACING.sm }}>
+        <ScrollArea thin className="nt-web-timeline-storyboard-panel-e577b1-sx-8">
           <Box
             role="list"
             aria-label={t("batch2_29.storyboardPanel.listLabel")}
-            sx={{
-              display: "grid",
-              gridTemplateColumns: "repeat(auto-fill, minmax(140px, 1fr))",
-              gap: SPACING.sm
-            }}
+            className="nt-web-timeline-storyboard-panel-e577b1-sx-9"
           >
             {ordered.map((shot) => (
               <ShotTile

@@ -1,0 +1,37 @@
+@layer nt.editors {
+  .nt-web-model-select-button-ae592a-sx-1 {
+    color: var(--nt-color-warning);
+  }
+
+  .nt-web-model-select-button-ae592a-sx-2 {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-model-select-button-ae592a-sx-3 {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-align: left;
+  }
+
+  .nt-web-model-select-button-ae592a-sx-4 {
+    flex-shrink: 1;
+    min-width: 0;
+  }
+
+  .nt-web-model-select-button-ae592a-sx-5 {
+    color: var(--nt-color-text-secondary);
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .nt-web-model-select-button-ae592a-sx-6 {
+    color: var(--nt-color-warning);
+    flex-shrink: 0;
+  }
+
+  .nt-web-model-select-button-ae592a-sx-7 {
+    color: var(--nt-color-text-secondary);
+    flex-shrink: 0;
+  }
+}

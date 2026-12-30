@@ -1,0 +1,44 @@
+@layer nt.editors {
+  .nt-web-onboarding-model-row-e251c4-sx-1 {
+    border-radius: var(--nt-radius-md);
+  }
+
+  .nt-web-onboarding-model-row-e251c4-sx-2 {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .nt-web-onboarding-model-row-e251c4-sx-3 {
+    line-height: 1.2;
+  }
+
+  .nt-web-onboarding-model-row-e251c4-sx-4 {
+    opacity: 0.7;
+    line-height: 1.45;
+  }
+
+  .nt-web-onboarding-model-row-e251c4-sx-5 {
+    margin-top: var(--nt-space-micro);
+    flex-wrap: wrap;
+  }
+
+  .nt-web-onboarding-model-row-e251c4-sx-6 {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .nt-web-onboarding-model-row-e251c4-sx-7 {
+    opacity: 0.5;
+  }
+
+  .nt-web-onboarding-model-row-e251c4-sx-8 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-onboarding-model-row-e251c4-sx-9 {
+    font-size: var(--nt-icon-size-sm);
+  }
+
+  .nt-web-onboarding-model-row-e251c4-sx-10 {
+    margin-top: var(--nt-space-micro);
+  }
+}

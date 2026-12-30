@@ -1,0 +1,25 @@
+@layer nt.editors {
+  .nt-web-mini-map-navigator-f16469-sx-1 {
+    position: absolute;
+    top: -28px;
+    right: 0;
+  }
+
+  .nt-web-mini-map-navigator-f16469-sx-2 {
+    padding: var(--nt-space-micro);
+    border-radius: var(--nt-radius-sm);
+  }
+
+  .nt-web-mini-map-navigator-f16469-sx-3 {
+    padding: var(--nt-space-md);
+  }
+
+  .nt-web-mini-map-navigator-f16469-sx-4 {
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-sans);
+    line-height: 1.4;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+}

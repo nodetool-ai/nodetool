@@ -55,6 +55,7 @@ import {
   SHOTLIST_TEMPLATE_URL,
   useShotlistImport
 } from "./useShotlistImport";
+import "./IdeaStep.css";
 
 /** How many example loglines are offered as inspiration (PRD § 7.1). */
 const INSPIRATION_COUNT = 3;
@@ -199,15 +200,10 @@ const IdeaStepInternal: React.FC<IdeaStepProps> = ({
 
   return (
     <Box
-      sx={{
-        display: "grid",
-        gridTemplateColumns: {
+      sx={{ gridTemplateColumns: {
           xs: "1fr",
           md: "minmax(0, 2fr) minmax(240px, 1fr)"
-        },
-        gap: GAP.spacious,
-        alignItems: "start"
-      }}
+        } }} className="nt-web-idea-step-335f29-sx-1"
     >
       <FlexColumn gap={GAP.comfortable}>
         <FlexColumn gap={GAP.tight}>

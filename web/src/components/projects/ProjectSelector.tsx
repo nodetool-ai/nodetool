@@ -55,6 +55,7 @@ import { menuMaxHeight } from "../workspace/OpenMenu";
 import { revealLabelKey } from "../workspaces/projectFolderPaths";
 import NewProjectDialog from "./NewProjectDialog";
 import { PROJECT_COLOR, PROJECT_GLYPH } from "./projectIdentity";
+import "./ProjectSelector.css";
 
 const selectorStyles = (theme: Theme, inline: boolean, mobile: boolean) =>
   css({
@@ -199,7 +200,7 @@ const MenuGlyph = ({ glyph, color }: { glyph: string; color: string }) => (
   <Box
     component="span"
     aria-hidden
-    sx={{ width: MENU_ICON_SIZE, textAlign: "center", lineHeight: 1, color }}
+    sx={{ width: MENU_ICON_SIZE, color }} className="nt-web-project-selector-ff8766-sx-1"
   >
     {glyph}
   </Box>
@@ -487,7 +488,7 @@ const ProjectSelector = ({
       )}
       {error && (
         <ErrorBanner
-          sx={{ mx: SPACING.sm, my: SPACING.xs }}
+          className="nt-web-project-selector-ff8766-sx-2"
           report={{
             source: "operation-failure",
             summary: t("pass3_34.projects.selector.projectListLoadFailed"),
@@ -508,7 +509,7 @@ const ProjectSelector = ({
         />
       ))}
       {!isPending && !error && visibleProjects.length === 0 && (
-        <Caption sx={{ px: SPACING.lg, py: SPACING.sm }}>
+        <Caption className="nt-web-project-selector-ff8766-sx-3">
           {needle
             ? t("pass3_34.projects.selector.noMatchingProjects")
             : t("pass3_34.projects.selector.noNamedProjects")}
@@ -622,8 +623,8 @@ const ProjectSelector = ({
           </span>
           <TruncatedText
             component="span"
-            className="selector-name"
-            sx={{ flex: 1 }}
+            className="selector-name nt-web-project-selector-ff8766-sx-4"
+           
           >
             {name}
           </TruncatedText>
@@ -655,10 +656,7 @@ const ProjectSelector = ({
         }}
       >
         <Box
-          sx={{
-            p: SPACING.sm,
-            borderBottom: `1px solid ${theme.vars.palette.divider}`
-          }}
+          sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-project-selector-ff8766-sx-5"
         >
           <FieldDensityContext.Provider value={mobile ? "normal" : "compact"}>
             <SearchInput
@@ -677,13 +675,7 @@ const ProjectSelector = ({
           </FieldDensityContext.Provider>
         </Box>
         <Box
-          sx={{
-            flex: 1,
-            minHeight: 0,
-            display: "flex",
-            flexDirection: "column",
-            overflowY: "hidden"
-          }}
+          className="nt-web-project-selector-ff8766-sx-6"
         >
           {projectsColumn}
         </Box>

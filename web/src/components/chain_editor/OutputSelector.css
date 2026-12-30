@@ -1,0 +1,22 @@
+@layer nt.editors {
+  .nt-web-output-selector-f683b3-sx-1 {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--nt-space-xs);
+    padding-inline: var(--nt-space-xs);
+    padding-block: var(--nt-space-micro);
+    border-radius: var(--nt-radius-xs);
+    cursor: pointer;
+    transition: all var(--nt-motion-normal) ease;
+  }
+
+  .nt-web-output-selector-f683b3-sx-2 {
+    font-size: var(--nt-icon-size-xs);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-output-selector-f683b3-sx-1 {
+      transition: none;
+    }
+  }
+}

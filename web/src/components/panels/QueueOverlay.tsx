@@ -18,7 +18,6 @@ import {
   BORDER_RADIUS,
   StatusDot,
   SPACING,
-  ICON_SIZE,
   CloseButton,
   Tooltip,
   shadowColor
@@ -36,6 +35,7 @@ import { useQueueOverlayPosition } from "../../stores/QueueOverlayPositionStore"
 import { useCanvasSideInsets } from "../../hooks/useCanvasSideInsets";
 import { useDockedPanelPlacement } from "../../hooks/useDockedPanelPlacement";
 import { notifyMutationError } from "../../utils/notifyMutationError";
+import "./QueueOverlay.css";
 
 const RUNNING = new Set(["running"]);
 const QUEUED = new Set(["queued", "scheduled", "starting"]);
@@ -137,19 +137,19 @@ const RunningCard = memo(function RunningCard({
         transition: `border-color ${MOTION.fast}, background-color ${MOTION.fast}`
       }}
     >
-      <FlexRow align="center" gap={1} sx={{ minWidth: 0 }}>
+      <FlexRow align="center" gap={1} className="nt-web-queue-overlay-f2963c-sx-1">
         <StatusDot tone="primary" size="medium" />
-        <Text size="small" weight={500} truncate sx={{ flex: 1, minWidth: 0 }}>
+        <Text size="small" weight={500} truncate className="nt-web-queue-overlay-f2963c-sx-2">
           {name}
         </Text>
         {isFocused && (
           <FlexRow
             align="center"
             gap={0.4}
-            sx={{ flex: "0 0 auto", color: "primary.main" }}
+            className="nt-web-queue-overlay-f2963c-sx-3"
           >
             <VisibilityIcon size="xs" />
-            <Text size="smaller" sx={{ color: "primary.main" }}>
+            <Text size="smaller" className="nt-web-queue-overlay-f2963c-sx-4">
               {t("i18n-cont-panels-12.queue.onCanvas")}
             </Text>
           </FlexRow>
@@ -168,7 +168,7 @@ const RunningCard = memo(function RunningCard({
           />
         </Box>
       </FlexRow>
-      <Box sx={{ mt: 1 }}>
+      <Box className="nt-web-queue-overlay-f2963c-sx-5">
         <RunBar />
       </Box>
     </Box>
@@ -188,18 +188,11 @@ const RunningCard = memo(function RunningCard({
             handleFocus();
           }
         }}
-        sx={{
-          display: "block",
-          width: "100%",
-          padding: 0,
-          textAlign: "left",
-          outline: "none",
-          "&:focus-visible": {
+        sx={{ "&:focus-visible": {
             outline: `2px solid ${theme.vars.palette.primary.main}`,
             outlineOffset: "2px",
             borderRadius: BORDER_RADIUS.lg
-          }
-        }}
+          } }} className="nt-web-queue-overlay-f2963c-sx-6"
       >
         {cardContent}
       </Box>
@@ -222,12 +215,12 @@ const EnqueuedCard = memo(function EnqueuedCard({
   const name = useJobName(job);
   return (
     <Box sx={cardSx}>
-      <FlexRow align="center" gap={1} sx={{ minWidth: 0 }}>
+      <FlexRow align="center" gap={1} className="nt-web-queue-overlay-f2963c-sx-1">
         <Text size="smaller" color="secondary"
         family="secondary"
-        sx={{ flex: "0 0 auto" }}>
+        className="nt-web-queue-overlay-f2963c-sx-7">
           #{index + 1}</Text>
-        <Text size="small" truncate sx={{ flex: 1, minWidth: 0 }}>
+        <Text size="small" truncate className="nt-web-queue-overlay-f2963c-sx-2">
           {name}
         </Text>
         <CloseButton
@@ -245,9 +238,9 @@ const CancelledCard = memo(function CancelledCard({ job }: { job: Job }) {
   const name = useJobName(job);
   return (
     <Box sx={{ ...cardSx, opacity: 0.55 }}>
-      <FlexRow align="center" gap={1} sx={{ minWidth: 0 }}>
+      <FlexRow align="center" gap={1} className="nt-web-queue-overlay-f2963c-sx-1">
         <StatusDot tone="neutral" size="medium" />
-        <Text size="small" truncate sx={{ flex: 1, minWidth: 0 }}>
+        <Text size="small" truncate className="nt-web-queue-overlay-f2963c-sx-2">
           {name}
         </Text>
         <Text size="smaller" color="secondary" family="secondary">
@@ -264,7 +257,7 @@ const SectionLabel = ({ children }: { children: string }) => (
   <SectionHeader
     title={children}
     size="small"
-    sx={{ px: SPACING.micro, pt: SPACING.md, pb: SPACING.xs }}
+    className="nt-web-queue-overlay-f2963c-sx-8"
   />
 );
 
@@ -277,7 +270,7 @@ const HeaderCount = ({
   icon: React.ReactNode;
   count: number;
 }) => (
-  <FlexRow align="center" gap={SPACING.micro} sx={{ color: "text.secondary" }}>
+  <FlexRow align="center" gap={SPACING.micro} className="nt-web-queue-overlay-f2963c-sx-9">
     {icon}
     <Text size="smaller" color="secondary" family="secondary">{count}</Text>
   </FlexRow>
@@ -333,17 +326,9 @@ const MoveGrip = ({
         data-drag-handle="true"
         aria-label={t("i18n-cont-panels-12.queue.moveQueue")}
         onKeyDown={onKeyDown}
-        sx={{
-          display: "inline-flex",
-          flex: "0 0 auto",
-          color: "text.secondary",
-          cursor: "inherit",
-          borderRadius: BORDER_RADIUS.sm,
-          outline: "none",
-          "&:focus-visible": {
+        sx={{ "&:focus-visible": {
             outline: `2px solid ${theme.vars.palette.primary.main}`
-          }
-        }}
+          } }} className="nt-web-queue-overlay-f2963c-sx-10"
       >
         <DragIndicatorIcon size="sm" />
       </Box>
@@ -493,14 +478,14 @@ const QueueOverlay = memo(function QueueOverlay({ canvas = null }: QueueOverlayP
     return (
       <Box {...rootProps}>
         <FlexColumn gap={1} sx={{ p: 1.5, ...handleSx }} {...placement.handleProps}>
-          <FlexRow align="center" gap={1} sx={{ minWidth: 0 }}>
+          <FlexRow align="center" gap={1} className="nt-web-queue-overlay-f2963c-sx-1">
             <MoveGrip onKeyDown={placement.onHandleKeyDown} />
             <StatusDot tone={running.length ? "primary" : "neutral"} size="medium" />
             <Text
               size="small"
               weight={500}
               truncate
-              sx={{ flex: 1, minWidth: 0 }}
+              className="nt-web-queue-overlay-f2963c-sx-2"
             >
               {single ? (
                 <SingleName job={single} />
@@ -522,7 +507,7 @@ const QueueOverlay = memo(function QueueOverlay({ canvas = null }: QueueOverlayP
           </FlexRow>
           {running.length > 0 && <RunBar />}
           {queued.length > 0 && (
-            <FlexRow align="center" gap={0.5} sx={{ color: "text.secondary" }}>
+            <FlexRow align="center" gap={0.5} className="nt-web-queue-overlay-f2963c-sx-9">
               <ScheduleIcon size="xs" />
               <Text size="smaller" color="secondary">{t("i18n-cont-panels-12.queue.queuedCount", { count: queued.length })}
                             </Text>
@@ -561,7 +546,7 @@ const QueueOverlay = memo(function QueueOverlay({ canvas = null }: QueueOverlayP
       </PanelHeader>
       </Box>
 
-      <Box sx={{ flex: 1, minHeight: 0, overflow: "auto", px: 2, pb: 2 }}>
+      <Box className="nt-web-queue-overlay-f2963c-sx-11">
         {running.length > 0 && (
           <>
             <SectionLabel>{t("i18n-cont-panels-12.queue.running")}</SectionLabel>

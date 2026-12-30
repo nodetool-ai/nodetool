@@ -1,0 +1,11 @@
+@layer nt.editors {
+  .nt-web-workflow-node-85de66-sx-1 {
+    min-height: 100px;
+    padding: 0 !important;
+  }
+
+  .nt-web-workflow-node-85de66-sx-2 {
+    flex: 1 1 auto;
+    min-height: 120px;
+  }
+}

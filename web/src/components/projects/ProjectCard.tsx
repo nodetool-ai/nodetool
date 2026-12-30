@@ -3,20 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { useTheme } from "@mui/material/styles";
 
-import {
-  Box,
-  Card,
-  Caption,
-  FlexColumn,
-  FlexRow,
-  ResponsiveImage,
-  SPACING,
-  StatusPill,
-  Tooltip,
-  TruncatedText,
-  TYPOGRAPHY,
-  selectableTileStyles
-} from "../ui_primitives";
+import { Box, Card, Caption, FlexColumn, FlexRow, ResponsiveImage, SPACING, StatusPill, Tooltip, TruncatedText, selectableTileStyles } from "../ui_primitives";
 import { relativeTime } from "../../utils/formatDateAndTime";
 import { PROJECT_COLOR, PROJECT_GLYPH } from "./projectIdentity";
 import {
@@ -29,6 +16,7 @@ import {
 import { TYPE_COLOR, TYPE_GLYPH } from "../workspace/tabTypeIdentity";
 import ProjectFolderNotice from "./ProjectFolderNotice";
 import ProjectLifecycleActions from "./ProjectLifecycleActions";
+import "./ProjectCard.css";
 
 const MEDIA_HEIGHT = 176;
 const EMPTY_MEDIA_HEIGHT_XS = 72;
@@ -112,22 +100,10 @@ const ProjectCard = ({ detail, onOpen, onDropDocument }: ProjectCardProps) => {
       }}
     >
       <Box
-        sx={{
-          position: "relative",
-          flexShrink: 0,
-          // A project without stills keeps a short band on phones instead of
-          // a tall empty frame.
-          height:
+        sx={{ height:
             stills.length === 0
               ? { xs: `${EMPTY_MEDIA_HEIGHT_XS}px`, sm: `${MEDIA_HEIGHT}px` }
-              : `${MEDIA_HEIGHT}px`,
-          bgcolor: "action.hover",
-          borderBottom: `1px solid ${theme.vars.palette.divider}`,
-          display: "grid",
-          gap: SPACING.micro,
-          gridTemplateColumns: stills.length > 1 ? "2fr 1fr" : "1fr",
-          gridTemplateRows: stills.length > 2 ? "1fr 1fr" : "1fr"
-        }}
+              : `${MEDIA_HEIGHT}px`, borderBottom: `1px solid ${theme.vars.palette.divider}`, gridTemplateColumns: stills.length > 1 ? "2fr 1fr" : "1fr", gridTemplateRows: stills.length > 2 ? "1fr 1fr" : "1fr" }} className="nt-web-project-card-12e6be-sx-1"
       >
         {stills.map((still, index) => (
           <ResponsiveImage
@@ -136,11 +112,7 @@ const ProjectCard = ({ detail, onOpen, onDropDocument }: ProjectCardProps) => {
             preferThumbnail
             alt=""
             fit="cover"
-            sx={{
-              width: "100%",
-              height: "100%",
-              gridRow: index === 0 && stills.length > 2 ? "span 2" : undefined
-            }}
+            sx={{ gridRow: index === 0 && stills.length > 2 ? "span 2" : undefined }} className="nt-web-project-card-12e6be-sx-2"
           />
         ))}
         {stills.length === 0 && (
@@ -160,7 +132,7 @@ const ProjectCard = ({ detail, onOpen, onDropDocument }: ProjectCardProps) => {
                   <Box
                     key={type}
                     component="span"
-                    sx={{ color: TYPE_COLOR[type], ...TYPOGRAPHY.sans.title }}
+                    sx={{ color: TYPE_COLOR[type] }} className="nt-web-project-card-12e6be-sx-3"
                   >
                     {TYPE_GLYPH[type]}
                   </Box>
@@ -178,30 +150,25 @@ const ProjectCard = ({ detail, onOpen, onDropDocument }: ProjectCardProps) => {
 
       <FlexColumn
         gap={SPACING.sm}
-        sx={{
-          flex: 1,
-          px: { xs: SPACING.lg, sm: SPACING.xl },
-          pt: SPACING.lg,
-          pb: { xs: SPACING.lg, sm: SPACING.xl }
-        }}
+        sx={{ px: { xs: SPACING.lg, sm: SPACING.xl }, pt: SPACING.lg, pb: { xs: SPACING.lg, sm: SPACING.xl } }} className="nt-web-project-card-12e6be-sx-4"
       >
-        <FlexRow align="center" gap={SPACING.md} sx={{ minHeight: 28 }}>
+        <FlexRow align="center" gap={SPACING.md} className="nt-web-project-card-12e6be-sx-5">
           <Box
             component="span"
             aria-hidden
-            sx={{ color: PROJECT_COLOR, ...TYPOGRAPHY.sans.caption }}
+            sx={{ color: PROJECT_COLOR }} className="nt-web-project-card-12e6be-sx-6"
           >
             {PROJECT_GLYPH}
           </Box>
           <TruncatedText
-            sx={{ flex: 1, minWidth: 0, ...TYPOGRAPHY.sans.label }}
+            className="nt-web-project-card-12e6be-sx-7"
           >
             {project.name}
           </TruncatedText>
           {progress && (
             <StatusPill
               tone={progress.done ? "done" : "neutral"}
-              sx={{ flexShrink: 0 }}
+              className="nt-web-project-card-12e6be-sx-8"
             >
               {progress.label}
             </StatusPill>
@@ -210,7 +177,7 @@ const ProjectCard = ({ detail, onOpen, onDropDocument }: ProjectCardProps) => {
         </FlexRow>
         <TruncatedText
           showTooltip
-          sx={{ ...TYPOGRAPHY.sans.caption, color: "text.secondary" }}
+          className="nt-web-project-card-12e6be-sx-9"
         >
           {statusLine}
         </TruncatedText>
@@ -218,7 +185,7 @@ const ProjectCard = ({ detail, onOpen, onDropDocument }: ProjectCardProps) => {
         <FlexRow
           align="center"
           gap={SPACING.md}
-          sx={{ mt: "auto", pt: SPACING.sm }}
+          className="nt-web-project-card-12e6be-sx-10"
         >
           {kinds.length > 0 && (
             <Tooltip title={describeKinds(kinds, t)}>
@@ -226,7 +193,7 @@ const ProjectCard = ({ detail, onOpen, onDropDocument }: ProjectCardProps) => {
                 align="center"
                 gap={SPACING.md}
                 aria-label={describeKinds(kinds, t)}
-                sx={{ minWidth: 0, overflow: "hidden" }}
+                className="nt-web-project-card-12e6be-sx-11"
               >
                 {kinds.map(({ type, count }) => (
                   <FlexRow
@@ -235,14 +202,11 @@ const ProjectCard = ({ detail, onOpen, onDropDocument }: ProjectCardProps) => {
                     align="center"
                     gap={SPACING.xs}
                     aria-hidden
-                    sx={{ flexShrink: 0 }}
+                    className="nt-web-project-card-12e6be-sx-8"
                   >
                     <Box
                       component="span"
-                      sx={{
-                        color: TYPE_COLOR[type],
-                        ...TYPOGRAPHY.sans.caption
-                      }}
+                      sx={{ color: TYPE_COLOR[type] }} className="nt-web-project-card-12e6be-sx-6"
                     >
                       {TYPE_GLYPH[type]}
                     </Box>
@@ -256,20 +220,16 @@ const ProjectCard = ({ detail, onOpen, onDropDocument }: ProjectCardProps) => {
               </FlexRow>
             </Tooltip>
           )}
-          <Box sx={{ flex: 1 }} />
+          <Box className="nt-web-project-card-12e6be-sx-4" />
           <Tooltip title={t("pass3_33.projects.card.providerSpendTooltip")}>
             <Box
               component="span"
-              sx={{
-                ...TYPOGRAPHY.mono.caption,
-                color: "text.primary",
-                whiteSpace: "nowrap"
-              }}
+              className="nt-web-project-card-12e6be-sx-12"
             >
               {formatSpend(spend)}
             </Box>
           </Tooltip>
-          <Caption color="muted" sx={{ whiteSpace: "nowrap" }}>
+          <Caption color="muted" className="nt-web-project-card-12e6be-sx-13">
             {relativeTime(project.updatedAt)}
           </Caption>
         </FlexRow>

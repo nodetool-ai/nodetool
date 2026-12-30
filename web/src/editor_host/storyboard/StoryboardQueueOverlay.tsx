@@ -15,26 +15,7 @@ import { useTheme, type Theme } from "@mui/material/styles";
 import { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Shot } from "@nodetool-ai/protocol";
-import {
-  Box,
-  Caption,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  ProgressBar,
-  ScrollArea,
-  Text,
-  ToolbarIconButton,
-  BORDER_RADIUS,
-  MOTION,
-  SPACING,
-  Z_INDEX,
-  getSpacingPx,
-  reducedMotion,
-  StatusDot,
-  EYEBROW,
-  shadowColor
-} from "../../components/ui_primitives";
+import { Box, Caption, EditorButton, FlexColumn, FlexRow, ProgressBar, ScrollArea, Text, ToolbarIconButton, BORDER_RADIUS, MOTION, SPACING, Z_INDEX, getSpacingPx, reducedMotion, StatusDot, shadowColor } from "../../components/ui_primitives";
 import type { SxProps } from "@mui/material/styles";
 import { TheatersIcon, PlayArrowOutlinedIcon, RemoveIcon, KeyboardArrowUpIcon, CloseOutlinedIcon as CloseIcon } from "@nodetool-ai/ui/icons";
 import {
@@ -49,6 +30,7 @@ import {
   type ShotRequestRecord
 } from "./StoryboardGenerationStore";
 import { useGenerateShot } from "./useGenerateShot";
+import "./StoryboardQueueOverlay.css";
 
 export interface StoryboardQueueOverlayProps {
   boardId: string;
@@ -127,10 +109,7 @@ const KindTag = ({ kind }: { kind: ShotJobKind }) => {
   return (
     <Caption
       color="secondary"
-      sx={{
-        flex: "0 0 auto",
-        ...EYEBROW,
-      }}
+      className="nt-web-storyboard-queue-overlay-a59ba8-sx-1"
     >
       {t(`screens4_21.storyboardQueue.kind.${kind}`)}
     </Caption>
@@ -150,9 +129,9 @@ const RequestCard = memo(function RequestCard({
     : t(`screens4_21.storyboardQueue.status.${row.status}`);
   return (
     <Box sx={cardSx}>
-      <FlexRow align="center" gap={SPACING.xs} sx={{ minWidth: 0 }}>
+      <FlexRow align="center" gap={SPACING.xs} className="nt-web-storyboard-queue-overlay-a59ba8-sx-2">
         <StatusDot tone={row.status === "failed" ? "error" : "primary"} size="medium" />
-        <Text size="small" truncate sx={{ flex: 1, minWidth: 0 }}>
+        <Text size="small" truncate className="nt-web-storyboard-queue-overlay-a59ba8-sx-3">
           {row.name}
         </Text>
         <KindTag kind={row.kind} />
@@ -168,7 +147,7 @@ const RequestCard = memo(function RequestCard({
       </FlexRow>
       <Caption color="secondary">{statusLabel}</Caption>
       {row.status === "running" && (
-        <Box sx={{ mt: SPACING.xs }}>
+        <Box className="nt-web-storyboard-queue-overlay-a59ba8-sx-4">
           <RenderBar progress={row.progress} />
         </Box>
       )}
@@ -185,7 +164,7 @@ const HeaderCount = ({
 }) => {
   const { i18n } = useTranslation();
   return (
-    <FlexRow align="center" gap={SPACING.micro} sx={{ color: "text.secondary" }}>
+    <FlexRow align="center" gap={SPACING.micro} className="nt-web-storyboard-queue-overlay-a59ba8-sx-5">
       {icon}
       <Caption color="secondary">
         {new Intl.NumberFormat(i18n.language).format(count)}
@@ -353,10 +332,10 @@ const StoryboardQueueOverlay = memo(function StoryboardQueueOverlay({
           });
     return (
       <Box css={overlayStyles(theme)}>
-        <FlexColumn gap={SPACING.xs} sx={{ p: SPACING.sm }}>
-          <FlexRow align="center" gap={SPACING.xs} sx={{ minWidth: 0 }}>
+        <FlexColumn gap={SPACING.xs} padding={SPACING.sm}>
+          <FlexRow align="center" gap={SPACING.xs} className="nt-web-storyboard-queue-overlay-a59ba8-sx-2">
             <StatusDot tone={counts.failed > 0 ? "error" : "primary"} size="medium" />
-            <Text size="small" truncate sx={{ flex: 1, minWidth: 0 }}>
+            <Text size="small" truncate className="nt-web-storyboard-queue-overlay-a59ba8-sx-3">
               {summary}
             </Text>
             <ToolbarIconButton
@@ -377,10 +356,10 @@ const StoryboardQueueOverlay = memo(function StoryboardQueueOverlay({
       <FlexRow
         align="center"
         gap={SPACING.xs}
-        sx={{ px: SPACING.md, py: SPACING.sm, flex: "0 0 auto" }}
+        className="nt-web-storyboard-queue-overlay-a59ba8-sx-6"
       >
-        <TheatersIcon sx={{ fontSize: "inherit", color: "text.secondary" }} />
-        <Text size="small" sx={{ flex: 1 }}>
+        <TheatersIcon className="nt-web-storyboard-queue-overlay-a59ba8-sx-7" />
+        <Text size="small" className="nt-web-storyboard-queue-overlay-a59ba8-sx-8">
           {t("screens4_21.storyboardQueue.title")}
         </Text>
         <HeaderCount
@@ -404,7 +383,7 @@ const StoryboardQueueOverlay = memo(function StoryboardQueueOverlay({
         />
       </FlexRow>
 
-      <FlexColumn gap={SPACING.xs} sx={{ px: SPACING.md }}>
+      <FlexColumn gap={SPACING.xs} className="nt-web-storyboard-queue-overlay-a59ba8-sx-9">
         <Text role="status" aria-live="polite" size="small">
           {t("screens4_21.storyboardQueue.statusSummary", {
             requests: t("screens4_21.storyboardQueue.requestCount", {
@@ -475,9 +454,9 @@ const StoryboardQueueOverlay = memo(function StoryboardQueueOverlay({
 
       <ScrollArea
         thin
-        sx={{ flex: 1, minHeight: 0, px: SPACING.md, pb: SPACING.md }}
+        className="nt-web-storyboard-queue-overlay-a59ba8-sx-10"
       >
-        <FlexColumn gap={SPACING.xs} sx={{ pt: SPACING.sm }}>
+        <FlexColumn gap={SPACING.xs} className="nt-web-storyboard-queue-overlay-a59ba8-sx-11">
           {batch.rows.map((row) => (
             <RequestCard
               key={row.jobId}

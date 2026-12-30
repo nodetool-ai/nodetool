@@ -1,0 +1,19 @@
+@layer nt.editors {
+  .nt-web-reference-tile-1e662f-sx-1 {
+    min-width: 0;
+    cursor: pointer;
+  }
+  @media (hover: none) {
+    .nt-web-reference-tile-1e662f-sx-1 .media-thumbnail-actions {
+      opacity: 1;
+    }
+    .nt-web-reference-tile-1e662f-sx-1 .reference-tile-edit {
+      display: none;
+    }
+  }
+
+  .nt-web-reference-tile-1e662f-sx-2 {
+    min-width: 0;
+    padding-inline: var(--nt-space-micro);
+  }
+}

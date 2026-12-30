@@ -15,6 +15,7 @@ import { useNodeStatus } from "../../../hooks/nodes/useNodeExecState";
 import { useNodeFocusStore } from "../../../stores/NodeFocusStore";
 import { DynamicComfySchemaContent } from "./DynamicComfySchemaContent";
 import { ComfyWorkflowLoader } from "./ComfyWorkflowLoader";
+import "./DynamicComfySchemaNode.css";
 
 /** ComfyUI node accent. */
 const COMFY_HEADER_COLOR = "#1F9E89";
@@ -51,25 +52,15 @@ const DynamicComfySchemaNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
 
   return (
     <FlexColumn
-      className="dynamic-comfy-schema-node"
+      className="dynamic-comfy-schema-node nt-web-dynamic-comfy-schema-node-a994ae-sx-1"
       fullHeight
-      sx={{
-        minHeight: 100,
-        padding: "0 !important",
-        border: `1px solid ${COMFY_HEADER_COLOR}40`,
-        borderRadius: theme.rounded.node,
-        backgroundColor: theme.vars.palette.c_node_bg,
-        boxShadow: selected
+      sx={{ border: `1px solid ${COMFY_HEADER_COLOR}40`, borderRadius: theme.rounded.node, backgroundColor: theme.vars.palette.c_node_bg, boxShadow: selected
           ? `0 0 0 2px ${COMFY_HEADER_COLOR}, 0 1px 10px rgba(0,0,0,0.5)`
           : isFocused
             ? `0 0 0 2px ${theme.vars.palette.warning.main}`
-            : "none",
-        outline: isFocused
+            : "none", outline: isFocused
           ? `2px dashed ${theme.vars.palette.warning.main}`
-          : "none",
-        outlineOffset: "-2px",
-        "--node-primary-color": COMFY_HEADER_COLOR
-      }}
+          : "none", outlineOffset: "-2px", "--node-primary-color": COMFY_HEADER_COLOR }}
     >
       {selected && (
         <NodeSelectionToolbar
@@ -84,7 +75,7 @@ const DynamicComfySchemaNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
         nodeId={id}
         contentAware
       />
-      <Box sx={{ position: "relative" }}>
+      <Box className="nt-web-dynamic-comfy-schema-node-a994ae-sx-2">
         <NodeHeader
           id={id}
           selected={selected}
@@ -97,12 +88,7 @@ const DynamicComfySchemaNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
           workflowId={workflow_id}
         />
         <Box
-          sx={{
-            position: "absolute",
-            right: 4,
-            top: "50%",
-            transform: "translateY(-50%)"
-          }}
+          className="nt-web-dynamic-comfy-schema-node-a994ae-sx-3"
         >
           <ComfyWorkflowLoader nodeId={id} data={data} />
         </Box>
@@ -116,9 +102,9 @@ const DynamicComfySchemaNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
         status={statusValue}
       />
       <FlexColumn
-        className="node-content-container"
+        className="node-content-container nt-web-dynamic-comfy-schema-node-a994ae-sx-4"
         fullWidth
-        sx={{ flex: "1 1 auto", minHeight: 120 }}
+       
       >
         <DynamicComfySchemaContent
           id={id}

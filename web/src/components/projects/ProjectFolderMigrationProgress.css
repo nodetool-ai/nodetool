@@ -1,0 +1,10 @@
+@layer nt.editors {
+  .nt-web-project-folder-migration-progress-694277-sx-1 {
+    overflow-wrap: anywhere;
+  }
+
+  .nt-web-project-folder-migration-progress-694277-sx-2 {
+    margin: 0;
+    padding-left: var(--nt-space-lg);
+  }
+}

@@ -29,6 +29,7 @@ import {
   TextLink,
   getSpacingPx
 } from "../ui_primitives";
+import "./AboutMenu.css";
 
 const LABEL_COLUMN_WIDTH = "180px";
 
@@ -76,22 +77,11 @@ const InfoRow: React.FC<{
     <FlexRow
       align="flex-start"
       gap={GAP.comfortable}
-      sx={{
-        flexDirection: { xs: "column", sm: "row" },
-        padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.sm)}`,
-        borderBottom: `1px solid ${theme.vars.palette.divider}`,
-        "&:last-child": {
-          borderBottom: "none"
-        }
-      }}
+      sx={{ flexDirection: { xs: "column", sm: "row" }, borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-about-menu-038010-sx-1"
     >
       <Caption
         color="secondary"
-        sx={{
-          width: { xs: "100%", sm: LABEL_COLUMN_WIDTH },
-          flexShrink: 0,
-          paddingTop: { sm: getSpacingPx(SPACING.micro) }
-        }}
+        sx={{ width: { xs: "100%", sm: LABEL_COLUMN_WIDTH }, paddingTop: { sm: getSpacingPx(SPACING.micro) } }} className="nt-web-about-menu-038010-sx-2"
       >
         {label}
       </Caption>
@@ -99,22 +89,11 @@ const InfoRow: React.FC<{
         gap={GAP.normal}
         align="flex-start"
         justify="space-between"
-        sx={{
-          flex: 1,
-          minWidth: 0,
-          width: "100%",
-          textAlign: "left"
-        }}
+        className="nt-web-about-menu-038010-sx-3"
       >
         <Text
           size="small"
-          sx={{
-            flex: 1,
-            minWidth: 0,
-            textAlign: "left",
-            overflowWrap: "anywhere",
-            fontFamily: "var(--fontFamily2)"
-          }}
+          className="nt-web-about-menu-038010-sx-4"
         >
           {value || t("screens4_1.about.notAvailable")}
         </Text>
@@ -125,7 +104,7 @@ const InfoRow: React.FC<{
             buttonSize="small"
             onCopySuccess={onCopySuccess}
             onCopyError={onCopyError}
-            sx={{ flexShrink: 0 }}
+            className="nt-web-about-menu-038010-sx-2"
           />
         )}
       </FlexRow>
@@ -147,13 +126,7 @@ const FeatureStatus: React.FC<{
       justify="space-between"
       align="center"
       gap={GAP.comfortable}
-      sx={{
-        padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.sm)}`,
-        borderBottom: `1px solid ${theme.vars.palette.divider}`,
-        "&:last-child": {
-          borderBottom: "none"
-        }
-      }}
+      sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-about-menu-038010-sx-1"
     >
       <Text size="small" color="secondary">
         {label}
@@ -166,7 +139,7 @@ const FeatureStatus: React.FC<{
             size="small"
             color="success"
             variant="outlined"
-            sx={{ fontFamily: "var(--fontFamily2)" }}
+            className="nt-web-about-menu-038010-sx-5"
           />
         ) : (
           <Chip
@@ -300,9 +273,7 @@ User Agent: ${navigator.userAgent}
       <FlexRow
         justify="center"
         align="center"
-        sx={{
-          padding: PADDING.section
-        }}
+        padding={PADDING.section}
       >
         <LoadingSpinner size="medium" />
       </FlexRow>
@@ -311,7 +282,7 @@ User Agent: ${navigator.userAgent}
 
   if (error) {
     return (
-      <Box sx={{ padding: PADDING.spacious }}>
+      <Box className="nt-web-about-menu-038010-sx-6">
         <ErrorBanner
           report={{
             source: "operation-failure",
@@ -461,7 +432,7 @@ User Agent: ${navigator.userAgent}
         </>
       )}
 
-      <Box sx={{ marginTop: SPACING.xl, marginBottom: SPACING.xl }}>
+      <Box className="nt-web-about-menu-038010-sx-7">
         <EditorButton
           size="small"
           variant="outlined"

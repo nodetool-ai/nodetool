@@ -20,6 +20,7 @@ import {
   SelectField,
   SPACING
 } from "../ui_primitives";
+import "./InvitePeople.css";
 
 export const personLabel = (person: {
   user_id: string;
@@ -62,7 +63,7 @@ const InvitePeople = ({ inviting, onInvite }: InvitePeopleProps) => {
 
   return (
     <FlexRow gap={SPACING.sm} align="flex-end" wrap>
-      <Box sx={{ flex: 1, minWidth: 0 }}>
+      <Box className="nt-web-invite-people-f57dad-sx-1">
         <Autocomplete<Person>
           label={t("shareDocument.invite.label")}
           placeholder={t("shareDocument.invite.placeholder")}

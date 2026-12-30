@@ -52,6 +52,7 @@ import { useLayerCostEstimate } from "../../hooks/useLayerCostEstimate";
 import CostEstimateLine from "../../../../components/costs/CostEstimateLine";
 import { generationCostLine } from "../../../../components/costs/costLine";
 import { directGenSourceLayers } from "@nodetool-ai/sketch-editor/controls";
+import "./DirectGenLayerPanel.css";
 
 // Defaults for image-to-image controls when the binding has no explicit
 // value yet — same as the media chat composer's image_edit defaults.
@@ -204,15 +205,9 @@ const DirectGenLayerPanelInner: React.FC<DirectGenLayerPanelProps> = ({
   return (
     <Panel
       padding="none"
-      sx={{
-        width: "100%",
-        overflow: "auto",
-        backgroundColor: "transparent",
-        border: "none",
-        boxShadow: "none"
-      }}
+      className="nt-web-direct-gen-layer-panel-cfcc75-sx-1"
     >
-      <FlexColumn gap={SPACING.md} sx={{ px: SPACING.lg, pb: SPACING.lg }}>
+      <FlexColumn gap={SPACING.md} className="nt-web-direct-gen-layer-panel-cfcc75-sx-2">
         <ImageModelSelect
           value={binding.model ?? ""}
           provider={binding.provider}
@@ -232,7 +227,7 @@ const DirectGenLayerPanelInner: React.FC<DirectGenLayerPanelProps> = ({
           compact
         />
 
-        <FlexRow gap={SPACING.micro} align="center" sx={{ flexWrap: "wrap" }}>
+        <FlexRow gap={SPACING.micro} align="center" wrap>
           <MediaOptionChip
             icon={<TvIcon fontSize="small" />}
             header={t("screens4_25.sketch.directGen.resolution")}

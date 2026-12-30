@@ -1,0 +1,29 @@
+@layer nt.editors {
+  .nt-web-object-renderer-fb8b80-object-styles {
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-md);
+  }
+  .nt-web-object-renderer-fb8b80-object-styles .object-entry {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-xs);
+    padding: var(--nt-space-md);
+    border-radius: var(--nt-radius-md);
+    background-color: var(--nt-color-action-hover);
+  }
+  .nt-web-object-renderer-fb8b80-object-styles .object-entry:last-child {
+    margin-bottom: 0;
+  }
+  .nt-web-object-renderer-fb8b80-object-styles .object-key {
+    font-size: var(--nt-font-size-caption);
+    font-weight: 600;
+    color: var(--nt-color-primary);
+    text-transform: capitalize;
+    letter-spacing: 0.02em;
+  }
+  .nt-web-object-renderer-fb8b80-object-styles .object-value {
+    width: 100%;
+  }
+}

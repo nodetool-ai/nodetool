@@ -1,0 +1,19 @@
+@layer nt.editors {
+  .nt-web-app-node-cae982-sx-1 {
+    height: 100%;
+    min-height: 100px;
+    padding: 0 !important;
+  }
+
+  .nt-web-app-node-cae982-sx-2 {
+    padding-inline: var(--nt-space-md);
+    padding-top: var(--nt-space-md);
+    flex-shrink: 0;
+  }
+
+  .nt-web-app-node-cae982-sx-3 {
+    flex: 1 1 auto;
+    min-height: 80px;
+    width: 100%;
+  }
+}

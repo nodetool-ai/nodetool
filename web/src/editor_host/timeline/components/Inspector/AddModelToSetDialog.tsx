@@ -31,6 +31,7 @@ import {
   SearchInput,
   SPACING
 } from "../../../../components/ui_primitives";
+import "./AddModelToSetDialog.css";
 
 /** Fixed so the dialog does not resize while results load. */
 const PANEL_HEIGHT = 320;
@@ -159,7 +160,7 @@ export const AddModelToSetDialog: React.FC<AddModelToSetDialogProps> = memo(
             {pick.personalProjectId !== null && (
               <AssetPickSourceTabs value={source} onChange={setSource} />
             )}
-            <FlexRow sx={{ flex: 1 }} />
+            <FlexRow className="nt-web-add-model-to-set-dialog-12d55b-sx-1" />
             <input
               ref={fileInput}
               type="file"

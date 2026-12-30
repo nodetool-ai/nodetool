@@ -1,0 +1,31 @@
+@layer nt.editors {
+  .nt-web-mcpsettings-menu-847ca6-sx-1 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-mcpsettings-menu-847ca6-sx-2 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-mcpsettings-menu-847ca6-sx-3 {
+    font-size: var(--nt-icon-size-md);
+    flex-shrink: 0;
+  }
+
+  .nt-web-mcpsettings-menu-847ca6-sx-4 {
+    min-width: 0;
+  }
+
+  .nt-web-mcpsettings-menu-847ca6-sx-5 {
+    word-break: break-all;
+  }
+
+  .nt-web-mcpsettings-menu-847ca6-sx-6 {
+    padding-top: var(--nt-space-md);
+  }
+
+  .nt-web-mcpsettings-menu-847ca6-sx-7 {
+    flex: 1;
+  }
+}

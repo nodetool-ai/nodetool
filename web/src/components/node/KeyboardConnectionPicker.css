@@ -1,0 +1,10 @@
+@layer nt.editors {
+  .nt-web-keyboard-connection-picker-a1b6cd-sx-1 {
+    margin-right: auto;
+  }
+
+  .nt-web-keyboard-connection-picker-a1b6cd-sx-2 {
+    justify-content: flex-start;
+    width: 100%;
+  }
+}

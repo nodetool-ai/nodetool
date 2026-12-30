@@ -60,6 +60,7 @@ import ShareOptionSwitches, {
 } from "./ShareOptionSwitches";
 import type { ShareOptionsPatch } from "../../serverState/useWorkflowSharing";
 import type { workflows } from "@nodetool-ai/protocol/api-schemas";
+import "./ShareDocumentDialog.css";
 
 type AccessGrant = workflows.AccessGrantItem;
 
@@ -504,7 +505,7 @@ const ShareDocumentDialog = ({
           return (
             <FlexColumn key={person.user_id} gap={SPACING.xs}>
               <FlexRow gap={SPACING.sm} align="center" justify="space-between">
-                <FlexColumn gap={SPACING.none} sx={{ minWidth: 0 }}>
+                <FlexColumn gap={SPACING.none} className="nt-web-share-document-dialog-1e0da2-sx-1">
                   <FlexRow gap={SPACING.xs} align="center">
                     <TruncatedText>{personLabel(person)}</TruncatedText>
                     {person.is_guest && (

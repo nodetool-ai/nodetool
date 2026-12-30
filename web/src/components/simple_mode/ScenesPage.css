@@ -1,0 +1,11 @@
+@layer nt.editors {
+  .nt-web-scenes-page-3ffe92-sx-1 {
+    width: 100%;
+    padding-inline: var(--nt-space-xl);
+    padding-block: var(--nt-space-xl);
+  }
+
+  .nt-web-scenes-page-3ffe92-sx-2 {
+    flex: 1;
+  }
+}

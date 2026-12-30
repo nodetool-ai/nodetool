@@ -1,0 +1,42 @@
+@layer nt.editors {
+  .nt-web-hardware-card-c4041b-sx-1 {
+    min-width: 0;
+  }
+
+  .nt-web-hardware-card-c4041b-sx-2 {
+    border-radius: var(--nt-radius-md);
+  }
+
+  .nt-web-hardware-card-c4041b-sx-3 {
+    cursor: help;
+  }
+
+  .nt-web-hardware-card-c4041b-sx-4 {
+    opacity: 0.65;
+    line-height: 1.45;
+  }
+
+  .nt-web-hardware-card-c4041b-sx-5 {
+    min-width: 128px;
+  }
+
+  .nt-web-hardware-card-c4041b-sx-6 {
+    opacity: 0.6;
+    white-space: nowrap;
+  }
+
+  .nt-web-hardware-card-c4041b-sx-7 {
+    border-radius: var(--nt-radius-lg);
+  }
+
+  .nt-web-hardware-card-c4041b-sx-8 {
+    opacity: 0.65;
+    line-height: 1.5;
+  }
+
+  .nt-web-hardware-card-c4041b-sx-9 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--nt-space-md);
+  }
+}

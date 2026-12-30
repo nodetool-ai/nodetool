@@ -18,6 +18,7 @@ import {
 } from "./workflowInputForm";
 import { INPUT_KIND_PROPERTY_TYPE, WorkflowInputKind } from "./inputKinds";
 import { isNumber, isString } from "../../utils/typePredicates";
+import "./WorkflowInputsForm.css";
 
 interface WorkflowInputsFormProps {
   workflow: Workflow;
@@ -305,7 +306,7 @@ const WorkflowInputsForm: React.FC<WorkflowInputsFormProps> = ({
                         >
                           <Caption
                             color={exceedsMaxLength ? "warning" : "secondary"}
-                            sx={{ display: "block", marginTop: 0.5, width: "fit-content" }}
+                            className="nt-web-workflow-inputs-form-35f1d8-sx-1"
                           >
                             {draft.length}/{maxLength}
                           </Caption>

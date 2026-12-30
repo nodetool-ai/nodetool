@@ -72,6 +72,7 @@ import {
 } from "./groupToolCalls";
 import { toolCallPhrase, toolCallRunDisplay } from "./toolCallPhrase";
 import type { MessageVersionNav } from "../../../serverState/useThreadVersions";
+import "./MessageView.css";
 
 /**
  * PrettyJson - Memoized component for displaying formatted JSON.
@@ -1171,7 +1172,7 @@ export const MessageView: React.FC<MessageViewProps> = React.memo(
             />
             <FlexRow align="center" justify="flex-end" gap={SPACING.sm}>
               {editRemovesLaterTurns && (
-                <Caption color="muted" sx={{ mr: "auto" }}>
+                <Caption color="muted" className="nt-web-message-view-cd6ce1-sx-1">
                   {t("i18n-next54.message.editWarning")}
                 </Caption>
               )}

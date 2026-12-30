@@ -1,0 +1,21 @@
+@layer nt.editors {
+  .nt-web-compaction-card-dcef6f-sx-1 {
+    padding: var(--nt-space-xs) var(--nt-space-md);
+  }
+}
+
+@layer nt.editors {
+  .nt-web-compaction-card-dcef6f-styles .compaction-title {
+    color: var(--nt-color-text-secondary);
+  }
+  .nt-web-compaction-card-dcef6f-styles .compaction-icon {
+    font-size: 1.1em;
+    --nt-icon-size: 1.1em;
+    color: var(--nt-color-text-secondary);
+  }
+  .nt-web-compaction-card-dcef6f-styles .compaction-summary {
+    white-space: pre-wrap;
+    color: var(--nt-color-text-secondary);
+    padding-bottom: var(--nt-space-xs);
+  }
+}

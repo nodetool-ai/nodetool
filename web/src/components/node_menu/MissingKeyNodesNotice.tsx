@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 
 import { Caption, FlexRow, SPACING, TextLink } from "../ui_primitives";
 import { useNodeProviderFilter } from "../../hooks/useNodeProviderFilter";
+import "./MissingKeyNodesNotice.css";
 
 interface MissingKeyNodesNoticeProps {
   className?: string;
@@ -41,8 +42,8 @@ const MissingKeyNodesNotice = memo<MissingKeyNodesNoticeProps>(
             ? t("missingKeyNodes.shown", { count: missingKeyCount })
             : t("missingKeyNodes.hidden", { count: missingKeyCount })}
         </Caption>
-        <TextLink asButton onClick={handleToggle} sx={{ fontSize: "inherit" }}>
-          <Caption component="span" sx={{ color: "inherit" }}>
+        <TextLink asButton onClick={handleToggle} className="nt-web-missing-key-nodes-notice-72680a-sx-1">
+          <Caption component="span" className="nt-web-missing-key-nodes-notice-72680a-sx-2">
             {showNodesWithoutKey
               ? t("missingKeyNodes.hide")
               : t("missingKeyNodes.show")}

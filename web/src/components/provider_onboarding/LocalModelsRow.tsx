@@ -15,6 +15,7 @@ import {
 } from "../ui_primitives";
 import ollamaIcon from "../../icons/providers/ollama.svg";
 import { useOllamaStatus } from "../../serverState/useOllamaStatus";
+import "./LocalModelsRow.css";
 
 /** The local route: Ollama runs models on this machine with no account. */
 const LocalModelsRow: React.FC = () => {
@@ -39,7 +40,7 @@ const LocalModelsRow: React.FC = () => {
         alt=""
         sx={{ width: ICON_SIZE.lg, height: ICON_SIZE.lg, ...theme.applyStyles("dark", { filter: "invert(1)" }) }}
       />
-      <FlexColumn gap={SPACING.xs} sx={{ flex: 1, minWidth: 0 }}>
+      <FlexColumn gap={SPACING.xs} className="nt-web-local-models-row-e3bed5-sx-1">
         <Text size="small">{t("batch2_7.providerOnboarding.localTitle")}</Text>
         <Caption role="status">{description}</Caption>
       </FlexColumn>

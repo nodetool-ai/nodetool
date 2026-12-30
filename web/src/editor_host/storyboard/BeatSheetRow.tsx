@@ -15,29 +15,10 @@ import {
   type StoryboardBeat
 } from "@nodetool-ai/protocol";
 
-import {
-  Box,
-  Caption,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  HoverActionGroup,
-  NumericField,
-  TextArea,
-  TextInput,
-  ToolbarIconButton,
-  BORDER_RADIUS,
-  MOTION,
-  SPACING,
-  TYPOGRAPHY,
-  Z_INDEX,
-  activateOnKey,
-  focusRing,
-  getSpacingPx,
-  reducedMotion
-} from "../../components/ui_primitives";
+import { Box, Caption, EditorButton, FlexColumn, FlexRow, HoverActionGroup, NumericField, TextArea, TextInput, ToolbarIconButton, MOTION, SPACING, TYPOGRAPHY, activateOnKey, focusRing, getSpacingPx, reducedMotion } from "../../components/ui_primitives";
 import { BeatMention } from "./BeatMention";
 import { parseBeatLineMentions } from "./beatSheetMentions";
+import "./BeatSheetRow.css";
 
 /** The panel width, px, from which a beat reads on one line. */
 const ONE_LINE_FROM = 640;
@@ -183,15 +164,7 @@ const BeatEditor: React.FC<BeatEditorProps> = ({
       gap={SPACING.lg}
       data-testid={`beat-editor-${index}`}
       onKeyDown={handleKeyDown}
-      sx={{
-        // The timecode stays where the closed row shows it.
-        m: SPACING.xs,
-        p: SPACING.lg,
-        borderRadius: BORDER_RADIUS.lg,
-        border: "1px solid",
-        borderColor: "divider",
-        backgroundColor: "background.default"
-      }}
+      className="nt-web-beat-sheet-row-9e69f4-sx-1"
     >
       <FlexRow gap={SPACING.md} align="center" wrap>
         <Box sx={{ ...timecodeSx, minWidth: "2.5rem" }}>
@@ -209,7 +182,7 @@ const BeatEditor: React.FC<BeatEditorProps> = ({
           hideLabel
           fullWidth={false}
           size="small"
-          sx={{ width: "12rem", maxWidth: "100%" }}
+          className="nt-web-beat-sheet-row-9e69f4-sx-2"
         />
         <FlexRow gap={SPACING.xs} align="center">
           <ToolbarIconButton
@@ -228,11 +201,7 @@ const BeatEditor: React.FC<BeatEditorProps> = ({
             label={t("storyboardBeatSheet.durationAria", {
               defaultValue: "Beat duration in seconds"
             })}
-            sx={{
-              flex: "none",
-              width: "3.5rem",
-              "& input": { textAlign: "center" }
-            }}
+            className="nt-web-beat-sheet-row-9e69f4-sx-3"
           />
           <ToolbarIconButton
             icon={<AddIcon />}
@@ -245,7 +214,7 @@ const BeatEditor: React.FC<BeatEditorProps> = ({
             {t("storyboardBeatSheet.seconds", { defaultValue: "seconds" })}
           </Caption>
         </FlexRow>
-        <Box sx={{ flex: 1 }} />
+        <Box className="nt-web-beat-sheet-row-9e69f4-sx-4" />
         <EditorButton variant="outlined" size="small" onClick={onClose}>
           {t("common.done", { defaultValue: "Done" })}
         </EditorButton>
@@ -268,7 +237,7 @@ const BeatEditor: React.FC<BeatEditorProps> = ({
           gap={SPACING.sm}
           align="center"
           wrap
-          sx={{ minWidth: 0 }}
+          className="nt-web-beat-sheet-row-9e69f4-sx-5"
           role={entities.length > 0 ? "group" : undefined}
           aria-label={
             entities.length > 0
@@ -366,33 +335,17 @@ const BeatSheetRowInner: React.FC<BeatSheetRowProps> = ({
 
   return (
     <Box
-      className="beat-row"
+      className="beat-row nt-web-beat-sheet-row-9e69f4-sx-6"
       data-testid={`beat-row-${index}`}
       data-dimmed={dimmed || undefined}
       onMouseEnter={() => onHoverBeat(beat.id)}
       onMouseLeave={() => onHoverBeat(null)}
       onFocus={() => onHoverBeat(beat.id)}
       onBlur={() => onHoverBeat(null)}
-      sx={{
-        position: "relative",
-        // A hairline between beats, inset to the text.
-        "& + .beat-row::before": {
-          content: '""',
-          position: "absolute",
-          top: 0,
-          left: getSpacingPx(SPACING.xl),
-          right: getSpacingPx(SPACING.xl),
-          borderTop: "1px solid",
-          borderColor: "divider"
-        },
-        opacity: dimmed ? 0.35 : 1,
-        transition: `${MOTION.opacity}, ${MOTION.background}`,
-        ...reducedMotion({ transition: MOTION.none }),
-        "&:hover, &:focus-within": {
+      sx={{ opacity: dimmed ? 0.35 : 1, "&:hover, &:focus-within": {
           opacity: 1,
           backgroundColor: isEditing || readOnly ? undefined : "action.hover"
-        }
-      }}
+        } }}
     >
       {isEditing ? (
         <BeatEditor
@@ -471,7 +424,7 @@ const BeatSheetRowInner: React.FC<BeatSheetRowProps> = ({
             ]}
           >
             {segments.length === 0 ? (
-              <Box component="span" sx={{ color: "text.secondary" }}>
+              <Box component="span" className="nt-web-beat-sheet-row-9e69f4-sx-7">
                 {readOnly
                   ? t("storyboardBeatSheet.noLine", {
                       defaultValue: "No description"
@@ -518,16 +471,7 @@ const BeatSheetRowInner: React.FC<BeatSheetRowProps> = ({
               triggerSelector={REVEAL_ON}
               gap={SPACING.micro}
               data-testid={`beat-actions-${index}`}
-              sx={{
-                gridArea: "end",
-                justifySelf: "end",
-                alignSelf: "center",
-                position: "relative",
-                zIndex: Z_INDEX.raised,
-                // The buttons are taller than the text and must not add height.
-                my: `-${getSpacingPx(SPACING.sm)}`,
-                ...reducedMotion({ transition: MOTION.none })
-              }}
+              className="nt-web-beat-sheet-row-9e69f4-sx-8"
             >
               {shotNumber === null && (
                 <ToolbarIconButton

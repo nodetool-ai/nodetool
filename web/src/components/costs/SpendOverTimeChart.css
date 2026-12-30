@@ -1,0 +1,107 @@
+@layer nt.editors {
+  .nt-web-spend-over-time-chart-31cda9-sx-1 {
+    border-radius: var(--nt-radius-xl);
+  }
+
+  .nt-web-spend-over-time-chart-31cda9-sx-2 {
+    row-gap: var(--nt-space-xs);
+    margin-bottom: calc(var(--nt-space-xs) * 2.5);
+  }
+
+  .nt-web-spend-over-time-chart-31cda9-sx-3 {
+    row-gap: var(--nt-space-micro);
+  }
+
+  .nt-web-spend-over-time-chart-31cda9-sx-4 {
+    width: 9px;
+    height: 9px;
+    border-radius: var(--nt-radius-sm);
+    flex-shrink: 0;
+  }
+
+  .nt-web-spend-over-time-chart-31cda9-sx-5 {
+    position: relative;
+  }
+
+  .nt-web-spend-over-time-chart-31cda9-sx-6 {
+    position: absolute;
+    left: 0;
+    right: 0;
+    height: 0;
+  }
+
+  .nt-web-spend-over-time-chart-31cda9-sx-7 {
+    position: absolute;
+    top: -8px;
+    left: 0;
+  }
+
+  .nt-web-spend-over-time-chart-31cda9-sx-8 {
+    position: absolute;
+  }
+
+  .nt-web-spend-over-time-chart-31cda9-sx-9 {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 34px;
+    cursor: default;
+  }
+
+  .nt-web-spend-over-time-chart-31cda9-sx-10 {
+    overflow: hidden;
+    display: flex;
+    flex-direction: column-reverse;
+    transition: filter var(--nt-motion-fast) ease;
+  }
+
+  .nt-web-spend-over-time-chart-31cda9-sx-11 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-spend-over-time-chart-31cda9-sx-12 {
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 34px;
+  }
+
+  .nt-web-spend-over-time-chart-31cda9-sx-13 {
+    position: absolute;
+    left: 50%;
+    transform: translateX(-50%);
+    white-space: nowrap;
+  }
+
+  .nt-web-spend-over-time-chart-31cda9-sx-14 {
+    position: absolute;
+    bottom: calc(100% + 8px);
+    left: 50%;
+    transform: translateX(-50%);
+    min-width: 168px;
+    border-radius: var(--nt-radius-lg);
+    box-shadow: var(--nt-shadow-lg);
+  }
+
+  .nt-web-spend-over-time-chart-31cda9-sx-15 {
+    display: block;
+    margin-bottom: calc(var(--nt-space-xs) * 0.75);
+  }
+
+  .nt-web-spend-over-time-chart-31cda9-sx-16 {
+    width: 8px;
+    height: 8px;
+    border-radius: var(--nt-radius-xs);
+  }
+
+  .nt-web-spend-over-time-chart-31cda9-sx-17 {
+    margin-top: var(--nt-space-micro);
+    padding-top: var(--nt-space-micro);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-spend-over-time-chart-31cda9-sx-10 {
+      transition: none;
+    }
+  }
+}

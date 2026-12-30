@@ -23,6 +23,7 @@ import {
   SPACING,
   Text
 } from "../ui_primitives";
+import "./CloudAccountSettings.css";
 
 const CloudAccountSettings: React.FC = () => {
   const { t } = useTranslation();
@@ -154,7 +155,7 @@ const CloudAccountSettings: React.FC = () => {
             <Card variant="outlined" padding="spacious" radius="lg">
               <FlexColumn gap={SPACING.lg}>
                 <FlexRow align="center" justify="space-between" gap={SPACING.lg} wrap>
-                  <FlexColumn gap={SPACING.xs} sx={{ flex: 1, minWidth: 0 }}>
+                  <FlexColumn gap={SPACING.xs} className="nt-web-cloud-account-settings-a01268-sx-1">
                     <Text>{status}</Text>
                     {account.serverOrigin && (
                       <Caption size="small" color="secondary">
@@ -171,13 +172,13 @@ const CloudAccountSettings: React.FC = () => {
                   </FlexColumn>
 
                   {canUse && (
-                    <FlexRow gap={SPACING.md} align="center" sx={{ flexShrink: 0 }}>
+                    <FlexRow gap={SPACING.md} align="center" className="nt-web-cloud-account-settings-a01268-sx-2">
                       {account.state === "signedOut" && (
                         <EditorButton
                           variant="contained"
                           size="small"
                           onClick={handleSignIn}
-                          sx={{ whiteSpace: "nowrap" }}
+                          className="nt-web-cloud-account-settings-a01268-sx-3"
                         >
                           {t("cloudAccount.signIn")}
                         </EditorButton>
@@ -188,7 +189,7 @@ const CloudAccountSettings: React.FC = () => {
                           color="inherit"
                           size="small"
                           onClick={handleCancel}
-                          sx={{ whiteSpace: "nowrap" }}
+                          className="nt-web-cloud-account-settings-a01268-sx-3"
                         >
                           {t("cloudAccount.cancel")}
                         </EditorButton>
@@ -199,7 +200,7 @@ const CloudAccountSettings: React.FC = () => {
                           color="inherit"
                           size="small"
                           onClick={() => void handleSignOut()}
-                          sx={{ whiteSpace: "nowrap" }}
+                          className="nt-web-cloud-account-settings-a01268-sx-3"
                         >
                           {t("cloudAccount.signOut")}
                         </EditorButton>
@@ -209,7 +210,7 @@ const CloudAccountSettings: React.FC = () => {
                 </FlexRow>
 
                 {canUse && account.state === "signedIn" && (
-                  <Caption size="small" color="secondary" sx={{ lineHeight: 1.5 }}>
+                  <Caption size="small" color="secondary" className="nt-web-cloud-account-settings-a01268-sx-4">
                     {t("cloudAccount.signOutNote")}
                   </Caption>
                 )}

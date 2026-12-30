@@ -1,0 +1,22 @@
+@layer nt.editors {
+  .nt-web-option-card-grid-1a94ca-sx-1 {
+    position: relative;
+  }
+
+  .nt-web-option-card-grid-1a94ca-sx-2 {
+    display: block;
+  }
+
+  .nt-web-option-card-grid-1a94ca-sx-3 {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: flex-end;
+    padding: var(--nt-space-sm);
+  }
+
+  .nt-web-option-card-grid-1a94ca-sx-4 {
+    position: relative;
+    display: grid;
+  }
+}

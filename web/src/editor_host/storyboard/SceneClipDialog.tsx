@@ -28,24 +28,7 @@ import VideoModelSelect from "../../components/properties/VideoModelSelect";
 import EntityPicker from "../../components/entities/EntityPicker";
 import SceneClipReferenceTile from "./SceneClipReferenceTile";
 import ErrorBanner from "../../components/support/ErrorBanner";
-import {
-  Box,
-  Button,
-  Caption,
-  Dialog,
-  DownloadButton,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  FormField,
-  FormSection,
-  Popover,
-  SelectField,
-  Text,
-  VideoPlayer,
-  BORDER_RADIUS,
-  SPACING
-} from "../../components/ui_primitives";
+import { Box, Button, Caption, Dialog, DownloadButton, EditorButton, FlexColumn, FlexRow, FormField, FormSection, Popover, SelectField, Text, VideoPlayer, SPACING } from "../../components/ui_primitives";
 import {
   ONE_TAKE_FALLBACK_DURATIONS,
   ONE_TAKE_FALLBACK_RESOLUTIONS,
@@ -62,6 +45,7 @@ import { useResolvedMediaUri } from "../../hooks/useResolvedMediaUri";
 import { modelFieldSx } from "./shotRenderModels";
 import { downloadResolvedMedia, sceneClipDownloadName } from "./shotMediaDownload";
 import { sceneClipBlockerText } from "./sceneClipBlockerText";
+import "./SceneClipDialog.css";
 
 export interface SceneClipDialogProps {
   boardId: string;
@@ -376,7 +360,7 @@ const SceneClipDialog: React.FC<SceneClipDialogProps> = ({
               variant="text"
               color="error"
               onClick={handleRemove}
-              sx={{ mr: "auto" }}
+              className="nt-web-scene-clip-dialog-89af83-sx-1"
             >
               {t("screens4_14.storyboard.sceneClip.remove")}
             </Button>
@@ -409,13 +393,7 @@ const SceneClipDialog: React.FC<SceneClipDialogProps> = ({
             <FormSection label={t("screens4_14.storyboard.sceneClip.playTitle")}>
               <Box
                 data-testid="scene-clip-player"
-                sx={{
-                  aspectRatio: settings.aspect_ratio.replace(":", " / "),
-                  maxHeight: "70vh",
-                  width: "100%",
-                  borderRadius: BORDER_RADIUS.md,
-                  overflow: "hidden"
-                }}
+                sx={{ aspectRatio: settings.aspect_ratio.replace(":", " / ") }} className="nt-web-scene-clip-dialog-89af83-sx-2"
               >
                 <VideoPlayer
                   locator={renderedClip}
@@ -543,7 +521,7 @@ const SceneClipDialog: React.FC<SceneClipDialogProps> = ({
                     placement="bottom-left"
                     maxWidth="28rem"
                   >
-                    <Box sx={{ p: SPACING.md, width: "28rem", maxWidth: "100%" }}>
+                    <Box className="nt-web-scene-clip-dialog-89af83-sx-3">
                       <EntityPicker
                         onSelect={handlePickEntity}
                         selectedIds={references.flatMap(

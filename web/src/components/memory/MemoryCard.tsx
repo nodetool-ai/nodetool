@@ -23,6 +23,7 @@ import {
 } from "../ui_primitives";
 import type { RouterOutputs } from "../../trpc/client";
 import { isString } from "../../utils/typePredicates";
+import "./MemoryCard.css";
 
 export type Memory = RouterOutputs["memories"]["list"]["memories"][number];
 type Resource = Memory["resources"][number];
@@ -66,12 +67,7 @@ const MemoryAssetThumb: React.FC<{ resource: Resource }> = memo(
         title={label}
         fit="cover"
         borderRadius={BORDER_RADIUS.sm}
-        sx={{
-          width: THUMB_SIZE,
-          height: THUMB_SIZE,
-          flexShrink: 0,
-          border: `1px solid ${theme.vars.palette.divider}`
-        }}
+        sx={{ width: THUMB_SIZE, height: THUMB_SIZE, border: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-memory-card-756c91-sx-1"
       />
     );
   }
@@ -117,11 +113,11 @@ const MemoryCard: React.FC<MemoryCardProps> = ({
       sx={cssStyles}
     >
       <FlexRow align="flex-start" justify="space-between" gap={SPACING.md}>
-        <FlexColumn gap={0} sx={{ minWidth: 0 }}>
-          <FlexRow align="center" gap={SPACING.sm} sx={{ minWidth: 0 }}>
+        <FlexColumn gap={0} className="nt-web-memory-card-756c91-sx-2">
+          <FlexRow align="center" gap={SPACING.sm} className="nt-web-memory-card-756c91-sx-2">
             <Chip label={memory.kind} compact />
             {memory.title && (
-              <Text size="small" weight={600} sx={{ minWidth: 0 }}>
+              <Text size="small" weight={600} className="nt-web-memory-card-756c91-sx-2">
                 {memory.title}
               </Text>
             )}

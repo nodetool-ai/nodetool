@@ -19,6 +19,7 @@ import {
   SPACING,
   TYPOGRAPHY
 } from "../ui_primitives";
+import "./MobileRailLauncher.css";
 
 const browseButtonStyles = (theme: Theme) =>
   css({
@@ -90,12 +91,8 @@ const MobileRailLauncher: React.FC = () => {
   return (
     <FlexRow
       align="center"
-      className="mobile-rail-launcher"
-      sx={{
-        WebkitAppRegion: "no-drag",
-        flexShrink: 0,
-        px: SPACING.xs
-      }}
+      className="mobile-rail-launcher nt-web-mobile-rail-launcher-48c449-sx-1"
+     
     >
       <button
         type="button"

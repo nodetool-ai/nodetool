@@ -9,16 +9,8 @@ import { DRAG_DATA_MIME, deserializeDragData } from "../../lib/dragdrop";
 import { isDocumentFile } from "../workspaces/workspaceTreeActions";
 import ProjectDocumentPreview from "../projects/ProjectDocumentPreview";
 import { EditorButton } from "../editor_ui";
-import {
-  BORDER_RADIUS,
-  Box,
-  Caption,
-  CheckerDropzone,
-  FlexColumn,
-  FlexRow,
-  GAP,
-  TruncatedText
-} from "../ui_primitives";
+import { Box, Caption, CheckerDropzone, FlexColumn, FlexRow, GAP, TruncatedText } from "../ui_primitives";
+import "./DocumentConstantProperty.css";
 
 /** The document kinds a constant node references. */
 export type DocumentConstantKind =
@@ -211,7 +203,7 @@ const DocumentConstantProperty = ({
       {selectedId ? (
         <>
           <FlexRow gap={GAP.tight} align="center" fullWidth>
-            <TruncatedText showTooltip sx={{ flex: 1, minWidth: 0 }}>
+            <TruncatedText showTooltip className="nt-web-document-constant-property-6d37c2-sx-1">
               {name}
             </TruncatedText>
 <EditorButton
@@ -225,7 +217,7 @@ const DocumentConstantProperty = ({
             </EditorButton>
           </FlexRow>
           {showPreview && document && (
-            <Box sx={{ borderRadius: BORDER_RADIUS.sm, overflow: "hidden" }}>
+            <Box className="nt-web-document-constant-property-6d37c2-sx-2">
               <ProjectDocumentPreview document={document} />
             </Box>
           )}

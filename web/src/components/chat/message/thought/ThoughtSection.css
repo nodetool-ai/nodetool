@@ -1,0 +1,14 @@
+@layer nt.editors {
+  .nt-web-thought-section-9b4fff-content-styles {
+    padding: var(--nt-space-xs) 0 var(--nt-space-md);
+    color: var(--nt-color-text-secondary);
+    min-width: 0;
+  }
+  .nt-web-thought-section-9b4fff-content-styles .markdown, .nt-web-thought-section-9b4fff-content-styles .markdown p, .nt-web-thought-section-9b4fff-content-styles .markdown li {
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-sans);
+    line-height: 1.4;
+    color: var(--nt-color-text-secondary);
+  }
+}

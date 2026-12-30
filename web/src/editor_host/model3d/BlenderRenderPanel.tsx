@@ -12,30 +12,7 @@ import { CameraEnhanceOutlinedIcon, AspectRatioIcon } from "@nodetool-ai/ui/icon
 
 import ColorPicker from "../../components/inputs/ColorPicker";
 import ReportBugButton from "../../components/support/ReportBugButton";
-import {
-  AlertBanner,
-  Box,
-  Caption,
-  EditorButton,
-  EmptyState,
-  FlexColumn,
-  FlexRow,
-  InspectorFieldRow,
-  InspectorSection,
-  InspectorSelect,
-  InspectorToggleRow,
-  Label,
-  LoadingSpinner,
-  ResponsiveImage,
-  ScrollArea,
-  ToggleGroup,
-  ToggleOption,
-  Tooltip,
-  BORDER_RADIUS,
-  SPACING,
-  getSpacingPx,
-  StatusPill
-} from "../../components/ui_primitives";
+import { AlertBanner, Box, Caption, EditorButton, EmptyState, FlexColumn, FlexRow, InspectorFieldRow, InspectorSection, InspectorSelect, InspectorToggleRow, Label, LoadingSpinner, ResponsiveImage, ScrollArea, ToggleGroup, ToggleOption, Tooltip, SPACING, StatusPill } from "../../components/ui_primitives";
 import { useSceneBlenderRender } from "./useSceneBlenderRender";
 import {
   NumberRow,
@@ -53,6 +30,7 @@ import {
   type BlenderNumberKey,
   type BlenderRenderSettings
 } from "@nodetool-ai/model3d-editor/blenderRender";
+import "./BlenderRenderPanel.css";
 
 interface BlenderRenderPanelProps {
   /**
@@ -193,14 +171,9 @@ const BlenderRenderPanel = ({
 
   return (
     <ScrollArea>
-      <FlexColumn gap={SPACING.md} sx={{ padding: getSpacingPx(SPACING.md) }}>
+      <FlexColumn gap={SPACING.md} className="nt-web-blender-render-panel-106147-sx-1">
         <Box
-          sx={{
-            borderRadius: BORDER_RADIUS.md,
-            border: `1px solid ${theme.vars.palette.divider}`,
-            overflow: "hidden",
-            backgroundColor: theme.vars.palette.background.default
-          }}
+          sx={{ border: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.default }} className="nt-web-blender-render-panel-106147-sx-2"
         >
           {!shown ? (
             <EmptyState
@@ -213,7 +186,7 @@ const BlenderRenderPanel = ({
               align="center"
               justify="center"
               gap={SPACING.sm}
-              sx={{ aspectRatio: "16 / 9" }}
+              className="nt-web-blender-render-panel-106147-sx-3"
             >
               <LoadingSpinner />
               <Caption>{t(`${K}.rendering`)}</Caption>
@@ -226,7 +199,7 @@ const BlenderRenderPanel = ({
               </EditorButton>
             </FlexColumn>
           ) : shown.status === "failed" ? (
-            <Box sx={{ padding: getSpacingPx(SPACING.sm) }}>
+            <Box className="nt-web-blender-render-panel-106147-sx-4">
               <AlertBanner
                 severity="error"
                 compact
@@ -385,7 +358,7 @@ const BlenderRenderPanel = ({
         {renders.length > 1 && (
           <FlexColumn gap={SPACING.xs}>
             <Label size="small">{t(`${K}.earlierRenders`)}</Label>
-            <FlexRow gap={SPACING.xs} sx={{ flexWrap: "wrap" }}>
+            <FlexRow gap={SPACING.xs} wrap>
               {renders.map((entry) => (
                 <Box
                   key={entry.id}
@@ -394,19 +367,11 @@ const BlenderRenderPanel = ({
                   aria-label={t(`${K}.showRender`, { caption: entry.caption })}
                   aria-pressed={entry.id === shown?.id}
                   onClick={() => setShownId(entry.id)}
-                  sx={{
-                    width: 96,
-                    padding: 0,
-                    cursor: "pointer",
-                    borderRadius: BORDER_RADIUS.sm,
-                    overflow: "hidden",
-                    backgroundColor: theme.vars.palette.background.default,
-                    border: `1px solid ${
+                  sx={{ backgroundColor: theme.vars.palette.background.default, border: `1px solid ${
                       entry.id === shown?.id
                         ? theme.vars.palette.primary.main
                         : theme.vars.palette.divider
-                    }`
-                  }}
+                    }` }} className="nt-web-blender-render-panel-106147-sx-5"
                 >
                   {entry.status === "done" ? (
                     <ResponsiveImage
@@ -420,7 +385,7 @@ const BlenderRenderPanel = ({
                     <FlexRow
                       align="center"
                       justify="center"
-                      sx={{ aspectRatio: "16 / 9" }}
+                      className="nt-web-blender-render-panel-106147-sx-3"
                     >
                       {entry.status === "rendering" ? (
                         <LoadingSpinner inline size={14} />

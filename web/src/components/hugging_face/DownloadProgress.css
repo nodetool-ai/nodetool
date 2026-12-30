@@ -1,0 +1,63 @@
+@layer nt.editors {
+  .nt-web-download-progress-80afda-sx-1 {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .nt-web-download-progress-80afda-sx-2 {
+    width: 120px;
+  }
+
+  .nt-web-download-progress-80afda-sx-3 {
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .nt-web-download-progress-80afda-sx-4 {
+    line-height: 1;
+    color: var(--nt-color-text-secondary);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .nt-web-download-progress-80afda-sx-5 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-download-progress-80afda-sx-6 {
+    flex: 1;
+    min-width: 0;
+    user-select: text;
+    cursor: text;
+    -webkit-user-select: text;
+  }
+
+  .nt-web-download-progress-80afda-sx-7 {
+    white-space: pre-wrap;
+    word-break: break-word;
+    user-select: text;
+  }
+
+  .nt-web-download-progress-80afda-sx-8 {
+    flex-shrink: 0;
+    margin-top: -var(--nt-space-micro);
+  }
+
+  .nt-web-download-progress-80afda-sx-9 {
+    opacity: 0.85;
+  }
+
+  .nt-web-download-progress-80afda-sx-10 {
+    color: var(--nt-color-warning);
+  }
+
+  .nt-web-download-progress-80afda-sx-11 {
+    font-weight: 500;
+  }
+
+  .nt-web-download-progress-80afda-sx-12 {
+    margin-left: var(--nt-space-xs);
+    min-width: auto;
+    padding: var(--nt-space-micro) var(--nt-space-md);
+    font-size: var(--nt-font-size-label);
+  }
+}

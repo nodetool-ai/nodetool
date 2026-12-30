@@ -1,0 +1,20 @@
+@layer nt.editors {
+  .nt-web-workflow-document-bar-e6684b-sx-1 {
+    flex-shrink: 0;
+    background-color: var(--nt-color-surface);
+    border-bottom: 1px solid;
+    border-color: var(--nt-color-divider);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-workflow-document-bar-e6684b-sx-1 {
+      transition: none;
+    }
+  }
+  .nt-web-workflow-document-bar-e6684b-sx-1 > .document-bar {
+    border-bottom: none;
+  }
+
+  .nt-web-workflow-document-bar-e6684b-sx-2 {
+    padding: var(--nt-space-lg);
+  }
+}

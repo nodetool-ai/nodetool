@@ -5,6 +5,7 @@ import { Caption, Dialog, EmptyState, FlexColumn, SearchInput, SelectableListIte
 import { isMac } from "../../../utils/platform";
 import { formatGameBinding, GAME_COMMANDS, type GameBindings, type GameCommandDefinition, type GameCommandHandler } from "./gameCommands";
 import type { GameDimension } from "./panelRegistry";
+import "./GameCommandPalette.css";
 
 interface GameCommandPaletteProps {
   readonly open: boolean;
@@ -61,7 +62,7 @@ function PaletteBody({ dimension, playing, bindings, handler, onClose }: Omit<Ga
           const binding = bindings.get(entry.id)?.[0];
           return <SelectableListItem key={entry.id} selected={index === active} onClick={() => run(entry)}
             onMouseEnter={() => setHighlight(index)} paddingX={SPACING.md} paddingY={SPACING.xs}>
-            <Text sx={{ flex: 1, minWidth: 0 }}>{t(`screen_game.commandTitles.${entry.id}`)}</Text>
+            <Text className="nt-web-game-command-palette-a7d657-sx-1">{t(`screen_game.commandTitles.${entry.id}`)}</Text>
             <Caption>{t(`screen_game.commandCategories.${entry.category}`)}</Caption>
             {binding && <ShortcutHint shortcut={formatGameBinding(binding, mac)} />}
           </SelectableListItem>;

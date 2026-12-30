@@ -1,0 +1,10 @@
+@layer nt.editors {
+  .nt-web-selection-action-toolbar-a72617-sx-1 {
+    position: absolute;
+    bottom: auto;
+    top: 30px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: var(--nt-z-dropdown);
+  }
+}

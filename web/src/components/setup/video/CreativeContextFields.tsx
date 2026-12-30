@@ -22,6 +22,7 @@ import {
 } from "../../ui_primitives";
 import { SETUP_FIELD_WIDTH } from "../layout";
 import { GalleryFrame } from "../MediaGallery";
+import "./CreativeContextFields.css";
 
 interface CreativeContextFieldsProps {
   readonly value: CreativeContext | undefined;
@@ -267,7 +268,7 @@ export default function CreativeContextFields({
                   `pass3_12.video.creativeContext.referenceKinds.${reference.kind}`
                 )
               })}
-              sx={{ width: "100%", maxWidth: SETUP_FIELD_WIDTH }}
+              sx={{ maxWidth: SETUP_FIELD_WIDTH }} className="nt-web-creative-context-fields-db9fb8-sx-1"
             >
               <ResponsiveImage
                 locator={`asset://${reference.asset_id}`}

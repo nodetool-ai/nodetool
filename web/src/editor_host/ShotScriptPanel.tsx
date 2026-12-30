@@ -49,6 +49,7 @@ import { linkedScriptId } from "../lib/scriptStoryboardLink";
 import { useLinkedScript } from "./useLinkedScript";
 import { useReprojectShots } from "./storyboard/useReprojectShots";
 import { shotDialogueDrifted } from "@nodetool-ai/protocol";
+import "./ShotScriptPanel.css";
 
 interface ShotScriptPanelProps {
   boardId: string;
@@ -100,12 +101,12 @@ const ScriptLineEntry = ({
         compact
         label={speaker?.name ?? t("screens4_19.storyboard.shotScript.narrator")}
         variant="outlined"
-        sx={{ flexShrink: 0 }}
+        className="nt-web-shot-script-panel-d749a7-sx-1"
       />
-      <Text size="small" sx={{ flex: 1, minWidth: 0 }} lineClamp={2}>
+      <Text size="small" className="nt-web-shot-script-panel-d749a7-sx-2" lineClamp={2}>
         {line.text}
       </Text>
-      <FlexRow align="center" gap={SPACING.micro} sx={{ flexShrink: 0 }}>
+      <FlexRow align="center" gap={SPACING.micro} className="nt-web-shot-script-panel-d749a7-sx-1">
         <StatusIndicator
           status={meta.status}
           label={t(`screens4_19.storyboard.shotScript.${meta.key}`)}

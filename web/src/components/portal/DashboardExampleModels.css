@@ -1,0 +1,10 @@
+@layer nt.editors {
+  .nt-web-dashboard-example-models-a91c85-sx-1 {
+    overflow: hidden;
+  }
+
+  .nt-web-dashboard-example-models-a91c85-sx-2 {
+    align-self: flex-start;
+    margin-top: auto;
+  }
+}

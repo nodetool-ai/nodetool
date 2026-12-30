@@ -1,0 +1,21 @@
+@layer nt.editors {
+  .nt-web-default-model-pin-1730ff-wrapper-styles {
+    display: inline-flex;
+    align-items: center;
+    transition: all var(--nt-motion-normal) ease;
+  }
+  @media (hover: hover) {
+    .nt-web-default-model-pin-1730ff-wrapper-styles {
+      opacity: 0;
+    }
+    .nt-web-default-model-pin-1730ff-wrapper-styles:focus-within {
+      opacity: 1;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-default-model-pin-1730ff-wrapper-styles {
+      transition: none;
+    }
+  }
+}

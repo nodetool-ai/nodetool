@@ -1,0 +1,10 @@
+@layer nt.editors {
+  .nt-web-keyboard-shortcuts-view-8d9b15-sx-1 {
+    margin-bottom: var(--nt-space-md);
+  }
+
+  .nt-web-keyboard-shortcuts-view-8d9b15-sx-2 {
+    margin-bottom: var(--nt-space-md);
+    margin-left: var(--nt-space-md);
+  }
+}

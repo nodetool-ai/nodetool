@@ -1,0 +1,47 @@
+@layer nt.editors {
+  .nt-web-editor-status-bar-dce05c-sx-1 {
+    justify-content: space-between;
+  }
+}
+
+@layer nt.editors {
+  .nt-web-editor-status-bar-dce05c-styles .stats {
+    display: flex;
+    gap: var(--nt-space-md);
+    align-items: center;
+  }
+  .nt-web-editor-status-bar-dce05c-styles .stat-item {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-xs);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-sans);
+    line-height: 1.4;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+  .nt-web-editor-status-bar-dce05c-styles .stat-item .label {
+    font-weight: 400;
+    opacity: 0.7;
+  }
+  .nt-web-editor-status-bar-dce05c-styles .stat-item .value {
+    color: var(--nt-color-text);
+    font-weight: 600;
+  }
+  .nt-web-editor-status-bar-dce05c-styles .stat-dot {
+    width: 3px;
+    height: 3px;
+    border-radius: var(--nt-radius-circle);
+    background-color: var(--nt-color-text-disabled);
+    flex-shrink: 0;
+  }
+  .nt-web-editor-status-bar-dce05c-styles .status-info {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-lg);
+  }
+  .nt-web-editor-status-bar-dce05c-styles .status-info .info-item {
+    white-space: nowrap;
+  }
+}

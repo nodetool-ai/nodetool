@@ -59,6 +59,7 @@ import {
   uploadEmbedFile,
   type DocumentEmbedInsert
 } from "./documentEmbeds";
+import "./DocumentEmbedDialog.css";
 
 type EmbedTab = "media" | "shot" | "timeline" | "script";
 type KindFilter = "all" | DocumentEmbedKind;
@@ -273,7 +274,7 @@ const MediaTab = ({
   return (
     <FlexColumn gap={GAP.normal}>
       <FlexRow gap={GAP.normal} align="flex-end">
-        <Box sx={{ flex: 1 }}>
+        <Box className="nt-web-document-embed-dialog-0e4f21-sx-1">
           <SearchInput
             value={query}
             onChange={setQuery}
@@ -283,7 +284,7 @@ const MediaTab = ({
             autoFocus
           />
         </Box>
-        <Box sx={{ minWidth: "9rem" }}>
+        <Box className="nt-web-document-embed-dialog-0e4f21-sx-2">
           <SelectField
             label={t("documentEditor.embed.kindLabel")}
             value={kind}
@@ -323,11 +324,11 @@ const MediaTab = ({
         </ErrorBanner>
       )}
       {uploading ? (
-        <FlexRow align="center" justify="center" sx={{ p: SPACING.lg }}>
+        <FlexRow align="center" justify="center" padding={SPACING.lg}>
           <LoadingSpinner text={t("documentEditor.embed.uploading")} />
         </FlexRow>
       ) : isLoading ? (
-        <FlexRow align="center" justify="center" sx={{ p: SPACING.lg }}>
+        <FlexRow align="center" justify="center" padding={SPACING.lg}>
           <LoadingSpinner text={t("documentEditor.embed.loadingAssets")} />
         </FlexRow>
       ) : assets.length === 0 ? (
@@ -338,11 +339,11 @@ const MediaTab = ({
           size="small"
         />
       ) : (
-        <ScrollArea maxHeight="50vh" sx={{ width: "100%" }}>
+        <ScrollArea maxHeight="50vh" className="nt-web-document-embed-dialog-0e4f21-sx-3">
           <AutoGrid
             minItemWidth={TILE_MIN_WIDTH}
             gap={SPACING.md}
-            sx={{ width: "100%" }}
+            className="nt-web-document-embed-dialog-0e4f21-sx-3"
           >
             {assets.map((asset) => (
               <PickTile
@@ -369,7 +370,7 @@ const MediaTab = ({
             ))}
           </AutoGrid>
           {hasNextPage && (
-            <FlexRow justify="center" sx={{ pt: SPACING.md }}>
+            <FlexRow justify="center" className="nt-web-document-embed-dialog-0e4f21-sx-4">
               <EditorButton
                 variant="outlined"
                 onClick={() => void fetchNextPage()}
@@ -391,7 +392,7 @@ const MediaTab = ({
         }}
       >
         <FlexRow gap={GAP.normal} align="flex-end">
-          <Box sx={{ flex: 1 }}>
+          <Box className="nt-web-document-embed-dialog-0e4f21-sx-1">
             <TextInput
               compact
               label={t("documentEditor.embed.linkLabel")}
@@ -444,7 +445,7 @@ const ShotTab = ({
 
   if (boardsLoading) {
     return (
-      <FlexRow align="center" justify="center" sx={{ p: SPACING.lg }}>
+      <FlexRow align="center" justify="center" padding={SPACING.lg}>
         <LoadingSpinner text={t("documentEditor.embed.loadingStoryboards")} />
       </FlexRow>
     );
@@ -472,7 +473,7 @@ const ShotTab = ({
         size="small"
       />
       {boardLoading ? (
-        <FlexRow align="center" justify="center" sx={{ p: SPACING.lg }}>
+        <FlexRow align="center" justify="center" padding={SPACING.lg}>
           <LoadingSpinner />
         </FlexRow>
       ) : shots.length === 0 ? (
@@ -482,11 +483,11 @@ const ShotTab = ({
           size="small"
         />
       ) : (
-        <ScrollArea maxHeight="50vh" sx={{ width: "100%" }}>
+        <ScrollArea maxHeight="50vh" className="nt-web-document-embed-dialog-0e4f21-sx-3">
           <AutoGrid
             minItemWidth={TILE_MIN_WIDTH}
             gap={SPACING.md}
-            sx={{ width: "100%" }}
+            className="nt-web-document-embed-dialog-0e4f21-sx-3"
           >
             {shots.map((shot) => {
               const title = shotLabel(shot);
@@ -557,7 +558,7 @@ const DocumentList = ({
   const { t } = useTranslation();
   if (isLoading) {
     return (
-      <FlexRow align="center" justify="center" sx={{ p: SPACING.lg }}>
+      <FlexRow align="center" justify="center" padding={SPACING.lg}>
         <LoadingSpinner text={loadingText} />
       </FlexRow>
     );
@@ -574,7 +575,7 @@ const DocumentList = ({
   }
   return (
     <FlexColumn gap={GAP.normal}>
-      <ScrollArea maxHeight="50vh" sx={{ width: "100%" }}>
+      <ScrollArea maxHeight="50vh" className="nt-web-document-embed-dialog-0e4f21-sx-3">
         <FlexColumn gap={GAP.tight}>
           {rows.map((row) => (
             <FlexRow

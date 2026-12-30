@@ -17,6 +17,7 @@ import {
   getSpacingPx,
   reducedMotion
 } from "../ui_primitives";
+import "./dashboardChrome.css";
 
 /** Shared horizontal rhythm for the Examples page: a centered column that
  *  section borders bleed past, while content stays aligned. */
@@ -116,39 +117,13 @@ export const DashboardSectionHeader = memo(function DashboardSectionHeader({
           </FlexRow>
         ) : undefined
       }
-      sx={{
-        alignItems: "flex-end",
-        flexWrap: "wrap",
-        gap: SPACING.xs,
-        pt: SPACING.none,
-        pb: SPACING.xs,
-        // On a phone the action row wraps under the title. It takes the
-        // whole row there, so the search box fills it instead of stopping
-        // short of the edge.
-        "& .section-header-action": {
+      sx={{ "& .section-header-action": {
           flexBasis: { xs: "100%", sm: "auto" },
           ml: { xs: SPACING.none, sm: SPACING.xs }
-        }
-      }}
+        } }} className="nt-web-dashboard-chrome-42a777-sx-1"
     />
   );
 });
-
-const searchStyles = (theme: Theme) =>
-  css({
-    minWidth: 240,
-    ".kbd": {
-      ...TYPOGRAPHY.mono.caption,
-      color: theme.vars.palette.text.secondary,
-      padding: `${theme.spacing(SPACING.none)} ${theme.spacing(SPACING.xs)}`,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      borderRadius: BORDER_RADIUS.xs
-    },
-    [theme.breakpoints.down("sm")]: {
-      minWidth: 0,
-      flex: 1
-    }
-  });
 
 interface DashboardSearchBoxProps {
   value: string;
@@ -167,7 +142,6 @@ export const DashboardSearchBox = memo(function DashboardSearchBox({
   "aria-label": ariaLabel,
   ref
 }: DashboardSearchBoxProps) {
-  const theme = useTheme();
   const { t } = useTranslation();
   const placeholders: Record<string, string> = {
     "Search templates by name, tag": t(
@@ -181,7 +155,7 @@ export const DashboardSearchBox = memo(function DashboardSearchBox({
     })
   };
   return (
-    <div css={searchStyles(theme)}>
+    <div className="nt-web-dashboard-chrome-42a777-search-styles">
       <SearchInput
         ref={ref}
         value={value}

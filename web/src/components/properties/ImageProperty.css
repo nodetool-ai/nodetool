@@ -1,0 +1,25 @@
+@layer nt.editors {
+  .nt-web-image-property-94575b-connected-preview-styles {
+    position: relative;
+    width: 100%;
+    border-radius: var(--nt-radius-md);
+    overflow: hidden;
+    border: 1px solid var(--nt-color-overlay-strong);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 80px;
+    background-color: var(--nt-color-scrim-soft);
+  }
+
+  .nt-web-image-property-94575b-awaiting-styles {
+    color: var(--nt-color-text-disabled);
+    font-size: var(--nt-font-size-label);
+    text-align: center;
+    padding: var(--nt-space-xl) var(--nt-space-md);
+  }
+
+  .nt-web-image-property-94575b-inline-1 .property-label {
+    margin-bottom: var(--nt-space-sm);
+  }
+}

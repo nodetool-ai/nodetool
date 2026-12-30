@@ -1,0 +1,28 @@
+@layer nt.editors {
+  .nt-web-resource-gallery-widget-a9da8f-sx-1 {
+    flex: 1;
+    min-height: 0;
+    border-radius: var(--nt-radius-sm);
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-web-resource-gallery-widget-a9da8f-sx-2 {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    object-fit: cover;
+    border-radius: var(--nt-radius-sm);
+  }
+
+  .nt-web-resource-gallery-widget-a9da8f-sx-3 {
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    font-family: var(--nt-font-sans);
+    line-height: 1.35;
+    color: var(--nt-color-text);
+  }
+
+  .nt-web-resource-gallery-widget-a9da8f-sx-4 {
+    width: 100%;
+  }
+}

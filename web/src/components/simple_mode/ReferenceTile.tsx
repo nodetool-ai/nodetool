@@ -22,6 +22,7 @@ import {
   Text,
   ToolbarIconButton
 } from "../ui_primitives";
+import "./ReferenceTile.css";
 
 const TALL_PORTRAIT_RATIO_THRESHOLD = 0.85;
 
@@ -79,16 +80,7 @@ const ReferenceTile = ({ entity, onEdit, onRemove }: ReferenceTileProps) => {
       onClick={edit}
       onKeyDown={handleKeyDown}
       gap={SPACING.xs}
-      sx={{
-        minWidth: 0,
-        cursor: "pointer",
-        // Touch screens have no hover: Remove stays in view. A tap on the tile
-        // already edits, so the Edit button would only crowd a phone tile.
-        "@media (hover: none)": {
-          "& .media-thumbnail-actions": { opacity: 1 },
-          "& .reference-tile-edit": { display: "none" }
-        }
-      }}
+      className="nt-web-reference-tile-1e662f-sx-1"
     >
       <MediaThumbnail
         {...(image ? { locator: image } : {})}
@@ -151,7 +143,7 @@ const ReferenceTile = ({ entity, onEdit, onRemove }: ReferenceTileProps) => {
           </FlexRow>
         }
       />
-      <FlexColumn sx={{ minWidth: 0, px: SPACING.micro }}>
+      <FlexColumn className="nt-web-reference-tile-1e662f-sx-2">
         <Text weight={500} truncate>
           {name}
         </Text>

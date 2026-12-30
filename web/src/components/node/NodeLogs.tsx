@@ -21,6 +21,7 @@ import {
 } from "../ui_primitives";
 import { ListAltIcon } from "@nodetool-ai/ui/icons";
 import LogsTable, { LogRow, Severity } from "../common/LogsTable";
+import "./NodeLogs.css";
 
 type NodeLogsProps = {
   id: string;
@@ -220,7 +221,7 @@ const NodeLogsImpl: React.FC<NodeLogsProps> = ({ id, workflowId }) => {
           startIcon={<ListAltIcon />}
         >
           <span>{t("i18n-next36.nodeEditor.nodeLogs.logs")}</span>
-          <Chip size="small" label={count} sx={{ ml: 1 }} />
+          <Chip size="small" label={count} className="nt-web-node-logs-01126e-sx-1" />
         </EditorButton>
       </div>
 

@@ -1,0 +1,51 @@
+@layer nt.editors {
+  .nt-web-chain-node-card-e55d63-sx-1 {
+    overflow: hidden;
+    transition: border-color var(--nt-motion-normal) ease;
+    box-shadow: var(--nt-shadow-sm);
+  }
+
+  .nt-web-chain-node-card-e55d63-sx-2 {
+    cursor: pointer;
+  }
+
+  .nt-web-chain-node-card-e55d63-sx-3 {
+    width: 32px;
+    height: 32px;
+    border-radius: var(--nt-radius-sm);
+    font-size: var(--nt-font-size-label);
+    font-weight: 600;
+  }
+
+  .nt-web-chain-node-card-e55d63-sx-4 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-chain-node-card-e55d63-sx-5 {
+    font-size: var(--nt-icon-size-md);
+  }
+
+  .nt-web-chain-node-card-e55d63-sx-6 {
+    font-size: var(--nt-icon-size-lg);
+  }
+
+  .nt-web-chain-node-card-e55d63-sx-7 {
+    padding-inline: var(--nt-space-md);
+    padding-bottom: var(--nt-space-md);
+  }
+
+  .nt-web-chain-node-card-e55d63-sx-8 {
+    padding-top: var(--nt-space-xs);
+  }
+
+  .nt-web-chain-node-card-e55d63-sx-9 {
+    flex: 1;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-chain-node-card-e55d63-sx-1 {
+      transition: none;
+    }
+  }
+}

@@ -1,0 +1,62 @@
+@layer nt.editors {
+  .nt-web-shot-card-a823b7-sx-1 {
+    overflow: hidden;
+    position: relative;
+    border-radius: var(--nt-radius-lg);
+  }
+
+  .nt-web-shot-card-a823b7-sx-2 {
+    height: 100%;
+  }
+
+  .nt-web-shot-card-a823b7-sx-3 {
+    text-align: center;
+    padding: var(--nt-space-md);
+  }
+
+  .nt-web-shot-card-a823b7-sx-4 {
+    position: absolute;
+    inset: 0;
+    padding: var(--nt-space-xs);
+    border-radius: var(--nt-radius-lg);
+    pointer-events: none;
+    -webkit-mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-shot-card-a823b7-sx-4 {
+      animation: none;
+    }
+  }
+
+  .nt-web-shot-card-a823b7-sx-5 {
+    position: absolute;
+    right: var(--nt-space-md);
+  }
+
+  .nt-web-shot-card-a823b7-sx-6 {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+  }
+
+  .nt-web-shot-card-a823b7-sx-7 {
+    padding: var(--nt-space-lg);
+    min-width: 0;
+  }
+
+  .nt-web-shot-card-a823b7-sx-8 {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    overflow: hidden;
+    min-height: 2.7em;
+  }
+
+  .nt-web-shot-card-a823b7-sx-9 {
+    margin: var(--nt-space-lg);
+    min-width: 0;
+  }
+}

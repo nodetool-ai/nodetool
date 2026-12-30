@@ -70,20 +70,7 @@ import {
   type SvgItem
 } from "./types";
 import { EditorButton } from "../editor_ui";
-import {
-  BORDER_RADIUS,
-  Box,
-  Divider,
-  FlexColumn,
-  FlexRow,
-  FloatingToolbar,
-  ResponsiveImage,
-  SPACING,
-  Text,
-  ToolbarIconButton,
-  Z_INDEX,
-  getSpacingPx
-} from "../ui_primitives";
+import { Box, Divider, FlexColumn, FlexRow, FloatingToolbar, ResponsiveImage, SPACING, Text, ToolbarIconButton, getSpacingPx } from "../ui_primitives";
 import { asResolvedMediaUrl } from "../../utils/resolveMediaUri";
 import { assetLocator } from "../../utils/mediaRef";
 import type { ImageModel } from "../../stores/ApiTypes";
@@ -98,6 +85,7 @@ import OptionChip from "../chat/composer/OptionChip";
 import type { MediaOption } from "../chat/composer/MediaOptionMenu";
 import { buildImageModelOptions } from "../chat/composer/imageModelOptions";
 import { imageModelPatch } from "../chat/composer/modelSelection";
+import "./CanvasSelectionUi.css";
 
 const DEFAULT_ROLES: ReferenceRole[] = ["subject", "style", "lighting", "composition"];
 
@@ -487,14 +475,7 @@ const ActiveSelectionBar = ({
       {canSeedIllustrate && <CanvasImageModelSeeder hasVisualInputs={false} />}
       <Box
         data-stage-interactive="drag select wheel keys"
-        sx={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          transform: `translate(${Math.round(barLeft)}px, ${Math.round(barTop)}px) translate(-50%, -100%)`,
-          pointerEvents: "auto",
-          zIndex: Z_INDEX.sticky
-        }}
+        sx={{ transform: `translate(${Math.round(barLeft)}px, ${Math.round(barTop)}px) translate(-50%, -100%)` }} className="nt-web-canvas-selection-ui-7ab27a-sx-1"
       >
       <FloatingToolbar aria-label="Selection actions">
         <ToolbarIconButton
@@ -853,21 +834,7 @@ const ReasonField = ({
           (event.target as HTMLInputElement).blur();
         }
       }}
-      sx={{
-        display: "block",
-        mt: SPACING.xs,
-        width: "100%",
-        boxSizing: "border-box",
-        px: SPACING.md,
-        py: SPACING.sm,
-        border: `1px solid ${theme.vars.palette.divider}`,
-        borderRadius: BORDER_RADIUS.md,
-        bgcolor: theme.vars.palette.background.paper,
-        color: theme.vars.palette.text.primary,
-        font: "inherit",
-        fontSize: "var(--fontSizeSmall)",
-        outline: "none"
-      }}
+      sx={{ border: `1px solid ${theme.vars.palette.divider}`, bgcolor: theme.vars.palette.background.paper, color: theme.vars.palette.text.primary }} className="nt-web-canvas-selection-ui-7ab27a-sx-2"
     />
   );
 };
@@ -900,34 +867,24 @@ const InputChip = ({
     Boolean(item.contentType?.startsWith("image/"));
   const hasVisualFill = item.type === "image" || isLinkedImage || Boolean(shotInfo?.locator);
   return (
-    <FlexColumn sx={{ alignItems: "center", gap: SPACING.xs, width: 64 }}>
+    <FlexColumn className="nt-web-canvas-selection-ui-7ab27a-sx-3">
       <Box
         title={shotInfo?.label}
-        sx={{
-          position: "relative",
-          width: 56,
-          height: 56,
-          borderRadius: BORDER_RADIUS.sm,
-          overflow: "hidden",
-          bgcolor: theme.vars.palette.background.default,
-          p: hasVisualFill ? 0 : SPACING.xs,
-          pt: hasVisualFill ? 0 : SPACING.xl,
-          boxSizing: "border-box"
-        }}
+        sx={{ bgcolor: theme.vars.palette.background.default, p: hasVisualFill ? 0 : SPACING.xs, pt: hasVisualFill ? 0 : SPACING.xl }} className="nt-web-canvas-selection-ui-7ab27a-sx-4"
       >
         {url ? (
-          <ResponsiveImage src={asResolvedMediaUrl(url) ?? ""} alt="" fit="cover" sx={{ width: "100%", height: "100%" }} />
+          <ResponsiveImage src={asResolvedMediaUrl(url) ?? ""} alt="" fit="cover" className="nt-web-canvas-selection-ui-7ab27a-sx-5" />
         ) : item.type === "image" && item.assetId ? (
-          <ResponsiveImage locator={assetLocator(item.assetId)} alt="" fit="cover" sx={{ width: "100%", height: "100%" }} />
+          <ResponsiveImage locator={assetLocator(item.assetId)} alt="" fit="cover" className="nt-web-canvas-selection-ui-7ab27a-sx-5" />
         ) : isLinkedImage && item.type === "linked" ? (
-          <ResponsiveImage locator={assetLocator(item.refId)} alt="" fit="cover" sx={{ width: "100%", height: "100%" }} />
+          <ResponsiveImage locator={assetLocator(item.refId)} alt="" fit="cover" className="nt-web-canvas-selection-ui-7ab27a-sx-5" />
         ) : shotInfo?.locator ? (
           <ResponsiveImage
             locator={shotInfo.locator}
             preferThumbnail
             alt={shotInfo.label}
             fit="cover"
-            sx={{ width: "100%", height: "100%" }}
+            className="nt-web-canvas-selection-ui-7ab27a-sx-5"
           />
         ) : (
           <Text size="smaller" lineClamp={3}>
@@ -943,16 +900,7 @@ const InputChip = ({
           </Text>
         )}
         <Box
-          sx={{
-            position: "absolute",
-            top: SPACING.micro,
-            left: SPACING.micro,
-            minWidth: 16,
-            px: SPACING.micro,
-            borderRadius: BORDER_RADIUS.sm,
-            bgcolor: theme.vars.palette.background.default,
-            textAlign: "center"
-          }}
+          sx={{ bgcolor: theme.vars.palette.background.default }} className="nt-web-canvas-selection-ui-7ab27a-sx-6"
         >
           <Text size="smaller" weight={600}>
             {tag}
@@ -964,17 +912,7 @@ const InputChip = ({
         type="button"
         onClick={onCycle}
         title="Click to change what this input contributes"
-        sx={{
-          border: `1px solid ${theme.vars.palette.divider}`,
-          borderRadius: BORDER_RADIUS.pill,
-          bgcolor: "transparent",
-          color: theme.vars.palette.primary.main,
-          px: SPACING.sm,
-          py: SPACING.none,
-          cursor: "pointer",
-          font: "inherit",
-          fontSize: "var(--fontSizeSmaller)"
-        }}
+        sx={{ border: `1px solid ${theme.vars.palette.divider}`, color: theme.vars.palette.primary.main }} className="nt-web-canvas-selection-ui-7ab27a-sx-7"
       >
         {role}
       </Box>
@@ -1055,19 +993,11 @@ const ComposerBody = ({ prefill, onClose, selection }: ComposerProps & { selecti
   return (
     <FlexColumn
       data-stage-interactive="drag select wheel keys"
-      sx={{
-        width: 460,
-        gap: SPACING.md,
-        p: SPACING.lg,
-        borderRadius: BORDER_RADIUS.lg,
-        bgcolor: theme.vars.palette.background.paper,
-        border: `1px solid ${theme.vars.palette.divider}`,
-        boxShadow: theme.shadows[8]
-      }}
+      sx={{ bgcolor: theme.vars.palette.background.paper, border: `1px solid ${theme.vars.palette.divider}`, boxShadow: theme.shadows[8] }} className="nt-web-canvas-selection-ui-7ab27a-sx-8"
       onKeyDown={(event: React.KeyboardEvent) => event.stopPropagation()}
     >
       {thread.length > 0 && (
-        <FlexColumn sx={{ gap: SPACING.xs }}>
+        <FlexColumn gap={SPACING.xs}>
           <Text size="smaller" color="secondary">
             Earlier in this group
           </Text>
@@ -1079,7 +1009,7 @@ const ComposerBody = ({ prefill, onClose, selection }: ComposerProps & { selecti
         </FlexColumn>
       )}
       {selection.length > 0 && (
-        <FlexRow sx={{ gap: SPACING.md, flexWrap: "wrap" }}>
+        <FlexRow gap={SPACING.md} wrap>
           {selection.map((item, index) => (
             <InputChip
               key={item.id}
@@ -1118,18 +1048,9 @@ const ComposerBody = ({ prefill, onClose, selection }: ComposerProps & { selecti
             onClose();
           }
         }}
-        sx={{
-          resize: "none",
-          border: "none",
-          outline: "none",
-          background: "transparent",
-          color: theme.vars.palette.text.primary,
-          font: "inherit",
-          fontSize: "var(--fontSizeNormal)",
-          lineHeight: 1.45
-        }}
+        sx={{ color: theme.vars.palette.text.primary }} className="nt-web-canvas-selection-ui-7ab27a-sx-9"
       />
-      <FlexRow sx={{ alignItems: "center", gap: SPACING.xs, flexWrap: "wrap" }}>
+      <FlexRow align="center" gap={SPACING.xs} wrap>
         <ModelChip
           icon={<ImageOutlinedIcon fontSize="small" />}
           label={imageSettings.modelLabel}
@@ -1161,8 +1082,8 @@ const ComposerBody = ({ prefill, onClose, selection }: ComposerProps & { selecti
           onChange={imageSettings.setResolution}
         />
       </FlexRow>
-      <FlexRow sx={{ alignItems: "center", gap: SPACING.md }}>
-        <FlexRow sx={{ gap: SPACING.micro }}>
+      <FlexRow align="center" gap={SPACING.md}>
+        <FlexRow gap={SPACING.micro}>
           {[1, 2, 3, 4].map((n) => (
             <Box
               key={n}
@@ -1171,24 +1092,13 @@ const ComposerBody = ({ prefill, onClose, selection }: ComposerProps & { selecti
               aria-label={`${n} still${n > 1 ? "s" : ""}`}
               aria-pressed={n === count}
               onClick={() => setCount(n)}
-              sx={{
-                width: 28,
-                height: 28,
-                borderRadius: BORDER_RADIUS.md,
-                border: `1px solid ${n === count ? theme.vars.palette.primary.main : theme.vars.palette.divider}`,
-                bgcolor: n === count ? `rgb(${theme.vars.palette.primary.mainChannel} / 0.16)` : "transparent",
-                color: theme.vars.palette.text.primary,
-                cursor: "pointer",
-                font: "inherit",
-                fontSize: "var(--fontSizeSmall)",
-                "&:hover": { borderColor: theme.vars.palette.primary.main }
-              }}
+              sx={{ border: `1px solid ${n === count ? theme.vars.palette.primary.main : theme.vars.palette.divider}`, bgcolor: n === count ? `rgb(${theme.vars.palette.primary.mainChannel} / 0.16)` : "transparent", color: theme.vars.palette.text.primary, "&:hover": { borderColor: theme.vars.palette.primary.main } }} className="nt-web-canvas-selection-ui-7ab27a-sx-10"
             >
               {n}
             </Box>
           ))}
         </FlexRow>
-        <Text size="smaller" color="secondary" sx={{ flex: 1 }}>
+        <Text size="smaller" color="secondary" className="nt-web-canvas-selection-ui-7ab27a-sx-11">
           {count > 1 ? "stills" : "still"}
         </Text>
         <ToolbarIconButton
@@ -1271,14 +1181,7 @@ const AnchoredComposer = ({
     <Box
       ref={ref}
       data-stage-interactive="drag select wheel keys"
-      sx={{
-        position: "absolute",
-        top: 0,
-        left: 0,
-        zIndex: Z_INDEX.sticky,
-        pointerEvents: "auto",
-        opacity: at ? 1 : 0
-      }}
+      sx={{ opacity: at ? 1 : 0 }} className="nt-web-canvas-selection-ui-7ab27a-sx-12"
       style={{ transform: at ? `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px)` : undefined }}
     >
       {children}
@@ -1295,14 +1198,7 @@ const OpenPromptComposer = ({ prefill, onClose, slot }: ComposerProps): React.Re
     return (
       <Box
         data-stage-interactive="drag select wheel keys"
-        sx={{
-          position: "absolute",
-          left: "50%",
-          bottom: 32,
-          transform: "translateX(-50%)",
-          zIndex: Z_INDEX.sticky,
-          pointerEvents: "auto"
-        }}
+        className="nt-web-canvas-selection-ui-7ab27a-sx-13"
       >
         <ComposerBody key={key} prefill={prefill} onClose={onClose} selection={[]} />
       </Box>
@@ -1371,16 +1267,7 @@ export const CanvasBottomComposer = memo((): React.ReactElement | null => {
   return (
     <FlexColumn
       data-stage-interactive="drag select wheel keys"
-      sx={{
-        position: "absolute",
-        left: "50%",
-        bottom: BOTTOM_EDGE,
-        transform: "translateX(-50%)",
-        zIndex: Z_INDEX.sticky,
-        width: 620,
-        maxWidth: "calc(100% - 140px)",
-        gap: SPACING.sm
-      }}
+      sx={{ bottom: BOTTOM_EDGE }} className="nt-web-canvas-selection-ui-7ab27a-sx-14"
       onKeyDown={(event: React.KeyboardEvent) => event.stopPropagation()}
       onFocus={() => store.getState().setComposerFocused(true)}
       onBlur={(event: React.FocusEvent) => {
@@ -1392,34 +1279,20 @@ export const CanvasBottomComposer = memo((): React.ReactElement | null => {
       <CanvasAgentAlerts />
       {/* One surface: the agent's status line above the input it answers to. */}
       <FlexColumn
-        sx={{
-          overflow: "hidden",
-          borderRadius: BORDER_RADIUS.xl,
-          bgcolor: theme.vars.palette.background.paper,
-          border: `1px solid ${theme.vars.palette.divider}`,
-          boxShadow: theme.shadows[8],
-          "&:empty": { display: "none" }
-        }}
+        sx={{ bgcolor: theme.vars.palette.background.paper, border: `1px solid ${theme.vars.palette.divider}`, boxShadow: theme.shadows[8] }} className="nt-web-canvas-selection-ui-7ab27a-sx-15"
       >
       <CanvasAgentStatus />
       {!composerOpen && (focused || draft.trim() !== "") && (
-        <Box sx={{ pl: SPACING.lg, pr: SPACING.md, pt: SPACING.sm }}>
+        <Box className="nt-web-canvas-selection-ui-7ab27a-sx-16">
           <CanvasViewPreview />
         </Box>
       )}
       {!composerOpen && <FlexRow
-        sx={{ alignItems: "center", gap: SPACING.sm, pl: SPACING.lg, pr: SPACING.md, py: SPACING.sm }}
+        className="nt-web-canvas-selection-ui-7ab27a-sx-17"
       >
         {selectionCount > 0 && (
           <Box
-            sx={{
-              px: SPACING.sm,
-              py: SPACING.micro,
-              borderRadius: BORDER_RADIUS.pill,
-              bgcolor: `rgb(${theme.vars.palette.primary.mainChannel} / 0.16)`,
-              color: theme.vars.palette.primary.main,
-              flexShrink: 0
-            }}
+            sx={{ bgcolor: `rgb(${theme.vars.palette.primary.mainChannel} / 0.16)`, color: theme.vars.palette.primary.main }} className="nt-web-canvas-selection-ui-7ab27a-sx-18"
           >
             <Text size="smaller" weight={500} color="inherit">
               {`${selectionCount} selected`}
@@ -1444,26 +1317,13 @@ export const CanvasBottomComposer = memo((): React.ReactElement | null => {
               (event.target as HTMLInputElement).blur();
             }
           }}
-          sx={{
-            flex: 1,
-            minWidth: 0,
-            border: "none",
-            outline: "none",
-            background: "transparent",
-            color: theme.vars.palette.text.primary,
-            font: "inherit",
-            fontSize: "var(--fontSizeNormal)"
-          }}
+          sx={{ color: theme.vars.palette.text.primary }} className="nt-web-canvas-selection-ui-7ab27a-sx-19"
         />
         {!hideModelPicker && (
           <FlexRow
-            className="nodrag nopan"
+            className="nodrag nopan nt-web-canvas-selection-ui-7ab27a-sx-20"
             align="center"
-            sx={{
-              minWidth: 0,
-              maxWidth: 160,
-              flexShrink: 1
-            }}
+           
           >
             <ModelChip
               icon={null}

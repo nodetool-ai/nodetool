@@ -4,12 +4,13 @@ import { css } from "@emotion/react";
 import React, { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useRouteError } from "react-router-dom";
-import { CopyButton, Text, EditorButton, Box, MOTION, BORDER_RADIUS, Z_INDEX, getSpacingPx, SPACING } from "./components/ui_primitives";
+import { CopyButton, Text, EditorButton, Box, MOTION, BORDER_RADIUS, getSpacingPx, SPACING } from "./components/ui_primitives";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import { openBugReport } from "./stores/BugReportStore";
 import { reportClientError } from "./utils/errorTraceReporting";
 import { DISCORD_INVITE_URL } from "./config/constants";
+import "./ErrorBoundary.css";
 
 const errorBoundaryStyles = (theme: Theme) =>
   css({
@@ -281,7 +282,7 @@ const ErrorBoundary: React.FC = () => {
                 value={stackTrace}
                 tooltipPlacement="top"
                 buttonSize="medium"
-                sx={{ position: "absolute", top: 6, right: 6, zIndex: Z_INDEX.raised }}
+                className="nt-web-error-boundary-93f162-sx-1"
               />
               <Text component="pre" className="error-stack-trace">
                 {stackTrace}

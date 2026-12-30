@@ -1,0 +1,17 @@
+@layer nt.editors {
+  .nt-web-contrast-checker-6e291e-sx-1 {
+    font-size: var(--nt-icon-size-sm);
+    color: var(--nt-color-success);
+  }
+
+  .nt-web-contrast-checker-6e291e-sx-2 {
+    font-size: var(--nt-icon-size-sm);
+    color: var(--nt-color-error);
+  }
+
+  .nt-web-contrast-checker-6e291e-sx-3 {
+    text-align: center;
+    display: block;
+    color: grey.500;
+  }
+}

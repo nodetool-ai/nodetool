@@ -1,41 +1,7 @@
-/** @jsxImportSource @emotion/react */
-import React, { memo, useMemo } from "react";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { Text, Box, BORDER_RADIUS, getSpacingPx, SPACING } from "../../ui_primitives";
+import React, { memo } from "react";
+import { Text, Box } from "../../ui_primitives";
 import isEqual from "../../../utils/isEqual";
-
-const objectStyles = (theme: Theme) =>
-  css({
-    "&": {
-      width: "100%",
-      display: "flex",
-      flexDirection: "column",
-      gap: getSpacingPx(SPACING.md)
-    },
-    ".object-entry": {
-      display: "flex",
-      flexDirection: "column",
-      gap: getSpacingPx(SPACING.xs),
-      padding: getSpacingPx(SPACING.md),
-      borderRadius: BORDER_RADIUS.md,
-      backgroundColor: theme.vars.palette.action.hover,
-      "&:last-child": {
-        marginBottom: 0
-      }
-    },
-    ".object-key": {
-      fontSize: theme.vars.fontSizeSmaller,
-      fontWeight: 600,
-      color: theme.vars.palette.primary.main,
-      textTransform: "capitalize",
-      letterSpacing: "0.02em"
-    },
-    ".object-value": {
-      width: "100%"
-    }
-  });
+import "./ObjectRenderer.css";
 
 interface ObjectRendererProps {
   value: Record<string, unknown>;
@@ -46,8 +12,6 @@ const ObjectRenderer: React.FC<ObjectRendererProps> = ({
   value,
   renderValue
 }) => {
-  const theme = useTheme();
-  const cssStyles = useMemo(() => objectStyles(theme), [theme]);
   const entries = Object.entries(value);
 
   if (entries.length === 0) {
@@ -61,7 +25,7 @@ const ObjectRenderer: React.FC<ObjectRendererProps> = ({
   }
 
   return (
-    <Box css={cssStyles} className="object-renderer nodrag">
+    <Box className="object-renderer nodrag nt-web-object-renderer-fb8b80-object-styles">
       {entries.map(([key, val]) => (
         <Box key={key} className="object-entry">
           <Text className="object-key" component="span">

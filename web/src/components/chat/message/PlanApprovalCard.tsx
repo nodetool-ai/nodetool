@@ -1,27 +1,14 @@
-/** @jsxImportSource @emotion/react */
 import React, { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { EditorButton } from "../../editor_ui";
-import {
-  Card,
-  FlexColumn,
-  FlexRow,
-  Text,
-  TextInput,
-  Tooltip,
-  BORDER_RADIUS,
-  SPACING,
-  TYPOGRAPHY
-} from "../../ui_primitives";
+import { Card, FlexColumn, FlexRow, Text, TextInput, Tooltip, SPACING } from "../../ui_primitives";
 import type {
   PendingPlanApproval,
   PlanDecision
 } from "../../../stores/GlobalChatStore";
 import PlanDocument from "./PlanDocument";
 import { parsePlanDocument } from "./parsePlanDocument";
+import "./PlanApprovalCard.css";
 
 interface PlanApprovalCardProps {
   approvalId: string;
@@ -34,28 +21,6 @@ interface PlanApprovalCardProps {
 }
 
 
-const styles = (theme: Theme) =>
-  css({
-    ".plan-approval-fallback": {
-      padding: theme.spacing(SPACING.md, SPACING.lg)
-    },
-    ".plan-approval-footer": {
-      padding: theme.spacing(SPACING.md, SPACING.lg, SPACING.lg),
-      borderTop: `1px solid ${theme.vars.palette.divider}`
-    },
-    ".plan-approval-actions": {
-      button: {
-        ...TYPOGRAPHY.sans.label,
-        borderRadius: BORDER_RADIUS.pill,
-        textTransform: "none",
-        letterSpacing: 0
-      },
-      ".plan-approval-dismiss": {
-        marginLeft: "auto"
-      }
-    }
-  });
-
 /**
  * Inline approval prompt for an agent's proposed execution plan. The plan
  * is the content; the footer asks one question with three answers: run it,
@@ -67,8 +32,6 @@ const PlanApprovalCard: React.FC<PlanApprovalCardProps> = ({
   onResolve
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   const [feedback, setFeedback] = useState("");
 
   const { plan } = approval;
@@ -108,8 +71,8 @@ const PlanApprovalCard: React.FC<PlanApprovalCardProps> = ({
     <Card
       variant="inline"
       tone="info"
-      css={cssStyles}
-      className="plan-approval-card"
+     
+      className="plan-approval-card nt-web-plan-approval-card-eceb13-styles"
       role="group"
       aria-label={t("i18n-next19.chat.planApprovalCard.question")}
     >

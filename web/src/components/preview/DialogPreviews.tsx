@@ -11,7 +11,8 @@ import { useAssetGridStore } from "../../stores/AssetGridStore";
 import useLogsStore from "../../stores/LogStore";
 import { useSearchProviderCalloutStore } from "../../stores/SearchProviderCalloutStore";
 import type { Asset } from "../../stores/ApiTypes";
-import { Box, SPACING } from "../ui_primitives";
+import { Box } from "../ui_primitives";
+import "./DialogPreviews.css";
 
 const AssetRenameConfirmation = React.lazy(
   () => import("../assets/AssetRenameConfirmation")
@@ -84,7 +85,7 @@ const DialogFrame: React.FC<{ preview: string; children: React.ReactNode }> = ({
 }) => (
   <Box
     data-preview={preview}
-    sx={{ width: "100%", height: "100vh", bgcolor: "background.default" }}
+    className="nt-web-dialog-previews-b356b2-sx-1"
   >
     <Suspense fallback={null}>{children}</Suspense>
   </Box>
@@ -232,7 +233,7 @@ const PreviewNodeLogs: React.FC = () => {
 
 const PreviewCollectionForm: React.FC = () => (
   <DialogFrame preview="form-collection">
-    <Box sx={{ maxWidth: 560, p: SPACING.xl }}>
+    <Box className="nt-web-dialog-previews-b356b2-sx-2">
       <CollectionForm onClose={noop} />
     </Box>
   </DialogFrame>

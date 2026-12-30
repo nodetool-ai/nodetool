@@ -8,6 +8,7 @@ import { Caption, Dialog, EditorButton, FieldError, FlexColumn, FlexRow, Label, 
 import { isMac } from "../../../utils/platform";
 import { formatGameBinding, GAME_COMMANDS, gameBindingFromEvent, resolveGameBindings, type GameCommandCategory } from "./gameCommands";
 import type { GameDimension } from "./panelRegistry";
+import "./GameShortcutsDialog.css";
 
 interface GameShortcutsDialogProps {
   readonly open: boolean;
@@ -48,7 +49,7 @@ export default function GameShortcutsDialog({ open, dimension, store, onClose }:
       const isRecording = recording === entry.id;
       return <FlexColumn key={entry.id} gap={SPACING.micro}>
         <FlexRow gap={SPACING.sm} align="center">
-          <Text sx={{ flex: 1, minWidth: 0 }}>{t(`screen_game.commandTitles.${entry.id}`)}</Text>
+          <Text className="nt-web-game-shortcuts-dialog-16f23a-sx-1">{t(`screen_game.commandTitles.${entry.id}`)}</Text>
           {isRecording ? <Caption role="status">{t("screen_game.shortcuts.pressKeyCombo")}</Caption>
             : current.length ? current.map((binding) => <ShortcutHint key={formatGameBinding(binding, mac).join("+")} shortcut={formatGameBinding(binding, mac)} />)
               : <Caption>{t("screen_game.shortcuts.noShortcut")}</Caption>}

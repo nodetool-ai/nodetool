@@ -10,9 +10,9 @@ import {
   Popover,
   SPACING,
   getSpacingPx,
-  activateOnKey,
-  ICON_SIZE
+  activateOnKey
 } from "../ui_primitives";
+import "./CollectionHeader.css";
 
 const CollectionHeader = () => {
   const { t } = useTranslation();
@@ -21,14 +21,11 @@ const CollectionHeader = () => {
   );
 
   return (
-    <Box sx={{ mb: 2 }}>
+    <Box className="nt-web-collection-header-ad4711-sx-1">
       <FlexRow
         align="center"
         gap={1}
-        sx={{
-          cursor: "pointer",
-          "&:hover": { color: "primary.main" }
-        }}
+        className="nt-web-collection-header-ad4711-sx-2"
         onClick={(e) => setFormatInfoAnchor(e.currentTarget)}
         onKeyDown={activateOnKey<HTMLDivElement>((e) =>
           setFormatInfoAnchor(e.currentTarget)
@@ -49,7 +46,7 @@ const CollectionHeader = () => {
         onClose={() => setFormatInfoAnchor(null)}
         placement="bottom-left"
       >
-        <FlexColumn gap={1} sx={{ p: 2, maxWidth: 400 }}>
+        <FlexColumn gap={1} className="nt-web-collection-header-ad4711-sx-3">
           <Caption color="secondary">
             {t("i18n-next30.collections.headerDescription")}
           </Caption>

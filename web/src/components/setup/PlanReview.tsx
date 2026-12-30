@@ -15,21 +15,7 @@ import { useTranslation } from "react-i18next";
 import { ClearIcon, ExpandMoreIcon } from "@nodetool-ai/ui/icons";
 import type { SxProps, Theme } from "@mui/material/styles";
 
-import {
-  Box,
-  Caption,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  GAP,
-  SelectField,
-  SPACING,
-  SPACING_PX,
-  Text,
-  TextArea,
-  TextInput,
-  ToolbarIconButton
-} from "../ui_primitives";
+import { Box, Caption, EditorButton, FlexColumn, FlexRow, GAP, SelectField, SPACING_PX, Text, TextArea, TextInput, ToolbarIconButton } from "../ui_primitives";
 import type { SelectOption } from "../ui_primitives";
 import {
   REVIEW_BLOCK,
@@ -43,6 +29,7 @@ import {
   REVIEW_SELECT_WIDTH,
   REVIEW_WIDE_WIDTH
 } from "./reviewStyles";
+import "./PlanReview.css";
 
 export interface PlanReviewField {
   id: string;
@@ -413,7 +400,7 @@ const PackedLines: React.FC<{ rows: readonly PlanReviewField[] }> = ({
           gap={GAP.normal}
           align="flex-start"
           wrap
-          sx={{ width: "100%" }}
+          fullWidth
         >
           {line.map((row) => (
             <Box key={row.id} sx={fieldSx(row, packed)}>
@@ -471,16 +458,16 @@ const PlanReviewLines: React.FC<{ rows: readonly PlanReviewField[] }> = ({
 const PlanReviewBlock: React.FC<{ group: PlanReviewGroup }> = ({ group }) => (
   <FlexColumn gap={GAP.normal} sx={REVIEW_BLOCK}>
     <FlexRow gap={GAP.normal} align="baseline">
-      <Text size="small" component="h4" sx={{ flexShrink: 0 }}>
+      <Text size="small" component="h4" className="nt-web-plan-review-1c3670-sx-1">
         {group.header}
       </Text>
       {group.meta ? (
-        <Caption color="muted" sx={{ minWidth: 0 }}>
+        <Caption color="muted" className="nt-web-plan-review-1c3670-sx-2">
           {group.meta}
         </Caption>
       ) : null}
       {group.aside ? (
-        <Caption color="secondary" sx={{ ml: "auto", flexShrink: 0 }}>
+        <Caption color="secondary" className="nt-web-plan-review-1c3670-sx-3">
           {group.aside}
         </Caption>
       ) : null}
@@ -528,7 +515,7 @@ const RemoveSectionControl: React.FC<{
           onRemove(section.id);
         }
       }}
-      sx={{ ml: "auto", alignSelf: "center", opacity: last ? 0.5 : 1 }}
+      sx={{ opacity: last ? 0.5 : 1 }} className="nt-web-plan-review-1c3670-sx-4"
     />
   );
 };
@@ -573,12 +560,7 @@ export const PlanReviewHeading: React.FC<PlanReviewHeadingProps> = ({
     gap={GAP.normal}
     align="baseline"
     wrap
-    sx={{
-      borderBottom: "1px solid",
-      borderColor: "divider",
-      pb: `${SPACING_PX.sm}px`,
-      maxWidth: REVIEW_CONTENT_WIDTH
-    }}
+    sx={{ maxWidth: REVIEW_CONTENT_WIDTH }} className="nt-web-plan-review-1c3670-sx-5"
   >
     <PlanReviewHeader header={header} subheader={subheader} />
     {children}
@@ -606,7 +588,7 @@ const PlanReviewSceneSection: React.FC<{
               gap={GAP.normal}
               align="baseline"
               wrap
-              sx={{ minWidth: 0 }}
+              className="nt-web-plan-review-1c3670-sx-2"
             >
               <PlanReviewHeader
                 header={section.header}
@@ -622,7 +604,7 @@ const PlanReviewSceneSection: React.FC<{
       </Box>
       <FlexColumn
         gap={GAP.comfortable}
-        sx={{ flex: 1, minWidth: 0, padding: SPACING.lg }}
+        className="nt-web-plan-review-1c3670-sx-6"
       >
         {section.groups?.map((group) => (
           <PlanReviewBlock key={group.id} group={group} />
@@ -703,10 +685,7 @@ const PlanReviewInternal: React.FC<PlanReviewProps> = ({
   return (
     <FlexColumn
       gap={grouped ? GAP.spacious : GAP.normal}
-      sx={{
-        width: "100%",
-        maxWidth: grouped ? REVIEW_WIDE_WIDTH : REVIEW_CONTENT_WIDTH
-      }}
+      sx={{ maxWidth: grouped ? REVIEW_WIDE_WIDTH : REVIEW_CONTENT_WIDTH }} className="nt-web-plan-review-1c3670-sx-7"
     >
       {sections.map((section) =>
         section.groups && section.groups.length > 0 ? (

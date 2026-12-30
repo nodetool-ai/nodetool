@@ -1,0 +1,25 @@
+@layer nt.editors {
+  .nt-web-create-generated-layer-dialog-5500f4-sx-1 {
+    padding-block: var(--nt-space-lg);
+  }
+
+  .nt-web-create-generated-layer-dialog-5500f4-sx-2 {
+    flex: 1;
+  }
+
+  .nt-web-create-generated-layer-dialog-5500f4-sx-3 {
+    padding-left: var(--nt-space-xs);
+  }
+}
+
+@layer nt.editors {
+  .nt-web-create-generated-layer-dialog-5500f4-list-styles {
+    gap: var(--nt-space-xs);
+    max-height: 360px;
+    overflow: auto;
+    padding: var(--nt-space-micro);
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-sm);
+    background-color: var(--nt-color-bg);
+  }
+}

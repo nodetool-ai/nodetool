@@ -28,7 +28,6 @@ import {
   EmptyState,
   FlexColumn,
   FlexRow,
-  ICON_SIZE,
   LoadingSpinner,
   SPACING,
   SectionHeader,
@@ -43,6 +42,7 @@ import {
   formatRelativeUpdated,
   type PortalScope
 } from "./portalGallery";
+import "./AppsPage.css";
 
 type ApplicationListItem = RouterOutputs["applications"]["list"][number];
 
@@ -105,20 +105,14 @@ const OwnAppCard = memo(function OwnAppCard({
       </Tooltip>
       <FlexRow
         gap={SPACING.xs}
-        sx={{
-          px: SPACING.md,
-          pb: SPACING.md,
-          pt: SPACING.xs,
-          borderTop: "1px solid",
-          borderColor: "divider"
-        }}
+        className="nt-web-apps-page-55cfa4-sx-1"
       >
         <EditorButton
           variant="contained"
           color="primary"
           density="compact"
           onClick={() => onUse(app)}
-          sx={{ flex: 1 }}
+          className="nt-web-apps-page-55cfa4-sx-2"
         >
           {t("simple_entry.modes.use")}
         </EditorButton>
@@ -128,7 +122,7 @@ const OwnAppCard = memo(function OwnAppCard({
           density="compact"
           loading={editing}
           onClick={() => onEdit(app)}
-          sx={{ flex: 1 }}
+          className="nt-web-apps-page-55cfa4-sx-2"
         >
           {t("simple_entry.modes.edit")}
         </EditorButton>
@@ -201,20 +195,14 @@ const ExampleAppGridCard = memo(function ExampleAppGridCard({
       </Tooltip>
       <FlexRow
         gap={SPACING.xs}
-        sx={{
-          px: SPACING.md,
-          pb: SPACING.md,
-          pt: SPACING.xs,
-          borderTop: "1px solid",
-          borderColor: "divider"
-        }}
+        className="nt-web-apps-page-55cfa4-sx-1"
       >
         <EditorButton
           variant="contained"
           color="primary"
           density="compact"
           onClick={() => onUse(app)}
-          sx={{ flex: 1 }}
+          className="nt-web-apps-page-55cfa4-sx-2"
         >
           {t("simple_entry.modes.use")}
         </EditorButton>
@@ -224,7 +212,7 @@ const ExampleAppGridCard = memo(function ExampleAppGridCard({
           density="compact"
           loading={editing}
           onClick={() => onEdit(app)}
-          sx={{ flex: 1 }}
+          className="nt-web-apps-page-55cfa4-sx-2"
         >
           {t("simple_entry.modes.edit")}
         </EditorButton>

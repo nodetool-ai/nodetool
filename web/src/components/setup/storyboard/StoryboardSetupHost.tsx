@@ -79,7 +79,7 @@ const StoryboardSetupHost = ({
       <FlexColumn
         align="center"
         justify="center"
-        sx={{ padding: PADDING.section }}
+        padding={PADDING.section}
       >
         <ThinkingIndicator
           label={t("pass3_11.storyboard.host.opening")}

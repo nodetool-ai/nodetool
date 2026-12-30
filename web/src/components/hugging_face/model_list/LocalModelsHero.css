@@ -1,0 +1,25 @@
+@layer nt.editors {
+  .nt-web-local-models-hero-808148-sx-1 {
+    border-radius: var(--nt-radius-lg);
+  }
+
+  .nt-web-local-models-hero-808148-sx-2 {
+    min-width: 0;
+  }
+
+  .nt-web-local-models-hero-808148-sx-3 {
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    border-radius: var(--nt-radius-md);
+  }
+
+  .nt-web-local-models-hero-808148-sx-4 {
+    opacity: 0.7;
+    line-height: 1.5;
+  }
+
+  .nt-web-local-models-hero-808148-sx-5 {
+    font-size: var(--nt-icon-size-xs);
+  }
+}

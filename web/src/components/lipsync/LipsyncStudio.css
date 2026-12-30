@@ -1,0 +1,14 @@
+@layer nt.editors {
+  .nt-web-lipsync-studio-aac7e7-sx-1 {
+    min-height: 0;
+  }
+
+  .nt-web-lipsync-studio-aac7e7-sx-2 {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .nt-web-lipsync-studio-aac7e7-sx-3 {
+    max-width: 100%;
+  }
+}

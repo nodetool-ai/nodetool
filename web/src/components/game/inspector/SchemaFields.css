@@ -1,0 +1,25 @@
+@layer nt.editors {
+  .nt-web-schema-fields-891ce4-sx-1 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-schema-fields-891ce4-sx-2 {
+    flex: 1;
+  }
+
+  .nt-web-schema-fields-891ce4-sx-3 {
+    min-height: var(--nt-control-height-xs);
+  }
+
+  .nt-web-schema-fields-891ce4-sx-4 {
+    margin-bottom: 0;
+    flex: 1;
+  }
+
+  .nt-web-schema-fields-891ce4-sx-5 {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(68pxpx, 1fr));
+    column-gap: var(--nt-space-xs);
+  }
+}

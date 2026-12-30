@@ -6,6 +6,7 @@ import { NodeOutputs } from "../NodeOutputs";
 import NodeProgress from "../NodeProgress";
 import type { NodeMetadata } from "../../../stores/ApiTypes";
 import type { NodeData } from "../../../stores/NodeData";
+import "./DynamicFalSchemaContent.css";
 
 interface DynamicFalSchemaContentProps {
   id: string;
@@ -39,13 +40,10 @@ export const DynamicFalSchemaContent: React.FC<DynamicFalSchemaContentProps> =
         <FlexColumn
           fullWidth
           fullHeight
-          sx={{
-            position: "relative",
-            minHeight: 0
-          }}
+          className="nt-web-dynamic-fal-schema-content-e21851-sx-1"
         >
           {!hasModel && (
-            <Box sx={{ px: 1.5, py: 1, opacity: 0.7 }}>
+            <Box className="nt-web-dynamic-fal-schema-content-e21851-sx-2">
               <Text size="small" color="secondary">
                 {t("i18n-next78.nodeEditor.dynamicSchema.fal.description")}
               </Text>
@@ -55,46 +53,8 @@ export const DynamicFalSchemaContent: React.FC<DynamicFalSchemaContentProps> =
             </Box>
           )}
           <FlexColumn
-            className="dynamic-fal-schema-inputs"
-            sx={{
-              flex: "1 1 auto",
-              minHeight: 80,
-              overflow: "visible",
-              // Force properties, labels, handles and input controls visible (override zoom/other CSS)
-              visibility: "visible",
-              "& .node-inputs": {
-                visibility: "visible"
-              },
-              "& .node-property": {
-                visibility: "visible",
-                opacity: 1
-              },
-              "& .node-property *": {
-                visibility: "visible",
-                opacity: 1
-              },
-              "& .node-property .react-flow__handle": {
-                visibility: "visible",
-                opacity: 1
-              },
-              "& .node-property .property-label": {
-                visibility: "visible",
-                opacity: 1
-              },
-              "& .node-property .property-label label": {
-                visibility: "visible",
-                opacity: 1,
-                color: "var(--palette-text-secondary, inherit)"
-              },
-              "& .node-property .property-input-container": {
-                visibility: "visible",
-                opacity: 1
-              },
-              // Hide edit/delete action icons for FAL dynamic inputs
-              "& .action-icons": {
-                display: "none"
-              }
-            }}
+            className="dynamic-fal-schema-inputs nt-web-dynamic-fal-schema-content-e21851-sx-3"
+           
           >
             <NodeInputs
               id={id}
@@ -107,7 +67,7 @@ export const DynamicFalSchemaContent: React.FC<DynamicFalSchemaContentProps> =
             />
           </FlexColumn>
           {!isOutputNode && (
-            <Box sx={{ flexShrink: 0 }}>
+            <Box className="nt-web-dynamic-fal-schema-content-e21851-sx-4">
               <NodeOutputs
                 id={id}
                 outputs={nodeMetadata.outputs}
@@ -118,14 +78,7 @@ export const DynamicFalSchemaContent: React.FC<DynamicFalSchemaContentProps> =
             <NodeProgress id={id} workflowId={workflowId} />
           )}
           <Box
-            sx={{
-              flexShrink: 0,
-              mt: 0.5,
-              px: 1,
-              py: 0.5,
-              borderTop: 1,
-              borderColor: "divider"
-            }}
+            className="nt-web-dynamic-fal-schema-content-e21851-sx-5"
           >
             <Caption>
               fal.ai

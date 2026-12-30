@@ -1,0 +1,30 @@
+@layer nt.editors {
+  .nt-web-collection-list-09954a-sx-1 {
+    margin-bottom: var(--nt-space-md);
+    margin-top: var(--nt-space-xs);
+  }
+
+  .nt-web-collection-list-09954a-sx-2 {
+    margin-top: var(--nt-space-xl);
+  }
+
+  .nt-web-collection-list-09954a-sx-3 {
+    margin-top: var(--nt-space-xl);
+    padding-inline: var(--nt-space-md);
+  }
+
+  .nt-web-collection-list-09954a-sx-4 {
+    margin-top: var(--nt-space-md);
+    border-radius: var(--nt-radius-md);
+    padding: var(--nt-space-xs);
+    border: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-web-collection-list-09954a-sx-5 {
+    padding-left: var(--nt-space-md);
+  }
+
+  .nt-web-collection-list-09954a-sx-6 {
+    display: list-item;
+  }
+}

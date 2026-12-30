@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * OptionalPacksSection
  *
@@ -16,9 +15,6 @@
  *    useAutoEnableNodePacks). Keyless local packs (Transformers.js, Hugging
  *    Face) keep a manual toggle.
  */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { memo, useCallback, useMemo, useState, type MouseEvent } from "react";
 import { Inventory2OutlinedIcon, CheckCircleOutlineIcon } from "@nodetool-ai/ui/icons";
 import { useNavigate } from "react-router-dom";
@@ -26,18 +22,7 @@ import { useTranslation } from "react-i18next";
 import { openSettingsTab } from "../workspace/openPageTab";
 import { useShallow } from "zustand/react/shallow";
 
-import {
-  BORDER_RADIUS,
-  Divider,
-  FlexColumn,
-  FlexRow,
-  LabeledSwitch,
-  MOTION,
-  Text,
-  TextLink,
-  Popover, getSpacingPx, SPACING,
-  Tooltip
-} from "../ui_primitives";
+import { Divider, FlexColumn, FlexRow, LabeledSwitch, Text, TextLink, Popover, SPACING, Tooltip } from "../ui_primitives";
 import { OPTIONAL_NODE_PACKS } from "../../config/optionalNodePacks";
 import useOptionalNodePacksStore from "../../stores/OptionalNodePacksStore";
 import usePacksStore from "../../stores/PacksStore";
@@ -46,83 +31,10 @@ import { useSecrets } from "../../hooks/useSecrets";
 import { getRequiredKeyForBuiltinPack } from "../../utils/providerPacks";
 import { getSecretDisplayName } from "../../utils/nodeProvider";
 import { isElectron } from "../../lib/env";
-
-const styles = (theme: Theme) =>
-  css({
-    "&": {
-      marginTop: getSpacingPx(SPACING.md),
-      paddingTop: getSpacingPx(SPACING.md),
-      borderTop: `1px solid ${theme.vars.palette.divider}`
-    },
-    ".optional-packs-trigger": {
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.md),
-      width: "100%",
-      cursor: "pointer",
-      padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.md)}`,
-      border: "none",
-      background: "transparent",
-      borderRadius: BORDER_RADIUS.md,
-      color: theme.vars.palette.text.secondary,
-      fontFamily: theme.fontFamily1,
-      fontSize: theme.fontSizeSmall,
-      textAlign: "left",
-      transition: MOTION.background,
-      "&:hover": {
-        backgroundColor: theme.vars.palette.action.hover,
-        color: theme.vars.palette.text.primary
-      }
-    },
-    ".optional-packs-trigger .label": {
-      flex: 1,
-      minWidth: 0,
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap"
-    },
-    ".optional-packs-trigger .count": {
-      flexShrink: 0,
-      fontSize: theme.fontSizeSmaller,
-      fontWeight: 600,
-      color: "var(--palette-primary-main)"
-    },
-    ".optional-packs-trigger .icon": {
-      flexShrink: 0,
-      fontSize: "1.1em",
-      "--nt-icon-size": "1.1em",
-      color: "inherit"
-    }
-  });
-
-const popoverStyles = (theme: Theme) =>
-  css({
-    padding: getSpacingPx(SPACING.xl),
-    "& .pack-row": {
-      padding: `${getSpacingPx(SPACING.sm)} 0`
-    },
-    "& .provider-row .provider-name": {
-      minWidth: 0,
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap"
-    },
-    "& .provider-row .key-set": {
-      flexShrink: 0,
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.xs),
-      color: theme.vars.palette.success.main
-    },
-    "& .provider-row .key-set svg": {
-      fontSize: "1em",
-      "--nt-icon-size": "1em"
-    }
-  });
+import "./OptionalPacksSection.css";
 
 const OptionalPacksSection = () => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const navigate = useNavigate();
   const [anchorEl, setAnchorEl] = useState<HTMLElement | null>(null);
   const [pendingPackIds, setPendingPackIds] = useState<Set<string>>(
@@ -211,7 +123,7 @@ const OptionalPacksSection = () => {
   }, [navigate, closeNodeMenu]);
 
   return (
-    <div css={styles(theme)} className="optional-packs-section">
+    <div className="optional-packs-section nt-web-optional-packs-section-5a1f87-styles">
       <Tooltip title={t("i18n-next5.optionalPacks.revealTooltip")} describeChild>
         <button
           type="button"
@@ -236,7 +148,7 @@ const OptionalPacksSection = () => {
         maxWidth={340}
         maxHeight="70vh"
       >
-        <div css={popoverStyles(theme)}>
+        <div className="nt-web-optional-packs-section-5a1f87-popover-styles">
           <FlexColumn gap={1}>
             <Text size="normal" weight={600}>
               {t("i18n-next5.optionalPacks.title")}

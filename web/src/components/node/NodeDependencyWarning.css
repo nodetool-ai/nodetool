@@ -1,0 +1,6 @@
+@layer nt.editors {
+  .nt-web-node-dependency-warning-c94511-sx-1 {
+    align-self: flex-start;
+    margin-top: var(--nt-space-micro);
+  }
+}

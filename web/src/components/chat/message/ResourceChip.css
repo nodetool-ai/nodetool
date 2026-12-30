@@ -1,0 +1,8 @@
+@layer nt.editors {
+  .nt-web-resource-chip-4449b4-sx-1 {
+    vertical-align: middle;
+    max-width: 100%;
+    margin: 0 var(--nt-space-micro);
+    border-radius: var(--nt-radius-pill);
+  }
+}

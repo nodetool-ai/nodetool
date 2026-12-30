@@ -20,6 +20,7 @@ import {
   createsWorkflowCycle,
   extractDynamicIO
 } from "./WorkflowLoader.helpers";
+import "./WorkflowLoader.css";
 
 export { WORKFLOW_NODE_TYPE } from "../../../constants/nodeTypes";
 
@@ -266,7 +267,7 @@ export const WorkflowLoader: React.FC<WorkflowLoaderProps> = memo(
     ]);
 
     return (
-      <Box sx={{ px: 1, pt: 0.5, pb: 0.5 }}>
+      <Box className="nt-web-workflow-loader-a238de-sx-1">
         <Autocomplete
           size="small"
           options={options}
@@ -300,7 +301,7 @@ export const WorkflowLoader: React.FC<WorkflowLoaderProps> = memo(
         {error && (
           <Caption
             color="error"
-            sx={{ display: "block", mt: 0.5 }}
+            className="nt-web-workflow-loader-a238de-sx-2"
           >
             {error}
           </Caption>

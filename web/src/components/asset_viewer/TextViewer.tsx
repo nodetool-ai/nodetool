@@ -1,55 +1,21 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 
 import React from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { Asset } from "../../stores/ApiTypes";
-import {
-  LoadingSpinner,
-  ScrollArea,
-  SPACING,
-  getSpacingPx
-} from "../ui_primitives";
+import { LoadingSpinner, ScrollArea } from "../ui_primitives";
 import ErrorBanner from "../support/ErrorBanner";
 import MarkdownRenderer from "../../utils/MarkdownRenderer";
 import { previewKind } from "../../utils/assetLanguage";
 
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
+import "./TextViewer.css";
 interface TextViewerProps {
   asset?: Asset;
   url?: string;
 }
 
-const styles = (theme: Theme) =>
-  css({
-    "&.text-viewer": {
-      width: "100%",
-      height: "calc(90vh - 120px)",
-      padding: `${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.lg)} ${getSpacingPx(SPACING.xxl)} ${getSpacingPx(SPACING.lg)}`,
-      margin: `${getSpacingPx(SPACING.xl)} auto`,
-      maxWidth: "1000px",
-      backgroundColor: theme.vars.palette.background.paper
-    },
-    p: {
-      fontFamily: theme.fontFamily1
-    },
-    pre: {
-      whiteSpace: "pre-wrap",
-      wordWrap: "break-word",
-      fontFamily: theme.fontFamily1
-    },
-    ".progress": {
-      position: "absolute",
-      top: getSpacingPx(SPACING.xl),
-      left: getSpacingPx(SPACING.xl)
-    }
-  });
-
 const TextViewer: React.FC<TextViewerProps> = ({ asset, url }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const kind = previewKind(asset ?? {});
   const textUrl = asset?.get_url || url;
 
@@ -77,7 +43,7 @@ const TextViewer: React.FC<TextViewerProps> = ({ asset, url }) => {
   });
 
   return (
-    <ScrollArea className="output text-viewer" css={styles(theme)} direction="vertical">
+    <ScrollArea className="output text-viewer nt-web-text-viewer-46ecc5-styles" direction="vertical">
       {isLoading && <LoadingSpinner className="progress" />}
       {isError && (
         <ErrorBanner

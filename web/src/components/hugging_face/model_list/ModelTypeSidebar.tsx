@@ -1,23 +1,14 @@
 import React, { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 
-import {
-  ToolbarIconButton,
-  Box,
-  BORDER_RADIUS,
-  EYEBROW,
-  SPACING,
-  getSpacingPx,
-  ListGroup,
-  ListItemRow,
-  Text
-} from "../../ui_primitives";
+import { ToolbarIconButton, Box, SPACING, getSpacingPx, ListGroup, ListItemRow, Text } from "../../ui_primitives";
 import { OpenInNewIcon } from "@nodetool-ai/ui/icons";
 import { IconForType } from "../../../config/IconForType";
 import { prettifyModelType } from "../../../utils/modelFormatting";
 import { useModels } from "./useModels";
 import { useModelManagerStore } from "../../../stores/ModelManagerStore";
 import { useTheme } from "@mui/material/styles";
+import "./ModelTypeSidebar.css";
 
 const ModelTypeSidebar: React.FC = () => {
   const { t } = useTranslation();
@@ -61,12 +52,7 @@ const ModelTypeSidebar: React.FC = () => {
   return (
     <Box>
       <Box
-        sx={{
-          ...EYEBROW,
-          color: "text.secondary",
-          px: 1.5,
-          pb: 1
-        }}
+        className="nt-web-model-type-sidebar-dee718-sx-1"
       >
       {t("i18n-next29.categories.title")}
       </Box>
@@ -82,12 +68,8 @@ const ModelTypeSidebar: React.FC = () => {
               key={type}
               onClick={createModelTypeChangeHandler(type)}
               selected={isSelected}
-              className="model-type-item"
-              sx={{
-                mb: 0.25,
-                borderRadius: BORDER_RADIUS.md,
-                overflow: "hidden"
-              }}
+              className="model-type-item nt-web-model-type-sidebar-dee718-sx-2"
+             
               buttonSx={{
                 padding: `${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.lg)}`,
                 minWidth: 0,
@@ -121,14 +103,7 @@ const ModelTypeSidebar: React.FC = () => {
                 <Box
                   component="span"
                   title={plainLabel(type)}
-                  sx={{
-                    display: "block",
-                    overflow: "hidden",
-                    textOverflow: "ellipsis",
-                    whiteSpace: "nowrap",
-                    color: isSelected ? "text.primary" : "text.secondary",
-                    "& img": { verticalAlign: "middle" }
-                  }}
+                  sx={{ color: isSelected ? "text.primary" : "text.secondary" }} className="nt-web-model-type-sidebar-dee718-sx-3"
                 >
                   {prettifyModelType(type)}
                 </Box>
@@ -146,17 +121,13 @@ const ModelTypeSidebar: React.FC = () => {
                     rel="noopener noreferrer"
                     onClick={handleLinkClick}
                     ariaLabel={t("i18n-next29.categories.viewTypeOnHuggingFace", { type: plainLabel(type) })}
-                    sx={{
-                      color: isSelected ? theme.vars.palette.text.primary : "inherit",
-                      opacity: 0.7,
-                      "&:hover": { opacity: 1 }
-                    }}
+                    sx={{ color: isSelected ? theme.vars.palette.text.primary : "inherit" }} className="nt-web-model-type-sidebar-dee718-sx-4"
                   />
                 ) : undefined
               }
             >
               {modelCountsByType[type] !== undefined && (
-                <Text size="smaller" color="secondary" sx={{ ml: 1 }}>
+                <Text size="smaller" color="secondary" className="nt-web-model-type-sidebar-dee718-sx-5">
                   {modelCountsByType[type]}
                 </Text>
               )}

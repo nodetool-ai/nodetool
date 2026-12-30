@@ -1,0 +1,14 @@
+@layer nt.editors {
+  .nt-web-app-data-panel-62b9df-sx-1 {
+    padding: var(--nt-space-md);
+    border-radius: var(--nt-radius-md);
+  }
+
+  .nt-web-app-data-panel-62b9df-sx-2 {
+    min-width: 0;
+  }
+
+  .nt-web-app-data-panel-62b9df-sx-3 {
+    display: block;
+  }
+}

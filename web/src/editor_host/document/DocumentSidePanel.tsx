@@ -17,6 +17,7 @@ import DocumentOutlinePanel, {
   type DocumentOutlineSource
 } from "./DocumentOutlinePanel";
 import type { DocumentOutline } from "@nodetool-ai/document-editor/lexical";
+import "./DocumentSidePanel.css";
 
 export type DocumentSidePanelView = "chat" | "structure";
 
@@ -87,7 +88,7 @@ const DocumentSidePanel = ({
   }, []);
 
   return (
-    <FlexColumn fullWidth sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
+    <FlexColumn fullWidth className="nt-web-document-side-panel-03d65b-sx-1">
       <DockTabStrip
         tabs={tabs}
         activeId={view}
@@ -100,16 +101,11 @@ const DocumentSidePanel = ({
         role="tabpanel"
         aria-labelledby={`${idPrefix}-tab-${view}`}
         fullWidth
-        sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}
+        className="nt-web-document-side-panel-03d65b-sx-1"
       >
         <FlexColumn
           fullWidth
-          sx={{
-            flex: 1,
-            minHeight: 0,
-            overflow: "hidden",
-            display: view === "chat" ? "flex" : "none"
-          }}
+          sx={{ display: view === "chat" ? "flex" : "none" }} className="nt-web-document-side-panel-03d65b-sx-1"
         >
           <DocumentAgentPanel
             assetId={assetId}

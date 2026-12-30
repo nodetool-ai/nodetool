@@ -30,6 +30,7 @@ import {
 } from "../../serverState/useStylePresets";
 import { LOOK_PRESETS } from "../../lib/presets/catalog";
 import { PresetTileGrid, type PresetTile } from "../../components/setup/PresetTileGrid";
+import "./BoardStyleDialog.css";
 
 export interface BoardStyleDialogProps {
   boardId: string;
@@ -102,7 +103,7 @@ const BoardStyleDialogInner: React.FC<BoardStyleDialogProps> = ({
       title={t("screens4_12.boardStyleDialog.title")}
       maxWidth="md"
     >
-      <FlexColumn gap={SPACING.lg} sx={{ pt: SPACING.md }}>
+      <FlexColumn gap={SPACING.lg} className="nt-web-board-style-dialog-2973db-sx-1">
         <Caption color="secondary">
           {t("screens4_12.boardStyleDialog.description")}
         </Caption>

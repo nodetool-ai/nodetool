@@ -3,8 +3,9 @@ import { useTranslation } from "react-i18next";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { useTheme } from "@mui/material/styles";
 
-import { Box, Caption, FlexColumn, FlexRow, MOTION, SPACING, TruncatedText, TYPOGRAPHY } from "../../../ui_primitives";
+import { Box, Caption, FlexColumn, FlexRow, SPACING, TruncatedText } from "../../../ui_primitives";
 import { ANIMATION_HANDLE, type AnimationStateFlowNode } from "./animationGraphFlow";
+import "./AnimationStateNode.css";
 
 const NODE_WIDTH = 168;
 // Transitions back to an earlier column leave and enter through the bottom edge, so a pair of opposite transitions draws as two separate curves.
@@ -19,24 +20,15 @@ function AnimationStateNode({ data, selected }: NodeProps<AnimationStateFlowNode
   const live = data.live === "current" ? palette.success.main : data.live === "previous" ? palette.warning.main : null;
   const border = live ?? (selected ? palette.primary.main : palette.divider);
   const status = data.live === "current" ? "playing" : data.live === "previous" ? "blending out" : null;
-  return <Box data-testid={`animation-state-${data.stateId}`} data-live={data.live ?? undefined} sx={{
-      width: NODE_WIDTH, borderRadius: theme.rounded.node, overflow: "hidden",
-      backgroundColor: data.any ? palette.c_node_bg_group : palette.c_node_bg,
-      border: `1px ${data.live === "previous" ? "dashed" : "solid"} ${border}`,
-      boxShadow: live ? `0 0 0 2px ${live}` : selected ? `0 0 0 2px ${palette.c_selection}` : "none",
-      transition: `${MOTION.border}, ${MOTION.shadow}`,
-      "@media (prefers-reduced-motion: reduce)": { transition: MOTION.none }
-    }}>
+  return <Box data-testid={`animation-state-${data.stateId}`} data-live={data.live ?? undefined} sx={{ width: NODE_WIDTH, borderRadius: theme.rounded.node, backgroundColor: data.any ? palette.c_node_bg_group : palette.c_node_bg, border: `1px ${data.live === "previous" ? "dashed" : "solid"} ${border}`, boxShadow: live ? `0 0 0 2px ${live}` : selected ? `0 0 0 2px ${palette.c_selection}` : "none" }} className="nt-web-animation-state-node-99158e-sx-1">
     {!data.any && <Handle type="target" id={ANIMATION_HANDLE.in} position={Position.Left} />}
     {!data.any && <Handle type="target" id={ANIMATION_HANDLE.backIn} position={Position.Bottom} style={BACK_TARGET_STYLE} />}
-    <FlexRow align="center" gap={SPACING.xs} sx={{ px: SPACING.md, py: SPACING.xs, backgroundColor: data.any ? "transparent" : palette.c_node_header_bg,
-      borderBottom: data.any ? "none" : `1px solid ${palette.divider}` }}>
-      <TruncatedText component="span" sx={{ ...TYPOGRAPHY.mono.label, flex: 1, minWidth: 0,
-        color: data.any ? "text.secondary" : "text.primary" }}>{data.any ? t("i18n-next101.game.animation.anyState") : data.stateId}</TruncatedText>
+    <FlexRow align="center" gap={SPACING.xs} sx={{ backgroundColor: data.any ? "transparent" : palette.c_node_header_bg, borderBottom: data.any ? "none" : `1px solid ${palette.divider}` }} className="nt-web-animation-state-node-99158e-sx-2">
+      <TruncatedText component="span" sx={{ color: data.any ? "text.secondary" : "text.primary" }} className="nt-web-animation-state-node-99158e-sx-3">{data.any ? t("i18n-next101.game.animation.anyState") : data.stateId}</TruncatedText>
       {data.initial && <Caption color="secondary">{t("i18n-next101.game.animation.initial")}</Caption>}
     </FlexRow>
-    {!data.any && <FlexColumn sx={{ px: SPACING.md, py: SPACING.xs }}>
-      <TruncatedText sx={{ ...TYPOGRAPHY.sans.caption, color: "text.secondary" }}>{data.motion}</TruncatedText>
+    {!data.any && <FlexColumn className="nt-web-animation-state-node-99158e-sx-2">
+      <TruncatedText className="nt-web-animation-state-node-99158e-sx-4">{data.motion}</TruncatedText>
       {status && <Caption sx={{ color: live ?? undefined }}>{status === "playing" ? t("i18n-next101.game.animation.playing") : t("i18n-next101.game.animation.blendingOut")}</Caption>}
     </FlexColumn>}
     <Handle type="source" id={ANIMATION_HANDLE.out} position={Position.Right} />

@@ -1,0 +1,12 @@
+@layer nt.editors {
+  .nt-web-first-workflow-guide-c33ce3-sx-1 {
+    position: absolute;
+    transform: translateX(-50%);
+    z-index: var(--nt-z-overlay);
+  }
+
+  .nt-web-first-workflow-guide-c33ce3-sx-2 {
+    margin: 0;
+    padding: 0;
+  }
+}

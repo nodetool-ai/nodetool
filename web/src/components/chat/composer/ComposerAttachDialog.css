@@ -1,0 +1,13 @@
+@layer nt.editors {
+  .nt-web-composer-attach-dialog-f6555b-sx-1 {
+    min-width: 0;
+  }
+
+  .nt-web-composer-attach-dialog-f6555b-sx-2 {
+    margin-bottom: 0;
+    flex: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}

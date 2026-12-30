@@ -11,6 +11,7 @@ import {
 } from "../ui_primitives";
 import { Connection } from "@xyflow/react";
 import useContextMenu from "../../stores/ContextMenuStore";
+import "./ConnectionMatchMenu.css";
 
 export interface ConnectionMatchOption {
   id: string;
@@ -76,7 +77,7 @@ const ConnectionMatchMenu: React.FC = () => {
                   <Caption
                     color="secondary"
                     component="span"
-                    sx={{ whiteSpace: "normal" }}
+                    className="nt-web-connection-match-menu-36ce51-sx-1"
                   >
                     {option.typeLabel.toUpperCase()}
                   </Caption>
@@ -85,7 +86,7 @@ const ConnectionMatchMenu: React.FC = () => {
                   <Caption
                     color="secondary"
                     component="span"
-                    sx={{ whiteSpace: "normal" }}
+                    className="nt-web-connection-match-menu-36ce51-sx-1"
                   >
                     {option.description}
                   </Caption>

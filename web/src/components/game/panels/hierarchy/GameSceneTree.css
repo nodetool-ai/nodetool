@@ -1,0 +1,50 @@
+@layer nt.editors {
+  .nt-web-game-scene-tree-4c6405-sx-1 {
+    flex: 1;
+    min-height: 0;
+    height: 100%;
+  }
+
+  .nt-web-game-scene-tree-4c6405-sx-2 {
+    flex-shrink: 0;
+    min-height: var(--nt-control-height-md);
+    box-sizing: border-box;
+    padding-inline: var(--nt-space-sm);
+  }
+
+  .nt-web-game-scene-tree-4c6405-sx-3 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-game-scene-tree-4c6405-sx-4 {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    color: var(--nt-color-text-secondary);
+    border-radius: var(--nt-radius-circle);
+  }
+  .nt-web-game-scene-tree-4c6405-sx-4:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: var(--nt-focus-ring-offset);
+  }
+
+  .nt-web-game-scene-tree-4c6405-sx-5 {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding-block: var(--nt-space-xs);
+    padding-inline: var(--nt-space-xs);
+  }
+
+  .nt-web-game-scene-tree-4c6405-sx-6 {
+    color: inherit;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+
+  .nt-web-game-scene-tree-4c6405-sx-7 {
+    flex-shrink: 0;
+  }
+}

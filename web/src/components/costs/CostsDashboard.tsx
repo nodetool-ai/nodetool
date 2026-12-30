@@ -5,27 +5,7 @@ import type { Theme } from "@mui/material/styles";
 import type { SxProps } from "@mui/material";
 import { AttachMoneyIcon, GridViewIcon, ShowChartIcon, BarChartIcon, FilterListIcon, AccountTreeIcon, FileDownloadIcon, ExpandMoreIcon, NorthIcon, SouthIcon } from "@nodetool-ai/ui/icons";
 
-import {
-  Box,
-  FlexRow,
-  FlexColumn,
-  PageHeader,
-  Text,
-  ToggleGroup,
-  ToggleOption,
-  SearchInput,
-  Checkbox,
-  Popover,
-  LoadingSpinner,
-  MOTION,
-  BORDER_RADIUS,
-  SPACING,
-  getSpacingPx,
-  SHADOW,
-  EmptyState,
-  ICON_SIZE,
-  EYEBROW
-} from "../ui_primitives";
+import { Box, FlexRow, FlexColumn, PageHeader, Text, ToggleGroup, ToggleOption, SearchInput, Checkbox, Popover, LoadingSpinner, BORDER_RADIUS, SPACING, getSpacingPx, SHADOW, EmptyState } from "../ui_primitives";
 import { CostStatCard } from "./CostStatCard";
 import { SpendOverTimeChart } from "./SpendOverTimeChart";
 import { CostsTable } from "./CostsTable";
@@ -43,6 +23,7 @@ import {
   type Execution
 } from "./costsData";
 import { useCostsDashboard } from "./useCostsDashboard";
+import "./CostsDashboard.css";
 
 const RANGE_OPTIONS: DateRange[] = ["7d", "14d", "30d", "90d"];
 const GROUP_OPTIONS: { value: GroupByKey; key: string }[] = [
@@ -202,22 +183,10 @@ const CostsDashboard: React.FC = () => {
 
   return (
     <Box
-      sx={{
-        height: "100%",
-        overflowY: "auto",
-        backgroundColor: theme.vars.palette.background.default
-      }}
+      sx={{ backgroundColor: theme.vars.palette.background.default }} className="nt-web-costs-dashboard-af97b6-sx-1"
     >
       <Box
-        sx={{
-          maxWidth: 1480,
-          margin: "0 auto",
-          padding: `${getSpacingPx(SPACING.xxl)} calc(${getSpacingPx(
-            SPACING.xxxl
-          )} + ${getSpacingPx(SPACING.md)}) calc(${getSpacingPx(
-            SPACING.xxxl
-          )} + ${getSpacingPx(SPACING.xxxl)} + ${getSpacingPx(SPACING.md)})` // was 24px 40px 72px
-        }}
+        className="nt-web-costs-dashboard-af97b6-sx-2"
       >
         {/* header */}
         <PageHeader
@@ -243,15 +212,9 @@ const CostsDashboard: React.FC = () => {
               t("i18n-next1.costs.spendPerExecution")
             )
           }
-          sx={{
-            flexWrap: "wrap",
-            alignItems: "flex-start",
-            justifyContent: "space-between",
-            rowGap: 2,
-            mb: 3
-          }}
+          className="nt-web-costs-dashboard-af97b6-sx-3"
           actions={
-            <FlexRow gap={1.5} align="center" wrap sx={{ rowGap: 1 }}>
+            <FlexRow gap={1.5} align="center" wrap className="nt-web-costs-dashboard-af97b6-sx-4">
               <ToggleGroup
                 exclusive
                 value={range}
@@ -329,25 +292,9 @@ const CostsDashboard: React.FC = () => {
                     component="button"
                     type="button"
                     onClick={handleExport}
-                    sx={{
-                      display: "inline-flex",
-                      alignItems: "center",
-                      gap: getSpacingPx(SPACING.md),
-                      height: 38,
-                      padding: `0 ${getSpacingPx(SPACING.xl)}`,
-                      borderRadius: BORDER_RADIUS.lg,
-                      border: "none",
-                      cursor: "pointer",
-                      fontFamily: "inherit",
-                      fontSize: "var(--fontSizeSmall)",
-                      fontWeight: 600,
-                      color: theme.vars.palette.primary.contrastText,
-                      backgroundColor: theme.vars.palette.primary.main,
-                      transition: MOTION.background,
-                      "&:hover": {
+                    sx={{ color: theme.vars.palette.primary.contrastText, backgroundColor: theme.vars.palette.primary.main, "&:hover": {
                         backgroundColor: theme.vars.palette.primary.dark
-                      }
-                    }}
+                      } }} className="nt-web-costs-dashboard-af97b6-sx-5"
                   >
                     <FileDownloadIcon size="md" />
                     {t("i18n-next1.costs.exportCsv")}
@@ -434,7 +381,7 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
   return (
     <>
       {/* stat cards */}
-      <FlexRow gap={2} wrap sx={{ mb: 3 }}>
+      <FlexRow gap={2} wrap className="nt-web-costs-dashboard-af97b6-sx-6">
         <CostStatCard
           label={t("i18n-next1.costs.totalSpend")}
           icon={AttachMoneyIcon}
@@ -448,21 +395,15 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
               <FlexRow
                 gap={0.5}
                 align="center"
-                sx={{
-                  padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(
-                    SPACING.sm
-                  )}`, // was 1px 6px
-                  borderRadius: BORDER_RADIUS.md,
-                  backgroundColor: `${deltaColor}1F`
-                }}
+                sx={{ backgroundColor: `${deltaColor}1F` }} className="nt-web-costs-dashboard-af97b6-sx-7"
               >
                 {deltaUp ? (
                   <NorthIcon
-                    sx={{ fontSize: ICON_SIZE.xs, color: deltaColor }}
+                    sx={{ color: deltaColor }} className="nt-web-costs-dashboard-af97b6-sx-8"
                   />
                 ) : (
                   <SouthIcon
-                    sx={{ fontSize: ICON_SIZE.xs, color: deltaColor }}
+                    sx={{ color: deltaColor }} className="nt-web-costs-dashboard-af97b6-sx-8"
                   />
                 )}
                 <Text size="smaller" weight={600} sx={{ color: deltaColor }}>
@@ -505,7 +446,7 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
       </FlexRow>
 
       {/* chart */}
-      <Box sx={{ mb: 3 }}>
+      <Box className="nt-web-costs-dashboard-af97b6-sx-6">
         <SpendOverTimeChart
           days={view.days}
           providers={view.providers}
@@ -522,16 +463,13 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
         justify="space-between"
         align="center"
         wrap
-        sx={{ rowGap: 1.5, mb: 2 }}
+        className="nt-web-costs-dashboard-af97b6-sx-9"
       >
         <FlexRow gap={1.5} align="center">
           <Text
             size="smaller"
             weight={600}
-            sx={{
-              ...EYEBROW,
-              color: theme.vars.palette.text.disabled
-            }}
+            sx={{ color: theme.vars.palette.text.disabled }} className="nt-web-costs-dashboard-af97b6-sx-10"
           >
             {t("i18n-next1.costs.groupBy")}
           </Text>
@@ -550,7 +488,7 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
         </FlexRow>
 
         <FlexRow gap={2} align="center">
-          <Box sx={{ width: 240 }}>
+          <Box className="nt-web-costs-dashboard-af97b6-sx-11">
             <SearchInput
               value={search}
               onChange={setSearch}
@@ -561,10 +499,7 @@ const DashboardContent: React.FC<DashboardContentProps> = ({
           <Text
             size="smaller"
             family="secondary"
-            sx={{
-              color: theme.vars.palette.text.secondary,
-              whiteSpace: "nowrap"
-            }}
+            sx={{ color: theme.vars.palette.text.secondary }} className="nt-web-costs-dashboard-af97b6-sx-12"
           >
             {t("i18n-next1.costs.visibleOfTotal", {
               visible: visibleCount,
@@ -585,7 +520,7 @@ const StateMessage: React.FC<React.PropsWithChildren> = ({ children }) => (
     align="center"
     justify="center"
     gap={1.5}
-    sx={{ minHeight: 320, width: "100%" }}
+    className="nt-web-costs-dashboard-af97b6-sx-13"
   >
     {children}
   </FlexColumn>
@@ -630,25 +565,9 @@ const FilterDropdown: React.FC<FilterDropdownProps> = ({
         type="button"
         ref={anchorRef}
         onClick={() => setOpen((o) => !o)}
-        sx={{
-          display: "inline-flex",
-          alignItems: "center",
-          gap: getSpacingPx(SPACING.md),
-          height: 38,
-          padding: `0 ${getSpacingPx(SPACING.lg)}`,
-          borderRadius: BORDER_RADIUS.lg,
-          cursor: "pointer",
-          fontFamily: "inherit",
-          fontSize: "var(--fontSizeSmall)",
-          fontWeight: 500,
-          color: theme.vars.palette.text.primary,
-          backgroundColor: theme.vars.palette.action.hover,
-          border: `1px solid ${theme.vars.palette.divider}`,
-          transition: MOTION.background,
-          "&:hover": {
+        sx={{ color: theme.vars.palette.text.primary, backgroundColor: theme.vars.palette.action.hover, border: `1px solid ${theme.vars.palette.divider}`, "&:hover": {
             backgroundColor: theme.vars.palette.action.selected
-          }
-        }}
+          } }} className="nt-web-costs-dashboard-af97b6-sx-14"
       >
         <FlexRow sx={{ color: theme.vars.palette.text.secondary }}>
           {icon}
@@ -664,12 +583,7 @@ const FilterDropdown: React.FC<FilterDropdownProps> = ({
           </Text>
         )}
         <ExpandMoreIcon
-          sx={{
-            fontSize: ICON_SIZE.sm,
-            color: theme.vars.palette.text.secondary,
-            transition: MOTION.transform,
-            transform: open ? "rotate(180deg)" : "none"
-          }}
+          sx={{ color: theme.vars.palette.text.secondary, transform: open ? "rotate(180deg)" : "none" }} className="nt-web-costs-dashboard-af97b6-sx-15"
         />
       </Box>
 
@@ -681,11 +595,11 @@ const FilterDropdown: React.FC<FilterDropdownProps> = ({
         maxWidth={260}
         paperSx={{ mt: 0.5 }}
       >
-        <FlexColumn sx={{ padding: getSpacingPx(SPACING.md), minWidth: 200 }}>
+        <FlexColumn className="nt-web-costs-dashboard-af97b6-sx-16">
           <FlexRow
             justify="space-between"
             align="center"
-            sx={{ px: 1, pb: 0.5 }}
+            className="nt-web-costs-dashboard-af97b6-sx-17"
           >
             <Box
               component="button"
@@ -715,12 +629,7 @@ const FilterDropdown: React.FC<FilterDropdownProps> = ({
                 <FlexRow gap={1} align="center">
                   {o.color && (
                     <Box
-                      sx={{
-                        width: 9,
-                        height: 9,
-                        borderRadius: BORDER_RADIUS.sm,
-                        backgroundColor: o.color
-                      }}
+                      sx={{ backgroundColor: o.color }} className="nt-web-costs-dashboard-af97b6-sx-18"
                     />
                   )}
                   <Text size="small">{o.label}</Text>
@@ -730,7 +639,7 @@ const FilterDropdown: React.FC<FilterDropdownProps> = ({
             />
           ))}
           {options.length === 0 && (
-            <Text size="small" color="secondary" sx={{ px: 1, py: 0.5 }}>
+            <Text size="small" color="secondary" className="nt-web-costs-dashboard-af97b6-sx-19">
               {t("i18n-next1.costs.noOptions")}
             </Text>
           )}

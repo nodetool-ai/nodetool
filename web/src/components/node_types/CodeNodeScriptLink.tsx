@@ -16,9 +16,10 @@ import { useCodeNodeScriptLink } from "../../hooks/nodes/useCodeNodeScriptLink";
 import type { NodeData } from "../../stores/NodeData";
 import { notifyMutationError } from "../../utils/notifyMutationError";
 import { EditorButton, NodeSelect, NodeMenuItem } from "../editor_ui";
-import { Box, Caption, FlexRow, GAP, SPACING } from "../ui_primitives";
+import { Box, Caption, FlexRow, GAP } from "../ui_primitives";
 import SaveToMyNodesDialog from "./SaveToMyNodesDialog";
 import { isCustomCodeNode } from "../node/codeNodeUi";
+import "./CodeNodeScriptLink.css";
 
 interface CodeNodeScriptLinkProps {
   id: string;
@@ -99,16 +100,10 @@ const CodeNodeScriptLinkInner: React.FC<CodeNodeScriptLinkProps> = ({
         justify="space-between"
         gap={GAP.tight}
         wrap
-        sx={{ px: SPACING.xs }}
+        className="nt-web-code-node-script-link-76cfb3-sx-1"
       >
         <Caption
-          sx={{
-            flex: "1 1 auto",
-            minWidth: 0,
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap"
-          }}
+          className="nt-web-code-node-script-link-76cfb3-sx-2"
           title={`${linkedName ?? link.id} v${link.version}`}
         >
           {`${isCustomCodeNode(nodeType, data) ? t("i18n-next64.codeNodeScriptLink.myNode") : t("i18n-next64.codeNodeScriptLink.linkedTo")} ${
@@ -148,10 +143,10 @@ const CodeNodeScriptLinkInner: React.FC<CodeNodeScriptLinkProps> = ({
   }
 
   return (
-    <FlexRow align="center" gap={GAP.tight} wrap sx={{ px: SPACING.xs }}>
+    <FlexRow align="center" gap={GAP.tight} wrap className="nt-web-code-node-script-link-76cfb3-sx-1">
       {/* NodeSelect is fullWidth, so it needs a bounded box of its own —
           otherwise it eats the row and pushes the buttons out of the node. */}
-      <Box sx={{ flex: "1 1 96px", minWidth: 96, maxWidth: 160 }}>
+      <Box className="nt-web-code-node-script-link-76cfb3-sx-3">
         <NodeSelect
           density="compact"
           displayEmpty

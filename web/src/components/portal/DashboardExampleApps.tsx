@@ -34,6 +34,7 @@ import {
 } from "./dashboardChrome";
 import ExampleNeedsPill from "./ExampleNeedsPill";
 import MatchingWorkflows from "./MatchingWorkflows";
+import "./DashboardExampleApps.css";
 
 /** Query key for the shipped example apps, shared with any invalidation. */
 export const EXAMPLE_APPS_QUERY_KEY = ["applications", "examples"] as const;
@@ -191,20 +192,14 @@ const ExampleAppCard = memo(function ExampleAppCard({
       </Tooltip>
       <FlexRow
         gap={SPACING.xs}
-        sx={{
-          px: SPACING.md,
-          pb: SPACING.md,
-          pt: SPACING.xs,
-          borderTop: "1px solid",
-          borderColor: "divider"
-        }}
+        className="nt-web-dashboard-example-apps-0d046f-sx-1"
       >
         <EditorButton
           variant="contained"
           color="primary"
           density="compact"
           onClick={() => onUse(app)}
-          sx={{ flex: 1 }}
+          className="nt-web-dashboard-example-apps-0d046f-sx-2"
         >
           {t("simple_entry.modes.use")}
         </EditorButton>
@@ -214,7 +209,7 @@ const ExampleAppCard = memo(function ExampleAppCard({
           density="compact"
           loading={editing}
           onClick={() => onEdit(app)}
-          sx={{ flex: 1 }}
+          className="nt-web-dashboard-example-apps-0d046f-sx-2"
         >
           {t("simple_entry.modes.edit")}
         </EditorButton>

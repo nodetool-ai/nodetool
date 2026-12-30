@@ -26,6 +26,7 @@ import {
   ANIMATION_STATE_NODE_TYPE, animationGraphClipAliases, animationGraphDiagnostics, animationGraphEdges, animationGraphLiveState,
   animationGraphNodes, transitionIndexOfEdge, type AnimationGraphPosition, type AnimationGraphSelection, type AnimationStateFlowNode
 } from "./animationGraphFlow";
+import "./AnimationGraphPanel.css";
 
 const NODE_TYPES: NodeTypes = { [ANIMATION_STATE_NODE_TYPE]: AnimationStateNode };
 const SIDE_COLUMN_WIDTH = 260;
@@ -224,7 +225,7 @@ export default function AnimationGraphPanel({ document, diagnostics: documentDia
   const canAssignToEntity = Boolean(selectedEntity?.animator3d && graphId !== undefined && entityGraph !== graphId);
 
   if (!graph || graphId === undefined || !layer) {
-    return <FlexColumn sx={{ height: "100%", minHeight: 0 }} align="center" justify="center">
+    return <FlexColumn className="nt-web-animation-graph-panel-aacd1f-sx-1" align="center" justify="center">
       <EmptyState size="small" title={t("i18n-cont-game-06.animation.noGraphs")} description={t("i18n-cont-game-06.animation.noGraphsDescription")}
         actionText={t("i18n-cont-game-06.animation.newGraph")} onAction={newGraph} />
       {error && <ErrorBanner report={{ source: "operation-failure", summary: t("i18n-cont-game-06.animation.newGraph"), errorText: error }}>{error}</ErrorBanner>}
@@ -232,7 +233,7 @@ export default function AnimationGraphPanel({ document, diagnostics: documentDia
   }
 
   let inspector = <FlexColumn gap={SPACING.xs}>
-    <Label sx={{ mb: 0 }}>{t("i18n-cont-game-06.animation.layer", { id: layer.id })}</Label>
+    <Label className="nt-web-animation-graph-panel-aacd1f-sx-2">{t("i18n-cont-game-06.animation.layer", { id: layer.id })}</Label>
     {layerIndex === 0
       ? <Caption color="secondary">{t("i18n-cont-game-06.animation.baseLayerHelp")}</Caption>
       : <>
@@ -268,15 +269,15 @@ export default function AnimationGraphPanel({ document, diagnostics: documentDia
       onChange={(transition, label) => commit((current) => setAnimationTransition(current, layerIndex, index, transition), label)} />;
   }
 
-  return <FlexColumn sx={{ height: "100%", minHeight: 0 }}>
+  return <FlexColumn className="nt-web-animation-graph-panel-aacd1f-sx-1">
     <DockPanelHeader title={t("i18n-cont-game-06.animation.title")} fill>
-      <Box sx={{ width: SIDE_COLUMN_WIDTH, minWidth: 0 }}>
+      <Box sx={{ width: SIDE_COLUMN_WIDTH }} className="nt-web-animation-graph-panel-aacd1f-sx-3">
         <InspectorSelect grow label={t("i18n-cont-game-06.animation.graphLabel")} value={graphId} options={graphIds.map((id) => ({ value: id, label: id }))} onChange={selectGraph} />
       </Box>
       <ToolbarIconButton icon={<AddIcon />} tooltip={t("i18n-cont-game-06.animation.newGraph")} ariaLabel={t("i18n-cont-game-06.animation.newGraphAria")} onClick={newGraph} />
       <ToolbarIconButton icon={<DeleteOutlineIcon />} tooltip={t("i18n-cont-game-06.animation.removeGraph")} ariaLabel={t("i18n-cont-game-06.animation.removeGraphAria")} onClick={removeGraph} />
       <ToolbarDivider />
-      {graph.layers.length > 1 && <Box sx={{ minWidth: 0 }}>
+      {graph.layers.length > 1 && <Box className="nt-web-animation-graph-panel-aacd1f-sx-3">
         <InspectorSelect label={t("i18n-cont-game-06.animation.layerLabel")} value={String(layerIndex)} options={graph.layers.map((entry, index) => ({ value: String(index), label: entry.id }))}
           onChange={(value) => { setLayerChoice(Number(value)); setSelection(null); }} />
       </Box>}
@@ -284,22 +285,21 @@ export default function AnimationGraphPanel({ document, diagnostics: documentDia
         onClick={() => { if (commit(addAnimationLayer, t("i18n-cont-game-06.animation.edits.addLayer"))) { setLayerChoice(graph.layers.length); setSelection(null); } }} />
       <EditorButton startIcon={<AddIcon />} onClick={addState}>{t("i18n-cont-game-06.animation.state")}</EditorButton>
       {canAssignToEntity && <EditorButton onClick={assignToEntity}>{t("i18n-cont-game-06.animation.useOn", { entity: selectedEntity?.name || selectedEntity?.id })}</EditorButton>}
-      <Caption role="status" color={live ? "success" : "secondary"} sx={{ marginLeft: "auto", whiteSpace: "nowrap", pr: SPACING.xs }}>
+      <Caption role="status" color={live ? "success" : "secondary"} className="nt-web-animation-graph-panel-aacd1f-sx-4">
         {live ? t("i18n-cont-game-06.animation.liveState", { entity: liveEntityName, state: liveCurrent ?? t("i18n-cont-game-06.common.none"), previous: livePrevious ? ` ${t("i18n-cont-game-06.animation.fromPrevious", { state: livePrevious })}` : "" }) : t("i18n-cont-game-06.animation.playToSeeState")}
       </Caption>
     </DockPanelHeader>
-    {error && <ErrorBanner sx={{ mx: SPACING.md, my: SPACING.xs }}
+    {error && <ErrorBanner className="nt-web-animation-graph-panel-aacd1f-sx-5"
       report={{ source: "operation-failure", summary: graphId, errorText: error }}>{error}</ErrorBanner>}
-    {notice && <AlertBanner severity="warning" role="note" compact sx={{ mx: SPACING.md, my: SPACING.xs }}>{notice}</AlertBanner>}
-    <FlexRow sx={{ flex: 1, minHeight: 0 }}>
-      <ScrollArea role="region" aria-label={t("i18n-cont-game-06.animation.parametersRegion")} sx={{ width: SIDE_COLUMN_WIDTH, flexShrink: 0, borderRight: 1, borderColor: "divider", p: SPACING.sm }}>
-        <Label sx={{ mb: SPACING.xs }}>{t("i18n-cont-game-06.animation.parameters")}</Label>
+    {notice && <AlertBanner severity="warning" role="note" compact className="nt-web-animation-graph-panel-aacd1f-sx-5">{notice}</AlertBanner>}
+    <FlexRow className="nt-web-animation-graph-panel-aacd1f-sx-6">
+      <ScrollArea role="region" aria-label={t("i18n-cont-game-06.animation.parametersRegion")} sx={{ width: SIDE_COLUMN_WIDTH }} className="nt-web-animation-graph-panel-aacd1f-sx-7">
+        <Label className="nt-web-animation-graph-panel-aacd1f-sx-8">{t("i18n-cont-game-06.animation.parameters")}</Label>
         <AnimationParameterList graph={graph} live={live?.parameters ?? null} commit={commit}
           onRenamed={(from, to) => setNotice(t("i18n-cont-game-06.animation.parameterRenamedNotice", { from, to, call: `setAnimParam("${from}", …)` }))} />
       </ScrollArea>
       {/* Delete and Backspace remove the selected state or transition while focus is on the canvas. */}
-      <Box role="group" onKeyDown={onKeyDown} aria-label={t("i18n-cont-game-06.animation.stateGraphAria")} sx={{ flex: 1, minWidth: 0, position: "relative",
-        "& .animation-transition-live .react-flow__edge-path": { stroke: theme.vars.palette.success.main } }}>
+      <Box role="group" onKeyDown={onKeyDown} aria-label={t("i18n-cont-game-06.animation.stateGraphAria")} sx={{ "& .animation-transition-live .react-flow__edge-path": { stroke: theme.vars.palette.success.main } }} className="nt-web-animation-graph-panel-aacd1f-sx-9">
         <ReactFlow<AnimationStateFlowNode, Edge> key={positionKey} nodes={nodes} edges={edges} nodeTypes={NODE_TYPES}
           onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect}
           isValidConnection={(connection) => connection.target !== ANY_ANIMATION_STATE && connection.source !== connection.target}
@@ -312,7 +312,7 @@ export default function AnimationGraphPanel({ document, diagnostics: documentDia
             style={{ backgroundColor: theme.vars.palette.c_editor_bg_color }} variant={BackgroundVariant.Cross} />
         </ReactFlow>
       </Box>
-      <ScrollArea role="region" aria-label={t("i18n-cont-game-06.animation.inspectorRegion")} sx={{ width: SIDE_COLUMN_WIDTH, flexShrink: 0, borderLeft: 1, borderColor: "divider", p: SPACING.sm }}>
+      <ScrollArea role="region" aria-label={t("i18n-cont-game-06.animation.inspectorRegion")} sx={{ width: SIDE_COLUMN_WIDTH }} className="nt-web-animation-graph-panel-aacd1f-sx-10">
         <FlexColumn gap={SPACING.sm}>
           {inspector}
           {diagnostics.length > 0 && <AlertBanner severity="error" role="group" compact>

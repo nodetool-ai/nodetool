@@ -1,0 +1,7 @@
+@layer nt.editors {
+  .nt-web-chat-view-1f2922-sx-1 {
+    align-self: center;
+    padding-bottom: var(--nt-space-sm);
+    z-index: var(--nt-z-dropdown);
+  }
+}

@@ -25,6 +25,7 @@ import { NODE_EDITOR_SHORTCUTS } from "../../../config/shortcuts";
 import ControlsShortcutsTab from "./ControlsShortcutsTab";
 import { Dialog } from "../../ui_primitives";
 import CommunityLinks from "../../onboarding/CommunityLinks";
+import "./Help.css";
 
 const helpStyles = (theme: Theme) =>
   css({
@@ -206,7 +207,7 @@ const Help = ({
               value={activeTab}
               onChange={handleChange}
               aria-label={t("i18n-next35.help.tabsAriaLabel")}
-              sx={{ flex: 1 }}
+              className="nt-web-help-abbb7f-sx-1"
             />
           </div>
           <div className="content">

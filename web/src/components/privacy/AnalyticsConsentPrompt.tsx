@@ -17,17 +17,8 @@ import {
   subscribeConsentPrompt
 } from "../../lib/analytics";
 import { openSettingsTab } from "../workspace/openPageTab";
-import {
-  Card,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  GAP,
-  SPACING,
-  Text,
-  TextLink,
-  Z_INDEX
-} from "../ui_primitives";
+import { Card, EditorButton, FlexColumn, FlexRow, GAP, SPACING, Text, TextLink } from "../ui_primitives";
+import "./AnalyticsConsentPrompt.css";
 
 const MOBILE_TOP_OFFSET = "56px";
 /** Clears the workspace tab bar and top header/Set up row on desktop. */
@@ -85,17 +76,7 @@ const AnalyticsConsentPrompt: React.FC = () => {
       aria-label={t("screen_shell.privacy.usageStatistics")}
       variant="elevated"
       padding="comfortable"
-      sx={{
-        position: "fixed",
-        // Anchored top-right below the tab bar and header actions so it never
-        // covers the floating Home composer's Generate button or lower-right
-        // actions in Settings and guided flows. On phones it spans full width.
-        left: { xs: SPACING.lg, sm: "auto" },
-        right: { xs: SPACING.lg, sm: SPACING.xl },
-        top: { xs: MOBILE_TOP_OFFSET, sm: DESKTOP_TOP_OFFSET },
-        maxWidth: { sm: "22rem" },
-        zIndex: Z_INDEX.toast
-      }}
+      sx={{ left: { xs: SPACING.lg, sm: "auto" }, right: { xs: SPACING.lg, sm: SPACING.xl }, top: { xs: MOBILE_TOP_OFFSET, sm: DESKTOP_TOP_OFFSET }, maxWidth: { sm: "22rem" } }} className="nt-web-analytics-consent-prompt-77e78e-sx-1"
     >
       <FlexColumn gap={GAP.normal}>
         <Text size="small">

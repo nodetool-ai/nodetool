@@ -31,19 +31,8 @@ import {
 import { useAppConfig } from "./puck/config";
 import ChatAppView from "./chat/ChatAppView";
 import AppRestartButton from "./AppRestartButton";
-import {
-  AlertBanner,
-  Box,
-  CloseButton,
-  SPACING,
-  LoadingSpinner,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  Caption,
-  Popover,
-  Z_INDEX
-} from "../ui_primitives";
+import { AlertBanner, Box, CloseButton, SPACING, LoadingSpinner, EditorButton, FlexColumn, FlexRow, Caption, Popover } from "../ui_primitives";
+import "./AppRuntimeView.css";
 
 const RuntimeRender = React.memo(Render);
 
@@ -173,7 +162,7 @@ function RuntimeRunLinks({
       ))}
       {withRuns.size > 0 && host ? createPortal(button, host) : null}
       {withRuns.size > 0 && host === undefined ? (
-        <FlexRow justify="flex-end" sx={{ px: SPACING.xl, pt: SPACING.md }}>
+        <FlexRow justify="flex-end" className="nt-web-app-runtime-view-b87d7e-sx-1">
           {button}
         </FlexRow>
       ) : null}
@@ -183,7 +172,7 @@ function RuntimeRunLinks({
         onClose={() => setAnchor(null)}
         placement="bottom-right"
       >
-        <FlexColumn gap={SPACING.md} sx={{ p: SPACING.lg }}>
+        <FlexColumn gap={SPACING.md} padding={SPACING.lg}>
           {operations
             .filter((operation) => withRuns.has(operation.id))
             .map((operation) => (
@@ -275,13 +264,7 @@ const RuntimeErrorBanner: React.FC = () => {
   if (errors.length === 0) return null;
   return (
     <Box
-      sx={{
-        position: "sticky",
-        top: 0,
-        zIndex: Z_INDEX.sticky,
-        px: SPACING.xl,
-        pt: SPACING.md
-      }}
+      className="nt-web-app-runtime-view-b87d7e-sx-2"
     >
       {errors.map(({ invocationId, operationId, name, error }) => (
         <AlertBanner
@@ -395,14 +378,9 @@ const AppRuntimeView: React.FC<AppRuntimeViewProps> = ({
     <AppRuntimeContext.Provider value={runtime}>
       <Box
         data-focus-id="app-runtime"
-        className="appbuilder-runtime"
+        className="appbuilder-runtime nt-web-app-runtime-view-b87d7e-sx-3"
         // A size container, so the app root can query its own width.
-        sx={{
-          width: "100%",
-          height: "100%",
-          overflow: "auto",
-          containerType: "inline-size"
-        }}
+       
       >
         {instanceError}
         {application && !previewDraft && getAppSessionToken() === null ? (
@@ -438,7 +416,7 @@ const AppRuntimeView: React.FC<AppRuntimeViewProps> = ({
           />
         ) : (
           <>
-            <FlexRow justify="flex-end" sx={{ px: SPACING.xl, pt: SPACING.md }}>
+            <FlexRow justify="flex-end" className="nt-web-app-runtime-view-b87d7e-sx-1">
               <AppRestartButton />
               {chatLayout ? (
                 <EditorButton variant="text" onClick={() => setShowPage(false)}>

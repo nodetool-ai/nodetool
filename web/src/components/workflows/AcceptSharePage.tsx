@@ -42,7 +42,7 @@ const AcceptSharePage = () => {
       align="center"
       justify="center"
       gap={SPACING.lg}
-      sx={{ width: "100%", height: "100%", p: SPACING.xxxl }}
+      fullWidth fullHeight padding={SPACING.xxxl}
     >
       {!token || accept.isError ? (
         <>

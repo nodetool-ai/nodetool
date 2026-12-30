@@ -1,0 +1,12 @@
+@layer nt.editors {
+  .nt-web-asset-files-panel-a9da0f-sx-1 {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .nt-web-asset-files-panel-a9da0f-sx-2 {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+}

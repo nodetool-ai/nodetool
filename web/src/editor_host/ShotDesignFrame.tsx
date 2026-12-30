@@ -29,6 +29,7 @@ import {
   SPACING
 } from "../components/ui_primitives";
 import ReportBugButton from "../components/support/ReportBugButton";
+import "./ShotDesignFrame.css";
 
 const PreviewCompositor = lazy(async () => {
   const module = await import("@nodetool-ai/timeline-editor/preview");
@@ -180,13 +181,7 @@ export default function ShotDesignFrame({
     <Box
       role="region"
       aria-label={t("screens4_16.shotDesignFrame.ariaLabel", { shot: shot.index + 1 })}
-      sx={{
-        position: "relative",
-        width: "100%",
-        height: "100%",
-        aspectRatio: (board?.aspectRatio ?? "16:9").replace(":", " / "),
-        pointerEvents: "none"
-      }}
+      sx={{ aspectRatio: (board?.aspectRatio ?? "16:9").replace(":", " / ") }} className="nt-web-shot-design-frame-f1a226-sx-1"
     >
       {preview && "instance" in preview ? (
         <TimelineProvider
@@ -208,7 +203,7 @@ export default function ShotDesignFrame({
           </Suspense>
         </TimelineProvider>
       ) : preview && "error" in preview ? (
-        <Box sx={{ pointerEvents: "auto" }}>
+        <Box className="nt-web-shot-design-frame-f1a226-sx-2">
           <Caption role="alert">{preview.error}</Caption>
           <ReportBugButton
             context={{

@@ -23,32 +23,7 @@ import {
   clampToAllowed
 } from "../../components/chat/composer/imageModelOptions";
 import ReportBugButton from "../../components/support/ReportBugButton";
-import {
-  AlertBanner,
-  Box,
-  Caption,
-  DropZone,
-  EditorButton,
-  EmptyState,
-  FlexColumn,
-  FlexRow,
-  Label,
-  LoadingSpinner,
-  ResponsiveImage,
-  ScrollArea,
-  TextArea,
-  ToggleGroup,
-  ToggleOption,
-  ToolbarIconButton,
-  Tooltip,
-  UploadButton,
-  Chip,
-  SelectField,
-  BORDER_RADIUS,
-  SPACING,
-  getSpacingPx,
-  StatusPill
-} from "../../components/ui_primitives";
+import { AlertBanner, Box, Caption, DropZone, EditorButton, EmptyState, FlexColumn, FlexRow, Label, LoadingSpinner, ResponsiveImage, ScrollArea, TextArea, ToggleGroup, ToggleOption, ToolbarIconButton, Tooltip, UploadButton, Chip, SelectField, SPACING, StatusPill } from "../../components/ui_primitives";
 import { useMediaOptions } from "../../hooks/useModelsByProvider";
 import { useSceneAiRender } from "./useSceneAiRender";
 import {
@@ -67,6 +42,7 @@ import {
   type ShotSettings
 } from "@nodetool-ai/model3d-editor/aiRender";
 import type { ViewPreset } from "@nodetool-ai/model3d-editor/ViewportHelpers";
+import "./AiRenderPanel.css";
 
 /** A viewport capture and the pixel size it was drawn at. */
 export interface ViewportCapture {
@@ -459,14 +435,9 @@ const AiRenderPanel = ({
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
       >
-        <FlexColumn gap={SPACING.md} sx={{ padding: getSpacingPx(SPACING.md) }}>
+        <FlexColumn gap={SPACING.md} className="nt-web-ai-render-panel-6faefe-sx-1">
           <Box
-            sx={{
-              borderRadius: BORDER_RADIUS.md,
-              border: `1px solid ${theme.vars.palette.divider}`,
-              overflow: "hidden",
-              backgroundColor: theme.vars.palette.background.default
-            }}
+            sx={{ border: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.default }} className="nt-web-ai-render-panel-6faefe-sx-2"
           >
             {!shown ? (
               <EmptyState
@@ -481,7 +452,7 @@ const AiRenderPanel = ({
                 align="center"
                 justify="center"
                 gap={SPACING.sm}
-                sx={{ aspectRatio: "16 / 9" }}
+                className="nt-web-ai-render-panel-6faefe-sx-3"
               >
                 <LoadingSpinner />
                 <Caption>
@@ -489,7 +460,7 @@ const AiRenderPanel = ({
                 </Caption>
               </FlexColumn>
             ) : shown.status === "failed" ? (
-              <Box sx={{ padding: getSpacingPx(SPACING.sm) }}>
+              <Box className="nt-web-ai-render-panel-6faefe-sx-4">
                 <AlertBanner
                   severity="error"
                   compact
@@ -632,7 +603,7 @@ const AiRenderPanel = ({
                 ))}
               </ToggleGroup>
             </FlexColumn>
-            <FlexRow gap={SPACING.xs} sx={{ flexWrap: "wrap" }}>
+            <FlexRow gap={SPACING.xs} wrap>
               {QUICK_VIEWS.map((view) => (
                 <EditorButton
                   key={view}
@@ -651,7 +622,7 @@ const AiRenderPanel = ({
                 {t("i18n-cont-model-editor-11.aiRender.shot.frameAll")}
               </EditorButton>
             </FlexRow>
-            <FlexRow gap={SPACING.xs} align="center" sx={{ flexWrap: "wrap" }}>
+            <FlexRow gap={SPACING.xs} align="center" wrap>
               <EditorButton
                 variant="text"
                 density="compact"
@@ -736,27 +707,18 @@ const AiRenderPanel = ({
             </FlexRow>
             {references.length === 0 ? (
               <Box
-                sx={{
-                  padding: getSpacingPx(SPACING.sm),
-                  borderRadius: BORDER_RADIUS.sm,
-                  border: `1px dashed ${theme.vars.palette.divider}`
-                }}
+                sx={{ border: `1px dashed ${theme.vars.palette.divider}` }} className="nt-web-ai-render-panel-6faefe-sx-5"
               >
                 <Caption>
                   {t("i18n-cont-model-editor-11.aiRender.referenceHint")}
                 </Caption>
               </Box>
             ) : (
-              <FlexRow gap={SPACING.xs} sx={{ flexWrap: "wrap" }}>
+              <FlexRow gap={SPACING.xs} wrap>
                 {references.map((reference) => (
                   <Box
                     key={reference.assetId}
-                    sx={{
-                      position: "relative",
-                      width: 72,
-                      borderRadius: BORDER_RADIUS.sm,
-                      overflow: "hidden"
-                    }}
+                    className="nt-web-ai-render-panel-6faefe-sx-6"
                   >
                     <ResponsiveImage
                       locator={`asset://${reference.assetId}`}
@@ -783,12 +745,7 @@ const AiRenderPanel = ({
                           prev.filter((r) => r.assetId !== reference.assetId)
                         )
                       }
-                      sx={{
-                        position: "absolute",
-                        top: 0,
-                        right: 0,
-                        backgroundColor: theme.vars.palette.c_scrim
-                      }}
+                      sx={{ backgroundColor: theme.vars.palette.c_scrim }} className="nt-web-ai-render-panel-6faefe-sx-7"
                     />
                   </Box>
                 ))}
@@ -826,12 +783,12 @@ const AiRenderPanel = ({
               <Label size="small">
                 {t("i18n-cont-model-editor-11.aiRender.earlierRenders")}
               </Label>
-              <FlexRow gap={SPACING.xs} sx={{ flexWrap: "wrap" }}>
+              <FlexRow gap={SPACING.xs} wrap>
                 {renders.map((entry) => (
                   <FlexColumn
                     key={entry.id}
                     gap={SPACING.micro}
-                    sx={{ width: 96 }}
+                    className="nt-web-ai-render-panel-6faefe-sx-8"
                   >
                     <Box
                       component="button"
@@ -842,18 +799,11 @@ const AiRenderPanel = ({
                       )}
                       aria-pressed={entry.id === shown?.id}
                       onClick={() => setShownId(entry.id)}
-                      sx={{
-                        padding: 0,
-                        cursor: "pointer",
-                        borderRadius: BORDER_RADIUS.sm,
-                        overflow: "hidden",
-                        backgroundColor: theme.vars.palette.background.default,
-                        border: `1px solid ${
+                      sx={{ backgroundColor: theme.vars.palette.background.default, border: `1px solid ${
                           entry.id === shown?.id
                             ? theme.vars.palette.primary.main
                             : theme.vars.palette.divider
-                        }`
-                      }}
+                        }` }} className="nt-web-ai-render-panel-6faefe-sx-9"
                     >
                       {entry.status === "done" ? (
                         <ResponsiveImage
@@ -867,7 +817,7 @@ const AiRenderPanel = ({
                         <FlexRow
                           align="center"
                           justify="center"
-                          sx={{ aspectRatio: "16 / 9" }}
+                          className="nt-web-ai-render-panel-6faefe-sx-3"
                         >
                           {entry.status === "rendering" ? (
                             <LoadingSpinner inline size={14} />

@@ -14,6 +14,7 @@ import {
   RUNTIME_TO_PACKAGE_ID,
   ensureRuntimeStatuses
 } from "./NodeDependencyWarning.helpers";
+import "./NodeDependencyWarning.css";
 
 const warningStyles = (theme: Theme) =>
   css({
@@ -138,7 +139,7 @@ const NodeDependencyWarning: FC<NodeDependencyWarningProps> = ({
           variant="contained"
           onClick={handleInstall}
           loading={installing}
-          sx={{ alignSelf: "flex-start", mt: SPACING.micro }}
+          className="nt-web-node-dependency-warning-c94511-sx-1"
         >
           {installing ? "Installing…" : `Install ${runtimeNames}`}
         </EditorButton>

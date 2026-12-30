@@ -1,0 +1,100 @@
+@layer nt.editors {
+  .nt-web-scene-clip-bracket-dc857f-sx-1 {
+    position: relative;
+    width: 100%;
+    height: var(--nt-space-sm);
+    background-color: var(--nt-color-action-disabled);
+  }
+
+  .nt-web-scene-clip-bracket-dc857f-sx-2 {
+    height: 100%;
+    background-color: var(--nt-color-primary);
+    border-radius: inherit;
+  }
+
+  .nt-web-scene-clip-bracket-dc857f-sx-3 {
+    position: absolute;
+    top: 50%;
+    width: var(--nt-space-lg);
+    height: var(--nt-space-lg);
+    border-radius: var(--nt-radius-circle);
+    background-color: var(--nt-color-primary);
+    border: 2px solid;
+    border-color: var(--nt-color-surface);
+    box-sizing: border-box;
+    z-index: var(--nt-z-raised);
+    pointer-events: none;
+  }
+
+  .nt-web-scene-clip-bracket-dc857f-sx-4 {
+    display: grid;
+    white-space: nowrap;
+  }
+
+  .nt-web-scene-clip-bracket-dc857f-sx-5 {
+    grid-area: 1 / 1;
+  }
+
+  .nt-web-scene-clip-bracket-dc857f-sx-6 {
+    padding-top: var(--nt-space-xs);
+    min-width: 0;
+  }
+
+  .nt-web-scene-clip-bracket-dc857f-sx-7 {
+    position: relative;
+    flex-shrink: 0;
+  }
+
+  .nt-web-scene-clip-bracket-dc857f-sx-8 {
+    position: absolute;
+  }
+
+  .nt-web-scene-clip-bracket-dc857f-sx-9 {
+    height: var(--nt-space-xxxl);
+    flex-shrink: 0;
+    min-width: 0;
+  }
+
+  .nt-web-scene-clip-bracket-dc857f-sx-10 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-scene-clip-bracket-dc857f-sx-11 {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .nt-web-scene-clip-bracket-dc857f-sx-12 {
+    white-space: nowrap;
+  }
+
+  .nt-web-scene-clip-bracket-dc857f-sx-13 {
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+
+  .nt-web-scene-clip-bracket-dc857f-sx-14 {
+    align-items: flex-start;
+  }
+
+  .nt-web-scene-clip-bracket-dc857f-sx-15 {
+    opacity: 0;
+    transition: opacity var(--nt-motion-medium) ease;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-scene-clip-bracket-dc857f-sx-15 {
+      transition: none;
+    }
+  }
+  .nt-web-scene-clip-bracket-dc857f-sx-15:focus-visible {
+    opacity: 1;
+  }
+  .scene-clip-group-hint:hover .nt-web-scene-clip-bracket-dc857f-sx-15 {
+    opacity: 1;
+  }
+  @media (pointer: coarse) {
+    .nt-web-scene-clip-bracket-dc857f-sx-15 {
+      opacity: 1;
+    }
+  }
+}

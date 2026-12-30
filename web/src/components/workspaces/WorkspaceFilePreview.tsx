@@ -11,19 +11,7 @@ import type { TFunction } from "i18next";
 import { useQuery } from "@tanstack/react-query";
 
 import { trpcClient } from "../../trpc/client";
-import {
-  AudioPlayback,
-  BORDER_RADIUS,
-  Box,
-  Caption,
-  CollapsibleSection,
-  FlexColumn,
-  FlexRow,
-  ResponsiveImage,
-  SPACING,
-  Text,
-  VideoPlayer
-} from "../ui_primitives";
+import { AudioPlayback, Box, Caption, CollapsibleSection, FlexColumn, FlexRow, ResponsiveImage, SPACING, Text, VideoPlayer } from "../ui_primitives";
 import LazyModel3DViewer from "../asset_viewer/LazyModel3DViewer";
 import ProjectDocumentPreview from "../projects/ProjectDocumentPreview";
 import type { ProjectDocument } from "../projects/projectStatus";
@@ -31,6 +19,7 @@ import { formatDuration } from "../projects/projectStatus";
 import type { Asset } from "../../stores/ApiTypes";
 import { formatFileSize } from "../../utils/formatUtils";
 import { assetOfFile, isDocumentFile } from "./workspaceTreeActions";
+import "./WorkspaceFilePreview.css";
 
 /** Height of the media area. */
 export const FILE_PREVIEW_HEIGHT = 168;
@@ -101,7 +90,7 @@ const Media: React.FC<{ preview: FilePreview }> = ({ preview }) => {
           preferThumbnail
           alt={preview.asset.name}
           fit="contain"
-          sx={{ width: "100%", height: "100%" }}
+          className="nt-web-workspace-file-preview-efa7e7-sx-1"
         />
       );
     case "video":
@@ -117,7 +106,7 @@ const Media: React.FC<{ preview: FilePreview }> = ({ preview }) => {
         <AudioPlayback
           locator={assetLocator(preview.asset)}
           label={preview.asset.name}
-          sx={{ px: SPACING.sm }}
+          className="nt-web-workspace-file-preview-efa7e7-sx-2"
         />
       );
     case "model3d":
@@ -129,7 +118,7 @@ const Media: React.FC<{ preview: FilePreview }> = ({ preview }) => {
           locator={preview.thumbnail}
           alt={preview.document.name}
           fit="contain"
-          sx={{ width: "100%", height: "100%" }}
+          className="nt-web-workspace-file-preview-efa7e7-sx-1"
         />
       ) : (
         <ProjectDocumentPreview document={preview.document} />
@@ -185,7 +174,7 @@ const WorkspaceFilePreview: React.FC<WorkspaceFilePreviewProps> = ({
   return (
     <Box
       data-testid="workspace-file-preview"
-      sx={{ borderTop: 1, borderColor: "divider", flexShrink: 0 }}
+      className="nt-web-workspace-file-preview-efa7e7-sx-3"
     >
       <CollapsibleSection
         title={
@@ -196,22 +185,17 @@ const WorkspaceFilePreview: React.FC<WorkspaceFilePreviewProps> = ({
         defaultOpen
         compact
         iconPosition="end"
-        sx={{ px: SPACING.sm }}
+        className="nt-web-workspace-file-preview-efa7e7-sx-2"
       >
-        <FlexColumn gap={SPACING.sm} sx={{ pb: SPACING.sm }}>
+        <FlexColumn gap={SPACING.sm} className="nt-web-workspace-file-preview-efa7e7-sx-4">
           <FlexRow
             align="center"
             justify="center"
-            sx={{
-              height: `${FILE_PREVIEW_HEIGHT}px`,
-              overflow: "hidden",
-              borderRadius: BORDER_RADIUS.sm,
-              bgcolor: "background.default"
-            }}
+            sx={{ height: `${FILE_PREVIEW_HEIGHT}px` }} className="nt-web-workspace-file-preview-efa7e7-sx-5"
           >
             <Media preview={preview} />
           </FlexRow>
-          <FlexColumn sx={{ minWidth: 0 }}>
+          <FlexColumn className="nt-web-workspace-file-preview-efa7e7-sx-6">
             {detailsOf(preview, path, t).map((line, index) => (
               <Caption
                 key={index}

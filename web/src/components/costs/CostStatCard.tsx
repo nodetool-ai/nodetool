@@ -1,6 +1,7 @@
 import React, { memo } from "react";
 import type { IconComponent } from "@nodetool-ai/ui/icons";
-import { Box, StatCard, BORDER_RADIUS } from "../ui_primitives";
+import { Box, StatCard } from "../ui_primitives";
+import "./CostStatCard.css";
 
 interface CostStatCardProps {
   label: string;
@@ -41,13 +42,7 @@ const CostStatCardInternal: React.FC<CostStatCardProps> = ({
     valueAdornment={
       valueDotColor ? (
         <Box
-          sx={{
-            width: 11,
-            height: 11,
-            borderRadius: BORDER_RADIUS.sm,
-            backgroundColor: valueDotColor,
-            flexShrink: 0
-          }}
+          sx={{ backgroundColor: valueDotColor }} className="nt-web-cost-stat-card-e1e52f-sx-1"
         />
       ) : undefined
     }

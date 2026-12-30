@@ -22,6 +22,7 @@ import {
   GradientStop,
   gradientToCss
 } from "../../stores/ColorPickerStore";
+import "./GradientBuilder.css";
 
 const styles = (theme: Theme) =>
   css({
@@ -327,7 +328,7 @@ const GradientBuilder: React.FC<GradientBuilderProps> = React.memo(({
 
       {gradient.type === "linear" && (
         <FlexRow align="center" gap={1}>
-          <Caption sx={{ minWidth: "50px" }}>
+          <Caption className="nt-web-gradient-builder-30b33e-sx-1">
             {t("i18n-cont-color-07.gradient.angle", {
               angle: new Intl.NumberFormat(i18n.language).format(gradient.angle ?? 90)
             })}
@@ -338,7 +339,7 @@ const GradientBuilder: React.FC<GradientBuilderProps> = React.memo(({
             min={0}
             max={360}
             density="compact"
-            sx={{ flex: 1 }}
+            className="nt-web-gradient-builder-30b33e-sx-2"
           />
         </FlexRow>
       )}
@@ -374,7 +375,7 @@ const GradientBuilder: React.FC<GradientBuilderProps> = React.memo(({
             label={t("i18n-cont-color-07.gradient.color")}
             value={selectedStop.color}
             onChange={handleStopColorInputChange}
-            sx={{ width: "100px" }}
+            className="nt-web-gradient-builder-30b33e-sx-3"
           />
           <NumberField
             size="small"
@@ -384,14 +385,14 @@ const GradientBuilder: React.FC<GradientBuilderProps> = React.memo(({
             min={0}
             max={100}
             unit="%"
-            sx={{ width: "80px" }}
+            className="nt-web-gradient-builder-30b33e-sx-4"
           />
           <Tooltip title={t("i18n-cont-color-07.gradient.useCurrentColor")}>
             <EditorButton
               variant="outlined"
               data-stop-index={selectedStopIndex}
               onClick={handleApplyColorButtonClick}
-              sx={{ minWidth: "auto", px: 1 }}
+              className="nt-web-gradient-builder-30b33e-sx-5"
             >
               {t("i18n-cont-color-07.gradient.apply")}
             </EditorButton>

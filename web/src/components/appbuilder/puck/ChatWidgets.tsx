@@ -19,18 +19,7 @@ import {
   type ChatMessage
 } from "@nodetool-ai/app-runtime";
 
-import {
-  Box,
-  Caption,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  Label,
-  ScrollArea,
-  TextInput,
-  BORDER_RADIUS,
-  SPACING
-} from "../../ui_primitives";
+import { Box, Caption, EditorButton, FlexColumn, FlexRow, Label, ScrollArea, TextInput, SPACING } from "../../ui_primitives";
 import { AppEvent } from "../types";
 import {
   useAppRuntimeContext,
@@ -41,6 +30,7 @@ import {
 import { useWidgetRuntime } from "./useWidgetRuntime";
 import { MarkdownBlock, renderOutputItem, resolveImageSrc } from "./widgets";
 import { isString } from "../../../utils/typePredicates";
+import "./ChatWidgets.css";
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -80,18 +70,11 @@ const Bubble: React.FC<{ message: ChatMessage }> = React.memo(({ message }) => {
     <FlexRow
       fullWidth
       justify={isUser ? "flex-end" : "flex-start"}
-      sx={{ minWidth: 0 }}
+      className="nt-web-chat-widgets-36694d-sx-1"
     >
       <FlexColumn
         gap={SPACING.micro}
-        sx={{
-          maxWidth: "85%",
-          minWidth: 0,
-          px: SPACING.md,
-          py: SPACING.sm,
-          borderRadius: BORDER_RADIUS.md,
-          backgroundColor: isUser ? "action.selected" : "action.hover"
-        }}
+        sx={{ backgroundColor: isUser ? "action.selected" : "action.hover" }} className="nt-web-chat-widgets-36694d-sx-2"
       >
         <Caption color="secondary">
           {message.role === "user" ? t("i18n-next53.appBuilder.chat.roles.user") : message.role === "assistant" ? t("i18n-next53.appBuilder.chat.roles.assistant") : message.role === "system" ? t("i18n-next53.appBuilder.chat.roles.system") : message.role === "tool" ? t("i18n-next53.appBuilder.chat.roles.tool") : message.role}
@@ -193,14 +176,7 @@ export const ChatThreadWidget: React.FC<ChatThreadWidgetProps> = ({
         thin
         maxHeight={maxHeight && maxHeight > 0 ? maxHeight : 360}
         aria-label={label || t("i18n-next53.appBuilder.chat.conversation")}
-        sx={{
-          width: "100%",
-          minHeight: 96,
-          p: SPACING.md,
-          border: "1px solid",
-          borderColor: "divider",
-          borderRadius: BORDER_RADIUS.md
-        }}
+        className="nt-web-chat-widgets-36694d-sx-3"
       >
         {all.length === 0 ? (
           <Caption color="secondary">
@@ -326,7 +302,7 @@ export const ChatComposerWidget: React.FC<ChatComposerWidgetProps> = ({
     <FlexColumn gap={SPACING.xs} fullWidth>
       {label ? <Label>{label}</Label> : null}
       {files.length > 0 ? (
-        <FlexRow gap={SPACING.sm} sx={{ flexWrap: "wrap" }}>
+        <FlexRow gap={SPACING.sm} wrap>
           {files.map((file, index) => {
             const src = resolveImageSrc(file.dataUrl);
             return (
@@ -334,24 +310,14 @@ export const ChatComposerWidget: React.FC<ChatComposerWidgetProps> = ({
                 key={`${file.name}-${index}`}
                 gap={SPACING.xs}
                 align="center"
-                sx={{
-                  px: SPACING.sm,
-                  py: SPACING.micro,
-                  borderRadius: BORDER_RADIUS.md,
-                  backgroundColor: "action.hover"
-                }}
+                className="nt-web-chat-widgets-36694d-sx-4"
               >
                 {src ? (
                   <Box
                     component="img"
                     src={src}
                     alt=""
-                    sx={{
-                      width: 28,
-                      height: 28,
-                      objectFit: "cover",
-                      borderRadius: BORDER_RADIUS.sm
-                    }}
+                    className="nt-web-chat-widgets-36694d-sx-5"
                   />
                 ) : null}
                 <Caption>{file.name}</Caption>
@@ -401,7 +367,7 @@ export const ChatComposerWidget: React.FC<ChatComposerWidgetProps> = ({
               type="file"
               accept="image/*"
               multiple
-              sx={{ display: "none" }}
+              className="nt-web-chat-widgets-36694d-sx-6"
               onChange={(e: React.ChangeEvent<HTMLInputElement>) => {
                 void attach(e.target.files);
                 e.target.value = "";

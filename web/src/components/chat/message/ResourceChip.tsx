@@ -15,6 +15,7 @@ import { parseResourceUri, type ResourceKind, type ResourceUri } from "@nodetool
 import { BORDER_RADIUS, Chip, SPACING, TYPOGRAPHY, getSpacingPx, Tooltip } from "../../ui_primitives";
 import { useResolvedThumbnailUri } from "../../../hooks/useResolvedMediaUri";
 import { canOpenResource, openResource } from "../../../lib/chat/openResource";
+import "./ResourceChip.css";
 
 interface ResourceChipProps {
   uri: string;
@@ -130,20 +131,11 @@ const ResourceChip: React.FC<ResourceChipProps> = ({ uri, label }) => {
           )
         }
         onClick={navigable ? () => { void openResource(ref); } : undefined}
-        sx={{
-          verticalAlign: "middle",
-          maxWidth: "100%",
-          margin: `0 ${getSpacingPx(SPACING.micro)}`,
-          borderRadius: BORDER_RADIUS.pill,
-          fontSize: TYPOGRAPHY.sans.label.fontSize,
-          fontWeight: TYPOGRAPHY.sans.label.fontWeight,
-          cursor: navigable ? "pointer" : "default",
-          "& .MuiChip-icon": {
+        sx={{ fontSize: TYPOGRAPHY.sans.label.fontSize, fontWeight: TYPOGRAPHY.sans.label.fontWeight, cursor: navigable ? "pointer" : "default", "& .MuiChip-icon": {
             marginLeft: getSpacingPx(SPACING.sm),
             marginRight: `-${getSpacingPx(SPACING.micro)}`,
             fontSize: TYPOGRAPHY.sans.body.fontSize
-          }
-        }}
+          } }} className="nt-web-resource-chip-4449b4-sx-1"
       />
     </Tooltip>
   );

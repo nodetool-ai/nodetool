@@ -8,6 +8,7 @@ import {
   FlexRow,
   SPACING
 } from "../../../components/ui_primitives";
+import "./TimelineRoute.css";
 
 export default function TimelineRoute() {
   const { t } = useTranslation();
@@ -40,7 +41,7 @@ export default function TimelineRoute() {
           {t("screen_timeline.route.edit")}
         </EditorButton>
       </FlexRow>
-      <FlexColumn gap={0} sx={{ flex: 1, minHeight: 0 }}>
+      <FlexColumn gap={0} className="nt-web-timeline-route-716bd7-sx-1">
         <TimelineSurface refId={sequenceId} mode={mode} active />
       </FlexColumn>
     </FlexColumn>

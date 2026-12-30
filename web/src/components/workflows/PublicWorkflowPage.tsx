@@ -25,6 +25,7 @@ import {
   usePublicSharedWorkflow
 } from "../../serverState/useWorkflowSharing";
 import { rememberPostLoginReturn } from "../../utils/postLoginReturn";
+import "./PublicWorkflowPage.css";
 
 /** `graphNodeToReactFlowNode` stamps this onto each node; nothing reads it back. */
 const PREVIEW_WORKFLOW_ID = "public-share-preview";
@@ -72,7 +73,7 @@ const PublicWorkflowPage = () => {
 
   if (isLoading) {
     return (
-      <FlexColumn align="center" justify="center" sx={{ height: "100vh" }}>
+      <FlexColumn align="center" justify="center" className="nt-web-public-workflow-page-324676-sx-1">
         <LoadingSpinner text={t("pass3_36.workflows.publicWorkflow.loading")} />
       </FlexColumn>
     );
@@ -84,7 +85,7 @@ const PublicWorkflowPage = () => {
         align="center"
         justify="center"
         gap={SPACING.md}
-        sx={{ height: "100vh", px: SPACING.lg }}
+        className="nt-web-public-workflow-page-324676-sx-2"
       >
         <EmptyState
           variant="error"
@@ -97,16 +98,16 @@ const PublicWorkflowPage = () => {
 
   return (
     <FlexColumn
-      className="public-workflow-page"
+      className="public-workflow-page nt-web-public-workflow-page-324676-sx-3"
       gap={SPACING.md}
-      sx={{ height: "100vh", p: SPACING.lg, boxSizing: "border-box" }}
+     
     >
       <PageHeader
         variant="plain"
         title={workflow.name}
         subtitle={workflow.description || undefined}
         truncateTitle
-        sx={{ justifyContent: "space-between", gap: SPACING.md }}
+        className="nt-web-public-workflow-page-324676-sx-4"
         actions={
           <EditorButton
             variant="contained"
@@ -120,7 +121,7 @@ const PublicWorkflowPage = () => {
           </EditorButton>
         }
       />
-      <FlexColumn sx={{ flex: 1, minHeight: 0 }}>
+      <FlexColumn className="nt-web-public-workflow-page-324676-sx-5">
         <WorkflowGraphPreview
           graph={workflow.graph}
           workflowId={PREVIEW_WORKFLOW_ID}

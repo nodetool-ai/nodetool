@@ -1,0 +1,11 @@
+@layer nt.editors {
+  .nt-web-idea-step-f86020-sx-1 {
+    display: grid;
+    gap: var(--nt-space-xl);
+    align-items: start;
+  }
+
+  .nt-web-idea-step-f86020-sx-2 {
+    width: 100%;
+  }
+}

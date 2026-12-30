@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * GetVariableBody — bespoke body for `nodetool.variable.GetVariable`.
  *
@@ -9,12 +8,9 @@
 
 import React, { memo, useCallback, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { shallow } from "zustand/shallow";
 
-import { SPACING, SelectField, BORDER_RADIUS } from "../../ui_primitives";
+import { SPACING, SelectField } from "../../ui_primitives";
 import type { SelectOption } from "../../ui_primitives";
 import HandleColumn from "../../node/HandleColumn";
 import { NodeOutputs } from "../../node/NodeOutputs";
@@ -31,42 +27,7 @@ import {
 import { ANY_TYPE } from "./variableGraph";
 import { GET_VARIABLE_NODE_TYPE } from "../../../constants/nodeTypes";
 import { isString } from "../../../utils/typePredicates";
-
-const styles = (theme: Theme) =>
-  css({
-    "&.get-variable-body": {
-      position: "relative",
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(SPACING.xs),
-      padding: theme.spacing(SPACING.micro),
-      minHeight: 0
-    },
-    "& > .handle-column": {
-      top: theme.spacing(SPACING.xs),
-      bottom: theme.spacing(SPACING.xs),
-      left: theme.spacing(0)
-    },
-    ".explanation": {
-      flex: "0 0 auto",
-      fontSize: theme.fontSizeSmaller,
-      lineHeight: 1.4,
-      color: theme.vars.palette.text.secondary,
-      padding: `${theme.spacing(SPACING.micro)} ${theme.spacing(SPACING.micro)}`,
-      borderRadius: BORDER_RADIUS.sm
-    },
-    ".picker": { flex: "0 0 auto" },
-    ".empty-hint": {
-      flex: "0 0 auto",
-      fontSize: theme.fontSizeSmaller,
-      lineHeight: 1.4,
-      color: theme.vars.palette.text.secondary,
-      padding: theme.spacing(SPACING.micro)
-    },
-    ".outputs-row": { flex: "0 0 auto" }
-  });
+import "./GetVariableBody.css";
 
 interface GetVariableBodyProps {
   id: string;
@@ -88,9 +49,6 @@ const GetVariableBodyInner: React.FC<GetVariableBodyProps> = ({
   isOutputNode
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
-
   const triggerProperty = useMemo(
     () => (nodeMetadata.properties ?? []).filter((p) => p.name === "trigger"),
     [nodeMetadata.properties]
@@ -152,7 +110,7 @@ const GetVariableBodyInner: React.FC<GetVariableBodyProps> = ({
   );
 
   return (
-    <div css={cssStyles} className="get-variable-body" data-bespoke-body="GetVariable">
+    <div className="get-variable-body nt-web-get-variable-body-ea9281-styles" data-bespoke-body="GetVariable">
       <HandleColumn id={id} properties={triggerProperty} />
 
       <div className="explanation">

@@ -29,6 +29,7 @@ import {
   TextInput,
   ToolbarIconButton
 } from "../../components/ui_primitives";
+import "./DocumentSnapshotsList.css";
 
 export interface SnapshotVersionSummary {
   version: number;
@@ -211,7 +212,7 @@ export const DocumentSnapshotsList = ({
   }, [busy, dialog, onDelete, t]);
 
   return (
-    <FlexColumn fullWidth sx={{ flex: 1, minHeight: 0 }}>
+    <FlexColumn fullWidth className="nt-web-document-snapshots-list-b5cb79-sx-1">
       <PanelHeader
         title={t("documentEditor.versions.title", "Versions")}
         count={sortedVersions.length > 0 ? sortedVersions.length : undefined}
@@ -257,15 +258,10 @@ export const DocumentSnapshotsList = ({
       ) : null}
       <ScrollArea
         thin
-        sx={{
-          flex: 1,
-          minHeight: 0,
-          paddingX: PADDING.compact,
-          paddingY: PADDING.compact
-        }}
+        className="nt-web-document-snapshots-list-b5cb79-sx-2"
       >
         {isLoading ? (
-          <FlexRow justify="center" sx={{ padding: PADDING.comfortable }}>
+          <FlexRow justify="center" padding={PADDING.comfortable}>
             <LoadingSpinner size="small" />
           </FlexRow>
         ) : sortedVersions.length === 0 ? (
@@ -287,7 +283,7 @@ export const DocumentSnapshotsList = ({
                   selected={selected}
                   onClick={() => onSelect(item.version)}
                   onContextMenu={(event) => handleContextMenu(event, item)}
-                  sx={{ flexDirection: "column", alignItems: "flex-start" }}
+                  className="nt-web-document-snapshots-list-b5cb79-sx-3"
                 >
                   <FlexRow gap={GAP.tight} align="center">
                     <Text size="small" weight={500}>

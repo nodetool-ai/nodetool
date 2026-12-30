@@ -1,0 +1,27 @@
+@layer nt.editors {
+  .nt-web-game-inspector3-d-859b91-sx-1 {
+    min-height: 0;
+    padding-inline: var(--nt-space-lg);
+  }
+
+  .nt-web-game-inspector3-d-859b91-sx-2 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-game-inspector3-d-859b91-sx-3 {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .nt-web-game-inspector3-d-859b91-sx-4 {
+    min-height: var(--nt-control-height-sm);
+  }
+
+  .nt-web-game-inspector3-d-859b91-sx-5 {
+    margin-bottom: 0;
+    flex: 1;
+    min-width: 0;
+    color: var(--nt-color-text);
+  }
+}

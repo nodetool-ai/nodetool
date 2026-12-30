@@ -1,0 +1,7 @@
+@layer nt.editors {
+  .nt-web-array-view-e2e2a1-sx-1 {
+    padding: var(--nt-space-md);
+    margin-block: var(--nt-space-xs);
+    font-family: var(--nt-font-mono);
+  }
+}

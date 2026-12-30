@@ -1,9 +1,10 @@
 /** @jsxImportSource @emotion/react */
 import React, { Suspense, lazy, memo } from "react";
 import { useTranslation } from "react-i18next";
-import { LoadingSpinner, FlexRow, BORDER_RADIUS } from "../../ui_primitives";
+import { LoadingSpinner, FlexRow } from "../../ui_primitives";
 import type { PlotlyConfig } from "../../../stores/ApiTypes";
 import type { Data, Layout, Config, Frame } from "plotly.js";
+import "./PlotlyRenderer.css";
 
 const PlotlyPlot = lazy(() => import("./PlotlyChart"));
 
@@ -27,10 +28,7 @@ const PlotlyRenderer: React.FC<PlotlyRendererProps> = ({ config }) => {
           fullHeight
           align="center"
           justify="center"
-          sx={{
-            bgcolor: "action.hover",
-            borderRadius: BORDER_RADIUS.xs
-          }}
+          className="nt-web-plotly-renderer-30a1b5-sx-1"
         >
           <LoadingSpinner size="small" />
         </FlexRow>

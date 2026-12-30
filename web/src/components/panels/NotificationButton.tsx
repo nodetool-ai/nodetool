@@ -1,40 +1,13 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 
 import React, { useCallback, useMemo, useState } from "react";
-import {
-  Popover,
-  getSpacingPx,
-  SPACING,
-  EmptyState,
-  CopyButton,
-  EditorButton,
-  FlexRow,
-  Text,
-  Caption,
-  CountBadge,
-  ToolbarIconButton,
-  Box,
-  MOTION,
-  BORDER_RADIUS
-} from "../ui_primitives";
+import { Popover, SPACING, EmptyState, CopyButton, EditorButton, FlexRow, Text, Caption, CountBadge, ToolbarIconButton, Box, BORDER_RADIUS } from "../ui_primitives";
 import { NotificationsIcon } from "@nodetool-ai/ui/icons";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { useTheme } from "@mui/material/styles";
 import { useShallow } from "zustand/react/shallow";
 import ReportBugButton from "../support/ReportBugButton";
 import { useTranslation } from "react-i18next";
-
-const popoverStyles = css({
-  paddingRight: "4em",
-  marginTop: getSpacingPx(SPACING.xxxl),
-  "& .copy-button": {
-    position: "absolute",
-    opacity: 0.8,
-    top: "6px",
-    right: "0px"
-  }
-});
+import "./NotificationButton.css";
 
 /**
  * Generate an accessible ARIA label for the notification button.
@@ -96,33 +69,21 @@ const NotificationButton: React.FC = React.memo(() => {
         />
       </CountBadge>
       <Popover
-        css={popoverStyles}
-        className="notification-popover"
+       
+        className="notification-popover nt-web-notification-button-cdf921-popover-styles"
         open={Boolean(notificationAnchor)}
         anchorEl={notificationAnchor}
         onClose={handleNotificationClose}
         placement="bottom-right"
       >
         <Box
-          className="notification-container"
+          className="notification-container nt-web-notification-button-cdf921-sx-1"
           role="region"
           aria-label={t("batch2_3.notifications.title")}
-          sx={{
-            p: 3,
-            width: "600px",
-            // The popover paper stops 16px short of each screen edge, so on a
-            // phone the list shrinks to fit instead of running off screen.
-            maxWidth: "100%",
-            maxHeight: "600px",
-            overflow: "auto",
-            "&::-webkit-scrollbar": {
-              width: "6px"
-            },
-            "&::-webkit-scrollbar-thumb": {
+          sx={{ "&::-webkit-scrollbar-thumb": {
               backgroundColor: theme.vars.palette.grey[600],
               borderRadius: BORDER_RADIUS.sm
-            }
-          }}
+            } }}
         >
           {notifications.length === 0 ? (
             <EmptyState
@@ -136,14 +97,9 @@ const NotificationButton: React.FC = React.memo(() => {
                 <Box
                   key={notification.id}
                   role="listitem"
-                  className={`notification-item notification-type-${notification.type}`}
+                  className={`notification-item notification-type-${notification.type} nt-web-notification-button-cdf921-sx-2`}
                   aria-label={`${notification.type} notification: ${notification.content}`}
-                  sx={{
-                    p: 2,
-                    mb: 1.5,
-                    borderRadius: BORDER_RADIUS.md,
-                    backgroundColor: theme.vars.palette.background.paper,
-                    borderLeft: `3px solid ${
+                  sx={{ backgroundColor: theme.vars.palette.background.paper, borderLeft: `3px solid ${
                       notification.type === "error"
                         ? theme.vars.palette.error.main
                         : notification.type === "warning"
@@ -153,31 +109,20 @@ const NotificationButton: React.FC = React.memo(() => {
                         : notification.type === "info"
                         ? theme.vars.palette.info.main
                         : theme.vars.palette.grey[600]
-                    }`,
-                    transition: MOTION.all,
-                    position: "relative",
-                    "&:hover": {
+                    }`, "&:hover": {
                       backgroundColor: theme.vars.palette.action.hover
-                    }
-                  }}
+                    } }}
                 >
                 <Text
                   size="small"
-                  className="notification-content"
-                  sx={{
-                    lineHeight: 1.5,
-                    wordWrap: "break-word",
-                    pr: 3
-                  }}
+                  className="notification-content nt-web-notification-button-cdf921-sx-3"
+                 
                 >
                   {notification.content}
                 </Text>
                   <Caption
-                    className="notification-timestamp"
-                    sx={{
-                      display: "block",
-                      mt: 0.5
-                    }}
+                    className="notification-timestamp nt-web-notification-button-cdf921-sx-4"
+                   
                   >
                     {notification.timestamp.toLocaleString()}
                   </Caption>
@@ -187,7 +132,7 @@ const NotificationButton: React.FC = React.memo(() => {
                     tooltip={t("batch2_3.notifications.copy")}
                   />
                   {(notification.action || notification.type === "error") && (
-                    <FlexRow align="center" gap={SPACING.xs} wrap sx={{ mt: SPACING.xs }}>
+                    <FlexRow align="center" gap={SPACING.xs} wrap className="nt-web-notification-button-cdf921-sx-5">
                       {notification.action && (
                         <EditorButton
                           size="small"

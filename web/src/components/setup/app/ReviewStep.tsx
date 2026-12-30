@@ -34,6 +34,7 @@ import {
   renameWidget,
   widgetTypeLabel
 } from "./appSetupModel";
+import "./ReviewStep.css";
 
 export interface AppReviewStepProps {
   spec: AppSpec;
@@ -216,7 +217,7 @@ const ReviewStepInternal: React.FC<AppReviewStepProps> = ({
           <Caption color="secondary" component="p">
             {t("appSetup.review.testsDescription")}
           </Caption>
-          <FlexColumn component="ul" gap={GAP.tight} sx={{ margin: 0 }}>
+          <FlexColumn component="ul" gap={GAP.tight} className="nt-web-review-step-82d5db-sx-1">
             {spec.interactions.map((interaction) => (
               <Text key={interaction.name} size="normal" component="li">
                 {describeInteraction(spec, interaction, t, i18n.language)}

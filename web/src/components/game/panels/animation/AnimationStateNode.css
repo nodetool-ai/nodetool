@@ -1,0 +1,33 @@
+@layer nt.editors {
+  .nt-web-animation-state-node-99158e-sx-1 {
+    overflow: hidden;
+    transition: border-color var(--nt-motion-normal) ease, box-shadow var(--nt-motion-normal) ease;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-animation-state-node-99158e-sx-1 {
+      transition: none;
+    }
+  }
+
+  .nt-web-animation-state-node-99158e-sx-2 {
+    padding-inline: var(--nt-space-md);
+    padding-block: var(--nt-space-xs);
+  }
+
+  .nt-web-animation-state-node-99158e-sx-3 {
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    font-family: var(--nt-font-mono);
+    line-height: 1.35;
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-animation-state-node-99158e-sx-4 {
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-sans);
+    line-height: 1.4;
+    color: var(--nt-color-text-secondary);
+  }
+}

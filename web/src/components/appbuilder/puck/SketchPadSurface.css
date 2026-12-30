@@ -1,0 +1,29 @@
+@layer nt.editors {
+  .nt-web-sketch-pad-surface-b14e29-sx-1 {
+    flex-wrap: wrap;
+    padding-inline: var(--nt-space-sm);
+    padding-block: var(--nt-space-xs);
+    border-bottom: 1px solid;
+    border-color: var(--nt-color-divider);
+  }
+
+  .nt-web-sketch-pad-surface-b14e29-sx-2 {
+    margin-inline: var(--nt-space-sm);
+  }
+
+  .nt-web-sketch-pad-surface-b14e29-sx-3 {
+    margin-left: auto;
+  }
+
+  .nt-web-sketch-pad-surface-b14e29-sx-4 {
+    border: 1px solid;
+    border-color: var(--nt-color-divider);
+    border-radius: var(--nt-radius-md);
+    overflow: hidden;
+  }
+
+  .nt-web-sketch-pad-surface-b14e29-sx-5 {
+    position: relative;
+    width: 100%;
+  }
+}

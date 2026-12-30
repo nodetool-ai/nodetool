@@ -1,0 +1,27 @@
+@layer nt.editors {
+  .nt-web-studio-script-page-9aa16d-sx-1 {
+    margin: var(--nt-space-md);
+  }
+
+  .nt-web-studio-script-page-9aa16d-sx-2 {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+  }
+
+  .nt-web-studio-script-page-9aa16d-sx-3 {
+    width: 320px;
+    flex-shrink: 0;
+    min-height: 0;
+  }
+
+  .nt-web-studio-script-page-9aa16d-sx-4 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-studio-script-page-9aa16d-sx-5 {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+}

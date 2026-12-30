@@ -10,6 +10,7 @@ import { useCallback, useState, memo } from "react";
 import { useTranslation } from "react-i18next";
 import { TypeMetadata } from "../../stores/ApiTypes";
 import { validateIdentifierName } from "../../utils/identifierValidation";
+import "./AddDynamicOutputDialog.css";
 
 interface AddDynamicOutputDialogProps {
   open: boolean;
@@ -94,9 +95,9 @@ const AddDynamicOutputDialog: React.FC<AddDynamicOutputDialogProps> = ({
           }}
           errorMessage={nameError}
           helperText={t("screen_nodes.cannotStartWithNumber")}
-          sx={{ flex: 1 }}
+          className="nt-web-add-dynamic-output-dialog-2fb63b-sx-1"
         />
-        <Box sx={{ width: 140, flexShrink: 0 }}>
+        <Box className="nt-web-add-dynamic-output-dialog-2fb63b-sx-2">
           <SelectField
             label={t("screen_nodes.type")}
             size="small"

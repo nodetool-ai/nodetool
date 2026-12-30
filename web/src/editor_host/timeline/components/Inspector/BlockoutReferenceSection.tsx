@@ -41,6 +41,7 @@ import {
   VideoPlayer
 } from "../../../../components/ui_primitives";
 import { InspectorRow, InspectorSelect } from "@nodetool-ai/timeline-editor/inspector";
+import "./BlockoutReferenceSection.css";
 
 /** The picker value of a clip linked to no shot. */
 const NO_SHOT = "";
@@ -168,7 +169,7 @@ export const BlockoutReferenceSection: React.FC<BlockoutReferenceSectionProps> =
             disabled={rendering}
           />
         </InspectorRow>
-        <FlexColumn gap={SPACING.xs} sx={{ px: SPACING.xs, minWidth: 0 }}>
+        <FlexColumn gap={SPACING.xs} className="nt-web-blockout-reference-section-361918-sx-1">
           <FlexRow gap={SPACING.sm} wrap align="center">
             <Button
               size="small"

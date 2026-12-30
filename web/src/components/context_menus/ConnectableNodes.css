@@ -1,0 +1,7 @@
+@layer nt.editors {
+  .nt-web-connectable-nodes-573581-sx-1 {
+    padding: var(--nt-space-lg);
+    text-align: center;
+    color: var(--nt-color-text-secondary);
+  }
+}

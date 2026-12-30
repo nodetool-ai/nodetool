@@ -10,19 +10,7 @@ import { useTranslation } from "react-i18next";
 import { shallow } from "zustand/shallow";
 
 import { useVirtualizer } from "@tanstack/react-virtual";
-import {
-  Divider,
-  Text,
-  ToolbarIconButton,
-  Box,
-  ContextMenu,
-  BORDER_RADIUS,
-  SPACING,
-  getSpacingPx,
-  InputAdornment,
-  TextField,
-  ICON_SIZE
-} from "../ui_primitives";
+import { Divider, Text, ToolbarIconButton, Box, ContextMenu, BORDER_RADIUS, SPACING, getSpacingPx, InputAdornment, TextField } from "../ui_primitives";
 import { useTheme } from "@mui/material/styles";
 import { PushPinIcon, InputIcon, EditNoteIcon, AutoAwesomeIcon, SearchIcon, ClearIcon } from "@nodetool-ai/ui/icons";
 import useContextMenuStore from "../../stores/ContextMenuStore";
@@ -41,6 +29,7 @@ import { useAutoFocusEnabled } from "../../hooks/useAutoFocusEnabled";
 import { useCodeGenFromHandle } from "../../hooks/useCodeGenFromHandle";
 import { isNumber } from "../../utils/typePredicates";
 import ContextMenuItem from "./ContextMenuItem";
+import "./InputContextMenu.css";
 
 const NODE_ROW_HEIGHT = 28;
 
@@ -881,7 +870,7 @@ const InputContextMenu: React.FC = () => {
       minWidth="320px"
       transitionDuration={200}
     >
-      <Box sx={{ px: 1, py: 0.5 }}>
+      <Box className="nt-web-input-context-menu-0d1495-sx-1">
         <TextField
           inputRef={searchInputRef}
           size="small"
@@ -918,7 +907,7 @@ const InputContextMenu: React.FC = () => {
               startAdornment: (
                 <InputAdornment position="start">
                   <SearchIcon
-                    sx={{ color: "action.disabled", fontSize: ICON_SIZE.sm }}
+                    className="nt-web-input-context-menu-0d1495-sx-2"
                   />
                 </InputAdornment>
               ),
@@ -992,14 +981,7 @@ const InputContextMenu: React.FC = () => {
       {showStaticActions && <Divider />}
       <Box
         ref={scrollRef}
-        sx={{
-          maxHeight: 360,
-          minHeight: rankedConnectableNodes.length === 0 ? 80 : 160,
-          overflowX: "hidden",
-          overflowY: "auto",
-          px: 0,
-          "& .node-item-container": { py: 0 },
-          "& .node": {
+        sx={{ minHeight: rankedConnectableNodes.length === 0 ? 80 : 160, "& .node": {
             margin: `0 ${getSpacingPx(SPACING.xs)}`,
             padding: `0 ${getSpacingPx(SPACING.micro)}`,
             borderRadius: BORDER_RADIUS.sm,
@@ -1013,22 +995,17 @@ const InputContextMenu: React.FC = () => {
               width: "12px",
               height: "12px"
             }
-          }
-        }}
+          } }} className="nt-web-input-context-menu-0d1495-sx-3"
       >
         {rankedConnectableNodes.length === 0 ? (
-          <Box sx={{ p: 2, textAlign: "center", color: "text.secondary" }}>
+          <Box className="nt-web-input-context-menu-0d1495-sx-4">
             <Text size="small">
                 {t("screen_editor.noNodesMatch", { query: searchTerm })}
             </Text>
           </Box>
         ) : (
           <Box
-            sx={{
-              height: virtualizer.getTotalSize(),
-              position: "relative",
-              width: "100%"
-            }}
+            sx={{ height: virtualizer.getTotalSize() }} className="nt-web-input-context-menu-0d1495-sx-5"
           >
             {virtualizer.getVirtualItems().map((virtualItem) => {
               const nodeMetadata = rankedConnectableNodes[virtualItem.index];

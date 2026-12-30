@@ -17,6 +17,7 @@ import { CloseButton, Text } from "../ui_primitives";
 import CompositorEditor, {
   type CompositorEditorProps
 } from "./CompositorEditor";
+import "./CompositorEditorModal.css";
 
 interface CompositorEditorModalProps extends CompositorEditorProps {
   open: boolean;
@@ -66,7 +67,7 @@ const CompositorEditorModalInner: React.FC<CompositorEditorModalProps> = ({
   return ReactDOM.createPortal(
     <div css={cssStyles} className="compositor-modal">
       <div className="compositor-modal-header">
-        <Text sx={{ fontWeight: 500, mr: "auto" }}>{title ?? t("screen_sketch.compositor.title")}</Text>
+        <Text className="nt-web-compositor-editor-modal-baf388-sx-1">{title ?? t("screen_sketch.compositor.title")}</Text>
         <CloseButton onClick={onClose} tooltip={t("screen_sketch.compositor.closeEditor")} />
       </div>
       <div className="compositor-modal-body">

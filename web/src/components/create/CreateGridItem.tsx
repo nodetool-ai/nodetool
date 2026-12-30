@@ -45,6 +45,7 @@ import {
   canUseFeedItem
 } from "./createActions";
 import { canRetake, isRejectedKeyError, type CreateFeedItem } from "./createFeed";
+import "./CreateGridItem.css";
 
 /**
  * The pill behind a compact tile's prompt and buttons, so they read on a
@@ -214,7 +215,7 @@ const CreateGridItem = memo(function CreateGridItem({
         aria-label={opens ? t("create_view.item.open", { title }) : undefined}
         onClick={opens ? handleOpen : undefined}
         onKeyDown={opens ? handleKeyDown : undefined}
-        sx={{ position: "relative", cursor: opens ? "pointer" : "default" }}
+        sx={{ cursor: opens ? "pointer" : "default" }} className="nt-web-create-grid-item-7e7f5e-sx-1"
       >
         <MediaThumbnail
           {...(item.asset
@@ -340,14 +341,14 @@ const CreateGridItem = memo(function CreateGridItem({
         {running && <MagicGenerationFill borderRadius={BORDER_RADIUS.md} />}
       </Box>
       {!compact && (
-      <FlexColumn sx={{ minWidth: 0, px: SPACING.micro }}>
+      <FlexColumn className="nt-web-create-grid-item-7e7f5e-sx-2">
         <Text size="small" weight={500} truncate>
           {title}
         </Text>
         {item.status === "failed" && item.error ? (
           <FlexColumn gap={SPACING.micro} align="flex-start">
             <Tooltip title={item.error}>
-              <Caption color="error" noWrap sx={{ maxWidth: "100%" }}>
+              <Caption color="error" noWrap className="nt-web-create-grid-item-7e7f5e-sx-3">
                 {isRejectedKeyError(item.error)
                   ? t("create_view.item.keyRejected")
                   : item.error}
@@ -375,7 +376,7 @@ const CreateGridItem = memo(function CreateGridItem({
       </FlexColumn>
       )}
       {!compact && (done || canRetake(item) || canUseFeedItem(item)) && (
-        <FlexRow gap={SPACING.xs} align="center" sx={{ px: SPACING.micro }}>
+        <FlexRow gap={SPACING.xs} align="center" className="nt-web-create-grid-item-7e7f5e-sx-4">
           {canUseFeedItem(item) && (
             <EditorButton
               size="small"

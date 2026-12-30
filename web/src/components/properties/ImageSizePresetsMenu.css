@@ -1,0 +1,12 @@
+@layer nt.editors {
+  .nt-web-image-size-presets-menu-94b519-sx-1 {
+    padding: var(--nt-space-xs);
+    position: sticky;
+    top: 0;
+    z-index: var(--nt-z-sticky);
+    border-bottom: 1px solid;
+    border-color: var(--nt-color-divider);
+    height: 48px;
+    box-sizing: border-box;
+  }
+}

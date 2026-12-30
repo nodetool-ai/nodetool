@@ -25,24 +25,8 @@ import { ArrowUpwardIcon, AutoAwesomeOutlinedIcon } from "@nodetool-ai/ui/icons"
 
 import { useDocumentTextAssist } from "./useDocumentTextAssist";
 import ErrorBanner from "../../components/support/ErrorBanner";
-import {
-  BORDER_RADIUS,
-  Box,
-  Caption,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  GAP,
-  PADDING,
-  Popover,
-  SHADOW,
-  ScrollArea,
-  Text,
-  TextInput,
-  ThinkingIndicator,
-  ToolbarIconButton,
-  Z_INDEX
-} from "../../components/ui_primitives";
+import { Box, Caption, EditorButton, FlexColumn, FlexRow, GAP, PADDING, Popover, ScrollArea, Text, TextInput, ThinkingIndicator, ToolbarIconButton } from "../../components/ui_primitives";
+import "./DocumentSelectionAssistPlugin.css";
 
 const PANEL_WIDTH = 400;
 const RESULT_MAX_HEIGHT = 260;
@@ -570,19 +554,7 @@ export function DocumentSelectionAssistPlugin({
               event.preventDefault();
               event.stopPropagation();
             }}
-            sx={{
-              position: "fixed",
-              top: trigger.triggerAnchor.top,
-              left: trigger.triggerAnchor.left,
-              zIndex: Z_INDEX.overlay,
-              display: "inline-flex",
-              alignItems: "center",
-              padding: PADDING.micro,
-              borderRadius: BORDER_RADIUS.md,
-              backgroundColor: theme.vars.palette.Paper.overlay,
-              border: `1px solid ${theme.vars.palette.divider}`,
-              boxShadow: SHADOW(theme).md
-            }}
+            sx={{ top: trigger.triggerAnchor.top, left: trigger.triggerAnchor.left, backgroundColor: theme.vars.palette.Paper.overlay, border: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-document-selection-assist-plugin-3762c0-sx-1"
           >
             <ToolbarIconButton
               icon={<AutoAwesomeOutlinedIcon fontSize="small" />}
@@ -616,7 +588,7 @@ export function DocumentSelectionAssistPlugin({
         paperSx={{ width: PANEL_WIDTH, marginTop: GAP.normal }}
       >
         {session && (
-          <FlexColumn gap={GAP.normal} sx={{ padding: PADDING.normal }}>
+          <FlexColumn gap={GAP.normal} padding={PADDING.normal}>
             <Text size="small" color="secondary" lineClamp={2}>
               {session.text}
             </Text>
@@ -624,11 +596,7 @@ export function DocumentSelectionAssistPlugin({
               <ScrollArea
                 thin
                 maxHeight={RESULT_MAX_HEIGHT}
-                sx={{
-                  backgroundColor: "action.hover",
-                  borderRadius: BORDER_RADIUS.md,
-                  padding: PADDING.compact
-                }}
+                className="nt-web-document-selection-assist-plugin-3762c0-sx-2"
               >
                 <FlexColumn gap={GAP.tight}>
                   <Caption color="secondary">
@@ -657,7 +625,7 @@ export function DocumentSelectionAssistPlugin({
                   ) : (
                     <Text
                       size="small"
-                      sx={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+                      className="nt-web-document-selection-assist-plugin-3762c0-sx-3"
                     >
                       {reply.text}
                     </Text>

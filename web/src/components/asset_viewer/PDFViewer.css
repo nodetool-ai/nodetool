@@ -1,0 +1,32 @@
+@layer nt.editors {
+  .nt-web-pdfviewer-936462-sx-1 {
+    height: calc(100% - 120px);
+    margin-top: var(--nt-space-xl);
+    position: relative;
+  }
+
+  .nt-web-pdfviewer-936462-sx-2 {
+    flex: 1;
+    overflow: hidden;
+    padding-right: calc(var(--nt-space-xs) * 12.5);
+    background-color: transparent;
+  }
+
+  .nt-web-pdfviewer-936462-sx-3 {
+    position: sticky;
+    bottom: 1em;
+    padding: var(--nt-space-lg) var(--nt-space-xl);
+    border-radius: var(--nt-radius-sm);
+    z-index: var(--nt-z-sticky);
+    min-width: 200px;
+    user-select: none;
+  }
+
+  .nt-web-pdfviewer-936462-sx-4 {
+    position: absolute;
+    right: var(--nt-space-md);
+    top: var(--nt-space-xl);
+    height: calc(100% - 85px);
+    padding: var(--nt-space-xl) 0;
+  }
+}

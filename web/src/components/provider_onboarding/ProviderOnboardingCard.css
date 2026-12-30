@@ -1,0 +1,57 @@
+@layer nt.editors {
+  .nt-web-provider-onboarding-card-e1643e-sx-1 {
+    display: flex;
+    flex-direction: column;
+    border-radius: 0;
+  }
+  .nt-web-provider-onboarding-card-e1643e-sx-1:last-child {
+    border-bottom: 0;
+  }
+
+  .nt-web-provider-onboarding-card-e1643e-sx-2 {
+    flex: 1 1 180px;
+    min-width: 0;
+  }
+
+  .nt-web-provider-onboarding-card-e1643e-sx-3 {
+    line-height: 1.5;
+  }
+
+  .nt-web-provider-onboarding-card-e1643e-sx-4 {
+    margin-left: auto;
+  }
+
+  .nt-web-provider-onboarding-card-e1643e-sx-5 {
+    font-size: 1.2em;
+  }
+
+  .nt-web-provider-onboarding-card-e1643e-sx-6 {
+    transition: transform var(--nt-motion-fast) ease;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-provider-onboarding-card-e1643e-sx-6 {
+      transition: none;
+    }
+  }
+
+  .nt-web-provider-onboarding-card-e1643e-sx-7 {
+    padding-top: var(--nt-space-lg);
+  }
+
+  .nt-web-provider-onboarding-card-e1643e-sx-8 {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .nt-web-provider-onboarding-card-e1643e-sx-9 {
+    margin-top: var(--nt-space-xs);
+  }
+
+  .nt-web-provider-onboarding-card-e1643e-sx-10 {
+    max-width: 560px;
+  }
+
+  .nt-web-provider-onboarding-card-e1643e-sx-11 {
+    margin-top: var(--nt-space-md);
+  }
+}

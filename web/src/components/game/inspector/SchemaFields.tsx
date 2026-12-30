@@ -12,6 +12,7 @@ import { AddButton, FieldGroup, RowAction } from "./InspectorParts";
 import type { FieldSchema } from "./schemaForm";
 import { schemaDefault, schemaVariant } from "./schemaForm";
 import type { GameComponentEditorProps, GameComponentEditors } from "./componentEditors";
+import "./SchemaFields.css";
 
 interface SchemaFieldsProps {
   schema: FieldSchema;
@@ -158,7 +159,7 @@ function NumberField({ label, value, schema, degrees, error, axis, trailing, onC
   }} />;
   const message = invalid ? t("game.inspector.errors.outOfRange") : error;
   if (axis) {
-    return <FlexColumn gap={SPACING.micro} sx={{ flex: 1, minWidth: 0 }}>{control}{message && <FieldError>{message}</FieldError>}</FlexColumn>;
+    return <FlexColumn gap={SPACING.micro} className="nt-web-schema-fields-891ce4-sx-1">{control}{message && <FieldError>{message}</FieldError>}</FlexColumn>;
   }
   return <FieldRow label={label} error={message} trailing={trailing}>{control}</FieldRow>;
 }
@@ -167,7 +168,7 @@ function BooleanField({ label, value, error, trailing, onChange }: { label: stri
   const id = useId();
   return <FieldRow label={label} htmlFor={id} error={error} trailing={trailing}>
     <Checkbox compact size="small" id={id} checked={value} onChange={(_event, checked) => onChange(checked)} sx={{ ml: -SPACING.micro }} />
-    <Box sx={{ flex: 1 }} />
+    <Box className="nt-web-schema-fields-891ce4-sx-2" />
   </FieldRow>;
 }
 
@@ -387,11 +388,11 @@ export default function SchemaFields({ schema, value, onChange, path = "", issue
   }
   if ((path.endsWith("collider2d.category") || path.endsWith("collider2d.mask") || path.endsWith("collider3d.category") || path.endsWith("collider3d.mask")) && typeof value === "number") {
     return <FlexColumn gap={SPACING.xs} sx={FIELD_WIDTH}>
-      <FlexRow align="center" sx={{ minHeight: CONTROL.height.xs }}>
-        <Label component="span" sx={{ mb: 0, flex: 1 }}>{path.endsWith("category") ? t("game.inspector.fields.category") : t("game.inspector.fields.mask")}</Label>
+      <FlexRow align="center" className="nt-web-schema-fields-891ce4-sx-3">
+        <Label component="span" className="nt-web-schema-fields-891ce4-sx-4">{path.endsWith("category") ? t("game.inspector.fields.category") : t("game.inspector.fields.mask")}</Label>
         {trailing}
       </FlexRow>
-      <Box sx={{ display: "grid", gridTemplateColumns: `repeat(auto-fill, minmax(${CONTROL.height.xl + CONTROL.height.xs}px, 1fr))`, columnGap: SPACING.xs }}>
+      <Box className="nt-web-schema-fields-891ce4-sx-5">
         {Array.from({ length: path.includes("collider3d") ? 16 : 32 }, (_, bit) => <Checkbox key={bit} compact size="small" label={collisionLayers?.[bit] ?? String(bit + 1)}
           checked={((value >>> bit) & 1) === 1} onChange={() => onChange(((value ^ (1 << bit)) >>> 0))}
           title={t("game.inspector.accessibility.bit", { bit: bit + 1 })} />)}

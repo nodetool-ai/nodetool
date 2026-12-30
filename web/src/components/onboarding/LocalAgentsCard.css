@@ -1,0 +1,28 @@
+@layer nt.editors {
+  .nt-web-local-agents-card-23e440-sx-1 {
+    list-style: none;
+  }
+
+  .nt-web-local-agents-card-23e440-sx-2 {
+    min-width: 0;
+  }
+
+  .nt-web-local-agents-card-23e440-sx-3 {
+    width: 100%;
+    padding: var(--nt-space-lg);
+    border: 1px solid;
+    border-color: var(--nt-color-divider);
+    border-radius: var(--nt-radius-lg);
+    background-color: var(--nt-color-surface);
+  }
+
+  .nt-web-local-agents-card-23e440-sx-4 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-local-agents-card-23e440-sx-5 {
+    margin: 0;
+    padding: 0;
+  }
+}

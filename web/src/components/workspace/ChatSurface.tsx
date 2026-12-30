@@ -24,6 +24,7 @@ import { useContextCommands } from "../../hooks/useContextCommands";
 import type { ContextCommand } from "../../stores/CommandMenuStore";
 import DocumentLoadStatus from "./DocumentLoadStatus";
 import { buildUiContext, type BuildUiContextOptions } from "../../lib/chat/uiContext";
+import "./ChatSurface.css";
 
 const whenChatStoreHydrated = (): Promise<void> => {
   const persistApi = useGlobalChatStore.persist;
@@ -269,7 +270,7 @@ const ChatSurface = ({ refId, active }: ChatSurfaceProps) => {
   useContextCommands("Chat", menuCommands, active);
 
   return (
-    <FlexColumn fullWidth fullHeight sx={{ minHeight: 0, overflow: "hidden" }}>
+    <FlexColumn fullWidth fullHeight className="nt-web-chat-surface-b83c78-sx-1">
       <ChatView
         threadId={refId}
         status={(() => {

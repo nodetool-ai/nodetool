@@ -21,6 +21,7 @@ import {
 import AssetAgentPanel from "./AssetAgentPanel";
 import DocumentLoadStatus from "./DocumentLoadStatus";
 import { WithDocumentBar, useDocumentBarHost } from "./documentBarParts";
+import "./AudioSurface.css";
 
 const ASSISTANT_WIDTH = 340;
 
@@ -82,16 +83,11 @@ const AudioSurface = ({ refId, mode, active, tab }: AudioSurfaceProps) => {
     <>
       {editorOpened && (
         <FlexColumn
-          sx={{
-            width: "100%",
-            height: "100%",
-            minHeight: 0,
-            display: mode === "edit" ? "flex" : "none"
-          }}
+          sx={{ display: mode === "edit" ? "flex" : "none" }} className="nt-web-audio-surface-4c07bc-sx-1"
         >
           {barHost}
-          <FlexRow sx={{ flex: 1, minHeight: 0 }}>
-            <Box sx={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+          <FlexRow className="nt-web-audio-surface-4c07bc-sx-2">
+            <Box className="nt-web-audio-surface-4c07bc-sx-3">
               <AudioSampleEditor
                 asset={asset}
                 active={active && mode === "edit"}
@@ -107,7 +103,7 @@ const AudioSurface = ({ refId, mode, active, tab }: AudioSurfaceProps) => {
               >
                 <FlexColumn
                   fullWidth
-                  sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}
+                  className="nt-web-audio-surface-4c07bc-sx-4"
                 >
                   <AssetAgentPanel
                     type="audio"

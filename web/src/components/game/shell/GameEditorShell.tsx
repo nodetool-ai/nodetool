@@ -24,6 +24,7 @@ import { useGameExport } from "./useGameExport";
 import type { GameExportTarget } from "../../../utils/gameExportZip";
 import { useGameExecutableBuild } from "./useGameExecutableBuild";
 import { isElectron, isLocalhost } from "../../../lib/env";
+import "./GameEditorShell.css";
 
 /** Compiling runs cargo on the server's machine, which is this computer only in the desktop app or a local server. */
 const CAN_BUILD_EXECUTABLE = isElectron || isLocalhost;
@@ -57,9 +58,9 @@ interface GameEditorShellProps {
  * document bar, so the tab keeps its title and View/Edit while it waits.
  */
 export const withGameDocumentBar = (documentBar: DocumentBarRender | undefined, node: ReactNode): ReactNode =>
-  documentBar ? <FlexColumn sx={{ flex: 1, minHeight: 0 }}>
+  documentBar ? <FlexColumn className="nt-web-game-editor-shell-48c19c-sx-1">
     {documentBar({})}
-    <FlexColumn sx={{ flex: 1, minHeight: 0, position: "relative" }}>{node}</FlexColumn>
+    <FlexColumn className="nt-web-game-editor-shell-48c19c-sx-2">{node}</FlexColumn>
   </FlexColumn> : node;
 
 export default function GameEditorShell({ dimension, toolbar, status, panels, layoutStore, registry = gamePanelRegistry,
@@ -127,23 +128,23 @@ export default function GameEditorShell({ dimension, toolbar, status, panels, la
       onExport={exportGame ? exporter.run : undefined} exporting={exporter.exporting !== null}
       onBuildExecutable={canBuildExecutable && !executable.building ? executable.run : undefined}
       layoutMenu={<DockLayoutMenu store={layoutStore} panels={registrations.filter((entry) => views.some((view) => view.id === entry.id))} />} />
-    {exporter.exporting && <Caption role="status" sx={{ px: SPACING.md, py: SPACING.xs }}>
+    {exporter.exporting && <Caption role="status" className="nt-web-game-editor-shell-48c19c-sx-3">
       {t(EXPORT_STATUS_KEYS[exporter.exporting])}
     </Caption>}
-    {exporter.error && <ErrorBanner sx={{ mx: SPACING.md, my: SPACING.xs }} onDismiss={exporter.dismiss}
+    {exporter.error && <ErrorBanner className="nt-web-game-editor-shell-48c19c-sx-4" onDismiss={exporter.dismiss}
       report={{ source: "panel-crash", summary: t("screen_game.shell.exportFailedSummary"), errorText: exporter.error }}>
       {t("screen_game.shell.exportFailed", { error: exporter.error })}
     </ErrorBanner>}
-    {executable.building && <FlexRow gap={SPACING.sm} align="center" sx={{ px: SPACING.md, py: SPACING.xs }}>
+    {executable.building && <FlexRow gap={SPACING.sm} align="center" className="nt-web-game-editor-shell-48c19c-sx-3">
       <Caption role="status">{t("screen_game.shell.compilingExecutable")}</Caption>
       <EditorButton onClick={executable.cancel}>{t("screen_game.common.cancel")}</EditorButton>
     </FlexRow>}
-    {executable.binaryPath && <FlexRow gap={SPACING.sm} align="center" sx={{ px: SPACING.md, py: SPACING.xs, borderBottom: 1, borderColor: "divider" }}>
-      <Caption role="status" sx={{ minWidth: 0, overflowWrap: "anywhere" }}>{t("screen_game.shell.built", { path: executable.binaryPath })}</Caption>
+    {executable.binaryPath && <FlexRow gap={SPACING.sm} align="center" className="nt-web-game-editor-shell-48c19c-sx-5">
+      <Caption role="status" className="nt-web-game-editor-shell-48c19c-sx-6">{t("screen_game.shell.built", { path: executable.binaryPath })}</Caption>
       {showBinary && <EditorButton onClick={() => { void showBinary(executable.binaryPath ?? ""); }}>{t("screen_game.shell.showInFolder")}</EditorButton>}
       <EditorButton onClick={executable.dismiss}>{t("screen_game.common.dismiss")}</EditorButton>
     </FlexRow>}
-    {executable.error && <ErrorBanner sx={{ mx: SPACING.md, my: SPACING.xs }} onDismiss={executable.dismiss}
+    {executable.error && <ErrorBanner className="nt-web-game-editor-shell-48c19c-sx-4" onDismiss={executable.dismiss}
       report={{ source: "panel-crash", summary: t("screen_game.shell.buildFailedSummary"), errorText: executable.error }}>
       {t("screen_game.shell.buildFailed", { error: executable.error })}
     </ErrorBanner>}
@@ -152,8 +153,7 @@ export default function GameEditorShell({ dimension, toolbar, status, panels, la
     <GameStatusBar {...status} />
     {/* The phone panels scroll in the lower part of the screen. Unbounded,
         they took the whole height and left the game view 0px tall. */}
-    <Box className="game-mobile-panels" sx={{ flex: "0 1 auto", maxHeight: "45%", minHeight: 0, overflowY: "auto",
-      borderTop: 1, borderColor: "divider", "&:empty": { display: "none" } }}>
+    <Box className="game-mobile-panels nt-web-game-editor-shell-48c19c-sx-7">
       {mobile}
     </Box>
     {dialogs}

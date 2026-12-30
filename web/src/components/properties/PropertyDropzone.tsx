@@ -29,6 +29,7 @@ import {
   MARKDOWN_DOCUMENT_ACCEPT,
   MARKDOWN_DOCUMENT_EXTENSIONS
 } from "../../utils/assetLanguage";
+import "./PropertyDropzone.css";
 
 interface PropertyDropzoneProps {
   asset: Asset | undefined;
@@ -560,15 +561,8 @@ const PropertyDropzone = ({
                   <CopyAssetButton
                     contentType={contentType}
                     url={uri}
-                    className="asset-action-button"
-                    sx={{
-                      backgroundColor: "var(--palette-c_scrim)",
-                      width: "28px",
-                      height: "28px",
-                      "&:hover": {
-                        backgroundColor: "var(--palette-c_scrim_strong)"
-                      }
-                    }}
+                    className="asset-action-button nt-web-property-dropzone-8a79a7-sx-1"
+                   
                   />
                   <ToolbarIconButton
                     tooltip={t("propertyDropzone.replaceFile")}

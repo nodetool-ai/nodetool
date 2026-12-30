@@ -1,0 +1,15 @@
+@layer nt.editors {
+  .nt-web-layer-transform-fields-1f2612-styles.transform-fields {
+    gap: var(--nt-space-micro);
+  }
+  .nt-web-layer-transform-fields-1f2612-styles .field {
+    flex: 1;
+    min-width: 0;
+  }
+  .nt-web-layer-transform-fields-1f2612-styles .field-label {
+    color: var(--nt-color-text-secondary);
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    margin-bottom: var(--nt-space-micro);
+  }
+}

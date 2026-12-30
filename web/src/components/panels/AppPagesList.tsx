@@ -13,6 +13,7 @@ import {
   SectionHeader,
   SPACING
 } from "../ui_primitives";
+import "./AppPagesList.css";
 
 const PAGE_ROW_SX = {
   minHeight: CONTROL.height.lg,
@@ -57,7 +58,7 @@ const AppPagesList: React.FC<AppPagesListProps> = ({
   );
 
   return (
-    <FlexColumn sx={{ pb: SPACING.md }}>
+    <FlexColumn className="nt-web-app-pages-list-054d45-sx-1">
       {showSectionTitle && filteredActions.length > 0 && (
         <SectionHeader
           title={t("i18n-next58.panels.application")}

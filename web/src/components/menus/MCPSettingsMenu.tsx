@@ -3,28 +3,14 @@ import { useTranslation } from "react-i18next";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { useTheme } from "@mui/material/styles";
 import { CheckCircleOutlinedIcon, RadioButtonUncheckedIcon, AddCircleOutlineIcon, RemoveCircleOutlineIcon, InstallDesktopOutlinedIcon } from "@nodetool-ai/ui/icons";
-import {
-  Box,
-  Caption,
-  Card,
-  CodeBlock,
-  CollapsibleSection,
-  CopyButton,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  ICON_SIZE,
-  LoadingSpinner,
-  SectionHeader,
-  SPACING,
-  Text
-} from "../ui_primitives";
+import { Box, Caption, Card, CodeBlock, CollapsibleSection, CopyButton, EditorButton, FlexColumn, FlexRow, LoadingSpinner, SectionHeader, SPACING, Text } from "../ui_primitives";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import AgentAccessSection from "./AgentAccessSection";
 import ExternalMcpServersSection from "./ExternalMcpServersSection";
 import { LocalAgentsSection } from "../onboarding/LocalAgentsDialog";
 import { useLocalAgents } from "../onboarding/useLocalAgents";
 import { trpcClient } from "../../trpc/client";
+import "./MCPSettingsMenu.css";
 
 interface TargetStatus {
   target: string;
@@ -238,7 +224,7 @@ const MCPSettingsMenu = () => {
                     startIcon={<InstallDesktopOutlinedIcon />}
                     disabled={busy}
                     onClick={handleInstallAll}
-                    sx={{ flexShrink: 0 }}
+                    className="nt-web-mcpsettings-menu-847ca6-sx-1"
                   >
                     {t("screens4_4.mcp.installAll")}
                   </EditorButton>
@@ -265,30 +251,22 @@ const MCPSettingsMenu = () => {
                         : undefined
                     }
                   >
-                    <FlexRow align="center" gap={SPACING.md} sx={{ flex: 1, minWidth: 0 }}>
+                    <FlexRow align="center" gap={SPACING.md} className="nt-web-mcpsettings-menu-847ca6-sx-2">
                       {target.installed ? (
                         <CheckCircleOutlinedIcon
-                          sx={{
-                            color: theme.vars.palette.success.main,
-                            fontSize: ICON_SIZE.md,
-                            flexShrink: 0
-                          }}
+                          sx={{ color: theme.vars.palette.success.main }} className="nt-web-mcpsettings-menu-847ca6-sx-3"
                         />
                       ) : (
                         <RadioButtonUncheckedIcon
-                          sx={{
-                            color: theme.vars.palette.text.disabled,
-                            fontSize: ICON_SIZE.md,
-                            flexShrink: 0
-                          }}
+                          sx={{ color: theme.vars.palette.text.disabled }} className="nt-web-mcpsettings-menu-847ca6-sx-3"
                         />
                       )}
-                      <FlexColumn gap={SPACING.micro} sx={{ minWidth: 0 }}>
+                      <FlexColumn gap={SPACING.micro} className="nt-web-mcpsettings-menu-847ca6-sx-4">
                         <Text size="small" weight={500}>
                           {target.label}
                         </Text>
                         {target.installed && (target.command ?? target.url) && (
-                          <Caption color="secondary" sx={{ wordBreak: "break-all" }}>
+                          <Caption color="secondary" className="nt-web-mcpsettings-menu-847ca6-sx-5">
                             {target.command ?? target.url}
                           </Caption>
                         )}
@@ -302,7 +280,7 @@ const MCPSettingsMenu = () => {
                         startIcon={<RemoveCircleOutlineIcon />}
                         disabled={busy}
                         onClick={() => handleUninstall(target.target)}
-                        sx={{ flexShrink: 0 }}
+                        className="nt-web-mcpsettings-menu-847ca6-sx-1"
                       >
                         {t("screens4_4.mcp.remove")}
                       </EditorButton>
@@ -314,7 +292,7 @@ const MCPSettingsMenu = () => {
                         startIcon={<AddCircleOutlineIcon />}
                         disabled={busy}
                         onClick={() => handleInstall(target.target)}
-                        sx={{ flexShrink: 0 }}
+                        className="nt-web-mcpsettings-menu-847ca6-sx-1"
                       >
                         {t("screens4_4.mcp.install")}
                       </EditorButton>
@@ -339,7 +317,7 @@ const MCPSettingsMenu = () => {
                   iconPosition="end"
                   unmountOnExit
                 >
-                  <Box sx={{ pt: SPACING.md }}>{machineInstallContent}</Box>
+                  <Box className="nt-web-mcpsettings-menu-847ca6-sx-6">{machineInstallContent}</Box>
                 </CollapsibleSection>
               ) : (
                 machineInstallContent
@@ -357,7 +335,7 @@ const MCPSettingsMenu = () => {
             />
             <Caption color="secondary">{t("screens4_4.mcp.runThis")}</Caption>
             <FlexRow align="center" gap={SPACING.sm}>
-              <CodeBlock sx={{ flex: 1 }}>{TERMINAL_INSTALL}</CodeBlock>
+              <CodeBlock className="nt-web-mcpsettings-menu-847ca6-sx-7">{TERMINAL_INSTALL}</CodeBlock>
               <CopyButton
                 value={TERMINAL_INSTALL}
                 tooltip={t("screens4_4.mcp.copyCommand")}

@@ -15,25 +15,10 @@ import type { StoryboardMarkdownEntities, StoryboardMarkdownResult } from "@node
 import { useStoryboardTextAssist } from "../useStoryboardTextAssist";
 import { VoiceInputControl } from "../../../components/chat/composer/voice/VoiceInputControl";
 import ErrorBanner from "../../../components/support/ErrorBanner";
-import {
-  AlertBanner,
-  Caption,
-  Chip,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  GAP,
-  PADDING,
-  Popover,
-  ScrollArea,
-  Text,
-  TextInput,
-  ThinkingIndicator,
-  ToolbarIconButton,
-  BORDER_RADIUS
-} from "../../../components/ui_primitives";
+import { AlertBanner, Caption, Chip, EditorButton, FlexColumn, FlexRow, GAP, Popover, ScrollArea, Text, TextInput, ThinkingIndicator, ToolbarIconButton } from "../../../components/ui_primitives";
 import { $lines, $locateSelection, $replaceRange, type LineRange } from "./storyboardTextLines";
 import type { AssistSelection } from "./storyboardTextAssist";
+import "./SelectionAssistPlugin.css";
 
 const PANEL_WIDTH = 420;
 /** The CSS custom highlight that marks the selected passage while the prompt is open. */
@@ -208,7 +193,7 @@ const SelectionAssistPlugin: React.FC<SelectionAssistPluginProps> = ({ boardId, 
       paperSx={{ width: PANEL_WIDTH, marginTop: GAP.normal }}
     >
       {session && (
-        <FlexColumn ref={voiceHost} gap={GAP.normal} sx={{ padding: PADDING.normal, position: "relative" }}>
+        <FlexColumn ref={voiceHost} gap={GAP.normal} className="nt-web-selection-assist-plugin-601279-sx-1">
           <Caption color="primary">
             {session.selection.mode === "single" ? session.selection.scope : t("storyboardText.assist.lines", { lines: session.range.endLine - session.range.startLine + 1 })}
           </Caption>
@@ -217,12 +202,12 @@ const SelectionAssistPlugin: React.FC<SelectionAssistPluginProps> = ({ boardId, 
           </Text>
 
           {reply && (
-            <ScrollArea thin maxHeight={RESULT_MAX_HEIGHT} sx={{ backgroundColor: "action.hover", borderRadius: BORDER_RADIUS.md, padding: PADDING.compact }}>
+            <ScrollArea thin maxHeight={RESULT_MAX_HEIGHT} className="nt-web-selection-assist-plugin-601279-sx-2">
               <FlexColumn gap={GAP.tight}>
                 <Caption color="secondary">
                   {reply.mode === "replace" ? t("storyboardText.assist.proposal") : t("storyboardText.assist.note")}
                 </Caption>
-                <Text size="small" sx={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+                <Text size="small" className="nt-web-selection-assist-plugin-601279-sx-3">
                   {reply.text}
                 </Text>
                 {reply.why && (

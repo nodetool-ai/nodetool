@@ -43,19 +43,8 @@ import { useNotificationStore } from "../../stores/NotificationStore";
 import { getErrorMessage } from "../../utils/errorHandling";
 import { EditorButton } from "../editor_ui";
 import ErrorBanner from "../support/ErrorBanner";
-import {
-  BORDER_RADIUS,
-  Box,
-  Caption,
-  FlexColumn,
-  FlexRow,
-  LoadingSpinner,
-  Slider,
-  SPACING,
-  Text,
-  TextInput,
-  ToolbarIconButton
-} from "../ui_primitives";
+import { Box, Caption, FlexColumn, FlexRow, LoadingSpinner, Slider, SPACING, Text, TextInput, ToolbarIconButton } from "../ui_primitives";
+import "./TakeNode.css";
 
 const NO_NOTES: TakeNote[] = [];
 
@@ -259,10 +248,10 @@ const TakeBody = ({
       </Box>
       <FlexColumn
         data-stage-interactive="drag select"
-        sx={{ gap: SPACING.md, cursor: "default" }}
+        className="nt-web-take-node-a9d8dd-sx-1"
         onDoubleClick={(event: React.MouseEvent) => event.stopPropagation()}
       >
-        <FlexRow sx={{ alignItems: "center", gap: SPACING.sm }}>
+        <FlexRow align="center" gap={SPACING.sm}>
           <ToolbarIconButton
             icon={playing ? <PauseIcon /> : <PlayArrowIcon />}
             tooltip={playing ? "Pause" : "Play"}
@@ -277,9 +266,9 @@ const TakeBody = ({
             value={Math.min(time, Math.max(clipSeconds, 0.1))}
             marks={notes.map((note) => ({ value: note.seconds }))}
             onChange={(_event, value) => seek(Number(value))}
-            sx={{ flex: 1 }}
+            className="nt-web-take-node-a9d8dd-sx-2"
           />
-          <Caption color="secondary" sx={{ whiteSpace: "nowrap" }}>
+          <Caption color="secondary" className="nt-web-take-node-a9d8dd-sx-3">
             {`${formatSeconds(time, i18n.language)} / ${formatSeconds(clipSeconds, i18n.language)} s`}
           </Caption>
           <ToolbarIconButton
@@ -299,15 +288,15 @@ const TakeBody = ({
         </FlexRow>
 
         {notes.length > 0 && (
-          <FlexColumn sx={{ gap: SPACING.xs }}>
+          <FlexColumn gap={SPACING.xs}>
             {notes.map((note) => (
-              <FlexRow key={note.id} sx={{ alignItems: "center", gap: SPACING.sm }}>
+              <FlexRow key={note.id} align="center" gap={SPACING.sm}>
                 <EditorButton
                   size="small"
                   variant={noteNow?.id === note.id ? "contained" : "text"}
                   aria-label={`Go to ${formatSeconds(note.seconds, i18n.language)} seconds`}
                   onClick={() => seek(note.seconds)}
-                  sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
+                  className="nt-web-take-node-a9d8dd-sx-4"
                 >
                   {`${formatSeconds(note.seconds, i18n.language)} s`}
                 </EditorButton>
@@ -356,7 +345,7 @@ const TakeBody = ({
         )}
 
         {version.take?.direction && (
-          <Caption color="secondary" sx={{ whiteSpace: "pre-line" }}>
+          <Caption color="secondary" className="nt-web-take-node-a9d8dd-sx-5">
             {`Direction: ${version.take.direction}`}
           </Caption>
         )}
@@ -371,8 +360,8 @@ const TakeBody = ({
             onClose={() => setPanelOpen(false)}
           />
         ) : (
-          <FlexRow sx={{ alignItems: "center", gap: SPACING.sm }}>
-            <Caption color="secondary" sx={{ flex: 1 }}>
+          <FlexRow align="center" gap={SPACING.sm}>
+            <Caption color="secondary" className="nt-web-take-node-a9d8dd-sx-2">
               {running
                 ? "A take of this clip is rendering."
                 : notes.length > 0
@@ -460,16 +449,7 @@ const MissingTake = ({
   }
   return (
     <FlexColumn
-      sx={{
-        width: "100%",
-        aspectRatio: String(aspectOf(aspectRatio)),
-        maxHeight: "56vh",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: SPACING.md,
-        borderRadius: BORDER_RADIUS.md,
-        bgcolor: theme.vars.palette.action.hover
-      }}
+      sx={{ aspectRatio: String(aspectOf(aspectRatio)), bgcolor: theme.vars.palette.action.hover }} className="nt-web-take-node-a9d8dd-sx-6"
     >
       {running ? (
         <>
@@ -560,40 +540,27 @@ const TakeNodeInner = ({
   return (
     <Box
       data-testid={`take-node-${id}`}
-      sx={{ position: "relative", width: "100%" }}
+      className="nt-web-take-node-a9d8dd-sx-7"
     >
       <FlexColumn
-        sx={{
-          width: "100%",
-          boxSizing: "border-box",
-          gap: SPACING.md,
-          p: SPACING.lg,
-          borderRadius: BORDER_RADIUS.md,
-          bgcolor: theme.vars.palette.background.paper,
-          border: `1px solid ${
+        sx={{ bgcolor: theme.vars.palette.background.paper, border: `1px solid ${
             selected
               ? theme.vars.palette.primary.main
               : shown?.inFilm
                 ? theme.vars.palette.success.main
                 : theme.vars.palette.divider
-          }`,
-          boxShadow: theme.shadows[4]
-        }}
+          }`, boxShadow: theme.shadows[4] }} className="nt-web-take-node-a9d8dd-sx-8"
       >
-        <FlexRow sx={{ alignItems: "center", gap: SPACING.sm }}>
+        <FlexRow align="center" gap={SPACING.sm}>
           <Text size="normal" weight={600}>
             {shown ? `Take ${shown.number}` : draft ? "New clip" : "New take"}
           </Text>
-          <Caption color="secondary" sx={{ flex: 1 }}>
+          <Caption color="secondary" className="nt-web-take-node-a9d8dd-sx-2">
             {shotLabel}
           </Caption>
           {shown?.inFilm ? (
             <FlexRow
-              sx={{
-                alignItems: "center",
-                gap: SPACING.xs,
-                color: theme.vars.palette.success.main
-              }}
+              sx={{ color: theme.vars.palette.success.main }} className="nt-web-take-node-a9d8dd-sx-9"
             >
               <CheckIcon fontSize="small" />
               <Text size="small" weight={500} color="inherit">
@@ -635,7 +602,7 @@ const TakeNodeInner = ({
             aspectRatio={board?.aspectRatio}
           />
         ) : loading ? (
-          <FlexRow sx={{ justifyContent: "center", p: SPACING.xl }}>
+          <FlexRow justify="center" padding={SPACING.xl}>
             <LoadingSpinner size="small" />
           </FlexRow>
         ) : loadError || !shot ? (
@@ -643,7 +610,7 @@ const TakeNodeInner = ({
             {loadError ?? "The shot of this take was deleted."}
           </Text>
         ) : draft ? (
-          <Box data-stage-interactive="drag select keys" sx={{ cursor: "default" }}>
+          <Box data-stage-interactive="drag select keys" className="nt-web-take-node-a9d8dd-sx-10">
             <NewTakePanel
               item={item}
               shot={shot}

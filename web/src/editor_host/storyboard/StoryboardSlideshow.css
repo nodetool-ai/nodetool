@@ -1,0 +1,24 @@
+@layer nt.editors {
+  .nt-web-storyboard-slideshow-35d726-sx-1 {
+    min-height: 0;
+  }
+
+  .nt-web-storyboard-slideshow-35d726-sx-2 {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+  }
+
+  .nt-web-storyboard-slideshow-35d726-sx-3 {
+    height: 100%;
+  }
+
+  .nt-web-storyboard-slideshow-35d726-sx-4 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-storyboard-slideshow-35d726-sx-5 {
+    padding-bottom: var(--nt-space-xs);
+    justify-content: safe center;
+  }
+}

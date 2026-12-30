@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import { timelineColorSpaceError } from "@nodetool-ai/timeline";
 import { UnsupportedTimeline } from "./UnsupportedTimeline";
 /**
@@ -42,8 +41,6 @@ import { useTranslation } from "react-i18next";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 
 import {
@@ -190,6 +187,7 @@ import { useGuardedPanelTab } from "../hooks/useGuardedPanelTab";
 // the server rasterizer registers (D8). Imported by the editor rather than
 // globally so a session that never opens a timeline never fetches them.
 import "@nodetool-ai/timeline-editor/fonts.css";
+import "./TimelineEditor.css";
 
 /** Phone drag handle — 6px is under any reasonable touch target. */
 const TOUCH_HANDLE_HEIGHT_PX = SPACING.xxl * 4;
@@ -270,35 +268,6 @@ const fixedPaneHeaderSx = {
   bgcolor: "background.paper"
 };
 
-const editorStyles = (theme: Theme) =>
-  css({
-    width: "100%",
-    height: "100%",
-    overflow: "hidden",
-    backgroundColor: theme.vars.palette.background.default,
-    '& [data-nt-part="field"]:not(:focus-within):not(.nt-text-field--error)': {
-      "&::after": { borderColor: "transparent" },
-      "&:hover:not(.nt-text-field--disabled)::after": {
-        borderColor: theme.vars.palette.divider
-      }
-    }
-  });
-
-const middleAreaStyles = (theme: Theme) =>
-  css({
-    overflow: "hidden",
-    borderBottom: `1px solid ${theme.vars.palette.divider}`
-  });
-
-const previewRegionStyles = (theme: Theme) =>
-  css({
-    overflow: "hidden",
-    backgroundColor: theme.vars.palette.background.default,
-    borderRight: `1px solid ${theme.vars.palette.divider}`,
-    alignItems: "center",
-    justifyContent: "center"
-  });
-
 /** Human-readable label for the current export phase. */
 function exportPhaseLabel(
   progress: { phase: string; frame: number; totalFrames: number } | null,
@@ -336,7 +305,6 @@ const PreviewRegion: React.FC<{
   fullWidth = false
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   // Canvas size + fps come from the store — the single source of truth the
   // compositor and the export already read — so Project settings changes show
   // up in the preview immediately, without waiting on a query refetch.
@@ -345,7 +313,7 @@ const PreviewRegion: React.FC<{
   );
   return (
     <FlexColumn
-      css={previewRegionStyles(theme)}
+      className="nt-web-timeline-editor-2f8b01-preview-region-styles"
       fullHeight
       sx={
         fullWidth
@@ -360,14 +328,14 @@ const PreviewRegion: React.FC<{
           align="center"
           justify="center"
           gap={2}
-          sx={{ flex: 1, width: "100%", px: 2 }}
+          className="nt-web-timeline-editor-2f8b01-sx-1"
         >
           <EmptyState
             variant="error"
             title={t("i18n-next25.timeline.sequenceNotFound")}
             description={t("i18n-next25.timeline.sequenceUnavailableDescription")}
           />
-          <FlexRow gap={1} align="center" justify="center" sx={{ flexWrap: "wrap" }}>
+          <FlexRow gap={1} align="center" justify="center" wrap>
             {onRetryFetch ? (
               <EditorButton
                 variant="outlined"
@@ -543,7 +511,7 @@ const MobilePanelSheet: React.FC<{
       showClose={false}
       ariaLabel={t("i18n-next119.timeline.panels")}
     >
-      <FlexColumn fullWidth sx={{ height: "52vh", minHeight: 0 }}>
+      <FlexColumn fullWidth className="nt-web-timeline-editor-2f8b01-sx-2">
         {activeTab === "inspector" ? (
           <TimelineInspector consolidated />
         ) : activeTab === "instrument" ? (
@@ -618,7 +586,6 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
   const sequenceId = sequenceIdProp ?? sequenceIdParam;
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const theme = useTheme();
   const isMobile = useTimelineIsMobile();
   const { mode: editorMode, setMode: storeEditorMode } = useTimelineEditorMode();
   const setEditorMode = useCallback(
@@ -1620,7 +1587,7 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
       conflicts={conflicts.items}
       onAccept={conflicts.accept}
       onDiscard={conflicts.discard}
-      sx={{ mx: SPACING.md }}
+      className="nt-web-timeline-editor-2f8b01-sx-3"
     />
   );
 
@@ -1628,7 +1595,7 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
     <FieldDensityContext.Provider value="compact">
     <TimelineDockContext.Provider value={dock}>
     <TimelineSimpleModeContext.Provider value={simpleMode}>
-    <FlexColumn fullWidth fullHeight css={editorStyles(theme)}>
+    <FlexColumn fullWidth fullHeight className="nt-web-timeline-editor-2f8b01-editor-styles">
       {!embedded && documentBar}
       {conflictBanner}
       {linkedScriptId ? <LinkedScriptSync scriptId={linkedScriptId} /> : null}
@@ -1647,19 +1614,13 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
       {!useCustomDock ? (
         <FlexRow
           fullWidth
-          sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}
+          className="nt-web-timeline-editor-2f8b01-sx-4"
           data-testid="timeline-fixed-shell"
         >
           {showFixedLeftPane && (
             <>
               <FlexColumn
-                sx={{
-                  width: fixedPaneSizes.leftWidthPx,
-                  flexShrink: 0,
-                  minHeight: 0,
-                  overflow: "hidden",
-                  bgcolor: "background.default"
-                }}
+                sx={{ width: fixedPaneSizes.leftWidthPx }} className="nt-web-timeline-editor-2f8b01-sx-5"
                 data-testid="timeline-left-pane"
               >
                 <FlexRow
@@ -1693,7 +1654,7 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
                     onClick={() => setLeftPaneOpen(false)}
                   />
                 </FlexRow>
-                <FlexColumn fullWidth sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
+                <FlexColumn fullWidth className="nt-web-timeline-editor-2f8b01-sx-4">
                   {resolvedLeftPaneTab === "storyboard" ? (
                     <TimelineStoryboardPanel />
                   ) : (
@@ -1720,7 +1681,7 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
 
           <FlexColumn
             ref={editorColumnRef}
-            sx={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "hidden" }}
+            className="nt-web-timeline-editor-2f8b01-sx-6"
           >
             {dawActive ? (
               <DawWorkspace
@@ -1731,8 +1692,8 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
               <>
                 <FlexRow
                   fullWidth
-                  css={middleAreaStyles(theme)}
-                  sx={{ flex: "1 1 0", minHeight: 0, overflow: "hidden" }}
+                 
+                  className="nt-web-timeline-editor-2f8b01-sx-7 nt-web-timeline-editor-2f8b01-middle-area-styles"
                 >
                   <PreviewRegion
                     isLoading={isLoading}
@@ -1749,14 +1710,7 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
                   />
                   {hasSourceAsset && !isMobile && (
                     <FlexColumn
-                      sx={{
-                        flex: "1 1 40%",
-                        minWidth: 0,
-                        minHeight: 0,
-                        borderLeft: 1,
-                        borderColor: "divider",
-                        overflow: "hidden"
-                      }}
+                      className="nt-web-timeline-editor-2f8b01-sx-8"
                     >
                       <SourceViewerPanel />
                     </FlexColumn>
@@ -1814,13 +1768,7 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
                 sx={hairlineVerticalHandleSx}
               />
               <FlexColumn
-                sx={{
-                  width: fixedPaneSizes.rightWidthPx,
-                  flexShrink: 0,
-                  minHeight: 0,
-                  overflow: "hidden",
-                  bgcolor: "background.default"
-                }}
+                sx={{ width: fixedPaneSizes.rightWidthPx }} className="nt-web-timeline-editor-2f8b01-sx-5"
                 data-testid="timeline-right-pane"
               >
                 <FlexRow
@@ -1849,7 +1797,7 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
                     onClick={closeRightPane}
                   />
                 </FlexRow>
-                <FlexColumn fullWidth sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
+                <FlexColumn fullWidth className="nt-web-timeline-editor-2f8b01-sx-4">
                   {resolvedRightPaneTab === "inspector" ? (
                     <TimelineInspector consolidated />
                   ) : resolvedRightPaneTab === "instruments" ? (
@@ -1867,7 +1815,7 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
         <FlexColumn
           ref={dockRoot}
           fullWidth
-          sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}
+          className="nt-web-timeline-editor-2f8b01-sx-4"
           onPointerDownCapture={(event) => {
             const group =
               event.target instanceof Element
@@ -1910,7 +1858,7 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
         maxWidth="sm"
         fullWidth
       >
-        <FlexColumn fullWidth sx={{ height: 420, maxHeight: "70vh", minHeight: 0 }}>
+        <FlexColumn fullWidth className="nt-web-timeline-editor-2f8b01-sx-9">
           <TimelineVersionHistoryPanel sequenceId={sequenceId} />
         </FlexColumn>
       </Dialog>

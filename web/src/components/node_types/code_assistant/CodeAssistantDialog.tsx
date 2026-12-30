@@ -18,20 +18,7 @@ import { useTheme } from "@mui/material/styles";
 import type { codeGen } from "@nodetool-ai/protocol/api-schemas";
 
 import ErrorBanner from "../../support/ErrorBanner";
-import {
-  BORDER_RADIUS,
-  Box,
-  Chip,
-  Dialog,
-  FlexColumn,
-  FlexRow,
-  Label,
-  LoadingSpinner,
-  SectionHeader,
-  SPACING,
-  Text,
-  TYPOGRAPHY
-} from "../../ui_primitives";
+import { Box, Chip, Dialog, FlexColumn, FlexRow, Label, LoadingSpinner, SectionHeader, SPACING, Text } from "../../ui_primitives";
 import { useNodes } from "../../../contexts/NodeContext";
 import { useMonacoEditor } from "../../../hooks/editor/useMonacoEditor";
 import type { TypeMetadata } from "../../../stores/ApiTypes";
@@ -48,6 +35,7 @@ import { registerCodeAssistantHandler } from "./codeAssistantBridge";
 import CodeAssistantChatPanel from "./CodeAssistantChatPanel";
 import ResizableSideDock from "../../chat/assistant/ResizableSideDock";
 import { isString } from "../../../utils/typePredicates";
+import "./CodeAssistantDialog.css";
 
 const CHAT_PANEL_WIDTH = 360;
 
@@ -71,7 +59,7 @@ const PortChips = ({
 }) => {
   const { t } = useTranslation();
   return (
-    <FlexRow gap={SPACING.xs} align="center" sx={{ flexWrap: "wrap" }}>
+    <FlexRow gap={SPACING.xs} align="center" wrap>
       <Label>{label}</Label>
       {ports.length === 0 ? (
         <Text size="smaller" color="secondary">
@@ -259,10 +247,10 @@ const CodeAssistantDialogInner = ({
     >
       <FlexRow
         gap={SPACING.md}
-        sx={{ height: "min(70vh, 640px)", minHeight: 0, alignItems: "stretch" }}
+        className="nt-web-code-assistant-dialog-6c7652-sx-1"
       >
-        <FlexColumn gap={SPACING.sm} sx={{ flex: 1, minWidth: 0 }}>
-          <FlexRow gap={SPACING.md} align="center" sx={{ flexWrap: "wrap" }}>
+        <FlexColumn gap={SPACING.sm} className="nt-web-code-assistant-dialog-6c7652-sx-2">
+          <FlexRow gap={SPACING.md} align="center" wrap>
             <SectionHeader size="small" title={nodeTitle} />
             <PortChips
               label={t("i18n-next34.codeAssistant.inputs")}
@@ -274,13 +262,7 @@ const CodeAssistantDialogInner = ({
             />
           </FlexRow>
           <Box
-            sx={{
-              flex: 1,
-              minHeight: 0,
-              border: `1px solid ${theme.vars.palette.divider}`,
-              borderRadius: BORDER_RADIUS.sm,
-              overflow: "hidden"
-            }}
+            sx={{ border: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-code-assistant-dialog-6c7652-sx-3"
           >
             {MonacoEditor ? (
               <MonacoEditor
@@ -308,13 +290,7 @@ const CodeAssistantDialogInner = ({
               <Box
                 component="pre"
                 aria-label={t("i18n-next34.codeAssistant.codeDraft")}
-                sx={{
-                  ...TYPOGRAPHY.mono.code,
-                  margin: 0,
-                  padding: SPACING.md,
-                  overflow: "auto",
-                  height: "100%"
-                }}
+                className="nt-web-code-assistant-dialog-6c7652-sx-4"
               >
                 {draftCode}
               </Box>

@@ -3,7 +3,7 @@ import { css } from "@emotion/react";
 import React, { memo, useContext, useMemo } from "react";
 import { titleizeString } from "../../utils/titleizeString";
 import isEqual from "../../utils/isEqual";
-import { Tooltip, SPACING, getSpacingPx } from "../ui_primitives";
+import { Tooltip } from "../ui_primitives";
 import { TypeMetadata } from "../../stores/ApiTypes";
 import HandleTooltip from "../HandleTooltip";
 import { useTheme } from "@mui/material/styles";
@@ -17,6 +17,7 @@ import {
 import { FlexRow } from "../ui_primitives";
 import { PropertyHandleTooltipContext } from "../../contexts/PropertyHandleTooltipContext";
 import { TOOLTIP_DESCRIPTION_DELAY } from "../../config/constants";
+import "./PropertyLabel.css";
 
 interface PropertyLabelProps {
   id: string;
@@ -42,23 +43,6 @@ interface PropertyLabelProps {
   handleTooltipType?: TypeMetadata;
   handleTooltipPosition?: "left" | "right";
 }
-
-const labelMainStyles = css({
-  flex: "1 1 auto",
-  minWidth: 0,
-  overflow: "hidden"
-});
-
-const inlineDescriptionStyles = (theme: Theme) =>
-  css({
-    display: "block",
-    fontSize: theme.fontSizeSmaller,
-    color: theme.vars.palette.text.disabled,
-    lineHeight: 1.3,
-    marginTop: getSpacingPx(SPACING.micro),
-    marginBottom: theme.spacing(0.5),
-    userSelect: "none"
-  });
 
 const rootStyles = (theme: Theme, density: "compact" | "normal") =>
   css({
@@ -189,8 +173,6 @@ const PropertyLabel: React.FC<PropertyLabelProps> = ({
   // Only show inline descriptions when explicitly requested, not automatically in inspector
   const shouldShowInlineDescription = showDescriptionInline && !isInspector;
   const rootCss = useMemo(() => rootStyles(theme, density), [theme, density]);
-  const descriptionCss = useMemo(() => inlineDescriptionStyles(theme), [theme]);
-
   const label = (
     <label draggable={false} htmlFor={id}>
       {formattedName}
@@ -233,19 +215,19 @@ const PropertyLabel: React.FC<PropertyLabelProps> = ({
     <>
       {hasHeaderActions ? (
         <FlexRow
-          className="property-label-row"
+          className="property-label-row nt-web-property-label-4942c2-sx-1"
           align="center"
           gap={0.5}
-          sx={{ width: "100%", minWidth: 0 }}
+         
         >
-          <div className="property-label-main" css={labelMainStyles}>
+          <div className="property-label-main nt-web-property-label-4942c2-label-main-styles">
             {labelWithTooltip}
           </div>
           <FlexRow
-            className="property-label-actions inspector-header-toolbar inspector-toolbar-hoverable"
+            className="property-label-actions inspector-header-toolbar inspector-toolbar-hoverable nt-web-property-label-4942c2-sx-2"
             align="center"
             gap={0.5}
-            sx={{ flex: "0 0 auto", flexShrink: 0 }}
+           
           >
             {headerSupplemental}
             {headerReset}
@@ -256,7 +238,7 @@ const PropertyLabel: React.FC<PropertyLabelProps> = ({
         labelWithTooltip
       )}
       {shouldShowInlineDescription && description && (
-        <span css={descriptionCss}>{description}</span>
+        <span className="nt-web-property-label-4942c2-inline-description-styles">{description}</span>
       )}
     </>
   );

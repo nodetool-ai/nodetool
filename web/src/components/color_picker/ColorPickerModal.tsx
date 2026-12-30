@@ -6,7 +6,7 @@ import { useShallow } from "zustand/react/shallow";
 import ReactDOM from "react-dom";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import { Text, Caption, Tooltip, FlexRow, FlexColumn, EditorButton, TabGroup, BORDER_RADIUS, SPACING, Z_INDEX, getSpacingPx, activateOnKey, SHADOW, ICON_SIZE } from "../ui_primitives";
+import { Text, Caption, Tooltip, FlexRow, FlexColumn, EditorButton, TabGroup, BORDER_RADIUS, SPACING, Z_INDEX, getSpacingPx, activateOnKey, SHADOW } from "../ui_primitives";
 import type { TabItem } from "../ui_primitives";
 import { CloseButton } from "../ui_primitives";
 import { CheckIcon } from "@nodetool-ai/ui/icons";
@@ -31,6 +31,7 @@ import GradientBuilder from "./GradientBuilder";
 import SwatchPanel from "./SwatchPanel";
 import ContrastChecker from "./ContrastChecker";
 import EyedropperButton from "./EyedropperButton";
+import "./ColorPickerModal.css";
 
 // Falls between theme.zIndex.commandMenu (9999) and theme.zIndex.popover
 // (10001), so no tier matches and it keeps its own value.
@@ -522,7 +523,7 @@ const ColorPickerModal: React.FC<ColorPickerModalProps> = ({
                 variant="contained"
                 density="compact"
                 onClick={handleApply}
-                sx={{ minWidth: "80px" }}
+                className="nt-web-color-picker-modal-527166-sx-1"
               >
                 {t("i18n-cont-color-07.modal.apply")}
               </EditorButton>

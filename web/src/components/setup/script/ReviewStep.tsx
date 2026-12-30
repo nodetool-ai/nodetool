@@ -43,28 +43,11 @@ import { getScriptAgentHandler } from "../../../editor_host/script/scriptAgentBr
 import { ScriptSpeakerPicker } from "../../../editor_host/script/ScriptSpeakerPicker";
 import LanguageModelSelect from "../../properties/LanguageModelSelect";
 import ReportBugButton from "../../support/ReportBugButton";
-import {
-  AlertBanner,
-  BORDER_RADIUS,
-  Box,
-  Caption,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  GAP,
-  MOTION,
-  SPACING,
-  SPACING_PX,
-  Text,
-  TextArea,
-  TextInput,
-  ToolbarIconButton,
-  TYPOGRAPHY,
-  reducedMotion
-} from "../../ui_primitives";
+import { AlertBanner, Box, Caption, EditorButton, FlexColumn, FlexRow, GAP, MOTION, Text, TextArea, TextInput, ToolbarIconButton, TYPOGRAPHY } from "../../ui_primitives";
 import type { LanguageModelValue } from "../../../stores/ApiTypes";
 import { readScriptSource } from "../../../lib/script/importedScript";
 import { GenerationEstimateLine } from "../GenerationSummary";
+import "./ReviewStep.css";
 
 /** A duration as the review states it: seconds under a minute, else m:ss. */
 const spokenLength = (seconds: number): string => {
@@ -195,40 +178,19 @@ const ReviewLine: React.FC<ReviewLineProps> = memo(
     return (
       <Box
         data-line-id={line.id}
-        sx={{
-          display: "grid",
-          gridTemplateColumns: `${SPEAKER_COLUMN}px minmax(0, 1fr) auto`,
-          columnGap: `${SPACING_PX.lg}px`,
-          rowGap: SPACING.sm,
-          alignItems: "start",
-          paddingX: SPACING.md,
-          paddingY: SPACING.xs,
-          borderRadius: BORDER_RADIUS.sm,
-          transition: MOTION.background,
-          ...reducedMotion({ transition: MOTION.none }),
-          "&:hover": { backgroundColor: "action.hover" },
-          "&:hover .MuiOutlinedInput-notchedOutline": {
+        sx={{ gridTemplateColumns: `${SPEAKER_COLUMN}px minmax(0, 1fr) auto`, "&:hover .MuiOutlinedInput-notchedOutline": {
             borderColor: "divider"
-          },
-          "& .review-line-actions": {
-            opacity: 0,
-            transition: MOTION.opacity
-          },
-          "&:hover .review-line-actions, &:focus-within .review-line-actions": {
-            opacity: 1
-          },
-          [`@container script-review (max-width: ${STACK_BELOW}px)`]: {
+          }, [`@container script-review (max-width: ${STACK_BELOW}px)`]: {
             gridTemplateColumns: "minmax(0, 1fr) auto",
             "& > .review-line-speaker": { gridColumn: "1 / 2" },
             "& > .review-line-words": { gridColumn: "1 / 3" },
             "& > .review-line-actions": { gridColumn: "2 / 3", gridRow: "1" }
-          }
-        }}
+          } }} className="nt-web-review-step-192ef5-sx-1"
       >
         <FlexColumn
-          className="review-line-speaker"
+          className="review-line-speaker nt-web-review-step-192ef5-sx-2"
           gap={GAP.tight}
-          sx={{ minWidth: 0, paddingTop: SPACING.xs }}
+         
         >
           <ScriptSpeakerPicker
             scriptId={scriptId}
@@ -253,9 +215,9 @@ const ReviewLine: React.FC<ReviewLineProps> = memo(
         </FlexColumn>
 
         <FlexColumn
-          className="review-line-words"
+          className="review-line-words nt-web-review-step-192ef5-sx-3"
           gap={GAP.micro}
-          sx={{ minWidth: 0 }}
+         
         >
           {showDirection ? (
             <TextInput
@@ -289,10 +251,10 @@ const ReviewLine: React.FC<ReviewLineProps> = memo(
           <Box className="review-line-actions" />
         ) : (
           <FlexRow
-            className="review-line-actions"
+            className="review-line-actions nt-web-review-step-192ef5-sx-4"
             gap={GAP.micro}
             align="center"
-            sx={{ paddingTop: SPACING.xs }}
+           
           >
             <ToolbarIconButton
               icon={<TheaterComedyIcon fontSize="small" />}
@@ -356,17 +318,14 @@ const ReviewSection: React.FC<ReviewSectionProps> = memo(
       <Box
         component="section"
         aria-label={title}
-        sx={{
-          containerType: "inline-size",
-          containerName: "script-review"
-        }}
+        className="nt-web-review-step-192ef5-sx-5"
       >
         {showHeader ? (
           <FlexRow
             gap={GAP.normal}
             align="baseline"
             wrap
-            sx={{ paddingX: SPACING.md, paddingBottom: SPACING.sm }}
+            className="nt-web-review-step-192ef5-sx-6"
           >
             <Text size="normal" weight={600} component="h3">
               {title}
@@ -388,7 +347,7 @@ const ReviewSection: React.FC<ReviewSectionProps> = memo(
             locked={locked}
           />
         ))}
-        <Box sx={{ paddingX: SPACING.md, paddingTop: SPACING.xs }}>
+        <Box className="nt-web-review-step-192ef5-sx-7">
           <EditorButton
             variant="text"
             size="small"
@@ -499,7 +458,7 @@ const ReviewStepInternal: React.FC<ReviewStepProps> = ({
   return (
     <FlexColumn
       gap={GAP.spacious}
-      sx={{ width: "100%", maxWidth: SCRIPT_REVIEW_WIDTH }}
+      sx={{ maxWidth: SCRIPT_REVIEW_WIDTH }} className="nt-web-review-step-192ef5-sx-8"
     >
       {/* The heading on the left, the step's one paid action on the right:
           the layout the storyboard's Find entities uses. */}
@@ -610,7 +569,7 @@ const ReviewStepInternal: React.FC<ReviewStepProps> = ({
           />
         ))}
         {lineCount === 0 && sections.length === 0 ? (
-          <Box sx={{ paddingX: SPACING.md }}>
+          <Box className="nt-web-review-step-192ef5-sx-9">
             <EditorButton
               variant="outlined"
               startIcon={<AddIcon />}

@@ -1,8 +1,7 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, memo } from "react";
 import MarkdownRenderer from "../../utils/MarkdownRenderer";
 import { EditorButton, SPACING, getSpacingPx } from "../ui_primitives";
+import "./ChunkDisplay.css";
 
 interface ChunkDisplayProps {
   chunk: string;
@@ -59,21 +58,12 @@ const ChunkDisplay: React.FC<ChunkDisplayProps> = memo(({ chunk }) => {
     []
   );
 
-  const chunkCss = useMemo(
-    () =>
-      css({
-        marginTop: getSpacingPx(SPACING.md),
-        padding: getSpacingPx(SPACING.md),
-      }),
-    []
-  );
-
   return (
     <div style={containerStyles}>
       <div
-        className="node-chunk"
+        className="node-chunk nt-web-chunk-display-b239fc-chunk-css"
         ref={chunkRef}
-        css={chunkCss}
+       
         style={chunkStyles}
       >
         <MarkdownRenderer content={deferredChunk} />

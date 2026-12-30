@@ -1,0 +1,7 @@
+@layer nt.editors {
+  .nt-web-text-surface-59e4bc-sx-1 {
+    align-items: center;
+    justify-content: center;
+    padding: var(--nt-space-md);
+  }
+}

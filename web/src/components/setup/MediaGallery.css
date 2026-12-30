@@ -1,0 +1,7 @@
+@layer nt.editors {
+  :where(.nt-web-media-gallery-frame) {
+    position: relative;
+    width: fit-content;
+    max-width: 100%;
+  }
+}

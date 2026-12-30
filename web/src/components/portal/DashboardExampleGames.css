@@ -1,0 +1,9 @@
+@layer nt.editors {
+  .nt-web-dashboard-example-games-a9867c-sx-1 {
+    align-self: flex-start;
+  }
+
+  .nt-web-dashboard-example-games-a9867c-sx-2 {
+    margin-bottom: var(--nt-space-sm);
+  }
+}

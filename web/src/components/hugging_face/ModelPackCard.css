@@ -1,0 +1,83 @@
+@layer nt.editors {
+  .nt-web-model-pack-card-ea6c68-sx-1 {
+    margin-bottom: var(--nt-space-md);
+    transition: border-color var(--nt-motion-normal) ease;
+  }
+  .nt-web-model-pack-card-ea6c68-sx-1:hover {
+    border-color: var(--nt-color-text-disabled);
+  }
+
+  .nt-web-model-pack-card-ea6c68-sx-2 {
+    padding: var(--nt-space-md);
+    padding-bottom: var(--nt-space-xs);
+  }
+
+  .nt-web-model-pack-card-ea6c68-sx-3 {
+    font-size: calc(var(--nt-icon-size-sm) * 2);
+    margin-top: var(--nt-space-micro);
+  }
+
+  .nt-web-model-pack-card-ea6c68-sx-4 {
+    flex: 1;
+  }
+
+  .nt-web-model-pack-card-ea6c68-sx-5 {
+    color: var(--nt-color-success);
+    font-size: var(--nt-icon-size-lg);
+  }
+
+  .nt-web-model-pack-card-ea6c68-sx-6 {
+    margin-bottom: var(--nt-space-xs);
+  }
+
+  .nt-web-model-pack-card-ea6c68-sx-7 {
+    margin-top: var(--nt-space-md);
+  }
+
+  .nt-web-model-pack-card-ea6c68-sx-8 {
+    padding-inline: var(--nt-space-md);
+    padding-bottom: var(--nt-space-md);
+    padding-top: 0;
+  }
+
+  .nt-web-model-pack-card-ea6c68-sx-9 {
+    text-transform: none;
+    font-weight: 600;
+  }
+
+  .nt-web-model-pack-card-ea6c68-sx-10 {
+    transition: transform var(--nt-motion-fast) ease;
+  }
+
+  .nt-web-model-pack-card-ea6c68-sx-11 {
+    padding-inline: var(--nt-space-md);
+    padding-bottom: var(--nt-space-md);
+  }
+
+  .nt-web-model-pack-card-ea6c68-sx-12 {
+    padding-block: var(--nt-space-micro);
+    padding-inline: var(--nt-space-xs);
+    background-color: var(--nt-color-bg);
+    border-radius: var(--nt-radius-xs);
+    margin-bottom: var(--nt-space-micro);
+  }
+
+  .nt-web-model-pack-card-ea6c68-sx-13 {
+    color: var(--nt-color-success);
+    font-size: var(--nt-icon-size-md);
+    margin-left: var(--nt-space-xs);
+  }
+
+  .nt-web-model-pack-card-ea6c68-sx-14 {
+    margin-left: var(--nt-space-xs);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-model-pack-card-ea6c68-sx-1 {
+      transition: none;
+    }
+    .nt-web-model-pack-card-ea6c68-sx-10 {
+      transition: none;
+    }
+  }
+}

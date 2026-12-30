@@ -1,0 +1,32 @@
+@layer nt.editors {
+  .nt-web-model-menu-nav-item-7cfbf5-sx-1 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-model-menu-nav-item-7cfbf5-sx-2 svg, .nt-web-model-menu-nav-item-7cfbf5-sx-2 img {
+    width: 14px;
+    height: 14px;
+    --nt-icon-size: 14px;
+  }
+
+  .nt-web-model-menu-nav-item-7cfbf5-sx-3 {
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+  }
+  .nt-web-model-menu-nav-item-7cfbf5-sx-3 svg, .nt-web-model-menu-nav-item-7cfbf5-sx-3 img {
+    width: 16px;
+    height: 16px;
+    --nt-icon-size: 16px;
+  }
+
+  .nt-web-model-menu-nav-item-7cfbf5-sx-4 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-model-menu-nav-item-7cfbf5-sx-5 {
+    color: var(--nt-color-text-secondary);
+    flex-shrink: 0;
+  }
+}

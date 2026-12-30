@@ -1,0 +1,31 @@
+@layer nt.editors {
+  .nt-web-asset-grid-b2585e-sx-1 {
+    padding-top: var(--nt-space-sm);
+    padding-bottom: var(--nt-space-xs);
+    flex-shrink: 0;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .nt-web-asset-grid-b2585e-sx-2 {
+    flex: 1 1 80px;
+    min-width: 0;
+  }
+
+  .nt-web-asset-grid-b2585e-sx-3 {
+    margin-left: var(--nt-space-micro);
+    --nt-icon-size: var(--nt-icon-size-xs)px;
+  }
+
+  .nt-web-asset-grid-b2585e-sx-4 {
+    flex-shrink: 0;
+    margin-bottom: var(--nt-space-sm);
+  }
+
+  .nt-web-asset-grid-b2585e-sx-5 {
+    height: 100%;
+    min-height: 0;
+    overflow: hidden;
+    flex: 1;
+  }
+}

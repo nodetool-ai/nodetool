@@ -26,14 +26,7 @@ import React, {
 import { useTranslation } from "react-i18next";
 import { AutoAwesomeIcon, CropOriginalIcon as AspectRatioIcon, TvIcon as ResolutionIcon, ImageIcon } from "@nodetool-ai/ui/icons";
 
-import {
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  Popover,
-  SPACING,
-  getSpacingPx
-} from "../../../../components/ui_primitives";
+import { EditorButton, FlexColumn, FlexRow, Popover } from "../../../../components/ui_primitives";
 import EntityMentionTextArea from "../../../../components/entities/EntityMentionTextArea";
 import MediaControlChip from "../../../../components/chat/composer/MediaControlChip";
 import MediaAspectRatioMenu from "../../../../components/chat/composer/MediaAspectRatioMenu";
@@ -55,6 +48,7 @@ import { useLayerCostEstimate } from "../../hooks/useLayerCostEstimate";
 import CostEstimateLine from "../../../../components/costs/CostEstimateLine";
 import { generationCostLine } from "../../../../components/costs/costLine";
 import { useAlertNotifier } from "../../../../hooks/useAlertNotifier";
+import "./ConnectedGeneratePopover.css";
 
 /** Most recent direct-gen binding's model, to seed the form's picker. */
 function seedModelFromBindings(session: SketchInstance["session"]) {
@@ -249,10 +243,10 @@ const ConnectedGeneratePopoverInner: React.FC<ConnectedGeneratePopoverProps> = (
         paperSx={{ width: 340 }}
       >
         <FlexColumn
-          className="sketch-generate-form"
+          className="sketch-generate-form nt-web-connected-generate-popover-8ccd4a-sx-1"
           data-testid="sketch-generate-form"
           gap={1}
-          sx={{ padding: getSpacingPx(SPACING.md) }}
+         
         >
           <EntityMentionTextArea
             value={prompt}
@@ -280,7 +274,7 @@ const ConnectedGeneratePopoverInner: React.FC<ConnectedGeneratePopoverProps> = (
             }}
           />
 
-          <FlexRow align="center" gap={1} sx={{ flexWrap: "wrap" }}>
+          <FlexRow align="center" gap={1} wrap>
             {/* Model selector — same chip + dialog as the media composer */}
             <MediaControlChip
               ref={imageModelAnchorRef}
@@ -353,7 +347,7 @@ const ConnectedGeneratePopoverInner: React.FC<ConnectedGeneratePopoverProps> = (
             loading={generating}
             startIcon={<AutoAwesomeIcon />}
             data-testid="sketch-gen-submit"
-            sx={{ alignSelf: "flex-end" }}
+            className="nt-web-connected-generate-popover-8ccd4a-sx-2"
           >
             {t("i18n-next52.sketch.generate.generate")}
           </EditorButton>

@@ -1,31 +1,13 @@
-/** @jsxImportSource @emotion/react */
 import React, { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { ShieldOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { EditorButton } from "../../editor_ui";
-import {
-  Caption,
-  Card,
-  CardActions,
-  CodeBlock,
-  CollapsibleSection,
-  FlexColumn,
-  FlexRow,
-  BORDER_RADIUS,
-  FONT_SIZE_SANS,
-  FONT_WEIGHT,
-  SPACING,
-  Text,
-  Tooltip,
-  TYPOGRAPHY
-} from "../../ui_primitives";
+import { Caption, Card, CardActions, CodeBlock, CollapsibleSection, FlexColumn, FlexRow, SPACING, Text, Tooltip } from "../../ui_primitives";
 import { isString } from "../../../utils/typePredicates";
 import { toolDisplayName } from "../../../utils/toolDisplayName";
 import type { ApprovalDecision } from "../../../stores/GlobalChatStore";
 import { estimateToolCallCost, toolCallPrompt } from "./toolApprovalCost";
+import "./ToolApprovalCard.css";
 
 interface ToolApprovalCardProps {
   approvalId: string;
@@ -45,58 +27,6 @@ interface ToolApprovalCardProps {
   alwaysAsk?: boolean;
   onResolve: (approvalId: string, decision: ApprovalDecision) => void;
 }
-
-const styles = (theme: Theme) =>
-  css({
-    ".approval-body": {
-      padding: theme.spacing(SPACING.lg, SPACING.lg, SPACING.md)
-    },
-    ".approval-icon": {
-      color: theme.vars.palette.warning.main,
-      fontSize: FONT_SIZE_SANS.title,
-      "--nt-icon-size": FONT_SIZE_SANS.title,
-      flexShrink: 0
-    },
-    ".approval-question": {
-      ...TYPOGRAPHY.sans.body,
-      fontWeight: FONT_WEIGHT.semibold,
-      color: theme.vars.palette.text.primary,
-      margin: 0
-    },
-    // The summary often ends in an ID or a path: let it break anywhere
-    // rather than push the card wider than the chat column.
-    ".approval-summary": {
-      ...TYPOGRAPHY.sans.label,
-      fontWeight: FONT_WEIGHT.normal,
-      color: theme.vars.palette.text.secondary,
-      margin: 0,
-      overflowWrap: "anywhere"
-    },
-    // The prompt is what the money buys, so it is shown whole, never folded.
-    ".approval-prompt": {
-      ...TYPOGRAPHY.sans.label,
-      fontWeight: FONT_WEIGHT.normal,
-      color: theme.vars.palette.text.primary,
-      margin: 0,
-      whiteSpace: "pre-wrap",
-      overflowWrap: "anywhere"
-    },
-    ".approval-actions": {
-      button: {
-        ...TYPOGRAPHY.sans.label,
-        borderRadius: BORDER_RADIUS.pill,
-        textTransform: "none",
-        letterSpacing: 0
-      },
-      ".approval-deny": {
-        marginLeft: "auto",
-        color: theme.vars.palette.text.secondary,
-        "&:hover": {
-          color: theme.vars.palette.error.main
-        }
-      }
-    }
-  });
 
 /**
  * Inline approval prompt for a gated tool call. It asks one question — do you
@@ -123,9 +53,6 @@ const ToolApprovalCard: React.FC<ToolApprovalCardProps> = ({
   onResolve
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
-
   const question = category === "execute"
     ? t("i18n-next19.chat.toolApprovalCard.questions.execute")
     : category === "write"
@@ -173,8 +100,8 @@ const ToolApprovalCard: React.FC<ToolApprovalCardProps> = ({
     <Card
       variant="inline"
       tone="warning"
-      css={cssStyles}
-      className="tool-approval-card"
+     
+      className="tool-approval-card nt-web-tool-approval-card-59ac2c-styles"
       role="group"
       aria-label={question}
     >

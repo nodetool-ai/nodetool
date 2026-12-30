@@ -3,20 +3,7 @@ import React, { memo, useCallback, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import { OpenInNewIcon, CheckCircleIcon, ExtensionOutlinedIcon } from "@nodetool-ai/ui/icons";
-import {
-  Card,
-  Caption,
-  Chip,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  Text,
-  TextLink,
-  BORDER_RADIUS,
-  SPACING,
-  getSpacingPx,
-  ICON_SIZE
-} from "../../ui_primitives";
+import { Card, Caption, Chip, EditorButton, FlexColumn, FlexRow, Text, TextLink, SPACING, getSpacingPx } from "../../ui_primitives";
 import useNodePacksStore from "../../../stores/NodePacksStore";
 import { useShallow } from "zustand/react/shallow";
 import { useOpenPackageManagerInNewTab } from "../../../hooks/useOpenPackageManager";
@@ -26,6 +13,7 @@ import {
   type OnboardingEngine,
   type OnboardingNodePack
 } from "./onboardingCatalog";
+import "./EngineGuide.css";
 
 const EngineCard: React.FC<{ engine: OnboardingEngine }> = ({ engine }) => {
   const theme = useTheme();
@@ -40,14 +28,9 @@ const EngineCard: React.FC<{ engine: OnboardingEngine }> = ({ engine }) => {
     <Card
       variant="outlined"
       padding="normal"
-      sx={{
-        borderRadius: BORDER_RADIUS.md,
-        border: `1px solid ${theme.vars.palette.divider}`,
-        backgroundColor: theme.vars.palette.background.paper,
-        height: "100%"
-      }}
+      sx={{ border: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.paper }} className="nt-web-engine-guide-b7d5c3-sx-1"
     >
-      <FlexColumn gap={SPACING.xs} sx={{ height: "100%" }}>
+      <FlexColumn gap={SPACING.xs} fullHeight>
         <FlexRow gap={SPACING.xs} align="center" justify="space-between">
           <Text size="normal" weight={600}>
             {engine.name}
@@ -57,17 +40,17 @@ const EngineCard: React.FC<{ engine: OnboardingEngine }> = ({ engine }) => {
         <Caption sx={{ color: theme.vars.palette.primary.main }}>
           {t(`i18n-next70.engineGuide.engines.${engine.id}.tagline`)}
         </Caption>
-        <Caption sx={{ opacity: 0.7, lineHeight: 1.5, flex: 1 }}>
+        <Caption className="nt-web-engine-guide-b7d5c3-sx-2">
           {t(`i18n-next70.engineGuide.engines.${engine.id}.description`)}
         </Caption>
         {engine.platform && (
-          <Caption sx={{ opacity: 0.55 }}>
+          <Caption className="nt-web-engine-guide-b7d5c3-sx-3">
             {t(`i18n-next70.engineGuide.engines.${engine.id}.platform`)}
           </Caption>
         )}
         <FlexRow
           gap={SPACING.micro}
-          sx={{ flexWrap: "wrap", mt: SPACING.micro }}
+          className="nt-web-engine-guide-b7d5c3-sx-4"
         >
           {engine.formats.map((fmt) => (
             <Chip key={fmt} label={fmt} compact variant="outlined" />
@@ -77,19 +60,19 @@ const EngineCard: React.FC<{ engine: OnboardingEngine }> = ({ engine }) => {
           <TextLink
             href={engine.separateInstallUrl}
             external
-            sx={{ mt: SPACING.micro, fontSize: "var(--fontSizeSmall)" }}
+            className="nt-web-engine-guide-b7d5c3-sx-5"
           >
             {t("i18n-next70.engineGuide.download", { name: engine.name })}{" "}
-            <OpenInNewIcon fontSize="inherit" sx={{ ml: SPACING.micro }} />
+            <OpenInNewIcon fontSize="inherit" className="nt-web-engine-guide-b7d5c3-sx-6" />
           </TextLink>
         )}
         <TextLink
           href={engine.docsUrl}
           external
-          sx={{ mt: SPACING.micro, fontSize: "var(--fontSizeSmall)" }}
+          className="nt-web-engine-guide-b7d5c3-sx-5"
         >
           {t("i18n-next70.engineGuide.learnMore")}{" "}
-          <OpenInNewIcon fontSize="inherit" sx={{ ml: SPACING.micro }} />
+          <OpenInNewIcon fontSize="inherit" className="nt-web-engine-guide-b7d5c3-sx-6" />
         </TextLink>
       </FlexColumn>
     </Card>
@@ -122,25 +105,20 @@ const NodePackRow: React.FC<{ pack: OnboardingNodePack }> = ({ pack }) => {
       gap={SPACING.md}
       align="center"
       justify="space-between"
-      sx={{
-        padding: SPACING.lg,
-        borderRadius: BORDER_RADIUS.sm,
-        border: `1px solid ${theme.vars.palette.divider}`,
-        backgroundColor: theme.vars.palette.background.paper
-      }}
+      sx={{ border: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.paper }} className="nt-web-engine-guide-b7d5c3-sx-7"
     >
-      <FlexColumn gap={SPACING.micro} sx={{ minWidth: 0 }}>
+      <FlexColumn gap={SPACING.micro} className="nt-web-engine-guide-b7d5c3-sx-8">
         <Text size="small" weight={600}>
           {pack.name}
         </Text>
-        <Caption sx={{ opacity: 0.7, lineHeight: 1.4 }}>
+        <Caption className="nt-web-engine-guide-b7d5c3-sx-9">
           {t("i18n-next70.engineGuide.nodePacks.huggingFace.description")}
         </Caption>
       </FlexColumn>
       {isInstalled ? (
-        <FlexRow gap={SPACING.micro} align="center" sx={{ flexShrink: 0 }}>
+        <FlexRow gap={SPACING.micro} align="center" className="nt-web-engine-guide-b7d5c3-sx-10">
           <CheckCircleIcon
-            sx={{ fontSize: ICON_SIZE.sm, color: theme.vars.palette.success.main }}
+            sx={{ color: theme.vars.palette.success.main }} className="nt-web-engine-guide-b7d5c3-sx-11"
           />
           <Caption color="secondary">
             {t("i18n-next70.engineGuide.installed")}
@@ -154,7 +132,7 @@ const NodePackRow: React.FC<{ pack: OnboardingNodePack }> = ({ pack }) => {
           loading={isBusy}
           onClick={handleInstall}
           startIcon={<ExtensionOutlinedIcon />}
-          sx={{ flexShrink: 0 }}
+          className="nt-web-engine-guide-b7d5c3-sx-10"
         >
           {available
             ? t("i18n-next70.engineGuide.install")
@@ -191,7 +169,7 @@ const EngineGuide: React.FC = () => {
           <Text size="big" weight={600}>
             {t("i18n-next70.engineGuide.localEngines")}
           </Text>
-          <Caption sx={{ opacity: 0.7 }}>
+          <Caption className="nt-web-engine-guide-b7d5c3-sx-12">
             {t("i18n-next70.engineGuide.localEnginesDescription")}
           </Caption>
         </FlexColumn>
@@ -214,7 +192,7 @@ const EngineGuide: React.FC = () => {
             <Text size="big" weight={600}>
               {t("i18n-next70.engineGuide.nodePacksTitle")}
             </Text>
-            <Caption sx={{ opacity: 0.7 }}>
+            <Caption className="nt-web-engine-guide-b7d5c3-sx-12">
               {available
                 ? t("i18n-next70.engineGuide.nodePacksAvailableDescription")
                 : t("i18n-next70.engineGuide.nodePacksUnavailableDescription")}
@@ -236,7 +214,7 @@ const EngineGuide: React.FC = () => {
           ))}
         </FlexColumn>
         {!available && (
-          <Caption sx={{ opacity: 0.55, color: theme.vars.palette.text.secondary }}>
+          <Caption sx={{ color: theme.vars.palette.text.secondary }} className="nt-web-engine-guide-b7d5c3-sx-3">
             {t("i18n-next70.engineGuide.browserDescription")}
           </Caption>
         )}

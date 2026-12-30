@@ -1,0 +1,62 @@
+@layer nt.editors {
+  .nt-web-queue-overlay-f2963c-sx-1 {
+    min-width: 0;
+  }
+
+  .nt-web-queue-overlay-f2963c-sx-2 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-queue-overlay-f2963c-sx-3 {
+    flex: 0 0 auto;
+    color: var(--nt-color-primary);
+  }
+
+  .nt-web-queue-overlay-f2963c-sx-4 {
+    color: var(--nt-color-primary);
+  }
+
+  .nt-web-queue-overlay-f2963c-sx-5 {
+    margin-top: var(--nt-space-xs);
+  }
+
+  .nt-web-queue-overlay-f2963c-sx-6 {
+    display: block;
+    width: 100%;
+    padding: 0;
+    text-align: left;
+    outline: none;
+  }
+
+  .nt-web-queue-overlay-f2963c-sx-7 {
+    flex: 0 0 auto;
+  }
+
+  .nt-web-queue-overlay-f2963c-sx-8 {
+    padding-inline: var(--nt-space-micro);
+    padding-top: var(--nt-space-md);
+    padding-bottom: var(--nt-space-xs);
+  }
+
+  .nt-web-queue-overlay-f2963c-sx-9 {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-queue-overlay-f2963c-sx-10 {
+    display: inline-flex;
+    flex: 0 0 auto;
+    color: var(--nt-color-text-secondary);
+    cursor: inherit;
+    border-radius: var(--nt-radius-sm);
+    outline: none;
+  }
+
+  .nt-web-queue-overlay-f2963c-sx-11 {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding-inline: var(--nt-space-md);
+    padding-bottom: var(--nt-space-md);
+  }
+}

@@ -39,6 +39,7 @@ import {
   isObjectLike,
   isString
 } from "../../utils/typePredicates";
+import "./PlaceholderNode.css";
 
 const humanizeType = (type: string) => {
   return type.replace(/([A-Z])/g, " $1").trim();
@@ -342,8 +343,8 @@ const PlaceholderNode = (props: NodeProps<PlaceholderNodeData>) => {
         <FlexColumn
           gap={1}
           align="center"
-          className="node-actions"
-          sx={{ margin: `${getSpacingPx(SPACING.md)} 0` }}
+          className="node-actions nt-web-placeholder-node-1d9e2e-sx-1"
+         
         >
           {disabledPack ? (
             <Tooltip

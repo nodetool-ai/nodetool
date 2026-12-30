@@ -28,6 +28,7 @@ import {
 } from "../../../components/ui_primitives";
 import ErrorBanner from "../../../components/support/ErrorBanner";
 import { useAlertNotifier } from "../../../hooks/useAlertNotifier";
+import "./TimelineLayoutMenu.css";
 
 export interface TimelineLayoutMenuProps {
   readonly activeLayout: TimelineWorkspaceLayout;
@@ -147,7 +148,7 @@ export function TimelineLayoutMenu({
         onClick={() => setOpen(true)}
         startIcon={<DashboardOutlinedIcon />}
         endIcon={<ArrowDropDownIcon />}
-        sx={{ color: "text.secondary", "&:hover": { color: "text.primary" } }}
+        className="nt-web-timeline-layout-menu-c27cf2-sx-1"
       >
         {buttonLabel}
       </EditorButton>

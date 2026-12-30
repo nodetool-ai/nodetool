@@ -1,19 +1,8 @@
-/** @jsxImportSource @emotion/react */
 import React, { memo, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import {
-  Caption,
-  FlexColumn,
-  FlexRow,
-  Text,
-  BORDER_RADIUS,
-  SPACING,
-  EYEBROW
-} from "../../ui_primitives";
+import { Caption, FlexColumn, FlexRow, Text, SPACING } from "../../ui_primitives";
 import type { PlanDocumentModel } from "./parsePlanDocument";
+import "./PlanDocument.css";
 
 
 interface PlanDocumentProps {
@@ -26,60 +15,11 @@ interface PlanDocumentProps {
   framed?: boolean;
 }
 
-const styles = (theme: Theme) =>
-  css({
-    "&.framed": {
-      border: `1px solid ${theme.vars.palette.divider}`,
-      borderRadius: BORDER_RADIUS.lg,
-      overflow: "hidden"
-    },
-    ".plan-document-header": {
-      padding: theme.spacing(SPACING.md, SPACING.lg),
-      borderBottom: `1px solid ${theme.vars.palette.divider}`
-    },
-    ".plan-document-kicker": {
-      ...EYEBROW,
-    },
-    ".plan-document-counts": {
-      fontFamily: theme.fontFamily2,
-      fontSize: "var(--fontSizeSmaller)",
-      color: theme.vars.palette.text.secondary,
-      fontVariantNumeric: "tabular-nums",
-      whiteSpace: "nowrap"
-    },
-    ".plan-document-title": {
-      wordBreak: "break-word"
-    },
-    ".plan-document-tasks": {
-      padding: theme.spacing(SPACING.md, SPACING.lg, SPACING.lg)
-    },
-    ".plan-task + .plan-task": {
-      marginTop: theme.spacing(SPACING.lg)
-    },
-    ".plan-task-index": {
-      color: theme.vars.palette.text.disabled,
-      fontVariantNumeric: "tabular-nums",
-      flexShrink: 0,
-      minWidth: "1.4em",
-      textAlign: "right"
-    },
-    ".plan-task-deps": {
-      color: theme.vars.palette.text.disabled,
-      minWidth: 0
-    },
-    ".plan-document-note": {
-      padding: theme.spacing(SPACING.md, SPACING.lg),
-      borderTop: `1px solid ${theme.vars.palette.divider}`
-    }
-  });
-
 const PlanDocument: React.FC<PlanDocumentProps> = ({
   plan,
   framed = true
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   const stepCount = plan.tasks.reduce((sum, task) => sum + task.steps.length, 0);
   const titleById = useMemo(() => {
     const map = new Map<string, string>();
@@ -93,8 +33,8 @@ const PlanDocument: React.FC<PlanDocumentProps> = ({
 
   return (
     <div
-      css={cssStyles}
-      className={framed ? "plan-document framed" : "plan-document"}
+     
+      className={[framed ? "plan-document framed" : "plan-document", "nt-web-plan-document-6dfc1f-styles"].filter(Boolean).join(" ")}
       role="article"
       aria-label={plan.title}
     >
@@ -104,7 +44,7 @@ const PlanDocument: React.FC<PlanDocumentProps> = ({
           justify="space-between"
           gap={SPACING.md}
           fullWidth
-          sx={{ minWidth: 0 }}
+          className="nt-web-plan-document-6dfc1f-sx-1"
         >
           <Caption className="plan-document-kicker" color="secondary">
             {t("i18n-next19.chat.planDocument.label")}
@@ -114,8 +54,8 @@ const PlanDocument: React.FC<PlanDocumentProps> = ({
         <Text
           component="h2"
           size="big"
-          className="plan-document-title"
-          sx={{ m: SPACING.none }}
+          className="plan-document-title nt-web-plan-document-6dfc1f-sx-2"
+         
         >
           {plan.title}
         </Text>
@@ -144,8 +84,8 @@ const PlanDocument: React.FC<PlanDocumentProps> = ({
               >
                 {i + 1}
               </Text>
-              <FlexColumn gap={SPACING.xs} sx={{ minWidth: 0, flex: 1 }}>
-                <Text size="small" sx={{ minWidth: 0, wordBreak: "break-word" }}>
+              <FlexColumn gap={SPACING.xs} className="nt-web-plan-document-6dfc1f-sx-3">
+                <Text size="small" className="nt-web-plan-document-6dfc1f-sx-4">
                   {task.title}
                 </Text>
                 {depTitles.length > 0 && (
@@ -158,7 +98,7 @@ const PlanDocument: React.FC<PlanDocumentProps> = ({
                     key={step.id}
                     size="small"
                     color="secondary"
-                    sx={{ wordBreak: "break-word" }}
+                    className="nt-web-plan-document-6dfc1f-sx-5"
                   >
                     {step.instructions}
                   </Text>

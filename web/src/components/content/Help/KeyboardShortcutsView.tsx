@@ -20,6 +20,7 @@ import "../../../styles/keyboard.css";
 import { keyboardLayouts } from "./keyboard_layouts";
 import { useKeyPressedStore } from "../../../stores/KeyPressedStore";
 import { physicalKeyToLayoutButtonId } from "./physicalKeyboardLayoutKey";
+import "./KeyboardShortcutsView.css";
 
 interface KeyboardShortcutsViewProps {
   shortcuts?: Shortcut[];
@@ -372,7 +373,7 @@ const KeyboardShortcutsView: React.FC<KeyboardShortcutsViewProps> = ({
         exclusive
         onChange={handleOsToggle}
         size="small"
-        sx={{ mb: 2 }}
+        className="nt-web-keyboard-shortcuts-view-8d9b15-sx-1"
       >
         <ToggleOption value="mac">macOS</ToggleOption>
         <ToggleOption value="win">Windows/Linux</ToggleOption>
@@ -383,7 +384,7 @@ const KeyboardShortcutsView: React.FC<KeyboardShortcutsViewProps> = ({
         exclusive
         onChange={handleLayoutToggle}
         size="small"
-        sx={{ mb: 2, ml: 2 }}
+        className="nt-web-keyboard-shortcuts-view-8d9b15-sx-2"
       >
         <ToggleOption value="english">EN</ToggleOption>
         <ToggleOption value="german">DE</ToggleOption>
@@ -394,7 +395,7 @@ const KeyboardShortcutsView: React.FC<KeyboardShortcutsViewProps> = ({
         exclusive
         onChange={(_, v: CategoryFilter | null) => v && setCategoryFilter(v)}
         size="small"
-        sx={{ mb: 2, ml: imageEditorShortcuts ? 2 : 8 }}
+        sx={{ ml: imageEditorShortcuts ? 2 : 8 }} className="nt-web-keyboard-shortcuts-view-8d9b15-sx-1"
       >
         {imageEditorShortcuts ? (
           <ToggleOption value="image-editor">

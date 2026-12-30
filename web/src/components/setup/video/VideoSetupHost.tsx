@@ -143,7 +143,7 @@ const VideoSetupBody = ({
       <FlexColumn
         align="center"
         justify="center"
-        sx={{ padding: PADDING.section }}
+        padding={PADDING.section}
       >
         <ThinkingIndicator
           label={

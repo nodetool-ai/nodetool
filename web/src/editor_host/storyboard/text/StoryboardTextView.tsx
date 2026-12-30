@@ -25,6 +25,7 @@ import { $lines } from "./storyboardTextLines";
 import SelectionAssistPlugin from "./SelectionAssistPlugin";
 import StoryboardMediaOverlay from "./StoryboardMediaOverlay";
 import StoryboardTextOutline from "./StoryboardTextOutline";
+import "./StoryboardTextView.css";
 
 interface StoryboardTextViewProps {
   boardId: string;
@@ -93,13 +94,13 @@ const StoryboardTextView: React.FC<StoryboardTextViewProps> = ({ boardId, readOn
 
   return (
     <LexicalComposer initialConfig={initialConfig}>
-      <FlexRow gap={SPACING.lg} sx={{ minHeight: 0, flex: 1, alignItems: "stretch" }}>
-        <FlexColumn gap={SPACING.sm} sx={{ minHeight: 0, flex: 1, minWidth: 0 }}>
+      <FlexRow gap={SPACING.lg} className="nt-web-storyboard-text-view-821ff1-sx-1">
+        <FlexColumn gap={SPACING.sm} className="nt-web-storyboard-text-view-821ff1-sx-2">
           <FlexRow gap={SPACING.md} align="center" wrap>
             <Caption color="secondary">{t("storyboardText.hint")}</Caption>
             {issues > 0 && <StatusIndicator status="warning" size="small" label={t("storyboardText.issues", { lines: issues })} />}
           </FlexRow>
-          <ScrollArea thin sx={{ flex: 1, minHeight: 0 }}>
+          <ScrollArea thin className="nt-web-storyboard-text-view-821ff1-sx-3">
             <Box sx={{ ...textStyles(theme), position: "relative", maxWidth: "80ch", marginInline: "auto" }}>
               <RichTextPlugin
                 contentEditable={<ContentEditable className="sb-text" spellCheck={false} aria-label={t("storyboardText.editorLabel")} />}
@@ -111,7 +112,7 @@ const StoryboardTextView: React.FC<StoryboardTextViewProps> = ({ boardId, readOn
           </ScrollArea>
         </FlexColumn>
         {wide && (
-          <FlexColumn sx={{ width: theme.spacing(STILL_THUMB_WIDTH + SPACING.xxl), flexShrink: 0, minHeight: 0 }}>
+          <FlexColumn sx={{ width: theme.spacing(STILL_THUMB_WIDTH + SPACING.xxl) }} className="nt-web-storyboard-text-view-821ff1-sx-4">
             <StoryboardTextOutline result={result} caretLine={caretLine} onJump={onJump} />
           </FlexColumn>
         )}

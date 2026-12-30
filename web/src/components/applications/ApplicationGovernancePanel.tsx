@@ -37,6 +37,7 @@ import {
   SPACING
 } from "../ui_primitives";
 import ReportBugButton from "../support/ReportBugButton";
+import "./ApplicationGovernancePanel.css";
 
 type Version = RouterOutputs["applications"]["versions"][number];
 type BudgetPeriod = RouterOutputs["applications"]["setBudget"]["period"];
@@ -109,7 +110,7 @@ const VersionRow = memo(function VersionRow({
   );
   return (
     <FlexRow align="center" justify="space-between" gap={SPACING.md} fullWidth>
-      <FlexColumn gap={SPACING.micro} sx={{ minWidth: 0 }}>
+      <FlexColumn gap={SPACING.micro} className="nt-web-application-governance-panel-a5bd36-sx-1">
         <FlexRow align="center" gap={SPACING.xs}>
           <Text size="small" weight={500}>
             {t("i18n-cont-appbuilder-10.governance.version", {
@@ -524,7 +525,7 @@ const InvocationsSection = memo(function InvocationsSection({
               gap={SPACING.md}
               fullWidth
             >
-              <FlexColumn gap={SPACING.micro} sx={{ minWidth: 0 }}>
+              <FlexColumn gap={SPACING.micro} className="nt-web-application-governance-panel-a5bd36-sx-1">
                 <Text size="small" weight={500}>
                   {record.operationId}
                 </Text>

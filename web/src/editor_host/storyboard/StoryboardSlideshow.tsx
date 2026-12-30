@@ -53,6 +53,7 @@ import {
 import { useBoard } from "./StoryboardStore";
 import { sceneOrder } from "@nodetool-ai/storyboard-editor/sceneOrder";
 import { useStoryboardCrossEditorSlots } from "./storyboardCrossEditorContext";
+import "./StoryboardSlideshow.css";
 
 /** How long a still holds when its shot states no running time. */
 export const DEFAULT_HOLD_SECONDS = 3;
@@ -341,11 +342,11 @@ const StoryboardSlideshowInner: React.FC<StoryboardSlideshowProps> = ({
         </FlexRow>
       }
     >
-      <FlexColumn gap={SPACING.md} fullHeight sx={{ minHeight: 0 }}>
+      <FlexColumn gap={SPACING.md} fullHeight className="nt-web-storyboard-slideshow-35d726-sx-1">
         <FlexRow
           align="stretch"
           gap={SPACING.sm}
-          sx={{ flex: 1, minHeight: 0, position: "relative" }}
+          className="nt-web-storyboard-slideshow-35d726-sx-2"
         >
           <FlexRow align="center" sx={arrowSx("left")}>
             <ToolbarIconButton
@@ -388,7 +389,7 @@ const StoryboardSlideshowInner: React.FC<StoryboardSlideshowProps> = ({
                     caption: slide.caption
                   })}
                   fit="contain"
-                  sx={{ height: "100%" }}
+                  className="nt-web-storyboard-slideshow-35d726-sx-3"
                 />
               </Box>
             ) : (
@@ -414,12 +415,12 @@ const StoryboardSlideshowInner: React.FC<StoryboardSlideshowProps> = ({
           </Text>
         )}
 
-        <ScrollArea thin sx={{ flexShrink: 0 }}>
+        <ScrollArea thin className="nt-web-storyboard-slideshow-35d726-sx-4">
           <FlexRow
             gap={SPACING.sm}
             role="group"
             aria-label={t("screens4_21.storyboardSlideshow.shots")}
-            sx={{ pb: SPACING.xs, justifyContent: "safe center" }}
+            className="nt-web-storyboard-slideshow-35d726-sx-5"
           >
             {slides.map((entry, entryIndex) => {
               const active = entryIndex === index;

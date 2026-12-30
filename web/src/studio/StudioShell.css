@@ -1,0 +1,76 @@
+@layer nt.editors {
+  .nt-web-studio-shell-fd1327-sx-1 {
+    width: 100%;
+    min-height: 0;
+  }
+
+  .nt-web-studio-shell-fd1327-sx-2 {
+    flex-shrink: 0;
+    min-height: 48px;
+  }
+
+  .nt-web-studio-shell-fd1327-sx-3 {
+    min-width: 0;
+  }
+
+  .nt-web-studio-shell-fd1327-sx-4 {
+    flex: 1;
+  }
+
+  .nt-web-studio-shell-fd1327-sx-5 {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--nt-space-sm);
+    background: none;
+    border: 0;
+    padding: 0;
+    cursor: pointer;
+    color: inherit;
+    border-radius: var(--nt-radius-sm);
+  }
+
+  .nt-web-studio-shell-fd1327-sx-6 {
+    width: 20px;
+    height: 20px;
+    display: block;
+    flex-shrink: 0;
+  }
+
+  .nt-web-studio-shell-fd1327-sx-7 {
+    border: 0;
+    border-radius: var(--nt-radius-md);
+    height: 32px;
+    padding-inline: var(--nt-space-md);
+    cursor: pointer;
+    font-weight: 500;
+    transition: background-color var(--nt-motion-fast) ease;
+  }
+
+  .nt-web-studio-shell-fd1327-sx-8 {
+    width: 28px;
+    height: 28px;
+    border-radius: var(--nt-radius-pill);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    padding: 0;
+    flex-shrink: 0;
+    transition: background-color var(--nt-motion-fast) ease, border-color var(--nt-motion-normal) ease;
+  }
+
+  .nt-web-studio-shell-fd1327-sx-9 {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-studio-shell-fd1327-sx-7 {
+      transition: none;
+    }
+    .nt-web-studio-shell-fd1327-sx-8 {
+      transition: none;
+    }
+  }
+}

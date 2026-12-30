@@ -66,6 +66,7 @@ import { toShotModelRef } from "@nodetool-ai/storyboard-editor/shotModelRef";
 import type { VideoModelValue } from "../../stores/ApiTypes";
 import { ASPECT_OPTIONS } from "./aspectOptions";
 import { modelFieldSx } from "./shotRenderModels";
+import "./OneTakePanel.css";
 
 const OneTakeRenderDialog = React.lazy(() => import("./OneTakeRenderDialog"));
 
@@ -305,7 +306,7 @@ const OneTakePanelInner: React.FC<OneTakePanelProps> = ({
   const scaled = compiled.duration_seconds !== compiled.shot_total_seconds;
 
   return (
-    <Panel id={id} padding={SPACING.xl} sx={{ width: "100%" }}>
+    <Panel id={id} padding={SPACING.xl} className="nt-web-one-take-panel-905635-sx-1">
       <FlexColumn gap={SPACING.xl} data-testid="one-take-panel">
         <SectionHeader
           title={t("screens4_13.storyboard.oneTake.title")}
@@ -456,7 +457,7 @@ const OneTakePanelInner: React.FC<OneTakePanelProps> = ({
                   gap={SPACING.sm}
                   data-testid="one-take-image"
                 >
-                  <Label sx={{ flex: "0 0 auto" }}>
+                  <Label className="nt-web-one-take-panel-905635-sx-2">
                     {t("screens4_13.storyboard.oneTake.imageLabel", {
                       number: index + 1
                     })}
@@ -471,7 +472,7 @@ const OneTakePanelInner: React.FC<OneTakePanelProps> = ({
                       fit="cover"
                     />
                   </Box>
-                  <Caption color="secondary" sx={{ flex: 1, minWidth: 0 }}>
+                  <Caption color="secondary" className="nt-web-one-take-panel-905635-sx-3">
                     {reference.label}
                   </Caption>
                 </FlexRow>

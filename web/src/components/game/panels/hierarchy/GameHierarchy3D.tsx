@@ -4,10 +4,8 @@ import { useTheme } from "@mui/material/styles";
 import { AddOutlinedIcon as AddIcon, CameraAltOutlinedIcon, CategoryOutlinedIcon, ChevronRightIcon, CircleOutlinedIcon, CropSquareIcon, DirectionsRunIcon, ExpandMoreIcon, LightModeOutlinedIcon, ViewInArOutlinedIcon } from "@nodetool-ai/ui/icons";
 import type { GameDocument3D, GameEntity3D, GameScene3D } from "@nodetool-ai/protocol";
 
-import {
-  Box, BORDER_RADIUS, Caption, CONTROL, EditorMenu, FlexColumn, FlexRow, focusRing, FONT_SIZE_SANS, getSpacingPx, InspectorSelect,
-  MenuItemPrimitive, SearchInput, SPACING, Text, ToolbarIconButton, TreeRow, TYPOGRAPHY
-} from "../../../ui_primitives";
+import { Box, Caption, EditorMenu, FlexColumn, FlexRow, FONT_SIZE_SANS, InspectorSelect, MenuItemPrimitive, SearchInput, SPACING, Text, ToolbarIconButton, TreeRow, TYPOGRAPHY } from "../../../ui_primitives";
+import "./GameHierarchy3D.css";
 
 type AddKind = "box" | "sphere" | "light";
 
@@ -106,16 +104,13 @@ export default function GameHierarchy3D({ document, scene, selectedIds, onSelect
     return next;
   });
 
-  return <FlexColumn sx={{ height: "100%", minHeight: 0 }}>
-    <FlexRow role="toolbar" aria-label={t("screen_game.hierarchy.toolbar")} align="center" gap={SPACING.xs} sx={{
-      flexShrink: 0, minHeight: CONTROL.height.md, boxSizing: "border-box", paddingInline: getSpacingPx(SPACING.sm),
-      borderBottom: `1px solid ${theme.vars.palette.divider}`
-    }}>
+  return <FlexColumn className="nt-web-game-hierarchy3-d-3a94cb-sx-1">
+    <FlexRow role="toolbar" aria-label={t("screen_game.hierarchy.toolbar")} align="center" gap={SPACING.xs} sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-game-hierarchy3-d-3a94cb-sx-2">
       <ToolbarIconButton icon={<AddIcon fontSize="small" />} tooltip={t("screen_game.hierarchy.addEntity")} aria-haspopup="menu"
         aria-expanded={Boolean(addAnchor)} onClick={(event) => setAddAnchor(event.currentTarget)} />
-      <Box sx={{ flex: 1, minWidth: 0 }}>
+      <Box className="nt-web-game-hierarchy3-d-3a94cb-sx-3">
         <SearchInput value={search} onChange={setSearch} placeholder={t("screen_game.hierarchy.searchPlaceholder")} ariaLabel={t("screen_game.hierarchy.searchEntities")} size="small" fullWidth
-          sx={{ "&& .MuiInputBase-input": TYPOGRAPHY.sans.label, "& .search-icon, & .clear-button svg": { fontSize: FONT_SIZE_SANS.body, "--nt-icon-size": FONT_SIZE_SANS.body } }} />
+          sx={{ "&& .MuiInputBase-input": TYPOGRAPHY.sans.label }} className="nt-web-game-hierarchy3-d-3a94cb-sx-4" />
       </Box>
     </FlexRow>
     <EditorMenu anchorEl={addAnchor} open={Boolean(addAnchor)} onClose={() => setAddAnchor(null)}
@@ -123,12 +118,12 @@ export default function GameHierarchy3D({ document, scene, selectedIds, onSelect
       {ADD_ITEMS.map(({ kind, labelKey, icon }) => <MenuItemPrimitive key={kind} label={t(`screen_game.hierarchy.primitives.${labelKey}`)} icon={icon}
         onClick={() => { setAddAnchor(null); onAdd(kind); }} />)}
     </EditorMenu>
-    <Box sx={{ flexShrink: 0, px: SPACING.sm, py: SPACING.xs, borderBottom: 1, borderColor: "divider" }}>
+    <Box className="nt-web-game-hierarchy3-d-3a94cb-sx-5">
       <InspectorSelect label={t("screen_game.hierarchy.scene")} grow value={scene?.id ?? document.entrySceneId}
         options={document.scenes.map((item) => ({ value: item.id, label: item.name }))} onChange={onSelectScene} />
     </Box>
-    <FlexColumn role="list" aria-label={t("screen_game.hierarchy.sceneEntities")} sx={{ flex: 1, minHeight: 0, overflowY: "auto", py: SPACING.xs, px: SPACING.xs }}>
-      {rows.length === 0 && <Caption sx={{ px: SPACING.sm, py: SPACING.xs }}>
+    <FlexColumn role="list" aria-label={t("screen_game.hierarchy.sceneEntities")} className="nt-web-game-hierarchy3-d-3a94cb-sx-6">
+      {rows.length === 0 && <Caption className="nt-web-game-hierarchy3-d-3a94cb-sx-7">
         {needle ? t("screen_game.hierarchy.noEntitiesMatch") : t("screen_game.hierarchy.noEntities")}
       </Caption>}
       {rows.map(({ entity, depth, hasChildren }) => {
@@ -138,34 +133,27 @@ export default function GameHierarchy3D({ document, scene, selectedIds, onSelect
         const name = entity.name || entity.id;
         return <TreeRow key={entity.id} role="listitem" interactive selected={selected} depth={depth}
           baseIndent={SPACING.none} indentStep={SPACING.xl} onClick={(event) => onSelect(entity.id, event.shiftKey || event.ctrlKey || event.metaKey)}
-          sx={{ pr: SPACING.sm, minHeight: CONTROL.height.xs, gap: SPACING.micro,
-            "&:focus-within": { bgcolor: selected ? "action.selected" : "action.hover" } }}>
+          sx={{ "&:focus-within": { bgcolor: selected ? "action.selected" : "action.hover" } }} className="nt-web-game-hierarchy3-d-3a94cb-sx-8">
           {hasChildren
             ? <FlexRow component="button" aria-label={t(expanded ? "screen_game.hierarchy.collapse" : "screen_game.hierarchy.expand", { name })}
               aria-expanded={expanded} aria-disabled={needle !== ""} align="center" justify="center"
               onClick={(event) => { event.stopPropagation(); if (needle === "") { toggle(entity.id); } }}
-              sx={{ flexShrink: 0,
-                width: getSpacingPx(SPACING.xl), height: getSpacingPx(SPACING.xl), p: SPACING.none, border: 0,
-                bgcolor: "transparent", color: "text.secondary", cursor: "pointer", borderRadius: BORDER_RADIUS.sm,
-                "&:hover": { color: "text.primary" }, "&[aria-disabled='true']": { cursor: "default" },
-                "&:focus-visible": focusRing(theme) }}>
-              {expanded ? <ExpandMoreIcon sx={{ fontSize: FONT_SIZE_SANS.body }} aria-hidden="true" />
-                : <ChevronRightIcon sx={{ fontSize: FONT_SIZE_SANS.body }} aria-hidden="true" />}
+              className="nt-web-game-hierarchy3-d-3a94cb-sx-9">
+              {expanded ? <ExpandMoreIcon className="nt-web-game-hierarchy3-d-3a94cb-sx-10" aria-hidden="true" />
+                : <ChevronRightIcon className="nt-web-game-hierarchy3-d-3a94cb-sx-10" aria-hidden="true" />}
             </FlexRow>
-            : <Box aria-hidden="true" sx={{ width: getSpacingPx(SPACING.xl), flexShrink: 0 }} />}
+            : <Box aria-hidden="true" className="nt-web-game-hierarchy3-d-3a94cb-sx-11" />}
           <FlexRow component="button" aria-pressed={selected} aria-label={name} align="center" gap={SPACING.xs}
-            sx={{ flex: 1, minWidth: 0, p: SPACING.none,
-              border: 0, bgcolor: "transparent", color: "inherit", font: "inherit", textAlign: "left", cursor: "inherit",
-              "&:focus-visible": { outline: "none" } }}>
+            className="nt-web-game-hierarchy3-d-3a94cb-sx-12">
             {entityIcon(entity)}
-            <Text size="small" weight={400} truncate sx={{ flex: 1, minWidth: 0, color: "inherit", opacity: entity.templateOnly ? 0.6 : 1 }}>
+            <Text size="small" weight={400} truncate sx={{ opacity: entity.templateOnly ? 0.6 : 1 }} className="nt-web-game-hierarchy3-d-3a94cb-sx-13">
               {name}
             </Text>
-            {kind && <Caption sx={{ flexShrink: 0, color: "text.secondary" }}>{t(`screen_game.hierarchy.entityKinds.${kind.toLowerCase()}`)}</Caption>}
+            {kind && <Caption className="nt-web-game-hierarchy3-d-3a94cb-sx-14">{t(`screen_game.hierarchy.entityKinds.${kind.toLowerCase()}`)}</Caption>}
           </FlexRow>
         </TreeRow>;
       })}
     </FlexColumn>
-    {footer && <Box sx={{ flexShrink: 0, maxHeight: "45%", overflowY: "auto", borderTop: 1, borderColor: "divider", px: SPACING.sm }}>{footer}</Box>}
+    {footer && <Box className="nt-web-game-hierarchy3-d-3a94cb-sx-15">{footer}</Box>}
   </FlexColumn>;
 }

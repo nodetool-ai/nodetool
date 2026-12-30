@@ -14,22 +14,12 @@
 import React, { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import {
-  AlertBanner,
-  Box,
-  Caption,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  Label,
-  Text,
-  BORDER_RADIUS,
-  SPACING
-} from "../../ui_primitives";
+import { AlertBanner, Box, Caption, EditorButton, FlexColumn, FlexRow, Label, Text, SPACING } from "../../ui_primitives";
 import { trpc } from "../../../trpc/client";
 import { isConcurrencyConflict } from "../../../hooks/useApplications";
 import { useBoundResource } from "./useBoundResource";
 import { isString } from "../../../utils/typePredicates";
+import "./StoryboardSceneListWidget.css";
 
 interface StoryboardSceneListProps {
   /** Puck injects the placed widget's id. */
@@ -194,7 +184,7 @@ export const StoryboardSceneListWidget: React.FC<StoryboardSceneListProps> = ({
           component="ul"
           aria-label={title}
           aria-busy={update.isPending || undefined}
-          sx={{ listStyle: "none", m: 0, p: 0, width: "100%" }}
+          className="nt-web-storyboard-scene-list-widget-344ff6-sx-1"
         >
           {shots.map((shot, index) => {
             const name = sceneLabel(shot, index, t("i18n-next53.appBuilder.storyboard.scene"));
@@ -202,18 +192,9 @@ export const StoryboardSceneListWidget: React.FC<StoryboardSceneListProps> = ({
               <Box
                 component="li"
                 key={isString(shot.id) ? shot.id : index}
-                sx={{
-                  display: "flex",
-                  alignItems: "center",
-                  gap: SPACING.sm,
-                  p: SPACING.sm,
-                  borderRadius: BORDER_RADIUS.md,
-                  border: "1px solid",
-                  borderColor: "divider",
-                  mb: SPACING.xs
-                }}
+                className="nt-web-storyboard-scene-list-widget-344ff6-sx-2"
               >
-                <Text size="normal" sx={{ flex: 1, minWidth: 0 }}>
+                <Text size="normal" className="nt-web-storyboard-scene-list-widget-344ff6-sx-3">
                   {name}
                 </Text>
                 <FlexRow gap={SPACING.xs}>

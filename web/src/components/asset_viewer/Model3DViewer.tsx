@@ -43,6 +43,7 @@ import * as THREE from "three";
 
 import { GridOnIcon, ViewInArIcon, FullscreenIcon, FullscreenExitIcon, CameraAltIcon, RestartAltIcon, CloseOutlinedIcon as CloseIcon } from "@nodetool-ai/ui/icons";
 import { cn, reactFlowClasses } from "../ui_primitives";
+import "./Model3DViewer.css";
 
 // Lighting presets (must match drei Environment preset types)
 type LightingPreset =
@@ -665,10 +666,7 @@ const Model3DViewer: React.FC<Model3DViewerProps> = ({
                   key={`${i}:${line}`}
                   size={i === 0 ? "normal" : "small"}
                   color={i === 0 ? "error" : "secondary"}
-                  sx={{
-                    wordBreak: "break-word",
-                    opacity: i === 0 ? 1 : 0.8
-                  }}
+                  sx={{ opacity: i === 0 ? 1 : 0.8 }} className="nt-web-model3-dviewer-5fc985-sx-1"
                 >
                   {line}
                   </Text>

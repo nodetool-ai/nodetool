@@ -11,23 +11,9 @@ import {
   getNodeCategoryColor
 } from "../../utils/ColorUtils";
 
-import {
-  Caption,
-  ContextMenu,
-  EYEBROW,
-  Text,
-  ToolbarIconButton,
-  FlexColumn,
-  FlexRow,
-  MenuItemPrimitive,
-  Popover,
-  BORDER_RADIUS,
-  SPACING,
-  getSpacingPx,
-  Z_INDEX,
-  ICON_SIZE
-} from "../ui_primitives";
+import { Caption, ContextMenu, Text, ToolbarIconButton, FlexColumn, FlexRow, MenuItemPrimitive, Popover, BORDER_RADIUS, SPACING, Z_INDEX, ICON_SIZE } from "../ui_primitives";
 import { PaletteIcon, LegendToggleIcon } from "@nodetool-ai/ui/icons";
+import "./MiniMapNavigator.css";
 
 const minimapStyle = {
   position: "absolute" as const,
@@ -182,26 +168,16 @@ const MiniMapNavigator: React.FC = () => {
 
           <FlexRow
             gap={0.5}
-            sx={{
-              position: "absolute",
-              top: "-28px",
-              right: 0
-            }}
+            className="nt-web-mini-map-navigator-f16469-sx-1"
           >
             {colorMode === "type" && showLegend && (
               <ToolbarIconButton
                 title={t("i18n-next66.node.miniMapNavigator.nodeTypeLegend")}
                 size="small"
                 onClick={handleOpenLegend}
-                sx={{
-                  padding: getSpacingPx(SPACING.micro),
-                  backgroundColor: theme.vars.palette.background.paper,
-                  border: `1px solid ${borderColor}`,
-                  borderRadius: BORDER_RADIUS.sm,
-                  "&:hover": {
+                sx={{ backgroundColor: theme.vars.palette.background.paper, border: `1px solid ${borderColor}`, "&:hover": {
                     backgroundColor: theme.vars.palette.action.hover
-                  }
-                }}
+                  } }} className="nt-web-mini-map-navigator-f16469-sx-2"
               >
                 <LegendToggleIcon size="sm" />
               </ToolbarIconButton>
@@ -210,15 +186,9 @@ const MiniMapNavigator: React.FC = () => {
               title={t("i18n-next66.node.miniMapNavigator.colorModeSettings")}
               size="small"
               onClick={handleOpenSettings}
-              sx={{
-                padding: getSpacingPx(SPACING.micro),
-                backgroundColor: theme.vars.palette.background.paper,
-                border: `1px solid ${borderColor}`,
-                borderRadius: BORDER_RADIUS.sm,
-                "&:hover": {
+              sx={{ backgroundColor: theme.vars.palette.background.paper, border: `1px solid ${borderColor}`, "&:hover": {
                   backgroundColor: theme.vars.palette.action.hover
-                }
-              }}
+                } }} className="nt-web-mini-map-navigator-f16469-sx-2"
             >
               <PaletteIcon size="sm" />
             </ToolbarIconButton>
@@ -252,8 +222,8 @@ const MiniMapNavigator: React.FC = () => {
         placement="bottom-right"
         paperSx={{ minWidth: 180 }}
       >
-        <FlexColumn gap={SPACING.xs} sx={{ padding: getSpacingPx(SPACING.md) }}>
-          <Caption component="div" color="secondary" sx={{ ...EYEBROW }}>
+        <FlexColumn gap={SPACING.xs} className="nt-web-mini-map-navigator-f16469-sx-3">
+          <Caption component="div" color="secondary" className="nt-web-mini-map-navigator-f16469-sx-4">
             {t("i18n-next66.node.miniMapNavigator.nodeTypes")}
           </Caption>
           {legendItems.map((item) => (

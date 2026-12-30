@@ -36,6 +36,7 @@ import { STYLE_DESCRIPTIONS } from "../styleDescriptions";
 import ErrorBanner from "../../support/ErrorBanner";
 import { openProviderOnboarding } from "../../../stores/ProviderOnboardingStore";
 import { NO_GAME_STYLE_ID } from "./gameSetupModel";
+import "./LookStep.css";
 
 const styleDescription = (
   presetId: string,
@@ -287,7 +288,7 @@ const LookStepInternal: React.FC<GameLookStepProps> = ({
           <FlexColumn
             gap={GAP.tight}
             component="ul"
-            sx={{ listStyle: "none", m: 0, p: 0, "& li": { listStyle: "none" } }}
+            className="nt-web-look-step-80ce5d-sx-1"
           >
             {imageSlots.map((line) => (
               <Caption key={line} component="li" color="secondary">

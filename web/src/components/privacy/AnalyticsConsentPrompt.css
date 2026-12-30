@@ -1,0 +1,6 @@
+@layer nt.editors {
+  .nt-web-analytics-consent-prompt-77e78e-sx-1 {
+    position: fixed;
+    z-index: var(--nt-z-toast);
+  }
+}

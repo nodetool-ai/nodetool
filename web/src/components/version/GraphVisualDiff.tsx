@@ -9,6 +9,7 @@ import { useTheme } from "@mui/material/styles";
 import { GraphDiff } from "../../utils/graphDiff";
 import { Graph, Node } from "../../stores/ApiTypes";
 import { Caption, FlexColumn, FlexRow, Surface, Tooltip, StatusDot, EmptyState } from "../ui_primitives";
+import "./GraphVisualDiff.css";
 
 interface GraphVisualDiffProps {
   diff: GraphDiff;
@@ -241,15 +242,9 @@ export const GraphVisualDiff: React.FC<GraphVisualDiffProps> = ({
 
   return (
     <Surface
-      sx={{
-        width,
-        height,
-        bgcolor: theme.vars.palette.action.hover,
-        overflow: "hidden",
-        position: "relative"
-      }}
+      sx={{ width, height, bgcolor: theme.vars.palette.action.hover }} className="nt-web-graph-visual-diff-43068d-sx-1"
     >
-      <FlexColumn sx={{ width: "100%", height: "100%", position: "relative" }}>
+      <FlexColumn className="nt-web-graph-visual-diff-43068d-sx-2">
         <svg width={width} height={height} style={{ display: "block" }}>
           <defs>
             <marker
@@ -317,7 +312,7 @@ export const GraphVisualDiff: React.FC<GraphVisualDiffProps> = ({
                 key={node.id}
               title={
                 <FlexColumn gap={0} align="flex-start">
-                    <Caption sx={{ fontWeight: 600 }}>
+                    <Caption className="nt-web-graph-visual-diff-43068d-sx-3">
                       {node.type?.split(".").pop() || t("versionDiff.genericNode")}
                     </Caption>
                     <Caption>
@@ -343,16 +338,12 @@ export const GraphVisualDiff: React.FC<GraphVisualDiffProps> = ({
         </svg>
 
         <FlexColumn
-          sx={{
-            position: "absolute",
-            bottom: 4,
-            right: 4,
-          }}
+          className="nt-web-graph-visual-diff-43068d-sx-4"
         >
           {diff.addedNodes.length > 0 && (
             <FlexRow align="center" gap={0.5}>
               <StatusDot tone="success" size="medium" />
-              <Caption sx={{ fontSize: "var(--fontSizeSmaller)" }}>
+              <Caption className="nt-web-graph-visual-diff-43068d-sx-5">
                 {diff.addedNodes.length}
               </Caption>
             </FlexRow>
@@ -360,7 +351,7 @@ export const GraphVisualDiff: React.FC<GraphVisualDiffProps> = ({
           {diff.removedNodes.length > 0 && (
             <FlexRow align="center" gap={0.5}>
               <StatusDot tone="error" size="medium" />
-              <Caption sx={{ fontSize: "var(--fontSizeSmaller)" }}>
+              <Caption className="nt-web-graph-visual-diff-43068d-sx-5">
                 {diff.removedNodes.length}
               </Caption>
             </FlexRow>
@@ -368,7 +359,7 @@ export const GraphVisualDiff: React.FC<GraphVisualDiffProps> = ({
           {diff.modifiedNodes.length > 0 && (
             <FlexRow align="center" gap={0.5}>
               <StatusDot tone="warning" size="medium" />
-              <Caption sx={{ fontSize: "var(--fontSizeSmaller)" }}>
+              <Caption className="nt-web-graph-visual-diff-43068d-sx-5">
                 {diff.modifiedNodes.length}
               </Caption>
             </FlexRow>

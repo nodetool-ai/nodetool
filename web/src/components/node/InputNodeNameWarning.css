@@ -1,0 +1,15 @@
+@layer nt.editors {
+  .nt-web-input-node-name-warning-720418-sx-1 {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--nt-space-xs);
+    width: 100%;
+    text-align: center;
+    text-transform: uppercase;
+    padding: var(--nt-space-md) !important;
+    margin-bottom: 0;
+    color: var(--nt-color-warning);
+    cursor: help;
+  }
+}

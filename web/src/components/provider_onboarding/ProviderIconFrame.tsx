@@ -1,7 +1,8 @@
 import { memo } from "react";
 import { useTheme } from "@mui/material/styles";
 
-import { Box, FlexRow, Text, BORDER_RADIUS, CONTROL } from "../ui_primitives";
+import { Box, FlexRow, Text, CONTROL } from "../ui_primitives";
+import "./ProviderIconFrame.css";
 
 interface ProviderIconFrameProps {
   /** Provider name. Its initial stands in when there is no logo. */
@@ -18,14 +19,7 @@ const ProviderIconFrame: React.FC<ProviderIconFrameProps> = ({ name, icon, mono 
     <FlexRow
       align="center"
       justify="center"
-      sx={{
-        width: CONTROL.height.xl,
-        height: CONTROL.height.xl,
-        minWidth: CONTROL.height.xl,
-        borderRadius: BORDER_RADIUS.lg,
-        backgroundColor: theme.vars.palette.background.default,
-        overflow: "hidden"
-      }}
+      sx={{ backgroundColor: theme.vars.palette.background.default }} className="nt-web-provider-icon-frame-9a0884-sx-1"
     >
       {icon ? (
         <Box

@@ -1,18 +1,7 @@
 import { memo, useCallback, useMemo, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import {
-  Tooltip,
-  Text,
-  ToolbarIconButton,
-  FlexRow,
-  Box,
-  BORDER_RADIUS,
-  FONT_WEIGHT,
-  SPACING,
-  getSpacingPx,
-  ICON_SIZE
-} from "../ui_primitives";
+import { Tooltip, Text, ToolbarIconButton, FlexRow, Box, BORDER_RADIUS, FONT_WEIGHT, SPACING, getSpacingPx } from "../ui_primitives";
 import { StarIcon, StarBorderIcon, CheckIcon } from "@nodetool-ai/ui/icons";
 import { NodeMetadata } from "../../stores/ApiTypes";
 import useNodeMenuStore from "../../stores/NodeMenuStore";
@@ -24,6 +13,7 @@ import { useNotificationStore } from "../../stores/NotificationStore";
 import { NOTIFICATION_TIMEOUT_SHORT } from "../../config/constants";
 import { formatNodeDocumentation } from "../../stores/formatNodeDocumentation";
 import { findSnippetByNodeType } from "../../config/snippetMetadata";
+import "./NodeItem.css";
 
 interface NodeItemProps {
   node: NodeMetadata;
@@ -116,26 +106,17 @@ const NodeItem = memo(function NodeItem({
       return node.title;
     }
     return (
-      <Box sx={{ maxWidth: 300 }}>
-        <Text size="normal" weight={FONT_WEIGHT.medium} sx={{ mb: 0.5 }}>
+      <Box className="nt-web-node-item-b18c7d-sx-1">
+        <Text size="normal" weight={FONT_WEIGHT.medium} className="nt-web-node-item-b18c7d-sx-2">
           {parsedDescription.description}
         </Text>
         {parsedDescription.tags.length > 0 && (
-          <FlexRow gap={0.5} wrap sx={{ mt: 1 }}>
+          <FlexRow gap={0.5} wrap className="nt-web-node-item-b18c7d-sx-3">
             {parsedDescription.tags.map((tag) => (
               <Box
                 key={tag}
                 component="span"
-                sx={{
-                  fontSize: "var(--fontSizeSmaller)",
-                  fontWeight: FONT_WEIGHT.medium,
-                  textTransform: "uppercase",
-                  bgcolor: "grey.700",
-                  color: "grey.300",
-                  px: SPACING.xs,
-                  py: SPACING.micro,
-                  borderRadius: BORDER_RADIUS.sm
-                }}
+                className="nt-web-node-item-b18c7d-sx-4"
               >
                 {tag}
               </Box>
@@ -143,22 +124,17 @@ const NodeItem = memo(function NodeItem({
           </FlexRow>
         )}
         {parsedDescription.useCases.raw && (
-          <Box sx={{ mt: 1 }}>
+          <Box className="nt-web-node-item-b18c7d-sx-3">
             <Text
               size="smaller"
               weight={FONT_WEIGHT.semibold}
-              sx={{ color: "grey.400", textTransform: "uppercase", mb: 0.5 }}
+              className="nt-web-node-item-b18c7d-sx-5"
             >
               {t("i18n-next50-node-menu.nodeItem.useCases")}
             </Text>
             <Box
               component="ul"
-              sx={{
-                m: 0,
-                pl: 2,
-                fontSize: "var(--fontSizeSmall)",
-                color: "grey.300"
-              }}
+              className="nt-web-node-item-b18c7d-sx-6"
             >
               {parsedDescription.useCases.raw
                 .split("\n")
@@ -301,12 +277,7 @@ const NodeItem = memo(function NodeItem({
       />
       <Text
         size="small"
-        sx={{
-          lineHeight: 1.3,
-          whiteSpace: "nowrap",
-          overflow: "hidden",
-          textOverflow: "ellipsis"
-        }}
+        className="nt-web-node-item-b18c7d-sx-7"
       >
         <HighlightText
           text={node.title}
@@ -349,11 +320,7 @@ const NodeItem = memo(function NodeItem({
           <div style={checkboxContainerStyle}>
             {isSelected && (
               <CheckIcon
-                sx={{
-                  fontSize: ICON_SIZE.md,
-                  color: theme.vars.palette.primary.main,
-                  padding: getSpacingPx(SPACING.micro)
-                }}
+                sx={{ color: theme.vars.palette.primary.main }} className="nt-web-node-item-b18c7d-sx-8"
               />
             )}
           </div>
@@ -379,18 +346,7 @@ const NodeItem = memo(function NodeItem({
           >
             <Box
               component="span"
-              sx={{
-                fontSize: "var(--fontSizeSmaller)",
-                fontWeight: FONT_WEIGHT.semibold,
-                textTransform: "uppercase",
-                bgcolor: `color-mix(in srgb, ${theme.vars.palette.warning.main} 20%, transparent)`,
-                color: theme.vars.palette.warning.main,
-                px: SPACING.micro,
-                py: SPACING.micro,
-                borderRadius: BORDER_RADIUS.sm,
-                whiteSpace: "nowrap",
-                flexShrink: 0
-              }}
+              sx={{ bgcolor: `color-mix(in srgb, ${theme.vars.palette.warning.main} 20%, transparent)`, color: theme.vars.palette.warning.main }} className="nt-web-node-item-b18c7d-sx-9"
             >
               {node.required_runtimes!.join(", ")}
             </Box>
@@ -399,19 +355,7 @@ const NodeItem = memo(function NodeItem({
         {isSnippet && (
           <Box
             component="span"
-            sx={{
-              fontSize: "var(--fontSizeSmaller)",
-              fontWeight: FONT_WEIGHT.semibold,
-              fontFamily: "var(--fontFamily2)",
-              letterSpacing: "0.03em",
-              bgcolor: `color-mix(in srgb, ${theme.vars.palette.info.main} 18%, transparent)`,
-              color: theme.vars.palette.info.main,
-              px: SPACING.micro,
-              py: SPACING.micro,
-              borderRadius: BORDER_RADIUS.sm,
-              whiteSpace: "nowrap",
-              flexShrink: 0
-            }}
+            sx={{ bgcolor: `color-mix(in srgb, ${theme.vars.palette.info.main} 18%, transparent)`, color: theme.vars.palette.info.main }} className="nt-web-node-item-b18c7d-sx-10"
           >
             JS
           </Box>

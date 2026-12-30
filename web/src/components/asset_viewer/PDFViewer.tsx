@@ -22,6 +22,7 @@ import {
 } from "../ui_primitives";
 import { NavigateBeforeIcon as NavigateBefore, NavigateNextIcon as NavigateNext, ZoomInIcon as ZoomIn, ZoomOutIcon as ZoomOut, RestartAltIcon as RestartAlt } from "@nodetool-ai/ui/icons";
 import { ActionButtonGroup } from "../ui_primitives";
+import "./PDFViewer.css";
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL(
   "pdfjs-dist/build/pdf.worker.min.mjs",
@@ -201,8 +202,8 @@ const PDFViewer: React.FC<PDFViewerProps> = ({ asset, url }) => {
   );
 
   return (
-    <FlexRow className="pdf-viewer" css={styles(theme)} fullWidth sx={{ height: "calc(100% - 120px)", marginTop: getSpacingPx(SPACING.xl), position: "relative" }}>
-      <FlexColumn className="content-wrapper" fullWidth fullHeight align="center" sx={{ flex: 1, overflow: "hidden", paddingRight: getSpacingPx(12.5), backgroundColor: "transparent" }}>
+    <FlexRow className="pdf-viewer nt-web-pdfviewer-936462-sx-1" css={styles(theme)} fullWidth>
+      <FlexColumn className="content-wrapper nt-web-pdfviewer-936462-sx-2" fullWidth fullHeight align="center">
         {asset?.content_type && (
           <Text size="small" className="content-type">
             {asset.content_type}
@@ -228,7 +229,7 @@ const PDFViewer: React.FC<PDFViewerProps> = ({ asset, url }) => {
         >
           {pageComponent}
         </Document>
-        <FlexRow className="page-controls" align="center" gap={SPACING.xs} sx={{ position: "sticky", bottom: "1em", background: theme.vars.palette.background.paper, border: `1px solid ${theme.vars.palette.divider}`, padding: `${getSpacingPx(SPACING.lg)} ${getSpacingPx(SPACING.xl)}`, borderRadius: BORDER_RADIUS.sm, zIndex: Z_INDEX.sticky, minWidth: "200px", userSelect: "none" }}>
+        <FlexRow className="page-controls nt-web-pdfviewer-936462-sx-3" align="center" gap={SPACING.xs} sx={{ background: theme.vars.palette.background.paper, border: `1px solid ${theme.vars.palette.divider}` }}>
           <ToolbarIconButton
             icon={<NavigateBefore />}
             tooltip={t("i18n-next35.pdfViewer.previousPage")}
@@ -276,7 +277,7 @@ const PDFViewer: React.FC<PDFViewerProps> = ({ asset, url }) => {
           size="small"
         />
       </ActionButtonGroup>
-      <FlexRow className="vertical-slider" align="center" sx={{ position: "absolute", right: getSpacingPx(SPACING.md), top: getSpacingPx(SPACING.xl), height: "calc(100% - 85px)", padding: `${getSpacingPx(SPACING.xl)} 0` }}>
+      <FlexRow className="vertical-slider nt-web-pdfviewer-936462-sx-4" align="center">
         <NodeSlider
           value={numPages ? numPages - pageNumber + 1 : 1}
           onChange={handleSliderChange}

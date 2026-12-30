@@ -1,0 +1,46 @@
+@layer nt.editors {
+  .nt-web-image-size-property-5ba97c-sx-1 {
+    overflow: hidden;
+  }
+
+  .nt-web-image-size-property-5ba97c-sx-2 {
+    margin-top: var(--nt-space-micro);
+  }
+
+  .nt-web-image-size-property-5ba97c-sx-3 {
+    width: 70px;
+    margin-right: var(--nt-space-xl);
+  }
+
+  .nt-web-image-size-property-5ba97c-sx-4 {
+    width: 70px;
+  }
+
+  .nt-web-image-size-property-5ba97c-sx-5 {
+    flex: 1;
+  }
+
+  .nt-web-image-size-property-5ba97c-sx-6 {
+    margin-top: calc(var(--nt-space-md) * -1);
+  }
+
+  .nt-web-image-size-property-5ba97c-sx-7 {
+    padding: var(--nt-space-micro);
+    color: var(--nt-color-text-secondary);
+    align-self: center;
+  }
+
+  .nt-web-image-size-property-5ba97c-sx-8 {
+    padding: var(--nt-space-micro);
+    align-self: center;
+  }
+
+  .nt-web-image-size-property-5ba97c-sx-9 {
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-secondary);
+    margin-top: calc(var(--nt-space-micro) * -1);
+    line-height: 1;
+    user-select: none;
+    pointer-events: none;
+  }
+}

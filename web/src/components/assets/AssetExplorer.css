@@ -1,0 +1,26 @@
+@layer nt.editors {
+  .nt-web-asset-explorer-e25a56-sx-1 {
+    flex: 1;
+  }
+}
+
+@layer nt.editors {
+  .nt-web-asset-explorer-e25a56-grid-fill-styles {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .nt-web-asset-explorer-e25a56-grid-fill-styles .asset-grid-container {
+    margin-top: 0;
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+  .nt-web-asset-explorer-e25a56-grid-fill-styles .dropzone {
+    max-height: none !important;
+    min-height: 0;
+    overflow: hidden;
+  }
+}

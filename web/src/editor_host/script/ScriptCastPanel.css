@@ -1,0 +1,60 @@
+@layer nt.editors {
+  .nt-web-script-cast-panel-0ac9be-sx-1 {
+    padding: var(--nt-space-lg);
+    border-radius: var(--nt-radius-lg);
+    border: 1px solid;
+    background-color: var(--nt-color-action-hover);
+    transition: border-color var(--nt-motion-normal) ease;
+  }
+
+  .nt-web-script-cast-panel-0ac9be-sx-2 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-script-cast-panel-0ac9be-sx-3 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-script-cast-panel-0ac9be-sx-4 {
+    padding-left: var(--nt-space-xs);
+    min-width: 0;
+  }
+
+  .nt-web-script-cast-panel-0ac9be-sx-5 {
+    font-size: var(--nt-icon-size-sm);
+  }
+
+  .nt-web-script-cast-panel-0ac9be-sx-6 {
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    font-family: var(--nt-font-sans);
+    line-height: 1.35;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-script-cast-panel-0ac9be-sx-7 {
+    width: 100%;
+    padding-inline: var(--nt-space-xl);
+    padding-block: var(--nt-space-xl);
+    height: 100%;
+    overflow-y: auto;
+  }
+
+  .nt-web-script-cast-panel-0ac9be-sx-8 {
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-sans);
+    line-height: 1.4;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    margin: 0;
+    color: var(--nt-color-text-secondary);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-script-cast-panel-0ac9be-sx-1 {
+      transition: none;
+    }
+  }
+}

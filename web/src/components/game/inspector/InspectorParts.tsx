@@ -2,6 +2,7 @@ import type { KeyboardEvent, ReactNode } from "react";
 import { AddOutlinedIcon as AddIcon } from "@nodetool-ai/ui/icons";
 
 import { CollapsibleSection, CONTROL, EditorButton, FlexColumn, FlexRow, Label, SPACING, ToolbarIconButton } from "../../ui_primitives";
+import "./InspectorParts.css";
 
 const FIELD_WIDTH = { width: "100%", minWidth: 0 } as const;
 const ACTION_SX = { width: CONTROL.height.xs, height: CONTROL.height.xs, p: SPACING.none, flexShrink: 0, color: "text.secondary", "& svg": { fontSize: "1.1em", "--nt-icon-size": "1.1em" } } as const;
@@ -34,8 +35,8 @@ interface FieldGroupProps {
 
 /** A nested group inside a component section: a folding header with the group name and its actions at the right. */
 export function FieldGroup({ title, actions, children }: FieldGroupProps) {
-  return <CollapsibleSection compact sx={FIELD_WIDTH} title={<FlexRow align="center" gap={SPACING.xs} sx={{ minWidth: 0, minHeight: CONTROL.height.xs }}>
-    <Label component="span" sx={{ mb: 0, flex: 1, minWidth: 0, color: "text.primary" }}>{title}</Label>
+  return <CollapsibleSection compact sx={FIELD_WIDTH} title={<FlexRow align="center" gap={SPACING.xs} className="nt-web-inspector-parts-7d9fe3-sx-1">
+    <Label component="span" className="nt-web-inspector-parts-7d9fe3-sx-2">{title}</Label>
     {actions}
   </FlexRow>}>
     <FlexColumn gap={SPACING.xs} sx={{ ...FIELD_WIDTH, pb: SPACING.xs }}>{children}</FlexColumn>

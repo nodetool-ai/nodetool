@@ -1,22 +1,10 @@
-/** @jsxImportSource @emotion/react */
 /** Collapsible version history list for a single generated layer. */
 
 import React, { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { ExpandMoreIcon, ExpandLessIcon } from "@nodetool-ai/ui/icons";
 
-import {
-  FlexColumn,
-  FlexRow,
-  Text,
-  LoadingSpinner,
-  EmptyState,
-  ToolbarIconButton,
-  focusRing
-} from "../../../../components/ui_primitives";
+import { FlexColumn, FlexRow, Text, LoadingSpinner, EmptyState, ToolbarIconButton } from "../../../../components/ui_primitives";
 import { useSketchSessionStore } from "../../stores/SketchSessionStore";
 import {
   useLayerVersions,
@@ -24,24 +12,7 @@ import {
   useDeleteLayerVersion
 } from "../../hooks/useLayerVersions";
 import { LayerVersionRow } from "./LayerVersionRow";
-
-const sectionStyles = (theme: Theme) =>
-  css({
-    borderTop: `1px solid ${theme.vars.palette.divider}`,
-    paddingTop: theme.spacing(0.5)
-  });
-
-const headerStyles = (theme: Theme) =>
-  css({
-    padding: `${theme.spacing(0.5)} ${theme.spacing(1)}`,
-    cursor: "pointer",
-    borderRadius: theme.rounded.sm,
-    userSelect: "none",
-    "&:hover": {
-      backgroundColor: theme.vars.palette.action.hover
-    },
-    "&:focus-visible": focusRing(theme)
-  });
+import "./LayerVersionList.css";
 
 interface LayerVersionListProps {
   documentId: string;
@@ -50,7 +21,6 @@ interface LayerVersionListProps {
 
 export const LayerVersionList: React.FC<LayerVersionListProps> = memo(
   ({ documentId, layerId }) => {
-    const theme = useTheme();
     const { t } = useTranslation();
     const [expanded, setExpanded] = useState(false);
 
@@ -100,12 +70,12 @@ export const LayerVersionList: React.FC<LayerVersionListProps> = memo(
     const count = sorted.length;
 
     return (
-      <FlexColumn gap={0} css={sectionStyles(theme)}>
+      <FlexColumn gap={0} className="nt-web-layer-version-list-005198-section-styles">
         <FlexRow
           align="center"
           justify="space-between"
           fullWidth
-          css={headerStyles(theme)}
+          className="nt-web-layer-version-list-005198-header-styles"
           onClick={toggleExpanded}
           role="button"
           tabIndex={0}
@@ -134,9 +104,9 @@ export const LayerVersionList: React.FC<LayerVersionListProps> = memo(
         </FlexRow>
 
         {expanded && (
-          <FlexColumn gap={0} sx={{ pb: 1 }}>
+          <FlexColumn gap={0} className="nt-web-layer-version-list-005198-sx-1">
             {isLoading && (
-              <FlexRow justify="center" sx={{ py: 2 }}>
+              <FlexRow justify="center" className="nt-web-layer-version-list-005198-sx-2">
                 <LoadingSpinner size="small" />
               </FlexRow>
             )}

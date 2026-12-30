@@ -1,0 +1,27 @@
+@layer nt.editors {
+  .nt-web-source-viewer-panel-e638a0-sx-1 {
+    font-weight: var(--nt-font-weight-medium);
+  }
+
+  .nt-web-source-viewer-panel-e638a0-sx-2 {
+    opacity: 0.7;
+  }
+}
+
+@layer nt.editors {
+  .nt-web-source-viewer-panel-e638a0-panel-styles {
+    padding: var(--nt-space-md);
+    overflow-y: auto;
+    color: var(--nt-color-text);
+  }
+
+  .nt-web-source-viewer-panel-e638a0-media-box-styles {
+    background: var(--nt-color-bg);
+    border-radius: var(--nt-radius-sm);
+    overflow: hidden;
+  }
+  .nt-web-source-viewer-panel-e638a0-media-box-styles video {
+    width: 100%;
+    display: block;
+  }
+}

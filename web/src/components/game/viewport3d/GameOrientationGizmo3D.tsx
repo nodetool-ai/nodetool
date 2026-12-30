@@ -3,7 +3,8 @@ import { useTranslation } from "react-i18next";
 import { Quaternion, Vector3 } from "three";
 import { ThreeDRotationOutlinedIcon, ViewInArOutlinedIcon } from "@nodetool-ai/ui/icons";
 import type { GameAxisView3D } from "../../../stores/game/gameGizmo3D";
-import { BORDER_RADIUS, Box, CONTROL, FlexColumn, SPACING, ToolbarIconButton, TYPOGRAPHY } from "../../ui_primitives";
+import { Box, CONTROL, FlexColumn, SPACING, ToolbarIconButton, TYPOGRAPHY } from "../../ui_primitives";
+import "./GameOrientationGizmo3D.css";
 
 /** The editor camera's orientation, published outside React so orbiting does not re-render the viewport. */
 export interface GameCameraOrientation3D {
@@ -62,8 +63,7 @@ export default function GameOrientationGizmo3D({ orientation, orthographic, onVi
     if (event.key === "Enter" || event.key === " ") { event.preventDefault(); onView(view); }
   };
   const size = CONTROL.height.xl * 2;
-  return <FlexColumn align="center" gap={SPACING.micro} sx={{ position: "absolute", top: SPACING.md, right: SPACING.md,
-    p: SPACING.micro, borderRadius: BORDER_RADIUS.md, bgcolor: "background.paper" }}>
+  return <FlexColumn align="center" gap={SPACING.micro} className="nt-web-game-orientation-gizmo3-d-974aa6-sx-1">
     <Box component="svg" role="group" aria-label={t("screen_game.viewport.sceneOrientation")} viewBox="-40 -40 80 80" width={size} height={size}
       sx={(theme) => ({ display: "block", overflow: "visible",
         "& text": { ...TYPOGRAPHY.sans.caption, pointerEvents: "none", userSelect: "none" },

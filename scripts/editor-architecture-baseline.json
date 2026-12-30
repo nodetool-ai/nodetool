@@ -1,106 +1,71 @@
 {
   "version": 1,
   "files": {
-    "web/src/editor_host/ClipAudioEditorDialog.tsx": {
-      "sxStatic": 1
-    },
     "web/src/editor_host/ShotDesignFrame.tsx": {
-      "sxDynamic": 2,
-      "sxStatic": 1
-    },
-    "web/src/editor_host/ShotScriptPanel.tsx": {
-      "sxStatic": 3
+      "sxDynamic": 2
     },
     "web/src/editor_host/document/DocumentEditor.tsx": {
       "muiCoreBindings": 2,
-      "sxDynamic": 2,
-      "sxStatic": 6
+      "sxDynamic": 2
     },
     "web/src/editor_host/document/DocumentEmbedDialog.tsx": {
-      "sxDynamic": 2,
-      "sxStatic": 14
+      "sxDynamic": 2
     },
     "web/src/editor_host/document/DocumentOutlinePanel.tsx": {
-      "sxDynamic": 1,
-      "sxStatic": 6
+      "sxDynamic": 1
     },
     "web/src/editor_host/document/DocumentProposalPanel.tsx": {
       "muiCoreBindings": 1,
-      "sxDynamic": 5,
-      "sxStatic": 4
-    },
-    "web/src/editor_host/document/DocumentSaveAsDialog.tsx": {
-      "sxStatic": 5
+      "sxDynamic": 5
     },
     "web/src/editor_host/document/DocumentSelectionAssistPlugin.tsx": {
       "muiCoreBindings": 1,
       "muiSlotProps": 2,
       "rawPortals": 1,
-      "sxDynamic": 2,
-      "sxStatic": 3
+      "sxDynamic": 2
     },
     "web/src/editor_host/document/DocumentSidePanel.tsx": {
-      "sxDynamic": 1,
-      "sxStatic": 2
+      "sxDynamic": 1
     },
     "web/src/editor_host/document/DocumentSnapshotViewer.tsx": {
       "emotionPragmas": 1,
       "muiCoreBindings": 1,
-      "staticInlineStyles": 1,
-      "sxStatic": 5
-    },
-    "web/src/editor_host/document/DocumentSnapshotsList.tsx": {
-      "sxStatic": 4
+      "staticInlineStyles": 1
     },
     "web/src/editor_host/document/DocumentTitleHeader.tsx": {
       "muiCoreBindings": 1,
-      "sxDynamic": 4
+      "sxDynamic": 3
     },
     "web/src/editor_host/document/nodes/DocumentEmbed.tsx": {
-      "sxDynamic": 3,
-      "sxStatic": 2
-    },
-    "web/src/editor_host/document/nodes/EmbedCard.tsx": {
-      "sxStatic": 1
-    },
-    "web/src/editor_host/document/nodes/ScriptEmbed.tsx": {
-      "sxStatic": 1
+      "sxDynamic": 3
     },
     "web/src/editor_host/document/nodes/TimelineEmbed.tsx": {
       "sxDynamic": 1
     },
-    "web/src/editor_host/jsScript/JsScriptRunConsole.tsx": {
-      "sxStatic": 3
-    },
     "web/src/editor_host/model3d/AiRenderPanel.tsx": {
       "muiCoreBindings": 1,
       "muiSlotProps": 1,
-      "sxDynamic": 6,
-      "sxStatic": 8
+      "sxDynamic": 4
     },
     "web/src/editor_host/model3d/BlenderRenderPanel.tsx": {
       "muiCoreBindings": 1,
-      "sxDynamic": 4,
-      "sxStatic": 3
+      "sxDynamic": 2
     },
     "web/src/editor_host/script/ScriptCastPanel.tsx": {
       "emotionPragmas": 1,
       "muiCoreBindings": 1,
-      "sxDynamic": 6,
-      "sxStatic": 4
+      "sxDynamic": 4
     },
     "web/src/editor_host/script/ScriptDocumentPane.tsx": {
       "emotionPragmas": 1,
       "muiClassSelectors": 1,
       "muiCoreBindings": 2,
       "staticInlineStyles": 1,
-      "sxDynamic": 6,
-      "sxStatic": 14
+      "sxDynamic": 4
     },
     "web/src/editor_host/script/ScriptSpeakerAvatar.tsx": {
       "emotionPragmas": 1,
-      "sxDynamic": 1,
-      "sxStatic": 1
+      "sxDynamic": 1
     },
     "web/src/editor_host/sketch/components/Inspector/ConnectedGeneratedLayerSection.tsx": {
       "emotionPragmas": 1,
@@ -110,28 +75,23 @@
     "web/src/editor_host/sketch/components/Inspector/CreateGeneratedLayerDialog.tsx": {
       "emotionImports": 1,
       "emotionPragmas": 1,
-      "muiCoreBindings": 2,
-      "sxStatic": 3
+      "muiCoreBindings": 2
     },
     "web/src/editor_host/sketch/components/Inspector/DirectGenLayerPanel.tsx": {
-      "emotionPragmas": 1,
-      "sxStatic": 3
+      "emotionPragmas": 1
     },
     "web/src/editor_host/sketch/components/Inspector/GeneratedLayerHeader.tsx": {
-      "emotionPragmas": 1,
-      "sxStatic": 2
+      "emotionPragmas": 1
     },
     "web/src/editor_host/sketch/components/Inspector/GeneratedLayerPanel.tsx": {
       "emotionImports": 1,
       "emotionPragmas": 1,
       "muiClassSelectors": 1,
       "muiCoreBindings": 2,
-      "sxDynamic": 1,
-      "sxStatic": 3
+      "sxDynamic": 1
     },
     "web/src/editor_host/sketch/components/Inspector/ImportedLayerPanel.tsx": {
-      "emotionPragmas": 1,
-      "sxStatic": 4
+      "emotionPragmas": 1
     },
     "web/src/editor_host/sketch/components/Inspector/LayerActions.tsx": {
       "emotionImports": 1,
@@ -139,17 +99,6 @@
       "muiClassSelectors": 1,
       "muiCoreBindings": 2,
       "staticInlineStyles": 1
-    },
-    "web/src/editor_host/sketch/components/Inspector/LayerVersionList.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
-      "muiCoreBindings": 2,
-      "sxStatic": 2
-    },
-    "web/src/editor_host/sketch/components/Inspector/LayerVersionRow.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
-      "muiCoreBindings": 2
     },
     "web/src/editor_host/sketch/components/Inspector/SketchAIToolbar.tsx": {
       "emotionPragmas": 1,
@@ -161,18 +110,11 @@
       "muiCoreBindings": 1,
       "sxDynamic": 1
     },
-    "web/src/editor_host/sketch/components/Inspector/VectorLayerPanel.tsx": {
-      "sxStatic": 1
-    },
     "web/src/editor_host/sketch/components/SelectionActionBar.tsx": {
       "emotionImports": 1,
       "muiCoreBindings": 1,
       "muiSlotProps": 1,
-      "sxDynamic": 3,
-      "sxStatic": 3
-    },
-    "web/src/editor_host/sketch/components/SketchEditorPage.tsx": {
-      "sxStatic": 1
+      "sxDynamic": 3
     },
     "web/src/editor_host/sketch/components/SketchModal.tsx": {
       "emotionImports": 1,
@@ -181,93 +123,67 @@
       "muiCoreBindings": 2,
       "muiSlotProps": 4,
       "rawPortals": 1,
-      "sxDynamic": 10,
-      "sxStatic": 11
+      "sxDynamic": 7,
+      "sxStatic": 1
     },
     "web/src/editor_host/sketch/components/StandaloneSketchEditor.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
-      "muiCoreBindings": 2,
-      "sxDynamic": 2,
-      "sxStatic": 1
+      "sxDynamic": 2
     },
     "web/src/editor_host/sketch/components/editor-shell/ConnectedGeneratePopover.tsx": {
       "muiSlotProps": 2,
-      "sxDynamic": 2,
-      "sxStatic": 2
+      "sxDynamic": 1
     },
     "web/src/editor_host/storyboard/BeatMention.tsx": {
       "sxDynamic": 2
     },
     "web/src/editor_host/storyboard/BeatReferenceCard.tsx": {
-      "sxDynamic": 7,
-      "sxStatic": 6
+      "sxDynamic": 5
     },
     "web/src/editor_host/storyboard/BeatSheetRow.tsx": {
-      "sxDynamic": 8,
-      "sxStatic": 6
+      "sxDynamic": 7
     },
     "web/src/editor_host/storyboard/BoardActionsMenu.tsx": {
       "muiSlotProps": 3
     },
-    "web/src/editor_host/storyboard/BoardGenreChip.tsx": {
-      "sxStatic": 1
-    },
-    "web/src/editor_host/storyboard/BoardStyleDialog.tsx": {
-      "sxStatic": 1
-    },
     "web/src/editor_host/storyboard/EntityTilesField.tsx": {
-      "sxDynamic": 3,
-      "sxStatic": 3
+      "sxDynamic": 3
     },
     "web/src/editor_host/storyboard/OneTakePanel.tsx": {
-      "sxDynamic": 6,
-      "sxStatic": 3
+      "sxDynamic": 6
     },
     "web/src/editor_host/storyboard/SceneClipBracket.tsx": {
-      "sxDynamic": 16,
-      "sxStatic": 5
+      "sxDynamic": 15
     },
     "web/src/editor_host/storyboard/SceneClipControls.tsx": {
       "muiSlotProps": 2
     },
     "web/src/editor_host/storyboard/SceneClipDialog.tsx": {
-      "sxDynamic": 8,
-      "sxStatic": 2
+      "sxDynamic": 8
     },
     "web/src/editor_host/storyboard/SceneClipReferenceTile.tsx": {
-      "sxDynamic": 3,
-      "sxStatic": 4
-    },
-    "web/src/editor_host/storyboard/SceneClipStage.tsx": {
-      "sxStatic": 2
+      "sxDynamic": 3
     },
     "web/src/editor_host/storyboard/SceneClipStageOverlay.tsx": {
       "sxDynamic": 1
     },
     "web/src/editor_host/storyboard/SceneHeader.tsx": {
-      "sxDynamic": 2,
-      "sxStatic": 1
+      "sxDynamic": 2
     },
     "web/src/editor_host/storyboard/ShotActions.tsx": {
       "muiCoreBindings": 1,
-      "sxDynamic": 1,
-      "sxStatic": 1
+      "sxDynamic": 1
     },
     "web/src/editor_host/storyboard/ShotCard.tsx": {
       "muiCoreBindings": 1,
-      "sxDynamic": 5,
-      "sxStatic": 6
+      "sxDynamic": 5
     },
     "web/src/editor_host/storyboard/ShotEditPanel.tsx": {
       "muiSlotProps": 2,
-      "sxDynamic": 9,
-      "sxStatic": 6
+      "sxDynamic": 9
     },
     "web/src/editor_host/storyboard/ShotEditViewer.tsx": {
       "muiSlotProps": 2,
-      "sxDynamic": 3,
-      "sxStatic": 4
+      "sxDynamic": 3
     },
     "web/src/editor_host/storyboard/ShotHoverToolbar.tsx": {
       "muiSlotProps": 3,
@@ -275,47 +191,36 @@
       "sxStatic": 1
     },
     "web/src/editor_host/storyboard/ShotMaskPainter.tsx": {
-      "sxDynamic": 2,
-      "sxStatic": 3
-    },
-    "web/src/editor_host/storyboard/ShotMediaViewer.tsx": {
-      "sxStatic": 1
+      "sxDynamic": 2
     },
     "web/src/editor_host/storyboard/ShotPromptPreview.tsx": {
-      "sxDynamic": 1,
-      "sxStatic": 1
+      "sxDynamic": 1
     },
     "web/src/editor_host/storyboard/ShotRenderDialog.tsx": {
-      "sxDynamic": 2,
-      "sxStatic": 1
+      "sxDynamic": 2
     },
     "web/src/editor_host/storyboard/ShotStatusPill.tsx": {
       "muiCoreBindings": 2,
       "sxDynamic": 1
     },
     "web/src/editor_host/storyboard/ShotStillModifyPanel.tsx": {
-      "sxDynamic": 4,
-      "sxStatic": 1
+      "sxDynamic": 4
     },
     "web/src/editor_host/storyboard/ShotTakesGallery.tsx": {
       "muiCoreBindings": 1,
       "muiSlotProps": 2,
-      "sxDynamic": 7,
-      "sxStatic": 2
+      "sxDynamic": 7
     },
     "web/src/editor_host/storyboard/StoryboardBeatSheetView.tsx": {
-      "sxDynamic": 8,
-      "sxStatic": 10
+      "sxDynamic": 8
     },
     "web/src/editor_host/storyboard/StoryboardBoard.tsx": {
       "muiCoreBindings": 2,
       "muiSlotProps": 2,
-      "sxDynamic": 15,
-      "sxStatic": 11
+      "sxDynamic": 15
     },
     "web/src/editor_host/storyboard/StoryboardCutTimeline.tsx": {
-      "sxDynamic": 1,
-      "sxStatic": 9
+      "sxDynamic": 1
     },
     "web/src/editor_host/storyboard/StoryboardPreview.tsx": {
       "sxDynamic": 2
@@ -324,106 +229,56 @@
       "emotionImports": 2,
       "emotionPragmas": 1,
       "muiCoreBindings": 3,
-      "sxDynamic": 2,
-      "sxStatic": 13
+      "sxDynamic": 1
     },
     "web/src/editor_host/storyboard/StoryboardReviewPage.tsx": {
-      "sxDynamic": 6,
-      "sxStatic": 7
+      "sxDynamic": 6
     },
     "web/src/editor_host/storyboard/StoryboardSlideshow.tsx": {
       "muiCoreBindings": 3,
-      "sxDynamic": 8,
-      "sxStatic": 5
+      "sxDynamic": 8
     },
     "web/src/editor_host/storyboard/clipEdit/ClipStage.tsx": {
       "muiSlotProps": 1,
-      "sxDynamic": 6,
-      "sxStatic": 1
+      "sxDynamic": 6
     },
     "web/src/editor_host/storyboard/text/SelectionAssistPlugin.tsx": {
       "muiSlotProps": 2,
-      "sxDynamic": 1,
-      "sxStatic": 3
+      "sxDynamic": 1
     },
     "web/src/editor_host/storyboard/text/StoryboardMediaOverlay.tsx": {
       "muiCoreBindings": 1,
       "sxDynamic": 1
     },
     "web/src/editor_host/storyboard/text/StoryboardTextOutline.tsx": {
-      "sxDynamic": 2,
-      "sxStatic": 2
+      "sxDynamic": 1
     },
     "web/src/editor_host/storyboard/text/StoryboardTextView.tsx": {
       "muiCoreBindings": 2,
-      "sxDynamic": 2,
-      "sxStatic": 3
+      "sxDynamic": 2
     },
     "web/src/editor_host/storyboard/text/storyboardTextStyles.ts": {
       "muiCoreBindings": 1
     },
     "web/src/editor_host/timeline/TimelineScriptPanel.tsx": {
-      "sxDynamic": 3,
-      "sxStatic": 8
-    },
-    "web/src/editor_host/timeline/components/ActivityIndicator.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
-      "muiCoreBindings": 2,
-      "sxStatic": 1
-    },
-    "web/src/editor_host/timeline/components/AdaptFormatDialog.tsx": {
-      "sxStatic": 1
+      "sxDynamic": 3
     },
     "web/src/editor_host/timeline/components/AddClipMenu.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
-      "muiCoreBindings": 2,
-      "muiSlotProps": 1,
-      "sxDynamic": 2,
-      "sxStatic": 11
+      "muiSlotProps": 1
     },
     "web/src/editor_host/timeline/components/BottomStatusBar.tsx": {
       "muiCoreBindings": 1,
-      "sxDynamic": 1,
-      "sxStatic": 2
-    },
-    "web/src/editor_host/timeline/components/CodePanel.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
-      "muiCoreBindings": 2,
-      "sxStatic": 9
+      "sxDynamic": 1
     },
     "web/src/editor_host/timeline/components/Inspector/AIEditClipPanel.tsx": {
       "emotionPragmas": 1,
       "muiSlotProps": 2
     },
     "web/src/editor_host/timeline/components/Inspector/AddModelToSetDialog.tsx": {
-      "sxDynamic": 2,
-      "sxStatic": 1
-    },
-    "web/src/editor_host/timeline/components/Inspector/BlockoutReferenceSection.tsx": {
-      "sxStatic": 1
-    },
-    "web/src/editor_host/timeline/components/Inspector/ClipActions.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
-      "muiCoreBindings": 2
-    },
-    "web/src/editor_host/timeline/components/Inspector/ClipAudioDrive.tsx": {
-      "sxStatic": 1
+      "sxDynamic": 2
     },
     "web/src/editor_host/timeline/components/Inspector/ClipCaptionStyle.tsx": {
       "emotionPragmas": 1
-    },
-    "web/src/editor_host/timeline/components/Inspector/ClipMaskMatte.tsx": {
-      "sxStatic": 2
-    },
-    "web/src/editor_host/timeline/components/Inspector/ClipModel3DSection.tsx": {
-      "sxStatic": 3
-    },
-    "web/src/editor_host/timeline/components/Inspector/ClipStoryboardLink.tsx": {
-      "sxStatic": 2
     },
     "web/src/editor_host/timeline/components/Inspector/ClipTextStyleSection.tsx": {
       "muiSlotProps": 1
@@ -433,111 +288,62 @@
       "emotionPragmas": 1,
       "muiClassSelectors": 1,
       "muiCoreBindings": 2,
-      "sxDynamic": 4,
-      "sxStatic": 2
+      "sxDynamic": 4
     },
     "web/src/editor_host/timeline/components/Inspector/DirectGenClipPanel.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
-      "muiCoreBindings": 2,
       "muiSlotProps": 1,
-      "sxDynamic": 1,
-      "sxStatic": 2
+      "sxDynamic": 1
     },
     "web/src/editor_host/timeline/components/Inspector/ExtendClipPanel.tsx": {
-      "muiSlotProps": 1,
-      "sxStatic": 2
+      "muiSlotProps": 1
     },
     "web/src/editor_host/timeline/components/Inspector/GeneratedClipPanel.tsx": {
       "emotionImports": 1,
       "emotionPragmas": 1,
       "muiClassSelectors": 1,
       "muiCoreBindings": 2,
-      "sxDynamic": 1,
-      "sxStatic": 1
+      "sxDynamic": 1
     },
     "web/src/editor_host/timeline/components/Inspector/GeneratedClipTopBar.tsx": {
       "sxDynamic": 1
     },
     "web/src/editor_host/timeline/components/Inspector/ImageToVideoPanel.tsx": {
-      "muiSlotProps": 1,
-      "sxStatic": 1
+      "muiSlotProps": 1
     },
     "web/src/editor_host/timeline/components/Inspector/LineDeliveryPanel.tsx": {
-      "muiSlotProps": 1,
-      "sxStatic": 1
+      "muiSlotProps": 1
     },
     "web/src/editor_host/timeline/components/Inspector/TimelineClipPanels.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
       "sxDynamic": 1
     },
     "web/src/editor_host/timeline/components/Inspector/TimelineInspector.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
       "muiCoreBindings": 1,
-      "sxDynamic": 5,
-      "sxStatic": 9
+      "sxDynamic": 5
     },
     "web/src/editor_host/timeline/components/ProjectSettingsDialog.tsx": {
-      "emotionPragmas": 1,
-      "sxStatic": 8
-    },
-    "web/src/editor_host/timeline/components/SourceViewerPanel.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
-      "muiCoreBindings": 2,
-      "sxStatic": 3
+      "emotionPragmas": 1
     },
     "web/src/editor_host/timeline/components/TimelineDocumentBar.tsx": {
       "sxDynamic": 2
     },
     "web/src/editor_host/timeline/components/TimelineEditor.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
-      "muiCoreBindings": 2,
-      "sxDynamic": 8,
-      "sxStatic": 12
+      "muiCoreBindings": 1,
+      "sxDynamic": 8
     },
     "web/src/editor_host/timeline/components/TimelineGeneratePanel.tsx": {
-      "muiSlotProps": 2,
-      "sxStatic": 1
-    },
-    "web/src/editor_host/timeline/components/TimelineInstrumentsPanel.tsx": {
-      "sxStatic": 3
-    },
-    "web/src/editor_host/timeline/components/TimelineLayoutMenu.tsx": {
-      "sxStatic": 1
-    },
-    "web/src/editor_host/timeline/components/TimelinePlayer.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
-      "muiCoreBindings": 2
+      "muiSlotProps": 2
     },
     "web/src/editor_host/timeline/components/TimelineReferencesField.tsx": {
-      "sxDynamic": 2,
-      "sxStatic": 1
+      "sxDynamic": 2
     },
     "web/src/editor_host/timeline/components/TimelineRenderer.tsx": {
       "emotionImports": 1,
       "emotionPragmas": 1,
       "muiCoreBindings": 2
     },
-    "web/src/editor_host/timeline/components/TimelineRoute.tsx": {
-      "sxStatic": 1
-    },
     "web/src/editor_host/timeline/components/TimelineShortcutsDialog.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
       "muiCoreBindings": 2,
-      "sxDynamic": 4,
-      "sxStatic": 3
-    },
-    "web/src/editor_host/timeline/components/TimelineVersionHistoryPanel.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
-      "muiCoreBindings": 2,
-      "sxStatic": 7
+      "sxDynamic": 4
     },
     "web/src/editor_host/timeline/components/Tracks/ClipMediaOffline.tsx": {
       "sxDynamic": 1
@@ -545,24 +351,12 @@
     "web/src/editor_host/timeline/components/Tracks/ReplaceClipAssetDialog.tsx": {
       "sxDynamic": 2
     },
-    "web/src/editor_host/timeline/components/Tracks/SamplerInstrumentEditor.tsx": {
-      "sxStatic": 7
-    },
     "web/src/editor_host/timeline/components/Tracks/ScriptLane.tsx": {
       "muiCoreBindings": 1,
       "staticInlineStyles": 1
     },
     "web/src/editor_host/timeline/components/Tracks/TrackInstrumentPanel.tsx": {
-      "emotionImports": 1,
-      "emotionPragmas": 1,
-      "muiCoreBindings": 2,
       "sxDynamic": 1
-    },
-    "web/src/editor_host/timeline/components/TranscriptPanel.tsx": {
-      "sxStatic": 6
-    },
-    "web/src/editor_host/timeline/components/UnsupportedTimeline.tsx": {
-      "sxStatic": 1
     },
     "web/src/editor_host/timeline/components/daw/lab/dawLabEntry.tsx": {
       "staticInlineStyles": 1
@@ -574,12 +368,10 @@
       "muiSlotProps": 1
     },
     "web/src/editor_host/timeline/components/storyboard/TimelineStoryboardPanel.tsx": {
-      "sxDynamic": 1,
-      "sxStatic": 9
+      "sxDynamic": 1
     },
     "web/src/editor_host/timeline/shot/TimelineShotPanel.tsx": {
-      "sxDynamic": 3,
-      "sxStatic": 4
+      "sxDynamic": 3
     }
   },
   "tsconfigEmotion": []

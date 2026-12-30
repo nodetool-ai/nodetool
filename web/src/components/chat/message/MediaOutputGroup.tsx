@@ -41,6 +41,7 @@ import { isString } from "../../../utils/typePredicates";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 import { creationProjectId } from "../../../stores/WorkspaceTabsStore";
 import { createSeedFromMedia, openCreateSession } from "../../create/openCreateSession";
+import "./MediaOutputGroup.css";
 
 /** Edge length of a generated-media thumbnail tile (px). */
 const THUMBNAIL_SIZE = 120;
@@ -330,7 +331,7 @@ const MediaOutputGroup: React.FC<MediaOutputGroupProps> = ({
   return (
     <div css={cssStyles} className="media-output-group">
       <div className="media-output-header">
-        <FlexColumn gap={0.5} sx={{ minWidth: 0 }}>
+        <FlexColumn gap={0.5} className="nt-web-media-output-group-f8877c-sx-1">
           <Text size="normal" weight={600} truncate>
             {title}
           </Text>

@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * The clip panels beside the Inspector, one owner per control as in the
  * native editor: Effect Controls (Render or Audio, Transform, Time Remapping,
@@ -8,7 +7,6 @@
  */
 import React, { lazy, memo, Suspense, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
 import { LayersOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import type { TimelineClip } from "@nodetool-ai/timeline";
@@ -30,14 +28,7 @@ import {
   usePersistedFold,
   type ClipAudioEditorDialogRenderProps
 } from "@nodetool-ai/timeline-editor/inspector";
-import {
-  CollapsibleSection,
-  EmptyState,
-  FlexColumn,
-  Panel,
-  SPACING,
-  getSpacingPx
-} from "../../../../components/ui_primitives";
+import { CollapsibleSection, EmptyState, FlexColumn, Panel } from "../../../../components/ui_primitives";
 import { ClipAudioDrive } from "./ClipAudioDrive";
 import { ClipMaskMatte, ClipSubjectMatte } from "./ClipMaskMatte";
 import { ClipTracking } from "./ClipTracking";
@@ -47,19 +38,11 @@ import AIEditClipPanel from "./AIEditClipPanel";
 import ExtendClipPanel from "./ExtendClipPanel";
 import ImageToVideoPanel from "./ImageToVideoPanel";
 import LineDeliveryPanel from "./LineDeliveryPanel";
+import "./TimelineClipPanels.css";
 
 const ClipAudioEditorDialog = lazy(
   () => import("../../../ClipAudioEditorDialog")
 );
-
-const containerStyles = css({
-  width: "100%",
-  minWidth: 0,
-  maxWidth: "100%",
-  boxSizing: "border-box",
-  padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.lg)} ${getSpacingPx(SPACING.xxl)}`,
-  overflow: "auto"
-});
 
 const panelSx = {
   height: "100%",
@@ -76,7 +59,7 @@ const PanelFrame: React.FC<{ children: React.ReactNode; testId: string }> = ({
   <Panel
     background="default"
     bordered={false}
-    css={containerStyles}
+    className="nt-web-timeline-clip-panels-b24524-container-styles"
     sx={panelSx}
     data-testid={testId}
   >

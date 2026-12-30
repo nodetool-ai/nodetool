@@ -27,6 +27,7 @@ import {
   SPACING
 } from "../../components/ui_primitives";
 import { useStoryboardCrossEditorSlots } from "./storyboardCrossEditorContext";
+import "./StoryboardCutTimeline.css";
 
 export interface StoryboardCutTimelineProps {
   boardId: string;
@@ -93,9 +94,9 @@ const StoryboardCutTimelineInner: React.FC<StoryboardCutTimelineProps> = ({
         <FlexColumn
           align="center"
           justify="center"
-          sx={{ flex: 1, minHeight: 0, p: SPACING.xl }}
+          className="nt-web-storyboard-cut-timeline-3ec53d-sx-1"
         >
-          <Box sx={{ maxWidth: CREATE_ERROR_MAX_WIDTH, width: "100%" }}>
+          <Box sx={{ maxWidth: CREATE_ERROR_MAX_WIDTH }} className="nt-web-storyboard-cut-timeline-3ec53d-sx-2">
             <ErrorBanner
               title={t("storyboardCut.createFailedTitle", {
                 defaultValue: "Could not create timeline"
@@ -118,7 +119,7 @@ const StoryboardCutTimelineInner: React.FC<StoryboardCutTimelineProps> = ({
       <FlexColumn
         align="center"
         justify="center"
-        sx={{ flex: 1, minHeight: 0, p: SPACING.xl }}
+        className="nt-web-storyboard-cut-timeline-3ec53d-sx-1"
       >
         <LoadingSpinner
           size="small"
@@ -133,7 +134,7 @@ const StoryboardCutTimelineInner: React.FC<StoryboardCutTimelineProps> = ({
   return (
     <FlexColumn
       fullWidth
-      sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}
+      className="nt-web-storyboard-cut-timeline-3ec53d-sx-3"
       data-testid="storyboard-cut-timeline"
     >
       <FlexRow
@@ -141,16 +142,9 @@ const StoryboardCutTimelineInner: React.FC<StoryboardCutTimelineProps> = ({
         justify="space-between"
         gap={SPACING.md}
         wrap
-        sx={{
-          px: SPACING.lg,
-          py: SPACING.xs,
-          borderBottom: "1px solid",
-          borderColor: "divider",
-          bgcolor: "background.paper",
-          flexShrink: 0
-        }}
+        className="nt-web-storyboard-cut-timeline-3ec53d-sx-4"
       >
-        <Caption color="secondary" sx={{ flex: 1, minWidth: 0 }}>
+        <Caption color="secondary" className="nt-web-storyboard-cut-timeline-3ec53d-sx-5">
           {shotCount === 0
             ? t("storyboardCut.linkedTimelineEmptyHint", {
                 defaultValue:
@@ -161,7 +155,7 @@ const StoryboardCutTimelineInner: React.FC<StoryboardCutTimelineProps> = ({
                   "This cut stays linked to the storyboard and saves as you edit."
               })}
         </Caption>
-        <FlexRow align="center" gap={SPACING.sm} sx={{ flexShrink: 0 }}>
+        <FlexRow align="center" gap={SPACING.sm} className="nt-web-storyboard-cut-timeline-3ec53d-sx-6">
           {shotCount > 0 && (
             <EditorButton
               variant="text"
@@ -192,7 +186,7 @@ const StoryboardCutTimelineInner: React.FC<StoryboardCutTimelineProps> = ({
         </FlexRow>
       </FlexRow>
       {error && (
-        <Box sx={{ px: SPACING.lg, pt: SPACING.sm, flexShrink: 0 }}>
+        <Box className="nt-web-storyboard-cut-timeline-3ec53d-sx-7">
           <ErrorBanner
             title={t("storyboardCut.syncFailedTitle", {
               defaultValue: "Could not sync shots into the timeline"
@@ -208,13 +202,13 @@ const StoryboardCutTimelineInner: React.FC<StoryboardCutTimelineProps> = ({
           </ErrorBanner>
         </Box>
       )}
-      <Box sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
+      <Box className="nt-web-storyboard-cut-timeline-3ec53d-sx-3">
         <React.Suspense
           fallback={
             <FlexColumn
               align="center"
               justify="center"
-              sx={{ height: "100%", p: SPACING.xl }}
+              fullHeight padding={SPACING.xl}
             >
               <LoadingSpinner
                 size="small"

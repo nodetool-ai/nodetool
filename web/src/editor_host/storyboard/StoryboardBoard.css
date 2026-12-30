@@ -1,0 +1,35 @@
+@layer nt.editors {
+  .nt-web-storyboard-board-300310-sx-1 {
+    position: relative;
+    height: 100%;
+    min-height: 0;
+  }
+
+  .nt-web-storyboard-board-300310-sx-2 {
+    flex: 1;
+  }
+
+  .nt-web-storyboard-board-300310-sx-3:empty {
+    display: none;
+  }
+
+  .nt-web-storyboard-board-300310-sx-4 {
+    width: 100%;
+  }
+
+  .nt-web-storyboard-board-300310-sx-5 {
+    width: 100%;
+    max-width: 40ch;
+  }
+
+  .nt-web-storyboard-board-300310-sx-6 {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    height: auto;
+    border-radius: var(--nt-radius-lg);
+  }
+
+  .nt-web-storyboard-board-300310-sx-7 {
+    min-width: 0;
+  }
+}

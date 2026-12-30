@@ -1,0 +1,75 @@
+@layer nt.editors {
+  .nt-web-game-script-pane-53fa52-sx-1 {
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    height: 100%;
+  }
+
+  .nt-web-game-script-pane-53fa52-sx-2 {
+    font-size: var(--nt-font-size-body);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-game-script-pane-53fa52-sx-3 {
+    font-family: var(--nt-font-mono);
+  }
+
+  .nt-web-game-script-pane-53fa52-sx-4 {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+  }
+
+  .nt-web-game-script-pane-53fa52-sx-5 {
+    position: absolute;
+    inset: 0;
+    padding: var(--nt-space-lg);
+  }
+
+  .nt-web-game-script-pane-53fa52-sx-6 {
+    flex-shrink: 0;
+    max-height: 25%;
+    overflow-y: auto;
+    margin: 0;
+    padding-inline: var(--nt-space-md);
+    padding-block: var(--nt-space-xs);
+    list-style: none;
+    border-top: 1px solid;
+    border-color: var(--nt-color-divider);
+  }
+
+  .nt-web-game-script-pane-53fa52-sx-7 {
+    min-height: var(--nt-control-height-xs);
+  }
+
+  .nt-web-game-script-pane-53fa52-sx-8 {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--nt-font-mono);
+  }
+
+  .nt-web-game-script-pane-53fa52-sx-9 {
+    flex-shrink: 0;
+    min-height: var(--nt-control-height-sm);
+    padding-inline: var(--nt-space-md);
+    border-top: 1px solid;
+    border-color: var(--nt-color-divider);
+    background-color: var(--nt-color-surface);
+  }
+
+  .nt-web-game-script-pane-53fa52-sx-10 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-game-script-pane-53fa52-sx-11 {
+    margin-left: auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}

@@ -1,0 +1,13 @@
+@layer nt.editors {
+  .nt-web-viewport-status-indicator-5b7f45-sx-1 {
+    margin-top: var(--nt-space-micro);
+    font-size: var(--nt-font-size-caption);
+    opacity: 0.8;
+  }
+
+  .nt-web-viewport-status-indicator-5b7f45-sx-2 {
+    width: 1px;
+    height: 16px;
+    margin-inline: var(--nt-space-micro);
+  }
+}

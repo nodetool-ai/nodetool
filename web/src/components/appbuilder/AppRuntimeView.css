@@ -1,0 +1,21 @@
+@layer nt.editors {
+  .nt-web-app-runtime-view-b87d7e-sx-1 {
+    padding-inline: var(--nt-space-xl);
+    padding-top: var(--nt-space-md);
+  }
+
+  .nt-web-app-runtime-view-b87d7e-sx-2 {
+    position: sticky;
+    top: 0;
+    z-index: var(--nt-z-sticky);
+    padding-inline: var(--nt-space-xl);
+    padding-top: var(--nt-space-md);
+  }
+
+  .nt-web-app-runtime-view-b87d7e-sx-3 {
+    width: 100%;
+    height: 100%;
+    overflow: auto;
+    container-type: inline-size;
+  }
+}

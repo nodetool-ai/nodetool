@@ -1,0 +1,11 @@
+@layer nt.editors {
+  .nt-web-memory-page-f31255-sx-1 {
+    max-width: 360px;
+    width: 100%;
+  }
+
+  .nt-web-memory-page-f31255-sx-2 {
+    opacity: 0.6;
+    flex-shrink: 0;
+  }
+}

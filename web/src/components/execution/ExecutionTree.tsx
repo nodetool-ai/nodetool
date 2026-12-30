@@ -38,6 +38,7 @@ import type {
 } from "../../hooks/useExecutionTreeState";
 import { formatJavaScriptForDisplay } from "../../utils/formatJavaScript";
 import { isString } from "../../utils/typePredicates";
+import "./ExecutionTree.css";
 
 type NodeStatus = "waiting" | "running" | "completed" | "failed";
 
@@ -796,7 +797,7 @@ const ExecutionTree: React.FC<ExecutionTreeProps> = ({ state, onToggleTask }) =>
         <div className="plan-card">
           <FlexRow className="plan-header" align="center" gap={2}>
             <span className="plan-title">{t("screen_editor.executionPlan")}</span>
-            <Box sx={{ flex: 1, minWidth: 0 }}>
+            <Box className="nt-web-execution-tree-f2a1d9-sx-1">
               <ProgressBar
                 value={progressPct}
                 showValue={false}
@@ -827,7 +828,7 @@ const ExecutionTree: React.FC<ExecutionTreeProps> = ({ state, onToggleTask }) =>
               )}
               {counts.waiting > 0 && (
                 <span className="plan-dot">
-                  <StatusDot sx={{ bgcolor: "action.disabled" }} />
+                  <StatusDot className="nt-web-execution-tree-f2a1d9-sx-2" />
                   {counts.waiting}
                 </span>
               )}

@@ -199,6 +199,7 @@ import {
   getRememberedModelForTask
 } from "../../stores/lastModelStore";
 import { countOwnedClips } from "../../lib/assembledSequenceMerge";
+import "./StoryboardBoard.css";
 
 // The preview mounts the timeline compositor; keep it out of the board bundle.
 const LazyStoryboardPreview = React.lazy(() => import("./StoryboardPreview"));
@@ -2123,7 +2124,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
   );
 
   return (
-    <Box sx={{ position: "relative", height: "100%", minHeight: 0 }}>
+    <Box className="nt-web-storyboard-board-300310-sx-1">
       {documentBar?.(barSlots)}
       <ScrollArea
         fullHeight
@@ -2165,7 +2166,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
             <BoardLineageChip boardId={boardId} />
             {!compactToolbar && !readOnly && (
               <>
-                <Box sx={{ flex: 1 }} />
+                <Box className="nt-web-storyboard-board-300310-sx-2" />
                 <FlexRow align="center" gap={SPACING.md} wrap>
                   {undoRedo}
                   <EditorButton
@@ -2228,7 +2229,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
               {!readOnly && (
                 <>
                   {handoffButtons}
-                  <Box sx={{ flex: 1 }} />
+                  <Box className="nt-web-storyboard-board-300310-sx-2" />
                   <EditorButton
                     variant={oneTakeOpen ? "contained" : "outlined"}
                     startIcon={<MovieOutlinedIcon />}
@@ -2319,7 +2320,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
           {!readOnly && (
             <FlexColumn
               gap={SPACING.sm}
-              sx={{ "&:empty": { display: "none" } }}
+              className="nt-web-storyboard-board-300310-sx-3"
             >
               <BoardStaleBanner boardId={boardId} disabled={!!directing} />
               <BoardRetryFailed boardId={boardId} disabled={!!directing} />
@@ -2334,7 +2335,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
               <Panel
                 id={settingsPanelId}
                 padding={SPACING.xl}
-                sx={{ width: "100%" }}
+                className="nt-web-storyboard-board-300310-sx-4"
               >
                 <FlexColumn gap={SPACING.xl}>
                   <SectionHeader
@@ -2786,7 +2787,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                       placeholder={t("screens4_20.storyboardBoard.searchShotsPlaceholder")}
                       ariaLabel={t("screens4_20.storyboardBoard.searchShotsLabel")}
                       size="small"
-                      sx={{ width: "100%", maxWidth: "40ch" }}
+                      className="nt-web-storyboard-board-300310-sx-5"
                     />
                     {searching && (
                       <Caption color="secondary" role="status">
@@ -2820,7 +2821,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                 {barMode && downloadingStatus}
                 {(!barMode || compactToolbar) && hasAnyClip && (
                   <>
-                    <Box sx={{ flex: 1 }} />
+                    <Box className="nt-web-storyboard-board-300310-sx-2" />
                     <BoardMediaToggle />
                   </>
                 )}
@@ -2863,7 +2864,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                       defaultValue: "{{count}} shots selected"
                     })}
                   </Text>
-                  <Box sx={{ flex: 1 }} />
+                  <Box className="nt-web-storyboard-board-300310-sx-2" />
                   <EditorButton
                     variant="outlined"
                     startIcon={<ImageOutlinedIcon />}
@@ -2921,12 +2922,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                     <Skeleton
                       variant="rectangular"
                       animation="wave"
-                      sx={{
-                        width: "100%",
-                        aspectRatio: "16 / 9",
-                        height: "auto",
-                        borderRadius: BORDER_RADIUS.lg
-                      }}
+                      className="nt-web-storyboard-board-300310-sx-6"
                     />
                   </Card>
                 ))}
@@ -2949,7 +2945,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
               onAction={readOnly ? undefined : handleAddShot}
             />
           ) : (
-            <FlexColumn gap={SPACING.lg} sx={{ minWidth: 0 }}>
+            <FlexColumn gap={SPACING.lg} className="nt-web-storyboard-board-300310-sx-7">
               {visibleGroups.length === 0 ? (
                 <EmptyState
                   variant="empty"
@@ -2965,7 +2961,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                   align="flex-start"
                   wrap
                   gap={SPACING.xl}
-                  sx={{ minWidth: 0 }}
+                  className="nt-web-storyboard-board-300310-sx-7"
                 >
                   {visibleGroups.map((group, groupIndex) => {
                     const isLastGroup = groupIndex === visibleGroups.length - 1;

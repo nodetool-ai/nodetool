@@ -1,0 +1,13 @@
+@layer nt.editors {
+  .nt-web-inspector-parts-7d9fe3-sx-1 {
+    min-width: 0;
+    min-height: var(--nt-control-height-xs);
+  }
+
+  .nt-web-inspector-parts-7d9fe3-sx-2 {
+    margin-bottom: 0;
+    flex: 1;
+    min-width: 0;
+    color: var(--nt-color-text);
+  }
+}

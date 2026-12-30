@@ -18,6 +18,7 @@ import DocumentLoadStatus from "../components/workspace/DocumentLoadStatus";
 import { Box, Dialog } from "../components/ui_primitives";
 import AudioSampleEditor from "./AudioSampleEditor";
 import { useWebEditorHost } from "./webEditorHost";
+import "./ClipAudioEditorDialog.css";
 
 interface ClipAudioEditorDialogProps {
   clipId: string;
@@ -86,7 +87,7 @@ const ClipAudioEditorDialog = ({
 
   return (
     <Dialog open onClose={onClose} title={title} variant="fullscreen">
-      <Box sx={{ width: "100%", height: "100%", minHeight: 0 }}>
+      <Box className="nt-web-clip-audio-editor-dialog-760314-sx-1">
         {asset ? (
           <AudioSampleEditor
             asset={asset}

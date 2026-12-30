@@ -1,0 +1,60 @@
+@layer nt.editors {
+  .nt-web-timeline-version-history-panel-a1ca93-sx-1 {
+    margin-left: auto;
+  }
+
+  .nt-web-timeline-version-history-panel-a1ca93-sx-2 {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-timeline-version-history-panel-a1ca93-sx-3 {
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .nt-web-timeline-version-history-panel-a1ca93-sx-4 {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .nt-web-timeline-version-history-panel-a1ca93-sx-5 {
+    padding-block: var(--nt-space-xl);
+  }
+
+  .nt-web-timeline-version-history-panel-a1ca93-sx-6 {
+    padding: var(--nt-space-md);
+  }
+
+  .nt-web-timeline-version-history-panel-a1ca93-sx-7 {
+    padding-block: var(--nt-space-xl);
+    padding-inline: var(--nt-space-md);
+  }
+}
+
+@layer nt.editors {
+  .nt-web-timeline-version-history-panel-a1ca93-list-styles .version-row {
+    padding: var(--nt-space-md) var(--nt-space-lg);
+    border-bottom: 1px solid var(--nt-color-divider);
+    transition: background-color var(--nt-motion-medium) ease;
+  }
+  .nt-web-timeline-version-history-panel-a1ca93-list-styles .version-row:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+  .nt-web-timeline-version-history-panel-a1ca93-list-styles .version-row:hover .version-actions, .nt-web-timeline-version-history-panel-a1ca93-list-styles .version-row:focus-within .version-actions {
+    opacity: 1;
+  }
+  .nt-web-timeline-version-history-panel-a1ca93-list-styles .version-actions {
+    opacity: 0;
+    transition: var(--nt-motion-fast) ease;
+    border-radius: var(--nt-radius-sm);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-timeline-version-history-panel-a1ca93-list-styles .version-row {
+      transition: none;
+    }
+    .nt-web-timeline-version-history-panel-a1ca93-list-styles .version-actions {
+      transition: none;
+    }
+  }
+}

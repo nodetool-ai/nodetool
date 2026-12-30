@@ -1,0 +1,7 @@
+@layer nt.editors {
+  .nt-web-details-step-2d01b7-sx-1 {
+    display: grid;
+    gap: var(--nt-space-xl);
+    align-items: start;
+  }
+}

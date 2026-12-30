@@ -37,6 +37,7 @@ import type {
   ConnectionMatchMenuPayload,
   ConnectionMatchOption
 } from "./ConnectionMatchMenu";
+import "./ConnectableNodes.css";
 
 const NODE_ROW_HEIGHT = 34;
 
@@ -456,7 +457,7 @@ const ConnectableNodes: React.FC = React.memo(function ConnectableNodes() {
           className="connectable-nodes-content"
           style={{ overflowY: "auto", overflowX: "hidden" }}
         >
-          <Box sx={{ p: 3, textAlign: "center", color: "text.secondary" }}>
+          <Box className="nt-web-connectable-nodes-573581-sx-1">
             <Text size="small">
               {t("screen_editor.noNodesMatch", { query: searchTerm })}
             </Text>

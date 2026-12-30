@@ -79,6 +79,7 @@ import { STILL_RESOLUTION } from "./renderSpec";
 import { mediaRefFromAsset } from "../../utils/mediaRef";
 import { getErrorMessage } from "../../utils/errorHandling";
 import type { ImageModelValue } from "../../stores/ApiTypes";
+import "./ShotStillModifyPanel.css";
 
 export type StillModifyMode = "edit" | "upscale" | "reframe" | "adjust";
 
@@ -737,7 +738,7 @@ const ShotStillModifyPanelInner: React.FC<ShotStillModifyPanelProps> = ({
           </Box>
           {ADJUSTMENTS.map((key) => (
             <FlexRow key={key} align="center" gap={SPACING.md}>
-              <Caption color="secondary" sx={{ minWidth: "6rem" }} id={`shot-adjust-${key}-${shot.id}`}>
+              <Caption color="secondary" className="nt-web-shot-still-modify-panel-eaa0b6-sx-1" id={`shot-adjust-${key}-${shot.id}`}>
                 {t(`screens4_19.storyboard.shotStillModify.adjustments.${key}`)}
               </Caption>
               <Slider

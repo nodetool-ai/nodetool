@@ -1,0 +1,13 @@
+@layer nt.editors {
+  .nt-web-recorder-widgets-02d607-sx-1 {
+    border: 1px dashed;
+    border-color: var(--nt-color-divider);
+    border-radius: var(--nt-radius-md);
+  }
+
+  .nt-web-recorder-widgets-02d607-sx-2 {
+    width: 100%;
+    border-radius: var(--nt-radius-md);
+    overflow: hidden;
+  }
+}

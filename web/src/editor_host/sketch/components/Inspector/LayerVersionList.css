@@ -1,0 +1,30 @@
+@layer nt.editors {
+  .nt-web-layer-version-list-005198-sx-1 {
+    padding-bottom: var(--nt-space-xs);
+  }
+
+  .nt-web-layer-version-list-005198-sx-2 {
+    padding-block: var(--nt-space-md);
+  }
+}
+
+@layer nt.editors {
+  .nt-web-layer-version-list-005198-section-styles {
+    border-top: 1px solid var(--nt-color-divider);
+    padding-top: var(--nt-space-micro);
+  }
+
+  .nt-web-layer-version-list-005198-header-styles {
+    padding: var(--nt-space-micro) var(--nt-space-xs);
+    cursor: pointer;
+    border-radius: var(--nt-radius-sm);
+    user-select: none;
+  }
+  .nt-web-layer-version-list-005198-header-styles:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+  .nt-web-layer-version-list-005198-header-styles:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: -2px;
+  }
+}

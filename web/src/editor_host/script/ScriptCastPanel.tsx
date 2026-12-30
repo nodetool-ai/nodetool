@@ -3,25 +3,7 @@ import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import { PersonAddAltIcon as PersonAddIcon, DeleteOutlineIcon, MicNoneIcon, TuneIcon } from "@nodetool-ai/ui/icons";
-import {
-  Box,
-  FlexColumn,
-  FlexRow,
-  Caption,
-  Chip,
-  SelectField,
-  TextInput,
-  TruncatedText,
-  EditorButton,
-  ToolbarIconButton,
-  EmptyState,
-  SPACING,
-  BORDER_RADIUS,
-  EYEBROW,
-  MOTION,
-  TYPOGRAPHY,
-  ICON_SIZE
-} from "../../components/ui_primitives";
+import { Box, FlexColumn, FlexRow, Caption, Chip, SelectField, TextInput, TruncatedText, EditorButton, ToolbarIconButton, EmptyState, SPACING, MOTION, TYPOGRAPHY } from "../../components/ui_primitives";
 import TTSModelSelect from "../../components/properties/TTSModelSelect";
 import type { TTSModelValue } from "../../stores/ApiTypes";
 import { useInStudio } from "../../studio/StudioContext";
@@ -35,6 +17,7 @@ import { useEntities } from "../../serverState/useEntities";
 import { useScriptWriting } from "./scriptWrites";
 import { ENTITY_KIND_COLOR } from "../../components/entities/entityKind";
 import ScriptSpeakerAvatar from "./ScriptSpeakerAvatar";
+import "./ScriptCastPanel.css";
 
 interface ScriptCastPanelProps {
   scriptId: string;
@@ -142,18 +125,11 @@ const SpeakerCard = ({
     <FlexColumn
       gap={SPACING.md}
       fullWidth
-      sx={{
-        padding: SPACING.lg,
-        borderRadius: BORDER_RADIUS.lg,
-        border: "1px solid",
-        borderColor: expanded ? "action.selected" : "divider",
-        backgroundColor: "action.hover",
-        transition: MOTION.border
-      }}
+      sx={{ borderColor: expanded ? "action.selected" : "divider" }} className="nt-web-script-cast-panel-0ac9be-sx-1"
     >
       <FlexRow align="center" gap={SPACING.lg} fullWidth>
         <ScriptSpeakerAvatar speaker={speaker} size={CARD_AVATAR_PX} />
-        <FlexColumn gap={SPACING.micro} sx={{ flex: 1, minWidth: 0 }}>
+        <FlexColumn gap={SPACING.micro} className="nt-web-script-cast-panel-0ac9be-sx-2">
           <FlexRow align="center" gap={SPACING.xs} fullWidth>
             <TextInput
               value={speaker.name}
@@ -174,24 +150,21 @@ const SpeakerCard = ({
                 compact
                 variant="outlined"
                 color={ENTITY_KIND_COLOR[linkedEntity.kind]}
-                sx={{ flexShrink: 0 }}
+                className="nt-web-script-cast-panel-0ac9be-sx-3"
               />
             )}
           </FlexRow>
           <FlexRow
             align="center"
             gap={SPACING.xs}
-            sx={{ paddingLeft: SPACING.xs, minWidth: 0 }}
+            className="nt-web-script-cast-panel-0ac9be-sx-4"
           >
             <MicNoneIcon
-              sx={{
-                fontSize: ICON_SIZE.sm,
-                color: speaker.voice ? "info.main" : "text.disabled"
-              }}
+              sx={{ color: speaker.voice ? "info.main" : "text.disabled" }} className="nt-web-script-cast-panel-0ac9be-sx-5"
             />
             <TruncatedText
               title={speaker.voice?.model}
-              sx={{ ...TYPOGRAPHY.sans.label, color: "text.secondary" }}
+              className="nt-web-script-cast-panel-0ac9be-sx-6"
             >
               {voiceSummary}
             </TruncatedText>
@@ -301,18 +274,12 @@ const ScriptCastPanel = ({
   return (
     <FlexColumn
       gap={SPACING.lg}
-      sx={{
-        width: "100%",
-        paddingX: SPACING.xl,
-        paddingY: SPACING.xl,
-        height: "100%",
-        overflowY: "auto"
-      }}
+      className="nt-web-script-cast-panel-0ac9be-sx-7"
     >
       <FlexRow align="center" justify="space-between" fullWidth>
         <Box
           component="h3"
-          sx={{ ...EYEBROW, margin: SPACING.none, color: "text.secondary" }}
+          className="nt-web-script-cast-panel-0ac9be-sx-8"
         >
           {t("i18n-next62.scriptCastPanel.cast")}
         </Box>

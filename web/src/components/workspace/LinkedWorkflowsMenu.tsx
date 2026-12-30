@@ -22,6 +22,7 @@ import {
   MenuItem,
   SPACING
 } from "../ui_primitives";
+import "./LinkedWorkflowsMenu.css";
 
 interface LinkedWorkflowsMenuProps {
   applicationId: string;
@@ -85,7 +86,7 @@ export const LinkedWorkflowsList = ({
             disabled={broken}
             onClick={() => openWorkflow(link)}
           >
-            <FlexColumn gap={SPACING.micro} sx={{ minWidth: 0 }}>
+            <FlexColumn gap={SPACING.micro} className="nt-web-linked-workflows-menu-32c46f-sx-1">
               <FlexRow align="center" gap={SPACING.xs}>
                 <ListItemText
                   primary={broken ? t("batch2_0.workflowUnavailable") : link.name}

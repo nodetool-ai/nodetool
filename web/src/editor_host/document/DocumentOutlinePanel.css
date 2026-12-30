@@ -1,0 +1,41 @@
+@layer nt.editors {
+  .nt-web-document-outline-panel-505921-sx-1 {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .nt-web-document-outline-panel-505921-sx-2 {
+    flex-shrink: 0;
+    padding-inline: var(--nt-space-md);
+    padding-block: var(--nt-space-sm);
+    border-bottom: 1px solid;
+    border-color: var(--nt-color-divider);
+  }
+
+  .nt-web-document-outline-panel-505921-sx-3 {
+    flex: 1;
+    min-height: 0;
+    justify-content: center;
+  }
+
+  .nt-web-document-outline-panel-505921-sx-4 {
+    flex: 1;
+    min-height: 0;
+    padding-block: var(--nt-space-sm);
+  }
+
+  .nt-web-document-outline-panel-505921-sx-5 {
+    list-style: none;
+    margin: 0;
+    padding-inline: var(--nt-space-sm);
+  }
+
+  .nt-web-document-outline-panel-505921-sx-6 {
+    min-height: var(--nt-control-height-sm);
+  }
+
+  .nt-web-document-outline-panel-505921-sx-7 {
+    font: inherit;
+    color: inherit;
+  }
+}

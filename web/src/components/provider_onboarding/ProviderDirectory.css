@@ -1,0 +1,6 @@
+@layer nt.editors {
+  .nt-web-provider-directory-53a530-sx-1 {
+    border-radius: var(--nt-radius-lg);
+    overflow: hidden;
+  }
+}

@@ -19,6 +19,7 @@ import {
   SPACING,
   Text
 } from "../ui_primitives";
+import "./StorageHistorySettings.css";
 
 interface RetentionSettingProps {
   label: string;
@@ -330,7 +331,7 @@ export default function StorageHistorySettings() {
               total: status.predictionsWithPayload
             })}
           </Caption>
-          <FlexRow gap={SPACING.md} wrap sx={{ marginTop: SPACING.md }}>
+          <FlexRow gap={SPACING.md} wrap className="nt-web-storage-history-settings-5cd5e9-sx-1">
             <EditorButton
               variant="outlined"
               color="inherit"

@@ -23,6 +23,7 @@ import {
 } from "../../components/ui_primitives";
 import { workspaceStoryboardStore, useOptionalStoryboardInstance } from "./StoryboardStore";
 import { useStoryboardPreview } from "@nodetool-ai/storyboard-editor/previewSequence";
+import "./StoryboardPreview.css";
 
 /** Grows with the window, so the player stays the board's main picture. */
 const PREVIEW_HEIGHT = "max(400px, 60vh)";
@@ -101,7 +102,7 @@ const StoryboardPreviewInner: React.FC<StoryboardPreviewProps> = ({
 
   return (
     <FlexColumn gap={SPACING.sm} className="storyboard-preview">
-      <Box sx={{ width: "100%", height, minHeight: 0, overflow: "hidden" }}>
+      <Box sx={{ height }} className="nt-web-storyboard-preview-0023e0-sx-1">
         {renderStoryboardPlayer?.({
           scene: preview,
           ariaLabel: t("screens4_21.storyboardPreview.playerLabel")

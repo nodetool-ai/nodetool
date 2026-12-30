@@ -57,6 +57,7 @@ import {
 } from "../../config/quickAccessCategories";
 import type { NodeCategoryId } from "../../stores/PanelStore";
 import type { NodeMetadata } from "../../stores/ApiTypes";
+import "./NodeLibrary.css";
 
 const ROW_HEIGHT = 40;
 
@@ -559,20 +560,15 @@ const NodeLibrary = memo<NodeLibraryProps>(
           tabs={viewTabs}
           value={viewMode}
           onChange={handleViewModeChange}
-          sx={{
-            borderBottom: 1,
-            borderColor: "divider",
-            flexShrink: 0,
-            mb: viewMode === "all" ? SPACING.xs : 0
-          }}
+          sx={{ mb: viewMode === "all" ? SPACING.xs : 0 }} className="nt-web-node-library-be027f-sx-1"
         />
 
         {viewMode === "favorites" ? (
-          <ScrollArea fullHeight sx={{ flex: 1, minHeight: 0 }}>
+          <ScrollArea fullHeight className="nt-web-node-library-be027f-sx-2">
             <FavoritesTiles showEmpty hideHeader />
           </ScrollArea>
         ) : viewMode === "recent" ? (
-          <Box sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
+          <Box className="nt-web-node-library-be027f-sx-3">
             <HistoryTilesPanel />
           </Box>
         ) : (

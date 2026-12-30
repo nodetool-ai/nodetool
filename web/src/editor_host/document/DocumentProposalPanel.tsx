@@ -18,29 +18,8 @@ import {
 } from "@nodetool-ai/protocol";
 
 import type { DocumentProposal } from "../../stores/DocumentProposalStore";
-import {
-  AlertBanner,
-  Box,
-  Caption,
-  Card,
-  CardActions,
-  CardBody,
-  CardHeader,
-  Chip,
-  Dialog,
-  EditorButton,
-  ExpandCollapseButton,
-  FlexColumn,
-  FlexRow,
-  GAP,
-  PADDING,
-  SPACING,
-  ScrollArea,
-  TYPOGRAPHY,
-  Text,
-  TextInput,
-  getSpacingPx
-} from "../../components/ui_primitives";
+import { AlertBanner, Box, Caption, Card, CardActions, CardBody, CardHeader, Chip, Dialog, EditorButton, ExpandCollapseButton, FlexColumn, FlexRow, GAP, ScrollArea, Text, TextInput } from "../../components/ui_primitives";
+import "./DocumentProposalPanel.css";
 
 export interface DiffLine {
   kind: "unchanged" | "added" | "removed";
@@ -400,12 +379,7 @@ export const DocumentProposalPanel = ({
 
   return (
     <Box
-      sx={{
-        flexShrink: 0,
-        padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.lg)}`,
-        borderBottom: `1px solid ${theme.vars.palette.divider}`,
-        backgroundColor: theme.vars.palette.background.paper
-      }}
+      sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.paper }} className="nt-web-document-proposal-panel-61c030-sx-1"
     >
       <Card variant="inline" tone="info">
         <CardHeader
@@ -466,7 +440,7 @@ export const DocumentProposalPanel = ({
                     align="center"
                     justify="space-between"
                     gap={GAP.normal}
-                    sx={{ flexWrap: "wrap" }}
+                    wrap
                   >
                     <Text size="smaller">
                       {t(
@@ -524,13 +498,10 @@ export const DocumentProposalPanel = ({
                 <ScrollArea
                   thin
                   maxHeight={260}
-                  sx={{
-                    backgroundColor: theme.vars.palette.background.default,
-                    paddingY: PADDING.micro
-                  }}
+                  sx={{ backgroundColor: theme.vars.palette.background.default }} className="nt-web-document-proposal-panel-61c030-sx-2"
                 >
                   {!hasChanges ? (
-                    <Box sx={{ padding: PADDING.normal }}>
+                    <Box className="nt-web-document-proposal-panel-61c030-sx-3">
                       <Caption color="secondary">
                         {t(
                           "documentEditor.proposal.noChanges",
@@ -554,51 +525,34 @@ export const DocumentProposalPanel = ({
                           <Box
                             key={`${index}-${line.kind}`}
                             data-diff-kind={line.kind}
-                            sx={{
-                              ...TYPOGRAPHY.mono.code,
-                              display: "flex",
-                              alignItems: "flex-start",
-                              gap: SPACING.md,
-                              paddingX: SPACING.md,
-                              paddingY: SPACING.micro,
-                              whiteSpace: "pre-wrap",
-                              overflowWrap: "anywhere",
-                              borderLeft: isAdded
+                            sx={{ borderLeft: isAdded
                                 ? `2px solid ${theme.vars.palette.success.main}`
                                 : isRemoved
                                   ? `2px solid ${theme.vars.palette.error.main}`
-                                  : "2px solid transparent",
-                              backgroundColor: isAdded
+                                  : "2px solid transparent", backgroundColor: isAdded
                                 ? `rgba(${theme.vars.palette.success.mainChannel} / 0.12)`
                                 : isRemoved
                                   ? `rgba(${theme.vars.palette.error.mainChannel} / 0.12)`
-                                  : "transparent",
-                              color: isRemoved
+                                  : "transparent", color: isRemoved
                                 ? theme.vars.palette.text.secondary
                                 : isAdded
                                   ? theme.vars.palette.text.primary
-                                  : theme.vars.palette.text.secondary,
-                              textDecoration: isRemoved
+                                  : theme.vars.palette.text.secondary, textDecoration: isRemoved
                                 ? "line-through"
-                                : "none"
-                            }}
+                                : "none" }} className="nt-web-document-proposal-panel-61c030-sx-4"
                           >
                             <Box
                               component="span"
                               aria-hidden="true"
-                              sx={{
-                                flexShrink: 0,
-                                userSelect: "none",
-                                color: isAdded
+                              sx={{ color: isAdded
                                   ? theme.vars.palette.success.main
                                   : isRemoved
                                     ? theme.vars.palette.error.main
-                                    : theme.vars.palette.text.disabled
-                              }}
+                                    : theme.vars.palette.text.disabled }} className="nt-web-document-proposal-panel-61c030-sx-5"
                             >
                               {prefix}
                             </Box>
-                            <Box component="span" sx={{ flex: 1, minWidth: 0 }}>
+                            <Box component="span" className="nt-web-document-proposal-panel-61c030-sx-6">
                               {line.text || " "}
                             </Box>
                           </Box>
@@ -624,7 +578,7 @@ export const DocumentProposalPanel = ({
                 />
               )}
             </CardBody>
-            <CardActions sx={{ justifyContent: "space-between" }}>
+            <CardActions className="nt-web-document-proposal-panel-61c030-sx-7">
               <EditorButton
                 variant="outlined"
                 density="compact"

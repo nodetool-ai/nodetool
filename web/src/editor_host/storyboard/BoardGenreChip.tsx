@@ -113,7 +113,7 @@ const BoardGenreChipInner: React.FC<BoardGenreChipProps> = ({
         maxWidth={720}
         maxHeight="70vh"
       >
-        <FlexColumn gap={SPACING.md} sx={{ p: SPACING.xl }}>
+        <FlexColumn gap={SPACING.md} padding={SPACING.xl}>
           <Text size="small" component="h3">
             {t("screens4_11.storyboard.genreChip.title")}
           </Text>

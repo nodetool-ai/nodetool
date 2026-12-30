@@ -32,19 +32,9 @@ import { findClipById } from "@nodetool-ai/timeline-editor/stores";
 import { useAssetStore } from "../../../../stores/AssetStore";
 import { getAssetUrl } from "../../../../utils/assetHelpers";
 import { relativeTime } from "../../../../utils/formatDateAndTime";
-import {
-  Caption,
-  CollapsibleSection,
-  Tooltip,
-  ToolbarIconButton,
-  TextInput,
-  BORDER_RADIUS,
-  MOTION,
-  SPACING,
-  getSpacingPx,
-  ICON_SIZE
-} from "../../../../components/ui_primitives";
+import { Caption, CollapsibleSection, Tooltip, ToolbarIconButton, TextInput, BORDER_RADIUS, MOTION, ICON_SIZE } from "../../../../components/ui_primitives";
 import { InspectorSectionTitle, usePersistedFold } from "@nodetool-ai/timeline-editor/inspector";
+import "./ClipVersionHistory.css";
 
 function translateTakeError(error: string, t: ReturnType<typeof useTranslation>["t"]): string {
   if (error.startsWith('Clip "') && error.includes('" is locked.')) {
@@ -68,17 +58,6 @@ function translateTakeError(error: string, t: ReturnType<typeof useTranslation>[
 }
 
 const TILE_PX = 56;
-
-const stripStyles = (theme: Theme) =>
-  css({
-    display: "flex",
-    gap: getSpacingPx(SPACING.sm),
-    padding: theme.spacing(1),
-    overflowX: "auto",
-    overflowY: "hidden",
-    // Keep the scrollbar quiet on the dark panel.
-    scrollbarWidth: "thin"
-  });
 
 const tileWrapperStyles = css({
   position: "relative",
@@ -120,51 +99,6 @@ const tileStyles = (theme: Theme, active: boolean, interactive: boolean) =>
     }
   });
 
-const tileMediaStyles = css({
-  width: "100%",
-  height: "100%",
-  objectFit: "cover",
-  display: "block"
-});
-
-const iconTileStyles = (theme: Theme) =>
-  css({
-    width: "100%",
-    height: "100%",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    color: theme.vars.palette.text.disabled
-  });
-
-const activeBadgeStyles = (theme: Theme) =>
-  css({
-    position: "absolute",
-    top: 2,
-    right: 2,
-    width: 14,
-    height: 14,
-    borderRadius: BORDER_RADIUS.circle,
-    backgroundColor: theme.vars.palette.primary.main,
-    color: theme.vars.palette.primary.contrastText,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center"
-  });
-
-const takeActionsStyles = css({
-  position: "absolute",
-  bottom: 2,
-  left: 2,
-  right: 2,
-  display: "flex",
-  justifyContent: "space-between",
-  gap: 2,
-  opacity: 0,
-  pointerEvents: "none",
-  transition: MOTION.opacity
-});
-
 const actionIconSx = {
   width: 18,
   height: 18,
@@ -172,14 +106,6 @@ const actionIconSx = {
   "--nt-icon-size": `${ICON_SIZE.xs}px`,
   "& .MuiSvgIcon-root, & .nt-icon": { fontSize: ICON_SIZE.xs }
 } as const;
-
-const renameRowStyles = (theme: Theme) =>
-  css({
-    display: "flex",
-    alignItems: "center",
-    gap: getSpacingPx(SPACING.sm),
-    padding: theme.spacing(0, 1, 1)
-  });
 
 interface VersionTileProps {
   version: ClipVersion;
@@ -279,7 +205,7 @@ const VersionTile: React.FC<VersionTileProps> = memo(
           >
             {isVideo && url && (
               <video
-                css={tileMediaStyles}
+                className="nt-web-clip-version-history-44294b-tile-media-styles"
                 src={`${url}#t=0.1`}
                 muted
                 playsInline
@@ -289,19 +215,19 @@ const VersionTile: React.FC<VersionTileProps> = memo(
               />
             )}
             {isAudio && (
-              <span css={iconTileStyles(theme)}>
+              <span className="nt-web-clip-version-history-44294b-icon-tile-styles">
                 <GraphicEqIcon fontSize="small" />
               </span>
             )}
             {auditioned && (
-              <span css={activeBadgeStyles(theme)} aria-hidden>
-                <CheckIcon sx={{ fontSize: 10 }} />
+              <span className="nt-web-clip-version-history-44294b-active-badge-styles" aria-hidden>
+                <CheckIcon className="nt-web-clip-version-history-44294b-sx-1" />
               </span>
             )}
           </button>
         </Tooltip>
         {interactive && (
-          <div className="take-actions" css={takeActionsStyles}>
+          <div className="take-actions nt-web-clip-version-history-44294b-take-actions-styles">
             <ToolbarIconButton
               icon={<PlayArrowIcon />}
               tooltip={previewLabel}
@@ -358,7 +284,6 @@ interface ClipVersionHistoryProps {
 export const ClipVersionHistory: React.FC<ClipVersionHistoryProps> = memo(
   ({ clipId }) => {
     const { t } = useTranslation();
-    const theme = useTheme();
     const clip = useTimelineStore((s) => findClipById(s.clips, clipId));
     const trackLocked = useTimelineStore(
       (s) => s.tracks.find((t) => t.id === clip?.trackId)?.locked === true
@@ -452,11 +377,11 @@ export const ClipVersionHistory: React.FC<ClipVersionHistoryProps> = memo(
         onToggle={setOpen}
       >
         {clip.locked && (
-          <Caption color="secondary" sx={{ px: SPACING.xs, pt: SPACING.micro }}>
+          <Caption color="secondary" className="nt-web-clip-version-history-44294b-sx-2">
             {t("pass3_27.clipVersionHistory.unlockClip")}
           </Caption>
         )}
-        <div css={stripStyles(theme)}>
+        <div className="nt-web-clip-version-history-44294b-strip-styles">
           {successVersions.map((version, index) => (
             <VersionTile
               key={version.id}
@@ -477,7 +402,7 @@ export const ClipVersionHistory: React.FC<ClipVersionHistoryProps> = memo(
           ))}
         </div>
         {editingVersion && (
-          <div css={renameRowStyles(theme)}>
+          <div className="nt-web-clip-version-history-44294b-rename-row-styles">
             <TextInput
               label={t("pass3_27.clipVersionHistory.takeLabel")}
               placeholder={t("pass3_27.clipVersionHistory.takeLabelPlaceholder")}

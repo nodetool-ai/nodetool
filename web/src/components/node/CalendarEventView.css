@@ -1,0 +1,33 @@
+@layer nt.editors {
+  .nt-web-calendar-event-view-f70935-sx-1 {
+    min-width: 275px;
+    max-width: 600px;
+    margin: var(--nt-space-xs);
+    box-shadow: var(--nt-shadow-lg);
+  }
+
+  .nt-web-calendar-event-view-f70935-sx-2 {
+    margin-bottom: var(--nt-space-md);
+  }
+
+  .nt-web-calendar-event-view-f70935-sx-3 {
+    margin-right: var(--nt-space-xs);
+  }
+
+  .nt-web-calendar-event-view-f70935-sx-4 {
+    margin-bottom: var(--nt-space-xs);
+  }
+
+  .nt-web-calendar-event-view-f70935-sx-5 {
+    margin-top: var(--nt-space-md);
+  }
+
+  .nt-web-calendar-event-view-f70935-sx-6 {
+    margin-right: var(--nt-space-xs);
+    margin-top: var(--nt-space-micro);
+  }
+
+  .nt-web-calendar-event-view-f70935-sx-7 {
+    white-space: pre-wrap;
+  }
+}

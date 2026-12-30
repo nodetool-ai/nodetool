@@ -32,6 +32,7 @@ import SearchProviderSection from "./SearchProviderSection";
 import LibrarySearchStatusPanel from "../search/LibrarySearchStatusPanel";
 import { ComfyServerStatusLine } from "../comfy/LocalComfyConnect";
 import { matchesSearch } from "./settingsSearch";
+import "./RemoteSettingsMenu.css";
 
 /**
  * Groups surfaced elsewhere (General tab, Folders panel) or via
@@ -809,7 +810,7 @@ const RemoteSettings = ({ search = "", only, exclude }: RemoteSettingsProps) => 
                         iconPosition="end"
                         unmountOnExit
                       >
-                        <FlexColumn gap={SPACING.lg} sx={{ pt: SPACING.md }}>
+                        <FlexColumn gap={SPACING.lg} className="nt-web-remote-settings-menu-d0801d-sx-1">
                           {advancedLibrarySettings.map((setting) => (
                             <SettingItem
                               key={setting.env_var}

@@ -1,0 +1,15 @@
+@layer nt.editors {
+  .nt-web-package-row-0bf52a-sx-1 {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .nt-web-package-row-0bf52a-sx-2 {
+    max-width: 62ch;
+  }
+
+  .nt-web-package-row-0bf52a-sx-3 {
+    flex-shrink: 0;
+    min-width: 132px;
+  }
+}

@@ -9,28 +9,10 @@ import {
   MCP_TOOL_PREFIX,
   type McpServerConfig
 } from "@nodetool-ai/protocol";
-import {
-  BORDER_RADIUS,
-  Caption,
-  Card,
-  Chip,
-  ConfirmDialog,
-  Dialog,
-  EditorButton,
-  EmptyState,
-  FlexColumn,
-  FlexRow,
-  ICON_SIZE,
-  LabeledSwitch,
-  MOTION,
-  reducedMotion,
-  SPACING,
-  SelectField,
-  Text,
-  TextInput
-} from "../ui_primitives";
+import { Caption, Card, Chip, ConfirmDialog, Dialog, EditorButton, EmptyState, FlexColumn, FlexRow, LabeledSwitch, SPACING, SelectField, Text, TextInput } from "../ui_primitives";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { trpcClient, type RouterOutputs } from "../../trpc/client";
+import "./ExternalMcpServersSection.css";
 
 type ProbeResult = RouterOutputs["externalMcp"]["probe"];
 
@@ -185,33 +167,17 @@ const ServerRow = memo(function ServerRow({
     <Card
       variant="outlined"
       padding="normal"
-      sx={{
-        display: "flex",
-        flexDirection: { xs: "column", sm: "row" },
-        alignItems: { xs: "stretch", sm: "center" },
-        gap: SPACING.lg,
-        borderRadius: BORDER_RADIUS.lg,
-        border: `1px solid ${theme.vars.palette.divider}`,
-        transition: MOTION.border,
-        ...reducedMotion({ transition: MOTION.none })
-      }}
+      sx={{ flexDirection: { xs: "column", sm: "row" }, alignItems: { xs: "stretch", sm: "center" }, border: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-external-mcp-servers-section-e418fc-sx-1"
     >
-      <FlexRow align="center" gap={SPACING.lg} sx={{ flex: 1, minWidth: 0 }}>
+      <FlexRow align="center" gap={SPACING.lg} className="nt-web-external-mcp-servers-section-e418fc-sx-2">
         <FlexRow
           align="center"
           justify="center"
-          sx={{
-            width: 44,
-            height: 44,
-            minWidth: 44,
-            borderRadius: BORDER_RADIUS.lg,
-            backgroundColor: theme.vars.palette.background.default,
-            color: theme.vars.palette.text.secondary
-          }}
+          sx={{ backgroundColor: theme.vars.palette.background.default, color: theme.vars.palette.text.secondary }} className="nt-web-external-mcp-servers-section-e418fc-sx-3"
         >
           <ExtensionOutlinedIcon size="lg" />
         </FlexRow>
-        <FlexColumn gap={SPACING.micro} sx={{ flex: 1, minWidth: 0 }}>
+        <FlexColumn gap={SPACING.micro} className="nt-web-external-mcp-servers-section-e418fc-sx-2">
           <FlexRow align="center" gap={SPACING.xs} wrap>
             <Text size="small" weight={600} color={server.enabled ? "primary" : "secondary"}>
               {server.name}
@@ -221,7 +187,7 @@ const ServerRow = memo(function ServerRow({
               <Chip label={translate("screens4_3.externalMcp.disabled")} compact variant="outlined" />
             )}
           </FlexRow>
-          <Caption color="secondary" sx={{ wordBreak: "break-all" }}>
+          <Caption color="secondary" className="nt-web-external-mcp-servers-section-e418fc-sx-4">
             {summary}
           </Caption>
           <Caption color="muted">
@@ -232,7 +198,7 @@ const ServerRow = memo(function ServerRow({
           {probe && (
             <Caption
               color={probe.ok ? "success" : "error"}
-              sx={{ lineHeight: 1.5 }}
+              className="nt-web-external-mcp-servers-section-e418fc-sx-5"
             >
               {probe.ok
                 ? probe.tools.length === 0
@@ -250,7 +216,7 @@ const ServerRow = memo(function ServerRow({
         </FlexColumn>
       </FlexRow>
 
-      <FlexRow align="center" gap={SPACING.xs} wrap sx={{ flexShrink: 0 }}>
+      <FlexRow align="center" gap={SPACING.xs} wrap className="nt-web-external-mcp-servers-section-e418fc-sx-6">
         <EditorButton
           density="compact"
           variant="text"
@@ -304,7 +270,6 @@ const ServerRow = memo(function ServerRow({
 export const ExternalMcpServersSection = memo(
   function ExternalMcpServersSection() {
     const { t } = useTranslation();
-    const theme = useTheme();
     const queryClient = useQueryClient();
     const addNotification = useNotificationStore(
       (state) => state.addNotification
@@ -470,7 +435,7 @@ export const ExternalMcpServersSection = memo(
           gap={SPACING.lg}
           wrap
         >
-          <Caption color="secondary" sx={{ flex: 1, minWidth: 0 }}>
+          <Caption color="secondary" className="nt-web-external-mcp-servers-section-e418fc-sx-2">
             {t("screens4_3.externalMcp.description")}
           </Caption>
           <EditorButton
@@ -478,7 +443,7 @@ export const ExternalMcpServersSection = memo(
             color="inherit"
             startIcon={<AddIcon />}
             onClick={handleAdd}
-            sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
+            className="nt-web-external-mcp-servers-section-e418fc-sx-7"
           >
             {t("screens4_3.externalMcp.addServer")}
           </EditorButton>

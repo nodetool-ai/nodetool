@@ -1,0 +1,109 @@
+@layer nt.editors {
+  .nt-web-documents-page-d848f1-sx-1 {
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    font-family: var(--nt-font-sans);
+    line-height: 1.35;
+    white-space: nowrap;
+  }
+
+  .nt-web-documents-page-d848f1-sx-2 {
+    min-width: 0;
+  }
+
+  .nt-web-documents-page-d848f1-sx-3 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-documents-page-d848f1-sx-4 {
+    min-width: 0;
+    scrollbar-width: none;
+  }
+  .nt-web-documents-page-d848f1-sx-4::-webkit-scrollbar {
+    display: none;
+  }
+  .nt-web-documents-page-d848f1-sx-4 > * {
+    flex-shrink: 0;
+  }
+
+  .nt-web-documents-page-d848f1-sx-5 {
+    opacity: 0.75;
+  }
+
+  .nt-web-documents-page-d848f1-sx-6 {
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+
+  .nt-web-documents-page-d848f1-sx-7 {
+    display: inline-flex;
+  }
+
+  .nt-web-documents-page-d848f1-sx-8 {
+    padding-block: var(--nt-space-xxxl);
+  }
+
+  .nt-web-documents-page-d848f1-sx-9 {
+    padding-block: var(--nt-space-xl);
+  }
+
+  .nt-web-documents-page-d848f1-sx-10 {
+    list-style: none;
+  }
+  .nt-web-documents-page-d848f1-sx-10:not(:last-of-type) {
+    border-bottom: 1px solid;
+    border-color: var(--nt-color-divider);
+  }
+
+  .nt-web-documents-page-d848f1-sx-11 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-documents-page-d848f1-sx-12 {
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    font-family: var(--nt-font-sans);
+    line-height: 1.35;
+    color: var(--nt-color-text);
+  }
+
+  .nt-web-documents-page-d848f1-sx-13 {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .nt-web-documents-page-d848f1-sx-14 {
+    width: 100%;
+  }
+
+  .nt-web-documents-page-d848f1-sx-15 {
+    width: 100%;
+    min-width: 0;
+    display: flex;
+  }
+
+  .nt-web-documents-page-d848f1-sx-16 {
+    min-width: 0;
+    min-height: var(--nt-control-height-xs);
+  }
+
+  .nt-web-documents-page-d848f1-sx-17 {
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    font-family: var(--nt-font-sans);
+    line-height: 1.35;
+    color: var(--nt-color-text);
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-documents-page-d848f1-sx-18 {
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-sans);
+    line-height: 1.4;
+    color: var(--nt-color-text-secondary);
+    min-width: 0;
+  }
+}

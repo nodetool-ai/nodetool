@@ -1,0 +1,22 @@
+@layer nt.editors {
+  .nt-web-dynamic-schema-node-shell-13d844-sx-1 {
+    min-height: 100px;
+    padding: 0 !important;
+  }
+
+  .nt-web-dynamic-schema-node-shell-13d844-sx-2 {
+    position: relative;
+  }
+
+  .nt-web-dynamic-schema-node-shell-13d844-sx-3 {
+    position: absolute;
+    right: 4px;
+    top: 50%;
+    transform: translateY(-50%);
+  }
+
+  .nt-web-dynamic-schema-node-shell-13d844-sx-4 {
+    flex: 1 1 auto;
+    min-height: 120px;
+  }
+}

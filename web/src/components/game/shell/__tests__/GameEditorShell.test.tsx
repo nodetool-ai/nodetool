@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
@@ -302,8 +304,10 @@ it("bounds the phone panels so the game view keeps its height", () => {
       mobile={<div data-testid="phone-panels">scene tree and inspector</div>} />
   </ThemeProvider>);
   const region = screen.getByTestId("phone-panels").parentElement as HTMLElement;
-  expect(region).toHaveClass("game-mobile-panels");
+  expect(region).toHaveClass("game-mobile-panels", "nt-web-game-editor-shell-48c19c-sx-7");
   // Unbounded, the panels took the whole height and the viewport drew 0px tall.
-  expect(getComputedStyle(region).maxHeight).toBe("45%");
-  expect(getComputedStyle(region).overflowY).toBe("auto");
+  const shellCss = readFileSync(resolve(__dirname, "../GameEditorShell.css"), "utf8");
+  const rule = shellCss.match(/\.nt-web-game-editor-shell-48c19c-sx-7\s*\{([^}]*)\}/)?.[1] ?? "";
+  expect(rule).toContain("max-height: 45%;");
+  expect(rule).toContain("overflow-y: auto;");
 });

@@ -17,28 +17,8 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { trpcClient } from "../../trpc/client";
 import type { FileInfo } from "../../stores/ApiTypes";
 
-import {
-  Breadcrumbs,
-  Button,
-  CopyButton,
-  Dialog,
-  EmptyState,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  ListItemRow,
-  LoadingSpinner,
-  RefreshButton,
-  Text,
-  Caption,
-  SearchInput,
-  TextInput,
-  ToolbarIconButton,
-  BORDER_RADIUS,
-  FONT_SIZE_SANS,
-  SPACING,
-  getSpacingPx
-} from "../ui_primitives";
+import { Breadcrumbs, Button, CopyButton, Dialog, EmptyState, EditorButton, FlexColumn, FlexRow, ListItemRow, LoadingSpinner, RefreshButton, Text, Caption, SearchInput, TextInput, ToolbarIconButton, BORDER_RADIUS, SPACING, getSpacingPx } from "../ui_primitives";
+import "./FileBrowserDialog.css";
 
 export type SelectionMode = "file" | "directory";
 
@@ -770,10 +750,10 @@ function FileBrowserDialog({
       actions={
         <>
           <FlexRow
-            className="file-browser-footer"
+            className="file-browser-footer nt-web-file-browser-dialog-9659bb-sx-1"
             align="center"
             gap={SPACING.xs}
-            sx={{ mr: "auto", minWidth: 0 }}
+           
           >
             <Text size="small" color="secondary" truncate>
               {selectedPath
@@ -803,19 +783,13 @@ function FileBrowserDialog({
     >
       <FlexColumn
         css={styles(theme)}
-        sx={{ height: "70vh", minHeight: 0, overflow: "hidden" }}
+        className="nt-web-file-browser-dialog-9659bb-sx-2"
         gap={SPACING.none}
       >
         <FlexRow
           align="center"
           gap={SPACING.md}
-          sx={{
-            px: SPACING.md,
-            py: SPACING.xs,
-            flexWrap: "wrap",
-            borderBottom: `1px solid ${theme.vars.palette.divider}`,
-            backgroundColor: theme.vars.palette.background.default
-          }}
+          sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.default }} className="nt-web-file-browser-dialog-9659bb-sx-3"
         >
           <ToolbarIconButton
             icon={<ArrowUpwardIcon fontSize="small" />}
@@ -844,13 +818,13 @@ function FileBrowserDialog({
               }}
               onBlur={() => setIsEditingPath(false)}
               autoFocus
-              sx={{ flex: 1 }}
+              className="nt-web-file-browser-dialog-9659bb-sx-4"
             />
           ) : (
             <FlexRow
-              className="breadcrumbs-container"
+              className="breadcrumbs-container nt-web-file-browser-dialog-9659bb-sx-5"
               align="center"
-              sx={{ flex: 1, minWidth: 100, cursor: "text" }}
+             
               onClick={handleStartEditPath}
             >
               <Breadcrumbs
@@ -868,7 +842,7 @@ function FileBrowserDialog({
                 }}
                 icon={<EditIcon fontSize="small" />}
                 size="small"
-                sx={{ ml: "auto" }}
+                className="nt-web-file-browser-dialog-9659bb-sx-6"
               />
             </FlexRow>
           )}
@@ -898,14 +872,9 @@ function FileBrowserDialog({
 
         {newFolderName !== null && (
           <FlexColumn
-            className="new-folder-row"
+            className="new-folder-row nt-web-file-browser-dialog-9659bb-sx-7"
             gap={SPACING.micro}
-            sx={{
-              px: SPACING.md,
-              py: SPACING.xs,
-              borderBottom: `1px solid ${theme.vars.palette.divider}`,
-              backgroundColor: theme.vars.palette.background.default
-            }}
+            sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.default }}
           >
             <FlexRow align="flex-start" gap={SPACING.xs}>
               <TextInput
@@ -919,7 +888,7 @@ function FileBrowserDialog({
                 onKeyDown={handleNewFolderKeyDown}
                 helperText={t("batch2_12.fileBrowser.createFolderIn", { path: currentPath })}
                 errorMessage={newFolderError || undefined}
-                sx={{ flex: 1 }}
+                className="nt-web-file-browser-dialog-9659bb-sx-4"
               />
               <EditorButton
                 onClick={handleCreateFolder}
@@ -941,17 +910,12 @@ function FileBrowserDialog({
         )}
 
         <FlexRow
-          className="file-browser-content"
-          sx={{ flex: 1, minHeight: 0, border: "none", borderRadius: 0 }}
+          className="file-browser-content nt-web-file-browser-dialog-9659bb-sx-8"
+         
         >
           <FlexColumn
-            className="left-panel"
-            sx={{
-              display: { xs: "none", sm: "flex" },
-              width: 250,
-              minWidth: 200,
-              overflow: "hidden"
-            }}
+            className="left-panel nt-web-file-browser-dialog-9659bb-sx-9"
+            sx={{ display: { xs: "none", sm: "flex" } }}
           >
             <div className="folder-tree" ref={treeScrollRef}>
               <RichTreeView
@@ -964,7 +928,7 @@ function FileBrowserDialog({
             </div>
           </FlexColumn>
 
-          <FlexColumn className="right-panel" sx={{ flex: 1, minWidth: 0 }}>
+          <FlexColumn className="right-panel nt-web-file-browser-dialog-9659bb-sx-10">
             {isLoadingFiles ? (
               <FlexColumn fullWidth fullHeight align="center" justify="center">
                 <LoadingSpinner size="medium" />
@@ -1021,33 +985,25 @@ function FileBrowserDialog({
                             <FileIcon color="action" fontSize="small" />
                           )
                         }
-                        sx={{
-                          px: SPACING.sm,
-                          fontSize: FONT_SIZE_SANS.body,
-                          "&:hover": {
+                        sx={{ "&:hover": {
                             backgroundColor: theme.vars.palette.action.hover
-                          }
-                        }}
+                          } }} className="nt-web-file-browser-dialog-9659bb-sx-11"
                       >
                         <FlexRow
                           fullWidth
                           align="center"
                           justify="space-between"
-                          sx={{ minWidth: 0 }}
+                          className="nt-web-file-browser-dialog-9659bb-sx-12"
                         >
                           <Text
                             size="small"
                             truncate
-                            sx={{
-                              flex: 1,
-                              minWidth: 0,
-                              fontSize: FONT_SIZE_SANS.body
-                            }}
+                            className="nt-web-file-browser-dialog-9659bb-sx-13"
                           >
                             {file.name}
                           </Text>
                           {file.size !== undefined && !file.is_dir && (
-                            <Caption color="secondary" sx={{ ml: SPACING.xs }}>
+                            <Caption color="secondary" className="nt-web-file-browser-dialog-9659bb-sx-14">
                 {formatBytes(
                   file.size,
                   t("batch2_12.fileBrowser.byteUnits.bytes")

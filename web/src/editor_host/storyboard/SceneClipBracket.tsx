@@ -37,6 +37,7 @@ import {
   reducedMotion
 } from "../../components/ui_primitives";
 import type { SceneClipEdge } from "./sceneClipRunEdits";
+import "./SceneClipBracket.css";
 
 export type SceneClipBracketStatus =
   "automatic" | "planned" | "rendering" | "rendered" | "broken";
@@ -291,48 +292,16 @@ const SeekRail = ({
       }}
     >
       <Box
-        sx={{
-          position: "relative",
-          width: "100%",
-          height: SPACING_PX.sm,
-          bgcolor: "action.disabled",
-          // A gap marks where the next shot starts.
-          borderLeft: first ? 0 : "2px solid",
-          borderColor: "background.default",
-          borderTopLeftRadius: first ? BORDER_RADIUS.sm : 0,
-          borderBottomLeftRadius: first ? BORDER_RADIUS.sm : 0,
-          borderTopRightRadius: last ? BORDER_RADIUS.sm : 0,
-          borderBottomRightRadius: last ? BORDER_RADIUS.sm : 0
-        }}
+        sx={{ borderLeft: first ? 0 : "2px solid", borderColor: "background.default", borderTopLeftRadius: first ? BORDER_RADIUS.sm : 0, borderBottomLeftRadius: first ? BORDER_RADIUS.sm : 0, borderTopRightRadius: last ? BORDER_RADIUS.sm : 0, borderBottomRightRadius: last ? BORDER_RADIUS.sm : 0 }} className="nt-web-scene-clip-bracket-dc857f-sx-1"
       >
         <Box
           data-testid="scene-clip-progress"
-          sx={{
-            height: "100%",
-            width: `${played * 100}%`,
-            bgcolor: "primary.main",
-            borderRadius: "inherit"
-          }}
+          sx={{ width: `${played * 100}%` }} className="nt-web-scene-clip-bracket-dc857f-sx-2"
         />
         {player.current && (
           <Box
             data-testid="scene-clip-playhead"
-            sx={{
-              position: "absolute",
-              top: "50%",
-              left: `${played * 100}%`,
-              width: SPACING_PX.lg,
-              height: SPACING_PX.lg,
-              // The playhead stays inside the bar at both ends.
-              transform: `translate(${first && last ? -100 * played : first ? -50 * played : last ? -50 - 50 * played : -50}%, -50%)`,
-              borderRadius: BORDER_RADIUS.circle,
-              bgcolor: "primary.main",
-              border: "2px solid",
-              borderColor: "background.paper",
-              boxSizing: "border-box",
-              zIndex: Z_INDEX.raised,
-              pointerEvents: "none"
-            }}
+            sx={{ left: `${played * 100}%`, transform: `translate(${first && last ? -100 * played : first ? -50 * played : last ? -50 - 50 * played : -50}%, -50%)` }} className="nt-web-scene-clip-bracket-dc857f-sx-3"
           />
         )}
       </Box>
@@ -344,15 +313,12 @@ const SeekRail = ({
 const PlayLabel = ({ playing }: { playing: boolean }): React.ReactElement => {
   const { t } = useTranslation();
   return (
-    <Box component="span" sx={{ display: "grid", whiteSpace: "nowrap" }}>
+    <Box component="span" className="nt-web-scene-clip-bracket-dc857f-sx-4">
       {(["play", "pause"] as const).map((name) => (
         <Box
           key={name}
           component="span"
-          sx={{
-            gridArea: "1 / 1",
-            visibility: (name === "pause") === playing ? "visible" : "hidden"
-          }}
+          sx={{ visibility: (name === "pause") === playing ? "visible" : "hidden" }} className="nt-web-scene-clip-bracket-dc857f-sx-5"
         >
           {t(`sceneClipBracket.${name}`)}
         </Box>
@@ -437,21 +403,17 @@ const SceneClipBracketInner: React.FC<SceneClipBracketProps> = ({
 
   return (
     <FlexColumn
-      className="scene-clip-bracket nodrag nopan"
+      className="scene-clip-bracket nodrag nopan nt-web-scene-clip-bracket-dc857f-sx-6"
       data-testid="scene-clip-bracket"
       data-status={status}
       role="group"
       aria-label={label}
       onClick={stop}
       onDoubleClick={stop}
-      sx={{ height: SCENE_CLIP_BRACKET_HEIGHT, pt: SPACING.xs, minWidth: 0 }}
+      sx={{ height: SCENE_CLIP_BRACKET_HEIGHT }}
     >
       <Box
-        sx={{
-          position: "relative",
-          height: player ? PLAYER_HEIGHT : TRACK_HEIGHT,
-          flexShrink: 0
-        }}
+        sx={{ height: player ? PLAYER_HEIGHT : TRACK_HEIGHT }} className="nt-web-scene-clip-bracket-dc857f-sx-7"
       >
         {player ? (
           // No resize handles here: they read as a second playhead. The menu
@@ -476,7 +438,7 @@ const SceneClipBracketInner: React.FC<SceneClipBracketProps> = ({
               length: lengthLabel,
               status: statusLabel
             })}
-            sx={{ position: "absolute", left: -overhang, top: 0, color }}
+            sx={{ left: -overhang, top: 0, color }} className="nt-web-scene-clip-bracket-dc857f-sx-8"
           >
             …
           </Caption>
@@ -484,7 +446,7 @@ const SceneClipBracketInner: React.FC<SceneClipBracketProps> = ({
         {continuedAfter && (
           <Caption
             aria-hidden
-            sx={{ position: "absolute", right: -overhang, top: 0, color }}
+            sx={{ right: -overhang, top: 0, color }} className="nt-web-scene-clip-bracket-dc857f-sx-8"
           >
             …
           </Caption>
@@ -493,7 +455,7 @@ const SceneClipBracketInner: React.FC<SceneClipBracketProps> = ({
       <FlexRow
         align="center"
         gap={SPACING.sm}
-        sx={{ height: SPACING_PX.xxxl, flexShrink: 0, minWidth: 0 }}
+        className="nt-web-scene-clip-bracket-dc857f-sx-9"
       >
         {named &&
           (player ? (
@@ -503,13 +465,13 @@ const SceneClipBracketInner: React.FC<SceneClipBracketProps> = ({
                 variant="contained"
                 startIcon={player.playing ? <PauseIcon /> : <PlayArrowIcon />}
                 onClick={player.onToggle}
-                sx={{ flexShrink: 0 }}
+                className="nt-web-scene-clip-bracket-dc857f-sx-10"
               >
                 <PlayLabel playing={player.playing} />
               </EditorButton>
               <Caption
                 data-testid="scene-clip-time"
-                sx={{ whiteSpace: "nowrap", fontVariantNumeric: "tabular-nums" }}
+                className="nt-web-scene-clip-bracket-dc857f-sx-11"
               >
                 {`${clock(player.atSeconds)} / ${clock(player.totalSeconds)}`}
               </Caption>
@@ -517,7 +479,7 @@ const SceneClipBracketInner: React.FC<SceneClipBracketProps> = ({
           ) : (
             <Caption
               data-testid="scene-clip-bracket-label"
-              sx={{ color, whiteSpace: "nowrap" }}
+              sx={{ color }} className="nt-web-scene-clip-bracket-dc857f-sx-12"
             >
               {`${lengthLabel} · ${statusLabel}`}
             </Caption>
@@ -530,7 +492,7 @@ const SceneClipBracketInner: React.FC<SceneClipBracketProps> = ({
                 size="small"
                 variant="outlined"
                 onClick={player.onOpen}
-                sx={{ ml: "auto", flexShrink: 0 }}
+                className="nt-web-scene-clip-bracket-dc857f-sx-13"
               >
                 {player.openLabel}
               </EditorButton>
@@ -597,24 +559,17 @@ export const SceneClipGroupHint = ({
   );
   return (
     <FlexRow
-      className="scene-clip-group-hint nodrag nopan"
+      className="scene-clip-group-hint nodrag nopan nt-web-scene-clip-bracket-dc857f-sx-14"
       justify="flex-end"
       onDoubleClick={stop}
-      sx={{ height: SCENE_CLIP_BRACKET_HEIGHT, alignItems: "flex-start" }}
+      sx={{ height: SCENE_CLIP_BRACKET_HEIGHT }}
     >
       <EditorButton
         size="small"
         variant="text"
         startIcon={<LinkOutlinedIcon />}
         onClick={handleClick}
-        sx={{
-          opacity: 0,
-          transition: MOTION.opacity,
-          ...reducedMotion({ transition: MOTION.none }),
-          "&:focus-visible": { opacity: 1 },
-          ".scene-clip-group-hint:hover &": { opacity: 1 },
-          "@media (pointer: coarse)": { opacity: 1 }
-        }}
+        className="nt-web-scene-clip-bracket-dc857f-sx-15"
       >
         {t("sceneClipBracket.group")}
       </EditorButton>

@@ -32,6 +32,7 @@ import { useResolvedMedia } from "../../../hooks/useResolvedMediaUri";
 import { assetLocator } from "../../../utils/mediaRef";
 import LazyModel3DViewer from "../../asset_viewer/LazyModel3DViewer";
 import ResourceChip from "./ResourceChip";
+import "./InlineResourcePreview.css";
 
 const LazySketchRenderer = React.lazy(
   () => import("../../../editor_host/sketch/components/SketchRenderer")
@@ -201,7 +202,7 @@ const InlineResourcePreview: React.FC<InlineResourcePreviewProps> = ({
     <FlexColumn
       gap={SPACING.xs}
       align="flex-start"
-      sx={{ width: "100%", minWidth: 0 }}
+      className="nt-web-inline-resource-preview-3b3c4d-sx-1"
       data-testid="inline-resource-preview"
     >
       <ResourcePreview kind={ref.kind} id={ref.id} />

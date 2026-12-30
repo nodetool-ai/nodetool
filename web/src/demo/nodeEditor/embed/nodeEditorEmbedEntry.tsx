@@ -45,15 +45,7 @@ import NodeCreateBridge from "../../../components/editor/NodeCreateBridge";
 import BaseNode from "../../../components/node/BaseNode";
 import { createConnectabilityMatrix } from "../../../components/node_menu/typeFilterUtils";
 import { EditorButton } from "../../../components/editor_ui";
-import {
-  Caption,
-  FlexColumn,
-  FlexRow,
-  LoadingSpinner,
-  RunWorkflowButton,
-  SPACING,
-  ThemeRoot
-} from "../../../components/ui_primitives";
+import { Caption, FlexColumn, FlexRow, LoadingSpinner, RunWorkflowButton, ThemeRoot } from "../../../components/ui_primitives";
 import type { NodeMetadata, Workflow } from "../../../stores/ApiTypes";
 
 import { seedDemoAuth, seedDemoSecrets } from "../../demoEngine";
@@ -61,6 +53,7 @@ import demoNodeMetadata from "../demoNodeMetadata.json";
 import { installFakeApi } from "../fakeApi";
 import { installFakeRunTransport } from "../fakeRunTransport";
 import { createDemoWorkflow, DEMO_WORKFLOW_ID } from "./demoWorkflow";
+import "./nodeEditorEmbedEntry.css";
 
 /** Frames narrower than this get the column layout. */
 const NARROW_FRAME_PX = 640;
@@ -109,14 +102,7 @@ function DemoToolbar({ onReset }: { onReset: () => void }): React.JSX.Element {
       gap={1}
       align="center"
       wrap
-      sx={{
-        flexShrink: 0,
-        px: SPACING.md,
-        py: SPACING.sm,
-        borderBottom: 1,
-        borderColor: "divider",
-        bgcolor: "background.default"
-      }}
+      className="nt-web-node-editor-embed-entry-1a0e8f-sx-1"
     >
       <RunWorkflowButton
         isRunning={isRunning}
@@ -171,7 +157,7 @@ function DemoEditor(): React.JSX.Element {
             <KeyboardProvider>
               <FlexColumn fullWidth fullHeight>
                 <DemoToolbar onReset={handleReset} />
-                <FlexColumn sx={{ flex: "1 1 0", minHeight: 0, position: "relative" }}>
+                <FlexColumn className="nt-web-node-editor-embed-entry-1a0e8f-sx-2">
                   <NodeEditor workflowId={DEMO_WORKFLOW_ID} active />
                 </FlexColumn>
                 <NodeCreateBridge />

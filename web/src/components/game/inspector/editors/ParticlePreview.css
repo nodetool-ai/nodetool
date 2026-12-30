@@ -1,0 +1,9 @@
+@layer nt.editors {
+  .nt-web-particle-preview-a89b1c-sx-1 {
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    background-color: var(--nt-color-bg);
+    border-radius: var(--nt-radius-sm);
+    overflow: hidden;
+  }
+}

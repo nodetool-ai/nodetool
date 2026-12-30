@@ -1,0 +1,15 @@
+@layer nt.editors {
+  .nt-web-wave-recorder-9ae450-sx-1 {
+    margin: 0 0 var(--nt-space-md) 0;
+  }
+
+  .nt-web-wave-recorder-9ae450-sx-2 {
+    position: absolute;
+    background-color: var(--nt-color-warning);
+    padding: var(--nt-space-xs) var(--nt-space-md);
+    border-radius: var(--nt-radius-xs);
+    z-index: var(--nt-z-overlay);
+    top: 0.5em;
+    left: 0.5em;
+  }
+}

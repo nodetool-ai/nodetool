@@ -2,9 +2,10 @@
 import { css } from "@emotion/react";
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
-import { Tooltip, ICON_SIZE } from "../ui_primitives";
+import { Tooltip } from "../ui_primitives";
 import { useTheme } from "@mui/material/styles";
 import { NorthEastIcon } from "@nodetool-ai/ui/icons";
+import "./ExternalLink.css";
 
 interface ExternalLinkProps {
   href: string;
@@ -58,12 +59,7 @@ function ExternalLink({
       <NorthEastIcon
         fontSize={size}
         aria-label={t("i18n-next84.externalLink.opensInNewTab")}
-        sx={{
-          marginLeft: theme.spacing(0.5),
-          fontSize: ICON_SIZE.xs,
-          color: theme.vars.palette.c_link,
-          opacity: 0.8
-        }}
+        sx={{ marginLeft: theme.spacing(0.5), color: theme.vars.palette.c_link }} className="nt-web-external-link-5c6e27-sx-1"
       />
     </a>
   );

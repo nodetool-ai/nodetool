@@ -1,0 +1,211 @@
+@layer nt.editors {
+  .nt-web-trace-panel-7ab7b4-sx-1 {
+    flex-shrink: 0;
+    height: var(--nt-control-height-sm);
+    align-items: center;
+    white-space: nowrap;
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-2 {
+    display: grid;
+    grid-template-columns: fit-content(40%) minmax(0, 1fr);
+    column-gap: var(--nt-space-xl);
+    row-gap: var(--nt-space-xs);
+    align-items: baseline;
+    margin: 0;
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-3 {
+    display: contents;
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-4 {
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-mono);
+    line-height: 1.5;
+    color: var(--nt-color-text-secondary);
+    overflow-wrap: anywhere;
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-5 {
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-mono);
+    line-height: 1.5;
+    margin: 0;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-6 {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-7 {
+    flex: 1 1 auto;
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-8 {
+    display: grid;
+    column-gap: var(--nt-space-lg);
+    align-items: center;
+    flex-shrink: 0;
+    padding-inline: var(--nt-space-sm);
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-9 {
+    padding-left: var(--nt-space-xs);
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-10 {
+    text-align: right;
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-11 {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-12 {
+    display: grid;
+    column-gap: var(--nt-space-lg);
+    align-items: center;
+    height: 100%;
+    padding-inline: var(--nt-space-sm);
+    border-radius: var(--nt-radius-sm);
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-13 {
+    min-width: 0;
+    align-items: center;
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-14 {
+    min-width: 0;
+    max-width: 100%;
+    justify-content: flex-start;
+    text-transform: none;
+    padding-inline: var(--nt-space-xs);
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-15 {
+    text-align: right;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-16 {
+    position: relative;
+    border-radius: var(--nt-radius-xs);
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-17 {
+    position: absolute;
+    height: 100%;
+    border-radius: var(--nt-radius-xs);
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-18 {
+    flex: 1;
+    min-height: 0;
+    display: grid;
+    gap: var(--nt-space-lg);
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-19 {
+    min-height: 0;
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-20 {
+    min-height: 0;
+    border-color: var(--nt-color-divider);
+    border-style: solid;
+    border-width: 0;
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-21 {
+    max-width: 100%;
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-22 {
+    align-items: center;
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-23 {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-24 {
+    align-items: center;
+    flex-wrap: wrap;
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-25 {
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-26 {
+    min-width: 0;
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-27 {
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    justify-content: flex-start;
+    text-transform: none;
+    padding-inline: 0;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-28 {
+    min-width: 0;
+    min-height: 0;
+    height: 100%;
+    justify-content: flex-start;
+    text-transform: none;
+    padding-inline: 0;
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-29 {
+    display: block;
+    overflow: auto;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-30 {
+    align-items: center;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-31 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-32 {
+    flex: 1;
+    min-height: 0;
+    padding-inline: var(--nt-space-lg);
+    padding-block: var(--nt-space-sm);
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-33 {
+    flex: 0 1 auto;
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-34 {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+
+  .nt-web-trace-panel-7ab7b4-sx-35 {
+    margin-left: auto;
+  }
+}

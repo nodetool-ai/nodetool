@@ -49,9 +49,10 @@ import {
   extractWorkflowIO
 } from "../components/appbuilder/workflowIO";
 import { Workflow } from "../stores/ApiTypes";
-import { Box, BORDER_RADIUS, ThemeRoot } from "../components/ui_primitives";
+import { Box, ThemeRoot } from "../components/ui_primitives";
 import { makeDemoAudio, makeDemoGradient, makeDemoVideo } from "./demoMedia";
 import { isObjectLike } from "../utils/typePredicates";
+import "./AppPreviewApp.css";
 
 /** One workflow the app binds, carrying only its Input/Output nodes. */
 interface PreviewWorkflow {
@@ -345,19 +346,9 @@ const AppPreviewApp: React.FC = () => {
                 <AppRuntimeContext.Provider value={runtime}>
                   <Box
                     ref={frameRef}
-                    className="app-preview-frame"
+                    className="app-preview-frame nt-web-app-preview-app-4a7002-sx-1"
                     data-preview-ready={ready ? "true" : "false"}
-                    sx={{
-                      width: 980,
-                      mx: "auto",
-                      my: 4,
-                      borderRadius: BORDER_RADIUS.lg,
-                      overflow: "hidden",
-                      border: "1px solid",
-                      borderColor: "divider",
-                      backgroundColor: "background.default",
-                      boxShadow: "var(--shadow-xl)"
-                    }}
+                   
                   >
                     <Render config={appConfig} data={data} />
                   </Box>

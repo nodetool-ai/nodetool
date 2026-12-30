@@ -16,16 +16,8 @@ import CategorySearchBar from "../node_menu/CategorySearchBar";
 import ThreadList from "./thread/ThreadList";
 import type { ThreadInfo } from "./types/thread.types";
 import { threadPreview } from "./utils/threadUtils";
-import {
-  EmptyState,
-  FlexColumn,
-  ScrollArea,
-  ShimmerText,
-  SPACING,
-  Text,
-  Tooltip,
-  ToolbarIconButton
-} from "../ui_primitives";
+import { EmptyState, FlexColumn, ScrollArea, ShimmerText, Text, Tooltip, ToolbarIconButton } from "../ui_primitives";
+import "./ChatListPanel.css";
 
 /**
  * Opens a thread as a chat tab, leaving the rest of the workspace in place,
@@ -216,8 +208,8 @@ const ChatListPanel = ({ projectId }: ChatListPanelProps) => {
   const isEmpty = Object.keys(threadsWithMessages).length === 0;
 
   return (
-    <FlexColumn fullHeight fullWidth gap={0} sx={{ minHeight: 0 }}>
-      <FlexColumn sx={{ py: SPACING.md }}>
+    <FlexColumn fullHeight fullWidth gap={0} className="nt-web-chat-list-panel-3ad3d9-sx-1">
+      <FlexColumn className="nt-web-chat-list-panel-3ad3d9-sx-2">
         <CategorySearchBar
           ref={searchRef}
           value={filterValue}
@@ -227,7 +219,7 @@ const ChatListPanel = ({ projectId }: ChatListPanelProps) => {
       </FlexColumn>
 
       {isLoading ? (
-        <FlexColumn gap={2} justify="center" align="center" sx={{ flex: 1 }}>
+        <FlexColumn gap={2} justify="center" align="center" className="nt-web-chat-list-panel-3ad3d9-sx-3">
           <Text
             size="small"
             color="secondary"
@@ -242,7 +234,7 @@ const ChatListPanel = ({ projectId }: ChatListPanelProps) => {
           gap={2}
           justify="center"
           align="center"
-          sx={{ flex: 1, px: 2 }}
+          className="nt-web-chat-list-panel-3ad3d9-sx-4"
         >
           <EmptyState
             variant="error"
@@ -255,7 +247,7 @@ const ChatListPanel = ({ projectId }: ChatListPanelProps) => {
           gap={2}
           justify="center"
           align="center"
-          sx={{ flex: 1, px: 2 }}
+          className="nt-web-chat-list-panel-3ad3d9-sx-4"
         >
           {/* UX research study 4: this line used to point at another menu,
               and newcomers lost several actions finding "New chat". */}

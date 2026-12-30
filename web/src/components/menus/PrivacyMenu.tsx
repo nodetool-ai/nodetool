@@ -3,24 +3,13 @@ import { useTranslation } from "react-i18next";
 import type { AnalyticsClientType } from "@nodetool-ai/analytics";
 import { useProductAnalytics } from "../../hooks/useProductAnalytics";
 import { grantProductAnalytics, resolveWebClientType } from "../../lib/analytics";
-import {
-  Box,
-  Caption,
-  Card,
-  CodeBlock,
-  Divider,
-  EditorButton,
-  FlexColumn,
-  GAP,
-  LabeledSwitch,
-  SPACING,
-  Text
-} from "../ui_primitives";
+import { Box, Caption, Card, CodeBlock, Divider, EditorButton, FlexColumn, GAP, LabeledSwitch, Text } from "../ui_primitives";
+import "./PrivacyMenu.css";
 
 const BulletList: React.FC<{ items: readonly string[] }> = ({ items }) => (
-  <Box component="ul" sx={{ margin: 0, paddingLeft: SPACING.xl }}>
+  <Box component="ul" className="nt-web-privacy-menu-7ba192-sx-1">
     {items.map((item) => (
-      <Box component="li" key={item} sx={{ marginBottom: SPACING.xs }}>
+      <Box component="li" key={item} className="nt-web-privacy-menu-7ba192-sx-2">
         <Text size="small" color="secondary">{item}</Text>
       </Box>
     ))}

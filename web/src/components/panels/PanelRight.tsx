@@ -33,6 +33,7 @@ import {
   reducedMotion,
   ResizeHandle
 } from "../ui_primitives";
+import "./PanelRight.css";
 
 const styles = (theme: Theme, bottomOffset: number, isVisible: boolean) =>
   css({
@@ -173,10 +174,7 @@ const PanelRight: React.FC = () => {
           ariaLabel={t("i18n-next58.panels.inspectorPanel")}
         >
           <FlexColumn
-            sx={{
-              height: "65vh",
-              overflow: "hidden"
-            }}
+            className="nt-web-panel-right-5e7b21-sx-1"
           >
             {inspectorBody}
           </FlexColumn>

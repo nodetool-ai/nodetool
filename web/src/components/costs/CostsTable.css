@@ -1,0 +1,84 @@
+@layer nt.editors {
+  .nt-web-costs-table-2c018c-sx-1 {
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-sans);
+    line-height: 1.4;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    white-space: nowrap;
+  }
+
+  .nt-web-costs-table-2c018c-sx-2 {
+    min-width: 0;
+  }
+
+  .nt-web-costs-table-2c018c-sx-3 {
+    width: 9px;
+    height: 9px;
+    border-radius: var(--nt-radius-sm);
+    flex-shrink: 0;
+  }
+
+  .nt-web-costs-table-2c018c-sx-4 {
+    display: grid;
+    align-items: center;
+    column-gap: var(--nt-space-xl);
+    padding: var(--nt-space-lg) var(--nt-space-xxl);
+    transition: background-color var(--nt-motion-medium) ease;
+  }
+
+  .nt-web-costs-table-2c018c-sx-5 {
+    width: 30px;
+    height: 30px;
+    border-radius: var(--nt-radius-lg);
+    flex-shrink: 0;
+  }
+
+  .nt-web-costs-table-2c018c-sx-6 {
+    font-size: var(--nt-icon-size-sm);
+  }
+
+  .nt-web-costs-table-2c018c-sx-7 {
+    text-align: right;
+  }
+
+  .nt-web-costs-table-2c018c-sx-8 {
+    width: 7px;
+    height: 7px;
+    border-radius: var(--nt-radius-circle);
+  }
+
+  .nt-web-costs-table-2c018c-sx-9 {
+    text-align: right;
+    white-space: nowrap;
+  }
+
+  .nt-web-costs-table-2c018c-sx-10 {
+    flex: 1;
+    height: 6px;
+    border-radius: var(--nt-radius-sm);
+    overflow: hidden;
+  }
+
+  .nt-web-costs-table-2c018c-sx-11 {
+    height: 100%;
+    border-radius: var(--nt-radius-sm);
+  }
+
+  .nt-web-costs-table-2c018c-sx-12 {
+    width: 38px;
+    text-align: right;
+  }
+
+  .nt-web-costs-table-2c018c-sx-13 {
+    border-radius: var(--nt-radius-xl);
+    overflow: hidden;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-costs-table-2c018c-sx-4 {
+      transition: none;
+    }
+  }
+}

@@ -13,6 +13,7 @@ import {
 } from "../../../ui_primitives";
 
 import { reparentTransform } from "../../viewport2d/viewportGeometry";
+import "./GameSceneTree.css";
 
 interface GameSceneTreeProps {
   document: GameDocument;
@@ -233,15 +234,12 @@ export default function GameSceneTree({ document, activeSceneId, selectedIds, is
   );
 
   return (
-    <FlexColumn sx={{ flex: 1, minHeight: 0, height: "100%" }}>
-      <FlexRow role="toolbar" aria-label={t("screen_game.hierarchy.toolbar")} align="center" gap={SPACING.xs} sx={{
-        flexShrink: 0, minHeight: CONTROL.height.md, boxSizing: "border-box", paddingInline: getSpacingPx(SPACING.sm),
-        borderBottom: `1px solid ${theme.vars.palette.divider}`
-      }}>
+    <FlexColumn className="nt-web-game-scene-tree-4c6405-sx-1">
+      <FlexRow role="toolbar" aria-label={t("screen_game.hierarchy.toolbar")} align="center" gap={SPACING.xs} sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-game-scene-tree-4c6405-sx-2">
         <ToolbarIconButton icon={<AddIcon fontSize="small" />} tooltip={t("screen_game.hierarchy.addEntityToScene", { scene: activeScene?.name ?? t("screen_game.hierarchy.scene") })}
           aria-haspopup="menu" aria-expanded={Boolean(addSceneId)} disabled={!activeScene}
           onClick={(event) => { if (!activeScene) return; setAnchor(event.currentTarget); setAddSceneId(activeScene.id); }} />
-        <Box sx={{ flex: 1, minWidth: 0 }}><SearchInput value={search} onChange={(value) => {
+        <Box className="nt-web-game-scene-tree-4c6405-sx-3"><SearchInput value={search} onChange={(value) => {
           setSearch(value);
           setSearchCollapsedScenes(new Set());
           setSearchCollapsedGroups(new Set());
@@ -253,21 +251,13 @@ export default function GameSceneTree({ document, activeSceneId, selectedIds, is
             tabIndex={0}
             role="img"
             aria-label={t("screen_game.hierarchy.keyboardHelpLabel")}
-            sx={{
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              flexShrink: 0,
-              color: "text.secondary",
-              "&:focus-visible": focusRing(theme, 2),
-              borderRadius: BORDER_RADIUS.circle
-            }}
+            className="nt-web-game-scene-tree-4c6405-sx-4"
           >
             <HelpOutlineIcon sx={TREE_ICON_SX} />
           </Box>
         </Tooltip>
       </FlexRow>
-      <FlexColumn sx={{ flex: 1, minHeight: 0, overflowY: "auto", py: SPACING.xs, px: SPACING.xs }}>
+      <FlexColumn className="nt-web-game-scene-tree-4c6405-sx-5">
       {document.scenes.map((scene, sceneIndex) => {
         const sceneExpanded = !((needle ? searchCollapsedScenes : collapsedScenes).has(scene.id));
         const isActive = activeSceneId === scene.id;
@@ -300,7 +290,7 @@ export default function GameSceneTree({ document, activeSceneId, selectedIds, is
                     onClick={() => toggleCollapsed(groupKey, needle ? setSearchCollapsedGroups : setCollapsedGroups)}
                     sx={{ ...ROW_BUTTON_SX, color: "text.secondary", "&:hover": { color: "text.primary" } }}>
                     {chevron(groupExpanded)}
-                    <Caption component="span" sx={{ color: "inherit", textTransform: "uppercase", letterSpacing: "0.08em" }}>{groupName}</Caption>
+                    <Caption component="span" className="nt-web-game-scene-tree-4c6405-sx-6">{groupName}</Caption>
                   </FlexRow>
                 </TreeRow>
                 {groupExpanded && rows.map(({ entity, depth, hasChildren }) => {
@@ -317,7 +307,7 @@ export default function GameSceneTree({ document, activeSceneId, selectedIds, is
                         "&:has(button:focus-visible)": { outline: "2px solid", outlineColor: "primary.main", outlineOffset: -2 } }}>
                       {hasChildren
                         ? toggleButton(name, expanded, () => toggleCollapsed(entity.id, setCollapsedEntities), needle !== "")
-                        : <Box aria-hidden="true" sx={{ width: CHEVRON_SLOT, flexShrink: 0 }} />}
+                        : <Box aria-hidden="true" sx={{ width: CHEVRON_SLOT }} className="nt-web-game-scene-tree-4c6405-sx-7" />}
                       <FlexRow component="button" draggable align="center" gap={SPACING.xs}
                         aria-label={hasIssue ? t("screen_game.hierarchy.entityHasErrors", { name }) : name}
                         aria-pressed={selected}
@@ -334,7 +324,7 @@ export default function GameSceneTree({ document, activeSceneId, selectedIds, is
                         onDragLeave={() => setDropTarget((current) => current === entity.id ? null : current)}
                         onDrop={(event) => { event.preventDefault(); drop(scene, entity.id, dropPosition(event)); }}
                         sx={{ ...ROW_BUTTON_SX, alignSelf: "stretch", color: "inherit", opacity: prefabs ? 0.8 : 1 }}>
-                        <FlexRow component="span" align="center" sx={{ flexShrink: 0, color: hasIssue ? "inherit" : "text.secondary" }}>{entityIcon(entity)}</FlexRow>
+                        <FlexRow component="span" align="center" sx={{ color: hasIssue ? "inherit" : "text.secondary" }} className="nt-web-game-scene-tree-4c6405-sx-7">{entityIcon(entity)}</FlexRow>
                         <Box component="span" sx={TRUNCATE_SX}>{name}</Box>
                         {hasIssue && <ErrorOutlineIcon sx={{ ...TREE_ICON_SX, flexShrink: 0 }} aria-hidden="true" />}
                       </FlexRow>

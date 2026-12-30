@@ -1,0 +1,15 @@
+@layer nt.editors {
+  .nt-web-shot-mask-painter-d375ca-sx-1 {
+    align-self: stretch;
+  }
+
+  .nt-web-shot-mask-painter-d375ca-sx-2 {
+    width: 8rem;
+  }
+
+  .nt-web-shot-mask-painter-d375ca-sx-3 {
+    max-width: 100%;
+    max-height: 65vh;
+    display: block;
+  }
+}

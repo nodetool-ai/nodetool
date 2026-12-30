@@ -8,19 +8,9 @@ import { memo, useMemo, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { AccountTreeOutlinedIcon } from "@nodetool-ai/ui/icons";
 
-import {
-  CONTROL,
-  EmptyState,
-  FlexColumn,
-  FlexRow,
-  ModeSwitch,
-  PADDING,
-  SPACING,
-  ScrollArea,
-  TreeRow,
-  TruncatedText
-} from "../../components/ui_primitives";
+import { EmptyState, FlexColumn, FlexRow, ModeSwitch, SPACING, ScrollArea, TreeRow, TruncatedText } from "../../components/ui_primitives";
 import type { DocumentOutline } from "@nodetool-ai/document-editor/lexical";
+import "./DocumentOutlinePanel.css";
 
 export type DocumentOutlineSource = "current" | "snapshot";
 
@@ -105,17 +95,11 @@ const DocumentOutlinePanel = ({
   };
 
   return (
-    <FlexColumn fullWidth sx={{ flex: 1, minHeight: 0 }}>
+    <FlexColumn fullWidth className="nt-web-document-outline-panel-505921-sx-1">
       {snapshotsOpen && (
         <FlexRow
           align="center"
-          sx={{
-            flexShrink: 0,
-            px: PADDING.normal,
-            py: PADDING.compact,
-            borderBottom: 1,
-            borderColor: "divider"
-          }}
+          className="nt-web-document-outline-panel-505921-sx-2"
         >
           <ModeSwitch
             ariaLabel={t("documentEditor.outline.source", "Structure of")}
@@ -128,12 +112,12 @@ const DocumentOutlinePanel = ({
       {items.length === 0 ? (
         <FlexColumn
           fullWidth
-          sx={{ flex: 1, minHeight: 0, justifyContent: "center" }}
+          className="nt-web-document-outline-panel-505921-sx-3"
         >
           {empty()}
         </FlexColumn>
       ) : (
-        <ScrollArea thin sx={{ flex: 1, minHeight: 0, py: PADDING.compact }}>
+        <ScrollArea thin className="nt-web-document-outline-panel-505921-sx-4">
           <nav
             aria-label={
               showingSnapshot
@@ -147,7 +131,7 @@ const DocumentOutlinePanel = ({
             <FlexColumn
               component="ul"
               gap={SPACING.none}
-              sx={{ listStyle: "none", m: 0, px: PADDING.compact }}
+              className="nt-web-document-outline-panel-505921-sx-5"
             >
               {items.map((item) => {
                 const depth = Math.min(item.level - minLevel, MAX_DEPTH);
@@ -162,16 +146,13 @@ const DocumentOutlinePanel = ({
                       depth={depth}
                       aria-current={active ? "location" : undefined}
                       onClick={() => reveal(item.key)}
-                      sx={{
-                        minHeight: CONTROL.height.sm,
-                        fontWeight: item.level === minLevel ? 500 : 400
-                      }}
+                      sx={{ fontWeight: item.level === minLevel ? 500 : 400 }} className="nt-web-document-outline-panel-505921-sx-6"
                     >
                       <TruncatedText
                         component="span"
                         showTooltip
                         tooltipPlacement="left"
-                        sx={{ font: "inherit", color: "inherit" }}
+                        className="nt-web-document-outline-panel-505921-sx-7"
                       >
                         {item.text}
                       </TruncatedText>

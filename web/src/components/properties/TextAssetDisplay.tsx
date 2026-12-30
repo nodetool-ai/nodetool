@@ -5,6 +5,7 @@ import { useAssetStore } from "../../stores/AssetStore";
 import TextEditorModal from "./TextEditorModal";
 import { Tooltip, Text, getSpacingPx, SPACING } from "../ui_primitives";
 import isEqual from "../../utils/isEqual";
+import "./TextAssetDisplay.css";
 
 const MAX_TEXT_LENGTH = 1000;
 const MAX_TEXT_HEIGHT = 50;
@@ -56,8 +57,8 @@ const TextAssetDisplay = ({ assetId }: TextAssetDisplayProps) => {
         </button>
       </Tooltip>
       <Text
-        className="text"
-        sx={{ whiteSpace: "pre-wrap" }}
+        className="text nt-web-text-asset-display-b9eae7-sx-1"
+       
       >
         {error
           ? t("text.errorLoadingPreview")

@@ -15,6 +15,7 @@ import {
 } from "../ui_primitives";
 import { colorPickerColors } from "../../constants/colors";
 import ColorPickerModal from "../color_picker/ColorPickerModal";
+import "./ColorPicker.css";
 
 const PALETTE_BUTTON_SIZE = 28;
 
@@ -185,21 +186,11 @@ const ColorPicker: React.FC<ColorPickerProps> = ({
           {colorPickerColors.map((cellColor) => (
             <Button
               key={String(cellColor)}
-              className="pick-color-button"
+              className="pick-color-button nt-web-color-picker-8037d1-sx-1"
               {...(cellColor === null
                 ? { 'data-color-null': 'true' }
                 : { 'data-color': cellColor })}
-              sx={{
-                borderRadius: BORDER_RADIUS.circle,
-                cursor: "pointer",
-                "&:hover": {
-                  transform: "scale(1.1)"
-                },
-                width: PALETTE_BUTTON_SIZE,
-                height: PALETTE_BUTTON_SIZE,
-                border: cellColor === null ? "2px dashed gray" : "none",
-                backgroundColor: cellColor || "transparent"
-              }}
+              sx={{ width: PALETTE_BUTTON_SIZE, height: PALETTE_BUTTON_SIZE, border: cellColor === null ? "2px dashed gray" : "none", backgroundColor: cellColor || "transparent" }}
               aria-label={
                 cellColor === null
                   ? t("i18n-next49-color-inputs.colorPicker.noColor")

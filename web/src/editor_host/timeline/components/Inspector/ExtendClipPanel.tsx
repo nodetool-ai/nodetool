@@ -33,6 +33,7 @@ import {
   InspectorSectionTitle,
   usePersistedFold
 } from "@nodetool-ai/timeline-editor/inspector";
+import "./ExtendClipPanel.css";
 
 const TIMING_OPTIONS: ReadonlyArray<{
   value: ExtensionTiming;
@@ -220,7 +221,7 @@ const ExtendClipPanel: React.FC<{ clipId: string }> = ({ clipId }) => {
                   disabled={pending}
                 />
                 <FlexRow gap={SPACING.sm} align="flex-end" fullWidth>
-                  <FlexColumn sx={{ flex: 1, minWidth: 0 }}>
+                  <FlexColumn className="nt-web-extend-clip-panel-af715e-sx-1">
                     <SelectField
                       label={t(
                         "i18n-cont-inspector-02.extendClip.directionLabel"
@@ -234,7 +235,7 @@ const ExtendClipPanel: React.FC<{ clipId: string }> = ({ clipId }) => {
                       disabled={pending}
                     />
                   </FlexColumn>
-                  <FlexColumn sx={{ flex: 1, minWidth: 0 }}>
+                  <FlexColumn className="nt-web-extend-clip-panel-af715e-sx-1">
                     {durationChoices ? (
                       <SelectField
                         label={t(

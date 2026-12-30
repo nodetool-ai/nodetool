@@ -26,6 +26,7 @@ import {
 import { AskRunAgentButton } from "../runs/AskRunAgentButton";
 import ReportBugButton from "../support/ReportBugButton";
 import { StoredRunActivity } from "./puck/AgentActivityWidget";
+import "./AppRunHistory.css";
 
 interface AppRunHistoryProps {
   instanceId: string;
@@ -73,7 +74,7 @@ function ReadOnlyValue({ value }: { value: unknown }): React.ReactElement {
     <Text
       component="pre"
       size="small"
-      sx={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}
+      className="nt-web-app-run-history-f6b1a8-sx-1"
     >
       {typeof value === "string" ? value : JSON.stringify(value, null, 2)}
     </Text>

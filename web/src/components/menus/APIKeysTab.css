@@ -1,0 +1,137 @@
+@layer nt.editors {
+  .nt-web-apikeys-tab-0f221c-sx-1 {
+    padding-inline: var(--nt-space-xl);
+    padding-block: var(--nt-space-lg);
+  }
+  .nt-web-apikeys-tab-0f221c-sx-1:last-child {
+    border-bottom: 0;
+  }
+
+  .nt-web-apikeys-tab-0f221c-sx-2 {
+    flex: 1 1 calc(var(--nt-space-xs) * 60);
+    min-width: 0;
+  }
+
+  .nt-web-apikeys-tab-0f221c-sx-3 {
+    border-radius: var(--nt-radius-md);
+    overflow: hidden;
+  }
+
+  .nt-web-apikeys-tab-0f221c-sx-4 {
+    flex: 1;
+    min-width: 0;
+    gap: var(--nt-space-micro);
+    justify-content: center;
+  }
+
+  .nt-web-apikeys-tab-0f221c-sx-5 {
+    line-height: 1.4;
+    white-space: nowrap;
+  }
+
+  .nt-web-apikeys-tab-0f221c-sx-6 {
+    line-height: 1.4;
+  }
+
+  .nt-web-apikeys-tab-0f221c-sx-7 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-apikeys-tab-0f221c-sx-8 {
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .nt-web-apikeys-tab-0f221c-sx-9 {
+    line-height: 1.5;
+    max-width: 56ch;
+    overflow-wrap: anywhere;
+  }
+
+  .nt-web-apikeys-tab-0f221c-sx-10 {
+    justify-content: flex-start;
+    padding-block: 0;
+    margin-bottom: var(--nt-space-lg);
+  }
+
+  .nt-web-apikeys-tab-0f221c-sx-11:last-child {
+    border-bottom: 0;
+  }
+
+  .nt-web-apikeys-tab-0f221c-sx-12 {
+    margin-bottom: var(--nt-space-xl);
+  }
+
+  .nt-web-apikeys-tab-0f221c-sx-13 {
+    border-radius: var(--nt-radius-lg);
+    overflow: hidden;
+  }
+
+  .nt-web-apikeys-tab-0f221c-sx-14 {
+    padding: var(--nt-space-xl);
+  }
+
+  .nt-web-apikeys-tab-0f221c-sx-15 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-apikeys-tab-0f221c-sx-16 {
+    line-height: 1.5;
+  }
+
+  .nt-web-apikeys-tab-0f221c-sx-17 {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+
+  .nt-web-apikeys-tab-0f221c-sx-18 {
+    border-radius: var(--nt-radius-circle);
+  }
+
+  .nt-web-apikeys-tab-0f221c-sx-19 {
+    border-radius: var(--nt-radius-lg);
+    padding-inline: var(--nt-space-xl);
+    padding-block: var(--nt-space-md);
+  }
+
+  .nt-web-apikeys-tab-0f221c-sx-20 {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .nt-web-apikeys-tab-0f221c-sx-21 {
+    padding-top: var(--nt-space-lg);
+    padding-bottom: var(--nt-space-xs);
+  }
+
+  .nt-web-apikeys-tab-0f221c-sx-22 {
+    margin-left: var(--nt-space-md);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .nt-web-apikeys-tab-0f221c-sx-23 {
+    padding-top: var(--nt-space-md);
+  }
+
+  .nt-web-apikeys-tab-0f221c-sx-24 {
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+  }
+
+  .nt-web-apikeys-tab-0f221c-sx-25 {
+    border-radius: var(--nt-radius-lg);
+  }
+
+  .nt-web-apikeys-tab-0f221c-sx-26 {
+    font-size: 1.2em;
+    flex-shrink: 0;
+  }
+
+  .nt-web-apikeys-tab-0f221c-sx-27 {
+    min-width: 0;
+  }
+
+  .nt-web-apikeys-tab-0f221c-sx-28 {
+    align-self: flex-start;
+  }
+}

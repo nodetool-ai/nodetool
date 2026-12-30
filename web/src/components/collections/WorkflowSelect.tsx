@@ -20,6 +20,7 @@ interface WorkflowSelectProps {
   open?: boolean;
   onChange: (value: { type: "workflow"; id: string }) => void;
   onBlur?: () => void;
+  className?: string;
   sx?: SxProps;
 }
 
@@ -73,7 +74,7 @@ const WorkflowSelect = (props: WorkflowSelectProps) => {
           label={selectedWorkflow ? selectedWorkflow.name : props.label}
         />
       )}
-      className="mui-select"
+      className={props.className ? `mui-select ${props.className}` : "mui-select"}
     />
   );
 };

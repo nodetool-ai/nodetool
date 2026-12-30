@@ -1,0 +1,7 @@
+@layer nt.editors {
+  .nt-web-sketch-pad-widget-c1d88e-sx-1 {
+    border: 1px solid;
+    border-color: var(--nt-color-divider);
+    border-radius: var(--nt-radius-md);
+  }
+}

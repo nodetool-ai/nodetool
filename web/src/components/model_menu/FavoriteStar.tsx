@@ -1,8 +1,7 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import React, { useCallback, memo } from "react";
-import { FavoriteButton, MOTION } from "../ui_primitives";
+import { FavoriteButton } from "../ui_primitives";
 import useModelPreferencesStore from "../../stores/ModelPreferencesStore";
+import "./FavoriteStar.css";
 
 interface FavoriteStarProps {
   provider?: string;
@@ -10,18 +9,6 @@ interface FavoriteStarProps {
   size?: "small" | "medium";
   stopPropagation?: boolean;
 }
-
-const wrapperStyles = css({
-  display: "inline-flex",
-  alignItems: "center",
-  transition: MOTION.all,
-  // Revealed by the row's hover rule in ModelList, which only exists for a
-  // mouse; on touch the star is always visible.
-  "@media (hover: hover)": {
-    opacity: 0,
-    "&:focus-within": { opacity: 1 }
-  }
-});
 
 const FavoriteStar: React.FC<FavoriteStarProps> = memo(function FavoriteStar({
   provider = "",
@@ -42,8 +29,8 @@ const FavoriteStar: React.FC<FavoriteStarProps> = memo(function FavoriteStar({
 
   return (
     <span
-      className="favorite-star"
-      css={wrapperStyles}
+      className="favorite-star nt-web-favorite-star-06e0cf-wrapper-styles"
+     
       style={{
         opacity: isFavorite ? 1 : undefined
       }}

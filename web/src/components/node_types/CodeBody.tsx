@@ -69,6 +69,7 @@ import { nodeInputsToCodeGenPorts } from "../../utils/codeGenSubmission";
 import CodeAssistantDialog from "./code_assistant/CodeAssistantDialog";
 import CodeNodeScriptLink from "./CodeNodeScriptLink";
 import { isObjectLike, isString } from "../../utils/typePredicates";
+import "./CodeBody.css";
 
 interface CodeBodyProps {
   id: string;
@@ -427,7 +428,7 @@ const CodeBodyInner: React.FC<CodeBodyProps> = ({
     <FlexColumn
       fullWidth
       fullHeight
-      sx={{ position: "relative", minHeight: 0 }}
+      className="nt-web-code-body-3d226b-sx-1"
     >
       <div css={cssStyles} className="code-body" data-bespoke-body="Code">
         <HandleColumn id={id} properties={inputProperties} />

@@ -52,6 +52,7 @@ import {
   BakedCurvePreview,
   type BakedCurvePoint
 } from "@nodetool-ai/timeline-editor/inspector";
+import "./ClipAudioDrive.css";
 
 /** The capability's own defaults, so an untouched form bakes what it would. */
 const DEFAULT_ATTACK_MS = 20;
@@ -390,7 +391,7 @@ export const ClipAudioDrive: React.FC<ClipAudioDriveProps> = memo(
           onToggle={setOpen}
           unmountOnExit
         >
-          <FlexColumn gap={SPACING.sm} sx={{ py: SPACING.xs }}>
+          <FlexColumn gap={SPACING.sm} className="nt-web-clip-audio-drive-aff352-sx-1">
             {audioClips.length === 0 ? (
               <Caption color="muted">{t("pass3_23.audioDrive.empty")}</Caption>
             ) : (

@@ -24,6 +24,7 @@ import type { MediaLocator } from "../../hooks/useResolvedMediaUri";
 import { SetupCardButton, useRovingRadioGroup } from "./SetupCardButton";
 import { GalleryExpandButton, MEDIA_GALLERY_HOST_CLASS } from "./MediaGallery";
 import type { SetupCardGridMode } from "./SetupCardButton";
+import "./OptionCardGrid.css";
 
 /** The class every card in the grid carries, for a host that restyles them. */
 export const OPTION_CARD_CLASS = "option-card";
@@ -112,26 +113,18 @@ const MediaCard: React.FC<{ option: OptionCardItem; image: MediaLocator }> = ({
 }) => {
   const theme = useTheme();
   return (
-    <Box sx={{ position: "relative" }}>
+    <Box className="nt-web-option-card-grid-1a94ca-sx-1">
       <ResponsiveImage
         locator={image}
         alt=""
         aspectRatio="16/9"
         preferThumbnail
-        sx={{ display: "block" }}
+        className="nt-web-option-card-grid-1a94ca-sx-2"
       />
       {/* The still decides the contrast under the title, so the text brings its
           own ground: a scrim dark enough to read white on, whatever the frame. */}
       <Box
-        sx={{
-          position: "absolute",
-          inset: 0,
-          display: "flex",
-          alignItems: "flex-end",
-          padding: PADDING.compact,
-          color: theme.vars.palette.common.white,
-          background: `linear-gradient(to top, ${theme.vars.palette.c_scrim_strong} 0%, ${theme.vars.palette.c_scrim} 38%, transparent 72%)`
-        }}
+        sx={{ color: theme.vars.palette.common.white, background: `linear-gradient(to top, ${theme.vars.palette.c_scrim_strong} 0%, ${theme.vars.palette.c_scrim} 38%, transparent 72%)` }} className="nt-web-option-card-grid-1a94ca-sx-3"
       >
         <CardText option={option} onImage />
       </Box>
@@ -206,8 +199,8 @@ const OptionCardGridInternal: React.FC<OptionCardGridProps> = ({
         return (
           <Box
             key={option.id}
-            className={MEDIA_GALLERY_HOST_CLASS}
-            sx={{ position: "relative", display: "grid" }}
+            className={[MEDIA_GALLERY_HOST_CLASS, "nt-web-option-card-grid-1a94ca-sx-4"].filter(Boolean).join(" ")}
+           
           >
             {card}
             <GalleryExpandButton

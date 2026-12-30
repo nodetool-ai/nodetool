@@ -1,0 +1,66 @@
+@layer nt.editors {
+  .nt-web-beat-reference-card-fb91e0-sx-1 {
+    position: relative;
+    min-width: 0;
+  }
+
+  .nt-web-beat-reference-card-fb91e0-sx-2 {
+    position: relative;
+    border-bottom: 1px solid;
+    border-color: var(--nt-color-divider);
+  }
+
+  .nt-web-beat-reference-card-fb91e0-sx-3 img {
+    object-position: center 25%;
+  }
+
+  .nt-web-beat-reference-card-fb91e0-sx-4 {
+    aspect-ratio: 16 / 9;
+  }
+
+  .nt-web-beat-reference-card-fb91e0-sx-5 {
+    margin: var(--nt-space-xs);
+    opacity: 0;
+    transition: opacity var(--nt-motion-medium) ease;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-beat-reference-card-fb91e0-sx-5 {
+      transition: none;
+    }
+  }
+
+  .nt-web-beat-reference-card-fb91e0-sx-6 {
+    padding-inline: var(--nt-space-lg);
+    padding-block: var(--nt-space-md);
+    min-width: 0;
+  }
+
+  .nt-web-beat-reference-card-fb91e0-sx-7 {
+    min-width: 0;
+  }
+
+  .nt-web-beat-reference-card-fb91e0-sx-8 {
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-sans);
+    line-height: 1.4;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-beat-reference-card-fb91e0-sx-9 {
+    position: absolute;
+    top: var(--nt-space-sm);
+    right: var(--nt-space-sm);
+    border-radius: var(--nt-radius-md);
+    background-color: var(--nt-color-scrim);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-beat-reference-card-fb91e0-sx-9 {
+      transition: none;
+    }
+  }
+
+  .nt-web-beat-reference-card-fb91e0-sx-10 {
+    color: white;
+  }
+}

@@ -1,0 +1,26 @@
+@layer nt.editors {
+  .nt-web-saturation-picker-4029ef-styles {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1;
+    border-radius: var(--nt-radius-lg);
+    cursor: crosshair;
+    overflow: hidden;
+    border: 1px solid var(--nt-color-divider);
+  }
+  .nt-web-saturation-picker-4029ef-styles .picker-canvas {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+  .nt-web-saturation-picker-4029ef-styles .picker-cursor {
+    position: absolute;
+    width: 16px;
+    height: 16px;
+    border-radius: var(--nt-radius-circle);
+    border: 2px solid white;
+    box-shadow: 0 0 0 1px var(--nt-color-scrim-soft), 0 2px 4px var(--nt-color-scrim-soft);
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+  }
+}

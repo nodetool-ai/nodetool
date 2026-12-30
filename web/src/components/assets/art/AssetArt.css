@@ -1,0 +1,13 @@
+@layer nt.editors {
+  .nt-web-asset-art-7321de-sx-1 {
+    position: absolute;
+    inset: 0;
+    background-size: cover;
+  }
+
+  .nt-web-asset-art-7321de-sx-2 {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+  }
+}

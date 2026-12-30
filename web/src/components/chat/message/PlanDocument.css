@@ -1,0 +1,74 @@
+@layer nt.editors {
+  .nt-web-plan-document-6dfc1f-sx-1 {
+    min-width: 0;
+  }
+
+  .nt-web-plan-document-6dfc1f-sx-2 {
+    margin: 0;
+  }
+
+  .nt-web-plan-document-6dfc1f-sx-3 {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .nt-web-plan-document-6dfc1f-sx-4 {
+    min-width: 0;
+    word-break: break-word;
+  }
+
+  .nt-web-plan-document-6dfc1f-sx-5 {
+    word-break: break-word;
+  }
+}
+
+@layer nt.editors {
+  .nt-web-plan-document-6dfc1f-styles.framed {
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-lg);
+    overflow: hidden;
+  }
+  .nt-web-plan-document-6dfc1f-styles .plan-document-header {
+    padding: var(--nt-space-md) var(--nt-space-lg);
+    border-bottom: 1px solid var(--nt-color-divider);
+  }
+  .nt-web-plan-document-6dfc1f-styles .plan-document-kicker {
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-sans);
+    line-height: 1.4;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+  .nt-web-plan-document-6dfc1f-styles .plan-document-counts {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-secondary);
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .nt-web-plan-document-6dfc1f-styles .plan-document-title {
+    word-break: break-word;
+  }
+  .nt-web-plan-document-6dfc1f-styles .plan-document-tasks {
+    padding: var(--nt-space-md) var(--nt-space-lg) var(--nt-space-lg);
+  }
+  .nt-web-plan-document-6dfc1f-styles .plan-task + .plan-task {
+    margin-top: var(--nt-space-lg);
+  }
+  .nt-web-plan-document-6dfc1f-styles .plan-task-index {
+    color: var(--nt-color-text-disabled);
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+    min-width: 1.4em;
+    text-align: right;
+  }
+  .nt-web-plan-document-6dfc1f-styles .plan-task-deps {
+    color: var(--nt-color-text-disabled);
+    min-width: 0;
+  }
+  .nt-web-plan-document-6dfc1f-styles .plan-document-note {
+    padding: var(--nt-space-md) var(--nt-space-lg);
+    border-top: 1px solid var(--nt-color-divider);
+  }
+}

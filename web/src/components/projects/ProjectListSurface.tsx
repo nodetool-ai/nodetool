@@ -10,27 +10,7 @@ import { useTranslation } from "react-i18next";
 
 import { AddOutlinedIcon as AddIcon } from "@nodetool-ai/ui/icons";
 
-import {
-  AutoGrid,
-  Box,
-  CONTROL,
-  Caption,
-  EditorButton,
-  EmptyState,
-  FlexColumn,
-  FlexRow,
-  LoadingSpinner,
-  PageHeader,
-  SPACING,
-  ScrollArea,
-  SearchInput,
-  SectionHeader,
-  TruncatedText,
-  TYPOGRAPHY,
-  activateOnKey,
-  selectableRowStyles,
-  selectableTileStyles
-} from "../ui_primitives";
+import { AutoGrid, Box, CONTROL, Caption, EditorButton, EmptyState, FlexColumn, FlexRow, LoadingSpinner, PageHeader, SPACING, ScrollArea, SearchInput, SectionHeader, TruncatedText, activateOnKey, selectableRowStyles, selectableTileStyles } from "../ui_primitives";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { isRecord, isString } from "../../utils/typePredicates";
 import type { RouterOutputs } from "../../trpc/client";
@@ -54,6 +34,7 @@ import NewProjectDialog from "./NewProjectDialog";
 import { PROJECT_GLYPH } from "./projectIdentity";
 import type { ProjectDetail } from "./projectStatus";
 import { PROJECT_FILE_EXTENSION } from "../../utils/projectArchive";
+import "./ProjectListSurface.css";
 
 /**
  * How many loose documents the strip lists. Every document a user has ever
@@ -291,7 +272,7 @@ const ProjectListSurface = () => {
   );
 
   return (
-    <FlexColumn fullHeight sx={{ overflow: "hidden" }}>
+    <FlexColumn fullHeight className="nt-web-project-list-surface-416a82-sx-1">
       {/* On phones the search drops to its own full-width row and the
           explainer hides, so neither the title nor the button is squeezed. */}
       <FlexRow
@@ -311,7 +292,7 @@ const ProjectListSurface = () => {
           subtitle={t("pass3_34.projects.list.subtitle")}
           hideSubtitleOnMobile
         />
-        <Box sx={{ flex: 1 }} />
+        <Box className="nt-web-project-list-surface-416a82-sx-2" />
         <Box
           sx={{
             order: { xs: 1, sm: 0 },
@@ -329,7 +310,7 @@ const ProjectListSurface = () => {
           variant="outlined"
           onClick={chooseImportFile}
           loading={importProject.isPending}
-          sx={{ whiteSpace: "nowrap" }}
+          className="nt-web-project-list-surface-416a82-sx-3"
         >
           {importProject.isPending
             ? t("pass3_34.projects.list.importing")
@@ -348,7 +329,7 @@ const ProjectListSurface = () => {
           color="primary"
           onClick={openNewProject}
           startIcon={<AddIcon />}
-          sx={{ whiteSpace: "nowrap" }}
+          className="nt-web-project-list-surface-416a82-sx-3"
         >
           {t("pass3_34.projects.list.newProject")}
         </EditorButton>
@@ -386,7 +367,7 @@ const ProjectListSurface = () => {
         )}
 
         {loose.length > 0 && (
-          <FlexColumn gap={SPACING.md} sx={{ mt: SPACING.xxl }}>
+          <FlexColumn gap={SPACING.md} className="nt-web-project-list-surface-416a82-sx-4">
             <SectionHeader
               size="small"
               title={
@@ -435,16 +416,13 @@ const ProjectListSurface = () => {
                   <Box
                     component="span"
                     aria-hidden
-                    sx={{
-                      color: TYPE_COLOR[document.type],
-                      ...TYPOGRAPHY.sans.caption
-                    }}
+                    sx={{ color: TYPE_COLOR[document.type] }} className="nt-web-project-list-surface-416a82-sx-5"
                   >
                     {TYPE_GLYPH[document.type]}
                   </Box>
                   <TruncatedText
                     showTooltip
-                    sx={{ ...TYPOGRAPHY.sans.label, color: "text.secondary" }}
+                    className="nt-web-project-list-surface-416a82-sx-6"
                   >
                     {document.name}
                   </TruncatedText>
@@ -455,7 +433,7 @@ const ProjectListSurface = () => {
         )}
 
         {(archived.data?.length ?? 0) > 0 && (
-          <FlexColumn gap={SPACING.sm} sx={{ mt: SPACING.xxl }}>
+          <FlexColumn gap={SPACING.sm} className="nt-web-project-list-surface-416a82-sx-4">
             <SectionHeader
               size="small"
               title={t("pass3_34.projects.list.archived", {
@@ -476,18 +454,18 @@ const ProjectListSurface = () => {
                 <Box
                   component="span"
                   aria-hidden
-                  sx={{ color: "text.disabled", ...TYPOGRAPHY.sans.caption }}
+                  className="nt-web-project-list-surface-416a82-sx-7"
                 >
                   {PROJECT_GLYPH}
                 </Box>
                 <TruncatedText
                   showTooltip
-                  sx={{ flex: 1, minWidth: 0, ...TYPOGRAPHY.sans.label, color: "text.secondary" }}
+                  className="nt-web-project-list-surface-416a82-sx-8"
                 >
                   {project.name}
                 </TruncatedText>
                 {project.archivedAt && (
-                  <Caption color="muted" sx={{ whiteSpace: "nowrap" }}>
+                  <Caption color="muted" className="nt-web-project-list-surface-416a82-sx-3">
                     {t("pass3_34.projects.list.archivedAt", {
                       relativeTime: formatRelativeTime(
                         project.archivedAt,

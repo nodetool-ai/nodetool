@@ -1,0 +1,28 @@
+@layer nt.editors {
+  .nt-web-image-viewer-c22357-sx-1 {
+    color: inherit;
+    text-align: inherit;
+    text-shadow: inherit;
+  }
+}
+
+@layer nt.editors {
+  .nt-web-image-viewer-c22357-styles {
+    width: 100%;
+    height: calc(100% - 120px);
+    overflow: hidden;
+    margin: 0;
+    position: relative;
+    z-index: var(--nt-z-base);
+    pointer-events: auto;
+  }
+  .nt-web-image-viewer-c22357-styles .image-info {
+    position: absolute;
+    bottom: 0;
+    right: var(--nt-space-md);
+    z-index: var(--nt-z-overlay);
+    color: var(--nt-color-text);
+    text-shadow: 0 0 var(--nt-space-micro) var(--nt-color-bg);
+    text-align: right;
+  }
+}

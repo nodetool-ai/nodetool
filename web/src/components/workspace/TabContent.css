@@ -1,0 +1,12 @@
+@layer nt.editors {
+  .nt-web-tab-content-62a252-sx-1 {
+    overflow: hidden;
+  }
+
+  .nt-web-tab-content-62a252-sx-2 {
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    position: relative;
+  }
+}

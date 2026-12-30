@@ -1,0 +1,36 @@
+@layer nt.editors {
+  .nt-web-canvas-edges-06ebe6-sx-1 {
+    position: absolute;
+    top: 0;
+    left: 0;
+    pointer-events: auto;
+    z-index: var(--nt-z-dropdown);
+    padding-inline: var(--nt-space-sm);
+    padding-block: var(--nt-space-micro);
+    border-radius: var(--nt-radius-sm);
+  }
+
+  .nt-web-canvas-edges-06ebe6-sx-2 {
+    border: none;
+    outline: none;
+    background: transparent;
+    color: inherit;
+    font: inherit;
+    width: 160px;
+  }
+
+  .nt-web-canvas-edges-06ebe6-sx-3 {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: var(--nt-z-dropdown);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font: inherit;
+    min-width: var(--nt-space-xl);
+    min-height: var(--nt-space-xl);
+    border-radius: var(--nt-radius-sm);
+  }
+}

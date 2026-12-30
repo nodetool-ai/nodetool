@@ -54,6 +54,7 @@ import {
 import { focusActiveWorkflowEditor } from "../utils/focusWorkflowEditor";
 import { getSharedEditableProperties } from "./inspector/multiEdit";
 import { useRightPanelStore } from "../stores/RightPanelStore";
+import "./Inspector.css";
 
 const DEFAULT_TYPE_METADATA: TypeMetadata = {
   type: "any",
@@ -775,7 +776,7 @@ const Inspector: React.FC = () => {
                   </div>
                 ))
               ) : (
-                <Caption size="smaller" color="muted" sx={{ padding: `${getSpacingPx(SPACING.xs)} 0` }}>
+                <Caption size="smaller" color="muted" className="nt-web-inspector-ac2ff0-sx-1">
                   {t("screen_remaining.inspector.noSharedProperties")}
                 </Caption>
               )}

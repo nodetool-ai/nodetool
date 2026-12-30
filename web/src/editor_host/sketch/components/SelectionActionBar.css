@@ -1,0 +1,27 @@
+@layer nt.editors {
+  .nt-web-selection-action-bar-48c005-sx-1 {
+    position: absolute;
+    min-width: 8px;
+    min-height: 8px;
+    pointer-events: none;
+    border-radius: var(--nt-radius-sm);
+  }
+
+  .nt-web-selection-action-bar-48c005-sx-2 {
+    flex-shrink: 0;
+    margin-right: var(--nt-space-micro);
+  }
+
+  .nt-web-selection-action-bar-48c005-sx-3 {
+    width: 280px;
+  }
+
+  .nt-web-selection-action-bar-48c005-sx-4 {
+    margin-right: var(--nt-space-micro);
+  }
+
+  .nt-web-selection-action-bar-48c005-sx-5 {
+    width: 120px;
+    flex-shrink: 0;
+  }
+}

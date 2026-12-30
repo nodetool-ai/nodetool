@@ -3,16 +3,9 @@ import { memo } from "react";
 import { useTheme } from "@mui/material/styles";
 import { useTranslation } from "react-i18next";
 import { CloseOutlinedIcon } from "@nodetool-ai/ui/icons";
-import {
-  BORDER_RADIUS,
-  FlexRow,
-  LoadingSpinner,
-  SPACING,
-  StatusDot,
-  Text,
-  ToolbarIconButton
-} from "../../../ui_primitives";
+import { FlexRow, LoadingSpinner, SPACING, StatusDot, Text, ToolbarIconButton } from "../../../ui_primitives";
 import { RecordingWaveform } from "./RecordingWaveform";
+import "./VoiceRecordingBar.css";
 
 export interface VoiceRecordingBarProps {
   levelsRef: React.MutableRefObject<Float32Array>;
@@ -60,7 +53,7 @@ export const VoiceRecordingBar = memo(function VoiceRecordingBar({
 
   return (
     <FlexRow
-      className="voice-recording-bar"
+      className="voice-recording-bar nt-web-voice-recording-bar-215bdd-sx-1"
       role="group"
       aria-label={
         isTranscribing
@@ -69,15 +62,7 @@ export const VoiceRecordingBar = memo(function VoiceRecordingBar({
       }
       align="center"
       gap={SPACING.sm}
-      sx={{
-        width: "100%",
-        boxSizing: "border-box",
-        px: SPACING.sm,
-        py: SPACING.xs,
-        borderRadius: BORDER_RADIUS.lg,
-        backgroundColor: theme.vars.palette.c_overlay,
-        border: `1px solid ${theme.vars.palette.divider}`
-      }}
+      sx={{ backgroundColor: theme.vars.palette.c_overlay, border: `1px solid ${theme.vars.palette.divider}` }}
     >
       <ToolbarIconButton
         className="voice-cancel"
@@ -91,12 +76,12 @@ export const VoiceRecordingBar = memo(function VoiceRecordingBar({
 
       {isTranscribing ? (
         <FlexRow
-          className="wave-slot"
+          className="wave-slot nt-web-voice-recording-bar-215bdd-sx-2"
           role="status"
           aria-live="polite"
           gap={SPACING.md}
           align="center"
-          sx={{ flex: 1, minWidth: 0 }}
+         
         >
           <LoadingSpinner inline size={16} />
           <Text size="small" color="secondary">
@@ -106,17 +91,17 @@ export const VoiceRecordingBar = memo(function VoiceRecordingBar({
       ) : (
         <>
           <FlexRow
-            className="wave-slot"
+            className="wave-slot nt-web-voice-recording-bar-215bdd-sx-3"
             align="center"
-            sx={{ flex: 1, minWidth: 0, overflow: "hidden" }}
+           
           >
             <RecordingWaveform levelsRef={levelsRef} height={24} />
           </FlexRow>
           <StatusDot tone="error" size="medium" pulse />
           <Text
             size="small"
-            className="duration"
-            sx={{ fontVariantNumeric: "tabular-nums", flexShrink: 0 }}
+            className="duration nt-web-voice-recording-bar-215bdd-sx-4"
+           
           >
             {formatDuration(durationMs)}
           </Text>

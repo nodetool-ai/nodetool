@@ -1,0 +1,19 @@
+@layer nt.editors {
+  .nt-web-studio-storyboard-page-8a2d4f-sx-1 {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+  }
+
+  .nt-web-studio-storyboard-page-8a2d4f-sx-2 {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .nt-web-studio-storyboard-page-8a2d4f-sx-3 {
+    width: 320px;
+    flex-shrink: 0;
+    min-height: 0;
+  }
+}

@@ -1,0 +1,43 @@
+@layer nt.editors {
+  .nt-web-search-results-ecfd98-sx-1 {
+    min-width: 0;
+  }
+
+  .nt-web-search-results-ecfd98-sx-2 {
+    color: var(--nt-color-text-disabled);
+    font-variant-numeric: tabular-nums;
+    flex-shrink: 0;
+    min-width: 1.4em;
+    text-align: right;
+  }
+
+  .nt-web-search-results-ecfd98-sx-3 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-search-results-ecfd98-sx-4 {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .nt-web-search-results-ecfd98-sx-5 {
+    color: var(--nt-color-text);
+    text-decoration: none;
+    min-width: 0;
+  }
+
+  .nt-web-search-results-ecfd98-sx-6 {
+    color: var(--nt-color-text);
+    min-width: 0;
+  }
+
+  .nt-web-search-results-ecfd98-sx-7 {
+    color: var(--nt-color-text-disabled);
+    flex-shrink: 0;
+    max-width: 40%;
+  }
+
+  .nt-web-search-results-ecfd98-sx-8 {
+    color: var(--nt-color-text-secondary);
+  }
+}

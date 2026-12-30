@@ -44,26 +44,8 @@ import {
 } from "../node/outputValueResolvers";
 import LazyModel3DViewer from "../asset_viewer/LazyModel3DViewer";
 import ErrorBanner from "../support/ErrorBanner";
-import {
-  AudioPlayback,
-  BORDER_RADIUS,
-  Box,
-  Caption,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  ICON_SIZE,
-  InlineEditableText,
-  LoadingSpinner,
-  MOTION,
-  ResponsiveImage,
-  SPACING,
-  Text,
-  TextInput,
-  ToolbarIconButton,
-  VideoPlayer,
-  reducedMotion
-} from "../ui_primitives";
+import { AudioPlayback, Box, Caption, EditorButton, FlexColumn, FlexRow, ICON_SIZE, InlineEditableText, LoadingSpinner, ResponsiveImage, SPACING, Text, TextInput, ToolbarIconButton, VideoPlayer } from "../ui_primitives";
+import "./LinkedNodeView.css";
 
 const KIND_LABELS: Record<LinkedItem["kind"], string> = {
   asset: "Asset",
@@ -276,24 +258,14 @@ const LiveTextDocumentBody = ({
 
   return (
     <FlexColumn
-      sx={{
-        width: "100%",
-        height: "100%",
-        p: SPACING.lg,
-        gap: SPACING.sm,
-        bgcolor: theme.vars.palette.background.paper,
-        border: `1px solid ${isEditing ? theme.vars.palette.primary.main : theme.vars.palette.divider}`,
-        borderRadius: BORDER_RADIUS.md,
-        overflow: "hidden",
-        boxSizing: "border-box"
-      }}
+      sx={{ bgcolor: theme.vars.palette.background.paper, border: `1px solid ${isEditing ? theme.vars.palette.primary.main : theme.vars.palette.divider}` }} className="nt-web-linked-node-view-ed4ccc-sx-1"
     >
-      <FlexRow sx={{ alignItems: "center", justifyContent: "space-between", gap: SPACING.sm }}>
+      <FlexRow align="center" justify="space-between" gap={SPACING.sm}>
         <Text size="normal" weight={600} lineClamp={1}>
           {title}
         </Text>
         {isEditing && (
-          <FlexRow data-stage-interactive="drag select" sx={{ gap: SPACING.xs }}>
+          <FlexRow data-stage-interactive="drag select" gap={SPACING.xs}>
             <ToolbarIconButton
               icon={<CheckIcon />}
               tooltip="Save document"
@@ -362,37 +334,15 @@ const LiveTextDocumentBody = ({
               void handleSave();
             }
           }}
-          sx={{
-            flex: 1,
-            minHeight: 0,
-            width: "100%",
-            resize: "none",
-            border: "none",
-            outline: "none",
-            background: "transparent",
-            color: theme.vars.palette.text.primary,
-            fontFamily: "inherit",
-            fontSize: "var(--fontSizeSmall)",
-            lineHeight: 1.5,
-            p: 0
-          }}
+          sx={{ color: theme.vars.palette.text.primary }} className="nt-web-linked-node-view-ed4ccc-sx-2"
         />
       ) : loadState === "loading" || content === null ? (
-        <FlexRow sx={{ alignItems: "center", justifyContent: "center", flex: 1 }}>
+        <FlexRow className="nt-web-linked-node-view-ed4ccc-sx-3">
           <LoadingSpinner size="small" />
         </FlexRow>
       ) : (
         <Box
-          sx={{
-            flex: 1,
-            minHeight: 0,
-            overflow: "hidden",
-            color: theme.vars.palette.text.secondary,
-            fontSize: "var(--fontSizeSmall)",
-            lineHeight: 1.5,
-            whiteSpace: "pre-wrap",
-            wordBreak: "break-word"
-          }}
+          sx={{ color: theme.vars.palette.text.secondary }} className="nt-web-linked-node-view-ed4ccc-sx-4"
         >
           {content.slice(0, 1200) || "(Empty document)"}
         </Box>
@@ -447,13 +397,13 @@ const LinkedAssetBody = ({
         locator={locator}
         alt={liveTitle}
         fit="cover"
-        sx={{ width: "100%", height: "100%", pointerEvents: "none" }}
+        className="nt-web-linked-node-view-ed4ccc-sx-5"
       />
     );
   }
   if (mediaKind === "video") {
     return (
-      <Box data-stage-interactive="drag" sx={{ width: "100%", height: "100%", bgcolor: theme.vars.palette.background.paper }}>
+      <Box data-stage-interactive="drag" sx={{ bgcolor: theme.vars.palette.background.paper }} className="nt-web-linked-node-view-ed4ccc-sx-6">
         <VideoPlayer locator={locator} label={liveTitle} />
       </Box>
     );
@@ -462,17 +412,7 @@ const LinkedAssetBody = ({
     return (
       <FlexColumn
         data-stage-interactive="drag"
-        sx={{
-          width: "100%",
-          height: "100%",
-          p: SPACING.lg,
-          justifyContent: "center",
-          gap: SPACING.sm,
-          bgcolor: theme.vars.palette.background.paper,
-          border: `1px solid ${theme.vars.palette.divider}`,
-          borderRadius: BORDER_RADIUS.md,
-          boxSizing: "border-box"
-        }}
+        sx={{ bgcolor: theme.vars.palette.background.paper, border: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-linked-node-view-ed4ccc-sx-7"
       >
         <Text size="small" weight={600} lineClamp={1}>
           {liveTitle}
@@ -483,7 +423,7 @@ const LinkedAssetBody = ({
   }
   if (mediaKind === "model3d") {
     return (
-      <Box data-stage-interactive="drag wheel" sx={{ width: "100%", height: "100%", bgcolor: theme.vars.palette.background.paper }}>
+      <Box data-stage-interactive="drag wheel" sx={{ bgcolor: theme.vars.palette.background.paper }} className="nt-web-linked-node-view-ed4ccc-sx-6">
         {resolved.url ? <LazyModel3DViewer url={resolved.url} compact /> : <LoadingSpinner size="small" />}
       </Box>
     );
@@ -508,17 +448,7 @@ const LinkedAssetBody = ({
 
   return (
     <FlexColumn
-      sx={{
-        width: "100%",
-        height: "100%",
-        p: SPACING.lg,
-        justifyContent: "center",
-        gap: SPACING.xs,
-        bgcolor: theme.vars.palette.background.paper,
-        border: `1px solid ${theme.vars.palette.divider}`,
-        borderRadius: BORDER_RADIUS.md,
-        boxSizing: "border-box"
-      }}
+      sx={{ bgcolor: theme.vars.palette.background.paper, border: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-linked-node-view-ed4ccc-sx-8"
     >
       <Text size="normal" weight={600} lineClamp={2}>
         {liveTitle}
@@ -549,7 +479,7 @@ const LinkedSketchBody = ({
 
   if (document) {
     return (
-      <Box sx={{ width: "100%", height: "100%", bgcolor: theme.vars.palette.background.paper, pointerEvents: "none" }}>
+      <Box sx={{ bgcolor: theme.vars.palette.background.paper }} className="nt-web-linked-node-view-ed4ccc-sx-5">
         <Suspense fallback={<LoadingSpinner size="small" />}>
           <SketchRenderer document={document} ariaLabel={item.title ?? "Sketch"} />
         </Suspense>
@@ -558,15 +488,7 @@ const LinkedSketchBody = ({
   }
   return (
     <FlexColumn
-      sx={{
-        width: "100%",
-        height: "100%",
-        alignItems: "center",
-        justifyContent: "center",
-        bgcolor: theme.vars.palette.background.paper,
-        border: `1px solid ${theme.vars.palette.divider}`,
-        borderRadius: BORDER_RADIUS.md
-      }}
+      sx={{ bgcolor: theme.vars.palette.background.paper, border: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-linked-node-view-ed4ccc-sx-9"
     >
       {query.isLoading ? <LoadingSpinner size="small" /> : <Caption color="secondary">Sketch unavailable</Caption>}
     </FlexColumn>
@@ -594,7 +516,7 @@ const LinkedTimelineBody = ({
 
   if (sequence) {
     return (
-      <Box sx={{ width: "100%", height: "100%", bgcolor: theme.vars.palette.background.paper, overflow: "hidden" }}>
+      <Box sx={{ bgcolor: theme.vars.palette.background.paper }} className="nt-web-linked-node-view-ed4ccc-sx-10">
         <Suspense fallback={<LoadingSpinner size="small" />}>
           <TimelineRenderer sequence={sequence} ariaLabel={item.title ?? "Timeline"} showMetadata />
         </Suspense>
@@ -603,15 +525,7 @@ const LinkedTimelineBody = ({
   }
   return (
     <FlexColumn
-      sx={{
-        width: "100%",
-        height: "100%",
-        alignItems: "center",
-        justifyContent: "center",
-        bgcolor: theme.vars.palette.background.paper,
-        border: `1px solid ${theme.vars.palette.divider}`,
-        borderRadius: BORDER_RADIUS.md
-      }}
+      sx={{ bgcolor: theme.vars.palette.background.paper, border: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-linked-node-view-ed4ccc-sx-9"
     >
       {query.isLoading ? <LoadingSpinner size="small" /> : <Caption color="secondary">Timeline unavailable</Caption>}
     </FlexColumn>
@@ -661,7 +575,7 @@ const LinkedStoryboardBody = ({
     const media = shot ? shotMediaLocator(shot) : null;
     if (media?.isVideo) {
       return (
-        <Box data-stage-interactive="drag" sx={{ width: "100%", height: "100%", bgcolor: theme.vars.palette.background.paper }}>
+        <Box data-stage-interactive="drag" sx={{ bgcolor: theme.vars.palette.background.paper }} className="nt-web-linked-node-view-ed4ccc-sx-6">
           <VideoPlayer locator={media.locator} label={shotTitle} />
         </Box>
       );
@@ -672,7 +586,7 @@ const LinkedStoryboardBody = ({
           locator={media.locator}
           alt={shotTitle || "Shot"}
           fit="cover"
-          sx={{ width: "100%", height: "100%", pointerEvents: "none" }}
+          className="nt-web-linked-node-view-ed4ccc-sx-5"
         />
       );
     }
@@ -680,19 +594,9 @@ const LinkedStoryboardBody = ({
 
   return (
     <FlexColumn
-      sx={{
-        width: "100%",
-        height: "100%",
-        p: SPACING.lg,
-        gap: SPACING.md,
-        bgcolor: theme.vars.palette.background.paper,
-        border: `1px solid ${theme.vars.palette.divider}`,
-        borderRadius: BORDER_RADIUS.md,
-        overflow: "hidden",
-        boxSizing: "border-box"
-      }}
+      sx={{ bgcolor: theme.vars.palette.background.paper, border: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-linked-node-view-ed4ccc-sx-11"
     >
-      <FlexRow sx={{ alignItems: "baseline", justifyContent: "space-between", gap: SPACING.sm }}>
+      <FlexRow align="baseline" justify="space-between" gap={SPACING.sm}>
         <Text size="normal" weight={600} lineClamp={1}>
           {board?.name || item.title || "Storyboard"}
         </Text>
@@ -702,14 +606,7 @@ const LinkedStoryboardBody = ({
         <LoadingSpinner size="small" />
       ) : (
         <Box
-          sx={{
-            flex: 1,
-            minHeight: 0,
-            display: "grid",
-            gridTemplateColumns: "repeat(3, 1fr)",
-            gap: SPACING.sm,
-            overflow: "hidden"
-          }}
+          className="nt-web-linked-node-view-ed4ccc-sx-12"
         >
           {shots.slice(0, 6).map((shot, idx) => {
             const media = shotMediaLocator(shot);
@@ -718,11 +615,7 @@ const LinkedStoryboardBody = ({
                 key={shot.id}
                 align="center"
                 justify="center"
-                sx={{
-                  borderRadius: BORDER_RADIUS.xs,
-                  overflow: "hidden",
-                  bgcolor: theme.vars.palette.background.default
-                }}
+                sx={{ bgcolor: theme.vars.palette.background.default }} className="nt-web-linked-node-view-ed4ccc-sx-13"
               >
                 {media && !media.isVideo ? (
                   <ResponsiveImage
@@ -730,7 +623,7 @@ const LinkedStoryboardBody = ({
                     preferThumbnail
                     alt={(shot as { title?: string; name?: string }).title ?? (shot as { name?: string }).name ?? `Shot ${idx + 1}`}
                     fit="cover"
-                    sx={{ width: "100%", height: "100%", pointerEvents: "none" }}
+                    className="nt-web-linked-node-view-ed4ccc-sx-5"
                   />
                 ) : (
                   <Caption color="secondary">{`${idx + 1}`}</Caption>
@@ -988,24 +881,14 @@ const LinkedScriptBody = ({
 
   return (
     <FlexColumn
-      sx={{
-        width: "100%",
-        height: "100%",
-        p: SPACING.lg,
-        gap: SPACING.sm,
-        bgcolor: theme.vars.palette.background.paper,
-        border: `1px solid ${isEditing ? theme.vars.palette.primary.main : theme.vars.palette.divider}`,
-        borderRadius: BORDER_RADIUS.md,
-        overflow: "hidden",
-        boxSizing: "border-box"
-      }}
+      sx={{ bgcolor: theme.vars.palette.background.paper, border: `1px solid ${isEditing ? theme.vars.palette.primary.main : theme.vars.palette.divider}` }} className="nt-web-linked-node-view-ed4ccc-sx-1"
     >
-      <FlexRow sx={{ alignItems: "center", justifyContent: "space-between", gap: SPACING.sm }}>
+      <FlexRow align="center" justify="space-between" gap={SPACING.sm}>
         <Text size="normal" weight={600} lineClamp={1}>
           {script?.name || item.title || "Script"}
         </Text>
         {isEditing ? (
-          <FlexRow data-stage-interactive="drag select" sx={{ gap: SPACING.xs }}>
+          <FlexRow data-stage-interactive="drag select" gap={SPACING.xs}>
             <ToolbarIconButton
               icon={<CheckIcon />}
               tooltip="Save script"
@@ -1065,14 +948,14 @@ const LinkedScriptBody = ({
       ) : isEditing ? (
         <FlexColumn
           data-stage-interactive="drag select wheel keys"
-          sx={{ gap: SPACING.sm, overflowY: "auto", flex: 1, minHeight: 0 }}
+          className="nt-web-linked-node-view-ed4ccc-sx-14"
         >
           {draftSections.map((section, sectionIdx) => {
             const lineOffset = draftSections
               .slice(0, sectionIdx)
               .reduce((sum, prev) => sum + prev.lines.length, 0);
             return (
-            <FlexColumn key={section.id} sx={{ gap: SPACING.xs }}>
+            <FlexColumn key={section.id} gap={SPACING.xs}>
               {section.title && (
                 <Caption color="secondary" size="small">
                   {section.title}
@@ -1084,9 +967,9 @@ const LinkedScriptBody = ({
                   ? speakerNameById.get(line.speakerId)
                   : undefined;
                 return (
-                  <FlexRow key={line.id} sx={{ alignItems: "center", gap: SPACING.xs }}>
+                  <FlexRow key={line.id} align="center" gap={SPACING.xs}>
                     {speakerName && (
-                      <Caption color="secondary" sx={{ flexShrink: 0 }}>
+                      <Caption color="secondary" className="nt-web-linked-node-view-ed4ccc-sx-15">
                         {`${speakerName}:`}
                       </Caption>
                     )}
@@ -1145,7 +1028,7 @@ const LinkedScriptBody = ({
       ) : previewRows.length === 0 ? (
         <Caption color="secondary">(Empty script)</Caption>
       ) : (
-        <FlexColumn sx={{ gap: SPACING.xs, overflow: "hidden", flex: 1 }}>
+        <FlexColumn className="nt-web-linked-node-view-ed4ccc-sx-16">
           {previewRows.slice(0, 6).map((row) => (
             <React.Fragment key={row.id}>
               {row.sectionTitle && sections.length > 1 && (
@@ -1183,17 +1066,7 @@ const LinkedWorkflowBody = ({
 
   return (
     <FlexColumn
-      sx={{
-        width: "100%",
-        height: "100%",
-        p: SPACING.lg,
-        gap: SPACING.sm,
-        bgcolor: theme.vars.palette.background.paper,
-        border: `1px solid ${theme.vars.palette.divider}`,
-        borderRadius: BORDER_RADIUS.md,
-        overflow: "hidden",
-        boxSizing: "border-box"
-      }}
+      sx={{ bgcolor: theme.vars.palette.background.paper, border: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-linked-node-view-ed4ccc-sx-1"
     >
       <Text size="normal" weight={600} lineClamp={1}>
         {workflow?.name || item.title || "Workflow"}
@@ -1296,20 +1169,9 @@ const LinkedNodeViewInner = ({ id, data, selected }: CanvasNodeProps): React.Rea
   };
 
   return (
-    <Box sx={{ position: "relative", width: "100%", height: "100%" }}>
+    <Box className="nt-web-linked-node-view-ed4ccc-sx-17">
       <Box
-        sx={{
-          width: "100%",
-          height: "100%",
-          overflow: "hidden",
-          borderRadius: BORDER_RADIUS.md,
-          outline: picked ? `3px solid ${theme.vars.palette.success.main}` : "none",
-          outlineOffset: 3,
-          opacity: setAside ? 0.32 : 1,
-          filter: setAside ? "grayscale(0.9)" : "none",
-          transition: MOTION.all,
-          ...reducedMotion({ transition: MOTION.none })
-        }}
+        sx={{ outline: picked ? `3px solid ${theme.vars.palette.success.main}` : "none", outlineOffset: 3, opacity: setAside ? 0.32 : 1, filter: setAside ? "grayscale(0.9)" : "none" }} className="nt-web-linked-node-view-ed4ccc-sx-18"
       >
         {body()}
       </Box>
@@ -1317,19 +1179,7 @@ const LinkedNodeViewInner = ({ id, data, selected }: CanvasNodeProps): React.Rea
       {/* Live link badge (hidden while editing inline so Save/Cancel stay clear) */}
       {!editing && (
       <FlexRow
-        sx={{
-          position: "absolute",
-          top: SPACING.sm,
-          right: SPACING.sm,
-          alignItems: "center",
-          gap: SPACING.micro,
-          px: SPACING.sm,
-          py: SPACING.micro,
-          borderRadius: BORDER_RADIUS.pill,
-          bgcolor: `rgb(${theme.vars.palette.background.defaultChannel} / 0.78)`,
-          color: theme.vars.palette.text.secondary,
-          pointerEvents: selected ? "auto" : "none"
-        }}
+        sx={{ bgcolor: `rgb(${theme.vars.palette.background.defaultChannel} / 0.78)`, color: theme.vars.palette.text.secondary, pointerEvents: selected ? "auto" : "none" }} className="nt-web-linked-node-view-ed4ccc-sx-19"
       >
         <LinkIcon size="xs" />
         <Text size="smaller" color="inherit">
@@ -1352,16 +1202,7 @@ const LinkedNodeViewInner = ({ id, data, selected }: CanvasNodeProps): React.Rea
 
       {(picked || setAside) && (
         <Box
-          sx={{
-            position: "absolute",
-            top: SPACING.sm,
-            left: SPACING.sm,
-            px: SPACING.sm,
-            py: SPACING.micro,
-            borderRadius: BORDER_RADIUS.pill,
-            bgcolor: picked ? theme.vars.palette.success.main : theme.vars.palette.background.paper,
-            color: picked ? theme.vars.palette.success.contrastText : theme.vars.palette.text.primary
-          }}
+          sx={{ bgcolor: picked ? theme.vars.palette.success.main : theme.vars.palette.background.paper, color: picked ? theme.vars.palette.success.contrastText : theme.vars.palette.text.primary }} className="nt-web-linked-node-view-ed4ccc-sx-20"
         >
           <Text size="smaller" weight={600} color="inherit">
             {picked ? "Picked" : "Set aside"}
@@ -1371,15 +1212,7 @@ const LinkedNodeViewInner = ({ id, data, selected }: CanvasNodeProps): React.Rea
 
       <FlexColumn
         data-stage-interactive="drag select keys"
-        sx={{
-          position: "absolute",
-          top: "100%",
-          left: 0,
-          right: 0,
-          pt: SPACING.sm,
-          gap: SPACING.micro,
-          opacity: setAside ? 0.5 : 1
-        }}
+        sx={{ opacity: setAside ? 0.5 : 1 }} className="nt-web-linked-node-view-ed4ccc-sx-21"
       >
         <InlineEditableText
           value={liveTitle}

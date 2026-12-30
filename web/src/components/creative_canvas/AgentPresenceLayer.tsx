@@ -30,6 +30,7 @@ import {
   getSpacingPx,
   reducedMotion
 } from "../ui_primitives";
+import "./AgentPresenceLayer.css";
 
 const GHOST_SIZE = { width: 300, height: 200 };
 /** Screen space the composer dock covers, so "in view" means visible. */
@@ -53,15 +54,6 @@ const ringCss = css({
   borderRadius: BORDER_RADIUS.md,
   animation: `${pulse} ${MOTION.pulse} infinite`,
   ...reducedMotion({ animation: "none" })
-});
-
-const cursorCss = css({
-  position: "absolute",
-  top: 0,
-  left: 0,
-  pointerEvents: "none",
-  transition: `transform ${MOTION.slow}`,
-  ...reducedMotion({ transition: MOTION.none })
 });
 
 const isVisualPrediction = (capability: string): boolean =>
@@ -261,19 +253,9 @@ const AgentPresenceLabel = ({
   const theme = useTheme();
   return (
     <FlexRow
-      sx={{
-        alignItems: "center",
-        maxWidth: LABEL_MAX_WIDTH,
-        px: SPACING.md,
-        py: SPACING.xs,
-        borderRadius: BORDER_RADIUS.pill,
-        bgcolor: needsInput ? theme.vars.palette.warning.main : theme.vars.palette.primary.main,
-        color: needsInput
+      sx={{ maxWidth: LABEL_MAX_WIDTH, bgcolor: needsInput ? theme.vars.palette.warning.main : theme.vars.palette.primary.main, color: needsInput
           ? theme.vars.palette.warning.contrastText
-          : theme.vars.palette.primary.contrastText,
-        boxShadow: theme.shadows[4],
-        whiteSpace: "nowrap"
-      }}
+          : theme.vars.palette.primary.contrastText, boxShadow: theme.shadows[4] }} className="nt-web-agent-presence-layer-aff575-sx-1"
     >
       <Text size="smaller" weight={600} color="inherit" lineClamp={1}>
         {headline}
@@ -320,21 +302,10 @@ const AgentPresenceCanvasActive = ({
         <Box
           key={index}
           aria-hidden
-          sx={{
-            position: "absolute",
-            left: ghost.x,
-            top: ghost.y,
-            width: ghost.width,
-            height: ghost.height,
-            overflow: "hidden",
-            pointerEvents: "none",
-            borderRadius: BORDER_RADIUS.sm,
-            border: `1px dashed ${agentColor}`,
-            bgcolor: theme.vars.palette.background.paper
-          }}
+          sx={{ left: ghost.x, top: ghost.y, width: ghost.width, height: ghost.height, border: `1px dashed ${agentColor}`, bgcolor: theme.vars.palette.background.paper }} className="nt-web-agent-presence-layer-aff575-sx-2"
         >
           <MagicGenerationFill borderRadius={BORDER_RADIUS.sm} />
-          <Box sx={{ position: "absolute", left: getSpacingPx(SPACING.lg), bottom: getSpacingPx(SPACING.md) }}>
+          <Box className="nt-web-agent-presence-layer-aff575-sx-3">
             <Text size="smaller" color="secondary">
               <ShimmerText>{index < data.predictionCount ? "Generating…" : "Placing…"}</ShimmerText>
             </Text>
@@ -344,21 +315,16 @@ const AgentPresenceCanvasActive = ({
       {!data.outside && (
         <div
           aria-hidden
-          css={cursorCss}
+          className="nt-web-agent-presence-layer-aff575-cursor-css"
           style={{ transform: `translate(${data.tip.x}px, ${data.tip.y}px)`, zIndex: Z_INDEX.sticky }}
         >
           {/* Counter-scaled, so the cursor stays readable at any zoom. */}
           <div style={{ transform: `scale(${inverse})`, transformOrigin: "0 0" }}>
             <NearMeIcon
-              sx={{ display: "block", fontSize: ICON_SIZE, color: agentColor, transform: "scaleX(-1)" }}
+              sx={{ fontSize: ICON_SIZE, color: agentColor }} className="nt-web-agent-presence-layer-aff575-sx-4"
             />
             <Box
-              sx={{
-                width: "max-content",
-                ml: SPACING.lg,
-                // Near the right edge the label hangs to the left instead.
-                transform: labelFlips ? "translateX(-100%)" : "none"
-              }}
+              sx={{ transform: labelFlips ? "translateX(-100%)" : "none" }} className="nt-web-agent-presence-layer-aff575-sx-5"
             >
               <AgentPresenceLabel needsInput={data.needsInput} headline={data.headline} />
             </Box>

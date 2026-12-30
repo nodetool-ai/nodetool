@@ -3,17 +3,7 @@ import React, { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import { RocketLaunchOutlinedIcon } from "@nodetool-ai/ui/icons";
-import {
-  Caption,
-  FlexColumn,
-  FlexRow,
-  Text,
-  ToggleGroup,
-  ToggleOption,
-  BORDER_RADIUS,
-  SPACING,
-  ICON_SIZE
-} from "../../ui_primitives";
+import { Caption, FlexColumn, FlexRow, Text, ToggleGroup, ToggleOption, SPACING } from "../../ui_primitives";
 import { useShallow } from "zustand/react/shallow";
 import type { UnifiedModel } from "../../../stores/ApiTypes";
 import { useHfCacheStatusStore } from "../../../stores/HfCacheStatusStore";
@@ -35,6 +25,7 @@ import {
   type OnboardingCapability,
   type OnboardingModel
 } from "./onboardingCatalog";
+import "./ModelOnboarding.css";
 
 interface ModelOnboardingProps {
   /** Kicks off a real download through the shared download store. */
@@ -147,25 +138,13 @@ const ModelOnboarding: React.FC<ModelOnboardingProps> = ({ onDownload }) => {
   return (
     <FlexColumn
       gap={SPACING.lg}
-      sx={{
-        flex: 1,
-        minHeight: 0,
-        overflowY: "auto",
-        pb: SPACING.xl,
-        pr: SPACING.xs
-      }}
+      className="nt-web-model-onboarding-4bc208-sx-1"
     >
       <FlexRow gap={SPACING.sm} align="center">
         <FlexRow
           align="center"
           justify="center"
-          sx={{
-            width: 40,
-            height: 40,
-            borderRadius: BORDER_RADIUS.md,
-            backgroundColor: `rgba(${theme.vars.palette.primary.mainChannel} / 0.12)`,
-            color: theme.vars.palette.primary.main
-          }}
+          sx={{ backgroundColor: `rgba(${theme.vars.palette.primary.mainChannel} / 0.12)`, color: theme.vars.palette.primary.main }} className="nt-web-model-onboarding-4bc208-sx-2"
         >
           <RocketLaunchOutlinedIcon size="lg" />
         </FlexRow>
@@ -173,7 +152,7 @@ const ModelOnboarding: React.FC<ModelOnboardingProps> = ({ onDownload }) => {
           <Text size="big" weight={600}>
             {t("i18n-next33.models.getStarted")}
           </Text>
-          <Caption sx={{ opacity: 0.7 }}>
+          <Caption className="nt-web-model-onboarding-4bc208-sx-3">
             {t("i18n-next33.models.intro")}
           </Caption>
         </FlexColumn>
@@ -188,7 +167,7 @@ const ModelOnboarding: React.FC<ModelOnboardingProps> = ({ onDownload }) => {
           <Text size="big" weight={600}>
             {t("i18n-next33.models.recommended")}
           </Text>
-          <Caption sx={{ opacity: 0.7 }}>
+          <Caption className="nt-web-model-onboarding-4bc208-sx-3">
             {t("i18n-next33.models.recommendedDescription")}
           </Caption>
         </FlexColumn>
@@ -218,7 +197,7 @@ const ModelOnboarding: React.FC<ModelOnboardingProps> = ({ onDownload }) => {
           <FlexColumn
             key={group.capability}
             gap={SPACING.xs}
-            sx={{ mt: SPACING.xs }}
+            className="nt-web-model-onboarding-4bc208-sx-4"
           >
             <Text size="small" weight={600} color="secondary">
               {t(`i18n-next33.models.capabilities.${group.capability}`)}

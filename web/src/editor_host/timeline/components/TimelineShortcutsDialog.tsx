@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * TimelineShortcutsDialog — a reference sheet for every timeline keyboard
  * shortcut, grouped by task, with the keyboard-layout switch at the top.
@@ -11,23 +10,10 @@
  */
 import React, { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 
-import {
-  Dialog,
-  FlexColumn,
-  FlexRow,
-  ShortcutHint,
-  Text,
-  Caption,
-  ToggleGroup,
-  ToggleOption,
-  SPACING,
-  TYPOGRAPHY,
-  getSpacingPx
-} from "../../../components/ui_primitives";
+import { Dialog, FlexColumn, FlexRow, ShortcutHint, Text, Caption, ToggleGroup, ToggleOption, SPACING, TYPOGRAPHY } from "../../../components/ui_primitives";
 import { useSettingsStore } from "../../../stores/SettingsStore";
 import {
   bindingKeys,
@@ -37,6 +23,7 @@ import {
   type TimelineAction,
   type TimelineKeyboardPreset
 } from "@nodetool-ai/timeline-editor/tracks";
+import "./TimelineShortcutsDialog.css";
 
 export interface Row {
   /** The action whose bindings fill the key column, or fixed keys for a
@@ -273,10 +260,6 @@ export const TIMELINE_SHORTCUT_GROUPS: readonly Group[] = [
   }
 ];
 
-const groupStyles = css({
-  minWidth: 0
-});
-
 const rowSx = (theme: Theme) => ({
   py: SPACING.xs,
   borderBottom: `1px solid ${theme.vars.palette.divider}`,
@@ -307,10 +290,10 @@ const ShortcutRow: React.FC<{ row: Row; preset: TimelineKeyboardPreset }> = ({
       gap={SPACING.lg}
       sx={rowSx}
     >
-      <Text size="small" sx={{ minWidth: 0 }}>
+      <Text size="small" className="nt-web-timeline-shortcuts-dialog-4ae47d-sx-1">
         {t(`i18n-next59.shortcuts.rows.${row.action ?? row.translationKey}`, { defaultValue: row.label })}
       </Text>
-      <FlexRow align="center" gap={SPACING.xs} sx={{ flexShrink: 0 }}>
+      <FlexRow align="center" gap={SPACING.xs} className="nt-web-timeline-shortcuts-dialog-4ae47d-sx-2">
         {combos.map((keys, i) => (
           <React.Fragment key={keys.join("+")}>
             {i > 0 && <Caption color="secondary">{t("i18n-next59.shortcuts.or")}</Caption>}
@@ -354,7 +337,7 @@ export const TimelineShortcutsDialog: React.FC<TimelineShortcutsDialogProps> =
         maxWidth="md"
         fullWidth
       >
-        <FlexRow align="center" gap={SPACING.xs} sx={{ pb: SPACING.xs }}>
+        <FlexRow align="center" gap={SPACING.xs} className="nt-web-timeline-shortcuts-dialog-4ae47d-sx-3">
           <Caption sx={groupTitleSx}>{t("i18n-next59.shortcuts.layout")}</Caption>
           <ToggleGroup
             value={preset}
@@ -371,16 +354,10 @@ export const TimelineShortcutsDialog: React.FC<TimelineShortcutsDialogProps> =
           </ToggleGroup>
         </FlexRow>
         <div
-          css={css({
-            display: "grid",
-            gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-            gap: getSpacingPx(SPACING.xl),
-            paddingTop: getSpacingPx(SPACING.sm),
-            [theme.breakpoints.down("sm")]: { gridTemplateColumns: "1fr" }
-          })}
+          className="nt-web-timeline-shortcuts-dialog-4ae47d-inline-1"
         >
           {TIMELINE_SHORTCUT_GROUPS.map((group) => (
-            <FlexColumn key={group.title} gap={SPACING.micro} css={groupStyles}>
+            <FlexColumn key={group.title} gap={SPACING.micro} className="nt-web-timeline-shortcuts-dialog-4ae47d-group-styles">
               <Caption sx={groupTitleSx}>{t(`i18n-next59.shortcuts.groups.${group.title}`, { defaultValue: group.title })}</Caption>
               {group.rows.map((row) => (
                 <ShortcutRow key={row.label} row={row} preset={preset} />
@@ -392,11 +369,7 @@ export const TimelineShortcutsDialog: React.FC<TimelineShortcutsDialogProps> =
           justify="center"
           align="center"
           gap={SPACING.micro}
-          sx={{
-            pt: SPACING.md,
-            mt: SPACING.xs,
-            borderTop: `1px solid ${theme.vars.palette.divider}`
-          }}
+          sx={{ borderTop: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-timeline-shortcuts-dialog-4ae47d-sx-4"
         >
           <Caption color="secondary">{t("i18n-next59.shortcuts.press")}</Caption>
           <ShortcutHint shortcut={["?"]} />

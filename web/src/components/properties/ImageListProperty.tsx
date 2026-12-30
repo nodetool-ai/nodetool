@@ -27,6 +27,7 @@ import { useIsConnectedSelector } from "../../hooks/nodes/useIsConnected";
 import { useOptionalNodes } from "../../contexts/NodeContext";
 import { mediaRefFromAsset } from "../../utils/mediaRef";
 import { ListImageThumb } from "./PropertyListThumb";
+import "./ImageListProperty.css";
 
 interface ImageItem {
   uri: string;
@@ -422,15 +423,7 @@ const ImageListProperty = (props: PropertyProps<ImageItem[] | null>) => {
           </div>
         ) : (
           <div
-            css={css({
-              color: theme.vars.palette.text.disabled,
-              fontSize: "var(--fontSizeSmall)",
-              textAlign: "center",
-              padding: `${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.md)}`,
-              outline: `1px dashed ${theme.vars.palette.c_overlay_strong}`,
-              borderRadius: BORDER_RADIUS.md,
-              margin: `${theme.spacing(SPACING.sm)} 0`
-            })}
+            className="nt-web-image-list-property-e9d8b5-inline-1"
           >
             {t("image.awaitingUpstream")}
           </div>

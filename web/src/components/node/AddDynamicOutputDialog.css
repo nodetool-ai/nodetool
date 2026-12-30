@@ -1,0 +1,10 @@
+@layer nt.editors {
+  .nt-web-add-dynamic-output-dialog-2fb63b-sx-1 {
+    flex: 1;
+  }
+
+  .nt-web-add-dynamic-output-dialog-2fb63b-sx-2 {
+    width: 140px;
+    flex-shrink: 0;
+  }
+}

@@ -21,24 +21,7 @@ import type { BoardRenderContext, Shot } from "@nodetool-ai/protocol";
 import { isAspectRatio } from "@nodetool-ai/protocol";
 
 import ErrorBanner from "../../components/support/ErrorBanner";
-import {
-  Box,
-  Card,
-  Caption,
-  FlexColumn,
-  FlexRow,
-  MagicGenerationFill,
-  ProgressBar,
-  ResponsiveImage,
-  Text,
-  VideoPlayer,
-  BORDER_RADIUS,
-  SPACING,
-  MOTION,
-  reducedMotion,
-  runningGradientAnimation,
-  runningGradientBackground
-} from "../../components/ui_primitives";
+import { Box, Card, Caption, FlexColumn, FlexRow, MagicGenerationFill, ProgressBar, ResponsiveImage, Text, VideoPlayer, SPACING, MOTION, runningGradientAnimation, runningGradientBackground } from "../../components/ui_primitives";
 import { colorForType } from "../../config/data_types";
 import { useStoryboardCrossEditorSlots } from "./storyboardCrossEditorContext";
 import ShotActions, { shotPreviewClip } from "./ShotActions";
@@ -51,6 +34,7 @@ import { useStoryboardViewStore } from "./StoryboardViewStore";
 import { useGenerateShot } from "./useGenerateShot";
 import { useResolvedMedia } from "../../hooks/useResolvedMediaUri";
 import { formatDuration } from "../../utils/formatUtils";
+import "./ShotCard.css";
 
 interface ShotCardProps {
   boardId: string;
@@ -358,7 +342,7 @@ const ShotCardInner: React.FC<ShotCardProps> = ({
       onClick={handleSelect}
       onDoubleClick={handleDoubleClick}
       onKeyDown={handleKeyDown}
-      className="shot-card"
+      className="shot-card nt-web-shot-card-a823b7-sx-1"
       aria-label={shotName}
       aria-pressed={onSelect ? !!selected : undefined}
       data-shot-id={shot.id}
@@ -372,25 +356,18 @@ const ShotCardInner: React.FC<ShotCardProps> = ({
       onDragOver={draggable ? handleDragOver : undefined}
       onDragEnd={draggable ? onDragEnd : undefined}
       onDrop={draggable ? handleDrop : undefined}
-      sx={{
-        overflow: "hidden",
-        position: "relative",
-        borderRadius: BORDER_RADIUS.lg,
-        borderColor:
+      sx={{ borderColor:
           dropTarget || selected
             ? "primary.main"
             : isGenerating
               ? CLIP_COLOR
-              : "divider",
-        boxShadow: dropTarget
+              : "divider", boxShadow: dropTarget
           ? `0 0 0 2px ${theme.vars.palette.primary.main}`
           : isGenerating
             ? `0 0 0 1px ${CLIP_COLOR}`
             : selected
               ? `0 0 0 1px ${theme.vars.palette.primary.main}`
-              : undefined,
-        cursor: draggable ? "grab" : undefined
-      }}
+              : undefined, cursor: draggable ? "grab" : undefined }}
     >
       <FlexColumn
         className="shot-card-media"
@@ -439,13 +416,13 @@ const ShotCardInner: React.FC<ShotCardProps> = ({
             showSkeleton
             alt={shotName}
             fit="cover"
-            sx={{ height: "100%" }}
+            className="nt-web-shot-card-a823b7-sx-2"
           />
         ) : (
           <Caption
             color="muted"
             role={stillRendering ? "status" : undefined}
-            sx={{ textAlign: "center", p: SPACING.md }}
+            className="nt-web-shot-card-a823b7-sx-3"
           >
             {stillRendering
               ? t("screens4_15.storyboard.shotCard.renderingStill")
@@ -457,20 +434,7 @@ const ShotCardInner: React.FC<ShotCardProps> = ({
           <Box
             data-testid="still-render-gradient"
             aria-hidden
-            sx={{
-              position: "absolute",
-              inset: 0,
-              p: SPACING.xs,
-              borderRadius: BORDER_RADIUS.lg,
-              pointerEvents: "none",
-              background: runningGradientBackground(STILL_RENDER_COLORS),
-              WebkitMask:
-                "linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0)",
-              WebkitMaskComposite: "xor",
-              maskComposite: "exclude",
-              animation: `${runningGradientAnimation} ${MOTION.pulse} infinite`,
-              ...reducedMotion({ animation: "none" })
-            }}
+            sx={{ background: runningGradientBackground(STILL_RENDER_COLORS), animation: `${runningGradientAnimation} ${MOTION.pulse} infinite` }} className="nt-web-shot-card-a823b7-sx-4"
           />
         )}
         <ShotActions
@@ -485,14 +449,10 @@ const ShotCardInner: React.FC<ShotCardProps> = ({
           shot={shot}
           renderContext={shotRenderContext}
           hideCovered={inRenderedSceneClip}
-          sx={{
-            position: "absolute",
-            right: SPACING.md,
-            bottom: previewClip ? SPACING.xxxl : SPACING.md
-          }}
+          sx={{ bottom: previewClip ? SPACING.xxxl : SPACING.md }} className="nt-web-shot-card-a823b7-sx-5"
         />
         {isGenerating && (
-          <Box sx={{ position: "absolute", left: 0, right: 0, bottom: 0 }}>
+          <Box className="nt-web-shot-card-a823b7-sx-6">
             <ProgressBar
               value={progress ?? 0}
               progressVariant={
@@ -507,7 +467,7 @@ const ShotCardInner: React.FC<ShotCardProps> = ({
         )}
       </FlexColumn>
 
-      <FlexColumn gap={SPACING.xs} sx={{ p: SPACING.lg, minWidth: 0 }}>
+      <FlexColumn gap={SPACING.xs} className="nt-web-shot-card-a823b7-sx-7">
         <FlexRow align="center" gap={SPACING.xs} wrap>
           <Caption color="secondary">
             {caption ??
@@ -537,13 +497,7 @@ const ShotCardInner: React.FC<ShotCardProps> = ({
         </FlexRow>
         <Text
           size="small"
-          sx={{
-            display: "-webkit-box",
-            WebkitBoxOrient: "vertical",
-            WebkitLineClamp: 2,
-            overflow: "hidden",
-            minHeight: "2.7em"
-          }}
+          className="nt-web-shot-card-a823b7-sx-8"
         >
           {shot.action.trim() || t("screens4_15.storyboard.shotCard.noAction")}
         </Text>
@@ -552,7 +506,7 @@ const ShotCardInner: React.FC<ShotCardProps> = ({
       {failed && (
         <ErrorBanner
           data-testid="shot-render-error"
-          sx={{ m: SPACING.lg, minWidth: 0 }}
+          className="nt-web-shot-card-a823b7-sx-9"
           onRetry={readOnly ? undefined : handleRetry}
           retryLabel={t("screens4_15.storyboard.shotCard.retry")}
           report={{

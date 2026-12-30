@@ -19,6 +19,7 @@ import {
   SPACING,
   Text
 } from "../ui_primitives";
+import "./ProjectFolderMigrationDialog.css";
 
 interface ProjectFolderMigrationDialogProps {
   readonly open: boolean;
@@ -39,13 +40,13 @@ const PlanCounts = ({ plan }: { readonly plan: ProjectFolderMigrationPlan }) => 
     { key: "timelines", label: t("projectFolder.migration.planTimelines"), value: plan.timelines }
   ].filter((row) => row.value > 0);
   return (
-    <FlexColumn component="dl" gap={SPACING.xs} sx={{ m: 0 }}>
+    <FlexColumn component="dl" gap={SPACING.xs} className="nt-web-project-folder-migration-dialog-e0bbbe-sx-1">
       {rows.map((row) => (
         <FlexRow key={row.key} justify="space-between" gap={SPACING.md}>
           <Text component="dt" size="small">
             {row.label}
           </Text>
-          <Text component="dd" size="small" weight={600} sx={{ m: 0 }}>
+          <Text component="dd" size="small" weight={600} className="nt-web-project-folder-migration-dialog-e0bbbe-sx-1">
             {row.value}
           </Text>
         </FlexRow>
@@ -64,21 +65,21 @@ const ExtraWorkspaces = ({ plan }: { readonly plan: ProjectFolderMigrationPlan }
     <AlertBanner severity="warning" title={t("projectFolder.migration.extraTitle")}>
       <FlexColumn gap={SPACING.sm}>
         <Text size="small">{t("projectFolder.migration.extraBody")}</Text>
-        <FlexColumn component="ul" gap={SPACING.xs} sx={{ m: 0, pl: SPACING.lg }}>
+        <FlexColumn component="ul" gap={SPACING.xs} className="nt-web-project-folder-migration-dialog-e0bbbe-sx-2">
           {plan.extra_workspaces.map((entry) => (
             <Text key={entry.project_id} component="li" size="small">
               {t("projectFolder.migration.extraKeeps", {
                 project: entry.project_name,
                 folder: entry.kept.name || entry.kept.path
               })}
-              <FlexColumn component="ul" gap={SPACING.micro} sx={{ m: 0, pl: SPACING.lg }}>
+              <FlexColumn component="ul" gap={SPACING.micro} className="nt-web-project-folder-migration-dialog-e0bbbe-sx-2">
                 {entry.hidden.map((hidden) => (
                   <Text
                     key={hidden.id}
                     component="li"
                     size="small"
                     color="secondary"
-                    sx={{ overflowWrap: "anywhere" }}
+                    className="nt-web-project-folder-migration-dialog-e0bbbe-sx-3"
                   >
                     {t("projectFolder.migration.extraHidden", {
                       folder: hidden.name ? `${hidden.name} (${hidden.path})` : hidden.path
@@ -169,7 +170,7 @@ const ProjectFolderMigrationDialog = ({
                   <Text
                     size="small"
                     family="secondary"
-                    sx={{ overflowWrap: "anywhere", flex: 1, minWidth: 0 }}
+                    className="nt-web-project-folder-migration-dialog-e0bbbe-sx-4"
                   >
                     {data.location.path}
                   </Text>

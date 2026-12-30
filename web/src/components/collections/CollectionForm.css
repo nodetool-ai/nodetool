@@ -1,0 +1,20 @@
+@layer nt.editors {
+  .nt-web-collection-form-f0d7fc-sx-1 {
+    flex: 1;
+    min-width: 180px;
+  }
+
+  .nt-web-collection-form-f0d7fc-sx-2 {
+    flex: 1;
+    min-width: 200px;
+  }
+
+  .nt-web-collection-form-f0d7fc-sx-3 {
+    align-self: flex-end;
+    margin-bottom: var(--nt-space-micro);
+  }
+
+  .nt-web-collection-form-f0d7fc-sx-4 {
+    margin-top: var(--nt-space-lg);
+  }
+}

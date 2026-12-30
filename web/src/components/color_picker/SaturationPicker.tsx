@@ -1,39 +1,7 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import React, { useRef, useEffect, useCallback, useMemo, memo } from "react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
+import React, { useRef, useEffect, useCallback, memo } from "react";
 import { hsbToRgb, rgbToHex } from "../../utils/colorConversion";
 
-import { BORDER_RADIUS } from "../ui_primitives";
-const styles = (theme: Theme) =>
-  css({
-    "&": {
-      position: "relative",
-      width: "100%",
-      aspectRatio: "1",
-      borderRadius: BORDER_RADIUS.lg,
-      cursor: "crosshair",
-      overflow: "hidden",
-      border: `1px solid ${theme.vars.palette.divider}`
-    },
-    ".picker-canvas": {
-      width: "100%",
-      height: "100%",
-      display: "block"
-    },
-    ".picker-cursor": {
-      position: "absolute",
-      width: "16px",
-      height: "16px",
-      borderRadius: BORDER_RADIUS.circle,
-      border: "2px solid white",
-      boxShadow: "0 0 0 1px rgba(0,0,0,0.3), 0 2px 4px rgba(0,0,0,0.3)",
-      transform: "translate(-50%, -50%)",
-      pointerEvents: "none"
-    }
-  });
-
+import "./SaturationPicker.css";
 interface SaturationPickerProps {
   hue: number; // 0-360
   saturation: number; // 0-100
@@ -47,8 +15,6 @@ const SaturationPicker = memo(function SaturationPicker({
   brightness,
   onChange
 }: SaturationPickerProps) {
-  const theme = useTheme();
-  const pickerStyles = useMemo(() => styles(theme), [theme]);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
   const isDragging = useRef(false);
@@ -190,7 +156,7 @@ const SaturationPicker = memo(function SaturationPicker({
   return (
     <div
       ref={containerRef}
-      css={pickerStyles}
+      className="nt-web-saturation-picker-4029ef-styles"
       onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}
       onMouseUp={handleMouseUp}

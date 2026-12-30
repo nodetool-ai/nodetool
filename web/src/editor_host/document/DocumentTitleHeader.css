@@ -1,0 +1,13 @@
+@layer nt.editors {
+  .nt-web-document-title-header-d2e653-sx-1 {
+    flex-shrink: 0;
+    width: 100%;
+    box-sizing: border-box;
+    padding: var(--nt-space-md) var(--nt-space-xl) var(--nt-space-sm);
+  }
+
+  .nt-web-document-title-header-d2e653-sx-2 {
+    display: block;
+    padding: var(--nt-space-xs) var(--nt-space-sm) 0;
+  }
+}

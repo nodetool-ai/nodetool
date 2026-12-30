@@ -1,5 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import React, { memo, useMemo } from "react";
 
 import type { NodeMetadata } from "../../../stores/ApiTypes";
@@ -9,29 +7,9 @@ import { NodeInputs } from "../../node/NodeInputs";
 import { NodeOutputs } from "../../node/NodeOutputs";
 import OutputRenderer from "../../node/OutputRenderer";
 import NodeProgress from "../../node/NodeProgress";
+import "./ConstantSketchBody.css";
 
 export { CONSTANT_SKETCH_NODE_TYPE } from "./bespokeNodeTypes";
-
-const bodyStyles = () =>
-  css({
-    "&.constant-sketch-body": {
-      position: "relative",
-      minHeight: 0
-    },
-    ".constant-sketch-body__preview": {
-      flex: "1 1 auto",
-      minHeight: 0,
-      width: "100%"
-    },
-    ".constant-sketch-body__fields": {
-      flex: "0 0 auto",
-      width: "100%",
-      ".input-property": {
-        marginTop: 0,
-        marginBottom: 0
-      }
-    }
-  });
 
 interface ConstantSketchBodyProps {
   id: string;
@@ -52,7 +30,6 @@ const ConstantSketchBody: React.FC<ConstantSketchBodyProps> = ({
   status,
   isOutputNode
 }) => {
-  const styles = useMemo(() => bodyStyles(), []);
   const value = data.properties?.value;
   const valueProperty = useMemo(
     () => nodeMetadata.properties?.find((property) => property.name === "value"),
@@ -65,8 +42,8 @@ const ConstantSketchBody: React.FC<ConstantSketchBodyProps> = ({
 
   return (
     <FlexColumn
-      css={styles}
-      className="constant-sketch-body"
+     
+      className="constant-sketch-body nt-web-constant-sketch-body-5540a5-body-styles"
       data-bespoke-body="ConstantSketch"
       fullWidth
       fullHeight

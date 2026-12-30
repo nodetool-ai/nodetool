@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import { KeyRoundedIcon } from "@nodetool-ai/ui/icons";
 import { AlertBanner, EditorButton, SPACING } from "../../ui_primitives";
+import "./ModeProviderSetupBanner.css";
 
 interface ModeProviderSetupBannerProps {
   reason: string;
@@ -31,18 +32,12 @@ const ModeProviderSetupBanner: React.FC<ModeProviderSetupBannerProps> = ({
           color="primary"
           size="small"
           onClick={onConnect}
-          sx={{ whiteSpace: "nowrap" }}
+          className="nt-web-mode-provider-setup-banner-f64e39-sx-2"
         >
           {t("i18n-next18.chat.composer.connectProvider")}
         </EditorButton>
       }
-      sx={{
-        mx: 1,
-        mb: 0.5,
-        alignItems: "center",
-        // A phone has no room for the button beside the reason: the button
-        // drops to its own line instead of wrapping word by word.
-        [theme.breakpoints.down("sm")]: {
+      sx={{ [theme.breakpoints.down("sm")]: {
           flexWrap: "wrap",
           "& .MuiAlert-message": { flex: "1 1 0", minWidth: 0 },
           "& .MuiAlert-action": {
@@ -52,8 +47,7 @@ const ModeProviderSetupBanner: React.FC<ModeProviderSetupBannerProps> = ({
             pt: 0,
             pb: SPACING.xs
           }
-        }
-      }}
+        } }} className="nt-web-mode-provider-setup-banner-f64e39-sx-1"
     >
       {reason}
     </AlertBanner>

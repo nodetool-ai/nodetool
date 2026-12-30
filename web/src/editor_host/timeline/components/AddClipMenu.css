@@ -1,0 +1,49 @@
+@layer nt.editors {
+  .nt-web-add-clip-menu-35b60a-sx-1 {
+    padding-block: var(--nt-space-lg);
+  }
+
+  .nt-web-add-clip-menu-35b60a-sx-2 {
+    color: var(--nt-color-text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    max-width: 100%;
+  }
+
+  .nt-web-add-clip-menu-35b60a-sx-3 {
+    flex: 1;
+  }
+
+  .nt-web-add-clip-menu-35b60a-sx-4 {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-add-clip-menu-35b60a-sx-5 {
+    color: var(--nt-color-text-disabled);
+    text-align: right;
+    font-size: var(--nt-font-size-caption);
+  }
+
+  .nt-web-add-clip-menu-35b60a-sx-6 {
+    color: var(--nt-color-text-disabled);
+    text-align: center;
+    font-size: var(--nt-font-size-caption);
+  }
+}
+
+@layer nt.editors {
+  .nt-web-add-clip-menu-35b60a-menu-styles {
+    width: min(360px, calc(100vw - 32px));
+    padding: var(--nt-space-xs);
+  }
+
+  .nt-web-add-clip-menu-35b60a-workflow-item-styles {
+    padding: var(--nt-space-xs) var(--nt-space-xs);
+    border-radius: var(--nt-radius-xs);
+    cursor: pointer;
+  }
+  .nt-web-add-clip-menu-35b60a-workflow-item-styles:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+}

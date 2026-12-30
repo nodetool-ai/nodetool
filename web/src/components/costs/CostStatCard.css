@@ -1,0 +1,8 @@
+@layer nt.editors {
+  .nt-web-cost-stat-card-e1e52f-sx-1 {
+    width: 11px;
+    height: 11px;
+    border-radius: var(--nt-radius-sm);
+    flex-shrink: 0;
+  }
+}

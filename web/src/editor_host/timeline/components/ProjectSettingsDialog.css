@@ -1,0 +1,13 @@
+@layer nt.editors {
+  .nt-web-project-settings-dialog-32e8e4-sx-1 {
+    flex: 1;
+  }
+
+  .nt-web-project-settings-dialog-32e8e4-sx-2 {
+    flex: 2;
+  }
+
+  .nt-web-project-settings-dialog-32e8e4-sx-3 {
+    align-self: flex-start;
+  }
+}

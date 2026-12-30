@@ -31,6 +31,7 @@ import {
 } from "../../components/ui_primitives";
 import type { ResolvedMediaUrl } from "../../utils/resolveMediaUri";
 import { stillPixelSize } from "./svgStill";
+import "./ShotMaskPainter.css";
 
 interface ShotMaskPainterProps {
   /** The resolved URL of the still being masked. */
@@ -243,7 +244,7 @@ const ShotMaskPainterInner: React.FC<ShotMaskPainterProps> = ({
       confirmDisabled={!ready}
     >
       <FlexColumn gap={SPACING.md} align="center">
-        <FlexRow align="center" gap={SPACING.md} wrap sx={{ alignSelf: "stretch" }}>
+        <FlexRow align="center" gap={SPACING.md} wrap className="nt-web-shot-mask-painter-d375ca-sx-1">
           <ToggleGroup
             exclusive
             size="small"
@@ -271,7 +272,7 @@ const ShotMaskPainterInner: React.FC<ShotMaskPainterProps> = ({
             </Caption>
             <Slider
               density="compact"
-              sx={{ width: "8rem" }}
+              className="nt-web-shot-mask-painter-d375ca-sx-2"
               value={brush}
               min={MIN_BRUSH}
               max={MAX_BRUSH}
@@ -294,7 +295,7 @@ const ShotMaskPainterInner: React.FC<ShotMaskPainterProps> = ({
             alt={t("screens4_18.storyboard.shotMaskPainter.stillAlt")}
             crossOrigin="anonymous"
             onLoad={handleImageLoad}
-            sx={{ maxWidth: "100%", maxHeight: "65vh", display: "block" }}
+            className="nt-web-shot-mask-painter-d375ca-sx-3"
           />
           <Box
             component="canvas"

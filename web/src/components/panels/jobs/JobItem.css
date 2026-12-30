@@ -1,0 +1,56 @@
+@layer nt.editors {
+  .nt-web-job-item-12176c-sx-1 {
+    flex: 0 0 auto;
+    border-radius: var(--nt-radius-lg);
+    transition: all var(--nt-motion-normal) ease;
+  }
+
+  .nt-web-job-item-12176c-sx-2 {
+    flex: 0 0 auto;
+    border-radius: var(--nt-radius-lg);
+    overflow: hidden;
+    border: 1px solid;
+    border-color: var(--nt-color-divider);
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-web-job-item-12176c-sx-3 {
+    padding-inline: var(--nt-space-micro);
+  }
+
+  .nt-web-job-item-12176c-sx-4 {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .nt-web-job-item-12176c-sx-5 {
+    min-width: 0;
+  }
+
+  .nt-web-job-item-12176c-sx-6 {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow-x: auto;
+  }
+
+  .nt-web-job-item-12176c-sx-7 {
+    flex: 0 0 auto;
+    color: var(--nt-color-text-secondary);
+  }
+  .nt-web-job-item-12176c-sx-7:hover {
+    color: var(--nt-color-error);
+  }
+
+  .nt-web-job-item-12176c-sx-8 {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-job-item-12176c-sx-1 {
+      transition: none;
+    }
+  }
+}

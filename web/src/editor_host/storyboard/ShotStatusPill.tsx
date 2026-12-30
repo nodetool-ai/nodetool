@@ -104,6 +104,7 @@ interface ShotStatusPillProps {
    * lifecycle alone.
    */
   renderContext?: BoardRenderContext | null;
+  className?: string;
   sx?: SxProps<Theme>;
   /** A scene clip bracket under the card already says the shot is covered. */
   hideCovered?: boolean;
@@ -112,6 +113,7 @@ interface ShotStatusPillProps {
 const ShotStatusPillInner = ({
   shot,
   renderContext,
+  className,
   sx,
   hideCovered
 }: ShotStatusPillProps) => {
@@ -152,6 +154,7 @@ const ShotStatusPillInner = ({
       tone={pill.tone}
       accent={CLIP_COLOR}
       data-testid="shot-status-pill"
+      className={className}
       sx={{ ...sx, border: "none" }}
     >
       {label}

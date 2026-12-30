@@ -24,6 +24,7 @@ import { ImportedLayerPanel } from "./ImportedLayerPanel";
 import { PaintedLayerPanel } from "@nodetool-ai/sketch-editor/controls";
 import { VectorLayerPanel } from "./VectorLayerPanel";
 import { DirectGenLayerPanel } from "./DirectGenLayerPanel";
+import "./SketchInspector.css";
 
 const SketchInspectorInner: React.FC = () => {
   const theme = useTheme();
@@ -76,19 +77,8 @@ const SketchInspectorInner: React.FC = () => {
 
   return (
     <ScrollArea
-      className="sketch-inspector"
-      sx={{
-        // Fills the dock panel, whose width the user sets.
-        width: "100%",
-        flex: 1,
-        minHeight: 0,
-        // Recessed, darker well for the generate/inspect content so previews
-        // and generated output read against a near-black surface (darker than
-        // the surrounding `paper` panel).
-        backgroundColor: theme.vars.palette.background.default,
-        borderTop: `1px solid ${theme.vars.palette.divider}`,
-        borderLeft: `1px solid ${theme.vars.palette.divider}`
-      }}
+      className="sketch-inspector nt-web-sketch-inspector-47699e-sx-1"
+      sx={{ backgroundColor: theme.vars.palette.background.default, borderTop: `1px solid ${theme.vars.palette.divider}`, borderLeft: `1px solid ${theme.vars.palette.divider}` }}
     >
       {body}
     </ScrollArea>

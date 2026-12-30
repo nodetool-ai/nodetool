@@ -1,0 +1,15 @@
+@layer nt.editors {
+  .nt-web-layer-actions-3ca7d1-actions-row-styles {
+    padding: var(--nt-space-micro) var(--nt-space-xs);
+    gap: var(--nt-space-micro);
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .nt-web-layer-actions-3ca7d1-section-label-styles {
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-secondary);
+    user-select: none;
+    padding-right: var(--nt-space-micro);
+  }
+}

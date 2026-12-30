@@ -1,0 +1,108 @@
+@layer nt.editors {
+  .nt-web-workflow-steps-widget-70753b-sx-1 {
+    position: absolute;
+    inset: 0;
+    border-radius: var(--nt-radius-circle);
+    background-color: var(--nt-color-primary);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-workflow-steps-widget-70753b-sx-1 {
+      animation: none;
+      opacity: 0;
+    }
+  }
+
+  .nt-web-workflow-steps-widget-70753b-sx-2 {
+    display: grid;
+    place-items: center;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-workflow-steps-widget-70753b-sx-2 {
+      animation: none;
+    }
+  }
+
+  .nt-web-workflow-steps-widget-70753b-sx-3 {
+    font-size: inherit;
+    transform: scale(1.4);
+  }
+
+  .nt-web-workflow-steps-widget-70753b-sx-4 {
+    font-size: inherit;
+    transform: scale(1.3);
+  }
+
+  .nt-web-workflow-steps-widget-70753b-sx-5 {
+    position: relative;
+  }
+
+  .nt-web-workflow-steps-widget-70753b-sx-6 {
+    position: absolute;
+    inset: 0;
+    transform-origin: top;
+    transition: transform var(--nt-motion-slow) ease;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-workflow-steps-widget-70753b-sx-6 {
+      transition: none;
+    }
+  }
+
+  .nt-web-workflow-steps-widget-70753b-sx-7 {
+    list-style: none;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-workflow-steps-widget-70753b-sx-7 {
+      animation: none;
+    }
+  }
+
+  .nt-web-workflow-steps-widget-70753b-sx-8 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-workflow-steps-widget-70753b-sx-9 {
+    min-width: 0;
+    flex: 1;
+    transition: all var(--nt-motion-normal) ease;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-workflow-steps-widget-70753b-sx-9 {
+      transition: none;
+    }
+  }
+
+  .nt-web-workflow-steps-widget-70753b-sx-10 {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-workflow-steps-widget-70753b-sx-11 {
+    color: var(--nt-color-error);
+  }
+
+  .nt-web-workflow-steps-widget-70753b-sx-12 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-workflow-steps-widget-70753b-sx-13 {
+    flex: 1;
+  }
+
+  .nt-web-workflow-steps-widget-70753b-sx-14 {
+    height: 100%;
+    border-radius: var(--nt-radius-pill);
+    transform-origin: left;
+    transition: transform var(--nt-motion-slow) ease;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-workflow-steps-widget-70753b-sx-14 {
+      transition: none;
+    }
+  }
+
+  .nt-web-workflow-steps-widget-70753b-sx-15 {
+    margin: 0;
+    padding: 0;
+  }
+}

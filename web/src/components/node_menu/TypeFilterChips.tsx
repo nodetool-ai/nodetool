@@ -27,6 +27,7 @@ import useMetadataStore from "../../stores/MetadataStore";
 import useNodeMenuStore from "../../stores/NodeMenuStore";
 import { useNodeProviderFilter } from "../../hooks/useNodeProviderFilter";
 import { useShallow } from "zustand/react/shallow";
+import "./TypeFilterChips.css";
 
 interface TypeFilterChipsProps {
   selectedInputType: string;
@@ -445,30 +446,26 @@ const TypeFilterChips: React.FC<TypeFilterChipsProps> = memo(
           paperSx={{ overflow: "visible" }}
         >
           <Box
-            className="filter-menu-content"
-            sx={{ padding: getSpacingPx(SPACING.xl) }}
+            className="filter-menu-content nt-web-type-filter-chips-c26763-sx-1"
+           
           >
             <Box className="menu-header">
               <Text
                 size="smaller"
                 color="secondary"
-                sx={{
-                  marginBottom: getSpacingPx(SPACING.xl)
-                }}
+                className="nt-web-type-filter-chips-c26763-sx-2"
               >
               {t("typeFilters.description")}
               </Text>
             </Box>
 
             <Text
-              sx={{
-                marginBottom: getSpacingPx(SPACING.xs)
-              }}
+              className="nt-web-type-filter-chips-c26763-sx-3"
             >
               {t("typeFilters.inputType")}
             </Text>
             <Autocomplete<TypeOption, false, false, false>
-              className="filter-select"
+              className="filter-select nt-web-type-filter-chips-c26763-sx-2"
               disablePortal
               options={inputTypeOptions}
               value={selectedInputOption}
@@ -500,13 +497,11 @@ const TypeFilterChips: React.FC<TypeFilterChipsProps> = memo(
                   }
                 }
               }}
-              sx={{ marginBottom: getSpacingPx(SPACING.xl) }}
+             
             />
 
             <Text
-              sx={{
-                marginBottom: getSpacingPx(SPACING.xs)
-              }}
+              className="nt-web-type-filter-chips-c26763-sx-3"
             >
               {t("typeFilters.outputType")}
             </Text>

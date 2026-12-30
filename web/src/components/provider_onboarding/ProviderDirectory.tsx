@@ -3,19 +3,13 @@ import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import { ExpandMoreRoundedIcon } from "@nodetool-ai/ui/icons";
 
-import {
-  Caption,
-  EditorButton,
-  FlexColumn,
-  SearchInput,
-  BORDER_RADIUS,
-  SPACING
-} from "../ui_primitives";
+import { Caption, EditorButton, FlexColumn, SearchInput, SPACING } from "../ui_primitives";
 import ProviderOnboardingCard from "./ProviderOnboardingCard";
 import {
   matchesProviderQuery,
   type OnboardingProvider
 } from "./providerOnboardingCatalog";
+import "./ProviderDirectory.css";
 
 interface ProviderDirectoryProps {
   providers: OnboardingProvider[];
@@ -77,11 +71,7 @@ const ProviderDirectory: React.FC<ProviderDirectoryProps> = ({
       {note && <Caption size="small">{note}</Caption>}
       {matches.length > 0 ? (
         <FlexColumn
-          sx={{
-            border: `1px solid ${theme.vars.palette.divider}`,
-            borderRadius: BORDER_RADIUS.lg,
-            overflow: "hidden"
-          }}
+          sx={{ border: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-provider-directory-53a530-sx-1"
         >
           {matches.map((provider) => (
             <ProviderOnboardingCard

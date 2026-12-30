@@ -1,0 +1,22 @@
+@layer nt.editors {
+  .nt-web-idea-step-e0328c-sx-1 {
+    border: 1px solid;
+    border-color: var(--nt-color-divider);
+    border-radius: var(--nt-radius-md);
+  }
+
+  .nt-web-idea-step-e0328c-sx-2 {
+    margin: 0;
+    padding-left: 0;
+    list-style: none;
+  }
+  .nt-web-idea-step-e0328c-sx-2 li {
+    list-style: none;
+  }
+
+  .nt-web-idea-step-e0328c-sx-3 {
+    display: grid;
+    gap: var(--nt-space-xl);
+    align-items: start;
+  }
+}

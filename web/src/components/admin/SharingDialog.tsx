@@ -24,6 +24,7 @@ import {
   SectionHeader,
   TruncatedText
 } from "../ui_primitives";
+import "./SharingDialog.css";
 
 export interface SharingDialogProps {
   /** The person to review, or null when closed. */
@@ -50,7 +51,7 @@ const SharingDialog: React.FC<SharingDialogProps> = ({ userId, title, onClose })
   }, [userId]);
 
   const documentLine = (document: AdminSharedDocument) => (
-    <FlexColumn gap={GAP.none} sx={{ flex: 1, minWidth: 0 }}>
+    <FlexColumn gap={GAP.none} className="nt-web-sharing-dialog-657eb8-sx-1">
       <TruncatedText>{document.name ?? t("admin.sharing.untitled")}</TruncatedText>
       <Caption>{t(`admin.sharing.types.${document.type}`)}</Caption>
     </FlexColumn>
@@ -116,7 +117,7 @@ const SharingDialog: React.FC<SharingDialogProps> = ({ userId, title, onClose })
               align="center"
             >
               {documentLine(grant.document)}
-              <FlexColumn gap={GAP.none} sx={{ minWidth: 0 }}>
+              <FlexColumn gap={GAP.none} className="nt-web-sharing-dialog-657eb8-sx-2">
                 <TruncatedText>{personName(grant.person)}</TruncatedText>
                 <Caption>{roleText(grant.role)}</Caption>
               </FlexColumn>

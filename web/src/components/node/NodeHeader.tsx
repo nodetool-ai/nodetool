@@ -12,6 +12,7 @@ import { IconForType } from "../../config/IconForType";
 import { ListAltIcon, OpenInNewIcon as OpenInNew } from "@nodetool-ai/ui/icons";
 import { NodeLogsDialog } from "./NodeLogs";
 import { BORDER_RADIUS, Chip, FlexRow, Tooltip, ToolbarIconButton, MOTION, SPACING, getSpacingPx, ICON_SIZE } from "../ui_primitives";
+import "./NodeHeader.css";
 
 interface NodeHeaderProps {
   id: string;
@@ -308,15 +309,7 @@ const NodeHeaderImpl: React.FC<NodeHeaderProps> = ({
               e.stopPropagation();
               window.open(externalLink, "_blank", "noopener,noreferrer");
             }}
-            sx={{
-              padding: getSpacingPx(SPACING.micro),
-              marginLeft: getSpacingPx(SPACING.micro),
-              color: "text.disabled",
-              "&:hover": {
-                color: "primary.light",
-                backgroundColor: "var(--palette-c_overlay)"
-              }
-            }}
+            className="nt-web-node-header-4f6096-sx-1"
           >
             <OpenInNew size="sm" />
           </ToolbarIconButton>
@@ -334,7 +327,7 @@ const NodeHeaderImpl: React.FC<NodeHeaderProps> = ({
             title={t("i18n-next39.nodeEditor.header.logs", { count: logCount })}
             size="small"
             onClick={handleOpenLogsDialog}
-            sx={{ padding: getSpacingPx(SPACING.xs) }}
+            className="nt-web-node-header-4f6096-sx-2"
           >
             <ListAltIcon size="sm" />
           </ToolbarIconButton>

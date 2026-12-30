@@ -1,0 +1,16 @@
+@layer nt.editors {
+  .nt-web-asset-viewer-cefb2c-sx-1 {
+    z-index: var(--nt-z-tooltip);
+  }
+}
+
+@layer nt.editors {
+  .nt-web-asset-viewer-cefb2c-container-styles {
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    margin: 0;
+    position: relative;
+    pointer-events: none;
+  }
+}

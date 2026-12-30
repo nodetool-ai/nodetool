@@ -1,0 +1,11 @@
+@layer nt.editors {
+  .nt-web-example-app-surface-b6443e-sx-1 {
+    display: contents;
+  }
+
+  .nt-web-example-app-surface-b6443e-sx-2 {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+  }
+}

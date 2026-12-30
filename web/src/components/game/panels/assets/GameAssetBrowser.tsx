@@ -6,11 +6,12 @@ import { filterGameAssetCatalog, gameAssetCatalog, gameAssetSiblingRebinds, type
 import type { AnyGameDocumentOp } from "@nodetool-ai/game-runtime";
 
 import { trpc, trpcClient } from "../../../../trpc/client";
-import { AutoGrid, BORDER_RADIUS, Box, Caption, Chip, CONTROL, Dialog, Divider, EditorButton, FieldDensityContext, FlexColumn, FlexRow, getSpacingPx, InspectorFieldRow, InspectorSection, LoadingSpinner, ScrollArea, SearchInput, selectableRowStyles, selectableTileStyles, SelectField, SPACING, Text, TextArea, ToggleGroup, ToggleOption, ToolbarIconButton, TruncatedText, TYPOGRAPHY } from "../../../ui_primitives";
+import { AutoGrid, Box, Caption, Chip, CONTROL, Dialog, Divider, EditorButton, FieldDensityContext, FlexColumn, FlexRow, InspectorFieldRow, InspectorSection, LoadingSpinner, ScrollArea, SearchInput, selectableRowStyles, selectableTileStyles, SelectField, SPACING, Text, TextArea, ToggleGroup, ToggleOption, ToolbarIconButton, TruncatedText, TYPOGRAPHY } from "../../../ui_primitives";
 import ErrorBanner from "../../../support/ErrorBanner";
 import GameAssetThumbnail from "./GameAssetThumbnail";
 import { GAME_ASSET_KIND_FILTERS, candidatesForSlot, panelGenerationKind, shortDigest, type GameAssetBrowserTab,
   type GameAssetPanelGenerationKind, type GameAssetSource } from "./gameAssetBrowserModel";
+import "./GameAssetBrowser.css";
 
 export interface GameAssetBrowserProps {
   readonly gameId: string;
@@ -74,8 +75,8 @@ function ItemRow({ selected, onClick, ariaLabel, leading, label, meta }: {
       return onClick ? { ...selectableRowStyles(theme, { selected }), ...row } : row;
     }}>
     {leading}
-    <Box sx={{ ...TYPOGRAPHY.sans.label, flex: 1, minWidth: 0 }}><TruncatedText variant="inherit">{label}</TruncatedText></Box>
-    {meta && <FlexRow gap={SPACING.sm} align="center" sx={{ flexShrink: 0, color: "text.secondary", ...TYPOGRAPHY.sans.caption }}>
+    <Box className="nt-web-game-asset-browser-bbfffd-sx-1"><TruncatedText variant="inherit">{label}</TruncatedText></Box>
+    {meta && <FlexRow gap={SPACING.sm} align="center" className="nt-web-game-asset-browser-bbfffd-sx-2">
       {meta}
     </FlexRow>}
   </FlexRow>;
@@ -86,7 +87,7 @@ function ReferenceList({ references, onSelectEntity }: {
   readonly onSelectEntity: (sceneId: string, entityId: string) => void;
 }): ReactElement {
   const { t } = useTranslation();
-  if (references.length === 0) { return <Caption sx={{ px: SPACING.sm }}>{t("i18n-cont-game-06.assets.notUsed")}</Caption>; }
+  if (references.length === 0) { return <Caption className="nt-web-game-asset-browser-bbfffd-sx-3">{t("i18n-cont-game-06.assets.notUsed")}</Caption>; }
   return <FlexColumn gap={SPACING.none}>
     {references.map((reference) => {
       const { sceneId, entityId } = reference;
@@ -106,11 +107,11 @@ function DetailHeader({ preview, title, subtitle, badge }: {
   readonly subtitle: string;
   readonly badge?: ReactNode;
 }): ReactElement {
-  return <FlexRow gap={SPACING.md} align="center" sx={{ minWidth: 0 }}>
+  return <FlexRow gap={SPACING.md} align="center" className="nt-web-game-asset-browser-bbfffd-sx-4">
     {preview}
-    <FlexColumn gap={SPACING.micro} sx={{ minWidth: 0, flex: 1 }}>
-      <FlexRow gap={SPACING.sm} align="center" sx={{ minWidth: 0 }}>
-        <Text size="small" weight={600} truncate sx={{ minWidth: 0 }}>{title}</Text>
+    <FlexColumn gap={SPACING.micro} className="nt-web-game-asset-browser-bbfffd-sx-5">
+      <FlexRow gap={SPACING.sm} align="center" className="nt-web-game-asset-browser-bbfffd-sx-4">
+        <Text size="small" weight={600} truncate className="nt-web-game-asset-browser-bbfffd-sx-4">{title}</Text>
         {badge}
       </FlexRow>
       <Caption>{subtitle}</Caption>
@@ -119,8 +120,7 @@ function DetailHeader({ preview, title, subtitle, badge }: {
 }
 
 function KindIcon({ kind }: { readonly kind: "prefab" | "scene" }): ReactElement {
-  return <FlexRow align="center" justify="center" aria-hidden="true" sx={{ width: getSpacingPx(6), height: getSpacingPx(6), flexShrink: 0,
-    color: "text.secondary", "& svg": { fontSize: TYPOGRAPHY.sans.body.fontSize, "--nt-icon-size": TYPOGRAPHY.sans.body.fontSize } }}>
+  return <FlexRow align="center" justify="center" aria-hidden="true" sx={{ "& svg": { fontSize: TYPOGRAPHY.sans.body.fontSize, "--nt-icon-size": TYPOGRAPHY.sans.body.fontSize } }} className="nt-web-game-asset-browser-bbfffd-sx-6">
     {kind === "prefab" ? <AccountTreeOutlinedIcon /> : <LayersOutlinedIcon />}
   </FlexRow>;
 }
@@ -189,7 +189,7 @@ export default function GameAssetBrowser({ gameId, document, runServerEdit, onOp
   };
   const openAsset = (slot: string): void => { setTab("assets"); setSelectedSlot(slot); };
   const assetRows = (slots: readonly string[]): ReactElement => slots.length === 0
-    ? <Caption sx={{ px: SPACING.sm }}>{t("i18n-cont-game-06.assets.noAssets")}</Caption>
+    ? <Caption className="nt-web-game-asset-browser-bbfffd-sx-3">{t("i18n-cont-game-06.assets.noAssets")}</Caption>
     : <FlexColumn gap={SPACING.none}>{slots.map((slot) => <ItemRow key={slot} label={slot} leading={thumbnailOf(slot, "row")}
       meta={(() => { const entry = catalog.assets.find((candidate) => candidate.slot === slot); return entry ? kindName(entry.mediaKind) : null; })()}
       onClick={() => openAsset(slot)} ariaLabel={t("i18n-cont-game-06.assets.openAsset", { slot })} />)}</FlexColumn>;
@@ -206,18 +206,18 @@ export default function GameAssetBrowser({ gameId, document, runServerEdit, onOp
       })() : null;
     const verb = request?.source === "recorded" ? t("i18n-cont-game-06.assets.regenerate") : t("i18n-cont-game-06.assets.generate");
     return <>
-      <FlexColumn gap={SPACING.sm} sx={{ pb: SPACING.md }}>
+      <FlexColumn gap={SPACING.sm} className="nt-web-game-asset-browser-bbfffd-sx-7">
         <DetailHeader preview={thumbnailOf(entry.slot, "detail")} title={entry.slot}
           subtitle={t("i18n-cont-game-06.assets.assetSubtitle", { kind: kindName(entry.mediaKind), count: countLabel(t, "time", entry.usedBy.length, formatCount(entry.usedBy.length)) })} />
         <FlexColumn gap={SPACING.none}>
           <InspectorFieldRow label={t("i18n-cont-game-06.assets.digest")}>
-            <Box sx={{ ...TYPOGRAPHY.mono.label, color: "text.primary" }}>{shortDigest(entry.digest)}</Box>
+            <Box className="nt-web-game-asset-browser-bbfffd-sx-8">{shortDigest(entry.digest)}</Box>
           </InspectorFieldRow>
           {entry.siblingOf && <InspectorFieldRow label={t("i18n-cont-game-06.assets.frameOf")}>
             <ItemRow label={entry.siblingOf} onClick={() => setSelectedSlot(entry.siblingOf ?? null)} ariaLabel={t("i18n-cont-game-06.assets.openAsset", { slot: entry.siblingOf })} />
           </InspectorFieldRow>}
           {request?.prompt && <InspectorFieldRow label={t("i18n-cont-game-06.assets.prompt")}>
-            <Box sx={{ ...TYPOGRAPHY.sans.label, minWidth: 0 }}><TruncatedText variant="inherit">{request.prompt}</TruncatedText></Box>
+            <Box className="nt-web-game-asset-browser-bbfffd-sx-9"><TruncatedText variant="inherit">{request.prompt}</TruncatedText></Box>
           </InspectorFieldRow>}
         </FlexColumn>
         {!entry.siblingOf && <FlexRow gap={SPACING.xs}>
@@ -228,7 +228,7 @@ export default function GameAssetBrowser({ gameId, document, runServerEdit, onOp
               {t("i18n-cont-game-06.assets.askAssistantToGenerate")}
             </EditorButton>}
         </FlexRow>}
-        {rebinds && <FlexColumn gap={SPACING.xs} sx={{ p: SPACING.sm, borderRadius: BORDER_RADIUS.md, bgcolor: "action.hover" }}>
+        {rebinds && <FlexColumn gap={SPACING.xs} className="nt-web-game-asset-browser-bbfffd-sx-10">
           <Caption role="status" color="warning">{t("i18n-cont-game-06.assets.staleFrameBindings", { count: entry.staleSiblings.length, formattedCount: formatCount(entry.staleSiblings.length) })}</Caption>
           {rebinds.skipped.length > 0 && <Caption>{t("i18n-cont-game-06.assets.skippedFrames", { frames: rebinds.skipped.join(", ") })}</Caption>}
           {rebinds.ops.length > 0 && <FlexRow><EditorButton variant="outlined" size="small" disabled={busy} onClick={() => onOps([...rebinds.ops])}>
@@ -242,14 +242,14 @@ export default function GameAssetBrowser({ gameId, document, runServerEdit, onOp
         {serverLoading
           ? <LoadingSpinner size="small" text={t("i18n-cont-game-06.assets.loadingCandidates")} />
           : candidates.length === 0 || !workspaceId
-          ? <Caption sx={{ px: SPACING.sm }}>{t("i18n-cont-game-06.assets.noStagedFiles", { kind: kindPlural(entry.mediaKind) })}</Caption>
+          ? <Caption className="nt-web-game-asset-browser-bbfffd-sx-3">{t("i18n-cont-game-06.assets.noStagedFiles", { kind: kindPlural(entry.mediaKind) })}</Caption>
           : <FlexColumn gap={SPACING.none}>{candidates.map((candidate) => {
             const current = candidate.digest === entry.digest;
-            return <FlexRow key={candidate.digest} gap={SPACING.sm} align="center" sx={{ minHeight: CONTROL.height.md, px: SPACING.sm }}>
+            return <FlexRow key={candidate.digest} gap={SPACING.sm} align="center" className="nt-web-game-asset-browser-bbfffd-sx-11">
               <GameAssetThumbnail source={{ kind: "workspace", workspaceId, path: candidate.path }} mediaKind={candidate.media_kind}
                 digest={candidate.digest} label={t("i18n-cont-game-06.assets.candidate", { digest: shortDigest(candidate.digest) })} />
-              <FlexColumn sx={{ flex: 1, minWidth: 0 }}>
-                <Box sx={{ ...TYPOGRAPHY.sans.label, minWidth: 0 }}><TruncatedText variant="inherit">{candidate.prompt ?? shortDigest(candidate.digest)}</TruncatedText></Box>
+              <FlexColumn className="nt-web-game-asset-browser-bbfffd-sx-12">
+                <Box className="nt-web-game-asset-browser-bbfffd-sx-9"><TruncatedText variant="inherit">{candidate.prompt ?? shortDigest(candidate.digest)}</TruncatedText></Box>
                 <Caption>{candidate.slot ? t("i18n-cont-game-06.assets.madeFor", { slot: candidate.slot }) : t("i18n-cont-game-06.assets.unrecorded")} · {new Intl.DateTimeFormat(i18n.resolvedLanguage ?? i18n.language, { dateStyle: "medium", timeStyle: "short" }).format(new Date(candidate.modified_at))}</Caption>
               </FlexColumn>
               {current ? <Chip compact label={t("i18n-cont-game-06.assets.current")} />
@@ -264,7 +264,7 @@ export default function GameAssetBrowser({ gameId, document, runServerEdit, onOp
     ? selected && assetDetail(selected)
     : tab === "prefabs"
       ? prefab && <>
-        <FlexColumn gap={SPACING.sm} sx={{ pb: SPACING.md }}>
+        <FlexColumn gap={SPACING.sm} className="nt-web-game-asset-browser-bbfffd-sx-7">
           <DetailHeader preview={<KindIcon kind="prefab" />} title={prefab.id}
             subtitle={t("i18n-cont-game-06.assets.prefabSubtitle", { entities: countLabel(t, "entity", prefab.entityCount, formatCount(prefab.entityCount)), instances: countLabel(t, "instance", prefab.usedBy.length, formatCount(prefab.usedBy.length)) })} />
         </FlexColumn>
@@ -274,7 +274,7 @@ export default function GameAssetBrowser({ gameId, document, runServerEdit, onOp
         </InspectorSection>
       </>
       : scene && <>
-        <FlexColumn gap={SPACING.sm} sx={{ pb: SPACING.md }}>
+        <FlexColumn gap={SPACING.sm} className="nt-web-game-asset-browser-bbfffd-sx-7">
           <DetailHeader preview={<KindIcon kind="scene" />} title={scene.name} badge={scene.entry && <Chip compact label={t("i18n-cont-game-06.assets.entry")} />}
             subtitle={t("i18n-cont-game-06.assets.sceneSubtitle", { entities: countLabel(t, "entity", scene.entityCount, formatCount(scene.entityCount)), assets: countLabel(t, "asset", scene.assets.length, formatCount(scene.assets.length)) })} />
         </FlexColumn>
@@ -295,8 +295,8 @@ export default function GameAssetBrowser({ gameId, document, runServerEdit, onOp
         sx={(theme) => ({ ...selectableTileStyles(theme, { selected: entry.slot === selected?.slot }), minWidth: 0, p: SPACING.xs,
           bgcolor: "transparent", color: "text.primary", font: "inherit", textAlign: "left", cursor: "pointer" })}>
         {thumbnailOf(entry.slot, "tile")}
-        <FlexColumn sx={{ minWidth: 0, px: SPACING.micro }}>
-          <Box sx={{ ...TYPOGRAPHY.sans.label, minWidth: 0 }}><TruncatedText variant="inherit">{entry.slot}</TruncatedText></Box>
+        <FlexColumn className="nt-web-game-asset-browser-bbfffd-sx-13">
+          <Box className="nt-web-game-asset-browser-bbfffd-sx-9"><TruncatedText variant="inherit">{entry.slot}</TruncatedText></Box>
           <Caption color={entry.staleSiblings.length > 0 ? "warning" : undefined}>
             {entry.staleSiblings.length > 0 ? t("i18n-cont-game-06.assets.framesOutOfDate") : t("i18n-cont-game-06.assets.assetMeta", { kind: kindName(entry.mediaKind), count: formatCount(entry.usedBy.length) })}
           </Caption>
@@ -312,51 +312,47 @@ export default function GameAssetBrowser({ gameId, document, runServerEdit, onOp
   const grid = tab === "assets" && view === "grid";
 
   return <FieldDensityContext.Provider value="compact">
-    <FlexColumn fullHeight aria-label={t("i18n-cont-game-06.assets.browserAria")} sx={{ minHeight: 0, containerType: "inline-size", containerName: "asset-browser" }}>
+    <FlexColumn fullHeight aria-label={t("i18n-cont-game-06.assets.browserAria")} className="nt-web-game-asset-browser-bbfffd-sx-14">
       <FlexRow role="toolbar" aria-label={t("i18n-cont-game-06.assets.toolbarAria")} gap={SPACING.sm} align="center" wrap
-        sx={{ flexShrink: 0, minHeight: CONTROL.height.md, px: SPACING.sm, py: SPACING.micro, borderBottom: 1, borderColor: "divider" }}>
+        className="nt-web-game-asset-browser-bbfffd-sx-15">
         <ToggleGroup quiet exclusive size="small" aria-label={t("i18n-cont-game-06.assets.browse")} value={tab}
-          onChange={(_event, value: GameAssetBrowserTab | null) => { if (value) { setTab(value); } }} sx={{ flexShrink: 0 }}>
+          onChange={(_event, value: GameAssetBrowserTab | null) => { if (value) { setTab(value); } }} className="nt-web-game-asset-browser-bbfffd-sx-16">
           {TABS.map((value) => <ToggleOption key={value} value={value} aria-label={t("i18n-cont-game-06.assets.tabAria", { tab: tabLabels[value], formattedCount: formatCount(counts[value]) })}
-            sx={{ px: SPACING.sm, gap: SPACING.xs, ...TYPOGRAPHY.sans.label, textTransform: "none" }}>
-            {tabLabels[value]}<Box component="span" sx={{ ...TYPOGRAPHY.sans.caption, color: "text.secondary" }}>{counts[value]}</Box>
+            className="nt-web-game-asset-browser-bbfffd-sx-17">
+            {tabLabels[value]}<Box component="span" className="nt-web-game-asset-browser-bbfffd-sx-18">{counts[value]}</Box>
           </ToggleOption>)}
         </ToggleGroup>
         <Divider orientation="vertical" flexItem sx={{ [STACKED]: { display: "none" } }} />
-        <FlexRow gap={SPACING.sm} align="center" sx={{ flex: "1 1 auto", minWidth: 0, [STACKED]: { order: 2, flexBasis: "100%" } }}>
+        <FlexRow gap={SPACING.sm} align="center" sx={{ [STACKED]: { order: 2, flexBasis: "100%" } }} className="nt-web-game-asset-browser-bbfffd-sx-19">
           <SearchInput value={query} onChange={setQuery} placeholder={t("i18n-cont-game-06.assets.search")} ariaLabel={t("i18n-cont-game-06.assets.searchAssets")} size="small"
-            sx={{ flex: "1 1 auto", minWidth: 0 }} />
-          <Box sx={{ flexShrink: 0, width: getSpacingPx(30) }}>
+            className="nt-web-game-asset-browser-bbfffd-sx-19" />
+          <Box className="nt-web-game-asset-browser-bbfffd-sx-20">
             <SelectField label={t("i18n-cont-game-06.assets.type")} hideLabel size="small" value={kind} onChange={(value) => setKind(value as GameAssetMediaKind | "all")}
               options={[{ value: "all", label: t("i18n-cont-game-06.assets.allTypes") }, ...GAME_ASSET_KIND_FILTERS[dimension].map((value) => ({ value, label: kindPlural(value) }))]} />
           </Box>
         </FlexRow>
-        <FlexRow gap={SPACING.micro} align="center" sx={{ flexShrink: 0, [STACKED]: { order: 1, ml: "auto" } }}>
+        <FlexRow gap={SPACING.micro} align="center" sx={{ [STACKED]: { order: 1, ml: "auto" } }} className="nt-web-game-asset-browser-bbfffd-sx-16">
           <ToolbarIconButton icon={<ViewListOutlinedIcon fontSize="small" />} tooltip={t("i18n-cont-game-06.assets.listView")} ariaLabel={t("i18n-cont-game-06.assets.listView")}
             active={view === "list"} disabled={tab !== "assets"} onClick={() => setView("list")} />
           <ToolbarIconButton icon={<GridViewOutlinedIcon fontSize="small" />} tooltip={t("i18n-cont-game-06.assets.gridView")} ariaLabel={t("i18n-cont-game-06.assets.gridView")}
             active={view === "grid"} disabled={tab !== "assets"} onClick={() => setView("grid")} />
         </FlexRow>
       </FlexRow>
-      {error && <ErrorBanner sx={{ flexShrink: 0, mx: SPACING.md, my: SPACING.xs }}
+      {error && <ErrorBanner className="nt-web-game-asset-browser-bbfffd-sx-21"
         report={{ source: "panel-crash", summary: t("i18n-cont-game-06.assets.actionFailedSummary"), errorText: error }}>
         {error}
       </ErrorBanner>}
-      <FlexRow sx={{ flex: 1, minHeight: 0, alignItems: "stretch", [STACKED]: { flexDirection: "column" } }}>
-        <ScrollArea thin aria-label={t("i18n-cont-game-06.assets.listAria", { tab: tabLabels[tab] })} sx={{ flex: 1, minWidth: 0, minHeight: 0, p: SPACING.xs }}>
+      <FlexRow sx={{ [STACKED]: { flexDirection: "column" } }} className="nt-web-game-asset-browser-bbfffd-sx-22">
+        <ScrollArea thin aria-label={t("i18n-cont-game-06.assets.listAria", { tab: tabLabels[tab] })} className="nt-web-game-asset-browser-bbfffd-sx-23">
           {items.length === 0
-            ? <FlexColumn gap={SPACING.micro} align="center" sx={{ py: SPACING.lg, px: SPACING.md, textAlign: "center" }}>
+            ? <FlexColumn gap={SPACING.micro} align="center" className="nt-web-game-asset-browser-bbfffd-sx-24">
               <Text size="small" weight={500}>{filtering ? t("i18n-cont-game-06.assets.nothingMatches") : t(`i18n-cont-game-06.assets.empty.${tab}`)}</Text>
               {filtering && <Caption>{t("i18n-cont-game-06.assets.clearFilters")}</Caption>}
             </FlexColumn>
             : grid ? <AutoGrid minItemWidth={TILE_MIN_WIDTH} gap={SPACING.xs}>{items}</AutoGrid>
             : <FlexColumn gap={SPACING.none}>{items}</FlexColumn>}
         </ScrollArea>
-        {detail && <ScrollArea thin aria-label={t("i18n-cont-game-06.assets.detailsAria")} sx={{
-          flex: "0 0 42%", minWidth: getSpacingPx(70), maxWidth: getSpacingPx(110), minHeight: 0, px: SPACING.md, py: SPACING.md,
-          borderLeft: 1, borderColor: "divider",
-          [STACKED]: { flex: "0 1 auto", maxHeight: "50%", minWidth: 0, maxWidth: "none", borderLeft: 0, borderTop: 1 }
-        }}>
+        {detail && <ScrollArea thin aria-label={t("i18n-cont-game-06.assets.detailsAria")} sx={{ [STACKED]: { flex: "0 1 auto", maxHeight: "50%", minWidth: 0, maxWidth: "none", borderLeft: 0, borderTop: 1 } }} className="nt-web-game-asset-browser-bbfffd-sx-25">
           {detail}
         </ScrollArea>}
       </FlexRow>

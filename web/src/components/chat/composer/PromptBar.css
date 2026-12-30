@@ -1,0 +1,42 @@
+@layer nt.editors {
+  .nt-web-prompt-bar-ddb6ce-sx-1 {
+    font-weight: var(--nt-font-weight-semibold);
+    border-radius: var(--nt-radius-pill);
+    padding-inline: var(--nt-space-lg);
+    flex-shrink: 0;
+  }
+
+  .nt-web-prompt-bar-ddb6ce-sx-2 {
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    font-family: var(--nt-font-sans);
+    line-height: 1.35;
+    flex-shrink: 0;
+    height: var(--nt-control-height-lg);
+    border-radius: var(--nt-radius-pill);
+    padding-inline: var(--nt-space-md);
+  }
+
+  .nt-web-prompt-bar-ddb6ce-sx-3 {
+    padding-inline: var(--nt-space-xs);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-prompt-bar-ddb6ce-sx-4 {
+    margin-left: auto;
+    background: none;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    color: var(--nt-color-primary);
+  }
+
+  .nt-web-prompt-bar-ddb6ce-sx-5 {
+    margin-left: 0;
+    background: none;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    color: var(--nt-color-error);
+  }
+}

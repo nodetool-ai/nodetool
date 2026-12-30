@@ -1,0 +1,24 @@
+@layer nt.editors {
+  .nt-web-preview-image-grid-4491a3-sx-1 {
+    padding: var(--nt-space-micro);
+  }
+
+  .nt-web-preview-image-grid-4491a3-sx-2 {
+    font-size: var(--nt-font-size-label);
+    color: grey.400;
+    margin-left: var(--nt-space-xs);
+  }
+
+  .nt-web-preview-image-grid-4491a3-sx-3 {
+    width: 90vw;
+    height: 90vh;
+    position: relative;
+  }
+
+  .nt-web-preview-image-grid-4491a3-sx-4 {
+    position: absolute;
+    top: var(--nt-space-md);
+    right: var(--nt-space-md);
+    z-index: var(--nt-z-dropdown);
+  }
+}

@@ -22,6 +22,7 @@ import type {
 } from "./useModelCompatibility";
 import type { UnifiedModel } from "../../../stores/ApiTypes";
 import { VerifiedRoundedIcon, CheckCircleOutlineRoundedIcon, TerminalRoundedIcon } from "@nodetool-ai/ui/icons";
+import "./ModelCompatibilityDialog.css";
 
 const fadeIn = keyframes`
   from { opacity: 0; transform: translateY(8px); }
@@ -138,7 +139,7 @@ const NodeList: React.FC<{
   }
 
   return (
-    <FlexColumn className="node-list" sx={{ p: 0 }}>
+    <FlexColumn className="node-list" padding={0}>
       {items.map((node, index) => (
         <FlexColumn
           key={node.nodeType}
@@ -224,17 +225,8 @@ const ModelCompatibilityDialog: React.FC<ModelCompatibilityDialogProps> = ({
       <div css={styles(theme)}>
         <FlexColumn gap={SPACING.lg}>
           <Caption
-            className="model-id"
-            sx={{
-              alignSelf: "flex-start",
-              fontFamily: "var(--fontFamilyMono)",
-              color: "text.secondary",
-              background: theme.vars.palette.action.hover,
-              px: SPACING.xs,
-              py: SPACING.micro,
-              borderRadius: BORDER_RADIUS.xs,
-              border: `1px solid ${theme.vars.palette.divider}`
-            }}
+            className="model-id nt-web-model-compatibility-dialog-9a993b-sx-1"
+            sx={{ fontFamily: "var(--fontFamilyMono)", background: theme.vars.palette.action.hover, border: `1px solid ${theme.vars.palette.divider}` }}
           >
             {model.repo_id || model.name}
           </Caption>
@@ -249,9 +241,9 @@ const ModelCompatibilityDialog: React.FC<ModelCompatibilityDialogProps> = ({
               <FlexRow gap={SPACING.xs} align="center">
                 <VerifiedRoundedIcon
                   fontSize="small"
-                  sx={{ color: "primary.main" }}
+                  className="nt-web-model-compatibility-dialog-9a993b-sx-2"
                 />
-                <Text size="small" weight={600} sx={{ color: "primary.main" }}>
+                <Text size="small" weight={600} className="nt-web-model-compatibility-dialog-9a993b-sx-2">
                   {t("i18n-next29.compatibility.recommendedNodes")}
                 </Text>
               </FlexRow>
@@ -267,9 +259,9 @@ const ModelCompatibilityDialog: React.FC<ModelCompatibilityDialogProps> = ({
           </FlexColumn>
 
           <FlexColumn
-            className="compatibility-section"
+            className="compatibility-section nt-web-model-compatibility-dialog-9a993b-sx-3"
             gap={SPACING.xs}
-            sx={{ mb: SPACING.none }}
+           
           >
             <FlexRow
               justify="space-between"
@@ -280,7 +272,7 @@ const ModelCompatibilityDialog: React.FC<ModelCompatibilityDialogProps> = ({
               <FlexRow gap={SPACING.xs} align="center">
                 <CheckCircleOutlineRoundedIcon
                   fontSize="small"
-                  sx={{ color: "text.secondary" }}
+                  className="nt-web-model-compatibility-dialog-9a993b-sx-4"
                 />
                 <Text size="small" weight={600}>
                   {t("i18n-next29.compatibility.compatibleNodes")}

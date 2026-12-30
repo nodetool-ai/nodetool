@@ -1,0 +1,18 @@
+@layer nt.editors {
+  .nt-web-shortcuts-searchable-list-5b3384-sx-1 {
+    position: sticky;
+    top: 0;
+    z-index: var(--nt-z-dropdown);
+    margin-bottom: var(--nt-space-md);
+    background-color: var(--nt-color-surface);
+    flex-shrink: 0;
+  }
+
+  .nt-web-shortcuts-searchable-list-5b3384-sx-2 {
+    margin-bottom: var(--nt-space-lg);
+  }
+
+  .nt-web-shortcuts-searchable-list-5b3384-sx-3 {
+    min-width: 200px;
+  }
+}

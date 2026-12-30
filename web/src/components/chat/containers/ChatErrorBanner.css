@@ -1,0 +1,15 @@
+@layer nt.editors {
+  .nt-web-chat-error-banner-54753f-sx-1 {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .nt-web-chat-error-banner-54753f-sx-2 {
+    min-width: 0;
+  }
+
+  .nt-web-chat-error-banner-54753f-sx-3 {
+    overflow-wrap: anywhere;
+  }
+}

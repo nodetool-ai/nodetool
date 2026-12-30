@@ -1,23 +1,9 @@
-/** @jsxImportSource @emotion/react */
-import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useGlobalCombo } from "../../../stores/KeyPressedStore";
-import { css } from "@emotion/react";
 import { FileDownloadOutlinedIcon, LayersOutlinedIcon, FileUploadOutlinedIcon, SaveOutlinedIcon, AddPhotoAlternateOutlinedIcon } from "@nodetool-ai/ui/icons";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
-import {
-  ConflictBanner,
-  EditorButton,
-  EditorMenuItem,
-  EmptyState,
-  FlexColumn,
-  ListItemIcon,
-  ListItemText,
-  LoadingSpinner,
-  Z_INDEX
-} from "../../../components/ui_primitives";
+import { ConflictBanner, EditorButton, EditorMenuItem, EmptyState, FlexColumn, ListItemIcon, ListItemText, LoadingSpinner } from "../../../components/ui_primitives";
 import type { DocumentBarRender } from "../../../components/ui_primitives";
 import { useDocumentConflicts } from "../../../hooks/useDocumentConflicts";
 import SketchEditor, { type SketchEditorHandle } from "./SketchEditor";
@@ -37,17 +23,7 @@ import {
 } from "../../../stores/WorkspaceTabsStore";
 import { useSaveSketchDocument } from "../hooks/useSaveSketchDocument";
 import { useSaveSketchAsAsset } from "../hooks/useSaveSketchAsAsset";
-
-const containerStyles = (theme: Theme) =>
-  css({
-    // The conflict banner and the guided-flow overlay both position against
-    // this box, so it has to be the containing block.
-    position: "relative",
-    width: "100%",
-    height: "100%",
-    overflow: "hidden",
-    backgroundColor: theme.vars.palette.background.default
-  });
+import "./StandaloneSketchEditor.css";
 
 const centered = { flex: 1, width: "100%", height: "100%" } as const;
 
@@ -106,15 +82,7 @@ const ConflictBannerHost: React.FC<{ documentId: string }> = ({ documentId }) =>
       conflicts={conflicts.items}
       onAccept={conflicts.accept}
       onDiscard={conflicts.discard}
-      sx={{
-        position: "absolute",
-        top: 16,
-        left: 16,
-        right: 16,
-        zIndex: Z_INDEX.sticky,
-        maxWidth: 640,
-        margin: "0 auto"
-      }}
+      className="nt-web-standalone-sketch-editor-3077c6-sx-1"
     />
   );
 };
@@ -130,9 +98,7 @@ const StandaloneSketchEditorBody: React.FC<StandaloneSketchEditorProps> = memo(
     suspendKeyboardShortcuts = false,
     readOnly = false
   }) {
-    const theme = useTheme();
     const { t } = useTranslation();
-    const styles = useMemo(() => containerStyles(theme), [theme]);
     const editorRef = useRef<SketchEditorHandle | null>(null);
     const { save, saving } = useSaveSketchDocument();
     const { saveAsAsset, saving: savingAsAsset } = useSaveSketchAsAsset();
@@ -311,7 +277,7 @@ const StandaloneSketchEditorBody: React.FC<StandaloneSketchEditorProps> = memo(
     }
 
     return (
-      <div className="sketch-editor-page" css={styles}>
+      <div className="sketch-editor-page nt-web-standalone-sketch-editor-3077c6-container-styles">
         <ConflictBannerHost documentId={documentId} />
         {overlay}
         <SketchEditor

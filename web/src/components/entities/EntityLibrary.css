@@ -1,0 +1,34 @@
+@layer nt.editors {
+  .nt-web-entity-library-c97f0b-sx-1 {
+    width: 100%;
+  }
+  @media (max-width: 599.95px) {
+    .nt-web-entity-library-c97f0b-sx-1 {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--nt-space-md);
+    }
+  }
+
+  .nt-web-entity-library-c97f0b-sx-2 {
+    align-self: flex-start;
+    margin-left: var(--nt-space-xl);
+    margin-top: var(--nt-space-md);
+  }
+
+  .nt-web-entity-library-c97f0b-sx-3 {
+    min-width: 0;
+  }
+
+  .nt-web-entity-library-c97f0b-sx-4 {
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .nt-web-entity-library-c97f0b-sx-4::-webkit-scrollbar {
+    display: none;
+  }
+  .nt-web-entity-library-c97f0b-sx-4 > * {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+}

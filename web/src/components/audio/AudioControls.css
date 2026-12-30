@@ -1,0 +1,24 @@
+@layer nt.editors {
+  .nt-web-audio-controls-894717-sx-1 {
+    row-gap: var(--nt-space-micro);
+  }
+
+  .nt-web-audio-controls-894717-sx-2 {
+    border-radius: var(--nt-radius-circle);
+    background-color: var(--nt-color-primary);
+    color: var(--nt-color-primary-contrast);
+  }
+  .nt-web-audio-controls-894717-sx-2:hover {
+    background-color: primary.dark;
+    color: var(--nt-color-primary-contrast);
+  }
+
+  .nt-web-audio-controls-894717-sx-3 {
+    flex: 1 1 0;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-audio-controls-894717-sx-4 {
+    flex-grow: 1;
+  }
+}

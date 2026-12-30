@@ -37,28 +37,7 @@ import {
 import { plannedCodeStepProblems } from "@nodetool-ai/node-sdk/code-analysis";
 import type { ResolvedWorkflowStep } from "@nodetool-ai/protocol";
 
-import {
-  AlertBanner,
-  Autocomplete,
-  Box,
-  Caption,
-  CONTROL,
-  EditorButton,
-  FieldDensityContext,
-  FlexColumn,
-  FlexRow,
-  GAP,
-  LoadingSpinner,
-  MOTION,
-  SPACING,
-  Text,
-  TextArea,
-  TextInput,
-  TextLink,
-  ThinkingIndicator,
-  ToolbarIconButton,
-  reducedMotion
-} from "../../ui_primitives";
+import { AlertBanner, Autocomplete, Box, Caption, EditorButton, FieldDensityContext, FlexColumn, FlexRow, GAP, LoadingSpinner, Text, TextArea, TextInput, TextLink, ThinkingIndicator, ToolbarIconButton } from "../../ui_primitives";
 import type { AutocompleteOption } from "../../ui_primitives";
 import useMetadataStore from "../../../stores/MetadataStore";
 import { openProviderOnboarding } from "../../../stores/ProviderOnboardingStore";
@@ -67,6 +46,7 @@ import { PlanReview, PlanReviewHeading } from "../PlanReview";
 import { REVIEW_BLOCK, REVIEW_CONTENT_WIDTH } from "../reviewStyles";
 import type { PlanReviewSection } from "../PlanReview";
 import { MODEL_ROLE_ONBOARDING } from "./modelRoles";
+import "./ReviewStep.css";
 
 export interface WorkflowReviewStepProps {
   plan: WorkflowSetupPlan;
@@ -297,12 +277,12 @@ const ReviewStepInternal: React.FC<WorkflowReviewStepProps> = ({
       <FlexColumn
         ref={rootRef}
         gap={GAP.spacious}
-        sx={{ width: "100%", maxWidth: REVIEW_CONTENT_WIDTH }}
+        sx={{ maxWidth: REVIEW_CONTENT_WIDTH }} className="nt-web-review-step-073d21-sx-1"
       >
         {/* Re-plan replaces the whole plan, so it sits with the plan's heading,
           not under the last section. */}
         <FlexRow gap={GAP.normal} align="flex-start" justify="space-between">
-          <FlexColumn gap={GAP.tight} sx={{ minWidth: 0 }}>
+          <FlexColumn gap={GAP.tight} className="nt-web-review-step-073d21-sx-2">
             <Text size="big" component="h2">
               {t("pass3_14.workflowSetup.review.title")}
             </Text>
@@ -315,7 +295,7 @@ const ReviewStepInternal: React.FC<WorkflowReviewStepProps> = ({
               variant="outlined"
               onClick={onReplan}
               loading={replanPending}
-              sx={{ flexShrink: 0 }}
+              className="nt-web-review-step-073d21-sx-3"
             >
               {t("pass3_14.workflowSetup.review.replan")}
             </EditorButton>
@@ -421,12 +401,7 @@ const ReviewStepInternal: React.FC<WorkflowReviewStepProps> = ({
           <FlexColumn
             gap={GAP.normal}
             component="ol"
-            sx={{
-              listStyle: "none",
-              m: 0,
-              p: 0,
-              "& li": { listStyle: "none" }
-            }}
+            className="nt-web-review-step-073d21-sx-4"
           >
             {resolved.steps.map((entry, index) => (
               <Box component="li" key={entry.step.id} sx={REVIEW_BLOCK}>
@@ -459,16 +434,7 @@ const ReviewStepInternal: React.FC<WorkflowReviewStepProps> = ({
               startIcon={<AddIcon />}
               onClick={addStep}
               disabled={replanPending}
-              sx={{
-                borderStyle: "dashed",
-                justifyContent: "flex-start",
-                color: "text.secondary",
-                borderColor: "divider",
-                "&:hover": {
-                  borderStyle: "dashed",
-                  borderColor: "text.disabled"
-                }
-              }}
+              className="nt-web-review-step-073d21-sx-5"
             >
               {t("pass3_14.workflowSetup.review.addStep")}
             </EditorButton>
@@ -535,33 +501,25 @@ const StepRow: React.FC<StepRowProps> = ({
       <FlexRow
         align="center"
         justify="center"
-        sx={{
-          flexShrink: 0,
-          width: CONTROL.height.xs,
-          height: CONTROL.height.sm
-        }}
+        className="nt-web-review-step-073d21-sx-6"
       >
         <Text
           size="normal"
           color="secondary"
-          sx={{ fontVariantNumeric: "tabular-nums" }}
+          className="nt-web-review-step-073d21-sx-7"
         >
           {`${index + 1}`}
         </Text>
       </FlexRow>
 
-      <FlexColumn gap={GAP.comfortable} sx={{ flex: 1, minWidth: 0 }}>
+      <FlexColumn gap={GAP.comfortable} className="nt-web-review-step-073d21-sx-8">
         {/* The title is the field that edits it. A heading that repeated the
             title above the field that holds it made every step read twice. */}
         <FlexRow gap={GAP.normal} align="center">
           {/* The title is the step's name, so it carries the weight the
               description does not. */}
           <Box
-            sx={{
-              flex: 1,
-              minWidth: 0,
-              "& .MuiInputBase-input": { fontWeight: 500 }
-            }}
+            sx={{ "& .MuiInputBase-input": { fontWeight: 500 } }} className="nt-web-review-step-073d21-sx-8"
           >
             <TextInput
               compact
@@ -689,24 +647,14 @@ const StepRow: React.FC<StepRowProps> = ({
                     setPicking(!picking);
                   }
                 }}
-                sx={{
-                  color: picking ? "primary.main" : "text.disabled",
-                  textDecoration: picking ? "underline" : "none",
-                  transition: MOTION.all,
-                  ...reducedMotion({ transition: MOTION.none }),
-                  "&:hover, &:focus-visible": {
-                    color: "primary.main",
-                    textDecoration: "underline"
-                  },
-                  "&:hover span, &:focus-visible span": { color: "inherit" }
-                }}
+                sx={{ color: picking ? "primary.main" : "text.disabled", textDecoration: picking ? "underline" : "none" }} className="nt-web-review-step-073d21-sx-9"
               >
                 {/* The name says what the step runs; the type id stays for the
                     creator who knows the registry. */}
                 {nodeTitle ? (
                   <Box
                     component="span"
-                    sx={{ color: "text.secondary", mr: SPACING.md }}
+                    className="nt-web-review-step-073d21-sx-10"
                   >
                     {nodeTitle}
                   </Box>

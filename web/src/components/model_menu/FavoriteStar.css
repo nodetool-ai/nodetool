@@ -1,0 +1,21 @@
+@layer nt.editors {
+  .nt-web-favorite-star-06e0cf-wrapper-styles {
+    display: inline-flex;
+    align-items: center;
+    transition: all var(--nt-motion-normal) ease;
+  }
+  @media (hover: hover) {
+    .nt-web-favorite-star-06e0cf-wrapper-styles {
+      opacity: 0;
+    }
+    .nt-web-favorite-star-06e0cf-wrapper-styles:focus-within {
+      opacity: 1;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-favorite-star-06e0cf-wrapper-styles {
+      transition: none;
+    }
+  }
+}

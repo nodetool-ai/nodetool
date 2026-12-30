@@ -97,7 +97,7 @@ const MonacoPane = ({
       <FlexColumn
         fullWidth
         fullHeight
-        sx={{ alignItems: "center", justifyContent: "center" }}
+        align="center" justify="center"
       >
         <ErrorBanner
           report={{
@@ -117,7 +117,7 @@ const MonacoPane = ({
       <FlexColumn
         fullWidth
         fullHeight
-        sx={{ alignItems: "center", justifyContent: "center" }}
+        align="center" justify="center"
       >
         <LoadingSpinner text={isMonacoLoading ? "Loading editor" : undefined} />
       </FlexColumn>

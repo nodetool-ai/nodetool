@@ -1,0 +1,30 @@
+@layer nt.editors {
+  .nt-web-code-assistant-dialog-6c7652-sx-1 {
+    height: min(70vh, 640px);
+    min-height: 0;
+    align-items: stretch;
+  }
+
+  .nt-web-code-assistant-dialog-6c7652-sx-2 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-code-assistant-dialog-6c7652-sx-3 {
+    flex: 1;
+    min-height: 0;
+    border-radius: var(--nt-radius-sm);
+    overflow: hidden;
+  }
+
+  .nt-web-code-assistant-dialog-6c7652-sx-4 {
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-mono);
+    line-height: 1.5;
+    margin: 0;
+    padding: var(--nt-space-md);
+    overflow: auto;
+    height: 100%;
+  }
+}

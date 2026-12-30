@@ -56,6 +56,7 @@ import { openStoryboardOnCanvas } from "../../components/creative_canvas/openSto
 import { getErrorMessage } from "../../utils/errorHandling";
 import { mediaRefFromAsset } from "../../utils/mediaRef";
 import { captureLastFrame } from "./lastFrame";
+import "./ShotActions.css";
 
 /**
  * The clip a shot's card previews: the accepted clip, else the latest take, so
@@ -538,7 +539,7 @@ const ShotActionsInner: React.FC<ShotActionsProps> = ({
         onClick={swallowEvent}
         onDoubleClick={swallowEvent}
         onKeyDown={swallowEvent}
-        sx={{ display: "contents" }}
+        className="nt-web-shot-actions-36cb76-sx-1"
       >
         {/* Mounted only while open: it subscribes to both model catalogs. */}
         {renderStep && (

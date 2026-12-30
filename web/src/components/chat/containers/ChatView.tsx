@@ -54,6 +54,7 @@ import type {
   ChatOutgoingMessage,
   MediaGenerationRequest
 } from "../../../stores/MediaGenerationStore";
+import "./ChatView.css";
 
 const styles = (theme: Theme) =>
   css({
@@ -781,12 +782,7 @@ const ChatView = ({
         {chatError && (
           <FlexColumn
             fullWidth
-            sx={{
-              maxWidth: `${CHAT_COLUMN_MAX_WIDTH}px`,
-              alignSelf: "center",
-              pb: SPACING.sm,
-              zIndex: Z_INDEX.dropdown
-            }}
+            sx={{ maxWidth: `${CHAT_COLUMN_MAX_WIDTH}px` }} className="nt-web-chat-view-1f2922-sx-1"
           >
             <ChatErrorBanner
               error={chatError}

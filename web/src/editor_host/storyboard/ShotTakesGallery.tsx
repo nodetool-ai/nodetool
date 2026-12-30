@@ -41,6 +41,7 @@ import {
 } from "../../hooks/useResolvedMediaUri";
 import { useVideoThumbnail } from "../../hooks/useVideoThumbnail";
 import { asResolvedMediaUrl } from "../../utils/resolveMediaUri";
+import "./ShotTakesGallery.css";
 
 interface ShotTakesGalleryProps {
   boardId: string;
@@ -110,7 +111,7 @@ const ClipTakeThumb: React.FC<{ clip: VideoRef; index: number }> = ({
       src={poster}
       alt=""
       fit="cover"
-      sx={{ width: "100%", height: "100%" }}
+      className="nt-web-shot-takes-gallery-c16725-sx-1"
     />
   ) : (
     <span>{number}</span>
@@ -409,7 +410,7 @@ const ShotTakesGalleryInner: React.FC<ShotTakesGalleryProps> = ({
                         preferThumbnail
                         alt=""
                         fit="cover"
-                        sx={{ width: "100%", height: "100%" }}
+                        className="nt-web-shot-takes-gallery-c16725-sx-1"
                       />
                     ) : (
                       <span>{formatted}</span>

@@ -48,6 +48,7 @@ import {
   usePersistedFold
 } from "@nodetool-ai/timeline-editor/inspector";
 import type { BugReportContext } from "../../../../utils/bugReportBundle";
+import "./ClipMaskMatte.css";
 
 const DEFAULT_MASK: ClipMask = {
   kind: "rect",
@@ -612,7 +613,7 @@ const SubjectMatteSection: React.FC<{ clip: TimelineClip }> = memo(
             )}
 
             {generating && (
-              <FlexRow gap={SPACING.sm} align="center" sx={{ px: SPACING.xs }}>
+              <FlexRow gap={SPACING.sm} align="center" className="nt-web-clip-mask-matte-6592ef-sx-1">
                 <LoadingSpinner size="small" />
                 <Caption color="muted">
                   {t("pass3_25.timeline.inspector.maskMatte.cuttingSubject")}
@@ -717,7 +718,7 @@ const SubjectMatteSection: React.FC<{ clip: TimelineClip }> = memo(
                   </Caption>
                 )}
 
-                <FlexRow gap={SPACING.xs} sx={{ px: SPACING.xs }}>
+                <FlexRow gap={SPACING.xs} className="nt-web-clip-mask-matte-6592ef-sx-1">
                   <EditorButton
                     fullWidth
                     variant="outlined"

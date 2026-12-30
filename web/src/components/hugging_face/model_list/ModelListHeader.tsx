@@ -27,6 +27,7 @@ import { SourceToggle } from "./SourceToggle";
 import { HUB_RESULT_LIMIT } from "./useModels";
 import { useModelDownloadTarget } from "../../../hooks/useModelDownloadTarget";
 import { Caption, Tooltip } from "../../ui_primitives";
+import "./ModelListHeader.css";
 
 interface ModelListHeaderProps {
   totalCount: number;
@@ -141,7 +142,7 @@ const ModelListHeader: React.FC<ModelListHeaderProps> = ({
 
   if (isOnboarding) {
     return (
-      <FlexRow align="center" justify="flex-end" sx={{ flex: 1 }}>
+      <FlexRow align="center" justify="flex-end" className="nt-web-model-list-header-e9537c-sx-1">
         <SourceToggle source={source} onChange={onSourceChange} />
       </FlexRow>
     );
@@ -162,12 +163,12 @@ const ModelListHeader: React.FC<ModelListHeaderProps> = ({
       <Text
         size="small"
         color="secondary"
-        sx={{ whiteSpace: "nowrap", mr: "auto", ml: SPACING.md }}
+        className="nt-web-model-list-header-e9537c-sx-2"
       >
         {resultLabel}
       </Text>
 
-      <FlexRow align="center" gap={SPACING.md} sx={{ flexShrink: 0 }}>
+      <FlexRow align="center" gap={SPACING.md} className="nt-web-model-list-header-e9537c-sx-3">
         <SourceToggle source={source} onChange={onSourceChange} />
 
         <ScopeToggle
@@ -182,11 +183,7 @@ const ModelListHeader: React.FC<ModelListHeaderProps> = ({
             title={t("i18n-next29.downloadTarget.tooltip", { target: downloadTargetLabel })}
           >
             <Caption
-              sx={{
-                whiteSpace: "nowrap",
-                color: "text.secondary",
-                flexShrink: 0
-              }}
+              className="nt-web-model-list-header-e9537c-sx-4"
             >
               {t("i18n-next29.downloadTarget.label", { target: downloadTargetLabel })}
             </Caption>
@@ -194,7 +191,7 @@ const ModelListHeader: React.FC<ModelListHeaderProps> = ({
         )}
 
         <FlexRow align="center" gap={SPACING.xs}>
-          <Text size="small" color="secondary" sx={{ whiteSpace: "nowrap" }}>
+          <Text size="small" color="secondary" className="nt-web-model-list-header-e9537c-sx-5">
             {t("i18n-next29.sort.label")}
           </Text>
           <Box sx={toolbarSelectSx(theme)}>

@@ -15,6 +15,7 @@ import {
   SPACING,
   Text
 } from "../ui_primitives";
+import "./DreaminaCard.css";
 
 const DREAMINA_SETUP_KEY = ["dreamina", "setup"] as const;
 
@@ -201,18 +202,14 @@ export default function DreaminaCard() {
       component="article"
       aria-label="Dreamina"
       gap={SPACING.lg}
-      sx={{
-        padding: SPACING.xl,
-        borderBottom: `1px solid ${theme.vars.palette.divider}`,
-        "&:last-child": { borderBottom: 0 }
-      }}
+      sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-dreamina-card-6215bb-sx-1"
     >
       <FlexRow align="center" gap={SPACING.md}>
         <Text>Dreamina</Text>
         <Chip size="small" label={chipLabel} />
       </FlexRow>
 
-      <Caption size="small" sx={{ lineHeight: 1.5 }}>
+      <Caption size="small" className="nt-web-dreamina-card-6215bb-sx-2">
         {t("dreamina.description")}
       </Caption>
 
@@ -252,7 +249,7 @@ export default function DreaminaCard() {
             disabled={!data?.canInstall || status.isLoading}
             loading={installing}
             onClick={() => install.mutate()}
-            sx={{ alignSelf: "flex-start" }}
+            className="nt-web-dreamina-card-6215bb-sx-3"
           >
             {status.isLoading
               ? t("dreamina.checking")
@@ -317,7 +314,7 @@ export default function DreaminaCard() {
             disabled={status.isLoading}
             loading={signingIn}
             onClick={() => startLogin.mutate()}
-            sx={{ alignSelf: "flex-start" }}
+            className="nt-web-dreamina-card-6215bb-sx-3"
           >
             {signingIn ? t("dreamina.startingSignIn") : t("dreamina.signIn")}
           </EditorButton>

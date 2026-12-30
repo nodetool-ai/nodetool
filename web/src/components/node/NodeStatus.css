@@ -1,0 +1,6 @@
+@layer nt.editors {
+  .nt-web-node-status-e16ac4-status-css {
+    max-width: 250px;
+    padding: var(--nt-space-xs) var(--nt-space-lg);
+  }
+}

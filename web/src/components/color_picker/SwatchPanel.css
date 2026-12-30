@@ -1,0 +1,7 @@
+@layer nt.editors {
+  .nt-web-swatch-panel-f9f4ec-sx-1 {
+    width: 12px;
+    height: 12px;
+    border-radius: var(--nt-radius-xs);
+  }
+}

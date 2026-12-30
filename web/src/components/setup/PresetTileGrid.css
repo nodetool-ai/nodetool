@@ -1,0 +1,26 @@
+@layer nt.editors {
+  .nt-web-preset-tile-grid-0c970a-sx-1 {
+    width: 100%;
+    padding: var(--nt-space-sm);
+  }
+
+  .nt-web-preset-tile-grid-0c970a-sx-2 {
+    padding: var(--nt-space-sm);
+  }
+
+  .nt-web-preset-tile-grid-0c970a-sx-3 {
+    position: relative;
+    width: 100%;
+    display: grid;
+    place-items: center;
+    overflow: hidden;
+  }
+  .nt-web-preset-tile-grid-0c970a-sx-3 > * {
+    width: 100%;
+  }
+
+  .nt-web-preset-tile-grid-0c970a-sx-4 {
+    display: grid;
+    place-items: center;
+  }
+}

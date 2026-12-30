@@ -10,7 +10,7 @@ import InlineResourcePreview, {
   isInlinePreviewUri
 } from "./InlineResourcePreview";
 import "../../../styles/markdown/nodetool-markdown.css";
-import { Box, Caption, FlexColumn, SPACING, getSpacingPx } from "../../ui_primitives";
+import { Box, Caption, FlexColumn, SPACING } from "../../ui_primitives";
 import LazyModel3DViewer from "../../asset_viewer/LazyModel3DViewer";
 import { CodeBlock } from "./markdown_elements/CodeBlock";
 import { PreRenderer } from "./markdown_elements/PreRenderer";
@@ -33,6 +33,7 @@ import {
 import { isNumber, isString } from "../../../utils/typePredicates";
 import { assetIdFromLocator } from "../../../utils/mediaRef";
 import "../../../styles/markdown/github-markdown.css";
+import "./ChatMarkdown.css";
 
 const IMAGE_EXTENSIONS = [".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".avif"];
 const VIDEO_EXTENSIONS = [".mp4", ".webm", ".mov", ".mkv", ".m4v", ".ogv"];
@@ -95,39 +96,6 @@ interface ChatMarkdownProps {
   onInsertCode?: (text: string, language?: string) => void;
 }
 
-const markdownStyles = css({
-  backgroundColor: "transparent !important",
-  width: "100%",
-  minWidth: 0,
-  overflow: "hidden",
-  wordBreak: "break-word",
-  overflowWrap: "anywhere",
-  pre: {
-    borderRadius: BORDER_RADIUS.lg,
-    borderTopLeftRadius: "0px",
-    borderTopRightRadius: "0px",
-    marginTop: "0px",
-    maxHeight: "80vh",
-    overflow: "auto"
-  },
-  // A wide equation scrolls inside its own block instead of being clipped by
-  // the column, and KaTeX's own spans must not break mid-formula.
-  ".katex-display": {
-    overflowX: "auto",
-    overflowY: "hidden"
-  },
-  ".katex": {
-    wordBreak: "normal",
-    overflowWrap: "normal"
-  },
-  // A wide table scrolls sideways in its own box. Breaking anywhere would
-  // let the cells shrink to one letter per line on a phone instead.
-  "th, td": {
-    wordBreak: "normal",
-    overflowWrap: "break-word"
-  }
-});
-
 const REMARK_PLUGINS: Options["remarkPlugins"] = [
   remarkGfm,
   remarkEntityMentions,
@@ -156,8 +124,6 @@ const linkText = (node: React.ReactNode): string => {
   return "";
 };
 
-const audioSpanCss = css({ display: "inline-flex", alignItems: "center", gap: getSpacingPx(SPACING.md), verticalAlign: "middle" });
-const audioCss = css({ height: "32px" });
 const imageCss = css({ maxWidth: "100%", height: "auto", borderRadius: BORDER_RADIUS.md });
 const videoCss = css({
   display: "block",
@@ -165,14 +131,6 @@ const videoCss = css({
   height: "auto",
   borderRadius: BORDER_RADIUS.md,
   backgroundColor: "var(--palette-grey-900)"
-});
-
-const documentThumbCss = css({
-  display: "block",
-  maxWidth: "100%",
-  maxHeight: "320px",
-  height: "auto",
-  borderRadius: BORDER_RADIUS.md
 });
 
 const model3dFrameSx = {
@@ -342,7 +300,7 @@ const ChatMarkdownMedia: React.FC<{
             <img
               src={thumbSrc}
               alt={label ? `First page of ${label}` : "First page"}
-              css={documentThumbCss}
+              className="nt-web-chat-markdown-d1349a-document-thumb-css"
               loading="lazy"
             />
           </a>
@@ -387,7 +345,7 @@ const ChatMarkdownMedia: React.FC<{
         src={resolvedSrc}
         controls
         preload="metadata"
-        css={audioCss}
+        className="nt-web-chat-markdown-d1349a-audio-css"
         aria-label={label || t("i18n-next54.message.audioContent")}
       />
     );
@@ -575,8 +533,8 @@ const ChatMarkdown: React.FC<ChatMarkdownProps> = React.memo(({
         }
         if (href && isAudioHref(href)) {
           return (
-            <span css={audioSpanCss}>
-              <audio controls src={href} css={audioCss} aria-label={t("i18n-next54.message.audioContent")} />
+            <span className="nt-web-chat-markdown-d1349a-audio-span-css">
+              <audio controls src={href} className="nt-web-chat-markdown-d1349a-audio-css" aria-label={t("i18n-next54.message.audioContent")} />
               <a {...props} target="_blank" rel="noopener noreferrer">
                 {children}
               </a>
@@ -605,7 +563,7 @@ const ChatMarkdown: React.FC<ChatMarkdownProps> = React.memo(({
   );
 
   return (
-    <div css={markdownStyles} className="markdown markdown-body">
+    <div className="markdown markdown-body nt-web-chat-markdown-d1349a-markdown-styles">
       <ReactMarkdown
         remarkPlugins={remarkPlugins}
         rehypePlugins={rehypePlugins}

@@ -11,7 +11,8 @@ import { useTheme } from "@mui/material/styles";
 import { isCanvasItemHidden, useCreativeCanvas } from "./CreativeCanvasStore";
 import { layoutTags, tagAnchors } from "./tagLayout";
 import type { CanvasItem } from "./types";
-import { BORDER_RADIUS, FlexRow, SPACING, Text, Z_INDEX } from "../ui_primitives";
+import { FlexRow, Text } from "../ui_primitives";
+import "./CanvasTagLayer.css";
 
 export interface CanvasTagLayerProps {
   readonly slot?: StageSlotContext;
@@ -154,27 +155,11 @@ const CanvasTagOverlay = ({
           data-testid={`canvas-tag-${placed.tag}`}
           align="center"
           justify="center"
-          sx={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            transform: `translate(${region.x + placed.x / zoom}px, ${region.y + placed.y / zoom}px) scale(${1 / zoom})`,
-            transformOrigin: "0 0",
-            zIndex: Z_INDEX.canvasTagOverlay,
-            pointerEvents: "none",
-            width: placed.width,
-            height: placed.height,
-            px: SPACING.xs,
-            borderRadius: BORDER_RADIUS.xs,
-            bgcolor: selected.has(placed.id)
+          sx={{ transform: `translate(${region.x + placed.x / zoom}px, ${region.y + placed.y / zoom}px) scale(${1 / zoom})`, width: placed.width, height: placed.height, bgcolor: selected.has(placed.id)
               ? theme.vars.palette.primary.main
-              : theme.vars.palette.background.paper,
-            color: selected.has(placed.id)
+              : theme.vars.palette.background.paper, color: selected.has(placed.id)
               ? theme.vars.palette.primary.contrastText
-              : theme.vars.palette.text.primary,
-            border: `1px solid ${selected.has(placed.id) ? theme.vars.palette.primary.main : theme.vars.palette.divider}`,
-            boxSizing: "border-box"
-          }}
+              : theme.vars.palette.text.primary, border: `1px solid ${selected.has(placed.id) ? theme.vars.palette.primary.main : theme.vars.palette.divider}` }} className="nt-web-canvas-tag-layer-cf838c-sx-1"
         >
           <Text size="smaller" weight={600} color="inherit">
             {placed.tag}

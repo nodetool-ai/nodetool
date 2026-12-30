@@ -1,20 +1,7 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import React, { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 
-import {
-  Box,
-  Caption,
-  ContextMenu,
-  EmptyState,
-  FlexRow,
-  LoadingSpinner,
-  MenuItemPrimitive,
-  SectionHeader,
-  SPACING,
-  getSpacingPx
-} from "../ui_primitives";
+import { Box, Caption, ContextMenu, EmptyState, FlexRow, LoadingSpinner, MenuItemPrimitive, SectionHeader, SPACING } from "../ui_primitives";
 import { AppsIcon, WarningAmberIcon } from "@nodetool-ai/ui/icons";
 import useModelPreferencesStore from "../../stores/ModelPreferencesStore";
 import { openProviderOnboarding } from "../../stores/ProviderOnboardingStore";
@@ -145,6 +132,7 @@ import skyworkColorIcon from "../../icons/providers/skywork-color.svg";
 import tencentColorIcon from "../../icons/providers/tencent-color.svg";
 import tencentcloudColorIcon from "../../icons/providers/tencentcloud-color.svg";
 import yuanbaoColorIcon from "../../icons/providers/yuanbao-color.svg";
+import "./ProviderList.css";
 
 const providerIconMap: Record<string, string> = {
   // OpenAI / GPT
@@ -483,29 +471,8 @@ const getProviderFallbackLabel = (provider: string): string => {
   return formatGenericProviderName(provider).substring(0, 2).toUpperCase();
 };
 
-const listStyles = css({
-  flex: 1,
-  minHeight: 0,
-  overflowY: "auto",
-  overflowX: "hidden",
-  display: "flex",
-  flexDirection: "column",
-  gap: 2,
-  padding: `${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.sm)}`
-});
-
 // Horizontal strip of filter chips used on narrow screens, where a sidebar
 // would eat a quarter of the viewport.
-const horizontalListStyles = css({
-  display: "flex",
-  flexDirection: "row",
-  alignItems: "center",
-  gap: getSpacingPx(SPACING.sm),
-  overflowX: "auto",
-  overflowY: "hidden",
-  padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.lg)}`
-});
-
 type ProviderStoreHook = <Selected>(
   selector: (state: {
     selectedProvider: string | null;
@@ -524,7 +491,7 @@ const ProviderIcon: React.FC<ProviderIconProps> = ({ provider, iconUrl }) => {
   const isDarkMode = useIsDarkMode();
   if (!iconUrl) {
     return (
-      <Caption component="span" sx={{ lineHeight: 1, color: "inherit" }}>
+      <Caption component="span" className="nt-web-provider-list-8f227e-sx-1">
         {getProviderFallbackLabel(provider)}
       </Caption>
     );
@@ -694,9 +661,9 @@ const ProviderList: React.FC<ProviderListProps> = React.memo(({
         trailing={
           enabled && !hasKey ? (
             <WarningAmberIcon
-              className="model-menu__provider-missing-key-icon"
+              className="model-menu__provider-missing-key-icon nt-web-provider-list-8f227e-sx-2"
               aria-label={t("screen_modelMenu.apiKeyRequired")}
-              sx={{ width: 14, height: 14, color: "warning.main", flexShrink: 0 }}
+             
             />
           ) : undefined
         }
@@ -706,8 +673,8 @@ const ProviderList: React.FC<ProviderListProps> = React.memo(({
 
   return (
     <Box
-      css={isHorizontal ? horizontalListStyles : listStyles}
-      className={`model-menu__providers-list ${isHorizontal ? "is-horizontal" : ""}`}
+     
+      className={[`model-menu__providers-list ${isHorizontal ? "is-horizontal" : ""}`, (isHorizontal ? "nt-web-provider-list-8f227e-horizontal-list-styles" : "nt-web-provider-list-8f227e-list-styles")].filter(Boolean).join(" ")}
       role="navigation"
       aria-label={t("screen_modelMenu.modelSources")}
     >
@@ -725,11 +692,11 @@ const ProviderList: React.FC<ProviderListProps> = React.memo(({
         <SectionHeader
           title={t("screen_modelMenu.cloud")}
           size="small"
-          sx={{ px: SPACING.md, pt: SPACING.md, pb: SPACING.xs }}
+          className="nt-web-provider-list-8f227e-sx-3"
         />
       )}
       {isLoading && (
-        <FlexRow className="model-menu__providers-loading" sx={{ p: SPACING.md }}>
+        <FlexRow className="model-menu__providers-loading" padding={SPACING.md}>
           <LoadingSpinner size="small" />
         </FlexRow>
       )}
@@ -743,7 +710,7 @@ const ProviderList: React.FC<ProviderListProps> = React.memo(({
         <SectionHeader
           title={t("screen_modelMenu.local")}
           size="small"
-          sx={{ px: SPACING.md, pt: SPACING.md, pb: SPACING.xs }}
+          className="nt-web-provider-list-8f227e-sx-3"
         />
       )}
       {localList.map(renderProvider)}
@@ -751,7 +718,7 @@ const ProviderList: React.FC<ProviderListProps> = React.memo(({
         <SectionHeader
           title={t("screen_modelMenu.disabled")}
           size="small"
-          sx={{ px: SPACING.md, pt: SPACING.md, pb: SPACING.xs }}
+          className="nt-web-provider-list-8f227e-sx-3"
         />
       )}
       {disabledList.map(renderProvider)}

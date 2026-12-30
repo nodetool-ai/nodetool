@@ -11,6 +11,7 @@ import { trpc } from "../../../lib/trpc";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 import { useModels } from "./useModels";
 import type { ModelScope } from "../../../stores/ModelManagerStore";
+import "./DeleteModelDialog.css";
 
 interface DeleteModelDialogProps {
   modelId: string | null;
@@ -171,7 +172,7 @@ const DeleteModelDialog: React.FC<DeleteModelDialogProps> = ({
             color="inherit"
             onClick={handleShowInExplorerClick}
             disabled={isExplorerDisabled || isDeleting}
-            sx={{ mr: "auto" }}
+            className="nt-web-delete-model-dialog-ad3a27-sx-1"
           >
             {t("i18n-next29.actions.showInExplorer")}
           </Button>

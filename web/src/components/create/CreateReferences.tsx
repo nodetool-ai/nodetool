@@ -25,6 +25,7 @@ import {
   type CreateReference
 } from "../../stores/CreateViewStore";
 import { CREATE_INPUT_NEEDS } from "./createRequest";
+import "./CreateReferences.css";
 
 /** Side of one reference tile, in theme spacing units. */
 const TILE_SIZE = 9;
@@ -98,7 +99,7 @@ const CreateReferences = ({
 
   return (
     <FlexColumn gap={SPACING.xs} aria-label={t("create_view.references.label")} role="group">
-      <FlexRow gap={SPACING.sm} align="flex-end" wrap sx={{ rowGap: SPACING.sm }}>
+      <FlexRow gap={SPACING.sm} align="flex-end" wrap className="nt-web-create-references-644638-sx-1">
         {references.map((reference) => {
           const role = referenceRole(mode, reference, references, {
             supportsImageReferences

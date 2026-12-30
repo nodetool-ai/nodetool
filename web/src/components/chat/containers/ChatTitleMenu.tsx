@@ -12,6 +12,7 @@ import {
   MenuItemPrimitive,
   TruncatedText
 } from "../../ui_primitives";
+import "./ChatTitleMenu.css";
 
 interface ChatTitleMenuProps {
   threadId: string;
@@ -96,12 +97,12 @@ const ChatTitleMenu = ({ threadId, onCopyConversation }: ChatTitleMenuProps) => 
         <EditorButton
           variant="text"
           density="compact"
-          className="chat-title-button"
+          className="chat-title-button nt-web-chat-title-menu-e5ea2b-sx-1"
           aria-haspopup="menu"
           aria-expanded={anchorEl ? "true" : undefined}
           onClick={openMenu}
           endIcon={<ExpandMoreIcon fontSize="small" />}
-          sx={{ color: "text.primary" }}
+         
         >
           <TruncatedText component="span">{title}</TruncatedText>
         </EditorButton>

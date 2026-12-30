@@ -1,0 +1,73 @@
+@layer nt.editors {
+  .nt-web-quick-action-tiles-a4b771-tile-styles {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-lg);
+    width: 100%;
+    padding: var(--nt-space-md) var(--nt-space-xl) var(--nt-space-xl) var(--nt-space-md);
+    box-sizing: border-box;
+  }
+  .nt-web-quick-action-tiles-a4b771-tile-styles .tiles-header {
+    margin-bottom: var(--nt-space-sm);
+    padding: 0 var(--nt-space-xs);
+  }
+  .nt-web-quick-action-tiles-a4b771-tile-styles .tiles-container {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+    grid-auto-rows: 1fr;
+    gap: var(--nt-space-sm);
+    align-content: start;
+    padding: var(--nt-space-micro);
+  }
+  .nt-web-quick-action-tiles-a4b771-tile-styles .quick-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: var(--nt-space-xs);
+    min-height: 68px;
+    padding: var(--nt-space-sm);
+    border-radius: var(--nt-radius-lg);
+    cursor: pointer;
+    border: 1px solid var(--nt-color-divider);
+    background: var(--nt-color-surface);
+    transition: border-color var(--nt-motion-normal) ease, background-color var(--nt-motion-medium) ease, transform var(--nt-motion-fast) ease;
+  }
+  .nt-web-quick-action-tiles-a4b771-tile-styles .quick-tile:hover {
+    border-color: var(--nt-color-primary);
+    background: var(--nt-color-action-hover);
+  }
+  .nt-web-quick-action-tiles-a4b771-tile-styles .quick-tile:focus-visible {
+    outline: 2px solid var(--nt-color-primary);
+    outline-offset: 1px;
+  }
+  .nt-web-quick-action-tiles-a4b771-tile-styles .quick-tile:active {
+    transform: scale(0.97);
+  }
+  .nt-web-quick-action-tiles-a4b771-tile-styles .tile-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .nt-web-quick-action-tiles-a4b771-tile-styles .tile-icon > svg {
+    font-size: var(--nt-icon-size-lg);
+    --nt-icon-size: var(--nt-icon-size-lg)px;
+  }
+  .nt-web-quick-action-tiles-a4b771-tile-styles .tile-label {
+    font-weight: 500;
+    text-align: center;
+    line-height: 1.3;
+    color: var(--nt-color-text);
+    max-width: 100%;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-quick-action-tiles-a4b771-tile-styles .quick-tile {
+      transition: none;
+    }
+  }
+}

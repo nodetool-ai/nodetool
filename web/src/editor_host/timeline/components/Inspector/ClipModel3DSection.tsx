@@ -83,6 +83,7 @@ import {
   useModel3DSessionNames,
   type Model3DSessionNames
 } from "./useModel3DSessionNames";
+import "./ClipModel3DSection.css";
 
 /** The picker value that means "whatever the glTF lists first / all of them". */
 const AUTO = "";
@@ -333,9 +334,9 @@ export const ClipModel3DSection: React.FC<ClipModel3DSectionProps> = memo(
           onToggle={setOpen}
           unmountOnExit
         >
-          <FlexColumn gap={SPACING.xs} sx={{ py: SPACING.xs }}>
+          <FlexColumn gap={SPACING.xs} className="nt-web-clip-model3-dsection-fc0320-sx-1">
             {assetId && (
-              <FlexRow gap={SPACING.xs} sx={{ px: SPACING.xs }}>
+              <FlexRow gap={SPACING.xs} className="nt-web-clip-model3-dsection-fc0320-sx-2">
                 <Tooltip
                   title={t("pass3_25.timeline.inspector.model3d.editSetHelp")}
                 >
@@ -381,7 +382,7 @@ export const ClipModel3DSection: React.FC<ClipModel3DSectionProps> = memo(
 
             {camera.mode === "free" && (
               <>
-                <FlexRow gap={SPACING.sm} wrap sx={{ px: SPACING.xs }}>
+                <FlexRow gap={SPACING.sm} wrap className="nt-web-clip-model3-dsection-fc0320-sx-2">
                   <Tooltip
                     title={
                       playheadInside

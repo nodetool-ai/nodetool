@@ -1,0 +1,13 @@
+@layer nt.editors {
+  .nt-web-provider-onboarding-dialog-99b84c-sx-1 {
+    margin-right: auto;
+  }
+
+  .nt-web-provider-onboarding-dialog-99b84c-sx-2 {
+    max-width: 60ch;
+  }
+
+  .nt-web-provider-onboarding-dialog-99b84c-sx-3 {
+    font-size: var(--nt-icon-size-md);
+  }
+}

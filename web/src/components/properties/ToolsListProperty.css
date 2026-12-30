@@ -1,0 +1,47 @@
+@layer nt.editors {
+  .nt-web-tools-list-property-1c75b0-sx-1 {
+    margin-right: var(--nt-space-micro);
+  }
+
+  .nt-web-tools-list-property-1c75b0-sx-2 {
+    margin-top: var(--nt-space-xs);
+    flex-wrap: wrap;
+  }
+
+  .nt-web-tools-list-property-1c75b0-sx-3 {
+    padding: var(--nt-space-micro);
+    margin-left: 0 !important;
+    transition: color var(--nt-motion-normal) ease;
+    color: var(--nt-color-primary);
+  }
+  .nt-web-tools-list-property-1c75b0-sx-3:hover {
+    color: var(--nt-color-primary);
+  }
+  .nt-web-tools-list-property-1c75b0-sx-3 svg {
+    font-size: var(--nt-font-size-body);
+    --nt-icon-size: var(--nt-font-size-body);
+  }
+
+  .nt-web-tools-list-property-1c75b0-sx-4 {
+    padding: var(--nt-space-micro);
+    margin-left: 0 !important;
+    color: palette-grey-400;
+  }
+  .nt-web-tools-list-property-1c75b0-sx-4:hover {
+    color: palette-grey-100;
+  }
+  .nt-web-tools-list-property-1c75b0-sx-4 svg {
+    font-size: var(--nt-font-size-body);
+    --nt-icon-size: var(--nt-font-size-body);
+  }
+
+  .nt-web-tools-list-property-1c75b0-sx-5 {
+    padding: 0;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-tools-list-property-1c75b0-sx-3 {
+      transition: none;
+    }
+  }
+}

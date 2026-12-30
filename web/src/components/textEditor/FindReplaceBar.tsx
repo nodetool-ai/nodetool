@@ -1,21 +1,9 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { memo, useState, useEffect, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { KeyboardArrowUpIcon, KeyboardArrowDownIcon, FindReplaceIcon as ReplaceIcon } from "@nodetool-ai/ui/icons";
-import {
-  CloseButton,
-  EditorButton,
-  TextInput,
-  Toolbar,
-  ToolbarGroup,
-  ToolbarIconButton,
-  SPACING,
-  TYPOGRAPHY
-} from "../ui_primitives";
+import { CloseButton, EditorButton, TextInput, Toolbar, ToolbarGroup, ToolbarIconButton } from "../ui_primitives";
 import { isImeComposing } from "../../utils/ime";
+import "./FindReplaceBar.css";
 
 const MAX_SEARCH_LENGTH = 1000;
 
@@ -41,18 +29,6 @@ interface FindReplaceBarProps {
 
 const FIELD_SX = { width: "16em" };
 
-const styles = (theme: Theme) =>
-  // Only the fields inside: the bar's surface, rule and layout are Toolbar's.
-  css({
-    ".match-info": {
-      ...TYPOGRAPHY.mono.caption,
-      color: theme.vars.palette.text.disabled,
-      minWidth: "4em",
-      textAlign: "center",
-      "&.has-matches": { color: theme.vars.palette.text.primary }
-    }
-  });
-
 const FindReplaceBar = ({
   onFind,
   onReplace,
@@ -64,7 +40,6 @@ const FindReplaceBar = ({
   isVisible = true
 }: FindReplaceBarProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const [searchTerm, setSearchTerm] = useState("");
   const [replaceTerm, setReplaceTerm] = useState("");
   const [showReplace, setShowReplace] = useState(false);
@@ -135,12 +110,12 @@ const FindReplaceBar = ({
 
   return (
     <Toolbar
-      className="find-replace-bar"
+      className="find-replace-bar nt-web-find-replace-bar-61de68-sx-1 nt-web-find-replace-bar-61de68-styles"
       role="toolbar"
       aria-label={t("screen_scripts_text.textEditor.findReplace")}
       density="compact"
-      css={styles(theme)}
-      sx={{ flexWrap: "wrap", py: SPACING.xs, pl: SPACING.xl }}
+     
+     
     >
       <ToolbarGroup className="search-group">
         <TextInput

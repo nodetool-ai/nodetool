@@ -1,0 +1,61 @@
+@layer nt.editors {
+  .nt-web-timeline-script-panel-5af65d-sx-1 {
+    height: 100%;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .nt-web-timeline-script-panel-5af65d-sx-2 {
+    padding: var(--nt-space-micro);
+    flex: 1;
+    min-height: 0;
+  }
+
+  .nt-web-timeline-script-panel-5af65d-sx-3 {
+    min-width: 0;
+  }
+
+  .nt-web-timeline-script-panel-5af65d-sx-4 {
+    color: var(--nt-color-text-disabled);
+    flex-shrink: 0;
+  }
+
+  .nt-web-timeline-script-panel-5af65d-sx-5 {
+    padding-block: var(--nt-space-lg);
+  }
+
+  .nt-web-timeline-script-panel-5af65d-sx-6 {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+  }
+
+  .nt-web-timeline-script-panel-5af65d-sx-7 {
+    color: var(--nt-color-text-secondary);
+    padding-inline: var(--nt-space-xs);
+    padding-top: var(--nt-space-sm);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+
+  .nt-web-timeline-script-panel-5af65d-sx-8 {
+    padding-top: var(--nt-space-xs);
+  }
+
+  .nt-web-timeline-script-panel-5af65d-sx-9 {
+    padding-inline: var(--nt-space-xs);
+    border-radius: var(--nt-radius-sm);
+  }
+
+  .nt-web-timeline-script-panel-5af65d-sx-10 {
+    letter-spacing: 0.04em;
+  }
+
+  .nt-web-timeline-script-panel-5af65d-sx-11 [data-nt-part="field"] {
+    padding: 0;
+  }
+  .nt-web-timeline-script-panel-5af65d-sx-11 [data-nt-part="field"]::after {
+    border: none;
+  }
+}

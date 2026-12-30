@@ -59,6 +59,7 @@ import ReportBugButton from "../../support/ReportBugButton";
 import { REVIEW_BLOCK, REVIEW_CONTENT_WIDTH } from "../reviewStyles";
 import { useSetupVoices } from "./useSetupVoices";
 import type { SetupVoice } from "./useSetupVoices";
+import "./VoicesStep.css";
 
 /** The languages the flow offers to write and read in. */
 const LANGUAGES = [
@@ -283,7 +284,7 @@ const SpeakerVoiceRow: React.FC<SpeakerVoiceRowProps> = ({
           reads as the same person the review's gutter named. */}
       <FlexRow gap={GAP.normal} align="center">
         <ScriptSpeakerAvatar speaker={speaker} size={CONTROL.height.md} />
-        <FlexColumn gap={GAP.micro} sx={{ minWidth: 0 }}>
+        <FlexColumn gap={GAP.micro} className="nt-web-voices-step-0578cb-sx-1">
           <Text size="normal" weight={600} component="h3">
             {speaker.name}
           </Text>
@@ -415,7 +416,7 @@ const VoicesStepInternal: React.FC<VoicesStepProps> = ({
   return (
     <FlexColumn
       gap={GAP.spacious}
-      sx={{ width: "100%", maxWidth: REVIEW_CONTENT_WIDTH }}
+      sx={{ maxWidth: REVIEW_CONTENT_WIDTH }} className="nt-web-voices-step-0578cb-sx-2"
     >
       <FlexColumn gap={GAP.tight}>
         <Text size="big" component="h2">

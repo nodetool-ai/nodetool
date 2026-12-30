@@ -1,39 +1,15 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import React, { useState, useEffect, useRef, MouseEventHandler, useCallback, memo, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { Text, Z_INDEX } from "../ui_primitives";
+import { Text } from "../ui_primitives";
 import { Asset } from "../../stores/ApiTypes";
 import { getAlphaSurfaceBg } from "../../styles/AlphaSurface";
+import "./ImageViewer.css";
 
 interface ImageViewerProps {
   asset?: Asset;
   url?: string;
 }
-
-const styles = (theme: Theme) =>
-  css({
-    "&": {
-      width: "100%",
-      height: "calc(100% - 120px)",
-      overflow: "hidden",
-      margin: "0",
-      position: "relative",
-      zIndex: Z_INDEX.base,
-      pointerEvents: "auto"
-    },
-    ".image-info": {
-      position: "absolute",
-      bottom: "0",
-      right: theme.spacing(2),
-      zIndex: Z_INDEX.overlay,
-      color: theme.vars.palette.text.primary,
-      textShadow: `${theme.spacing(0, 0, 0.5)} ${theme.vars.palette.background.default}`,
-      textAlign: "right"
-    }
-  });
 
 /**
  * ImageViewer component, used to display an image viewer for a given asset.
@@ -43,8 +19,6 @@ const styles = (theme: Theme) =>
 const ImageViewer: React.FC<ImageViewerProps> = ({ asset, url }) => {
   const { t } = useTranslation();
   const theme = useTheme();
-  const viewerStyles = styles(theme);
-
   const imageRef = useRef<HTMLImageElement>(null);
   const [zoom, setZoom] = useState(1);
   const [position, setPosition] = useState({ x: 0, y: 0 });
@@ -195,8 +169,8 @@ const ImageViewer: React.FC<ImageViewerProps> = ({ asset, url }) => {
 
   return (
     <div
-      css={viewerStyles}
-      className="image-viewer"
+     
+      className="image-viewer nt-web-image-viewer-c22357-styles"
       // A zoomed image pans under a finger, so the viewer's swipe leaves it.
       data-zoomed={zoom > 1}
     >
@@ -204,11 +178,7 @@ const ImageViewer: React.FC<ImageViewerProps> = ({ asset, url }) => {
         <div className="image-info">
           <Text
             size="small"
-            sx={{
-              color: "inherit",
-              textAlign: "inherit",
-              textShadow: "inherit"
-            }}
+            className="nt-web-image-viewer-c22357-sx-1"
           >
             {t("i18n-next68.assetViewer.imageViewer.dimensions", {
               width: imageWidth,

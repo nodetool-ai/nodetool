@@ -1,0 +1,50 @@
+@layer nt.editors {
+  .nt-web-project-list-surface-416a82-sx-1 {
+    overflow: hidden;
+  }
+
+  .nt-web-project-list-surface-416a82-sx-2 {
+    flex: 1;
+  }
+
+  .nt-web-project-list-surface-416a82-sx-3 {
+    white-space: nowrap;
+  }
+
+  .nt-web-project-list-surface-416a82-sx-4 {
+    margin-top: var(--nt-space-xxl);
+  }
+
+  .nt-web-project-list-surface-416a82-sx-5 {
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-sans);
+    line-height: 1.4;
+  }
+
+  .nt-web-project-list-surface-416a82-sx-6 {
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    font-family: var(--nt-font-sans);
+    line-height: 1.35;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-project-list-surface-416a82-sx-7 {
+    color: var(--nt-color-text-disabled);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-sans);
+    line-height: 1.4;
+  }
+
+  .nt-web-project-list-surface-416a82-sx-8 {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    font-family: var(--nt-font-sans);
+    line-height: 1.35;
+    color: var(--nt-color-text-secondary);
+  }
+}

@@ -16,6 +16,7 @@ import {
 import { ASSET_GROUP_KEYS, AssetGroupKey } from "./assetGridUtils";
 import { AssetGroupIcon } from "./assetGroupIcons";
 import { assetTypeLabel } from "./assetTypeLabels";
+import "./AssetTypeFilterBar.css";
 
 const ChipLabel: React.FC<{ label: string; count: number }> = ({
   label,
@@ -23,7 +24,7 @@ const ChipLabel: React.FC<{ label: string; count: number }> = ({
 }) => (
   <>
     {label}
-    <Box component="span" sx={{ ml: SPACING.xs, color: "text.secondary" }}>
+    <Box component="span" className="nt-web-asset-type-filter-bar-78c028-sx-1">
       {count}
     </Box>
   </>
@@ -117,8 +118,8 @@ const AssetTypeFilterBar: React.FC<AssetTypeFilterBarProps> = ({
     return (
       <Box
         component="span"
-        className="asset-type-filter asset-type-filter-compact"
-        sx={{ display: "inline-flex", alignItems: "center", flexShrink: 0 }}
+        className="asset-type-filter asset-type-filter-compact nt-web-asset-type-filter-bar-78c028-sx-2"
+       
       >
         <EditorButton
           variant="outlined"
@@ -176,23 +177,16 @@ const AssetTypeFilterBar: React.FC<AssetTypeFilterBarProps> = ({
 
   return (
     <FlexRow
-      className="asset-type-filter"
+      className="asset-type-filter nt-web-asset-type-filter-bar-78c028-sx-3"
       role="toolbar"
       aria-label={t("filters.ariaLabel")}
       align="center"
       gap={SPACING.xs}
       wrap
-      sx={{
-        px: SPACING.md,
-        pt: SPACING.sm,
-        pb: 0,
-        flexShrink: 0,
-        // The compact chips are 24px tall, too small to hit with a finger.
-        "@media (pointer: coarse)": {
+      sx={{ "@media (pointer: coarse)": {
           rowGap: SPACING.sm,
           "& .MuiChip-root": { height: CONTROL.height.md }
-        }
-      }}
+        } }}
     >
       <Chip
         compact
@@ -224,7 +218,7 @@ const AssetTypeFilterBar: React.FC<AssetTypeFilterBarProps> = ({
           density="compact"
           startIcon={anyExpanded ? <UnfoldLessIcon /> : <UnfoldMoreIcon />}
           onClick={toggleAll}
-          sx={{ ml: "auto" }}
+          className="nt-web-asset-type-filter-bar-78c028-sx-4"
         >
           {anyExpanded ? t("filters.collapseAll") : t("filters.expandAll")}
         </EditorButton>

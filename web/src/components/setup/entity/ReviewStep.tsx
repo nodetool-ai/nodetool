@@ -16,6 +16,7 @@ import {
 import { ENTITY_KIND_COLOR } from "../../entities/entityKind";
 import { GalleryFrame } from "../MediaGallery";
 import { SETUP_CONTENT_WIDTH, SETUP_MEDIA_WIDTH } from "../layout";
+import "./ReviewStep.css";
 
 interface ReviewStepProps {
   readonly assetId: string;
@@ -54,7 +55,7 @@ export const ReviewStep = ({
           fit="contain"
           borderRadius={BORDER_RADIUS.md}
           showErrorFallback
-          sx={{ width: SETUP_MEDIA_WIDTH, maxWidth: "100%", maxHeight: "44vh" }}
+          sx={{ width: SETUP_MEDIA_WIDTH }} className="nt-web-review-step-b21318-sx-1"
         />
       </GalleryFrame>
       <FlexRow gap={GAP.normal} align="center" wrap>

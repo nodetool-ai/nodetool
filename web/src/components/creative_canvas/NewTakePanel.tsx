@@ -31,6 +31,7 @@ import {
   Text,
   TextInput
 } from "../ui_primitives";
+import "./NewTakePanel.css";
 
 export interface NewTakePanelProps {
   item: TakeItem;
@@ -179,7 +180,7 @@ const NewTakePanelInner = ({
   return (
     <FlexColumn gap={SPACING.md} data-testid="new-take-panel">
       {direction === null ? (
-        <FlexRow sx={{ alignItems: "center", gap: SPACING.sm }}>
+        <FlexRow align="center" gap={SPACING.sm}>
           <LoadingSpinner size="small" />
           <Text size="small" color="secondary">
             Writing the direction from your notes…
@@ -227,8 +228,8 @@ const NewTakePanelInner = ({
         </Caption>
       )}
       {blocker && <Caption color="warning">{blocker}</Caption>}
-      <FlexRow sx={{ alignItems: "center", gap: SPACING.sm }}>
-        <Caption color="secondary" sx={{ flex: 1 }}>
+      <FlexRow align="center" gap={SPACING.sm}>
+        <Caption color="secondary" className="nt-web-new-take-panel-b21a91-sx-1">
           {[modelName, `${length} s`, price ? null : "price unknown"]
             .filter(Boolean)
             .join(" · ")}

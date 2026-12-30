@@ -1,0 +1,9 @@
+@layer nt.editors {
+  .nt-web-inspector-add-menu-9a159f-sx-1 {
+    align-self: flex-start;
+    color: var(--nt-color-text-secondary);
+  }
+  .nt-web-inspector-add-menu-9a159f-sx-1:hover {
+    color: var(--nt-color-text);
+  }
+}

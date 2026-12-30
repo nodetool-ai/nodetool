@@ -56,6 +56,7 @@ import {
   SPACING,
   Z_INDEX
 } from "../ui_primitives";
+import "./ApplicationSurface.css";
 
 interface ApplicationSurfaceProps {
   refId: string;
@@ -400,7 +401,7 @@ const ApplicationSurface = ({
       }
       history={
         designing ? (
-          <Box ref={setHistoryHost} sx={{ display: "contents" }} />
+          <Box ref={setHistoryHost} className="nt-web-application-surface-8b8950-sx-1" />
         ) : undefined
       }
       mode={
@@ -417,14 +418,14 @@ const ApplicationSurface = ({
       }
       view={
         designing ? (
-          <Box ref={setViewHost} sx={{ display: "contents" }} />
+          <Box ref={setViewHost} className="nt-web-application-surface-8b8950-sx-1" />
         ) : undefined
       }
       actions={
         mode === "edit" ? (
           <>
             {designing && (
-              <Box ref={setActionsHost} sx={{ display: "contents" }} />
+              <Box ref={setActionsHost} className="nt-web-application-surface-8b8950-sx-1" />
             )}
             <ToolbarIconButton
               ref={setMoreAnchor}
@@ -472,16 +473,16 @@ const ApplicationSurface = ({
   );
 
   return (
-    <FlexColumn gap={0} sx={{ width: "100%", height: "100%", minHeight: 0 }}>
+    <FlexColumn gap={0} className="nt-web-application-surface-8b8950-sx-2">
       {documentBar}
       <FlexRow
         ref={surfaceRef}
         gap={0}
-        sx={{ width: "100%", flex: 1, minHeight: 0, position: "relative" }}
+        className="nt-web-application-surface-8b8950-sx-3"
       >
         <FlexColumn
           gap={0}
-          sx={{ flex: 1, minWidth: 0, height: "100%", minHeight: 0 }}
+          className="nt-web-application-surface-8b8950-sx-4"
         >
           {openWorkingInstance.error && (
             <AlertBanner severity="error">
@@ -495,7 +496,7 @@ const ApplicationSurface = ({
               />
             </AlertBanner>
           )}
-          <Box sx={{ flex: 1, minHeight: 0, position: "relative" }}>
+          <Box className="nt-web-application-surface-8b8950-sx-5">
             {opened.includes("design") && (
               <Box
                 data-testid="application-design-layer"

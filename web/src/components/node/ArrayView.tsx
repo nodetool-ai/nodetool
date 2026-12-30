@@ -3,6 +3,7 @@ import { useTranslation } from "react-i18next";
 import { NPArray } from "../../stores/ApiTypes";
 import { Text, FlexColumn, Surface, BORDER_RADIUS } from "../ui_primitives";
 import isEqual from "../../utils/isEqual";
+import "./ArrayView.css";
 
 interface ArrayViewProps {
   array: NPArray;
@@ -21,7 +22,7 @@ const ArrayView: React.FC<ArrayViewProps> = ({ array }) => {
   }, [t, value]);
 
   return (
-    <Surface sx={{ p: 2, my: 1, fontFamily: "var(--fontFamily2)" }}>
+    <Surface className="nt-web-array-view-e2e2a1-sx-1">
       <Text size="normal" weight={600} gutterBottom>
         {t("i18n-next66.node.arrayView.array", { dtype })}
       </Text>

@@ -39,25 +39,7 @@ import {
 } from "../../stores/WorkspaceTabsStore";
 import ErrorBanner from "../support/ErrorBanner";
 import { openPageTab } from "../workspace/openPageTab";
-import {
-  AutoGrid,
-  BORDER_RADIUS,
-  Box,
-  EmptyState,
-  FlexColumn,
-  FlexRow,
-  LoadingSpinner,
-  MOTION,
-  reducedMotion,
-  ScrollArea,
-  SHADOW,
-  SPACING,
-  TextLink,
-  ToggleGroup,
-  ToggleOption,
-  TYPOGRAPHY,
-  Z_INDEX
-} from "../ui_primitives";
+import { AutoGrid, BORDER_RADIUS, Box, EmptyState, FlexColumn, FlexRow, LoadingSpinner, MOTION, reducedMotion, ScrollArea, SHADOW, SPACING, TextLink, ToggleGroup, ToggleOption, Z_INDEX } from "../ui_primitives";
 import CreateFeedViewer from "./CreateFeedViewer";
 import CreateGridItem, { type CreateGridItemActions } from "./CreateGridItem";
 import CreatePromptBar from "./CreatePromptBar";
@@ -74,6 +56,7 @@ import { submitCreateBatch } from "./submitCreateBatch";
 import { useCreateFeed } from "./useCreateFeed";
 import HomeStarters from "../simple_mode/HomeStarters";
 import { noteFirstResult } from "../../lib/firstResult";
+import "./CreateSurface.css";
 
 // The viewer carries the asset editors and renderers, so it loads on first open.
 
@@ -442,13 +425,13 @@ const CreateSurface = ({
     <FlexColumn
       fullWidth
       fullHeight
-      className="create-surface"
+      className="create-surface nt-web-create-surface-6d1eff-sx-1"
       aria-label={t("create_view.title")}
-      sx={{ overflow: "hidden", position: "relative" }}
+     
     >
       {!floatingPrompt && promptBar}
       {sessionId !== null && (
-        <FlexRow justify="flex-end" sx={{ px: SPACING.lg, pb: SPACING.sm }}>
+        <FlexRow justify="flex-end" className="nt-web-create-surface-6d1eff-sx-2">
           <ToggleGroup
             segmented
             exclusive
@@ -528,36 +511,26 @@ const CreateSurface = ({
             })}
           >
             <Box
-              className="create-home-documents-link"
-              sx={(tTheme) => ({
-                display: "inline-flex",
-                alignItems: "center",
-                [tTheme.breakpoints.up("md")]: {
-                  display: "none"
-                }
-              })}
+              className="create-home-documents-link nt-web-create-surface-6d1eff-sx-3"
+             
             >
               <TextLink
                 asButton
                 type="button"
                 onClick={handleOpenDocuments}
-                sx={{
-                  ...TYPOGRAPHY.sans.label,
-                  color: theme.vars.palette.c_link ?? theme.vars.palette.primary.main,
-                  whiteSpace: "nowrap"
-                }}
+                sx={{ color: theme.vars.palette.c_link ?? theme.vars.palette.primary.main }} className="nt-web-create-surface-6d1eff-sx-4"
               >
                 {t("pass3_32.projects.home.viewAllDocuments", "View all documents")} →
               </TextLink>
             </Box>
             {showHeaderAction && (
-              <Box sx={{ ml: "auto", flexShrink: 0 }}>{headerAction}</Box>
+              <Box className="nt-web-create-surface-6d1eff-sx-5">{headerAction}</Box>
             )}
           </FlexRow>
         </Box>
       )}
       {feed.olderError && (
-        <Box sx={{ px: SPACING.lg, pb: SPACING.sm }}>
+        <Box className="nt-web-create-surface-6d1eff-sx-2">
           <ErrorBanner
             report={{
               source: "operation-failure",
@@ -573,17 +546,9 @@ const CreateSurface = ({
         </Box>
       )}
       <ScrollArea
-        sx={{
-          flex: 1,
-          minHeight: 0,
-          px: SPACING.lg,
-          // A phone already has the header gap above the grid.
-          pt: floatingPrompt ? { xs: SPACING.sm, sm: SPACING.lg } : 0,
-          // On a phone the bar docks below the grid instead of over it.
-          pb: floatingPrompt
+        sx={{ pt: floatingPrompt ? { xs: SPACING.sm, sm: SPACING.lg } : 0, pb: floatingPrompt
             ? { xs: SPACING.lg, sm: FLOATING_PROMPT_CLEARANCE }
-            : SPACING.lg
-        }}
+            : SPACING.lg }} className="nt-web-create-surface-6d1eff-sx-6"
       >
         {showStarters ? (
           <HomeStarters onPick={handleStarter} onOpenExamples={handleOpenExamples} />
@@ -621,7 +586,7 @@ const CreateSurface = ({
             }
           >
             {items.map((item) => (
-              <Box key={item.key} role="listitem" sx={{ minWidth: 0 }}>
+              <Box key={item.key} role="listitem" className="nt-web-create-surface-6d1eff-sx-7">
                 <CreateGridItem item={item} actions={actions} compact={home} />
               </Box>
             ))}

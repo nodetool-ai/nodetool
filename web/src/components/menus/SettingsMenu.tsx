@@ -97,6 +97,7 @@ import {
   otherMatchingTabs,
   tabHasMatches
 } from "./settingsSearch";
+import "./SettingsMenu.css";
 
 /** False when the element or an ancestor is `display: none`. */
 const isRendered = (element: HTMLElement): boolean =>
@@ -1456,14 +1457,10 @@ function SettingsPage() {
 
   return (
     <FlexColumn
-      className={`settings-page${isMobile ? " settings-page--mobile" : ""}`}
-      sx={{
-        flex: 1,
-        minHeight: 0,
-        backgroundColor: theme.vars.palette.background.default
-      }}
+      className={`settings-page${isMobile ? " settings-page--mobile" : ""} nt-web-settings-menu-f62846-sx-1`}
+      sx={{ backgroundColor: theme.vars.palette.background.default }}
     >
-      <Box css={settingsStyles(theme)} sx={{ flex: 1, minHeight: 0 }}>
+      <Box css={settingsStyles(theme)} className="nt-web-settings-menu-f62846-sx-1">
         <div className="settings-menu">
           {isMobile && (
             <div className="settings-mobile-nav">

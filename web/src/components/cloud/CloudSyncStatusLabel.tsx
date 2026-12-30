@@ -9,6 +9,7 @@ import { useTranslation } from "react-i18next";
 
 import type { CloudSyncStatus } from "../../stores/CloudSyncStatusStore";
 import { FlexRow, SaveState, SPACING } from "../ui_primitives";
+import "./CloudSyncStatusLabel.css";
 
 const DOT: Record<CloudSyncStatus, "saved" | "dirty" | "error"> = {
   savedToCloud: "saved",
@@ -26,7 +27,7 @@ const CloudSyncStatusLabelInternal: React.FC<CloudSyncStatusLabelProps> = ({ sta
   const label = t(`cloudAccount.syncStatus.${status}`);
   const state = DOT[status];
   return (
-    <FlexRow role="status" gap={SPACING.sm} align="center" sx={{ flexShrink: 0 }}>
+    <FlexRow role="status" gap={SPACING.sm} align="center" className="nt-web-cloud-sync-status-label-b3681b-sx-1">
       <SaveState state={state} showLabel labels={{ [state]: label }} />
     </FlexRow>
   );

@@ -1,0 +1,40 @@
+@layer nt.editors {
+  .nt-web-about-menu-038010-sx-1 {
+    padding: var(--nt-space-md) var(--nt-space-sm);
+  }
+  .nt-web-about-menu-038010-sx-1:last-child {
+    border-bottom: none;
+  }
+
+  .nt-web-about-menu-038010-sx-2 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-about-menu-038010-sx-3 {
+    flex: 1;
+    min-width: 0;
+    width: 100%;
+    text-align: left;
+  }
+
+  .nt-web-about-menu-038010-sx-4 {
+    flex: 1;
+    min-width: 0;
+    text-align: left;
+    overflow-wrap: anywhere;
+    font-family: var(--nt-font-mono);
+  }
+
+  .nt-web-about-menu-038010-sx-5 {
+    font-family: var(--nt-font-mono);
+  }
+
+  .nt-web-about-menu-038010-sx-6 {
+    padding: var(--nt-space-xl);
+  }
+
+  .nt-web-about-menu-038010-sx-7 {
+    margin-top: var(--nt-space-xl);
+    margin-bottom: var(--nt-space-xl);
+  }
+}

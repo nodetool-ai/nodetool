@@ -23,6 +23,7 @@ import {
 } from "./codeBlockColors";
 import isEqual from "../../../../utils/isEqual";
 import { isString } from "../../../../utils/typePredicates";
+import "./CodeBlock.css";
 
 export interface CodeBlockProps
   extends React.ComponentPropsWithoutRef<"code"> {
@@ -122,20 +123,6 @@ const contentStyles = (colors: CodeThemeColors) =>
 
 const darkContentStyles = contentStyles(oneDarkColors);
 const lightContentStyles = contentStyles(oneLightColors);
-
-const svgPreviewStyles = css({
-  padding: getSpacingPx(SPACING.xl),
-  margin: 0,
-  boxSizing: "border-box",
-  backgroundColor: "var(--palette-background-paper)",
-  overflow: "visible",
-  "& svg": {
-    display: "block",
-    width: "100%",
-    height: "auto",
-    maxWidth: "100%"
-  }
-});
 
 /** Languages that may carry a whole SVG document as the block body. */
 const SVG_BLOCK_LANGUAGES = new Set(["svg", "xml", "html", "plaintext"]);
@@ -311,8 +298,8 @@ export const CodeBlock: React.FC<CodeBlockProps> = memo(({
         </div>
         {svgMarkup ? (
           <div
-            className="svg-preview"
-            css={svgPreviewStyles}
+            className="svg-preview nt-web-code-block-da02cb-svg-preview-styles"
+           
             data-testid="svg-preview"
             dangerouslySetInnerHTML={{ __html: svgMarkup }}
           />

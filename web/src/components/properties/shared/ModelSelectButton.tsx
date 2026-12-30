@@ -15,6 +15,7 @@ import {
   BORDER_RADIUS
 } from "../../ui_primitives";
 import { TOOLTIP_DESCRIPTION_DELAY } from "../../../config/constants";
+import "./ModelSelectButton.css";
 
 interface ModelSelectButtonProps {
   label: React.ReactNode;
@@ -61,10 +62,10 @@ function ModelSelectButton({
             </Text>
             {secondaryLabel && <Caption>{secondaryLabel}</Caption>}
             {warning && (
-              <Caption sx={{ color: "warning.main" }}>{warning}</Caption>
+              <Caption className="nt-web-model-select-button-ae592a-sx-1">{warning}</Caption>
             )}
             {subLabel && (
-              <Caption sx={{ color: "text.secondary" }}>{subLabel}</Caption>
+              <Caption className="nt-web-model-select-button-ae592a-sx-2">{subLabel}</Caption>
             )}
           </FlexColumn>
         )
@@ -107,32 +108,24 @@ function ModelSelectButton({
         size="small"
       >
         <FlexRow
-          className="model-select-button-label"
+          className="model-select-button-label nt-web-model-select-button-ae592a-sx-3"
           gap={SPACING.sm}
           align="baseline"
-          sx={{ flex: 1, minWidth: 0, overflow: "hidden", textAlign: "left" }}
+         
         >
           <Text
-            className="model-select-button-label-text"
+            className="model-select-button-label-text nt-web-model-select-button-ae592a-sx-4"
             size={scope === "inspector" ? "normal" : "small"}
             weight={active ? 500 : 400}
             truncate
-            sx={{
-              flexShrink: 1,
-              minWidth: 0,
-              color: active ? "text.primary" : "text.secondary"
-            }}
+            sx={{ color: active ? "text.primary" : "text.secondary" }}
           >
             {label}
           </Text>
           {secondaryLabel && (
             <Caption
-              className="model-select-button-label-text-secondary"
-              sx={{
-                color: "text.secondary",
-                flexShrink: 0,
-                whiteSpace: "nowrap"
-              }}
+              className="model-select-button-label-text-secondary nt-web-model-select-button-ae592a-sx-5"
+             
             >
               {secondaryLabel}
             </Caption>
@@ -140,15 +133,15 @@ function ModelSelectButton({
         </FlexRow>
         {warning && (
           <WarningAmberIcon
-            className="model-select-button-warning"
+            className="model-select-button-warning nt-web-model-select-button-ae592a-sx-6"
             titleAccess={warning}
             fontSize="small"
-            sx={{ color: "warning.main", flexShrink: 0 }}
+           
           />
         )}
         <ExpandMoreIcon
           fontSize="small"
-          sx={{ color: "text.secondary", flexShrink: 0 }}
+          className="nt-web-model-select-button-ae592a-sx-7"
         />
       </EditorButton>
     </Tooltip>

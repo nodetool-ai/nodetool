@@ -30,6 +30,7 @@ import {
   isLayoutWidget,
   type AppBuildPhase
 } from "./appSetupModel";
+import "./BuildStep.css";
 
 export interface AppBuildStepProps {
   spec: AppSpec;
@@ -110,13 +111,13 @@ const BuildStepInternal: React.FC<AppBuildStepProps> = ({
         <Text size="small" component="h3">
           {t("appSetup.build.stepsHeading")}
         </Text>
-        <FlexColumn gap={GAP.tight} component="ol" sx={{ m: 0 }}>
+        <FlexColumn gap={GAP.tight} component="ol" className="nt-web-build-step-85b6d6-sx-1">
           {steps.map(({ phase, line }) =>
             current ? (
               <Box
                 key={line}
                 component="li"
-                sx={{ listStyle: "none" }}
+                className="nt-web-build-step-85b6d6-sx-2"
                 aria-current={
                   phaseStatus(phase, current) === "running" ? "step" : undefined
                 }

@@ -1,0 +1,6 @@
+@layer nt.editors {
+  .nt-web-text-assist-button-daf7b7-sx-1 {
+    border-radius: var(--nt-radius-md);
+    white-space: pre-wrap;
+  }
+}

@@ -1,0 +1,13 @@
+@layer nt.editors {
+  .nt-web-quick-access-sidebar-a809bb-sx-1 {
+    display: flex;
+    width: 100%;
+  }
+
+  .nt-web-quick-access-sidebar-a809bb-sx-2 {
+    width: var(--nt-space-xxxl);
+    align-self: center;
+    flex-shrink: 0;
+    border-color: var(--nt-color-overlay-strong);
+  }
+}

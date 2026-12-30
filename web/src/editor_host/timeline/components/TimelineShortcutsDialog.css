@@ -1,0 +1,36 @@
+@layer nt.editors {
+  .nt-web-timeline-shortcuts-dialog-4ae47d-sx-1 {
+    min-width: 0;
+  }
+
+  .nt-web-timeline-shortcuts-dialog-4ae47d-sx-2 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-timeline-shortcuts-dialog-4ae47d-sx-3 {
+    padding-bottom: var(--nt-space-xs);
+  }
+
+  .nt-web-timeline-shortcuts-dialog-4ae47d-sx-4 {
+    padding-top: var(--nt-space-md);
+    margin-top: var(--nt-space-xs);
+  }
+}
+
+@layer nt.editors {
+  .nt-web-timeline-shortcuts-dialog-4ae47d-group-styles {
+    min-width: 0;
+  }
+
+  .nt-web-timeline-shortcuts-dialog-4ae47d-inline-1 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--nt-space-xl);
+    padding-top: var(--nt-space-sm);
+  }
+  @media (max-width: 599.95px) {
+    .nt-web-timeline-shortcuts-dialog-4ae47d-inline-1 {
+      grid-template-columns: 1fr;
+    }
+  }
+}

@@ -30,22 +30,7 @@ import {
 } from "../../../../components/ui_primitives";
 import { cn } from "../../../../components/editor_ui/editorUtils";
 import { useAlertNotifier } from "../../../../hooks/useAlertNotifier";
-
-const actionsRowStyles = (theme: Theme) =>
-  css({
-    padding: theme.spacing(0.5, 1),
-    gap: theme.spacing(0.5),
-    flexWrap: "wrap",
-    alignItems: "center"
-  });
-
-const sectionLabelStyles = (theme: Theme) =>
-  css({
-    fontSize: theme.fontSizeSmaller,
-    color: theme.vars.palette.text.secondary,
-    userSelect: "none",
-    paddingRight: theme.spacing(0.5)
-  });
+import "./LayerActions.css";
 
 /**
  * Primary run button — mirrors the FloatingToolBar's primary Fab so the
@@ -258,8 +243,8 @@ export const LayerActions: React.FC<LayerActionsProps> = memo(
 
     return (
       <>
-        <FlexRow css={actionsRowStyles(theme)}>
-          <span css={sectionLabelStyles(theme)}>
+        <FlexRow className="nt-web-layer-actions-3ca7d1-actions-row-styles">
+          <span className="nt-web-layer-actions-3ca7d1-section-label-styles">
             {t("screens4_26.sketch.layerActions.layer")}
           </span>
 

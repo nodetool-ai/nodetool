@@ -1,0 +1,27 @@
+@layer nt.editors {
+  .nt-web-app-update-host-07acf9-sx-1 {
+    position: fixed;
+    overflow: hidden;
+    z-index: var(--nt-z-toast);
+  }
+
+  .nt-web-app-update-host-07acf9-sx-2 {
+    min-height: 0;
+    max-height: 100%;
+  }
+
+  .nt-web-app-update-host-07acf9-sx-3 {
+    overflow-wrap: anywhere;
+  }
+
+  .nt-web-app-update-host-07acf9-sx-4 {
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+
+  .nt-web-app-update-host-07acf9-sx-5 {
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+  }
+}

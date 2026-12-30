@@ -23,6 +23,7 @@ import { useRemoveFromGroup } from "../../hooks/nodes/useRemoveFromGroup";
 import { useRunFromHere } from "../../hooks/nodes/useRunFromHere";
 import { useChatAboutNodes } from "../../hooks/nodes/useChatAboutNodes";
 import { openPageTab } from "../workspace/openPageTab";
+import "./NodeToolButtons.css";
 
 interface NodeToolbarProps {
   nodeId: string | null;
@@ -129,7 +130,7 @@ const NodeToolButtons: React.FC<NodeToolbarProps> = ({ nodeId }) => {
 
   return (
     <>
-      <FloatingToolbar className="node-toolbar" sx={{ marginBottom: 2 }}>
+      <FloatingToolbar className="node-toolbar nt-web-node-tool-buttons-6122b4-sx-1">
         <ToolbarIconButton
           title={isWorkflowRunning ? t("screen_editor.nodeTools.running") : t("screen_editor.nodeTools.runNode")}
           className="nodrag"

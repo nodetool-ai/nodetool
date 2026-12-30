@@ -12,10 +12,7 @@ import type { GameDocumentOp3D } from "@nodetool-ai/game-runtime";
 import type { GameRenderer3D } from "@nodetool-ai/game-renderer/browser3d";
 import { CenterFocusStrongOutlinedIcon, FlightOutlinedIcon, GridOnIcon, GridViewOutlinedIcon, LayersOutlinedIcon, MyLocationOutlinedIcon, OpenInFullIcon, OpenWithIcon, PublicOutlinedIcon, SportsEsportsOutlinedIcon, ThreeSixtyIcon, TuneOutlinedIcon, VerticalAlignBottomOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { useGameViewportSettings3DStore, GAME_SNAP_LIMITS_3D } from "../../../stores/game/GameViewportSettings3DStore";
-import {
-  BORDER_RADIUS, Box, Caption, ToolbarDivider, FlexColumn, FlexRow, FONT_SIZE_SANS, LabeledSwitch, Label, NumericField, Popover, SPACING,
-  ToggleGroup, ToggleOption, ToolbarIconButton
-} from "../../ui_primitives";
+import { Box, Caption, ToolbarDivider, FlexColumn, FlexRow, FONT_SIZE_SANS, LabeledSwitch, Label, NumericField, Popover, SPACING, ToggleGroup, ToggleOption, ToolbarIconButton } from "../../ui_primitives";
 import DockPanelHeader from "../../dock/DockPanelHeader";
 import { useGameCommandHandlers, useGameCommandShortcut } from "../shell/useGameCommands";
 import {
@@ -26,6 +23,7 @@ import {
 import { createGameViewportOverlays3D, disposeGameViewportOverlays3D } from "./gameViewportOverlays3D";
 import GameOrientationGizmo3D, { createGameCameraOrientation3D } from "./GameOrientationGizmo3D";
 import type { GamePlaySession3D } from "../useGamePlaySession3D";
+import "./GameViewport3D.css";
 
 /** What a viewport edit did, for the undo label. `Ground` is Align to ground. */
 export type GameViewportAction3D = "Move" | "Rotate" | "Scale" | "Ground";
@@ -524,7 +522,7 @@ export default function GameViewport3D({ document, host, selectedIds = NO_IDS, h
     : t("screen_game.viewport.mouseButtonsHelp")
     : flyMode ? t("screen_game.viewport.flyHelp")
       : t("screen_game.viewport.orbitHelp");
-  return <FlexColumn sx={{ flex: 1, minHeight: 0, minWidth: 0 }}>
+  return <FlexColumn className="nt-web-game-viewport3-d-22168b-sx-1">
     {!playerOnly && <DockPanelHeader title={t("screen_game.viewport.viewport")} label={host.playDocument ? t("screen_game.viewport.game") : t("screen_game.viewport.scene")}
       icon={host.playDocument ? <SportsEsportsOutlinedIcon sx={HEADER_ICON_SX} /> : <GridViewOutlinedIcon sx={HEADER_ICON_SX} />}>
       {editing && <>
@@ -548,7 +546,7 @@ export default function GameViewport3D({ document, host, selectedIds = NO_IDS, h
         <ToolbarIconButton icon={<CenterFocusStrongOutlinedIcon fontSize="small" />} tooltip={t("screen_game.viewport.frameSelection")} shortcut={frameShortcut} onClick={frameSelection} disabled={!hasSelection} />
         <Popover open={Boolean(settingsAnchor)} anchorEl={settingsAnchor} onClose={() => setSettingsAnchor(null)} placement="bottom-right"
           slotProps={{ paper: { role: "dialog", "aria-label": t("screen_game.viewport.gizmoSettings") } }}>
-          <FlexColumn gap={SPACING.md} sx={{ p: SPACING.md }}>
+          <FlexColumn gap={SPACING.md} padding={SPACING.md}>
             <FlexColumn gap={SPACING.xs}>
               <Label>{t("screen_game.viewport.pivot")}</Label>
               <ToggleGroup exclusive size="small" aria-label={t("screen_game.viewport.pivot")} value={pivot}
@@ -575,7 +573,7 @@ export default function GameViewport3D({ document, host, selectedIds = NO_IDS, h
         </Popover>
       </>}
     </DockPanelHeader>}
-    <Box sx={{ position: "relative", flex: 1, minHeight: 0, minWidth: 0, bgcolor: "common.black" }}>
+    <Box className="nt-web-game-viewport3-d-22168b-sx-2">
       <Box component="canvas" ref={host.canvasRef} data-game-undo-scope tabIndex={0} aria-label={t("screen_game.viewport.gameViewport3d")}
         onKeyDown={(event) => {
           if (host.playDocument && host.playing) {
@@ -587,12 +585,10 @@ export default function GameViewport3D({ document, host, selectedIds = NO_IDS, h
         onBlur={() => host.inputRef.current.release()}
         onPointerDown={() => host.canvasRef.current?.focus()}
         onContextMenu={(event) => event.preventDefault()}
-        sx={{ display: "block", width: "100%", height: "100%", touchAction: "none", outline: "none",
-          "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main", outlineOffset: "-2px" } }} />
+        className="nt-web-game-viewport3-d-22168b-sx-3" />
       {editing && <GameOrientationGizmo3D orientation={orientation} orthographic={orthographic} onView={viewAlong}
         onToggleProjection={() => settings.toggle("orthographic")} projectionShortcut={projectionShortcut} />}
-      {!playerOnly && <Caption sx={{ position: "absolute", left: SPACING.md, bottom: SPACING.md, px: SPACING.sm, py: SPACING.micro,
-        borderRadius: BORDER_RADIUS.sm, bgcolor: "background.paper", opacity: 0.85, pointerEvents: "none" }}>{hint}</Caption>}
+      {!playerOnly && <Caption className="nt-web-game-viewport3-d-22168b-sx-4">{hint}</Caption>}
     </Box>
     {playerOnly && host.playDocument && <Caption>{hint}</Caption>}
   </FlexColumn>;

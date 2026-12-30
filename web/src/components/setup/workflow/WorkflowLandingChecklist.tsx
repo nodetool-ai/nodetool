@@ -25,6 +25,7 @@ import {
 } from "../../ui_primitives";
 import type { BuildFromPlanResult } from "../../../hooks/workflow/useBuildFromPlan";
 import { refusalText } from "../refusalText";
+import "./WorkflowLandingChecklist.css";
 
 /** What each run mode leaves to do once the graph runs (PRD § 11.4). */
 const NEXT_STEP: Readonly<
@@ -329,7 +330,7 @@ const ChecklistInternal: React.FC<WorkflowLandingChecklistProps> = ({
         >
           {/* The summary paragraph only: the repair instructions after the
               blank line are addressed to the agent, not the creator. */}
-          <Caption component="span" sx={{ whiteSpace: "pre-line" }}>
+          <Caption component="span" className="nt-web-workflow-landing-checklist-e4f122-sx-1">
             {failure.split("\n\n")[0]}
           </Caption>
         </AlertBanner>

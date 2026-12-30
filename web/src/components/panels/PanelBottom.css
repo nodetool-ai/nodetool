@@ -1,0 +1,5 @@
+@layer nt.editors {
+  .nt-web-panel-bottom-3246ac-sx-1 {
+    z-index: var(--nt-z-overlay);
+  }
+}

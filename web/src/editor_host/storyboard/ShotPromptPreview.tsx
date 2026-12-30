@@ -39,6 +39,7 @@ import {
   SPACING,
   TYPOGRAPHY
 } from "../../components/ui_primitives";
+import "./ShotPromptPreview.css";
 
 interface ShotPromptPreviewProps {
   /** The shot as the draft would save it. */
@@ -79,7 +80,7 @@ const PromptBlock: React.FC<PromptBlockProps> = ({
 }) => (
   <FlexColumn gap={SPACING.xs}>
     <FlexRow align="center" gap={SPACING.xs}>
-      <Label sx={{ color: "text.secondary" }}>{label}</Label>
+      <Label className="nt-web-shot-prompt-preview-223f7f-sx-1">{label}</Label>
       <CopyButton value={text} tooltip={copyLabel} buttonSize="small" />
     </FlexRow>
     <Box sx={promptSx}>{text || emptyText}</Box>

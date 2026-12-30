@@ -1,0 +1,81 @@
+@layer nt.editors {
+  .nt-web-model-menu-dialog-base-496d4a-sx-1 {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  .nt-web-model-menu-dialog-base-496d4a-sx-2 {
+    padding-inline: var(--nt-space-lg);
+    padding-top: var(--nt-space-md);
+    max-height: 180px;
+    overflow-y: auto;
+    flex-shrink: 0;
+  }
+
+  .nt-web-model-menu-dialog-base-496d4a-sx-3 {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .nt-web-model-menu-dialog-base-496d4a-sx-4 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-model-menu-dialog-base-496d4a-sx-5 {
+    flex-shrink: 0;
+    min-height: 0;
+  }
+
+  .nt-web-model-menu-dialog-base-496d4a-sx-6 {
+    padding-inline: var(--nt-space-lg);
+    padding-block: var(--nt-space-md);
+    flex-shrink: 0;
+  }
+
+  .nt-web-model-menu-dialog-base-496d4a-sx-7 {
+    flex: 1;
+    min-width: 0;
+    margin-right: var(--nt-space-sm);
+  }
+
+  .nt-web-model-menu-dialog-base-496d4a-sx-8 {
+    padding-inline: var(--nt-space-lg);
+    padding-block: var(--nt-space-sm);
+  }
+
+  .nt-web-model-menu-dialog-base-496d4a-sx-9 {
+    cursor: help;
+  }
+
+  .nt-web-model-menu-dialog-base-496d4a-sx-10 {
+    color: var(--nt-color-warning);
+  }
+
+  .nt-web-model-menu-dialog-base-496d4a-sx-11 {
+    flex-shrink: 0;
+    gap: var(--nt-space-md);
+    padding-inline: var(--nt-space-lg);
+    padding-block: var(--nt-space-sm);
+  }
+
+  .nt-web-model-menu-dialog-base-496d4a-sx-12 {
+    color: var(--nt-color-primary);
+  }
+
+  .nt-web-model-menu-dialog-base-496d4a-sx-13 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-model-menu-dialog-base-496d4a-sx-14 {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-model-menu-dialog-base-496d4a-sx-15 {
+    padding-inline: var(--nt-space-lg);
+    padding-block: var(--nt-space-sm);
+    flex-shrink: 0;
+  }
+}

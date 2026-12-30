@@ -1,0 +1,19 @@
+@layer nt.editors {
+  .nt-web-node-menu-527c84-sx-1 {
+    max-width: calc(100vw - 20px);
+    min-width: 0;
+  }
+
+  .nt-web-node-menu-527c84-sx-2 {
+    flex-grow: 0;
+    overflow: visible;
+    width: 100%;
+    margin: 0;
+    padding: 0 var(--nt-space-xl) 0 var(--nt-space-md);
+  }
+
+  .nt-web-node-menu-527c84-sx-3 {
+    margin-left: -var(--nt-space-xs);
+    width: 100%;
+  }
+}

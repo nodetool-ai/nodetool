@@ -1,0 +1,26 @@
+@layer nt.editors {
+  .nt-web-graph-visual-diff-43068d-sx-1 {
+    overflow: hidden;
+    position: relative;
+  }
+
+  .nt-web-graph-visual-diff-43068d-sx-2 {
+    width: 100%;
+    height: 100%;
+    position: relative;
+  }
+
+  .nt-web-graph-visual-diff-43068d-sx-3 {
+    font-weight: 600;
+  }
+
+  .nt-web-graph-visual-diff-43068d-sx-4 {
+    position: absolute;
+    bottom: 4px;
+    right: 4px;
+  }
+
+  .nt-web-graph-visual-diff-43068d-sx-5 {
+    font-size: var(--nt-font-size-caption);
+  }
+}

@@ -6,6 +6,7 @@ import ErrorBanner from "../support/ErrorBanner";
 import GameViewport3D from "./viewport3d/GameViewport3D";
 import { useGamePlaySession3D } from "./useGamePlaySession3D";
 import { gamePlayStatus } from "./gamePlayStatus";
+import "./GamePlayer3D.css";
 
 interface GamePlayer3DProps { readonly gameId: string; readonly name: string; readonly document: GameDocument3D; readonly active?: boolean;
   /** Start the game as soon as the renderer is ready, for a Play button that opened the player. */
@@ -30,7 +31,7 @@ export default function GamePlayer3D({ gameId, name, document, active = true, au
     autoPlayedRef.current = true;
     beginPlay();
   }, [autoPlay, backend, playDocument, beginPlay]);
-  return <FlexColumn gap={SPACING.sm} sx={{ height: "100%", minHeight: 0, p: SPACING.md }}>
+  return <FlexColumn gap={SPACING.sm} className="nt-web-game-player3-d-7e3dce-sx-1">
     <FlexRow gap={SPACING.sm} align="center" wrap>
       <Text size="big">{name}</Text>
       <EditorButton onClick={host.beginPlay} disabled={host.backend === "Initializing"}>{host.playing ? t("screen_game.player.pause") : host.playDocument ? t("screen_game.player.resume") : t("screen_game.player.play")}</EditorButton>

@@ -20,18 +20,7 @@ import { useWebScriptBinding } from "../../editor_host/script/useScriptServerSyn
 import { useCloudWindowScriptDrafts } from "../../editor_host/script/useCloudWindowScriptDrafts";
 import { useScriptAgentBridge } from "../../editor_host/script/useScriptAgentBridge";
 import { useDocumentUndoShortcuts } from "../../hooks/useDocumentUndoShortcuts";
-import {
-  FlexColumn,
-  FlexRow,
-  TabGroup,
-  EditorButton,
-  MobileBottomSheet,
-  ConflictBanner,
-  ToolbarIconButton,
-  SPACING,
-  Z_INDEX,
-  AssistantToggle
-} from "../ui_primitives";
+import { FlexColumn, FlexRow, TabGroup, EditorButton, MobileBottomSheet, ConflictBanner, ToolbarIconButton, SPACING, AssistantToggle } from "../ui_primitives";
 import { useDocumentConflicts } from "../../hooks/useDocumentConflicts";
 import ScriptDocumentPane from "../../editor_host/script/ScriptDocumentPane";
 import ScriptCastPanel from "../../editor_host/script/ScriptCastPanel";
@@ -45,6 +34,7 @@ import {
 } from "../setup/script/useScriptSetupFlow";
 import { WithDocumentBar, useDocumentBarHost } from "./documentBarParts";
 import { ScriptCrossEditorBridge } from "./editor_bridges/ScriptCrossEditorBridge";
+import "./ScriptSurface.css";
 
 interface ScriptSurfaceProps {
   refId: string;
@@ -132,17 +122,7 @@ export const ScriptWorkspaceLayout = ({
       conflicts={conflicts.items}
       onAccept={conflicts.accept}
       onDiscard={conflicts.discard}
-      sx={{
-        position: "absolute",
-        top: SPACING.md,
-        left: SPACING.md,
-        right: SPACING.md,
-        zIndex: Z_INDEX.sticky,
-        // The banner reads as a document-level notice, not a full-width
-        // bar: one breakpoint step wide, centred over the surface.
-        maxWidth: theme.breakpoints.values.sm,
-        mx: "auto"
-      }}
+      sx={{ maxWidth: theme.breakpoints.values.sm, mx: "auto" }} className="nt-web-script-surface-e1af27-sx-1"
     />
   );
 
@@ -197,10 +177,7 @@ export const ScriptWorkspaceLayout = ({
       onChange={(value) => setDockTab(value as DockTab)}
       size="small"
       fullWidth
-      sx={{
-        flexShrink: 0,
-        borderBottom: `1px solid ${theme.vars.palette.divider}`
-      }}
+      sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-script-surface-e1af27-sx-2"
     />
   );
 
@@ -238,7 +215,7 @@ export const ScriptWorkspaceLayout = ({
   // buttons; the document runs full-width.
   if (isMobile) {
     return (
-      <FlexColumn fullHeight sx={{ minHeight: 0, position: "relative" }}>
+      <FlexColumn fullHeight className="nt-web-script-surface-e1af27-sx-3">
         {barHost}
         {conflictBanner}
         <ScriptDocumentPane
@@ -251,12 +228,7 @@ export const ScriptWorkspaceLayout = ({
           <>
             <FlexRow
               gap={SPACING.sm}
-              sx={{
-                position: "absolute",
-                right: SPACING.md,
-                bottom: SPACING.md,
-                zIndex: Z_INDEX.sticky
-              }}
+              className="nt-web-script-surface-e1af27-sx-4"
             >
               <EditorButton
                 size="small"
@@ -291,7 +263,7 @@ export const ScriptWorkspaceLayout = ({
             >
               <FlexColumn
                 fullWidth
-                sx={{ height: "70dvh", minHeight: 0, overflow: "hidden" }}
+                className="nt-web-script-surface-e1af27-sx-5"
               >
                 {dockPanel}
               </FlexColumn>
@@ -305,9 +277,9 @@ export const ScriptWorkspaceLayout = ({
   // Desktop reads like a call sheet: the cast down the left, the lines in the
   // middle, the assistant on the right.
   return (
-    <FlexColumn fullHeight sx={{ minHeight: 0 }}>
+    <FlexColumn fullHeight className="nt-web-script-surface-e1af27-sx-6">
       {barHost}
-      <FlexRow sx={{ flex: 1, minHeight: 0, position: "relative" }}>
+      <FlexRow className="nt-web-script-surface-e1af27-sx-7">
         {conflictBanner}
         {castOpen && (
           <ResizableSideDock
@@ -320,12 +292,7 @@ export const ScriptWorkspaceLayout = ({
           >
             <FlexColumn
               fullWidth
-              sx={{
-                flex: 1,
-                minHeight: 0,
-                overflow: "hidden",
-                backgroundColor: "background.default"
-              }}
+              className="nt-web-script-surface-e1af27-sx-8"
             >
               <ScriptCastPanel
                 scriptId={refId}
@@ -348,7 +315,7 @@ export const ScriptWorkspaceLayout = ({
           >
             <FlexColumn
               fullWidth
-              sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}
+              className="nt-web-script-surface-e1af27-sx-9"
             >
               <ScriptAgentPanel scriptId={refId} />
             </FlexColumn>

@@ -1,0 +1,17 @@
+@layer nt.editors {
+  .nt-web-entity-asset-picker-dialog-958b3a-sx-1 {
+    width: 100%;
+  }
+
+  .nt-web-entity-asset-picker-dialog-958b3a-sx-2 {
+    display: block;
+    padding: var(--nt-space-micro);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .nt-web-entity-asset-picker-dialog-958b3a-sx-3 {
+    padding-top: var(--nt-space-md);
+  }
+}

@@ -28,6 +28,7 @@ import {
 } from "../documentEditorContext";
 import { hasMedia, shotLabel } from "../documentEmbeds";
 import { EmbedCard } from "./EmbedCard";
+import "./DocumentEmbed.css";
 
 const TimelineEmbed = lazy(() => import("./TimelineEmbed"));
 const ScriptEmbed = lazy(() => import("./ScriptEmbed"));
@@ -73,7 +74,7 @@ const MediaView = ({ kind, locator, alt, url }: MediaViewProps) => {
           alt={alt}
           loading="lazy"
           fit="contain"
-          sx={{ display: "inline-block", maxWidth: "100%", width: "auto" }}
+          className="nt-web-document-embed-29e312-sx-1"
         />
       );
     case "video":
@@ -215,7 +216,7 @@ const ShotEmbed = ({
           alt={label}
           loading="lazy"
           fit="contain"
-          sx={{ display: "block", maxWidth: "100%", width: "auto" }}
+          className="nt-web-document-embed-29e312-sx-2"
         />
       )}
     </EmbedCard>

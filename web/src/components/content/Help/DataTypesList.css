@@ -1,0 +1,35 @@
+@layer nt.editors {
+  .nt-web-data-types-list-9d24e9-sx-1 {
+    height: 100%;
+    overflow-y: auto;
+  }
+
+  .nt-web-data-types-list-9d24e9-sx-2 {
+    min-width: 180px;
+    word-break: break-word;
+  }
+
+  .nt-web-data-types-list-9d24e9-sx-3 {
+    width: 100%;
+  }
+
+  .nt-web-data-types-list-9d24e9-sx-4 {
+    flex: 1;
+  }
+}
+
+@layer nt.editors {
+  .nt-web-data-types-list-9d24e9-css-styles {
+    padding: 0 var(--nt-space-md) 0 0;
+    background-color: transparent;
+  }
+  .nt-web-data-types-list-9d24e9-css-styles .datatype-list {
+    padding: var(--nt-space-xl);
+    height: 500px;
+    overflow-y: auto;
+  }
+  .nt-web-data-types-list-9d24e9-css-styles .help-item {
+    padding: var(--nt-space-md) 0;
+    border-bottom: 1px solid var(--nt-color-divider);
+  }
+}

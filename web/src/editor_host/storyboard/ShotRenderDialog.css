@@ -1,0 +1,7 @@
+@layer nt.editors {
+  .nt-web-shot-render-dialog-32f930-sx-1 {
+    padding: var(--nt-space-md);
+    width: 28rem;
+    max-width: 100%;
+  }
+}

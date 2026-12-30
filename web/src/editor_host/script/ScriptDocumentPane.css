@@ -1,0 +1,99 @@
+@layer nt.editors {
+  .nt-web-script-document-pane-97b27f-sx-1 {
+    flex-shrink: 0;
+    height: var(--nt-control-height-sm);
+    padding-inline: var(--nt-space-lg);
+    border-radius: var(--nt-radius-pill);
+    border: 1px solid;
+    border-color: var(--nt-color-divider);
+    background-color: var(--nt-color-action-hover);
+    color: var(--nt-color-text-secondary);
+    white-space: nowrap;
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    font-family: var(--nt-font-sans);
+    line-height: 1.35;
+  }
+
+  .nt-web-script-document-pane-97b27f-sx-2 {
+    margin-inline: var(--nt-space-md);
+  }
+
+  .nt-web-script-document-pane-97b27f-sx-3 {
+    margin: 0;
+    padding-left: 0;
+    list-style: none;
+  }
+
+  .nt-web-script-document-pane-97b27f-sx-4 {
+    container-type: inline-size;
+    container-name: script-lines;
+  }
+
+  .nt-web-script-document-pane-97b27f-sx-5 {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+  }
+
+  .nt-web-script-document-pane-97b27f-sx-6 {
+    flex: 1;
+    min-height: 0;
+    overflow-y: auto;
+    padding-top: var(--nt-space-md);
+  }
+
+  .nt-web-script-document-pane-97b27f-sx-7 {
+    flex-shrink: 0;
+    padding-inline: var(--nt-space-lg);
+    padding-block: var(--nt-space-xs);
+    border-top: 1px solid;
+    border-color: var(--nt-color-divider);
+  }
+
+  .nt-web-script-document-pane-97b27f-sx-8 {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    overflow-y: auto;
+  }
+
+  .nt-web-script-document-pane-97b27f-sx-9 {
+    position: sticky;
+    top: 0;
+    z-index: var(--nt-z-sticky);
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+    padding-inline: 0;
+  }
+
+  .nt-web-script-document-pane-97b27f-sx-10 {
+    padding-top: var(--nt-space-lg);
+    padding-bottom: var(--nt-space-sm);
+  }
+
+  .nt-web-script-document-pane-97b27f-sx-11 {
+    color: var(--nt-color-warning);
+    flex-shrink: 0;
+  }
+
+  .nt-web-script-document-pane-97b27f-sx-12 {
+    font-size: var(--nt-font-size-title);
+    font-weight: var(--nt-font-weight-semibold);
+    font-family: var(--nt-font-sans);
+    line-height: 1.3;
+    margin: 0;
+    min-width: 0;
+    flex: 1 1 auto;
+    color: var(--nt-color-text);
+  }
+
+  .nt-web-script-document-pane-97b27f-sx-13 {
+    padding-bottom: var(--nt-space-sm);
+  }
+
+  .nt-web-script-document-pane-97b27f-sx-14 {
+    flex: 1;
+  }
+}

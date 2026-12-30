@@ -1,0 +1,31 @@
+@layer nt.editors {
+  .nt-web-application-surface-8b8950-sx-1 {
+    display: contents;
+  }
+
+  .nt-web-application-surface-8b8950-sx-2 {
+    width: 100%;
+    height: 100%;
+    min-height: 0;
+  }
+
+  .nt-web-application-surface-8b8950-sx-3 {
+    width: 100%;
+    flex: 1;
+    min-height: 0;
+    position: relative;
+  }
+
+  .nt-web-application-surface-8b8950-sx-4 {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    min-height: 0;
+  }
+
+  .nt-web-application-surface-8b8950-sx-5 {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+  }
+}

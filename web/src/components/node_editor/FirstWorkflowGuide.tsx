@@ -4,19 +4,10 @@ import { useTheme } from "@mui/material/styles";
 import { useMediaQuery } from "@mui/material";
 
 import { EditorButton } from "../editor_ui";
-import {
-  Caption,
-  CloseButton,
-  FlexColumn,
-  FlexRow,
-  getSpacingPx,
-  SPACING,
-  Surface,
-  Text,
-  Z_INDEX
-} from "../ui_primitives";
+import { Caption, CloseButton, FlexColumn, FlexRow, getSpacingPx, SPACING, Surface, Text } from "../ui_primitives";
 import { useCanvasSideInsets } from "../../hooks/useCanvasSideInsets";
 import useCanvasChatDockStore from "../../stores/CanvasChatDockStore";
+import "./FirstWorkflowGuide.css";
 
 /**
  * Reading width of the guide card on a wide canvas, in px. Wide enough for
@@ -97,20 +88,7 @@ const FirstWorkflowGuide = ({
       bordered
       elevation={3}
       padding={SPACING.xl}
-      sx={{
-        position: "absolute",
-        // Phones put the zoom bar at the top of the canvas; start below it.
-        top: { xs: SPACING.xxl * 3, sm: SPACING.xxl },
-        // Center in the canvas area the side panels leave visible.
-        left: `calc(${insets.left}px + (100% - ${insets.left + right}px) / 2)`,
-        transform: "translateX(-50%)",
-        // Centring by `left` alone shrinks the card to half the canvas, which
-        // on a phone wrapped the title onto three lines. Size it to the
-        // visible canvas, less a margin on each side, up to a reading width.
-        width: `calc(100% - ${insets.left + right}px - 2 * ${getSpacingPx(SPACING.lg)})`,
-        maxWidth: FIRST_WORKFLOW_GUIDE_MAX_WIDTH,
-        zIndex: Z_INDEX.overlay
-      }}
+      sx={{ top: { xs: SPACING.xxl * 3, sm: SPACING.xxl }, left: `calc(${insets.left}px + (100% - ${insets.left + right}px) / 2)`, width: `calc(100% - ${insets.left + right}px - 2 * ${getSpacingPx(SPACING.lg)})`, maxWidth: FIRST_WORKFLOW_GUIDE_MAX_WIDTH }} className="nt-web-first-workflow-guide-c33ce3-sx-1"
     >
       <FlexColumn gap={SPACING.lg}>
         <FlexRow align="flex-start" justify="space-between" gap={SPACING.lg}>
@@ -126,7 +104,7 @@ const FirstWorkflowGuide = ({
         </FlexRow>
 
         {started ? (
-          <FlexColumn component="ol" gap={SPACING.sm} sx={{ m: 0, p: 0 }}>
+          <FlexColumn component="ol" gap={SPACING.sm} className="nt-web-first-workflow-guide-c33ce3-sx-2">
             <ReadinessItem complete={readiness.input}>
               {t("screen_nodes.inputAdded")}
             </ReadinessItem>

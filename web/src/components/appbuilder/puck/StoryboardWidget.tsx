@@ -15,19 +15,12 @@ import { createStoryboardInstance, StoryboardProvider } from "@nodetool-ai/story
 import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
 import { useWebEditorHost } from "../../../editor_host/webEditorHost";
 import DocumentLoadStatus from "../../workspace/DocumentLoadStatus";
-import {
-  Box,
-  Caption,
-  EditorButton,
-  FlexColumn,
-  LoadingSpinner,
-  BORDER_RADIUS,
-  SPACING
-} from "../../ui_primitives";
+import { Box, Caption, EditorButton, FlexColumn, LoadingSpinner, SPACING } from "../../ui_primitives";
 import { useStoryboardServerSync } from "../../../editor_host/storyboard/useStoryboardServerSync";
 import { isString } from "../../../utils/typePredicates";
 import { AppEvent } from "../types";
 import { useWidgetRuntime } from "./useWidgetRuntime";
+import "./StoryboardWidget.css";
 
 const LazyStoryboardBoard = React.lazy(
   () => import("../../../editor_host/storyboard/StoryboardBoard")
@@ -104,13 +97,7 @@ const BoardView: React.FC<{ boardId: string; height: number }> = ({
   return (
     <ReadOnlyBoardLoader boardId={boardId}>
     <Box
-      sx={{
-        height,
-        overflow: "auto",
-        border: "1px solid",
-        borderColor: "divider",
-        borderRadius: BORDER_RADIUS.md
-      }}
+      sx={{ height }} className="nt-web-storyboard-widget-1c803a-sx-1"
     >
       <React.Suspense
         fallback={<LoadingSpinner size="small" text={t("i18n-next53.appBuilder.storyboard.loading")} />}

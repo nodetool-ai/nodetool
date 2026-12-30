@@ -11,6 +11,7 @@ import VideoModelSelect from "../properties/VideoModelSelect";
 import { CODE_MODEL_PREFERENCE } from "../../hooks/useCodeAuthoringModel";
 import type { ImageModelValue } from "../../stores/ApiTypes";
 import { IMAGE_TASK_DEFAULTS } from "../../utils/applyDefaultModels";
+import "./DefaultModelsMenu.css";
 
 interface TaskModelSelectProps {
   onChange: (value: ImageModelValue) => void;
@@ -98,7 +99,7 @@ function DefaultModelsMenu({
         </Text>
       )}
       {showDescription && (
-        <Text className="description" sx={{ mb: SPACING.xl }}>
+        <Text className="description nt-web-default-models-menu-236f36-sx-1">
           {t(
             "screens4_3.defaultModels.sectionDescription",
             "Choose which model pre-fills new nodes for each task. Provider credentials unlock available models, and defaults pick your starting choice. Clear a default anytime to return to the app fallback."
@@ -182,7 +183,7 @@ function DefaultModelRow({
     <div className="default-model-row" id={`default-model-${modelType}`}>
       <FormField label={label} helperText={hint}>
         <FlexRow align="center" gap={SPACING.md}>
-          <Box sx={{ flex: 1, minWidth: 0 }}>
+          <Box className="nt-web-default-models-menu-236f36-sx-2">
             <Select
               onChange={handleChange}
               value={current?.id || ""}
@@ -195,7 +196,7 @@ function DefaultModelRow({
               color="inherit"
               size="small"
               onClick={handleClear}
-              sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
+              className="nt-web-default-models-menu-236f36-sx-3"
             >
               {t("screens4_3.common.clear")}
             </EditorButton>

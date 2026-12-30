@@ -29,6 +29,7 @@ import { installExampleSketch } from "../../utils/installExampleSketch";
 import { NO_EXAMPLE_NEEDS } from "../../utils/exampleNeeds";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import ExampleNeedsPill from "./ExampleNeedsPill";
+import "./DashboardExampleSketches.css";
 
 const sketchCategoryKey = (category: string): string => {
   if (category === "All") return "all";
@@ -80,7 +81,7 @@ const DashboardExampleSketches = () => {
       component="section"
       aria-label={t("pass3_16.portal.sketches.ariaLabel")}
       gap={SPACING.xl}
-      sx={{ p: SPACING.xxl }}
+      padding={SPACING.xxl}
     >
       <FlexColumn gap={SPACING.xs}>
         <Text size="big">{t("pass3_16.portal.sketches.title")}</Text>
@@ -109,7 +110,7 @@ const DashboardExampleSketches = () => {
             key={example.slug}
             padding="none"
             variant="outlined"
-            sx={{ overflow: "hidden" }}
+            className="nt-web-dashboard-example-sketches-a7b5b0-sx-1"
           >
             <ResponsiveImage
               locator={exampleSketchUrl(example.slug, "preview")}
@@ -118,7 +119,7 @@ const DashboardExampleSketches = () => {
               loading="lazy"
               preferThumbnail
             />
-            <FlexColumn gap={SPACING.md} sx={{ p: SPACING.xl }}>
+            <FlexColumn gap={SPACING.md} padding={SPACING.xl}>
               <Caption>
                 {t(
                   `pass3_16.portal.sketches.categories.${sketchCategoryKey(example.category)}`

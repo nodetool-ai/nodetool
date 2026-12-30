@@ -1,4 +1,6 @@
 import React from "react";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -1088,7 +1090,10 @@ describe("Creative canvas interactions and safeguards", () => {
 
     wrap(store, <CanvasTagLayer />);
     const tagEl = screen.getByTestId(`canvas-tag-${store.getState().tags[img.id]}`);
-    expect(Number(getComputedStyle(tagEl).zIndex)).toBe(Z_INDEX.canvasTagOverlay);
+    expect(tagEl.classList.contains("nt-web-canvas-tag-layer-cf838c-sx-1")).toBe(true);
+    const tagLayerCss = readFileSync(resolve(__dirname, "../CanvasTagLayer.css"), "utf8");
+    const rule = tagLayerCss.match(/\.nt-web-canvas-tag-layer-cf838c-sx-1\s*\{([^}]*)\}/)?.[1] ?? "";
+    expect(rule).toContain("z-index: var(--nt-z-canvas-tag-overlay);");
   });
 
   it("O-FE-39: agent removeItems rejects storyboard-shot removals and never claims them in removed", () => {

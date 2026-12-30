@@ -13,17 +13,12 @@ import { createPortal } from "react-dom";
 import type { RouterOutputs } from "../../../trpc/client";
 import { useSkills } from "../../../hooks/skills/useSkills";
 import { useTheme } from "@mui/material/styles";
-import {
-  SPACING,
-  Text,
-  menuItemStyles,
-  menuListStyles,
-  menuPaperStyles
-} from "../../ui_primitives";
+import { Text, menuItemStyles, menuListStyles, menuPaperStyles } from "../../ui_primitives";
 import {
   MENTION_MENU_MAX_HEIGHT,
   mentionMenuPosition
 } from "./mentionMenuPosition";
+import "./useTextareaSkillMention.css";
 
 type Skill = RouterOutputs["skills"]["list"][number];
 
@@ -139,7 +134,7 @@ const SkillMentionMenu: React.FC<SkillMentionMenuProps> = ({
         <Text
           size="small"
           color="secondary"
-          sx={{ px: SPACING.lg, py: SPACING.xs }}
+          className="nt-web-use-textarea-skill-mention-1169f5-sx-1"
         >
           {t("i18n-next54.composer.noMatchingSkills")}
         </Text>

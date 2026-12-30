@@ -1,0 +1,10 @@
+@layer nt.editors {
+  .nt-web-generation-tile-0bd004-sx-1 {
+    position: relative;
+  }
+
+  .nt-web-generation-tile-0bd004-sx-2 {
+    min-width: 0;
+    padding-inline: var(--nt-space-micro);
+  }
+}

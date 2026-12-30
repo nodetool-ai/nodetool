@@ -1,0 +1,47 @@
+@layer nt.editors {
+  .nt-web-resize-body-6571e4-styles.resize-body {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-micro);
+    padding: var(--nt-space-micro);
+    min-height: 0;
+  }
+  .nt-web-resize-body-6571e4-styles .preview-area {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 96px;
+    border-radius: var(--nt-radius-sm);
+    overflow: visible;
+    background-color: var(--nt-color-bg);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .nt-web-resize-body-6571e4-styles .preview-area > .handle-column {
+    top: var(--nt-space-micro);
+    bottom: 0;
+    left: calc(-1 * var(--nt-space-micro));
+  }
+  .nt-web-resize-body-6571e4-styles .preview-area img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+  .nt-web-resize-body-6571e4-styles .controls-row {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: flex-end;
+    gap: var(--nt-space-micro);
+  }
+  .nt-web-resize-body-6571e4-styles .dim-field {
+    flex: 1 1 50%;
+    min-width: 0;
+  }
+  .nt-web-resize-body-6571e4-styles .outputs-row {
+    flex: 0 0 auto;
+  }
+}

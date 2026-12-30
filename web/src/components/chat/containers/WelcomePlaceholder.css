@@ -1,0 +1,16 @@
+@layer nt.editors {
+  .nt-web-welcome-placeholder-c806a8-sx-1 {
+    text-align: center;
+  }
+
+  .nt-web-welcome-placeholder-c806a8-sx-2 {
+    padding-inline: var(--nt-space-sm);
+    padding-block: var(--nt-space-micro);
+    border-radius: var(--nt-radius-pill);
+  }
+
+  .nt-web-welcome-placeholder-c806a8-sx-3 {
+    font: inherit;
+    color: inherit;
+  }
+}

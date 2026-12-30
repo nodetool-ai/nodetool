@@ -6,6 +6,7 @@ import type { GameValidationIssue } from "@nodetool-ai/game-runtime";
 import { Caption, FieldError, FlexColumn, InspectorFieldRow, InspectorSelect, SPACING } from "../../../ui_primitives";
 import SchemaFields from "../SchemaFields";
 import type { FieldSchema } from "../schemaForm";
+import "./ScriptParamsEditor.css";
 
 export type ScriptParamEdits = Record<string, GameScriptParamValue | null>;
 
@@ -58,7 +59,7 @@ interface ScriptParamsEditorProps {
 
 function ScriptParamsEditor({ params, values, assets, entities, issuePath = [], issues = [], onValues }: ScriptParamsEditorProps) {
   const { t } = useTranslation();
-  return <FlexColumn gap={SPACING.xs} sx={{ width: "100%", minWidth: 0 }}>
+  return <FlexColumn gap={SPACING.xs} className="nt-web-script-params-editor-96cd5b-sx-1">
     {Object.entries(params).map(([name, param]) => {
       const stored = values !== undefined && Object.hasOwn(values, name) ? values[name] : undefined;
       const value = gameScriptParamValueOf(param, stored);
@@ -71,7 +72,7 @@ function ScriptParamsEditor({ params, values, assets, entities, issuePath = [], 
           : Object.entries(assets).filter(([, binding]) => !param.kind || binding.mediaKind === param.kind).map(([slot]) => ({ value: slot, label: slot }));
         if (current && !options.some((option) => option.value === current)) { options.unshift({ value: current, label: current }); }
         const error = issueAt(issues, valuePath) ?? issueAt(issues, [...issuePath, "params", name, "default"]);
-        field = <FlexColumn gap={SPACING.xs} sx={{ width: "100%", minWidth: 0 }}>
+        field = <FlexColumn gap={SPACING.xs} className="nt-web-script-params-editor-96cd5b-sx-1">
           <InspectorFieldRow label={paramLabel(name)}><InspectorSelect grow label={paramLabel(name)} value={current}
             options={[{ value: "", label: t("game.inspector.none") }, ...options]} onChange={(next) => onValues(scriptParamEdit(param, name, next))} /></InspectorFieldRow>
           {error && <FieldError>{error}</FieldError>}
@@ -80,7 +81,7 @@ function ScriptParamsEditor({ params, values, assets, entities, issuePath = [], 
         field = <SchemaFields schema={scriptParamFieldSchema(param)} value={value} path={name} issuePath={valuePath} issues={issues}
           onChange={(next) => onValues(scriptParamEdit(param, name, next))} />;
       }
-      return <FlexColumn key={name} gap={SPACING.micro} sx={{ width: "100%", minWidth: 0 }}>
+      return <FlexColumn key={name} gap={SPACING.micro} className="nt-web-script-params-editor-96cd5b-sx-1">
         {field}
         {param.description && <Caption>{param.description}</Caption>}
       </FlexColumn>;

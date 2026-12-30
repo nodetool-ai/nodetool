@@ -1,0 +1,10 @@
+@layer nt.editors {
+  .nt-web-draggable-node-documentation-bdf8eb-sx-1 {
+    margin-top: var(--nt-space-lg);
+  }
+
+  .nt-web-draggable-node-documentation-bdf8eb-sx-2 {
+    margin-top: var(--nt-space-lg);
+    margin-right: var(--nt-space-lg);
+  }
+}

@@ -35,22 +35,11 @@ import { workflowCostLine } from "../../../../components/costs/costLine";
 import { GeneratedLayerHeader } from "./GeneratedLayerHeader";
 import { LayerActions } from "./LayerActions";
 import { LayerVersionList } from "./LayerVersionList";
+import "./GeneratedLayerPanel.css";
 
 interface GeneratedLayerPanelProps {
   layer: Layer;
 }
-
-const inputsSectionStyles = (theme: Theme) =>
-  css({
-    padding: theme.spacing(2, 1),
-    borderTop: `1px solid ${theme.vars.palette.divider}`
-  });
-
-const actionsSectionStyles = (theme: Theme) =>
-  css({
-    padding: theme.spacing(1, 0.5),
-    borderTop: `1px solid ${theme.vars.palette.divider}`
-  });
 
 const inputsContainerStyles = (theme: Theme) =>
   css({
@@ -171,7 +160,7 @@ export const GeneratedLayerPanel: React.FC<GeneratedLayerPanelProps> = memo(
         <Panel
           background="default"
           bordered={false}
-          sx={{ width: "100%", p: 1 }}
+          className="nt-web-generated-layer-panel-e09220-sx-1"
         >
           <EmptyState
             variant="empty"
@@ -192,17 +181,13 @@ export const GeneratedLayerPanel: React.FC<GeneratedLayerPanelProps> = memo(
     return (
       <Panel
         bordered={false}
-        sx={{
-          width: "100%",
-          overflow: "auto",
-          backgroundColor: theme.vars.palette.background.paper
-        }}
+        sx={{ backgroundColor: theme.vars.palette.background.paper }} className="nt-web-generated-layer-panel-e09220-sx-2"
       >
         <FlexColumn gap={0}>
           <GeneratedLayerHeader layer={layer} binding={binding} />
 
           {jobErrorMessage && (
-            <Box sx={{ px: 1, pb: 1 }}>
+            <Box className="nt-web-generated-layer-panel-e09220-sx-3">
               <AlertBanner
                 severity="error"
                 compact
@@ -214,7 +199,7 @@ export const GeneratedLayerPanel: React.FC<GeneratedLayerPanelProps> = memo(
             </Box>
           )}
 
-          <Box css={inputsSectionStyles(theme)}>
+          <Box className="nt-web-generated-layer-panel-e09220-inputs-section-styles">
             {isLoading && <LoadingSpinner size="small" />}
             {isError && (
               <EmptyState
@@ -253,8 +238,8 @@ export const GeneratedLayerPanel: React.FC<GeneratedLayerPanelProps> = memo(
             )}
           </Box>
 
-          <Box css={actionsSectionStyles(theme)}>
-            <FlexRow justify="flex-end" fullWidth sx={{ px: 0.5, pb: 0.5 }}>
+          <Box className="nt-web-generated-layer-panel-e09220-actions-section-styles">
+            <FlexRow justify="flex-end" fullWidth className="nt-web-generated-layer-panel-e09220-sx-4">
               <CostEstimateLine
                 estimate={workflowCostLine(costEstimate)}
                 title={t("screens4_26.sketch.generatedLayerPanel.estimatedRunCost")}

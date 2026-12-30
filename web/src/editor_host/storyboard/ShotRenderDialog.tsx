@@ -78,6 +78,7 @@ import {
 } from "../../lib/storyboard/comfyWorkflowModel";
 import { useOpenComfyWorkflow } from "./useOpenComfyWorkflow";
 import type { ClipBlockoutSource } from "../../lib/storyboard/blockoutRequest";
+import "./ShotRenderDialog.css";
 
 export type ShotRenderStep = "still" | "clip";
 
@@ -656,11 +657,7 @@ export const ShotRenderDialog: React.FC<ShotRenderDialogProps> = ({
                       maxWidth="28rem"
                     >
                       <Box
-                        sx={{
-                          p: SPACING.md,
-                          width: "28rem",
-                          maxWidth: "100%"
-                        }}
+                        className="nt-web-shot-render-dialog-32f930-sx-1"
                       >
                         <EntityPicker
                           onSelect={handlePickEntity}

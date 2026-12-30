@@ -33,6 +33,7 @@ import { useAddExampleModelAsset } from "../../hooks/useAddExampleModelAsset";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { NO_EXAMPLE_NEEDS } from "../../utils/exampleNeeds";
 import ExampleNeedsPill from "./ExampleNeedsPill";
+import "./DashboardExampleModels.css";
 
 const DashboardExampleModels = () => {
   const { t } = useTranslation();
@@ -83,7 +84,7 @@ const DashboardExampleModels = () => {
       component="section"
       aria-label={t("pass3_16.portal.models.ariaLabel")}
       gap={SPACING.xl}
-      sx={{ p: SPACING.xxl }}
+      padding={SPACING.xxl}
     >
       <FlexColumn gap={SPACING.xs}>
         <Text size="big">{t("pass3_16.portal.models.title")}</Text>
@@ -102,7 +103,7 @@ const DashboardExampleModels = () => {
         onChange={setPack}
         size="small"
       />
-      <Card padding="none" variant="outlined" sx={{ overflow: "hidden" }}>
+      <Card padding="none" variant="outlined" className="nt-web-dashboard-example-models-a91c85-sx-1">
         <ResponsiveImage
           locator={exampleModelOverviewUri(pack)}
           alt={t("pass3_16.portal.models.overviewAlt", {
@@ -137,7 +138,7 @@ const DashboardExampleModels = () => {
               install.isPending && install.variables?.uri === model.uri;
             return (
               <Card key={model.uri} variant="outlined">
-                <FlexColumn gap={SPACING.sm} sx={{ height: "100%" }}>
+                <FlexColumn gap={SPACING.sm} fullHeight>
                   <Text sx={TYPOGRAPHY.sans.label}>{model.name}</Text>
                   <Caption color="secondary">{model.use}</Caption>
                   <ExampleNeedsPill needs={NO_EXAMPLE_NEEDS} />
@@ -157,7 +158,7 @@ const DashboardExampleModels = () => {
                     })}
                     aria-busy={opening}
                     onClick={() => install.mutate(model)}
-                    sx={{ alignSelf: "flex-start", mt: "auto" }}
+                    className="nt-web-dashboard-example-models-a91c85-sx-2"
                   >
                     {opening
                       ? t("pass3_16.portal.models.opening")

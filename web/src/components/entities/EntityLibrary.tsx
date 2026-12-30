@@ -41,6 +41,7 @@ import { useAuth } from "../../stores/useAuth";
 import { useEntityLibraryStore } from "../../stores/EntityLibraryStore";
 import ReferenceTile from "../simple_mode/ReferenceTile";
 import { ENTITY_KIND_COLOR } from "./entityKind";
+import "./EntityLibrary.css";
 
 /** The kinds, in the order the filter lists them. */
 const ENTITY_KINDS = Object.keys(ENTITY_KIND_COLOR) as EntityKind[];
@@ -162,7 +163,7 @@ const EntityLibraryInternal: React.FC = () => {
   const content = useMemo(() => {
     if (isLoading) {
       return (
-        <FlexRow align="center" justify="center" sx={{ p: SPACING.xl }}>
+        <FlexRow align="center" justify="center" padding={SPACING.xl}>
           <LoadingSpinner text={t("screens4_22.entities.loadingEntities")} />
         </FlexRow>
       );
@@ -184,13 +185,7 @@ const EntityLibraryInternal: React.FC = () => {
         gap={SPACING.lg}
         // Two columns on a phone, as Home shows takes, instead of one
         // full-width picture per screen.
-        sx={(tTheme) => ({
-          width: "100%",
-          [tTheme.breakpoints.down("sm")]: {
-            gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-            gap: tTheme.spacing(SPACING.md)
-          }
-        })}
+        className="nt-web-entity-library-c97f0b-sx-1"
       >
         {(shown ?? []).map((entity) => (
           <ReferenceTile
@@ -212,7 +207,7 @@ const EntityLibraryInternal: React.FC = () => {
           startIcon={<ArrowBackIcon />}
           onClick={handleBack}
           disabled={setupBusy}
-          sx={{ alignSelf: "flex-start", ml: SPACING.xl, mt: SPACING.md }}
+          className="nt-web-entity-library-c97f0b-sx-2"
         >
           {t("screens4_22.entities.backToEntities")}
         </EditorButton>
@@ -250,7 +245,7 @@ const EntityLibraryInternal: React.FC = () => {
       />
 
       {entities && entities.length > 0 && (
-        <FlexRow sx={{ minWidth: 0 }}>
+        <FlexRow className="nt-web-entity-library-c97f0b-sx-3">
           <ToggleGroup
             segmented
             exclusive
@@ -259,13 +254,7 @@ const EntityLibraryInternal: React.FC = () => {
             onChange={handleKindFilter}
             aria-label={t("simple_entry.filter.label")}
             // Five kinds can pass a narrow phone: the switch scrolls sideways.
-            sx={{
-              maxWidth: "100%",
-              overflowX: "auto",
-              scrollbarWidth: "none",
-              "&::-webkit-scrollbar": { display: "none" },
-              "& > *": { flexShrink: 0, whiteSpace: "nowrap" }
-            }}
+            className="nt-web-entity-library-c97f0b-sx-4"
           >
             <ToggleOption value="all">{t("simple_entry.filter.all")}</ToggleOption>
             {ENTITY_KINDS.map((kind) => (

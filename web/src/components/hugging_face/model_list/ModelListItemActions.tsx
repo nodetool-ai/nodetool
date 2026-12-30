@@ -20,6 +20,7 @@ import { UnifiedModel } from "../../../stores/ApiTypes";
 import { isProduction } from "../../../lib/env";
 import { isElectron } from "../../../utils/browser";
 import { TOOLTIP_DESCRIPTION_DELAY } from "../../../config/constants";
+import "./ModelListItemActions.css";
 
 interface ModelListItemActionsProps {
   model: UnifiedModel;
@@ -120,10 +121,7 @@ export const ModelListItemActions: React.FC<ModelListItemActionsProps> = ({
             variant="outlined"
             size="small"
             icon={<Check fontSize="small" />}
-            sx={{
-              fontWeight: 600,
-              cursor: handleShowInExplorer ? "pointer" : "default"
-            }}
+            sx={{ cursor: handleShowInExplorer ? "pointer" : "default" }} className="nt-web-model-list-item-actions-06cf51-sx-1"
             onClick={handleShowInExplorer ? handleChipClick : undefined}
             clickable={!!handleShowInExplorer}
           />

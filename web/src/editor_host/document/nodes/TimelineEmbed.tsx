@@ -10,6 +10,7 @@ import {
 } from "../../../components/ui_primitives";
 import { useDocumentCrossEditorSlots } from "../documentCrossEditorContext";
 import { EmbedCard } from "./EmbedCard";
+import "./TimelineEmbed.css";
 
 /** The player keeps the timeline's frame: 16:9 unless the sequence says otherwise. */
 const DEFAULT_ASPECT = "16 / 9";
@@ -70,7 +71,7 @@ const TimelineEmbed = ({
     >
       <Box
         component="span"
-        sx={{ display: "block", width: "100%", aspectRatio }}
+        sx={{ aspectRatio }} className="nt-web-timeline-embed-6bdbf1-sx-1"
       >
         <Suspense fallback={<LoadingSpinner size="small" />}>
           {renderTimelinePlayer?.({ sequenceId: timeline.id, active: false }) ??

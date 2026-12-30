@@ -1,0 +1,74 @@
+@layer nt.editors {
+  .nt-web-file-browser-dialog-9659bb-sx-1 {
+    margin-right: auto;
+    min-width: 0;
+  }
+
+  .nt-web-file-browser-dialog-9659bb-sx-2 {
+    height: 70vh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .nt-web-file-browser-dialog-9659bb-sx-3 {
+    padding-inline: var(--nt-space-md);
+    padding-block: var(--nt-space-xs);
+    flex-wrap: wrap;
+  }
+
+  .nt-web-file-browser-dialog-9659bb-sx-4 {
+    flex: 1;
+  }
+
+  .nt-web-file-browser-dialog-9659bb-sx-5 {
+    flex: 1;
+    min-width: 100px;
+    cursor: text;
+  }
+
+  .nt-web-file-browser-dialog-9659bb-sx-6 {
+    margin-left: auto;
+  }
+
+  .nt-web-file-browser-dialog-9659bb-sx-7 {
+    padding-inline: var(--nt-space-md);
+    padding-block: var(--nt-space-xs);
+  }
+
+  .nt-web-file-browser-dialog-9659bb-sx-8 {
+    flex: 1;
+    min-height: 0;
+    border: none;
+    border-radius: 0;
+  }
+
+  .nt-web-file-browser-dialog-9659bb-sx-9 {
+    width: 250px;
+    min-width: 200px;
+    overflow: hidden;
+  }
+
+  .nt-web-file-browser-dialog-9659bb-sx-10 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-file-browser-dialog-9659bb-sx-11 {
+    padding-inline: var(--nt-space-sm);
+    font-size: var(--nt-font-size-body);
+  }
+
+  .nt-web-file-browser-dialog-9659bb-sx-12 {
+    min-width: 0;
+  }
+
+  .nt-web-file-browser-dialog-9659bb-sx-13 {
+    flex: 1;
+    min-width: 0;
+    font-size: var(--nt-font-size-body);
+  }
+
+  .nt-web-file-browser-dialog-9659bb-sx-14 {
+    margin-left: var(--nt-space-xs);
+  }
+}

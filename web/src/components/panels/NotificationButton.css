@@ -1,0 +1,54 @@
+@layer nt.editors {
+  .nt-web-notification-button-cdf921-sx-1 {
+    padding: var(--nt-space-lg);
+    width: 600px;
+    max-width: 100%;
+    max-height: 600px;
+    overflow: auto;
+  }
+  .nt-web-notification-button-cdf921-sx-1::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  .nt-web-notification-button-cdf921-sx-2 {
+    padding: var(--nt-space-md);
+    margin-bottom: var(--nt-space-sm);
+    border-radius: var(--nt-radius-md);
+    transition: all var(--nt-motion-normal) ease;
+    position: relative;
+  }
+
+  .nt-web-notification-button-cdf921-sx-3 {
+    line-height: 1.5;
+    word-wrap: break-word;
+    padding-right: var(--nt-space-lg);
+  }
+
+  .nt-web-notification-button-cdf921-sx-4 {
+    display: block;
+    margin-top: var(--nt-space-micro);
+  }
+
+  .nt-web-notification-button-cdf921-sx-5 {
+    margin-top: var(--nt-space-xs);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-notification-button-cdf921-sx-2 {
+      transition: none;
+    }
+  }
+}
+
+@layer nt.editors {
+  .nt-web-notification-button-cdf921-popover-styles {
+    padding-right: 4em;
+    margin-top: var(--nt-space-xxxl);
+  }
+  .nt-web-notification-button-cdf921-popover-styles .copy-button {
+    position: absolute;
+    opacity: 0.8;
+    top: 6px;
+    right: 0px;
+  }
+}

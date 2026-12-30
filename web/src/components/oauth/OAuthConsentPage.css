@@ -1,0 +1,28 @@
+@layer nt.editors {
+  .nt-web-oauth-consent-page-c6586b-sx-1 {
+    min-height: 60vh;
+    padding: var(--nt-space-xl)px;
+  }
+
+  .nt-web-oauth-consent-page-c6586b-sx-2 {
+    max-width: 480px;
+    text-align: center;
+  }
+
+  .nt-web-oauth-consent-page-c6586b-sx-3 {
+    font-weight: 500;
+  }
+
+  .nt-web-oauth-consent-page-c6586b-sx-4 {
+    width: 100%;
+    max-width: 480px;
+  }
+
+  .nt-web-oauth-consent-page-c6586b-sx-5 {
+    margin-top: var(--nt-space-xs);
+  }
+
+  .nt-web-oauth-consent-page-c6586b-sx-6 {
+    padding: var(--nt-space-sm)px var(--nt-space-xl)px;
+  }
+}

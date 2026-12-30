@@ -1,0 +1,53 @@
+@layer nt.editors {
+  .nt-web-game-changes-9fcc4f-sx-1 {
+    flex-shrink: 0;
+    max-height: 216px;
+    border-bottom: 1px solid;
+    border-color: var(--nt-color-divider);
+    background-color: var(--nt-color-surface);
+  }
+
+  .nt-web-game-changes-9fcc4f-sx-2 {
+    flex-shrink: 0;
+    min-height: var(--nt-control-height-sm);
+    padding-inline: var(--nt-space-md);
+  }
+
+  .nt-web-game-changes-9fcc4f-sx-3 {
+    font-size: var(--nt-font-size-body);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-game-changes-9fcc4f-sx-4 {
+    margin-bottom: 0;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-game-changes-9fcc4f-sx-5 {
+    margin-inline: var(--nt-space-md);
+    margin-bottom: var(--nt-space-xs);
+  }
+
+  .nt-web-game-changes-9fcc4f-sx-6 {
+    min-height: 0;
+    overflow-y: auto;
+    padding-inline: var(--nt-space-xs);
+    padding-bottom: var(--nt-space-xs);
+  }
+
+  .nt-web-game-changes-9fcc4f-sx-7 {
+    min-height: var(--nt-control-height-sm);
+    padding-left: var(--nt-space-sm);
+    padding-right: var(--nt-space-micro);
+    border-radius: var(--nt-radius-control);
+  }
+  .nt-web-game-changes-9fcc4f-sx-7:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-web-game-changes-9fcc4f-sx-8 {
+    flex: 1;
+    min-width: 0;
+    color: var(--nt-color-text);
+  }
+}

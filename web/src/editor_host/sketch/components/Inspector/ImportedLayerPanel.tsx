@@ -20,6 +20,7 @@ import {
   Panel,
   Text
 } from "../../../../components/ui_primitives";
+import "./ImportedLayerPanel.css";
 
 interface ImportedLayerPanelProps {
   layer: Layer;
@@ -34,12 +35,12 @@ export const ImportedLayerPanel: React.FC<ImportedLayerPanelProps> = memo(
       <Panel
         background="default"
         bordered={false}
-        sx={{ width: "100%", overflow: "auto" }}
+        className="nt-web-imported-layer-panel-ea3da4-sx-1"
       >
         <FlexColumn gap={0}>
-          <FlexColumn gap={0.5} sx={{ px: 1, pt: 0.5, pb: 0.5 }}>
+          <FlexColumn gap={0.5} className="nt-web-imported-layer-panel-ea3da4-sx-2">
             <FlexRow align="center" gap={1}>
-              <Label noWrap sx={{ flex: 1 }}>
+              <Label noWrap className="nt-web-imported-layer-panel-ea3da4-sx-3">
                 {layer.name}
               </Label>
             </FlexRow>
@@ -58,7 +59,7 @@ export const ImportedLayerPanel: React.FC<ImportedLayerPanelProps> = memo(
                   {numberFormat.format(ref.naturalWidth)}×
                   {numberFormat.format(ref.naturalHeight)} · {ref.objectFit}
                 </Text>
-                <Text size="small" sx={{ wordBreak: "break-all" }}>
+                <Text size="small" className="nt-web-imported-layer-panel-ea3da4-sx-4">
                   {summarizeLayerImageReference(ref)}
                 </Text>
               </FlexColumn>

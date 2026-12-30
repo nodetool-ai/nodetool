@@ -26,6 +26,7 @@ import FilePage, { TextPage } from "./FilePage";
 import { MODEL_PICTURE_MAX_BYTES, drawModelPicture } from "./modelPicture";
 import { readTextPreview } from "./textPreview";
 import { WAVEFORM_BARS, readWaveform } from "./waveform";
+import "./AssetArt.css";
 
 /** Each kind keeps the colour it has on its tab and in the filter bar. */
 const KIND_COLOR: Record<AssetArtKind, string> = {
@@ -65,14 +66,9 @@ const Picture = ({
   position?: string;
 }) => (
   <Box
-    className="asset-art-picture"
+    className="asset-art-picture nt-web-asset-art-7321de-sx-1"
     style={{ backgroundImage: `url("${url}")` }}
-    sx={{
-      position: "absolute",
-      inset: 0,
-      backgroundSize: "cover",
-      backgroundPosition: position
-    }}
+    sx={{ backgroundPosition: position }}
   />
 );
 
@@ -218,15 +214,10 @@ const AssetArt = ({ asset, kind }: AssetArtProps) => {
   return (
     <Box
       ref={ref}
-      className="asset-art"
+      className="asset-art nt-web-asset-art-7321de-sx-2"
       data-kind={kind}
       aria-hidden
-      sx={{
-        position: "absolute",
-        inset: 0,
-        overflow: "hidden",
-        background: `linear-gradient(160deg, color-mix(in srgb, ${color} 24%, var(--palette-background-paper)), color-mix(in srgb, ${color} 7%, var(--palette-background-paper)))`
-      }}
+      sx={{ background: `linear-gradient(160deg, color-mix(in srgb, ${color} 24%, var(--palette-background-paper)), color-mix(in srgb, ${color} 7%, var(--palette-background-paper)))` }}
     >
       {!hasBeenInView ? null : Art ? (
         <Art asset={asset} color={color} fallback={fallback} />

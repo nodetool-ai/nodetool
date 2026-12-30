@@ -53,6 +53,7 @@ import {
   Z_INDEX,
   reducedMotion
 } from "../ui_primitives";
+import "./MediaGallery.css";
 
 export type GalleryMediaKind = "image" | "video";
 
@@ -390,21 +391,22 @@ export const GalleryExpandButton: React.FC<GalleryExpandButtonProps> = ({
 
 export interface GalleryFrameProps extends GalleryExpandButtonProps {
   children: React.ReactNode;
+  className?: string;
   sx?: SxProps<Theme>;
 }
 
 /** Media with an expand control in its corner, for media that has no host. */
 export const GalleryFrame: React.FC<GalleryFrameProps> = ({
   children,
+  className,
   sx,
   ...item
 }) => (
   <Box
-    className={MEDIA_GALLERY_HOST_CLASS}
-    sx={[
-      { position: "relative", width: "fit-content", maxWidth: "100%" },
-      ...(Array.isArray(sx) ? sx : [sx])
-    ]}
+    className={[MEDIA_GALLERY_HOST_CLASS, "nt-web-media-gallery-frame", className]
+      .filter(Boolean)
+      .join(" ")}
+    sx={sx}
   >
     {children}
     <GalleryExpandButton {...item} />

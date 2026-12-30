@@ -1,0 +1,9 @@
+@layer nt.editors {
+  .nt-web-floating-tool-bar-0d564e-sx-1 {
+    position: absolute;
+    top: -var(--nt-space-micro);
+    right: -var(--nt-space-micro);
+    border: 2px solid;
+    border-color: grey.900;
+  }
+}

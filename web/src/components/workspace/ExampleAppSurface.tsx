@@ -11,6 +11,7 @@ import {
   SPACING
 } from "../ui_primitives";
 import WorkspaceDocumentBar from "./WorkspaceDocumentBar";
+import "./ExampleAppSurface.css";
 
 const ExampleAppUseView = React.lazy(
   () => import("../portal/ExampleAppUseView")
@@ -61,10 +62,10 @@ const ExampleAppSurface = ({ slug, title, tab }: ExampleAppSurfaceProps) => {
             }}
           />
         }
-        actions={<Box ref={setRunActionsHost} sx={{ display: "contents" }} />}
+        actions={<Box ref={setRunActionsHost} className="nt-web-example-app-surface-b6443e-sx-1" />}
       />
       <FlexColumn sx={{ ...COLUMN_SX, flex: 1, paddingTop: SPACING.sm }}>
-        <Box sx={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+        <Box className="nt-web-example-app-surface-b6443e-sx-2">
           <Suspense fallback={<LoadingSpinner text="Loading app" />}>
             <ExampleAppUseView slug={slug} runActionsHost={runActionsHost} />
           </Suspense>

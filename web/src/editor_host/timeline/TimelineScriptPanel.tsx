@@ -15,22 +15,7 @@ import { useTranslation } from "react-i18next";
 
 import { LinkIcon, LinkOffIcon, OpenInNewIcon, MicNoneIcon, AddOutlinedIcon as AddIcon, NoteAddOutlinedIcon } from "@nodetool-ai/ui/icons";
 
-import {
-  Panel,
-  FlexColumn,
-  FlexRow,
-  Text,
-  Caption,
-  EditorButton,
-  EditorMenu,
-  MenuItemPrimitive,
-  ToolbarIconButton,
-  TextArea,
-  LoadingSpinner,
-  BORDER_RADIUS,
-  SPACING,
-  TYPOGRAPHY
-} from "../../components/ui_primitives";
+import { Panel, FlexColumn, FlexRow, Text, Caption, EditorButton, EditorMenu, MenuItemPrimitive, ToolbarIconButton, TextArea, LoadingSpinner, SPACING, TYPOGRAPHY } from "../../components/ui_primitives";
 
 import { trpc } from "../../trpc/client";
 import {
@@ -55,6 +40,7 @@ import { useTimelineCrossEditor } from "./timelineCrossEditorContext";
 import { useTimeline } from "../../hooks/useTimelineSequence";
 import { getErrorMessage } from "../../utils/errorHandling";
 import { TranscriptPanel } from "./components/TranscriptPanel";
+import "./TimelineScriptPanel.css";
 
 export const TimelineScriptPanel: React.FC = memo(() => {
   const sequenceId = useTimelineStore((s) => s.sequenceId);
@@ -199,15 +185,15 @@ const LinkedScriptPanel: React.FC<{ scriptId: string }> = memo(
         data-testid="timeline-script-panel"
         background="default"
         bordered={false}
-        sx={{ height: "100%", minHeight: 0, display: "flex", flexDirection: "column" }}
+        className="nt-web-timeline-script-panel-5af65d-sx-1"
       >
-        <FlexColumn gap={SPACING.sm} sx={{ p: 0.5, flex: 1, minHeight: 0 }}>
+        <FlexColumn gap={SPACING.sm} className="nt-web-timeline-script-panel-5af65d-sx-2">
           <FlexRow align="center" justify="space-between" gap={SPACING.xs}>
-            <FlexRow gap={SPACING.xs} align="baseline" sx={{ minWidth: 0 }}>
+            <FlexRow gap={SPACING.xs} align="baseline" className="nt-web-timeline-script-panel-5af65d-sx-3">
               <Text size="smaller" truncate>
                 {script?.title || t("i18n-next65.timeline.linkedScript.untitled")}
               </Text>
-              <Caption sx={{ color: "text.disabled", flexShrink: 0 }}>
+              <Caption className="nt-web-timeline-script-panel-5af65d-sx-4">
                 {t("i18n-next65.timeline.linkedScript.lines", { count: lineCount })}
               </Caption>
             </FlexRow>
@@ -228,26 +214,20 @@ const LinkedScriptPanel: React.FC<{ scriptId: string }> = memo(
           </FlexRow>
 
           {!script ? (
-            <FlexRow justify="center" sx={{ py: SPACING.lg }}>
+            <FlexRow justify="center" className="nt-web-timeline-script-panel-5af65d-sx-5">
               <LoadingSpinner size="small" />
             </FlexRow>
           ) : (
             <FlexColumn
               gap={SPACING.none}
-              sx={{ flex: 1, minHeight: 0, overflowY: "auto" }}
+              className="nt-web-timeline-script-panel-5af65d-sx-6"
               data-testid="timeline-script-lines"
             >
               {script.sections.map((section) => (
                 <FlexColumn key={section.id} gap={SPACING.none}>
                   {section.title ? (
                     <Caption
-                      sx={{
-                        color: "text.secondary",
-                        px: SPACING.xs,
-                        pt: SPACING.sm,
-                        textTransform: "uppercase",
-                        letterSpacing: "0.08em"
-                      }}
+                      className="nt-web-timeline-script-panel-5af65d-sx-7"
                     >
                       {section.title}
                     </Caption>
@@ -267,7 +247,7 @@ const LinkedScriptPanel: React.FC<{ scriptId: string }> = memo(
                   ))}
                 </FlexColumn>
               ))}
-              <FlexRow sx={{ pt: SPACING.xs }}>
+              <FlexRow className="nt-web-timeline-script-panel-5af65d-sx-8">
                 <EditorButton
                   size="small"
                   variant="text"
@@ -366,19 +346,11 @@ const ScriptLineItem: React.FC<ScriptLineItemProps> = memo(
         onFocus={onFocus}
         data-testid="timeline-script-line"
         data-status={status}
-        sx={{
-          px: SPACING.xs,
-          pt: showSpeaker ? SPACING.xs : SPACING.none,
-          borderRadius: BORDER_RADIUS.sm,
-          backgroundColor: selected ? "action.selected" : "transparent"
-        }}
+        sx={{ pt: showSpeaker ? SPACING.xs : SPACING.none, backgroundColor: selected ? "action.selected" : "transparent" }} className="nt-web-timeline-script-panel-5af65d-sx-9"
       >
         {showSpeaker && speaker ? (
           <Caption
-            sx={{
-              color: speaker.color ?? "text.secondary",
-              letterSpacing: "0.04em"
-            }}
+            sx={{ color: speaker.color ?? "text.secondary" }} className="nt-web-timeline-script-panel-5af65d-sx-10"
           >
             {speaker.name}
           </Caption>
@@ -395,15 +367,11 @@ const ScriptLineItem: React.FC<ScriptLineItemProps> = memo(
             compact
             fullWidth
             appearance="borderless"
-            sx={{
-              '& [data-nt-part="field"]': { padding: 0 },
-              '& [data-nt-part="field"]::after': { border: "none" },
-              "& .nt-text-field-input": {
+            sx={{ "& .nt-text-field-input": {
                 ...TYPOGRAPHY.sans.body,
                 color: status === "draft" ? "text.secondary" : "text.primary",
                 fontStyle: status === "draft" ? "italic" : "normal"
-              }
-            }}
+              } }} className="nt-web-timeline-script-panel-5af65d-sx-11"
           />
           {status !== "voiced" ? (
             <ToolbarIconButton

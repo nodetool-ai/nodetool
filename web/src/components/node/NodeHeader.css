@@ -1,0 +1,15 @@
+@layer nt.editors {
+  .nt-web-node-header-4f6096-sx-1 {
+    padding: var(--nt-space-micro);
+    margin-left: var(--nt-space-micro);
+    color: var(--nt-color-text-disabled);
+  }
+  .nt-web-node-header-4f6096-sx-1:hover {
+    color: primary.light;
+    background-color: var(--nt-color-overlay);
+  }
+
+  .nt-web-node-header-4f6096-sx-2 {
+    padding: var(--nt-space-xs);
+  }
+}

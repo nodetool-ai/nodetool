@@ -55,6 +55,7 @@ import { AlternativesColumn } from "../AlternativesColumn";
 import type { AlternativeEntry } from "../AlternativesColumn";
 import { useVideoSetupContext } from "./setupContext";
 import CreativeContextFields from "./CreativeContextFields";
+import "./IdeaStep.css";
 
 /** How wide a carried reference thumbnail is drawn. */
 const REFERENCE_THUMBNAIL = getSpacingPx(12);
@@ -292,15 +293,10 @@ const IdeaStepInternal: React.FC<IdeaStepProps> = ({
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      sx={{
-        display: "grid",
-        gridTemplateColumns: {
+      sx={{ gridTemplateColumns: {
           xs: "1fr",
           md: `minmax(0, 2fr) minmax(${getSpacingPx(60)}, 1fr)`
-        },
-        gap: GAP.spacious,
-        alignItems: "start"
-      }}
+        } }} className="nt-web-idea-step-b8bb98-sx-1"
     >
       <FlexColumn gap={GAP.comfortable}>
         <FlexColumn gap={GAP.tight}>

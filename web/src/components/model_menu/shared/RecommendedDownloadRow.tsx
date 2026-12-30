@@ -3,17 +3,12 @@ import React, { useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import { CheckIcon as Check, DownloadIcon } from "@nodetool-ai/ui/icons";
-import {
-  Box,
-  FlexRow,
-  Text,
-  Tooltip,
-  EditorButton,
-  LoadingSpinner, BORDER_RADIUS, activateOnKey } from "../../ui_primitives";
+import { Box, FlexRow, Text, Tooltip, EditorButton, LoadingSpinner, activateOnKey } from "../../ui_primitives";
 import type { UnifiedModel } from "../../../stores/ApiTypes";
 import { useModelDownloadStore } from "../../../stores/ModelDownloadStore";
 import { DownloadProgress } from "../../hugging_face/DownloadProgress";
 import { formatBytes } from "../../../utils/modelFormatting";
+import "./RecommendedDownloadRow.css";
 
 interface RecommendedDownloadRowProps {
   model: UnifiedModel;
@@ -86,43 +81,22 @@ const RecommendedDownloadRow: React.FC<RecommendedDownloadRowProps> = ({
         role={downloaded ? "button" : undefined}
         tabIndex={downloaded ? 0 : undefined}
         aria-label={downloaded ? t("screen_modelMenu.useModel", { model: model.id }) : undefined}
-        sx={{
-          px: 1.5,
-          height: "100%",
-          minWidth: 0,
-          cursor: downloaded ? "pointer" : "default",
-          borderRadius: BORDER_RADIUS.sm,
-          "@media (hover: hover)": downloaded
+        sx={{ cursor: downloaded ? "pointer" : "default", "@media (hover: hover)": downloaded
             ? {
                 "&:hover": { background: theme.vars.palette.action.hover }
               }
-            : undefined
-        }}
+            : undefined }} className="nt-web-recommended-download-row-841c48-sx-1"
       >
-        <Box sx={{ flex: 1, minWidth: 0 }}>
+        <Box className="nt-web-recommended-download-row-841c48-sx-2">
           <Text
             component="div"
-            sx={{
-              fontSize: theme.vars.fontSizeNormal,
-              fontWeight: 500,
-              lineHeight: 1.3,
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap"
-            }}
+            sx={{ fontSize: theme.vars.fontSizeNormal, fontWeight: 500 }} className="nt-web-recommended-download-row-841c48-sx-3"
           >
             {title}
           </Text>
           <Text
             component="div"
-            sx={{
-              fontSize: theme.vars.fontSizeSmaller,
-              color: theme.vars.palette.text.secondary,
-              lineHeight: 1.3,
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap"
-            }}
+            sx={{ fontSize: theme.vars.fontSizeSmaller, color: theme.vars.palette.text.secondary }} className="nt-web-recommended-download-row-841c48-sx-3"
           >
             {model.size_on_disk
               ? `${source} · ${formatBytes(model.size_on_disk)}`
@@ -136,10 +110,10 @@ const RecommendedDownloadRow: React.FC<RecommendedDownloadRowProps> = ({
           <FlexRow
             align="center"
             gap={0.5}
-            sx={{ flexShrink: 0, color: "text.secondary" }}
+            className="nt-web-recommended-download-row-841c48-sx-4"
           >
             <LoadingSpinner inline size={14} color="inherit" />
-            <Text sx={{ fontSize: theme.vars.fontSizeSmall, color: "text.secondary" }}>
+            <Text sx={{ fontSize: theme.vars.fontSizeSmall }} className="nt-web-recommended-download-row-841c48-sx-5">
               {t("screen_modelMenu.checking")}
             </Text>
           </FlexRow>
@@ -152,7 +126,7 @@ const RecommendedDownloadRow: React.FC<RecommendedDownloadRowProps> = ({
                 onSelect();
               }}
               startIcon={<Check />}
-              sx={{ flexShrink: 0 }}
+              className="nt-web-recommended-download-row-841c48-sx-6"
             >
               {t("screen_modelMenu.use")}
             </EditorButton>
@@ -169,7 +143,7 @@ const RecommendedDownloadRow: React.FC<RecommendedDownloadRowProps> = ({
               variant="outlined"
               onClick={handleDownloadClick}
               startIcon={<DownloadIcon />}
-              sx={{ flexShrink: 0 }}
+              className="nt-web-recommended-download-row-841c48-sx-6"
             >
               {t("screen_modelMenu.download")}
             </EditorButton>

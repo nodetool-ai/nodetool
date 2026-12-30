@@ -14,19 +14,10 @@ import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { CheckIcon, CloseOutlinedIcon as CloseIcon } from "@nodetool-ai/ui/icons";
-import {
-  AlertBanner,
-  FlexColumn,
-  FlexRow,
-  LoadingSpinner,
-  NavButton,
-  SPACING,
-  PageHeader,
-  Text,
-  EmptyState
-} from "../ui_primitives";
+import { AlertBanner, FlexColumn, FlexRow, LoadingSpinner, NavButton, PageHeader, Text, EmptyState } from "../ui_primitives";
 import { trpcClient } from "../../trpc/client";
 import { navigateToRedirect } from "./navigate";
+import "./OAuthConsentPage.css";
 
 const OAuthConsentPage = () => {
   const { t } = useTranslation();
@@ -72,7 +63,7 @@ const OAuthConsentPage = () => {
       <FlexColumn
         align="center"
         justify="center"
-        sx={{ minHeight: "60vh", padding: `${SPACING.xl}px` }}
+        className="nt-web-oauth-consent-page-c6586b-sx-1"
       >
         <EmptyState
           variant="no-data"
@@ -88,7 +79,7 @@ const OAuthConsentPage = () => {
       <FlexColumn
         align="center"
         justify="center"
-        sx={{ minHeight: "60vh", padding: `${SPACING.xl}px` }}
+        className="nt-web-oauth-consent-page-c6586b-sx-1"
       >
         <LoadingSpinner size="large" />
       </FlexColumn>
@@ -100,14 +91,14 @@ const OAuthConsentPage = () => {
       <FlexColumn
         align="center"
         justify="center"
-        sx={{ minHeight: "60vh", padding: `${SPACING.xl}px` }}
+        className="nt-web-oauth-consent-page-c6586b-sx-1"
       >
         <FlexColumn
           gap={2}
           align="center"
-          sx={{ maxWidth: "480px", textAlign: "center" }}
+          className="nt-web-oauth-consent-page-c6586b-sx-2"
         >
-          <Text sx={{ fontWeight: 500 }}>
+          <Text className="nt-web-oauth-consent-page-c6586b-sx-3">
             {t("screen_settings.oauth.expiredTitle")}
           </Text>
           <Text className="description">
@@ -134,9 +125,9 @@ const OAuthConsentPage = () => {
     <FlexColumn
       align="center"
       justify="center"
-      sx={{ minHeight: "60vh", padding: `${SPACING.xl}px` }}
+      className="nt-web-oauth-consent-page-c6586b-sx-1"
     >
-      <FlexColumn gap={2} sx={{ width: "100%", maxWidth: "480px" }}>
+      <FlexColumn gap={2} className="nt-web-oauth-consent-page-c6586b-sx-4">
         <PageHeader
           variant="plain"
           title={request.client_name}
@@ -148,7 +139,7 @@ const OAuthConsentPage = () => {
         />
 
         {native ? (
-          <FlexColumn gap={1} sx={{ mt: 1 }}>
+          <FlexColumn gap={1} className="nt-web-oauth-consent-page-c6586b-sx-5">
             <FlexRow justify="space-between">
               <Text className="description">
                 {t("screen_settings.oauth.app")}
@@ -163,7 +154,7 @@ const OAuthConsentPage = () => {
             </FlexRow>
           </FlexColumn>
         ) : (
-          <FlexColumn gap={1} sx={{ mt: 1 }}>
+          <FlexColumn gap={1} className="nt-web-oauth-consent-page-c6586b-sx-5">
             <FlexRow justify="space-between">
               <Text className="description">
                 {t("screen_settings.oauth.redirectsTo")}
@@ -199,13 +190,13 @@ const OAuthConsentPage = () => {
           </AlertBanner>
         )}
 
-        <FlexRow gap={1} justify="flex-end" sx={{ mt: 1 }}>
+        <FlexRow gap={1} justify="flex-end" className="nt-web-oauth-consent-page-c6586b-sx-5">
           <NavButton
             icon={<CloseIcon />}
             label={t("screen_settings.oauth.deny")}
             disabled={busy}
             onClick={handleDeny}
-            sx={{ padding: `${SPACING.sm}px ${SPACING.xl}px` }}
+            className="nt-web-oauth-consent-page-c6586b-sx-6"
           />
           <NavButton
             icon={<CheckIcon />}
@@ -213,7 +204,7 @@ const OAuthConsentPage = () => {
             color="primary"
             disabled={busy}
             onClick={handleApprove}
-            sx={{ padding: `${SPACING.sm}px ${SPACING.xl}px` }}
+            className="nt-web-oauth-consent-page-c6586b-sx-6"
           />
         </FlexRow>
       </FlexColumn>

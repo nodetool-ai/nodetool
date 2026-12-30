@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * RotateAndFlipBody — bespoke body for `nodetool.image.RotateAndFlip`.
  *
@@ -8,16 +7,9 @@
 
 import React, { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { FlipIcon, RestartAltIcon } from "@nodetool-ai/ui/icons";
 
-import { SPACING,
-  FlexColumn,
-  FlexRow,
-  NodeSlider,
-  StateIconButton, BORDER_RADIUS } from "../../ui_primitives";
+import { SPACING, FlexColumn, FlexRow, NodeSlider, StateIconButton } from "../../ui_primitives";
 import HandleColumn from "../../node/HandleColumn";
 import ImagePreview from "./ImagePreview";
 import { NodeOutputs } from "../../node/NodeOutputs";
@@ -28,6 +20,7 @@ import type { NodeData } from "../../../stores/NodeData";
 import { useLiveSliderWriter } from "../../../hooks/nodes/useLiveSliderWriter";
 import { useNodeOutput } from "../../../hooks/nodes/useNodeIO";
 import { ROTATE_AND_FLIP_NODE_TYPE } from "../../../constants/nodeTypes";
+import "./RotateAndFlipBody.css";
 
 // 90° snap marks across the slider's full -360..360 range. Material UI's
 // `Slider` shows ticks for `marks`; the user can still drag freely between.
@@ -42,64 +35,6 @@ const ANGLE_MARKS = [
   { value: 270 },
   { value: 360 }
 ];
-
-const styles = (theme: Theme) =>
-  css({
-    "&.rotate-flip-body": {
-      position: "relative",
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(SPACING.micro),
-      padding: theme.spacing(SPACING.micro),
-      minHeight: 0
-    },
-    "& > .handle-column": {
-      top: theme.spacing(SPACING.xs),
-      bottom: theme.spacing(SPACING.xs),
-      left: `calc(${theme.spacing(0)})`
-    },
-    ".preview-area": {
-      position: "relative",
-      flex: "1 1 auto",
-      minHeight: 96,
-      borderRadius: BORDER_RADIUS.sm,
-      overflow: "hidden",
-      backgroundColor: theme.vars.palette.background.default,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      "& img": {
-        display: "block",
-        maxWidth: "100%",
-        maxHeight: "100%",
-        objectFit: "contain"
-      }
-    },
-    ".controls": {
-      flex: "0 0 auto",
-      paddingTop: theme.spacing(SPACING.micro)
-    },
-    ".angle-row": {
-      paddingLeft: theme.spacing(SPACING.micro),
-      paddingRight: theme.spacing(SPACING.micro)
-    },
-    ".angle-readout": {
-      flex: "0 0 auto",
-      minWidth: 48,
-      fontFamily: theme.fontFamily2,
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.text.secondary,
-      textAlign: "right"
-    },
-    ".action-row": {
-      paddingTop: theme.spacing(SPACING.micro)
-    },
-    ".outputs-row": {
-      flex: "0 0 auto"
-    }
-  });
 
 interface RotateAndFlipBodyProps {
   id: string;
@@ -121,9 +56,6 @@ const RotateAndFlipBodyInner: React.FC<RotateAndFlipBodyProps> = ({
   isOutputNode
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
-
   const properties = nodeMetadata.properties ?? [];
   const imageProperty = useMemo(
     () => properties.filter((p) => p.name === "image"),
@@ -169,8 +101,8 @@ const RotateAndFlipBodyInner: React.FC<RotateAndFlipBodyProps> = ({
 
   return (
     <div
-      css={cssStyles}
-      className="rotate-flip-body"
+     
+      className="rotate-flip-body nt-web-rotate-and-flip-body-cbdaa2-styles"
       data-bespoke-body="RotateAndFlip"
     >
       <HandleColumn id={id} properties={imageProperty} />

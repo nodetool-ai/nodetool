@@ -63,6 +63,7 @@ import { ChatAppContext, type ChatAppContextValue } from "./ChatAppContext";
 import AppRestartButton from "../AppRestartButton";
 import { ChatAppStepBody } from "./ChatAppStepCard";
 import "./registerChatAppMessages";
+import "./ChatAppView.css";
 
 type ChatViewStatus = React.ComponentProps<typeof ChatView>["status"];
 
@@ -454,8 +455,8 @@ const ChatAppView: React.FC<ChatAppViewProps> = ({
   // Before the first turn, the first step is on screen at once, without a
   // model call. A press in it starts the conversation like any other.
   const starter = (
-    <ScrollArea thin sx={{ flex: 1, minHeight: 0, width: "100%" }}>
-      <FlexColumn gap={SPACING.md} fullWidth sx={{ px: SPACING.lg, py: SPACING.md }}>
+    <ScrollArea thin className="nt-web-chat-app-view-e8915d-sx-1">
+      <FlexColumn gap={SPACING.md} fullWidth className="nt-web-chat-app-view-e8915d-sx-2">
         <Text color="secondary">{t("i18n-next8.appBuilder.chatApp.starter")}</Text>
         <Card variant="outlined" padding="normal" data-testid={`chat-app-card-${firstStep}`}>
           <ChatAppStepBody step={firstStep} />
@@ -470,12 +471,12 @@ const ChatAppView: React.FC<ChatAppViewProps> = ({
         gap={0}
         fullWidth
         data-testid="chat-app"
-        sx={{ height: "100%", minHeight: 0 }}
+        className="nt-web-chat-app-view-e8915d-sx-3"
       >
         <FlexColumn
           gap={SPACING.sm}
           fullWidth
-          sx={{ px: SPACING.xl, pt: SPACING.md, pb: SPACING.sm, borderBottom: "1px solid", borderColor: "divider" }}
+          className="nt-web-chat-app-view-e8915d-sx-4"
         >
           <FlexRow align="center" justify="space-between" gap={SPACING.sm}>
             <Text weight={600}>{compact.title ?? title}</Text>
@@ -503,7 +504,7 @@ const ChatAppView: React.FC<ChatAppViewProps> = ({
           ) : null}
           <ChatAppStepsBar document={document} layout={layout} sendEvent={sendEvent} />
         </FlexColumn>
-        <Box sx={{ flex: 1, minHeight: 0 }}>
+        <Box className="nt-web-chat-app-view-e8915d-sx-5">
           <ChatView
             status={viewStatus}
             messages={messages}

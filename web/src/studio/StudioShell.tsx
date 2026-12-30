@@ -13,23 +13,13 @@ import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import { ArrowBackRoundedIcon, BoltRoundedIcon } from "@nodetool-ai/ui/icons";
-import {
-  BORDER_RADIUS,
-  Box,
-  Chip,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  MOTION,
-  SPACING,
-  Text,
-  Tooltip
-} from "../components/ui_primitives";
+import { Box, Chip, EditorButton, FlexColumn, FlexRow, SPACING, Text, Tooltip } from "../components/ui_primitives";
 import { useAuth } from "../stores/useAuth";
 import { useGenerationActivityTracking } from "../hooks/useGenerationActivityTracking";
 import { useStudioCredits } from "./useStudioCredits";
 import { useStudioAssistantModel } from "./useStudioAssistantModel";
 import { StudioProvider } from "./StudioContext";
+import "./StudioShell.css";
 
 const CreditsChip = () => {
   const { t, i18n } = useTranslation();
@@ -119,24 +109,13 @@ const StudioShell = ({
     <StudioProvider>
       <FlexColumn
         fullHeight
-        sx={{
-          width: "100%",
-          minHeight: 0,
-          backgroundColor: theme.vars.palette.background.default
-        }}
+        sx={{ backgroundColor: theme.vars.palette.background.default }} className="nt-web-studio-shell-fd1327-sx-1"
       >
         <FlexRow
           component="header"
           align="center"
           gap={SPACING.md}
-          sx={{
-            flexShrink: 0,
-            minHeight: 48,
-            px: { xs: SPACING.md, sm: SPACING.lg },
-            py: SPACING.sm,
-            backgroundColor: theme.vars.palette.background.paper,
-            borderBottom: `1px solid ${theme.vars.palette.divider}`
-          }}
+          sx={{ px: { xs: SPACING.md, sm: SPACING.lg }, py: SPACING.sm, backgroundColor: theme.vars.palette.background.paper, borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-studio-shell-fd1327-sx-2"
         >
           {showBack ? (
             <>
@@ -149,11 +128,11 @@ const StudioShell = ({
                 {backLabel}
               </EditorButton>
               {title && (
-                <Text size="normal" weight={600} truncate sx={{ minWidth: 0 }}>
+                <Text size="normal" weight={600} truncate className="nt-web-studio-shell-fd1327-sx-3">
                   {title}
                 </Text>
               )}
-              <FlexRow sx={{ flex: 1 }} />
+              <FlexRow className="nt-web-studio-shell-fd1327-sx-4" />
               {surfaceLabel && <Chip compact label={surfaceLabel} />}
               {actions}
               <CreditsChip />
@@ -165,27 +144,16 @@ const StudioShell = ({
                 type="button"
                 onClick={() => navigate("/studio")}
                 aria-label="NodeTool, go to Make"
-                sx={{
-                  display: "inline-flex",
-                  alignItems: "center",
-                  gap: SPACING.sm,
-                  background: "none",
-                  border: 0,
-                  p: 0,
-                  cursor: "pointer",
-                  color: "inherit",
-                  borderRadius: BORDER_RADIUS.sm,
-                  "&:focus-visible": {
+                sx={{ "&:focus-visible": {
                     outline: `2px solid ${theme.vars.palette.primary.main}`,
                     outlineOffset: 2
-                  }
-                }}
+                  } }} className="nt-web-studio-shell-fd1327-sx-5"
               >
                 <Box
                   component="img"
                   src="/nodetool_icon.png"
                   alt=""
-                  sx={{ width: 20, height: 20, display: "block", flexShrink: 0 }}
+                  className="nt-web-studio-shell-fd1327-sx-6"
                 />
                 <Text
                   size="small"
@@ -214,38 +182,25 @@ const StudioShell = ({
                     type="button"
                     aria-current={item.active ? "page" : undefined}
                     onClick={() => navigate(item.path)}
-                    sx={{
-                      background: item.active
+                    sx={{ background: item.active
                         ? theme.vars.palette.action.selected
-                        : "none",
-                      border: 0,
-                      borderRadius: BORDER_RADIUS.md,
-                      height: 32,
-                      px: SPACING.md,
-                      cursor: "pointer",
-                      color: item.active
+                        : "none", color: item.active
                         ? theme.vars.palette.text.primary
-                        : theme.vars.palette.text.secondary,
-                      fontWeight: 500,
-                      fontSize: theme.typography.body2.fontSize,
-                      transition: `background-color ${MOTION.fast}`,
-                      "&:hover": {
+                        : theme.vars.palette.text.secondary, fontSize: theme.typography.body2.fontSize, "&:hover": {
                         backgroundColor: item.active
                           ? theme.vars.palette.action.selected
                           : theme.vars.palette.action.hover
-                      },
-                      "&:focus-visible": {
+                      }, "&:focus-visible": {
                         outline: `2px solid ${theme.vars.palette.primary.main}`,
                         outlineOffset: 2
-                      }
-                    }}
+                      } }} className="nt-web-studio-shell-fd1327-sx-7"
                   >
                     {item.label}
                   </Box>
                 ))}
               </FlexRow>
 
-              <FlexRow sx={{ flex: 1 }} />
+              <FlexRow className="nt-web-studio-shell-fd1327-sx-4" />
               {actions}
               <CreditsChip />
               {showPlanBadge && status && (
@@ -258,38 +213,20 @@ const StudioShell = ({
                   aria-label="Account"
                   aria-current={isAccount ? "page" : undefined}
                   onClick={() => navigate("/studio/account")}
-                  sx={{
-                    width: 28,
-                    height: 28,
-                    borderRadius: BORDER_RADIUS.pill,
-                    border: `1px solid ${
+                  sx={{ border: `1px solid ${
                       isAccount
                         ? theme.vars.palette.primary.main
                         : theme.vars.palette.divider
-                    }`,
-                    backgroundColor: isAccount
+                    }`, backgroundColor: isAccount
                       ? theme.vars.palette.action.selected
-                      : theme.vars.palette.action.hover,
-                    color: isAccount
+                      : theme.vars.palette.action.hover, color: isAccount
                       ? theme.vars.palette.text.primary
-                      : theme.vars.palette.text.secondary,
-                    fontSize: theme.typography.caption.fontSize,
-                    fontWeight: 600,
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    cursor: "pointer",
-                    p: 0,
-                    flexShrink: 0,
-                    transition: `background-color ${MOTION.fast}, border-color ${MOTION.normal}`,
-                    "&:hover": {
+                      : theme.vars.palette.text.secondary, fontSize: theme.typography.caption.fontSize, fontWeight: 600, "&:hover": {
                       backgroundColor: theme.vars.palette.action.selected
-                    },
-                    "&:focus-visible": {
+                    }, "&:focus-visible": {
                       outline: `2px solid ${theme.vars.palette.primary.main}`,
                       outlineOffset: 2
-                    }
-                  }}
+                    } }} className="nt-web-studio-shell-fd1327-sx-8"
                 >
                   {avatarInitial}
                 </Box>
@@ -297,7 +234,7 @@ const StudioShell = ({
             </>
           )}
         </FlexRow>
-        <FlexColumn sx={{ flex: 1, minHeight: 0, width: "100%" }}>
+        <FlexColumn className="nt-web-studio-shell-fd1327-sx-9">
           {children}
         </FlexColumn>
       </FlexColumn>

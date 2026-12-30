@@ -35,6 +35,7 @@ import {
   ToggleOption,
   Tooltip
 } from "../ui_primitives";
+import "./EntityPicker.css";
 
 type KindFilter = "all" | EntityKind;
 
@@ -87,21 +88,12 @@ const EntityPickCard: React.FC<{
         aria-label={name}
         aria-pressed={selected}
         onClick={() => onSelect(entity)}
-        sx={{
-          overflow: "hidden",
-          borderColor: selected ? "primary.main" : undefined,
-          boxShadow: selected
+        sx={{ borderColor: selected ? "primary.main" : undefined, boxShadow: selected
             ? (theme) => `0 0 0 1px ${theme.vars.palette.primary.main}`
-            : undefined
-        }}
+            : undefined }} className="nt-web-entity-picker-d16878-sx-1"
       >
         <Box
-          sx={{
-            width: "100%",
-            aspectRatio: "1 / 1",
-            overflow: "hidden",
-            bgcolor: "background.default"
-          }}
+          className="nt-web-entity-picker-d16878-sx-2"
         >
           <ImageRefPreview
             value={entity.reference_images?.[0]}
@@ -110,22 +102,17 @@ const EntityPickCard: React.FC<{
               <FlexRow
                 align="center"
                 justify="center"
-                sx={{ width: "100%", height: "100%", color: "text.disabled" }}
+                className="nt-web-entity-picker-d16878-sx-3"
               >
                 <Icon fontSize="large" />
               </FlexRow>
             }
           />
         </Box>
-        <FlexColumn gap={SPACING.micro} sx={{ p: SPACING.sm, minWidth: 0 }}>
+        <FlexColumn gap={SPACING.micro} className="nt-web-entity-picker-d16878-sx-4">
           <Text
             size="small"
-            sx={{
-              fontWeight: 500,
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              whiteSpace: "nowrap"
-            }}
+            className="nt-web-entity-picker-d16878-sx-5"
           >
             {name}
           </Text>
@@ -201,7 +188,7 @@ const EntityPickerInternal: React.FC<EntityPickerProps> = ({
           </ToggleOption>
         ))}
       </ToggleGroup>
-      <Box sx={{ height, overflowY: "auto" }}>
+      <Box sx={{ height }} className="nt-web-entity-picker-d16878-sx-6">
         {!library && isLoading ? (
           <LoadingSpinner size="small" text={t("screens4_23.entities.loading")} />
         ) : libraryEmpty ? (

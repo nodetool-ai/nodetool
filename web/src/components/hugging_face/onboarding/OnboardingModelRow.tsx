@@ -3,20 +3,7 @@ import React, { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import { DownloadIcon, CheckCircleIcon } from "@nodetool-ai/ui/icons";
-import {
-  Box,
-  Caption,
-  Chip,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  Text,
-  Tooltip,
-  BORDER_RADIUS,
-  SPACING,
-  createPadding,
-  ICON_SIZE
-} from "../../ui_primitives";
+import { Box, Caption, Chip, EditorButton, FlexColumn, FlexRow, Text, Tooltip, SPACING, createPadding } from "../../ui_primitives";
 import { useModelDownloadStore } from "../../../stores/ModelDownloadStore";
 import { DownloadProgress } from "../DownloadProgress";
 import {
@@ -24,6 +11,7 @@ import {
   type FitLevel,
   type OnboardingModel
 } from "./onboardingCatalog";
+import "./OnboardingModelRow.css";
 
 interface OnboardingModelRowProps {
   entry: OnboardingModel;
@@ -58,17 +46,12 @@ const OnboardingModelRow: React.FC<OnboardingModelRowProps> = ({
   return (
     <FlexColumn
       gap={SPACING.xs}
-      sx={{
-        padding: createPadding(theme, SPACING.lg, SPACING.xl),
-        borderRadius: BORDER_RADIUS.md,
-        border: `1px solid ${theme.vars.palette.divider}`,
-        backgroundColor: theme.vars.palette.background.paper
-      }}
+      sx={{ padding: createPadding(theme, SPACING.lg, SPACING.xl), border: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.paper }} className="nt-web-onboarding-model-row-e251c4-sx-1"
     >
       <FlexRow gap={SPACING.md} align="flex-start" justify="space-between">
-        <FlexColumn gap={SPACING.micro} sx={{ minWidth: 0, flex: 1 }}>
-          <FlexRow gap={SPACING.xs} align="center" sx={{ flexWrap: "wrap" }}>
-            <Text size="normal" weight={600} sx={{ lineHeight: 1.2 }}>
+        <FlexColumn gap={SPACING.micro} className="nt-web-onboarding-model-row-e251c4-sx-2">
+          <FlexRow gap={SPACING.xs} align="center" wrap>
+            <Text size="normal" weight={600} className="nt-web-onboarding-model-row-e251c4-sx-3">
               {entry.name}
             </Text>
             {entry.featured && (
@@ -80,25 +63,25 @@ const OnboardingModelRow: React.FC<OnboardingModelRowProps> = ({
               </Tooltip>
             )}
           </FlexRow>
-          <Caption sx={{ opacity: 0.7, lineHeight: 1.45 }}>
+          <Caption className="nt-web-onboarding-model-row-e251c4-sx-4">
             {entry.blurb}
           </Caption>
           <FlexRow
             gap={SPACING.xs}
             align="center"
-            sx={{ mt: SPACING.micro, flexWrap: "wrap" }}
+            className="nt-web-onboarding-model-row-e251c4-sx-5"
           >
-            <Caption sx={{ fontVariantNumeric: "tabular-nums" }}>
+            <Caption className="nt-web-onboarding-model-row-e251c4-sx-6">
               ~{entry.approxSizeGb} GB{entry.quant ? ` · ${entry.quant}` : ""}
             </Caption>
-            <Caption sx={{ opacity: 0.5 }}>·</Caption>
-            <Caption sx={{ fontVariantNumeric: "tabular-nums" }}>
+            <Caption className="nt-web-onboarding-model-row-e251c4-sx-7">·</Caption>
+            <Caption className="nt-web-onboarding-model-row-e251c4-sx-6">
               {t("i18n-next33.models.memoryEstimate", { count: entry.minVramGb })}
             </Caption>
           </FlexRow>
         </FlexColumn>
 
-        <FlexColumn gap={SPACING.xs} align="flex-end" sx={{ flexShrink: 0 }}>
+        <FlexColumn gap={SPACING.xs} align="flex-end" className="nt-web-onboarding-model-row-e251c4-sx-8">
           <Chip
             label={t(`i18n-next33.models.fit.${fit}`)}
             compact
@@ -107,10 +90,7 @@ const OnboardingModelRow: React.FC<OnboardingModelRowProps> = ({
           {downloaded ? (
             <FlexRow gap={SPACING.micro} align="center">
               <CheckCircleIcon
-                sx={{
-                  fontSize: ICON_SIZE.sm,
-                  color: theme.vars.palette.success.main
-                }}
+                sx={{ color: theme.vars.palette.success.main }} className="nt-web-onboarding-model-row-e251c4-sx-9"
               />
               <Caption color="secondary">{t("i18n-next33.models.installed")}</Caption>
             </FlexRow>
@@ -129,7 +109,7 @@ const OnboardingModelRow: React.FC<OnboardingModelRowProps> = ({
       </FlexRow>
 
       {download && (
-        <Box sx={{ mt: SPACING.micro }}>
+        <Box className="nt-web-onboarding-model-row-e251c4-sx-10">
           <DownloadProgress name={downloadId} />
         </Box>
       )}

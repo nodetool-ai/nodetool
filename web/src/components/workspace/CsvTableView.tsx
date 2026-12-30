@@ -10,6 +10,7 @@ import {
   FlexColumn,
   ScrollArea
 } from "../ui_primitives";
+import "./CsvTableView.css";
 
 /** Cap CSV/TSV rows so a huge file can't lock up the table render. */
 const MAX_CSV_ROWS = 2000;
@@ -51,7 +52,7 @@ export const CsvTableView = ({ text, name }: { text: string; name: string }) => 
   }
 
   return (
-    <ScrollArea direction="both" sx={{ width: "100%", height: "100%" }}>
+    <ScrollArea direction="both" className="nt-web-csv-table-view-bbe55f-sx-1">
       <DataTable columns={columns} rows={rows} compact bordered stickyHeader />
       {truncated && (
         <Caption className="csv-note">

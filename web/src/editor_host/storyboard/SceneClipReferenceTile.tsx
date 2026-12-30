@@ -16,6 +16,7 @@ import {
   MOTION,
   SPACING
 } from "../../components/ui_primitives";
+import "./SceneClipReferenceTile.css";
 
 export interface SceneClipReferenceTileProps {
   assetId?: string;
@@ -80,7 +81,7 @@ const SceneClipReferenceTile: React.FC<SceneClipReferenceTileProps> = ({
     data-testid={testId}
     sx={{ ...tileSx, borderColor: selected ? "primary.main" : "divider" }}
   >
-    <Box sx={{ opacity: selected ? 1 : 0.45, transition: MOTION.opacity }}>
+    <Box sx={{ opacity: selected ? 1 : 0.45 }} className="nt-web-scene-clip-reference-tile-24ab1a-sx-1">
       {assetId ? (
         <ResponsiveImage
           locator={{ asset_id: assetId }}
@@ -94,7 +95,7 @@ const SceneClipReferenceTile: React.FC<SceneClipReferenceTileProps> = ({
         <FlexRow
           align="center"
           justify="center"
-          sx={{ aspectRatio: "1 / 1", px: SPACING.xs, textAlign: "center" }}
+          className="nt-web-scene-clip-reference-tile-24ab1a-sx-2"
         >
           <Caption color="secondary">{unavailableText}</Caption>
         </FlexRow>
@@ -105,16 +106,11 @@ const SceneClipReferenceTile: React.FC<SceneClipReferenceTileProps> = ({
         <CheckCircleIcon fontSize="small" />
       </Box>
     )}
-    <Box sx={{ px: SPACING.xs, py: SPACING.micro }}>
-      <Caption sx={{ display: "block" }}>{imageLabel ?? " "}</Caption>
+    <Box className="nt-web-scene-clip-reference-tile-24ab1a-sx-3">
+      <Caption className="nt-web-scene-clip-reference-tile-24ab1a-sx-4">{imageLabel ?? " "}</Caption>
       <Caption
         color="secondary"
-        sx={{
-          display: "block",
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-          whiteSpace: "nowrap"
-        }}
+        className="nt-web-scene-clip-reference-tile-24ab1a-sx-5"
       >
         {detail}
       </Caption>

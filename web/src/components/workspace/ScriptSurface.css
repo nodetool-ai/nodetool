@@ -1,0 +1,54 @@
+@layer nt.editors {
+  .nt-web-script-surface-e1af27-sx-1 {
+    position: absolute;
+    top: var(--nt-space-md);
+    left: var(--nt-space-md);
+    right: var(--nt-space-md);
+    z-index: var(--nt-z-sticky);
+  }
+
+  .nt-web-script-surface-e1af27-sx-2 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-script-surface-e1af27-sx-3 {
+    min-height: 0;
+    position: relative;
+  }
+
+  .nt-web-script-surface-e1af27-sx-4 {
+    position: absolute;
+    right: var(--nt-space-md);
+    bottom: var(--nt-space-md);
+    z-index: var(--nt-z-sticky);
+  }
+
+  .nt-web-script-surface-e1af27-sx-5 {
+    height: 70dvh;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .nt-web-script-surface-e1af27-sx-6 {
+    min-height: 0;
+  }
+
+  .nt-web-script-surface-e1af27-sx-7 {
+    flex: 1;
+    min-height: 0;
+    position: relative;
+  }
+
+  .nt-web-script-surface-e1af27-sx-8 {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+    background-color: var(--nt-color-bg);
+  }
+
+  .nt-web-script-surface-e1af27-sx-9 {
+    flex: 1;
+    min-height: 0;
+    overflow: hidden;
+  }
+}

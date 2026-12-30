@@ -1,22 +1,13 @@
 import React, { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { SxProps, Theme } from "@mui/material/styles";
-import {
-  Caption,
-  EmptyState,
-  FlexColumn,
-  FlexRow,
-  SectionHeader,
-  Text,
-  TextInput,
-  Box,
-  Z_INDEX
-} from "../../ui_primitives";
+import { Caption, EmptyState, FlexColumn, FlexRow, SectionHeader, Text, TextInput, Box } from "../../ui_primitives";
 import {
   getShortcutTooltip,
   SHORTCUT_CATEGORIES,
   type Shortcut
 } from "../../../config/shortcuts";
+import "./ShortcutsSearchableList.css";
 
 const categories = Object.keys(SHORTCUT_CATEGORIES) as Array<
   keyof typeof SHORTCUT_CATEGORIES
@@ -88,14 +79,7 @@ export const ShortcutsSearchableList: React.FC<ShortcutsSearchableListProps> = (
         slotProps={{ htmlInput: { "aria-label": resolvedSearchPlaceholder } }}
         value={search}
         onChange={(e) => setSearch(e.target.value)}
-        sx={{
-          position: "sticky",
-          top: 0,
-          zIndex: Z_INDEX.dropdown,
-          mb: 2,
-          backgroundColor: "background.paper",
-          flexShrink: 0
-        }}
+        className="nt-web-shortcuts-searchable-list-5b3384-sx-1"
       />
       <Box
         sx={{
@@ -120,7 +104,7 @@ export const ShortcutsSearchableList: React.FC<ShortcutsSearchableListProps> = (
             return null;
           }
           return (
-            <Box key={cat} sx={{ mb: 3 }}>
+            <Box key={cat} className="nt-web-shortcuts-searchable-list-5b3384-sx-2">
               <SectionHeader
                 size="small"
                 title={
@@ -135,8 +119,8 @@ export const ShortcutsSearchableList: React.FC<ShortcutsSearchableListProps> = (
                   className="help-item"
                   align="center"
                 >
-                  <Text sx={{ minWidth: 200 }}>{s.title}</Text>
-                  <Box sx={{ minWidth: 200 }}>
+                  <Text className="nt-web-shortcuts-searchable-list-5b3384-sx-3">{s.title}</Text>
+                  <Box className="nt-web-shortcuts-searchable-list-5b3384-sx-3">
                     {getShortcutTooltip(s.slug, undefined, "combo", false, catalog)}
                   </Box>
                   {s.description ? (

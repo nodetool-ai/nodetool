@@ -11,24 +11,7 @@ import React, { createElement, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import {
-  Box,
-  BORDER_RADIUS,
-  MOTION,
-  Z_INDEX,
-  FlexColumn,
-  FlexRow,
-  Text,
-  EditorMenu,
-  EditorMenuItem,
-  ListItemText,
-  ListItemIcon,
-  ListSubheader,
-  MenuItemPrimitive,
-  ToolbarIconButton,
-  activateOnKey,
-  ICON_SIZE
-} from "../ui_primitives";
+import { Box, FlexColumn, FlexRow, Text, EditorMenu, EditorMenuItem, ListItemText, ListItemIcon, ListSubheader, MenuItemPrimitive, ToolbarIconButton, activateOnKey } from "../ui_primitives";
 import { AddLinkIcon, LinkIcon, LinkOffIcon, CheckIcon, WarningAmberIcon } from "@nodetool-ai/ui/icons";
 import { NodeContext } from "../../contexts/NodeContext";
 import { createNodeStore } from "../../stores/NodeStore";
@@ -37,6 +20,7 @@ import { getComponentForProperty } from "../node/PropertyInput.resolver";
 import type { Property, TypeMetadata } from "../../stores/ApiTypes";
 import type { ChainNode, InputMappings, InputSource } from "./chainTypes";
 import { areTypesCompatible } from "./chainTypes";
+import "./ChainNodeProperties.css";
 
 interface ChainNodePropertiesProps {
   nodeId: string;
@@ -187,8 +171,8 @@ export const ChainNodeProperties: React.FC<ChainNodePropertiesProps> = ({
 
   if (properties.length === 0) {
     return (
-      <Box sx={{ py: 1.5, textAlign: "center" }}>
-        <Text size="smaller" color="secondary" sx={{ fontStyle: "italic" }}>
+      <Box className="nt-web-chain-node-properties-2caeb9-sx-1">
+        <Text size="smaller" color="secondary" className="nt-web-chain-node-properties-2caeb9-sx-2">
           {t("pass3_1.chainNodeProperties.noConfigurableProperties")}
         </Text>
       </Box>
@@ -238,19 +222,10 @@ export const ChainNodeProperties: React.FC<ChainNodePropertiesProps> = ({
                     tabIndex={0}
                     aria-haspopup="menu"
                     aria-label={t("pass3_1.chainNodeProperties.changeSource", { field: prop.title ?? prop.name })}
-                    sx={{
-                      px: 1.5,
-                      py: 1,
-                      borderRadius: BORDER_RADIUS.xs,
-                      border: `1px solid ${secondary}40`,
-                      backgroundColor: `${secondary}08`,
-                      cursor: "pointer",
-                      transition: MOTION.all,
-                      "&:hover": { backgroundColor: `${secondary}14` },
-                    }}
+                    sx={{ border: `1px solid ${secondary}40`, backgroundColor: `${secondary}08`, "&:hover": { backgroundColor: `${secondary}14` } }} className="nt-web-chain-node-properties-2caeb9-sx-3"
                   >
-                    <LinkIcon sx={{ fontSize: ICON_SIZE.sm, color: secondary, flexShrink: 0 }} />
-                    <FlexColumn gap={0} sx={{ flex: 1, minWidth: 0 }}>
+                    <LinkIcon sx={{ color: secondary }} className="nt-web-chain-node-properties-2caeb9-sx-4" />
+                    <FlexColumn gap={0} className="nt-web-chain-node-properties-2caeb9-sx-5">
                       <Text
                         size="small"
                         weight={600}
@@ -275,7 +250,7 @@ export const ChainNodeProperties: React.FC<ChainNodePropertiesProps> = ({
                     {!sourceCompatible && (
                       <WarningAmberIcon
                         titleAccess={t("pass3_1.chainNodeProperties.sourceTypeMismatch")}
-                        sx={{ fontSize: ICON_SIZE.sm, color: theme.vars.palette.warning.main }}
+                        sx={{ color: theme.vars.palette.warning.main }} className="nt-web-chain-node-properties-2caeb9-sx-6"
                       />
                     )}
                     <ToolbarIconButton
@@ -286,8 +261,8 @@ export const ChainNodeProperties: React.FC<ChainNodePropertiesProps> = ({
                         e.stopPropagation();
                         onSetInputMapping(prop.name, null);
                       }}
-                      icon={<LinkOffIcon sx={{ fontSize: ICON_SIZE.sm, color: secondary }} />}
-                      sx={{ p: 0.5 }}
+                      icon={<LinkOffIcon sx={{ color: secondary }} className="nt-web-chain-node-properties-2caeb9-sx-6" />}
+                      className="nt-web-chain-node-properties-2caeb9-sx-7"
                     />
                   </FlexRow>
                 </FlexColumn>
@@ -297,18 +272,13 @@ export const ChainNodeProperties: React.FC<ChainNodePropertiesProps> = ({
             const Component = getComponentForProperty(prop, nodeType);
             return (
               <Box
-                className="chain-property-item"
+                className="chain-property-item nt-web-chain-node-properties-2caeb9-sx-8"
                 key={prop.name}
-                sx={{ position: "relative" }}
+               
               >
                 {canConnect && (
                   <Box
-                    sx={{
-                      position: "absolute",
-                      top: -6,
-                      right: -4,
-                      zIndex: Z_INDEX.raised,
-                    }}
+                    className="nt-web-chain-node-properties-2caeb9-sx-9"
                   >
                     <ToolbarIconButton
                       size="small"
@@ -316,16 +286,9 @@ export const ChainNodeProperties: React.FC<ChainNodePropertiesProps> = ({
                       tooltip={t("pass3_1.chainNodeProperties.connectTooltip")}
                       onClick={(e) => handleOpenPicker(prop.name, e.currentTarget)}
                       icon={
-                        <AddLinkIcon sx={{ fontSize: ICON_SIZE.sm, color: secondary }} />
+                        <AddLinkIcon sx={{ color: secondary }} className="nt-web-chain-node-properties-2caeb9-sx-6" />
                       }
-                      sx={{
-                        p: 0.5,
-                        borderRadius: BORDER_RADIUS.xs,
-                        border: `1px solid ${secondary}40`,
-                        backgroundColor: theme.vars.palette.background.paper,
-                        transition: MOTION.all,
-                        "&:hover": { backgroundColor: `${secondary}20` },
-                      }}
+                      sx={{ border: `1px solid ${secondary}40`, backgroundColor: theme.vars.palette.background.paper, "&:hover": { backgroundColor: `${secondary}20` } }} className="nt-web-chain-node-properties-2caeb9-sx-10"
                     />
                   </Box>
                 )}

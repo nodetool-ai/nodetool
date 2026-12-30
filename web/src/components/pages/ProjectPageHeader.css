@@ -1,0 +1,35 @@
+@layer nt.editors {
+  .nt-web-project-page-header-2e8e93-sx-1 {
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-sans);
+    line-height: 1.4;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--nt-color-text-secondary);
+    min-width: 0;
+  }
+
+  .nt-web-project-page-header-2e8e93-sx-2 {
+    min-width: 0;
+    flex: 1 1 auto;
+  }
+
+  .nt-web-project-page-header-2e8e93-sx-3 {
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-sans);
+    line-height: 1.4;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-project-page-header-2e8e93-sx-4 {
+    margin: 0;
+  }
+
+  .nt-web-project-page-header-2e8e93-sx-5 {
+    flex-shrink: 0;
+  }
+}

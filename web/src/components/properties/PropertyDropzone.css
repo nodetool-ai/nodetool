@@ -1,0 +1,10 @@
+@layer nt.editors {
+  .nt-web-property-dropzone-8a79a7-sx-1 {
+    background-color: var(--nt-color-scrim);
+    width: 28px;
+    height: 28px;
+  }
+  .nt-web-property-dropzone-8a79a7-sx-1:hover {
+    background-color: var(--nt-color-scrim-strong);
+  }
+}

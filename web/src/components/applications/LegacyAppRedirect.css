@@ -1,0 +1,10 @@
+@layer nt.editors {
+  .nt-web-legacy-app-redirect-446729-sx-1 {
+    height: 100vh;
+  }
+
+  .nt-web-legacy-app-redirect-446729-sx-2 {
+    height: 100vh;
+    padding-inline: var(--nt-space-lg);
+  }
+}

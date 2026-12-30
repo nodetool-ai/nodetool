@@ -29,21 +29,7 @@ import { useOptionalStoryboardInstance, useStoryboardStore, workspaceStoryboardS
 import { useEntities } from "../../serverState/useEntities";
 import { ENTITY_KIND_COLOR } from "../../components/entities/entityKind";
 import EntityPicker from "../../components/entities/EntityPicker";
-import {
-  Box,
-  Caption,
-  Card,
-  Chip,
-  EditorButton,
-  EmptyState,
-  FlexColumn,
-  FlexRow,
-  Popover,
-  Text,
-  ICON_SIZE,
-  SPACING,
-  getSpacingPx
-} from "../../components/ui_primitives";
+import { Box, Caption, Card, Chip, EditorButton, EmptyState, FlexColumn, FlexRow, Popover, Text, SPACING, getSpacingPx } from "../../components/ui_primitives";
 import { BeatReferenceCard } from "./BeatReferenceCard";
 import { BeatSheetRow, type BeatPatch } from "./BeatSheetRow";
 import {
@@ -52,6 +38,7 @@ import {
   insertMention,
   syncBeatEntityIds
 } from "./beatSheetMentions";
+import "./StoryboardBeatSheetView.css";
 
 export interface StoryboardBeatSheetViewProps {
   boardId: string;
@@ -450,7 +437,7 @@ const StoryboardBeatSheetViewInner: React.FC<StoryboardBeatSheetViewProps> = ({
   ].join(" · ");
 
   return (
-    <Box sx={{ width: "100%", containerType: "inline-size" }}>
+    <Box className="nt-web-storyboard-beat-sheet-view-a1027d-sx-1">
       <Box
         data-testid="storyboard-beat-sheet"
         onKeyDown={handleKeyDown}
@@ -468,7 +455,7 @@ const StoryboardBeatSheetViewInner: React.FC<StoryboardBeatSheetViewProps> = ({
           variant="outlined"
           padding="none"
           radius="lg"
-          sx={{ overflow: "hidden", containerType: "inline-size" }}
+          className="nt-web-storyboard-beat-sheet-view-a1027d-sx-2"
         >
           <FlexRow
             align="center"
@@ -523,7 +510,7 @@ const StoryboardBeatSheetViewInner: React.FC<StoryboardBeatSheetViewProps> = ({
             <FlexColumn
               align="center"
               gap={SPACING.md}
-              sx={{ px: SPACING.xl, py: SPACING.xxxl }}
+              className="nt-web-storyboard-beat-sheet-view-a1027d-sx-3"
             >
               <EmptyState
                 title={t("storyboardBeatSheet.emptyTitle", {
@@ -617,16 +604,16 @@ const StoryboardBeatSheetViewInner: React.FC<StoryboardBeatSheetViewProps> = ({
           radius="lg"
           data-testid="beat-sheet-references"
         >
-          <Box sx={{ position: "sticky", top: 0 }}>
+          <Box className="nt-web-storyboard-beat-sheet-view-a1027d-sx-4">
             <FlexRow
               align="center"
               justify="space-between"
               gap={SPACING.md}
               sx={panelHeaderSx}
             >
-              <FlexRow align="center" gap={SPACING.md} sx={{ minWidth: 0 }}>
+              <FlexRow align="center" gap={SPACING.md} className="nt-web-storyboard-beat-sheet-view-a1027d-sx-5">
                 <PersonOutlineIcon
-                  sx={{ color: "primary.main", fontSize: ICON_SIZE.lg }}
+                  className="nt-web-storyboard-beat-sheet-view-a1027d-sx-6"
                   aria-hidden
                 />
                 <Text size="big" component="h3">
@@ -639,7 +626,7 @@ const StoryboardBeatSheetViewInner: React.FC<StoryboardBeatSheetViewProps> = ({
                 <Chip
                   compact
                   color="success"
-                  sx={{ flexShrink: 0 }}
+                  className="nt-web-storyboard-beat-sheet-view-a1027d-sx-7"
                   label={t("storyboardBeatSheet.lockedCount", {
                     count: lockedEntities.length,
                     defaultValue: "{{count}} locked"
@@ -650,7 +637,7 @@ const StoryboardBeatSheetViewInner: React.FC<StoryboardBeatSheetViewProps> = ({
 
             <Box ref={referencesBodyRef}>
               {lockedEntities.length === 0 ? (
-                <Box sx={{ px: SPACING.xl, py: SPACING.xxxl }}>
+                <Box className="nt-web-storyboard-beat-sheet-view-a1027d-sx-3">
                   <EmptyState
                     icon={<PersonOutlineIcon />}
                     actionText={
@@ -675,12 +662,7 @@ const StoryboardBeatSheetViewInner: React.FC<StoryboardBeatSheetViewProps> = ({
                 </Box>
               ) : (
                 <Box
-                  sx={{
-                    display: "grid",
-                    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-                    gap: SPACING.lg,
-                    p: SPACING.xl
-                  }}
+                  className="nt-web-storyboard-beat-sheet-view-a1027d-sx-8"
                 >
                   {lockedEntities.map((entity) => (
                     <BeatReferenceCard
@@ -730,7 +712,7 @@ const StoryboardBeatSheetViewInner: React.FC<StoryboardBeatSheetViewProps> = ({
                 placement="bottom-left"
                 maxWidth="28rem"
               >
-                <Box sx={{ p: SPACING.md, width: "28rem", maxWidth: "100%" }}>
+                <Box className="nt-web-storyboard-beat-sheet-view-a1027d-sx-9">
                   <EntityPicker
                     onSelect={handlePickEntity}
                     selectedIds={entityIds}

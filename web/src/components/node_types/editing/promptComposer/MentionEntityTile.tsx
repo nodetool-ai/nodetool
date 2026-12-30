@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * MentionEntityTile — one entity (character, location, style, prop) in the
  * `@`-mention picker's Entities row. A compact pill: round reference-image
@@ -6,79 +5,14 @@
  * with the descriptor as the hover title so pick decisions don't need a
  * round-trip to the library.
  */
-import React, { useMemo } from "react";
+import React from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import type { Entity } from "@nodetool-ai/protocol";
 
-import {
-  BORDER_RADIUS,
-  MOTION,
-  reducedMotion,
-  ResponsiveImage,
-  SPACING,
-  Tooltip,
-  EYEBROW
-} from "../../../ui_primitives";
+import { BORDER_RADIUS, ResponsiveImage, SPACING, Tooltip } from "../../../ui_primitives";
 import { ENTITY_KIND_COLOR, ENTITY_KIND_ICON } from "../../../entities/entityKind";
-
-const styles = (theme: Theme) =>
-  css({
-    display: "inline-flex",
-    alignItems: "center",
-    gap: theme.spacing(SPACING.xs),
-    padding: `${theme.spacing(0.5)} ${theme.spacing(1)}`,
-    borderRadius: BORDER_RADIUS.xl,
-    border: "1px solid transparent",
-    background: "transparent",
-    cursor: "pointer",
-    maxWidth: "100%",
-    transition: `${MOTION.border}, ${MOTION.background}`,
-    ...reducedMotion({ transition: MOTION.none }),
-    "&:hover": {
-      borderColor: theme.vars.palette.divider,
-      background: theme.vars.palette.action.hover
-    },
-    "&.selected": {
-      borderColor: theme.vars.palette.primary.main,
-      background: theme.vars.palette.action.selected
-    },
-    ".entity-avatar": {
-      flex: "0 0 auto",
-      width: 28,
-      height: 28,
-      borderRadius: BORDER_RADIUS.circle,
-      objectFit: "cover",
-      overflow: "hidden",
-      background: theme.vars.palette.background.default
-    },
-    ".entity-avatar-icon": {
-      flex: "0 0 auto",
-      width: 28,
-      height: 28,
-      borderRadius: BORDER_RADIUS.circle,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      background: theme.vars.palette.action.selected,
-      "& svg": { fontSize: 18, "--nt-icon-size": "18px" }
-    },
-    ".entity-name": {
-      minWidth: 0,
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap",
-      fontFamily: theme.fontFamily1,
-      fontSize: theme.fontSizeSmall,
-      color: theme.vars.palette.text.primary
-    },
-    ".entity-kind": {
-      flex: "0 0 auto",
-      ...EYEBROW,
-    }
-  });
+import "./MentionEntityTile.css";
 
 interface MentionEntityTileProps {
   entity: Entity;
@@ -95,7 +29,6 @@ export const MentionEntityTile: React.FC<MentionEntityTileProps> = React.memo(({
 }) => {
   const { t } = useTranslation();
   const theme = useTheme();
-  const tileStyles = useMemo(() => styles(theme), [theme]);
   // An `asset://` reference, not a URL: ResponsiveImage resolves it.
   const thumb = entity.reference_images?.[0];
   const Icon = ENTITY_KIND_ICON[entity.kind];
@@ -107,8 +40,8 @@ export const MentionEntityTile: React.FC<MentionEntityTileProps> = React.memo(({
         type="button"
         role="option"
         aria-selected={selected}
-        css={tileStyles}
-        className={`mention-entity-tile${selected ? " selected" : ""}`}
+       
+        className={`mention-entity-tile${selected ? " selected" : ""} nt-web-mention-entity-tile-b499e3-styles`}
         // preventDefault keeps focus in the composer so selection inserts at the
         // caret instead of blurring the editor.
         onMouseDown={(e) => e.preventDefault()}

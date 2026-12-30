@@ -1,0 +1,10 @@
+@layer nt.editors {
+  .nt-web-timeline-clip-panels-b24524-container-styles {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: var(--nt-space-md) var(--nt-space-lg) var(--nt-space-xxl);
+    overflow: auto;
+  }
+}

@@ -11,7 +11,8 @@ import { useTheme } from "@mui/material/styles";
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
 import { planVisibleEdges } from "./edgeLayout";
 import type { CanvasRelationship } from "./types";
-import { BORDER_RADIUS, Box, SPACING, Text, Z_INDEX } from "../ui_primitives";
+import { Box, SPACING, Text } from "../ui_primitives";
+import "./CanvasEdges.css";
 
 export interface CanvasEdgesLayerProps {
   readonly slot: StageSlotContext;
@@ -101,20 +102,7 @@ const EdgeLabelChip = memo(
       return (
         <Box
           data-stage-interactive="drag select keys"
-          sx={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            transform: `translate(-50%, -50%) translate(${x}px, ${y}px)`,
-            pointerEvents: "auto",
-            zIndex: Z_INDEX.dropdown,
-            px: SPACING.sm,
-            py: SPACING.micro,
-            borderRadius: BORDER_RADIUS.sm,
-            bgcolor: theme.vars.palette.background.paper,
-            border: `1px solid ${theme.vars.palette.divider}`,
-            color: theme.vars.palette.text.secondary
-          }}
+          sx={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)`, bgcolor: theme.vars.palette.background.paper, border: `1px solid ${theme.vars.palette.divider}`, color: theme.vars.palette.text.secondary }} className="nt-web-canvas-edges-06ebe6-sx-1"
         >
           <Text size="smaller" color="inherit" weight={400}>
             {label}
@@ -127,20 +115,7 @@ const EdgeLabelChip = memo(
       return (
         <Box
           data-stage-interactive="drag select keys"
-          sx={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            transform: `translate(-50%, -50%) translate(${x}px, ${y}px)`,
-            pointerEvents: "auto",
-            zIndex: Z_INDEX.dropdown,
-            px: SPACING.sm,
-            py: SPACING.micro,
-            borderRadius: BORDER_RADIUS.sm,
-            bgcolor: theme.vars.palette.background.paper,
-            border: `1px solid ${stroke}`,
-            color: theme.vars.palette.text.primary
-          }}
+          sx={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)`, bgcolor: theme.vars.palette.background.paper, border: `1px solid ${stroke}`, color: theme.vars.palette.text.primary }} className="nt-web-canvas-edges-06ebe6-sx-1"
         >
           <Box
             component="input"
@@ -162,14 +137,7 @@ const EdgeLabelChip = memo(
                 cancel();
               }
             }}
-            sx={{
-              border: "none",
-              outline: "none",
-              background: "transparent",
-              color: "inherit",
-              font: "inherit",
-              width: 160
-            }}
+            className="nt-web-canvas-edges-06ebe6-sx-2"
           />
         </Box>
       );
@@ -207,36 +175,14 @@ const EdgeLabelChip = memo(
             setEditing(true);
           }
         }}
-        sx={{
-          position: "absolute",
-          top: 0,
-          left: 0,
-          transform: `translate(-50%, -50%) translate(${x}px, ${y}px)`,
-          pointerEvents: visibleChip ? "auto" : "none",
-          zIndex: Z_INDEX.dropdown,
-          display: "inline-flex",
-          alignItems: "center",
-          justifyContent: "center",
-          cursor: "pointer",
-          font: "inherit",
-          minWidth: SPACING.xl,
-          minHeight: SPACING.xl,
-          px: visibleChip ? SPACING.sm : SPACING.xs,
-          py: SPACING.micro,
-          borderRadius: BORDER_RADIUS.sm,
-          bgcolor: theme.vars.palette.background.paper,
-          border: `1px solid ${stroke}`,
-          color: label
+        sx={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)`, pointerEvents: visibleChip ? "auto" : "none", px: visibleChip ? SPACING.sm : SPACING.xs, py: SPACING.micro, bgcolor: theme.vars.palette.background.paper, border: `1px solid ${stroke}`, color: label
             ? theme.vars.palette.text.primary
-            : theme.vars.palette.text.secondary,
-          opacity: visibleChip ? 1 : 0,
-          "&:focus-visible": {
+            : theme.vars.palette.text.secondary, opacity: visibleChip ? 1 : 0, "&:focus-visible": {
             opacity: 1,
             pointerEvents: "auto",
             outline: `2px solid ${theme.vars.palette.primary.main}`,
             outlineOffset: 2
-          }
-        }}
+          } }} className="nt-web-canvas-edges-06ebe6-sx-3"
       >
         {visibleChip ? (
           <Text size="small" color="inherit" weight={500}>

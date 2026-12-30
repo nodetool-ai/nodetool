@@ -1,0 +1,14 @@
+@layer nt.editors {
+  .nt-web-workflow-input-widget-2cf9e3-sx-1 {
+    min-height: 56px;
+    padding: var(--nt-space-md);
+    border: 1px dashed;
+    border-color: var(--nt-color-divider);
+    border-radius: var(--nt-radius-md);
+  }
+
+  .nt-web-workflow-input-widget-2cf9e3-sx-2 {
+    width: 100%;
+    overflow: auto;
+  }
+}

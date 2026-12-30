@@ -61,6 +61,7 @@ import useContextMenuStore from "../../stores/ContextMenuStore";
 import PanelErrorBoundary from "../common/PanelErrorBoundary";
 import { formatFileSize } from "../../utils/formatUtils";
 import { useOpenProjectConnection } from "../../lib/websocket/openProjectSignal";
+import "./AssetGrid.css";
 
 const styles = assetGridStyles;
 
@@ -172,18 +173,12 @@ const CompactLibraryToolbar: React.FC<{
   return (
     <>
       <FlexRow
-        className="compact-library-toolbar"
+        className="compact-library-toolbar nt-web-asset-grid-b2585e-sx-1"
         align="center"
         gap={SPACING.xs}
-        sx={{
-          pt: SPACING.sm,
-          pb: SPACING.xs,
-          flexShrink: 0,
-          width: "100%",
-          minWidth: 0
-        }}
+       
       >
-        <Box sx={{ flex: "1 1 80px", minWidth: 0 }}>
+        <Box className="nt-web-asset-grid-b2585e-sx-2">
           <FieldDensityContext.Provider value="compact">
             <SearchInput
               value={assetSearchTerm ?? ""}
@@ -353,14 +348,14 @@ const SelectedItemsInfo: React.FC<{
           )}
         </Text>
         <ToolbarIconButton
-          className="clear-selection"
+          className="clear-selection nt-web-asset-grid-b2585e-sx-3"
           icon={<CloseIcon />}
           tooltip={t("actions.clearSelection")}
           shortcut={["Esc"]}
           tooltipPlacement="top"
           onClick={onClear}
           size="small"
-          sx={{ ml: SPACING.micro, "--nt-icon-size": `${ICON_SIZE.xs}px`, "& .MuiSvgIcon-root, & .nt-icon": { fontSize: ICON_SIZE.xs } }}
+          sx={{ "& .MuiSvgIcon-root, & .nt-icon": { fontSize: ICON_SIZE.xs } }}
         />
       </div>
     </div>
@@ -563,15 +558,11 @@ const AssetGrid: React.FC<AssetGridProps> = ({
       )}
       {showInlineFetchError && (
         <AlertBanner
-          className="asset-grid-fetch-error"
+          className="asset-grid-fetch-error nt-web-asset-grid-b2585e-sx-4"
           severity="error"
           compact
           title={t("states.refreshError.title")}
-          sx={{
-            flexShrink: 0,
-            mb: getSpacingPx(SPACING.sm),
-            mx: isMobile ? getSpacingPx(SPACING.md) : 0
-          }}
+          sx={{ mx: isMobile ? getSpacingPx(SPACING.md) : 0 }}
           action={
             <EditorButton
               color="inherit"
@@ -595,13 +586,8 @@ const AssetGrid: React.FC<AssetGridProps> = ({
       {/* Drag-and-drop enabled region; upload button now in toolbar */}
       <Dropzone onDrop={uploadFiles}>
         <FlexColumn
-          className="asset-dropzone-fill"
-          sx={{
-            height: "100%",
-            minHeight: 0,
-            overflow: "hidden",
-            flex: 1
-          }}
+          className="asset-dropzone-fill nt-web-asset-grid-b2585e-sx-5"
+         
         >
           {filesPanel}
         </FlexColumn>

@@ -23,6 +23,7 @@ import { ExampleBriefs } from "../ExampleBriefs";
 import { AlternativesColumn } from "../AlternativesColumn";
 import type { AlternativeEntry } from "../AlternativesColumn";
 import ReportBugButton from "../../support/ReportBugButton";
+import "./IdeaStep.css";
 
 /** A way in that makes a game without designing one. */
 export type GameStartAlternative = "blank-2d" | "blank-3d";
@@ -117,15 +118,10 @@ const IdeaStepInternal: React.FC<GameIdeaStepProps> = ({
 
   return (
     <Box
-      sx={{
-        display: "grid",
-        gridTemplateColumns: {
+      sx={{ gridTemplateColumns: {
           xs: "1fr",
           md: "minmax(0, 2fr) minmax(240px, 1fr)"
-        },
-        gap: GAP.spacious,
-        alignItems: "start"
-      }}
+        } }} className="nt-web-idea-step-7cd465-sx-1"
     >
       <FlexColumn gap={GAP.comfortable}>
         <FlexColumn gap={GAP.tight}>

@@ -1,0 +1,14 @@
+@layer nt.editors {
+  .nt-web-node-info-af462f-sx-1 {
+    opacity: 0.5;
+    margin: var(--nt-space-micro) 0;
+  }
+
+  .nt-web-node-info-af462f-sx-2 {
+    white-space: pre-line;
+  }
+
+  .nt-web-node-info-af462f-sx-3 {
+    cursor: default;
+  }
+}

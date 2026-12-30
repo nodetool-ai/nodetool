@@ -1,7 +1,7 @@
 import React, { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { AccountTreeIcon } from "@nodetool-ai/ui/icons";
-import { Box, Caption, FlexColumn, FlexRow, MOTION, ICON_SIZE, Tooltip } from "../../ui_primitives";
+import { Box, Caption, FlexColumn, FlexRow, ICON_SIZE, Tooltip } from "../../ui_primitives";
 import { useNodes } from "../../../contexts/NodeContext";
 import { useOpenSubgraph } from "../../../hooks/nodes/useOpenSubgraph";
 import { NodeInputs } from "../NodeInputs";
@@ -12,6 +12,7 @@ import { useDynamicProperty } from "../../../hooks/nodes/useDynamicProperty";
 import { SubgraphSync } from "./SubgraphSync";
 import type { NodeMetadata } from "../../../stores/ApiTypes";
 import type { NodeData } from "../../../stores/NodeData";
+import "./SubgraphNodeContent.css";
 
 interface SubgraphNodeContentProps {
   id: string;
@@ -53,22 +54,12 @@ export const SubgraphNodeContent: React.FC<SubgraphNodeContentProps> = memo(
 
     return (
       <FlexColumn
-        sx={{
-          position: "relative",
-          width: "100%",
-          height: "100%",
-          minHeight: 0,
-          paddingTop: 1
-        }}
+        className="nt-web-subgraph-node-content-5d6481-sx-1"
       >
         <SubgraphSync nodeId={id} data={data} />
         <FlexColumn
-          className="subgraph-node-inputs"
-          sx={{
-            flex: "1 1 auto",
-            minHeight: 40,
-            overflow: "visible"
-          }}
+          className="subgraph-node-inputs nt-web-subgraph-node-content-5d6481-sx-2"
+         
         >
           <NodeInputs
             id={id}
@@ -91,7 +82,7 @@ export const SubgraphNodeContent: React.FC<SubgraphNodeContentProps> = memo(
             nodeType={nodeType}
           />
         )}
-        <Box sx={{ flexShrink: 0 }}>
+        <Box className="nt-web-subgraph-node-content-5d6481-sx-3">
           <NodeOutputs id={id} outputs={nodeMetadata.outputs} />
         </Box>
         {status === "running" && (
@@ -101,33 +92,9 @@ export const SubgraphNodeContent: React.FC<SubgraphNodeContentProps> = memo(
           <Box
             component="button"
             type="button"
-            className="nodrag nopan"
+            className="nodrag nopan nt-web-subgraph-node-content-5d6481-sx-4"
             onClick={handleOpen}
-            sx={{
-              flexShrink: 0,
-              mt: 0.5,
-              pl: 1,
-              // Extra right inset keeps the count clear of the resize handle.
-              pr: 4,
-              py: 0.5,
-              width: "100%",
-              display: "flex",
-              alignItems: "center",
-              justifyContent: "space-between",
-              gap: 1,
-              borderTop: 1,
-              borderLeft: 0,
-              borderRight: 0,
-              borderBottom: 0,
-              borderStyle: "solid",
-              borderColor: "divider",
-              background: "transparent",
-              color: "text.secondary",
-              cursor: "pointer",
-              textAlign: "left",
-              transition: MOTION.background,
-              "&:hover": { backgroundColor: "action.hover" }
-            }}
+           
           >
             <FlexRow gap={0.5} align="center">
               <AccountTreeIcon size="xs" />

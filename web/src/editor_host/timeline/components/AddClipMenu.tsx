@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * AddClipMenu
  *
@@ -17,9 +16,6 @@
 
 import React, { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { ArrowBackIcon, ViewInArIcon, TuneOutlinedIcon, CategoryOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import ErrorBanner from "../../../components/support/ErrorBanner";
@@ -55,6 +51,7 @@ import type {
 } from "../../../stores/ApiTypes";
 import { clipFitsTrack, makeClip } from "@nodetool-ai/timeline";
 import type { TimelineTrack } from "@nodetool-ai/timeline";
+import "./AddClipMenu.css";
 
 /**
  * An adjustment layer draws nothing of its own — like an authored text or
@@ -108,23 +105,6 @@ const trackMediaType = (
 
 // ── Styles ─────────────────────────────────────────────────────────────────
 
-const menuStyles = (theme: Theme) =>
-  css({
-    // A hard 360px overflows the narrowest phones once the padding is added.
-    width: "min(360px, calc(100vw - 32px))",
-    padding: theme.spacing(1)
-  });
-
-const workflowItemStyles = (theme: Theme) =>
-  css({
-    padding: `${theme.spacing(1)} ${theme.spacing(1)}`,
-    borderRadius: theme.rounded.xs,
-    cursor: "pointer",
-    "&:hover": {
-      backgroundColor: theme.vars.palette.action.hover
-    }
-  });
-
 // ── Sub-components ─────────────────────────────────────────────────────────
 
 interface WorkflowListProps {
@@ -142,7 +122,6 @@ interface WorkflowListProps {
 
 const WorkflowList: React.FC<WorkflowListProps> = memo(
   ({ workflows, isLoading, searchQuery, onSelect, emptyLabel }) => {
-    const theme = useTheme();
     const { t } = useTranslation();
 
     const filtered = useMemo(
@@ -157,7 +136,7 @@ const WorkflowList: React.FC<WorkflowListProps> = memo(
 
     if (isLoading) {
       return (
-        <FlexRow justify="center" sx={{ py: 3 }}>
+        <FlexRow justify="center" className="nt-web-add-clip-menu-35b60a-sx-1">
           <LoadingSpinner size="small" />
         </FlexRow>
       );
@@ -178,7 +157,7 @@ const WorkflowList: React.FC<WorkflowListProps> = memo(
           <FlexColumn
             key={wf.id}
             gap={0}
-            css={workflowItemStyles(theme)}
+            className="nt-web-add-clip-menu-35b60a-workflow-item-styles"
             role="button"
             tabIndex={0}
             aria-label={t("i18n-next6.addClip.addClipFromWorkflow", { name: wf.name })}
@@ -195,13 +174,7 @@ const WorkflowList: React.FC<WorkflowListProps> = memo(
             </Text>
             {wf.description && (
               <Caption
-                sx={{
-                  color: "text.secondary",
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap",
-                  maxWidth: "100%"
-                }}
+                className="nt-web-add-clip-menu-35b60a-sx-2"
               >
                 {wf.description}
               </Caption>
@@ -233,7 +206,6 @@ interface OutputSelectPanelProps {
 
 const OutputSelectPanel: React.FC<OutputSelectPanelProps> = memo(
   ({ outputs, workflowName, onSelect, onBack }) => {
-    const theme = useTheme();
     const { t } = useTranslation();
 
     return (
@@ -245,11 +217,11 @@ const OutputSelectPanel: React.FC<OutputSelectPanelProps> = memo(
             onClick={onBack}
             aria-label={t("i18n-next6.addClip.backToWorkflowList")}
           />
-          <Text size="small" weight={500} sx={{ flex: 1 }}>
+          <Text size="small" weight={500} className="nt-web-add-clip-menu-35b60a-sx-3">
             {t("i18n-next6.addClip.selectOutput", { name: workflowName })}
           </Text>
         </FlexRow>
-        <Caption sx={{ color: "text.secondary" }}>
+        <Caption className="nt-web-add-clip-menu-35b60a-sx-4">
           {t("i18n-next6.addClip.multipleOutputs")}
         </Caption>
         <FlexColumn gap={0}>
@@ -257,7 +229,7 @@ const OutputSelectPanel: React.FC<OutputSelectPanelProps> = memo(
             <FlexColumn
               key={out.id}
               gap={0}
-              css={workflowItemStyles(theme)}
+              className="nt-web-add-clip-menu-35b60a-workflow-item-styles"
               role="button"
               tabIndex={0}
               aria-label={t("i18n-next6.addClip.useOutput", { name: out.name || out.type })}
@@ -272,7 +244,7 @@ const OutputSelectPanel: React.FC<OutputSelectPanelProps> = memo(
               <Text size="small" weight={500}>
                 {out.name || out.type}
               </Text>
-              <Caption sx={{ color: "text.secondary" }}>
+              <Caption className="nt-web-add-clip-menu-35b60a-sx-4">
                 {out.mediaType}
               </Caption>
             </FlexColumn>
@@ -299,7 +271,6 @@ interface Model3DPickerPanelProps {
  */
 const Model3DPickerPanel: React.FC<Model3DPickerPanelProps> = memo(
   ({ onSelect, onBack }) => {
-    const theme = useTheme();
     const { t } = useTranslation();
     const modelsQuery = trpc.assets.list.useQuery(
       { content_type: "model", page_size: 200 },
@@ -316,12 +287,12 @@ const Model3DPickerPanel: React.FC<Model3DPickerPanelProps> = memo(
             onClick={onBack}
             aria-label={t("i18n-next6.addClip.backToClipSources")}
           />
-          <Text size="small" weight={500} sx={{ flex: 1 }}>
+          <Text size="small" weight={500} className="nt-web-add-clip-menu-35b60a-sx-3">
             {t("i18n-next6.addClip.pick3dModel")}
           </Text>
         </FlexRow>
         {modelsQuery.isLoading ? (
-          <FlexRow justify="center" sx={{ py: 3 }}>
+          <FlexRow justify="center" className="nt-web-add-clip-menu-35b60a-sx-1">
             <LoadingSpinner size="small" />
           </FlexRow>
         ) : assets.length === 0 ? (
@@ -336,7 +307,7 @@ const Model3DPickerPanel: React.FC<Model3DPickerPanelProps> = memo(
               <FlexColumn
                 key={asset.id}
                 gap={0}
-                css={workflowItemStyles(theme)}
+                className="nt-web-add-clip-menu-35b60a-workflow-item-styles"
                 role="button"
                 tabIndex={0}
                 aria-label={t("i18n-next6.addClip.add3dClipFromAsset", { name: asset.name })}
@@ -351,7 +322,7 @@ const Model3DPickerPanel: React.FC<Model3DPickerPanelProps> = memo(
                 <Text size="small" weight={500}>
                   {asset.name}
                 </Text>
-                <Caption sx={{ color: "text.secondary" }}>
+                <Caption className="nt-web-add-clip-menu-35b60a-sx-4">
                   {asset.content_type}
                 </Caption>
               </FlexColumn>
@@ -396,7 +367,6 @@ interface AddClipMenuProps {
  */
 export const AddClipMenu: React.FC<AddClipMenuProps> = memo(
   ({ trackId, startMs, trackType, anchorEl, onClose }) => {
-    const theme = useTheme();
     const { t } = useTranslation();
     const directGenKind = trackDirectGenKind(trackType);
     const mediaTypeForClip = trackMediaType(trackType);
@@ -715,7 +685,7 @@ export const AddClipMenu: React.FC<AddClipMenuProps> = memo(
         onClose={onClose}
         placement="bottom-left"
       >
-        <FlexColumn gap={1} css={menuStyles(theme)}>
+        <FlexColumn gap={1} className="nt-web-add-clip-menu-35b60a-menu-styles">
           {/* Header (hidden while a sub-panel is showing) */}
           {!terminalOutputs && !pickingModel3D && (
             <>
@@ -754,11 +724,7 @@ export const AddClipMenu: React.FC<AddClipMenuProps> = memo(
                       }}
                     />
                     <Caption
-                      sx={(theme) => ({
-                        color: "text.disabled",
-                        textAlign: "right",
-                        fontSize: theme.fontSizeSmaller
-                      })}
+                      className="nt-web-add-clip-menu-35b60a-sx-5"
                     >
                       {t("i18n-next6.addClip.promptKeyboardHint")}
                     </Caption>
@@ -800,7 +766,7 @@ export const AddClipMenu: React.FC<AddClipMenuProps> = memo(
                     <FlexRow
                       align="center"
                       gap={1}
-                      css={workflowItemStyles(theme)}
+                      className="nt-web-add-clip-menu-35b60a-workflow-item-styles"
                       role="button"
                       tabIndex={0}
                       aria-label={t("i18n-next6.addClip.add3dModelClip")}
@@ -818,7 +784,7 @@ export const AddClipMenu: React.FC<AddClipMenuProps> = memo(
                         <Text size="small" weight={500}>
                           {t("i18n-next6.addClip.3dModel")}
                         </Text>
-                        <Caption sx={{ color: "text.secondary" }}>
+                        <Caption className="nt-web-add-clip-menu-35b60a-sx-4">
                           {t("i18n-next6.addClip.place3dAsset")}
                         </Caption>
                       </FlexColumn>
@@ -830,7 +796,7 @@ export const AddClipMenu: React.FC<AddClipMenuProps> = memo(
                     <FlexRow
                       align="center"
                       gap={1}
-                      css={workflowItemStyles(theme)}
+                      className="nt-web-add-clip-menu-35b60a-workflow-item-styles"
                       role="button"
                       tabIndex={0}
                       aria-label={t("i18n-next6.addClip.addBlockoutSet")}
@@ -853,7 +819,7 @@ export const AddClipMenu: React.FC<AddClipMenuProps> = memo(
                         <Text size="small" weight={500}>
                           {t("i18n-next6.addClip.blockoutSet")}
                         </Text>
-                        <Caption sx={{ color: "text.secondary" }}>
+                        <Caption className="nt-web-add-clip-menu-35b60a-sx-4">
                           {t("i18n-next6.addClip.blockoutSetDescription")}
                         </Caption>
                       </FlexColumn>
@@ -866,7 +832,7 @@ export const AddClipMenu: React.FC<AddClipMenuProps> = memo(
                     <FlexRow
                       align="center"
                       gap={1}
-                      css={workflowItemStyles(theme)}
+                      className="nt-web-add-clip-menu-35b60a-workflow-item-styles"
                       role="button"
                       tabIndex={0}
                       aria-label={t("i18n-next6.addClip.addAdjustmentLayer")}
@@ -884,7 +850,7 @@ export const AddClipMenu: React.FC<AddClipMenuProps> = memo(
                         <Text size="small" weight={500}>
                           {t("i18n-next6.addClip.adjustmentLayer")}
                         </Text>
-                        <Caption sx={{ color: "text.secondary" }}>
+                        <Caption className="nt-web-add-clip-menu-35b60a-sx-4">
                           {t("i18n-next6.addClip.adjustmentLayerDescription")}
                         </Caption>
                       </FlexColumn>
@@ -892,11 +858,7 @@ export const AddClipMenu: React.FC<AddClipMenuProps> = memo(
                   )}
 
                   <Caption
-                    sx={(theme) => ({
-                      color: "text.disabled",
-                      textAlign: "center",
-                      fontSize: theme.fontSizeSmaller
-                    })}
+                    className="nt-web-add-clip-menu-35b60a-sx-6"
                   >
                     {t("i18n-next6.addClip.orUseWorkflow")}
                   </Caption>

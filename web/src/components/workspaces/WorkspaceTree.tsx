@@ -56,6 +56,7 @@ import {
   moveEntry,
   renameEntry
 } from "./workspaceTreeActions";
+import "./WorkspaceTree.css";
 
 /** Props forwarded onto a rendered tree row. */
 interface TreeViewItemSlotProps {
@@ -1038,10 +1039,10 @@ const WorkspaceTree: React.FC<WorkspaceTreeProps> = ({ projectId }) => {
         {isLoadingWorkspaces || isLoadingFiles ? (
           <div className="skeleton-tree">
             <Skeleton variant="text" width="60%" height={24} />
-            <Skeleton variant="text" width="45%" height={24} sx={{ ml: 2 }} />
-            <Skeleton variant="text" width="70%" height={24} sx={{ ml: 2 }} />
+            <Skeleton variant="text" width="45%" height={24} className="nt-web-workspace-tree-4a2196-sx-1" />
+            <Skeleton variant="text" width="70%" height={24} className="nt-web-workspace-tree-4a2196-sx-1" />
             <Skeleton variant="text" width="50%" height={24} />
-            <Skeleton variant="text" width="55%" height={24} sx={{ ml: 2 }} />
+            <Skeleton variant="text" width="55%" height={24} className="nt-web-workspace-tree-4a2196-sx-1" />
             <Skeleton variant="text" width="40%" height={24} />
           </div>
         ) : !workspaceId ? (

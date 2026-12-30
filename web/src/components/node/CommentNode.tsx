@@ -1,14 +1,11 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import { memo, useState, useCallback, useEffect, useRef, useMemo } from "react";
 import { NodeProps, Node } from "@xyflow/react";
 import { debounce } from "../../utils/lodashAlternatives";
 import isEqual from "../../utils/isEqual";
-import { Container, MOTION, BORDER_RADIUS, Z_INDEX, getSpacingPx, SPACING } from "../ui_primitives";
+import { Container, getSpacingPx, SPACING } from "../ui_primitives";
 import { NodeData } from "../../stores/NodeData";
 import { hexToRgba } from "../../utils/ColorUtils";
 import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import ColorPicker from "../inputs/ColorPicker";
 import NodeResizeHandle from "./NodeResizeHandle";
 import { useNodes } from "../../contexts/NodeContext";
@@ -31,6 +28,7 @@ import { HorizontalRuleNode } from "@nodetool-ai/document-editor/text";
 import { $convertFromMarkdownString, TRANSFORMERS } from "@lexical/markdown";
 import { shallow } from "zustand/shallow";
 import { isObjectLike, isString } from "../../utils/typePredicates";
+import "./CommentNode.css";
 
 function getContrastTextColor(hexColor: string): string {
   if (!hexColor) {
@@ -61,92 +59,6 @@ function getContrastTextColor(hexColor: string): string {
 
   return luminance > 0.5 ? "#000000" : "#FFFFFF";
 }
-
-const styles = (theme: Theme) =>
-  css({
-    width: "100%",
-    height: "100%",
-    margin: 0,
-    borderRadius: BORDER_RADIUS.sm,
-    padding: `${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.md)}`,
-    boxSizing: "border-box",
-    boxShadow: "inset 0 0 5px 1px rgba(0, 0, 0, 0.067)",
-    position: "relative",
-    "&:hover": {
-      boxShadow: "inset 0 0 8px 1px rgba(255, 255, 255, 0.067)"
-    },
-    ".text-editor-container": {
-      width: "100%",
-      height: "100%",
-      maxHeight: "fit-content",
-      overflowX: "hidden",
-      "& .editor-input": {
-        height: "unset",
-        paddingTop: getSpacingPx(SPACING.md),
-        lineHeight: "1.1em",
-        caretColor: theme.vars.palette.primary.contrastText
-      },
-      "& .editor-input .font-size-large": {
-        fontSize: "var(--fontSizeBig)"
-      }
-    },
-    // Positions the FloatingToolbar above the comment; the bar draws itself.
-    ".format-toolbar-container": {
-      display: "none",
-      position: "absolute",
-      top: 0,
-      left: "0",
-      width: "100%",
-      transform: `translateY(calc(-100% - ${getSpacingPx(SPACING.xs)}))`,
-      justifyContent: "center",
-      alignItems: "center",
-      zIndex: Z_INDEX.raised,
-      opacity: 0,
-      transition: `opacity ${MOTION.normal} ${200}ms`
-    },
-    "&:hover .format-toolbar-container": {
-      opacity: 1,
-      display: "flex"
-    },
-    ".format-toolbar-actions": {
-      transition: `opacity ${MOTION.normal} ${100}ms`,
-      opacity: 0
-    },
-    "&.focused .format-toolbar-actions": {
-      opacity: 1
-    },
-    "&:hover .color-picker-container": {
-      opacity: 0.5
-    },
-    ".color-picker-container": {
-      position: "absolute",
-      top: ".5em",
-      right: ".5em",
-      opacity: 0,
-      transition: `opacity ${MOTION.normal}`,
-      "&:hover": {
-        opacity: 1
-      }
-    },
-    // Touch devices have no hover: the color picker would never appear, and
-    // the format toolbar only while the comment is being edited.
-    "@media (pointer: coarse)": {
-      ".color-picker-container": {
-        opacity: 1
-      },
-      "&.focused .format-toolbar-container": {
-        opacity: 1,
-        display: "flex"
-      }
-    },
-    ".node-resize-handle": {
-      opacity: 0.6,
-      transition: `opacity ${MOTION.normal}`,
-      "&:hover": {
-        opacity: 1
-      }
-    }
-  });
 
 const initialConfigTemplate = {
   namespace: "CommentNodeEditor",
@@ -237,7 +149,6 @@ const ExternalCommentSync = ({
 
 const CommentNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
   const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   const { updateNodeData, updateNode } = useNodes(
     (state) => ({
       updateNodeData: state.updateNodeData,
@@ -459,10 +370,10 @@ const CommentNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
       <Container
         ref={containerRef}
         style={containerStyle}
-        className={`node-drag-handle comment-node ${
+        className={[`node-drag-handle comment-node ${
           props.selected ? "selected" : ""
-        } ${isEditorFocused ? "focused" : ""}`.trim()}
-        css={cssStyles}
+        } ${isEditorFocused ? "focused" : ""}`.trim(), "nt-web-comment-node-61ef62-styles"].filter(Boolean).join(" ")}
+       
       >
         <div className="format-toolbar-container">
           <ToolbarPlugin />

@@ -28,6 +28,7 @@ import {
   canResolveLocalFilePaths,
   getLocalFilePath
 } from "../../utils/localFile";
+import "./AssetFileStatus.css";
 
 type StatusAsset = Pick<Asset, "id" | "name" | "offline" | "linked">;
 
@@ -106,15 +107,7 @@ const MissingAssetActions: React.FC<{
           disabled={relink.isPending}
           onFileSelect={handleFiles}
           buttonSize="small"
-          sx={{
-            backgroundColor: "background.paper",
-            color: "text.primary",
-            border: 1,
-            borderColor: "divider",
-            "&:hover": {
-              backgroundColor: "background.paper"
-            }
-          }}
+          className="nt-web-asset-file-status-12f550-sx-1"
         />
       )}
       <EditorButton
@@ -125,12 +118,7 @@ const MissingAssetActions: React.FC<{
         tooltip={t("removeTooltip")}
         disabled={removal.isPending}
         onClick={openConfirm}
-        sx={{
-          backgroundColor: "background.paper",
-          "&:hover": {
-            backgroundColor: "background.paper"
-          }
-        }}
+        className="nt-web-asset-file-status-12f550-sx-2"
       >
         {t("remove")}
       </EditorButton>

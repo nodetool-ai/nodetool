@@ -1,18 +1,8 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  BORDER_RADIUS,
-  Chip,
-  getSpacingPx,
-  SPACING,
-  StatusBar,
-  EYEBROW
-} from "../ui_primitives";
+import { Chip, StatusBar } from "../ui_primitives";
 import { LockIcon } from "@nodetool-ai/ui/icons";
+import "./EditorStatusBar.css";
 
 interface EditorStatusBarProps {
   text: string;
@@ -29,44 +19,6 @@ interface EditorStatusBarProps {
   encoding?: string;
 }
 
-const styles = (theme: Theme) =>
-  css({
-    ".stats": {
-      display: "flex",
-      gap: getSpacingPx(SPACING.md),
-      alignItems: "center"
-    },
-    ".stat-item": {
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.xs),
-      ...EYEBROW,
-      ".label": {
-        fontWeight: 400,
-        opacity: 0.7
-      },
-      ".value": {
-        color: theme.vars.palette.text.primary,
-        fontWeight: 600
-      }
-    },
-    ".stat-dot": {
-      width: "3px",
-      height: "3px",
-      borderRadius: BORDER_RADIUS.circle,
-      backgroundColor: theme.vars.palette.text.disabled,
-      flexShrink: 0
-    },
-    ".status-info": {
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.lg),
-      ".info-item": {
-        whiteSpace: "nowrap"
-      }
-    }
-  });
-
 const EditorStatusBar = ({
   text,
   readOnly = false,
@@ -76,7 +28,6 @@ const EditorStatusBar = ({
   indentSize = 2,
   encoding = "UTF-8"
 }: EditorStatusBarProps) => {
-  const theme = useTheme();
   const { t, i18n } = useTranslation("translation", { keyPrefix: "screen_scripts_text" });
   const numberFormat = new Intl.NumberFormat(i18n.resolvedLanguage);
 
@@ -86,9 +37,9 @@ const EditorStatusBar = ({
 
   return (
     <StatusBar
-      className="editor-status-bar"
-      css={styles(theme)}
-      sx={{ justifyContent: "space-between" }}
+      className="editor-status-bar nt-web-editor-status-bar-dce05c-sx-1 nt-web-editor-status-bar-dce05c-styles"
+     
+     
     >
       <div className="stats">
         <div className="stat-item">

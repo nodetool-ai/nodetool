@@ -6,6 +6,7 @@ import NodeProgress from "../NodeProgress";
 import { AppLoader } from "./AppLoader";
 import type { NodeMetadata } from "../../../stores/ApiTypes";
 import type { NodeData } from "../../../stores/NodeData";
+import "./AppNodeContent.css";
 
 /** Stored by the loader; the node body shows the app picker instead. */
 const HIDDEN_PROPERTIES = new Set(["app_id", "app_json"]);
@@ -33,18 +34,12 @@ export const AppNodeContent: React.FC<AppNodeContentProps> = memo(
 
     return (
       <FlexColumn
-        sx={{
-          position: "relative",
-          width: "100%",
-          height: "100%",
-          minHeight: 0,
-          paddingTop: 1
-        }}
+        className="nt-web-app-node-content-38e86d-sx-1"
       >
         <AppLoader nodeId={id} data={data} />
         <FlexColumn
-          className="app-node-inputs"
-          sx={{ flex: "1 1 auto", minHeight: 40, overflow: "visible" }}
+          className="app-node-inputs nt-web-app-node-content-38e86d-sx-2"
+         
         >
           <NodeInputs
             id={id}
@@ -57,7 +52,7 @@ export const AppNodeContent: React.FC<AppNodeContentProps> = memo(
             editableDynamicInputs={false}
           />
         </FlexColumn>
-        <Box sx={{ flexShrink: 0 }}>
+        <Box className="nt-web-app-node-content-38e86d-sx-3">
           <NodeOutputs id={id} outputs={nodeMetadata.outputs} />
         </Box>
         {status === "running" && (

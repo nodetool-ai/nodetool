@@ -11,6 +11,7 @@ import { useOptionalNodes } from "../../contexts/NodeContext";
 import { ImageSizePresetsMenu } from "./ImageSizePresetsMenu";
 import { useIsConnectedSelector } from "../../hooks/nodes/useIsConnected";
 import ConnectedBadge from "./ConnectedBadge";
+import "./ImageSizeProperty.css";
 
 type ImageSizeValue = {
   width: number;
@@ -123,14 +124,14 @@ const ImageSizeProperty = (props: PropertyProps<ImageSizeValue>) => {
   }
 
   return (
-    <FlexColumn className="image-size-property-container" fullWidth sx={{ overflow: "hidden" }}>
+    <FlexColumn className="image-size-property-container nt-web-image-size-property-5ba97c-sx-1" fullWidth>
       <PropertyLabel
         name={property.name}
         description={property.description}
         id={id}
       />
-      <FlexRow className="image-size-property" align="center" gap={1} fullWidth sx={{ mt: 0.5 }}>
-        <Box className="width-input-container" sx={{ width: '70px', mr: 4 }}>
+      <FlexRow className="image-size-property nt-web-image-size-property-5ba97c-sx-2" align="center" gap={1} fullWidth>
+        <Box className="width-input-container nt-web-image-size-property-5ba97c-sx-3">
           <NumberInput 
               id={`${nodeId}-${property.name}-width`}
               nodeId={nodeId}
@@ -145,7 +146,7 @@ const ImageSizeProperty = (props: PropertyProps<ImageSizeValue>) => {
           />
         </Box>
         
-        <Box className="height-input-container" sx={{ width: '70px' }}>
+        <Box className="height-input-container nt-web-image-size-property-5ba97c-sx-4">
           <NumberInput 
               id={`${nodeId}-${property.name}-height`}
               nodeId={nodeId}
@@ -160,45 +161,34 @@ const ImageSizeProperty = (props: PropertyProps<ImageSizeValue>) => {
           />
         </Box>
 
-        <Box className="spacer" sx={{ flex: 1 }} />
-        <FlexRow className="icon-container" align="center" gap={0} sx={{ mt: -2 }}>
+        <Box className="spacer nt-web-image-size-property-5ba97c-sx-5" />
+        <FlexRow className="icon-container nt-web-image-size-property-5ba97c-sx-6" align="center" gap={0}>
           <ToolbarIconButton
             tooltip={t("i18n-next119.imageSize.swapWidthAndHeight")}
             icon={<SwapHoriz size="md" />}
-            className="aspect-swap-button"
+            className="aspect-swap-button nt-web-image-size-property-5ba97c-sx-7"
             onClick={handleSwap}
             size="small"
-            sx={{
-                p: 0.5,
-                color: 'text.secondary',
-                alignSelf: 'center',
-            }}
+           
           />
 
           <ToolbarIconButton
             tooltip={locked ? t("i18n-next119.imageSize.unlockAspectRatio") : t("i18n-next119.imageSize.lockAspectRatio")}
             icon={locked ? <Lock size="sm" /> : <LockOpen size="sm" />}
-            className="aspect-lock-button"
+            className="aspect-lock-button nt-web-image-size-property-5ba97c-sx-8"
             onClick={toggleLock}
             active={locked}
             size="small"
-            sx={{
-                p: 0.5,
-                alignSelf: 'center',
-            }}
+           
           />
 
           <ToolbarIconButton
             tooltip={t("i18n-next119.imageSize.presets")}
             icon={<MoreVert size="md" />}
-            className="presets-menu-button"
+            className="presets-menu-button nt-web-image-size-property-5ba97c-sx-7"
             onClick={handlePresetClick}
             size="small"
-            sx={{
-                p: 0.5,
-                color: 'text.secondary',
-                alignSelf: 'center',
-            }}
+           
           />
         </FlexRow>
 
@@ -213,15 +203,8 @@ const ImageSizeProperty = (props: PropertyProps<ImageSizeValue>) => {
       </FlexRow>
       {matchedPreset && (
         <Box
-            className="matched-preset-label"
-            sx={{
-                fontSize: 'var(--fontSizeSmaller)',
-                color: 'text.secondary',
-                mt: -0.5,
-                lineHeight: 1,
-                userSelect: 'none',
-                pointerEvents: 'none'
-            }}
+            className="matched-preset-label nt-web-image-size-property-5ba97c-sx-9"
+           
         >
           {matchedPreset.label} {matchedPreset.aspectRatio}
         </Box>

@@ -10,6 +10,7 @@ import {
 import type { ScriptSpeaker } from "./ScriptStore";
 import { useEntities } from "../../serverState/useEntities";
 import type { MediaLocator } from "../../hooks/useResolvedMediaUri";
+import "./ScriptSpeakerAvatar.css";
 
 interface ScriptSpeakerAvatarProps {
   speaker: ScriptSpeaker | null;
@@ -51,7 +52,7 @@ const AvatarFrame = ({
           alt=""
           fit="cover"
           loading="lazy"
-          sx={{ width: "100%", height: "100%" }}
+          className="nt-web-script-speaker-avatar-c4ab3a-sx-1"
         />
       ) : (
         initial

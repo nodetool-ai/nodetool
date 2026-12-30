@@ -11,16 +11,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import { GroupsIcon, AutoAwesomeIcon, MovieRoundedIcon } from "@nodetool-ai/ui/icons";
-import {
-  AlertBanner,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  SPACING,
-  STUDIO_ASSISTANT_WIDTH,
-  TabGroup,
-  Tooltip
-} from "../components/ui_primitives";
+import { AlertBanner, EditorButton, FlexColumn, FlexRow, TabGroup, Tooltip } from "../components/ui_primitives";
 import ReportBugButton from "../components/support/ReportBugButton";
 import ScriptDocumentPane from "../editor_host/script/ScriptDocumentPane";
 import ScriptCastPanel from "../editor_host/script/ScriptCastPanel";
@@ -42,6 +33,7 @@ import {
 } from "../components/setup/script/useScriptSetupFlow";
 import DocumentLoadStatus from "../components/workspace/DocumentLoadStatus";
 import StudioShell from "./StudioShell";
+import "./StudioScriptPage.css";
 
 type DockTab = "cast" | "assistant";
 
@@ -146,7 +138,7 @@ const StudioScriptPage = () => {
         <AlertBanner
           severity="error"
           title={t("screen_remaining.studio.videoCreateError")}
-          sx={{ margin: SPACING.md }}
+          className="nt-web-studio-script-page-9aa16d-sx-1"
           action={
             <ReportBugButton
               label={t("screen_remaining.studio.reportFailure")}
@@ -163,16 +155,11 @@ const StudioScriptPage = () => {
           {assembleError}
         </AlertBanner>
       ) : null}
-      <FlexRow fullHeight sx={{ flex: 1, minHeight: 0, position: "relative" }}>
+      <FlexRow fullHeight className="nt-web-studio-script-page-9aa16d-sx-2">
         <ScriptDocumentPane scriptId={scriptId} readOnly={false} />
         <FlexColumn
           fullHeight
-          sx={{
-            width: STUDIO_ASSISTANT_WIDTH,
-            flexShrink: 0,
-            minHeight: 0,
-            borderLeft: `1px solid ${theme.vars.palette.divider}`
-          }}
+          sx={{ borderLeft: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-studio-script-page-9aa16d-sx-3"
         >
           <TabGroup
             tabs={dockTabs}
@@ -180,14 +167,11 @@ const StudioScriptPage = () => {
             onChange={(value) => setDockTab(value as DockTab)}
             size="small"
             fullWidth
-            sx={{
-              flexShrink: 0,
-              borderBottom: `1px solid ${theme.vars.palette.divider}`
-            }}
+            sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-studio-script-page-9aa16d-sx-4"
           />
           <FlexColumn
             fullWidth
-            sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}
+            className="nt-web-studio-script-page-9aa16d-sx-5"
           >
             {dockTab === "cast" ? (
               <ScriptCastPanel

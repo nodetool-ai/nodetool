@@ -1,0 +1,6 @@
+@layer nt.editors {
+  .nt-web-plotly-renderer-30a1b5-sx-1 {
+    background-color: var(--nt-color-action-hover);
+    border-radius: var(--nt-radius-xs);
+  }
+}

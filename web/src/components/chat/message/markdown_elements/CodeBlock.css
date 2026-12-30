@@ -1,0 +1,15 @@
+@layer nt.editors {
+  .nt-web-code-block-da02cb-svg-preview-styles {
+    padding: var(--nt-space-xl);
+    margin: 0;
+    box-sizing: border-box;
+    background-color: var(--nt-color-surface);
+    overflow: visible;
+  }
+  .nt-web-code-block-da02cb-svg-preview-styles svg {
+    display: block;
+    width: 100%;
+    height: auto;
+    max-width: 100%;
+  }
+}

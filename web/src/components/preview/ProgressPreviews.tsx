@@ -27,6 +27,7 @@ import RunGroupButton from "../node/RunGroupButton";
 import { DownloadProgress } from "../hugging_face/DownloadProgress";
 import { useModelDownloadStore } from "../../stores/ModelDownloadStore";
 import type { ExecutionTreeState } from "../../hooks/useExecutionTreeState";
+import "./ProgressPreviews.css";
 
 const TREE_STATE: ExecutionTreeState = {
   phase: "executing",
@@ -70,7 +71,7 @@ const Section: React.FC<{ title: string; children: React.ReactNode }> = ({
   title,
   children
 }) => (
-  <Surface sx={{ p: SPACING.xl, minWidth: 0 }}>
+  <Surface className="nt-web-progress-previews-2dde7f-sx-1">
     <FlexColumn gap={SPACING.lg}>
       <Caption color="secondary">{title}</Caption>
       {children}
@@ -130,16 +131,12 @@ const PreviewProgressStates: React.FC = () => {
     <FlexColumn
       data-preview="progress-states"
       gap={SPACING.xl}
-      sx={{
-        p: SPACING.xxl,
-        minHeight: "100vh",
-        bgcolor: theme.vars.palette.background.default
-      }}
+      sx={{ bgcolor: theme.vars.palette.background.default }} className="nt-web-progress-previews-2dde7f-sx-2"
     >
       <FlexRow
         gap={SPACING.xl}
         align="flex-start"
-        sx={{ "& > *": { flex: 1 } }}
+        className="nt-web-progress-previews-2dde7f-sx-3"
       >
         <Section title={t("spinners")}>
           <FlexRow gap={SPACING.xxl} align="center">
@@ -164,7 +161,7 @@ const PreviewProgressStates: React.FC = () => {
       <FlexRow
         gap={SPACING.xl}
         align="flex-start"
-        sx={{ "& > *": { flex: 1 } }}
+        className="nt-web-progress-previews-2dde7f-sx-3"
       >
         <Section title={t("executionPlan")}>
           <ExecutionTree state={treeState} onToggleTask={() => undefined} />

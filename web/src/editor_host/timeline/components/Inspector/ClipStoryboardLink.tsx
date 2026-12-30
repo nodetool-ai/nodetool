@@ -15,16 +15,11 @@ import { useTranslation } from "react-i18next";
 import { LinkOutlinedIcon } from "@nodetool-ai/ui/icons";
 import type { TimelineClip } from "@nodetool-ai/timeline";
 
-import {
-  Chip,
-  EditorButton,
-  FlexRow,
-  SPACING,
-  Tooltip
-} from "../../../../components/ui_primitives";
+import { Chip, EditorButton, FlexRow, Tooltip } from "../../../../components/ui_primitives";
 import LinkShotDialog from "../shot/LinkShotDialog";
 import { colorForType } from "../../../../config/data_types";
 import { useClipStoryboardLink } from "../../hooks/useClipStoryboardLink";
+import "./ClipStoryboardLink.css";
 
 /** Violet — the app's colour for anything picture-shaped. */
 const BOARD_COLOR = colorForType("video");
@@ -47,7 +42,7 @@ const ClipStoryboardLinkInner = ({ clip }: ClipStoryboardLinkProps) => {
       return null;
     }
     return (
-      <FlexRow align="center" sx={{ pt: SPACING.micro }}>
+      <FlexRow align="center" className="nt-web-clip-storyboard-link-74906d-sx-1">
         <EditorButton
           size="small"
           startIcon={<LinkOutlinedIcon />}
@@ -68,7 +63,7 @@ const ClipStoryboardLinkInner = ({ clip }: ClipStoryboardLinkProps) => {
   }
 
   return (
-    <FlexRow align="center" sx={{ pt: SPACING.micro }}>
+    <FlexRow align="center" className="nt-web-clip-storyboard-link-74906d-sx-1">
       <Tooltip title={t("pass3_26.timelineInspector.storyboard.openShot", { shot: link.shot.slug ?? t("pass3_26.timelineInspector.storyboard.thisShot") })} describeChild>
         <Chip
           compact

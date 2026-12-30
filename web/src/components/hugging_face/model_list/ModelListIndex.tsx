@@ -10,20 +10,7 @@ import React, {
   useRef
 } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  FlexColumn,
-  FlexRow,
-  Box,
-  EmptyState,
-  LoadingSpinner,
-  Text,
-  TextLink,
-  BORDER_RADIUS,
-  EYEBROW,
-  SPACING,
-  getSpacingPx,
-  Z_INDEX
-} from "../../ui_primitives";
+import { FlexColumn, FlexRow, Box, EmptyState, LoadingSpinner, Text, TextLink, SPACING, getSpacingPx } from "../../ui_primitives";
 import { SearchOffIcon, DownloadIcon } from "@nodetool-ai/ui/icons";
 import { useVirtualizer } from "@tanstack/react-virtual";
 
@@ -51,6 +38,7 @@ import {
   getHfCacheKey
 } from "../../../utils/hfCache";
 import { isString } from "../../../utils/typePredicates";
+import "./ModelListIndex.css";
 
 /** Width of the category rail. */
 const SIDEBAR_WIDTH = 260;
@@ -469,14 +457,8 @@ const ModelListIndex: React.FC = () => {
   if (isLoading) {
     return (
       <Box
-        className="loading-container"
-        sx={{
-          position: "absolute",
-          top: "50%",
-          left: "50%",
-          transform: "translate(-50%, -50%)",
-          textAlign: "center"
-        }}
+        className="loading-container nt-web-model-list-index-619446-sx-1"
+       
       >
         <LoadingSpinner size="medium" text={t("i18n-next29.loading")} />
       </Box>
@@ -510,7 +492,7 @@ const ModelListIndex: React.FC = () => {
           variant="error"
           title={t("i18n-next29.errors.loadTitle")}
           description={
-            <FlexColumn gap={1} align="center" sx={{ maxWidth: 600 }}>
+            <FlexColumn gap={1} align="center" className="nt-web-model-list-index-619446-sx-2">
               <span>{errorMessage}</span>
               {isOllamaError && (
                 <>
@@ -561,12 +543,7 @@ const ModelListIndex: React.FC = () => {
               />
               {isFetching && (
                 <Box
-                  sx={{
-                    position: "absolute",
-                    top: SPACING.xl,
-                    right: SPACING.xl,
-                    zIndex: Z_INDEX.raised
-                  }}
+                  className="nt-web-model-list-index-619446-sx-3"
                 >
                   <LoadingSpinner size="small" />
                 </Box>
@@ -575,21 +552,12 @@ const ModelListIndex: React.FC = () => {
                 <FlexRow
                   gap={SPACING.md}
                   align="center"
-                  sx={{ pb: SPACING.md, mb: SPACING.md }}
+                  className="nt-web-model-list-index-619446-sx-4"
                 >
                   {selectedModelType !== "All" && (
                     <Box
-                      sx={{
-                        display: "inline-flex",
-                        alignItems: "center",
-                        justifyContent: "center",
-                        width: 32,
-                        height: 32,
-                        borderRadius: BORDER_RADIUS.md,
-                        background:
-                          "rgba(var(--palette-primary-mainChannel) / 0.12)",
-                        flexShrink: 0
-                      }}
+                      sx={{ background:
+                          "rgba(var(--palette-primary-mainChannel) / 0.12)" }} className="nt-web-model-list-index-619446-sx-5"
                     >
                       <IconForType
                         iconName={
@@ -607,7 +575,7 @@ const ModelListIndex: React.FC = () => {
                       />
                     </Box>
                   )}
-                  <Text size="big" weight={600} sx={{ minWidth: 0 }}>
+                  <Text size="big" weight={600} className="nt-web-model-list-index-619446-sx-6">
                     {selectedModelType !== "All"
                       ? prettifyModelType(selectedModelType)
                       : t("i18n-next29.resultsFor", { query: modelSearchTerm })}
@@ -650,15 +618,11 @@ const ModelListIndex: React.FC = () => {
                             data-index={vi.index}
                             ref={virtualizer.measureElement}
                             style={itemStyle}
-                            sx={{ pt: SPACING.lg, pb: SPACING.md }}
+                            className="nt-web-model-list-index-619446-sx-7"
                           >
                             <Box
                               component="h3"
-                              sx={{
-                                ...EYEBROW,
-                                color: "text.secondary",
-                                m: 0
-                              }}
+                              className="nt-web-model-list-index-619446-sx-8"
                             >
                               {prettifyModelType(item.modelType)}
                             </Box>
@@ -720,7 +684,7 @@ const ModelListIndex: React.FC = () => {
                   </div>
                 </div>
               ) : (
-                <FlexColumn justify="center" sx={{ flex: 1, minHeight: 0 }}>
+                <FlexColumn justify="center" className="nt-web-model-list-index-619446-sx-9">
                   <EmptyState
                     icon={
                       emptyState.searchOff ? (

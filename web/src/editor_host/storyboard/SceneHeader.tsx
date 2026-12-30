@@ -33,6 +33,7 @@ import { useNotificationStore } from "../../stores/NotificationStore";
 import { useStoryboardStore } from "./StoryboardStore";
 import { useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
 import { getErrorMessage } from "../../utils/errorHandling";
+import "./SceneHeader.css";
 
 export interface SceneHeaderProps {
   /** 1-based derived scene position. */
@@ -150,7 +151,7 @@ const SceneHeaderInner: React.FC<SceneHeaderProps> = ({
             align="center"
             gap={SPACING.xs}
             wrap
-            sx={{ ml: "auto", alignSelf: "center" }}
+            className="nt-web-scene-header-0d9fc4-sx-1"
           >
             {actions}
             {resolvedStoryboardId ? (

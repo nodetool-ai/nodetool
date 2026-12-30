@@ -1,0 +1,25 @@
+@layer nt.editors {
+  .nt-web-collision-matrix-editor-4bbd8e-sx-1 {
+    text-align: center;
+  }
+
+  .nt-web-collision-matrix-editor-4bbd8e-sx-2 {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .nt-web-collision-matrix-editor-4bbd8e-sx-3 {
+    min-height: var(--nt-control-height-sm);
+  }
+
+  .nt-web-collision-matrix-editor-4bbd8e-sx-4 {
+    min-width: var(--nt-control-height-xs);
+    text-align: right;
+  }
+
+  .nt-web-collision-matrix-editor-4bbd8e-sx-5 {
+    display: grid;
+    align-items: center;
+    column-gap: var(--nt-space-micro);
+  }
+}

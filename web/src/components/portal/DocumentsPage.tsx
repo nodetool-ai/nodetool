@@ -36,35 +36,7 @@ import {
 import ErrorBanner from "../support/ErrorBanner";
 import OpenMenu from "../workspace/OpenMenu";
 import { openPageTab } from "../workspace/openPageTab";
-import {
-  AutoGrid,
-  BORDER_RADIUS,
-  Box,
-  Caption,
-  Card,
-  Chip,
-  ContextMenu,
-  CONTROL,
-  EditorButton,
-  EmptyState,
-  FieldDensityContext,
-  FlexColumn,
-  FlexRow,
-  ICON_SIZE,
-  ListGroup,
-  ListItemButton,
-  LoadingSpinner,
-  MenuItemPrimitive,
-  SearchInput,
-  SPACING,
-  StatusPill,
-  TextLink,
-  ToggleGroup,
-  ToggleOption,
-  Tooltip,
-  TruncatedText,
-  TYPOGRAPHY
-} from "../ui_primitives";
+import { AutoGrid, BORDER_RADIUS, Box, Caption, Card, Chip, ContextMenu, CONTROL, EditorButton, EmptyState, FieldDensityContext, FlexColumn, FlexRow, ICON_SIZE, ListGroup, ListItemButton, LoadingSpinner, MenuItemPrimitive, SearchInput, SPACING, StatusPill, TextLink, ToggleGroup, ToggleOption, Tooltip, TruncatedText } from "../ui_primitives";
 import {
   PROJECT_PAGE_CONTAINER_SX,
   ProjectPageHeader
@@ -77,6 +49,7 @@ import {
 import { TYPE_COLOR } from "../workspace/tabTypeIdentity";
 import DocumentCover, { type CoverSource } from "./DocumentCover";
 import { relativeTime } from "../../utils/formatDateAndTime";
+import "./DocumentsPage.css";
 
 /** Narrowest document card before the grid drops a column, in px. */
 const CARD_MIN_WIDTH = 260;
@@ -627,7 +600,7 @@ const DocumentsPageInternal = () => {
               asButton
               type="button"
               onClick={handleOpenExamples}
-              sx={{ ...TYPOGRAPHY.sans.label, whiteSpace: "nowrap" }}
+              className="nt-web-documents-page-d848f1-sx-1"
             >
               {t("portal.documentsPage.startFromExample", "Start from an example")} →
             </TextLink>
@@ -657,9 +630,9 @@ const DocumentsPageInternal = () => {
       <FlexRow
         align="center"
         gap={SPACING.md}
-        sx={{ flexWrap: { xs: "wrap", md: "nowrap" }, minWidth: 0 }}
+        sx={{ flexWrap: { xs: "wrap", md: "nowrap" } }} className="nt-web-documents-page-d848f1-sx-2"
       >
-        <Box sx={{ width: { xs: "100%", sm: SEARCH_INPUT_WIDTH }, flexShrink: 0 }}>
+        <Box sx={{ width: { xs: "100%", sm: SEARCH_INPUT_WIDTH } }} className="nt-web-documents-page-d848f1-sx-3">
           <FieldDensityContext.Provider value="compact">
             <SearchInput
               value={search}
@@ -682,17 +655,7 @@ const DocumentsPageInternal = () => {
           gap={SPACING.xs}
           role="group"
           aria-label={t("portal.documentsPage.filterLabel", "Document type filters")}
-          sx={{
-            flex: { xs: "1 1 100%", sm: "1 1 auto", md: "1 1 0%" },
-            minWidth: 0,
-            // A phone keeps the chips on one strip that scrolls sideways
-            // instead of stacking two rows above the list.
-            flexWrap: { xs: "nowrap", sm: "wrap", md: "nowrap" },
-            overflowX: { xs: "auto", sm: "visible", md: "auto" },
-            scrollbarWidth: "none",
-            "&::-webkit-scrollbar": { display: "none" },
-            "& > *": { flexShrink: 0 }
-          }}
+          sx={{ flex: { xs: "1 1 100%", sm: "1 1 auto", md: "1 1 0%" }, flexWrap: { xs: "nowrap", sm: "wrap", md: "nowrap" }, overflowX: { xs: "auto", sm: "visible", md: "auto" } }} className="nt-web-documents-page-d848f1-sx-4"
         >
           {visibleCategories.map((itemCategory) => {
             const label = categoryLabel(itemCategory, t);
@@ -711,7 +674,7 @@ const DocumentsPageInternal = () => {
                     <Caption
                       component="span"
                       color="inherit"
-                      sx={{ opacity: 0.75 }}
+                      className="nt-web-documents-page-d848f1-sx-5"
                     >
                       {count}
                     </Caption>
@@ -726,7 +689,7 @@ const DocumentsPageInternal = () => {
           <FlexRow
             align="center"
             gap={SPACING.xs}
-            sx={{ ml: "auto", flexShrink: 0 }}
+            className="nt-web-documents-page-d848f1-sx-6"
           >
             <EditorButton
               variant="outlined"
@@ -758,7 +721,7 @@ const DocumentsPageInternal = () => {
                 aria-label={t("portal.documentsPage.view.grid", "Grid view")}
               >
                 <Tooltip title={t("portal.documentsPage.view.grid", "Grid view")}>
-                  <Box component="span" sx={{ display: "inline-flex" }}>
+                  <Box component="span" className="nt-web-documents-page-d848f1-sx-7">
                     <GridViewOutlinedIcon fontSize="small" />
                   </Box>
                 </Tooltip>
@@ -768,7 +731,7 @@ const DocumentsPageInternal = () => {
                 aria-label={t("portal.documentsPage.view.list", "List view")}
               >
                 <Tooltip title={t("portal.documentsPage.view.list", "List view")}>
-                  <Box component="span" sx={{ display: "inline-flex" }}>
+                  <Box component="span" className="nt-web-documents-page-d848f1-sx-7">
                     <ViewListOutlinedIcon fontSize="small" />
                   </Box>
                 </Tooltip>
@@ -795,13 +758,13 @@ const DocumentsPageInternal = () => {
       )}
 
       {isLoading ? (
-        <FlexRow align="center" justify="center" sx={{ py: SPACING.xxxl }}>
+        <FlexRow align="center" justify="center" className="nt-web-documents-page-d848f1-sx-8">
           <LoadingSpinner
             text={t("portal.documentsPage.loading", "Loading documents…")}
           />
         </FlexRow>
       ) : allDocuments.length === 0 && !documentsQuery.error ? (
-        <FlexColumn align="center" gap={SPACING.md} sx={{ py: SPACING.xl }}>
+        <FlexColumn align="center" gap={SPACING.md} className="nt-web-documents-page-d848f1-sx-9">
           <EmptyState
             variant="empty"
             icon={<DescriptionOutlinedIcon />}
@@ -872,13 +835,7 @@ const DocumentsPageInternal = () => {
                 key={doc.key}
                 component="li"
                 role="listitem"
-                sx={{
-                  listStyle: "none",
-                  "&:not(:last-of-type)": {
-                    borderBottom: "1px solid",
-                    borderColor: "divider"
-                  }
-                }}
+                className="nt-web-documents-page-d848f1-sx-10"
               >
                 <ListItemButton
                   onClick={() => handleOpenDocument(doc)}
@@ -890,17 +847,17 @@ const DocumentsPageInternal = () => {
                       {DOCUMENT_TYPE_ICON[doc.tabType]}
                     </Box>
                   </Tooltip>
-                  <FlexColumn sx={{ flex: 1, minWidth: 0 }}>
+                  <FlexColumn className="nt-web-documents-page-d848f1-sx-11">
                     <TruncatedText
                       component="div"
-                      sx={{ ...TYPOGRAPHY.sans.label, color: "text.primary" }}
+                      className="nt-web-documents-page-d848f1-sx-12"
                     >
                       {doc.name}
                     </TruncatedText>
                     {doc.summary && (
                       <Caption
                         color="secondary"
-                        sx={{ display: { xs: "block", md: "none" }, minWidth: 0 }}
+                        sx={{ display: { xs: "block", md: "none" } }} className="nt-web-documents-page-d848f1-sx-2"
                       >
                         {doc.summary}
                       </Caption>
@@ -909,11 +866,7 @@ const DocumentsPageInternal = () => {
                   {doc.summary && (
                     <Caption
                       color="secondary"
-                      sx={{
-                        display: { xs: "none", md: "inline" },
-                        whiteSpace: "nowrap",
-                        flexShrink: 0
-                      }}
+                      sx={{ display: { xs: "none", md: "inline" } }} className="nt-web-documents-page-d848f1-sx-13"
                     >
                       {doc.summary}
                     </Caption>
@@ -928,18 +881,14 @@ const DocumentsPageInternal = () => {
                   )}
                   <Caption
                     color="secondary"
-                    sx={{
-                      display: { xs: "none", sm: "inline" },
-                      whiteSpace: "nowrap",
-                      flexShrink: 0
-                    }}
+                    sx={{ display: { xs: "none", sm: "inline" } }} className="nt-web-documents-page-d848f1-sx-13"
                   >
                     {typeLabel}
                   </Caption>
                   {updatedLabel && (
                     <Caption
                       color="secondary"
-                      sx={{ whiteSpace: "nowrap", flexShrink: 0 }}
+                      className="nt-web-documents-page-d848f1-sx-13"
                     >
                       {updatedLabel}
                     </Caption>
@@ -955,7 +904,7 @@ const DocumentsPageInternal = () => {
           gap={SPACING.xl}
           role="list"
           aria-label={t("portal.documentsPage.listLabel", "Project documents")}
-          sx={{ width: "100%" }}
+          className="nt-web-documents-page-d848f1-sx-14"
         >
           {filteredDocuments.map((doc) => {
             const typeLabel = typeBadgeLabel(doc.tabType, t);
@@ -964,7 +913,7 @@ const DocumentsPageInternal = () => {
               <Box
                 key={doc.key}
                 role="listitem"
-                sx={{ width: "100%", minWidth: 0, display: "flex" }}
+                className="nt-web-documents-page-d848f1-sx-15"
               >
                 <Card
                   variant="outlined"
@@ -977,13 +926,13 @@ const DocumentsPageInternal = () => {
                   sx={DOCUMENT_CARD_SX}
                 >
                   <DocumentCover source={doc.cover} icon={typeIcon} />
-                  <FlexColumn gap={SPACING.xs} sx={{ p: SPACING.lg }}>
+                  <FlexColumn gap={SPACING.xs} padding={SPACING.lg}>
                     <FlexRow
                       fullWidth
                       align="center"
                       gap={SPACING.sm}
                       // Room for the pill, so cards with and without one align.
-                      sx={{ minWidth: 0, minHeight: CONTROL.height.xs }}
+                      className="nt-web-documents-page-d848f1-sx-16"
                     >
                       <Tooltip title={typeLabel}>
                         <Box
@@ -996,12 +945,7 @@ const DocumentsPageInternal = () => {
                       </Tooltip>
                       <TruncatedText
                         component="div"
-                        sx={{
-                          ...TYPOGRAPHY.sans.label,
-                          color: "text.primary",
-                          flex: 1,
-                          minWidth: 0
-                        }}
+                        className="nt-web-documents-page-d848f1-sx-17"
                       >
                         {doc.name}
                       </TruncatedText>
@@ -1019,15 +963,11 @@ const DocumentsPageInternal = () => {
                       align="baseline"
                       justify="space-between"
                       gap={SPACING.md}
-                      sx={{ minWidth: 0 }}
+                      className="nt-web-documents-page-d848f1-sx-2"
                     >
                       <TruncatedText
                         component="div"
-                        sx={{
-                          ...TYPOGRAPHY.sans.caption,
-                          color: "text.secondary",
-                          minWidth: 0
-                        }}
+                        className="nt-web-documents-page-d848f1-sx-18"
                       >
                         {doc.summary || typeLabel}
                       </TruncatedText>
@@ -1039,7 +979,7 @@ const DocumentsPageInternal = () => {
                             "Updated {{time}}",
                             { time: relativeTime(doc.updatedAt) }
                           )}
-                          sx={{ whiteSpace: "nowrap", flexShrink: 0 }}
+                          className="nt-web-documents-page-d848f1-sx-13"
                         >
                           {relativeTime(doc.updatedAt)}
                         </Caption>

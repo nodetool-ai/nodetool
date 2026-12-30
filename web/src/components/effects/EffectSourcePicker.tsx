@@ -22,6 +22,7 @@ import {
 } from "../ui_primitives";
 import { useAssetStore } from "../../stores/AssetStore";
 import { creationProjectId } from "../../stores/WorkspaceTabsStore";
+import "./EffectSourcePicker.css";
 
 interface EffectSourcePickerProps {
   assetId: string | null;
@@ -75,19 +76,13 @@ const EffectSourcePicker = ({
     ? t("effectsGallery.source.replace")
     : t("effectsGallery.source.choose");
   return (
-    <FlexColumn gap={SPACING.sm} sx={{ minWidth: 0 }}>
+    <FlexColumn gap={SPACING.sm} className="nt-web-effect-source-picker-35f3f4-sx-1">
       <DropZone
         // A disabled zone still takes the drop, or the browser opens the file.
         onFilesDrop={disabled ? ignoreDrop : upload}
         aria-label={t("effectsGallery.source.zoneLabel")}
         data-testid="effects-drop-zone"
-        sx={{
-          aspectRatio: "16/10",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          overflow: "hidden"
-        }}
+        className="nt-web-effect-source-picker-35f3f4-sx-2"
       >
         {uploading ? (
           <LoadingSpinner size="small" />
@@ -103,7 +98,7 @@ const EffectSourcePicker = ({
           <FlexColumn
             align="center"
             gap={SPACING.xs}
-            sx={{ color: "text.secondary", textAlign: "center", p: SPACING.md }}
+            className="nt-web-effect-source-picker-35f3f4-sx-3"
           >
             <AddPhotoAlternateOutlinedIcon />
             <Caption color="secondary">

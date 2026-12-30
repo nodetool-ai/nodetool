@@ -1,0 +1,10 @@
+@layer nt.editors {
+  .nt-web-game-orientation-gizmo3-d-974aa6-sx-1 {
+    position: absolute;
+    top: var(--nt-space-md);
+    right: var(--nt-space-md);
+    padding: var(--nt-space-micro);
+    border-radius: var(--nt-radius-md);
+    background-color: var(--nt-color-surface);
+  }
+}

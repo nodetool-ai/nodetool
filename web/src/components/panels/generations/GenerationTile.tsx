@@ -31,6 +31,7 @@ import { notifyMutationError } from "../../../utils/notifyMutationError";
 import OpenAsWorkflowAction from "./OpenAsWorkflowAction";
 import { presetCatalog } from "../../../lib/presets/catalog";
 import { presetText } from "../../../utils/presetText";
+import "./GenerationTile.css";
 
 const KIND_ICON: Record<GenerationMediaKind, React.ReactNode> = {
   image: <ImageOutlinedIcon />,
@@ -221,11 +222,11 @@ const GenerationTile = memo(function GenerationTile({
         cursor: source ? "pointer" : "default"
       })}
     >
-      <Box sx={{ position: "relative" }}>
+      <Box className="nt-web-generation-tile-0bd004-sx-1">
         {thumbnail}
         {running && <MagicGenerationFill borderRadius={BORDER_RADIUS.md} />}
       </Box>
-      <FlexColumn sx={{ minWidth: 0, px: SPACING.micro }}>
+      <FlexColumn className="nt-web-generation-tile-0bd004-sx-2">
         <Text size="small" weight={500} truncate>
           {title}
         </Text>

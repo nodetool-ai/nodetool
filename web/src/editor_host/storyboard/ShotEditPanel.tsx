@@ -114,6 +114,7 @@ import { useNotificationStore } from "../../stores/NotificationStore";
 import { useGlobalCombo } from "../../stores/KeyPressedStore";
 import { getErrorMessage } from "../../utils/errorHandling";
 import { isShotGenerating } from "./ShotStatusPill";
+import "./ShotEditPanel.css";
 
 interface ShotEditPanelProps {
   boardId: string;
@@ -992,17 +993,13 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
     <FlexColumn
       ref={panelRef}
       fullHeight
-      className="shot-edit-panel"
+      className="shot-edit-panel nt-web-shot-edit-panel-5a667d-sx-1"
       data-testid="shot-edit-panel"
       data-shot-id={shot.id}
-      sx={{
-        minWidth: 0,
-        bgcolor: "background.default",
-        containerType: "inline-size"
-      }}
+     
     >
       <Box sx={headerSx}>
-        <Box sx={{ justifySelf: "start" }}>
+        <Box className="nt-web-shot-edit-panel-5a667d-sx-2">
           <CloseButton
             tooltip={t("screens4_16.shotEditPanel.closeEditor", {
               defaultValue: "Close shot editor"
@@ -1011,7 +1008,7 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
           />
         </Box>
 
-        <FlexColumn align="center" gap={SPACING.micro} sx={{ minWidth: 0 }}>
+        <FlexColumn align="center" gap={SPACING.micro} className="nt-web-shot-edit-panel-5a667d-sx-3">
           <FlexRow align="center" gap={SPACING.md}>
             {canStep && (
               <ToolbarIconButton
@@ -1084,7 +1081,7 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
           justify="flex-end"
           gap={SPACING.sm}
           wrap
-          sx={{ justifySelf: "end", minWidth: 0 }}
+          className="nt-web-shot-edit-panel-5a667d-sx-4"
         >
           {!readOnly && (
             <>
@@ -1148,7 +1145,7 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
         </FlexRow>
       </Box>
 
-      <ScrollArea thin sx={{ flex: 1, minHeight: 0 }}>
+      <ScrollArea thin className="nt-web-shot-edit-panel-5a667d-sx-5">
         <Box sx={columnsSx}>
           <ScrollArea thin sx={formColumnSx}>
             <FlexColumn gap={SPACING.lg}>
@@ -1170,7 +1167,7 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
                   compact
                   defaultOpen={false}
                 >
-                  <FlexColumn gap={SPACING.lg} sx={{ pt: SPACING.md }}>
+                  <FlexColumn gap={SPACING.lg} className="nt-web-shot-edit-panel-5a667d-sx-6">
                     <ShotAdvancedFields
                       draft={draft}
                       onChange={setDraft}

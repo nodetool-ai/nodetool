@@ -1,0 +1,46 @@
+@layer nt.editors {
+  .nt-web-workflow-mini-preview-d0ddbc-sx-1 {
+    border: 1px solid;
+    border-radius: var(--nt-radius-sm);
+    transition: all var(--nt-motion-normal) ease;
+  }
+
+  .nt-web-workflow-mini-preview-d0ddbc-sx-2 {
+    font-family: var(--nt-font-mono);
+    text-align: center;
+    font-size: var(--nt-font-size-caption);
+    line-height: 1.2;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+
+  .nt-web-workflow-mini-preview-d0ddbc-sx-3 {
+    border: 1px solid;
+    border-radius: var(--nt-radius-sm);
+    overflow: hidden;
+    position: relative;
+    transition: all var(--nt-motion-normal) ease;
+  }
+
+  .nt-web-workflow-mini-preview-d0ddbc-sx-4 {
+    position: absolute;
+    bottom: 4px;
+    right: 6px;
+    border-radius: var(--nt-radius-xs);
+    padding: var(--nt-space-micro) var(--nt-space-sm);
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    line-height: 1.3;
+    letter-spacing: 0.02em;
+    pointer-events: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-workflow-mini-preview-d0ddbc-sx-1 {
+      transition: none;
+    }
+    .nt-web-workflow-mini-preview-d0ddbc-sx-3 {
+      transition: none;
+    }
+  }
+}

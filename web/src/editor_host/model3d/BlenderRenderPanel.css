@@ -1,0 +1,26 @@
+@layer nt.editors {
+  .nt-web-blender-render-panel-106147-sx-1 {
+    padding: var(--nt-space-md);
+  }
+
+  .nt-web-blender-render-panel-106147-sx-2 {
+    border-radius: var(--nt-radius-md);
+    overflow: hidden;
+  }
+
+  .nt-web-blender-render-panel-106147-sx-3 {
+    aspect-ratio: 16 / 9;
+  }
+
+  .nt-web-blender-render-panel-106147-sx-4 {
+    padding: var(--nt-space-sm);
+  }
+
+  .nt-web-blender-render-panel-106147-sx-5 {
+    width: 96px;
+    padding: 0;
+    cursor: pointer;
+    border-radius: var(--nt-radius-sm);
+    overflow: hidden;
+  }
+}

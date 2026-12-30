@@ -1,0 +1,30 @@
+@layer nt.editors {
+  .nt-web-js-script-editor-surface-0c8592-sx-1 {
+    min-width: 0;
+  }
+
+  .nt-web-js-script-editor-surface-0c8592-sx-2 {
+    align-items: stretch;
+    min-width: 0;
+    min-height: 0;
+    flex: 1;
+  }
+
+  .nt-web-js-script-editor-surface-0c8592-sx-3 {
+    flex: 1;
+    min-width: 0;
+  }
+  .nt-web-js-script-editor-surface-0c8592-sx-3 .cursor {
+    visibility: hidden;
+  }
+
+  .nt-web-js-script-editor-surface-0c8592-sx-4 {
+    width: 360px;
+    flex-shrink: 0;
+  }
+
+  .nt-web-js-script-editor-surface-0c8592-sx-5 {
+    height: 300px;
+    flex-shrink: 0;
+  }
+}

@@ -1,0 +1,8 @@
+@layer nt.editors {
+  .nt-web-model-filters-bar-f7c954-bar-styles {
+    display: flex;
+    gap: 0;
+    align-items: center;
+    flex-wrap: nowrap;
+  }
+}

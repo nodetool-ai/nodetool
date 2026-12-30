@@ -18,6 +18,7 @@ import PuckAppEditor from "./puck/PuckAppEditor";
 import AppDataPanel from "./AppDataPanel";
 import type { AppBuilderBarSlots } from "./dock/AppBuilderDock";
 import { isString } from "../../utils/typePredicates";
+import "./AppBuilderShell.css";
 
 interface AppBuilderShellProps {
   /**
@@ -162,12 +163,12 @@ const AppBuilderShell: React.FC<AppBuilderShellProps> = ({
   );
 
   return (
-    <FlexColumn sx={{ width: "100%", height: "100%", minHeight: 0 }}>
+    <FlexColumn className="nt-web-app-builder-shell-c6f268-sx-1">
       {/* Syncs workflow tools to this workflow so the agent can edit the graph. */}
       <FrontendToolRuntimeSync />
       {header}
       {banner}
-      <Box sx={{ flex: 1, minHeight: 0 }}>
+      <Box className="nt-web-app-builder-shell-c6f268-sx-2">
         <PuckAppEditor
           applicationId={applicationId}
           workflow={workflow}

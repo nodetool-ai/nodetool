@@ -1,0 +1,18 @@
+@layer nt.editors {
+  .nt-web-effects-gallery-4ca3fb-sx-1 {
+    min-height: 0;
+  }
+
+  .nt-web-effects-gallery-4ca3fb-sx-2 {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .nt-web-effects-gallery-4ca3fb-sx-3 {
+    max-width: 100%;
+  }
+
+  .nt-web-effects-gallery-4ca3fb-sx-4 {
+    flex: 1;
+  }
+}

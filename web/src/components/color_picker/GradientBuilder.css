@@ -1,0 +1,22 @@
+@layer nt.editors {
+  .nt-web-gradient-builder-30b33e-sx-1 {
+    min-width: 50px;
+  }
+
+  .nt-web-gradient-builder-30b33e-sx-2 {
+    flex: 1;
+  }
+
+  .nt-web-gradient-builder-30b33e-sx-3 {
+    width: 100px;
+  }
+
+  .nt-web-gradient-builder-30b33e-sx-4 {
+    width: 80px;
+  }
+
+  .nt-web-gradient-builder-30b33e-sx-5 {
+    min-width: auto;
+    padding-inline: var(--nt-space-xs);
+  }
+}

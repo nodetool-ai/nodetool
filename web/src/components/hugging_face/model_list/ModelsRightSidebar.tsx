@@ -1,9 +1,10 @@
 import React, { memo } from "react";
-import { FlexColumn, SPACING, getSpacingPx } from "../../ui_primitives";
+import { FlexColumn, SPACING } from "../../ui_primitives";
 import type { UnifiedModel } from "../../../stores/ApiTypes";
 import type { HardwareProfile } from "../onboarding/useHardwareProfile";
 import HardwareCard from "../onboarding/HardwareCard";
 import LocalModelsHero from "./LocalModelsHero";
+import "./ModelsRightSidebar.css";
 
 /** Width of the info rail. */
 const RAIL_WIDTH = 280;
@@ -20,13 +21,7 @@ const ModelsRightSidebar: React.FC<ModelsRightSidebarProps> = ({
 }) => (
   <FlexColumn
     gap={SPACING.lg}
-    sx={{
-      width: RAIL_WIDTH,
-      minWidth: RAIL_WIDTH,
-      padding: getSpacingPx(SPACING.xl),
-      overflowY: "auto",
-      overflowX: "hidden"
-    }}
+    sx={{ width: RAIL_WIDTH, minWidth: RAIL_WIDTH }} className="nt-web-models-right-sidebar-51ae76-sx-1"
   >
     <LocalModelsHero models={models} />
     <HardwareCard profile={hardwareProfile} dense />

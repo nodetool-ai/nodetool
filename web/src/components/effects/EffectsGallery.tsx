@@ -44,6 +44,7 @@ import {
   type EffectMode
 } from "./effectsRun";
 import { useEffectModel } from "./useEffectModel";
+import "./EffectsGallery.css";
 
 /** The mode the gallery shows before an effect is chosen. */
 const DEFAULT_MODE: EffectMode = "image_to_video";
@@ -161,15 +162,15 @@ const EffectsGallery = () => {
       : t("effectsGallery.model.choose");
 
   return (
-    <FlexColumn fullHeight sx={{ minHeight: 0 }} data-testid="effects-gallery">
+    <FlexColumn fullHeight className="nt-web-effects-gallery-4ca3fb-sx-1" data-testid="effects-gallery">
       <PageHeader
         variant="bar"
         icon={<AutoAwesomeOutlinedIcon />}
         title={t("effectsGallery.title")}
         subtitle={t("effectsGallery.subtitle")}
       />
-      <ScrollArea sx={{ flex: 1, minHeight: 0 }}>
-        <FlexColumn gap={GAP.comfortable} sx={{ p: PADDING.comfortable }}>
+      <ScrollArea className="nt-web-effects-gallery-4ca3fb-sx-2">
+        <FlexColumn gap={GAP.comfortable} padding={PADDING.comfortable}>
           {providerSetup.needsSetup && providerSetup.reason ? (
             <ModeProviderSetupBanner
               reason={providerSetup.reason}
@@ -178,7 +179,7 @@ const EffectsGallery = () => {
           ) : null}
 
           <FlexRow gap={GAP.comfortable} wrap align="flex-start">
-            <FlexColumn sx={{ width: SOURCE_COLUMN_WIDTH, maxWidth: "100%" }}>
+            <FlexColumn sx={{ width: SOURCE_COLUMN_WIDTH }} className="nt-web-effects-gallery-4ca3fb-sx-3">
               <EffectSourcePicker
                 assetId={sourceAssetId}
                 onChange={setSourceAssetId}
@@ -187,7 +188,7 @@ const EffectsGallery = () => {
             </FlexColumn>
             <FlexColumn
               gap={GAP.normal}
-              sx={{ flex: 1, minWidth: `min(100%, ${SOURCE_COLUMN_WIDTH}px)` }}
+              sx={{ minWidth: `min(100%, ${SOURCE_COLUMN_WIDTH}px)` }} className="nt-web-effects-gallery-4ca3fb-sx-4"
             >
               <Text size="small" weight={500}>
                 {effectName ?? t("effectsGallery.noEffect")}

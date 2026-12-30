@@ -4,8 +4,9 @@ import type { AnyGameDocument, GameParticles } from "@nodetool-ai/protocol";
 import { createGameParticlePreview, FixedTickClock, PARTICLE_PREVIEW_HEIGHT, PARTICLE_PREVIEW_TICK_RATE, PARTICLE_PREVIEW_WIDTH } from "@nodetool-ai/game-renderer";
 
 import { resolveMediaUri } from "../../../../utils/resolveMediaUri";
-import { BORDER_RADIUS, Box, Caption, EditorButton, FlexColumn, FlexRow, SPACING } from "../../../ui_primitives";
+import { Box, Caption, EditorButton, FlexColumn, FlexRow, SPACING } from "../../../ui_primitives";
 import ErrorBanner from "../../../support/ErrorBanner";
+import "./ParticlePreview.css";
 
 interface ParticlePreviewProps {
   readonly particles: GameParticles;
@@ -111,7 +112,7 @@ export default function ParticlePreview({ particles, dimension, assets }: Partic
   }, [particles, dimension, assets, generation, t]);
 
   return <FlexColumn gap={SPACING.xs}>
-    <Box ref={host} sx={{ width: "100%", aspectRatio: "16 / 9", backgroundColor: "background.default", borderRadius: BORDER_RADIUS.sm, overflow: "hidden" }} />
+    <Box ref={host} className="nt-web-particle-preview-a89b1c-sx-1" />
     <FlexRow gap={SPACING.sm} align="center">
       <EditorButton onClick={() => setPlaying((value) => !value)}>{playing ? t("i18n-next101.game.particlePreview.pause") : t("i18n-next101.game.particlePreview.play")}</EditorButton>
       <EditorButton onClick={() => setGeneration((value) => value + 1)}>{t("i18n-next101.game.particlePreview.restart")}</EditorButton>

@@ -1,0 +1,69 @@
+@layer nt.editors {
+  .nt-web-review-step-073d21-sx-1 {
+    width: 100%;
+  }
+
+  .nt-web-review-step-073d21-sx-2 {
+    min-width: 0;
+  }
+
+  .nt-web-review-step-073d21-sx-3 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-review-step-073d21-sx-4 {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .nt-web-review-step-073d21-sx-4 li {
+    list-style: none;
+  }
+
+  .nt-web-review-step-073d21-sx-5 {
+    border-style: dashed;
+    justify-content: flex-start;
+    color: var(--nt-color-text-secondary);
+    border-color: var(--nt-color-divider);
+  }
+  .nt-web-review-step-073d21-sx-5:hover {
+    border-style: dashed;
+    border-color: var(--nt-color-text-disabled);
+  }
+
+  .nt-web-review-step-073d21-sx-6 {
+    flex-shrink: 0;
+    width: var(--nt-control-height-xs);
+    height: var(--nt-control-height-sm);
+  }
+
+  .nt-web-review-step-073d21-sx-7 {
+    font-variant-numeric: tabular-nums;
+  }
+
+  .nt-web-review-step-073d21-sx-8 {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-web-review-step-073d21-sx-9 {
+    transition: all var(--nt-motion-normal) ease;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-review-step-073d21-sx-9 {
+      transition: none;
+    }
+  }
+  .nt-web-review-step-073d21-sx-9:hover, .nt-web-review-step-073d21-sx-9:focus-visible {
+    color: var(--nt-color-primary);
+    text-decoration: underline;
+  }
+  .nt-web-review-step-073d21-sx-9:hover span, .nt-web-review-step-073d21-sx-9:focus-visible span {
+    color: inherit;
+  }
+
+  .nt-web-review-step-073d21-sx-10 {
+    color: var(--nt-color-text-secondary);
+    margin-right: var(--nt-space-md);
+  }
+}

@@ -375,7 +375,7 @@ export function VectorLayerPanel({
     }
   };
   return (
-    <FlexColumn gap={SPACING.lg} sx={{ p: SPACING.md }}>
+    <FlexColumn gap={SPACING.lg} padding={SPACING.md}>
       <Caption>
         {t("i18n-next4.sketch.vector.layerDescription", { width, height })}
       </Caption>

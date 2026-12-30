@@ -1,10 +1,11 @@
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { Tooltip, EditorButton, SPACING, getSpacingPx } from "../ui_primitives";
+import { Tooltip, EditorButton } from "../ui_primitives";
 import { FolderOutlinedIcon as FolderIcon } from "@nodetool-ai/ui/icons";
 import { TOOLTIP_DESCRIPTION_DELAY } from "../../config/constants";
 import { resolveStaticMediaUri } from "../../utils/resolveMediaUri";
 import huggingfaceColorIcon from "../../icons/providers/huggingface-color.svg";
+import "./ModelActionsCommon.css";
 
 export const ModelShowInExplorerButton: React.FC<{
   onClick: () => void;
@@ -18,12 +19,12 @@ export const ModelShowInExplorerButton: React.FC<{
     >
       <span>
         <EditorButton
-          className="show-in-explorer-button"
+          className="show-in-explorer-button nt-web-model-actions-common-4ef23b-sx-1"
           density="compact"
           onClick={onClick}
           disabled={disabled}
           aria-label={t("screen_models.huggingFace.showInFileExplorer")}
-          sx={{ minWidth: "auto", padding: getSpacingPx(SPACING.sm) }}
+         
         >
           <FolderIcon />
         </EditorButton>

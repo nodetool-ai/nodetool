@@ -16,10 +16,10 @@ import {
   ToggleGroup,
   ToggleOption,
   Tooltip,
-  SPACING,
-  ICON_SIZE
+  SPACING
 } from "../ui_primitives";
 import { SIZE_FILTERS, SizeFilterKey } from "../../utils/formatUtils";
+import "./AssetActions.css";
 
 type AssetsOrder = "name" | "date" | "size";
 
@@ -98,11 +98,11 @@ const AssetActions = ({
 
   return (
     <FlexRow
-      className="asset-actions"
+      className="asset-actions nt-web-asset-actions-a803d9-sx-1"
       align="center"
       gap={SPACING.sm}
       wrap
-      sx={{ flexGrow: 1, minWidth: 0 }}
+     
     >
       <EditorButton
         variant="text"
@@ -152,7 +152,7 @@ const AssetActions = ({
           <FlexRow
             align="center"
             gap={SPACING.sm}
-            sx={{ width: 140, flexShrink: 0, color: "text.secondary" }}
+            className="nt-web-asset-actions-a803d9-sx-2"
           >
             <PhotoSizeSelectSmallIcon size="sm" />
             <Slider

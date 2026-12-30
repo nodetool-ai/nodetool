@@ -15,11 +15,12 @@ import React, { useLayoutEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 
 import ChatView from "../../components/chat/containers/ChatView";
-import { FlexRow, Text, SPACING } from "../../components/ui_primitives";
+import { FlexRow, Text } from "../../components/ui_primitives";
 import type { LanguageModel } from "../../stores/ApiTypes";
 import type { ChatCastEvent } from "../chat/chatCastTypes";
 import { computeChatStateAt, seedChatGlobalState } from "../chat/chatReplay";
 import { applyAnchoredChatScroll } from "../chat/focusScroll";
+import "./AssistantDock.css";
 
 const DEMO_THREAD_ID = "demo-assistant-thread";
 
@@ -81,7 +82,7 @@ export function AssistantDock({
       <FlexRow
         data-focus-id="assistant-title"
         align="center"
-        sx={{ px: SPACING.md, py: SPACING.sm, flexShrink: 0 }}
+        className="nt-web-assistant-dock-46af02-sx-1"
       >
         <Text size="small" weight={600}>
           {title}

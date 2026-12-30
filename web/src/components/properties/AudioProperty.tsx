@@ -14,6 +14,7 @@ import { EditorButton, NodeTextField, MOTION, SPACING, BORDER_RADIUS, getSpacing
 import { useOptionalNodes } from "../../contexts/NodeContext";
 import AudioVisualizer from "../common/AudioVisualizer";
 import { useRealtimeAudioStream } from "../../hooks/useRealtimeAudioStream";
+import "./AudioProperty.css";
 
 const styles = (theme: Theme) =>
   css({
@@ -132,7 +133,7 @@ const AudioProperty = (props: PropertyProps) => {
               variant={isStreaming ? "contained" : "outlined"}
               color={isStreaming ? "error" : "primary"}
               onClick={toggle}
-              sx={{ flex: 1 }}
+              className="nt-web-audio-property-0eacdc-sx-1"
             >
               {isStreaming ? t("audio.stop") : t("audio.startMic")}
             </EditorButton>

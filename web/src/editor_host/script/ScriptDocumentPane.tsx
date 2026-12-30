@@ -7,29 +7,7 @@ import { useShallow } from "zustand/react/shallow";
 import { useMediaQuery } from "@mui/material";
 import { AddOutlinedIcon as AddIcon, GraphicEqIcon, PlayArrowIcon, StopIcon, MovieIcon, SubtitlesIcon, AudioFileIcon, MoreVertIcon, DescriptionOutlinedIcon, MicNoneIcon, AccountTreeOutlinedIcon } from "@nodetool-ai/ui/icons";
 import ErrorBanner from "../../components/support/ErrorBanner";
-import {
-  FlexColumn,
-  FlexRow,
-  Box,
-  Text,
-  EditorButton,
-  Toolbar,
-  ToolbarIconButton,
-  UndoRedoButtons,
-  EmptyState,
-  AlertBanner,
-  Caption,
-  LoadingSpinner,
-  Tooltip,
-  EditorMenu,
-  MenuItemPrimitive,
-  SPACING,
-  BORDER_RADIUS,
-  TYPOGRAPHY,
-  CONTROL,
-  TruncatedText,
-  Z_INDEX
-} from "../../components/ui_primitives";
+import { FlexColumn, FlexRow, Box, Text, EditorButton, Toolbar, ToolbarIconButton, UndoRedoButtons, EmptyState, AlertBanner, Caption, LoadingSpinner, Tooltip, EditorMenu, MenuItemPrimitive, SPACING, TruncatedText } from "../../components/ui_primitives";
 import type { DocumentBarRender } from "../../components/ui_primitives";
 import { formatDuration } from "../../utils/formatUtils";
 import { getErrorMessage } from "../../utils/errorHandling";
@@ -80,6 +58,7 @@ import {
 } from "../../components/workflows/SendToWorkflowMenu";
 import { useContextCommands } from "../../hooks/useContextCommands";
 import type { ContextCommand } from "../../stores/CommandMenuStore";
+import "./ScriptDocumentPane.css";
 
 interface ScriptDocumentPaneProps {
   scriptId: string;
@@ -112,18 +91,7 @@ const MetaChip = ({
     component="span"
     align="center"
     gap={SPACING.xs}
-    sx={{
-      flexShrink: 0,
-      height: CONTROL.height.sm,
-      paddingX: SPACING.lg,
-      borderRadius: BORDER_RADIUS.pill,
-      border: "1px solid",
-      borderColor: "divider",
-      backgroundColor: "action.hover",
-      color: "text.secondary",
-      whiteSpace: "nowrap",
-      ...TYPOGRAPHY.sans.label
-    }}
+    className="nt-web-script-document-pane-97b27f-sx-1"
   >
     {icon}
     {children}
@@ -282,7 +250,7 @@ const VoicingStrip = ({
 
   if (run.status === "queued" && !stopped) {
     return (
-      <AlertBanner severity="info" compact sx={{ marginX: SPACING.md }}>
+      <AlertBanner severity="info" compact className="nt-web-script-document-pane-97b27f-sx-2">
         {t("i18n-next25.script.document.voicingQueued", { count: run.total })}
       </AlertBanner>
     );
@@ -290,7 +258,7 @@ const VoicingStrip = ({
 
   if (run.status === "running" && !stopped) {
     return (
-      <AlertBanner severity="info" compact sx={{ marginX: SPACING.md }}>
+      <AlertBanner severity="info" compact className="nt-web-script-document-pane-97b27f-sx-2">
         <FlexRow align="center" gap={SPACING.xs}>
           <LoadingSpinner inline size={16} />
           <Text size="smaller">
@@ -309,7 +277,7 @@ const VoicingStrip = ({
         severity="success"
         compact
         onClose={readOnly ? undefined : () => dismissVoicingRun(scriptId)}
-        sx={{ marginX: SPACING.md }}
+        className="nt-web-script-document-pane-97b27f-sx-2"
       >
         {t("i18n-next25.script.document.voicedComplete", { count: run.voiced })}
       </AlertBanner>
@@ -321,7 +289,7 @@ const VoicingStrip = ({
       severity="warning"
       compact
       onClose={readOnly ? undefined : () => dismissVoicingRun(scriptId)}
-      sx={{ marginX: SPACING.md }}
+      className="nt-web-script-document-pane-97b27f-sx-2"
     >
       <FlexColumn gap={SPACING.xs}>
         <Text size="smaller">
@@ -338,7 +306,7 @@ const VoicingStrip = ({
           <FlexColumn
             gap={SPACING.xs}
             component="ul"
-            sx={{ margin: 0, paddingLeft: 0, listStyle: "none" }}
+            className="nt-web-script-document-pane-97b27f-sx-3"
           >
             {run.failed.map((failure) => (
               <FlexRow
@@ -682,7 +650,7 @@ const ScriptDocumentPane = ({
         <ErrorBanner
           compact
           onDismiss={() => setVoiceAllError(null)}
-          sx={{ marginX: SPACING.md }}
+          className="nt-web-script-document-pane-97b27f-sx-2"
           report={{
             source: "operation-failure",
             summary: "Voice all failed",
@@ -697,7 +665,7 @@ const ScriptDocumentPane = ({
         <ErrorBanner
           compact
           onDismiss={() => setDismissedAssembleError(assembleError)}
-          sx={{ marginX: SPACING.md }}
+          className="nt-web-script-document-pane-97b27f-sx-2"
           report={{
             source: "operation-failure",
             summary: "Assemble failed",
@@ -711,14 +679,7 @@ const ScriptDocumentPane = ({
       <FlexColumn
         gap={SPACING.xxl}
         style={{ maxWidth: 1180, width: "100%", margin: "0 auto" }}
-        sx={{
-          paddingX: isMobile ? SPACING.sm : SPACING.xl,
-          paddingY: isMobile ? SPACING.md : SPACING.xl,
-          // Rows reflow on the column's own width, not the viewport's:
-          // the cast rail and the assistant dock both take from it.
-          containerType: "inline-size",
-          containerName: "script-lines"
-        }}
+        sx={{ paddingX: isMobile ? SPACING.sm : SPACING.xl, paddingY: isMobile ? SPACING.md : SPACING.xl }} className="nt-web-script-document-pane-97b27f-sx-4"
       >
         {isEmpty && (
           <EmptyState
@@ -787,7 +748,7 @@ const ScriptDocumentPane = ({
     );
     const closeMore = () => setMoreAnchor(null);
     return (
-      <FlexColumn sx={{ flex: 1, minWidth: 0, height: "100%" }}>
+      <FlexColumn className="nt-web-script-document-pane-97b27f-sx-5">
         {documentBar({
           status: readOnly ? undefined : <ScriptSaveIndicator scriptId={scriptId} />,
           history: readOnly ? undefined : (
@@ -856,22 +817,16 @@ const ScriptDocumentPane = ({
         <FlexColumn
           data-focus-id="script-document"
           gap={SPACING.md}
-          sx={{ flex: 1, minHeight: 0, overflowY: "auto", pt: SPACING.md }}
+          className="nt-web-script-document-pane-97b27f-sx-6"
         >
           {content}
         </FlexColumn>
         {(!isEmpty || castCount > 0) && (
           <FlexRow
-            className="script-status-line"
+            className="script-status-line nt-web-script-document-pane-97b27f-sx-7"
             align="center"
             gap={SPACING.sm}
-            sx={{
-              flexShrink: 0,
-              paddingX: SPACING.lg,
-              paddingY: SPACING.xs,
-              borderTop: "1px solid",
-              borderColor: "divider"
-            }}
+           
           >
             {chips}
           </FlexRow>
@@ -884,43 +839,25 @@ const ScriptDocumentPane = ({
     <FlexColumn
       data-focus-id="script-document"
       gap={SPACING.md}
-      sx={{ flex: 1, minWidth: 0, height: "100%", overflowY: "auto" }}
+      className="nt-web-script-document-pane-97b27f-sx-8"
     >
       {/* A stacked two-row header: Toolbar's surface and rule, column layout. */}
       <Toolbar
-        sx={{
-          position: "sticky",
-          top: 0,
-          zIndex: Z_INDEX.sticky,
-          flexDirection: "column",
-          alignItems: "stretch",
-          gap: SPACING.none,
-          px: SPACING.none
-        }}
+        className="nt-web-script-document-pane-97b27f-sx-9"
       >
       <FlexRow
         align="center"
         gap={SPACING.md}
         wrap
-        sx={{
-          paddingTop: SPACING.lg,
-          paddingBottom: SPACING.sm,
-          paddingX: isMobile ? SPACING.md : SPACING.xl
-        }}
+        sx={{ paddingX: isMobile ? SPACING.md : SPACING.xl }} className="nt-web-script-document-pane-97b27f-sx-10"
       >
         <DescriptionOutlinedIcon
           fontSize={theme.typography.pxToRem(20)}
-          sx={{ color: "warning.main", flexShrink: 0 }}
+          className="nt-web-script-document-pane-97b27f-sx-11"
         />
         <TruncatedText
           component="h2"
-          sx={{
-            ...TYPOGRAPHY.sans.title,
-            margin: SPACING.none,
-            minWidth: 0,
-            flex: "1 1 auto",
-            color: "text.primary"
-          }}
+          className="nt-web-script-document-pane-97b27f-sx-12"
         >
           {title ? t("i18n-next25.script.document.titledScript", { title }) : t("i18n-next25.script.document.untitledScript")}
         </TruncatedText>
@@ -931,11 +868,7 @@ const ScriptDocumentPane = ({
         align="center"
         gap={SPACING.sm}
         wrap
-        sx={{
-          paddingBottom: SPACING.sm,
-          paddingX: isMobile ? SPACING.sm : SPACING.lg,
-          "& .MuiButton-root": { whiteSpace: "nowrap", flexShrink: 0 }
-        }}
+        sx={{ paddingX: isMobile ? SPACING.sm : SPACING.lg, "& .MuiButton-root": { whiteSpace: "nowrap", flexShrink: 0 } }} className="nt-web-script-document-pane-97b27f-sx-13"
       >
         {!readOnly && (
           <UndoRedoButtons
@@ -949,7 +882,7 @@ const ScriptDocumentPane = ({
         )}
         {!readOnly && voiceAllControl}
         {playControl}
-        <Box sx={{ flex: 1 }} />
+        <Box className="nt-web-script-document-pane-97b27f-sx-14" />
         {exportingProgress}
         {showAssemble && (
           <EditorButton

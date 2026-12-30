@@ -1,0 +1,38 @@
+@layer nt.editors {
+  .nt-web-recoverable-completions-control-9e2ca8-sx-1 {
+    flex-shrink: 0;
+    border-radius: var(--nt-radius-sm);
+    overflow: hidden;
+  }
+
+  .nt-web-recoverable-completions-control-9e2ca8-sx-2 {
+    width: 100%;
+    height: 100%;
+  }
+
+  .nt-web-recoverable-completions-control-9e2ca8-sx-3 {
+    flex: 1;
+    min-width: 0;
+    gap: var(--nt-space-xs);
+  }
+
+  .nt-web-recoverable-completions-control-9e2ca8-sx-4 {
+    gap: var(--nt-space-xs);
+    padding-top: var(--nt-space-micro);
+  }
+
+  .nt-web-recoverable-completions-control-9e2ca8-sx-5 {
+    font-size: 1.1em;
+  }
+
+  .nt-web-recoverable-completions-control-9e2ca8-sx-6 {
+    width: 340px;
+    max-width: 100%;
+  }
+
+  .nt-web-recoverable-completions-control-9e2ca8-sx-7 {
+    padding-inline: var(--nt-space-md);
+    padding-block: var(--nt-space-sm);
+    gap: var(--nt-space-micro);
+  }
+}

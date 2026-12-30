@@ -9,23 +9,13 @@ import { useTranslation } from "react-i18next";
 import type { Entity } from "@nodetool-ai/protocol";
 
 import { useDeleteEntity, useEntities } from "../../serverState/useEntities";
-import {
-  AutoGrid,
-  EditorButton,
-  EmptyState,
-  FlexColumn,
-  LoadingSpinner,
-  ScrollArea,
-  SPACING,
-  ToolbarIconButton,
-  Tooltip,
-  getSpacingPx
-} from "../ui_primitives";
+import { AutoGrid, EditorButton, EmptyState, FlexColumn, LoadingSpinner, ScrollArea, SPACING, ToolbarIconButton, Tooltip } from "../ui_primitives";
 import EntityAssetPickerDialog from "./EntityAssetPickerDialog";
 import EntityCard from "./EntityCard";
 import EntityEditorDialog from "./EntityEditorDialog";
 import { openEntityTab } from "./openEntityTab";
 import { creationProjectId } from "../../stores/WorkspaceTabsStore";
+import "./EntityListPanel.css";
 
 /** Picks an image asset, then opens the editor to describe it. */
 interface CreateEntityButtonProps {
@@ -67,7 +57,7 @@ export const CreateEntityButton = memo(function CreateEntityButton({
           variant="outlined"
           startIcon={<AddIcon />}
           onClick={() => setPickerOpen(true)}
-          sx={{ flexShrink: 0, whiteSpace: "nowrap" }}
+          className="nt-web-entity-list-panel-feea07-sx-1"
         >
           {label}
         </EditorButton>
@@ -130,7 +120,7 @@ const EntityListPanelInternal: React.FC<EntityListPanelProps> = ({
 
   if (isLoading) {
     return (
-      <FlexColumn gap={2} justify="center" align="center" sx={{ flex: 1 }}>
+      <FlexColumn gap={2} justify="center" align="center" className="nt-web-entity-list-panel-feea07-sx-2">
         <LoadingSpinner size="large" text={t("screens4_23.entities.loading")} />
       </FlexColumn>
     );
@@ -152,7 +142,7 @@ const EntityListPanelInternal: React.FC<EntityListPanelProps> = ({
       <AutoGrid
         minItemWidth={140}
         gap={SPACING.md}
-        sx={{ padding: getSpacingPx(SPACING.md), width: "100%" }}
+        className="nt-web-entity-list-panel-feea07-sx-3"
       >
         {entities.map((entity) => (
           <EntityCard

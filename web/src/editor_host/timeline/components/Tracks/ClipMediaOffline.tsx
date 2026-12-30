@@ -9,14 +9,7 @@
 
 import React, { memo, useCallback } from "react";
 
-import {
-  FlexRow,
-  SPACING,
-  StatusPill,
-  UploadButton,
-  Z_INDEX,
-  getSpacingPx
-} from "../../../../components/ui_primitives";
+import { FlexRow, SPACING, StatusPill, UploadButton, Z_INDEX } from "../../../../components/ui_primitives";
 import { useNotificationStore } from "../../../../stores/NotificationStore";
 import { useRelinkAsset } from "../../../../serverState/useRelinkAsset";
 import {
@@ -25,6 +18,7 @@ import {
 } from "../../../../utils/localFile";
 import { useAssetOffline } from "@nodetool-ai/timeline-editor/tracks";
 import { useTracksTranslation } from "./useTracksTranslation";
+import "./ClipMediaOffline.css";
 
 const stopPropagation = (e: React.SyntheticEvent): void => {
   e.stopPropagation();
@@ -69,12 +63,7 @@ const OfflineBadge: React.FC<{ assetId: string }> = ({ assetId }) => {
       onPointerDown={stopPropagation}
       onClick={stopPropagation}
       onDoubleClick={stopPropagation}
-      sx={{
-        position: "absolute",
-        top: getSpacingPx(SPACING.xs),
-        left: getSpacingPx(SPACING.md),
-        zIndex: Z_INDEX.base + 4
-      }}
+      sx={{ zIndex: Z_INDEX.base + 4 }} className="nt-web-clip-media-offline-5c6aba-sx-1"
     >
       <StatusPill tone="failed">{tt("Media offline")}</StatusPill>
       {canResolveLocalFilePaths() && (

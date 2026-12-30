@@ -1,7 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import type {
@@ -14,15 +10,7 @@ import useNodeMenuStore from "../../stores/NodeMenuStore";
 import useMetadataStore from "../../stores/MetadataStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import usePendingNodeCreateStore from "../../stores/PendingNodeCreateStore";
-import {
-  Tooltip,
-  Text,
-  BORDER_RADIUS,
-  ICON_SIZE,
-  MOTION,
-  SPACING,
-  getSpacingPx
-} from "../ui_primitives";
+import { Tooltip, Text, SPACING, getSpacingPx } from "../ui_primitives";
 import { NOTIFICATION_TIMEOUT_MEDIUM } from "../../config/constants";
 import { useNodeTileDrag } from "../../hooks/nodes/useNodeTileDrag";
 import {
@@ -32,78 +20,10 @@ import {
   CONSTANT_NODES,
   type QuickActionDefinition
 } from "./QuickActionTiles.constants";
+import "./QuickActionTiles.css";
 
 /** Hover delay before a tile shows its description, so sweeping across the grid stays quiet. */
 const TILE_TOOLTIP_DELAY_MS = 600;
-
-const tileStyles = (theme: Theme) =>
-  css({
-    "&": {
-      display: "flex",
-      flexDirection: "column",
-      gap: getSpacingPx(SPACING.lg),
-      width: "100%",
-      padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.md)}`,
-      boxSizing: "border-box"
-    },
-    ".tiles-header": {
-      marginBottom: getSpacingPx(SPACING.sm),
-      padding: `0 ${getSpacingPx(SPACING.xs)}`
-    },
-    ".tiles-container": {
-      display: "grid",
-      gridTemplateColumns: "repeat(auto-fill, minmax(112px, 1fr))",
-      gridAutoRows: "1fr",
-      gap: getSpacingPx(SPACING.sm),
-      alignContent: "start",
-      padding: getSpacingPx(SPACING.micro)
-    },
-    ".quick-tile": {
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: getSpacingPx(SPACING.xs),
-      minHeight: "68px",
-      padding: getSpacingPx(SPACING.sm),
-      borderRadius: BORDER_RADIUS.lg,
-      cursor: "pointer",
-      border: `1px solid ${theme.vars.palette.divider}`,
-      background: theme.vars.palette.background.paper,
-      transition: `${MOTION.border}, ${MOTION.background}, ${MOTION.transform}`,
-      "&:hover": {
-        borderColor: theme.vars.palette.primary.main,
-        background: theme.vars.palette.action.hover
-      },
-      "&:focus-visible": {
-        outline: `2px solid ${theme.vars.palette.primary.main}`,
-        outlineOffset: "1px"
-      },
-      "&:active": {
-        transform: "scale(0.97)"
-      }
-    },
-    ".tile-icon": {
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      "& > svg": {
-        fontSize: ICON_SIZE.lg,
-        "--nt-icon-size": `${ICON_SIZE.lg}px`
-      }
-    },
-    ".tile-label": {
-      fontWeight: 500,
-      textAlign: "center",
-      lineHeight: 1.3,
-      color: theme.vars.palette.text.primary,
-      maxWidth: "100%",
-      overflow: "hidden",
-      display: "-webkit-box",
-      WebkitLineClamp: 2,
-      WebkitBoxOrient: "vertical"
-    }
-  });
 
 // Tooltips render in a portal outside the tile styles, so the hint is styled inline.
 const TOOLTIP_HINT_STYLE: CSSProperties = {
@@ -208,9 +128,6 @@ const QuickActionTiles = memo(function QuickActionTiles({
   group = "all"
 }: QuickActionTilesProps) {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const memoizedStyles = useMemo(() => tileStyles(theme), [theme]);
-
   const setHoveredNode = useNodeMenuStore((state) => state.setHoveredNode);
   const getMetadata = useMetadataStore((state) => state.getMetadata);
   const addNotification = useNotificationStore(
@@ -305,7 +222,7 @@ const QuickActionTiles = memo(function QuickActionTiles({
   );
 
   return (
-    <div css={memoizedStyles}>
+    <div className="nt-web-quick-action-tiles-a4b771-tile-styles">
       {group !== "more" && (
         <TileSection title={t("i18n-next50-node-menu.quickActions.basics")} actions={BASIC_ACTIONS} {...sectionProps} />
       )}

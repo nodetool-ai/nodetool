@@ -10,18 +10,9 @@ import { createUsePuck } from "@puckeditor/core";
 
 import { useBuilderOperations } from "./BuilderWorkflowContext";
 import { EditorButton } from "../../editor_ui";
-import {
-  Caption,
-  DeleteButton,
-  FlexColumn,
-  FlexRow,
-  Label,
-  SelectField,
-  TextInput,
-  BORDER_RADIUS,
-  SPACING
-} from "../../ui_primitives";
+import { Caption, DeleteButton, FlexColumn, FlexRow, Label, SelectField, TextInput, SPACING } from "../../ui_primitives";
 import type { WorkflowStepConfig } from "./WorkflowStepsWidget";
+import "./WorkflowStepsField.css";
 
 const usePuck = createUsePuck();
 
@@ -65,15 +56,10 @@ const StepsEditor: React.FC<{
           key={index}
           gap={SPACING.sm}
           fullWidth
-          sx={{
-            p: SPACING.md,
-            border: "1px solid",
-            borderColor: "divider",
-            borderRadius: BORDER_RADIUS.md
-          }}
+          className="nt-web-workflow-steps-field-c6d2d3-sx-1"
         >
           <FlexRow align="center" gap={SPACING.sm} fullWidth>
-            <Caption sx={{ flex: 1 }}>{index + 1}</Caption>
+            <Caption className="nt-web-workflow-steps-field-c6d2d3-sx-2">{index + 1}</Caption>
             <DeleteButton
               tooltip={t("workflowSteps.removeStep")}
               disabled={readOnly}

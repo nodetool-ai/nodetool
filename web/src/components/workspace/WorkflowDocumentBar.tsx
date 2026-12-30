@@ -27,24 +27,12 @@ import useCanvasChatDockStore from "../../stores/CanvasChatDockStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import type { WorkspaceTab } from "../../stores/WorkspaceTabsStore";
 import { effectiveLeftDrawerWidth } from "../../config/constants";
-import {
-  AssistantToggle,
-  Box,
-  MenuItemPrimitive,
-  ModeSwitch,
-  MOTION,
-  PanelHeader,
-  Popover,
-  reducedMotion,
-  SaveStatus,
-  SPACING,
-  ToolbarIconButton,
-  UndoRedoButtons
-} from "../ui_primitives";
+import { AssistantToggle, Box, MenuItemPrimitive, ModeSwitch, MOTION, PanelHeader, Popover, SaveStatus, ToolbarIconButton, UndoRedoButtons } from "../ui_primitives";
 import type { SaveStatusValue } from "../ui_primitives";
 import WorkflowForm from "../workflows/WorkflowForm";
 import WorkspaceDocumentBar from "./WorkspaceDocumentBar";
 import { DocumentMoreMenu } from "./documentBarParts";
+import "./WorkflowDocumentBar.css";
 
 type EditorViewMode = "graph" | "chain";
 
@@ -220,15 +208,7 @@ const WorkflowDocumentBar = ({ tab }: WorkflowDocumentBarProps) => {
     <>
       <Box
         style={{ paddingLeft: leftDrawerOffset }}
-        sx={{
-          flexShrink: 0,
-          backgroundColor: "background.paper",
-          borderBottom: 1,
-          borderColor: "divider",
-          transition: leftPanelDragging ? "none" : `padding-left ${MOTION.slow}`,
-          ...reducedMotion({ transition: MOTION.none }),
-          "& > .document-bar": { borderBottom: "none" }
-        }}
+        sx={{ transition: leftPanelDragging ? "none" : `padding-left ${MOTION.slow}` }} className="nt-web-workflow-document-bar-e6684b-sx-1"
       >
         <WorkspaceDocumentBar
           tab={tab}
@@ -359,7 +339,7 @@ const WorkflowDocumentBar = ({ tab }: WorkflowDocumentBarProps) => {
           title={t("i18n-cont-panels-12.left.workflowSettings")}
           onClose={handleCloseSettings}
         />
-        <Box sx={{ p: SPACING.lg }}>
+        <Box className="nt-web-workflow-document-bar-e6684b-sx-2">
           {activeWorkflow && <WorkflowForm workflow={activeWorkflow} />}
         </Box>
       </Popover>

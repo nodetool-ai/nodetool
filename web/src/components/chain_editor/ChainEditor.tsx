@@ -16,7 +16,6 @@ import {
   ToolbarIconButton,
   Box,
   TextInput,
-  ICON_SIZE,
   SPACING
 } from "../ui_primitives";
 import { useChainEditorStore } from "./useChainEditorStore";
@@ -27,6 +26,7 @@ import { NodePickerDialog } from "./NodePickerDialog";
 import { trpcClient } from "../../trpc/client";
 import type { NodeMetadata } from "../../stores/ApiTypes";
 import type { ChainNode } from "./chainTypes";
+import "./ChainEditor.css";
 
 interface ChainEditorProps {
   onSave?: () => void;
@@ -109,11 +109,7 @@ export const ChainEditor: React.FC<ChainEditorProps> = ({ onSave }) => {
         gap={SPACING.sm}
         align="center"
         padding={SPACING.sm}
-        sx={{
-          borderBottom: `1px solid ${theme.vars.palette.divider}`,
-          backgroundColor: theme.vars.palette.background.paper,
-          flexShrink: 0,
-        }}
+        sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.paper }} className="nt-web-chain-editor-bcd4eb-sx-1"
       >
         <TextInput
           size="small"
@@ -122,7 +118,7 @@ export const ChainEditor: React.FC<ChainEditorProps> = ({ onSave }) => {
           onChange={(e) => setWorkflowName(e.target.value)}
           placeholder={t("pass3_0.chainEditor.workflowNamePlaceholder")}
           slotProps={{ input: { disableUnderline: true, sx: { fontWeight: 600, fontSize: theme.fontSizeNormal } } }}
-          sx={{ flex: 1 }}
+          className="nt-web-chain-editor-bcd4eb-sx-2"
         />
         <ToolbarIconButton
           size="small"
@@ -136,7 +132,7 @@ export const ChainEditor: React.FC<ChainEditorProps> = ({ onSave }) => {
       </FlexRow>
 
       {saveError && (
-        <Box sx={{ px: SPACING.sm, pt: SPACING.sm }}>
+        <Box className="nt-web-chain-editor-bcd4eb-sx-3">
           <ErrorBanner
             onDismiss={() => setSaveError(null)}
             onRetry={() => void handleSave()}
@@ -152,20 +148,12 @@ export const ChainEditor: React.FC<ChainEditorProps> = ({ onSave }) => {
       )}
 
       <Box
-        sx={{
-          flex: 1,
-          overflow: "auto",
-          px: { xs: SPACING.sm, sm: SPACING.md },
-          py: SPACING.xs,
-          maxWidth: 600,
-          width: "100%",
-          mx: "auto",
-        }}
+        sx={{ px: { xs: SPACING.sm, sm: SPACING.md }, py: SPACING.xs }} className="nt-web-chain-editor-bcd4eb-sx-4"
       >
         {chain.length === 0 ? (
-          <FlexColumn align="center" justify="center" sx={{ pt: SPACING.xxxl }}>
+          <FlexColumn align="center" justify="center" className="nt-web-chain-editor-bcd4eb-sx-5">
             <EmptyState
-              icon={<AccountTreeOutlinedIcon sx={{ fontSize: 48 }} />}
+              icon={<AccountTreeOutlinedIcon className="nt-web-chain-editor-bcd4eb-sx-6" />}
               title={t("pass3_0.chainEditor.emptyState.title")}
               description={t("pass3_0.chainEditor.emptyState.description")}
             />
@@ -194,7 +182,7 @@ export const ChainEditor: React.FC<ChainEditorProps> = ({ onSave }) => {
               </React.Fragment>
             ))}
             <AddNodeButton onClick={() => showNodePicker(-1)} />
-            <Box sx={{ height: 120 }} />
+            <Box className="nt-web-chain-editor-bcd4eb-sx-7" />
           </FlexColumn>
         )}
       </Box>

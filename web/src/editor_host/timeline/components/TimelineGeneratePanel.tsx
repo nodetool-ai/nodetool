@@ -68,6 +68,7 @@ import {
   STUDIO_VOICE
 } from "../../../studio/curatedModels";
 import { useAlertNotifier } from "../../../hooks/useAlertNotifier";
+import "./TimelineGeneratePanel.css";
 
 const GENERATION_MODES = ["video", "audio", "music"] as const;
 type GenerationMode = (typeof GENERATION_MODES)[number];
@@ -394,7 +395,7 @@ export const TimelineGeneratePanel: React.FC<TimelineGeneratePanelProps> = memo(
       tooltip={
         canSubmit || busy ? undefined : t("timeline.generate.disabledTooltip")
       }
-      sx={{ flexShrink: 0 }}
+      className="nt-web-timeline-generate-panel-443223-sx-1"
     >
       {t("timeline.generate.generate")}
     </EditorButton>

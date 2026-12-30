@@ -1,0 +1,49 @@
+@layer nt.editors {
+  .nt-web-chat-markdown-d1349a-markdown-styles {
+    background-color: transparent !important;
+    width: 100%;
+    min-width: 0;
+    overflow: hidden;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+  }
+  .nt-web-chat-markdown-d1349a-markdown-styles pre {
+    border-radius: var(--nt-radius-lg);
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+    margin-top: 0;
+    max-height: 80vh;
+    overflow: auto;
+  }
+  .nt-web-chat-markdown-d1349a-markdown-styles .katex-display {
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+  .nt-web-chat-markdown-d1349a-markdown-styles .katex {
+    word-break: normal;
+    overflow-wrap: normal;
+  }
+  .nt-web-chat-markdown-d1349a-markdown-styles th, .nt-web-chat-markdown-d1349a-markdown-styles td {
+    word-break: normal;
+    overflow-wrap: break-word;
+  }
+
+  .nt-web-chat-markdown-d1349a-audio-span-css {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--nt-space-md);
+    vertical-align: middle;
+  }
+
+  .nt-web-chat-markdown-d1349a-audio-css {
+    height: 32px;
+  }
+
+  .nt-web-chat-markdown-d1349a-document-thumb-css {
+    display: block;
+    max-width: 100%;
+    max-height: 320px;
+    height: auto;
+    border-radius: var(--nt-radius-md);
+  }
+}

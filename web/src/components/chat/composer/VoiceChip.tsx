@@ -8,14 +8,8 @@ import { useTranslation } from "react-i18next";
 import { RecordVoiceOverIcon } from "@nodetool-ai/ui/icons";
 
 import MediaControlChip from "./MediaControlChip";
-import {
-  Box,
-  ContextMenu,
-  ListSubheader,
-  MenuItemPrimitive,
-  PADDING,
-  TextInput
-} from "../../ui_primitives";
+import { Box, ContextMenu, ListSubheader, MenuItemPrimitive, TextInput } from "../../ui_primitives";
+import "./VoiceChip.css";
 
 interface VoiceChipProps {
   /** The chosen voice: a preset or a typed voice id. Empty for none. */
@@ -97,7 +91,7 @@ function VoiceChipInternal({
             }}
           />
         ))}
-        <Box sx={{ px: PADDING.normal, py: PADDING.compact }}>
+        <Box className="nt-web-voice-chip-28800c-sx-1">
           <TextInput
             size="small"
             compact

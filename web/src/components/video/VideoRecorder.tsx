@@ -20,6 +20,7 @@ import {
   useVideoRecorder
 } from "../../hooks/browser/useVideoRecorder";
 import Select from "../inputs/Select";
+import "./VideoRecorder.css";
 
 interface VideoRecorderViewProps extends VideoRecorderProps {
   /**
@@ -243,10 +244,7 @@ const VideoRecorder = ({
               <Text
                 size="smaller"
                 weight={600}
-                sx={{
-                  margin: `0 0 ${getSpacingPx(SPACING.md)} 0`,
-                  color: theme.vars.palette.text.primary
-                }}
+                sx={{ color: theme.vars.palette.text.primary }} className="nt-web-video-recorder-2e62a5-sx-1"
               >
                 {t("screen_timeline.video.camera")}
               </Text>
@@ -268,13 +266,7 @@ const VideoRecorder = ({
           ) : (
             <Text
               size="small"
-              sx={{
-                fontSize: "var(--fontSizeSmall)",
-                backgroundColor: "var(--palette-warning-main)",
-                color: theme.vars.palette.warning.contrastText,
-                padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.md)}`,
-                borderRadius: BORDER_RADIUS.xs
-              }}
+              sx={{ color: theme.vars.palette.warning.contrastText }} className="nt-web-video-recorder-2e62a5-sx-2"
             >
               {t("screen_timeline.video.noVideoDevices")}
             </Text>
@@ -285,10 +277,7 @@ const VideoRecorder = ({
               <Text
                 size="smaller"
                 weight={600}
-                sx={{
-                  margin: `${getSpacingPx(SPACING.xl)} 0 ${getSpacingPx(SPACING.md)} 0`,
-                  color: theme.vars.palette.text.primary
-                }}
+                sx={{ color: theme.vars.palette.text.primary }} className="nt-web-video-recorder-2e62a5-sx-3"
               >
                 {t("screen_timeline.video.microphone")}
               </Text>

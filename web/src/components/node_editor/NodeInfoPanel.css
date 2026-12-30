@@ -1,0 +1,10 @@
+@layer nt.editors {
+  .nt-web-node-info-panel-9d191c-sx-1 {
+    font-size: var(--nt-font-size-label);
+    font-weight: 500;
+  }
+
+  .nt-web-node-info-panel-9d191c-sx-2 {
+    display: block;
+  }
+}

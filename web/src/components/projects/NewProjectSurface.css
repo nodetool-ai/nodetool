@@ -1,0 +1,13 @@
+@layer nt.editors {
+  .nt-web-new-project-surface-3e2aa9-sx-1 {
+    height: 100%;
+  }
+
+  .nt-web-new-project-surface-3e2aa9-sx-2 {
+    padding: var(--nt-space-xl);
+  }
+
+  .nt-web-new-project-surface-3e2aa9-sx-3 {
+    align-self: flex-start;
+  }
+}

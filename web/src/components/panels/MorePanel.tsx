@@ -20,6 +20,7 @@ import {
   PanelHeader
 } from "../ui_primitives";
 import AppPagesList from "./AppPagesList";
+import "./MorePanel.css";
 
 interface MorePanelProps {
   readonly onSelectView: (view: LeftPanelView) => void;
@@ -86,7 +87,7 @@ const MorePanelCategoryRow = ({
       onClick={handleClick}
     >
       <ChevronRightOutlinedIcon
-        sx={{ ml: "auto", fontSize: ICON_SIZE.sm, color: "text.secondary" }}
+        className="nt-web-more-panel-266664-sx-1"
         aria-hidden
       />
     </ListItemRow>
@@ -139,11 +140,11 @@ const MorePanel: React.FC<MorePanelProps> = ({
       <ScrollArea
         fullHeight
         thin
-        sx={{ flex: 1, minHeight: 0, height: "auto" }}
+        className="nt-web-more-panel-266664-sx-2"
       >
         <FlexColumn
           gap={SPACING.lg}
-          sx={{ pt: SPACING.md, pb: SPACING.md, px: isMobile ? SPACING.xl : 0 }}
+          sx={{ px: isMobile ? SPACING.xl : 0 }} className="nt-web-more-panel-266664-sx-3"
         >
           {filteredGroups.map((group) => (
             <FlexColumn key={group.id}>

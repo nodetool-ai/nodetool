@@ -20,6 +20,7 @@ import {
 import ErrorBanner from "../support/ErrorBanner";
 import { throttle } from "../../utils/lodashAlternatives";
 import AudioControls from "./AudioControls";
+import "./AudioPlayer.css";
 
 type WaveSurferProps = {
   fontSize?: "normal" | "small" | "tiny";
@@ -394,9 +395,9 @@ const AudioPlayer: React.FC<WaveSurferProps> = (incomingProps) => {
       }}
       className={`audio-controls-container${!fitsContainer ? " zoomed" : ""}${
         audioUrl === "" ? " disabled" : ""
-      }`}
+      } nt-web-audio-player-3198ca-sx-1`}
       gap={SPACING.xs}
-      sx={{ width: "100%", minWidth: 0 }}
+     
     >
       {showFilename && filename && (
         <TruncatedText
@@ -424,9 +425,9 @@ const AudioPlayer: React.FC<WaveSurferProps> = (incomingProps) => {
         </ErrorBanner>
       )}
       <Box
-        className="waveform nodrag"
+        className="waveform nodrag nt-web-audio-player-3198ca-sx-2"
         ref={waveFormRef}
-        sx={{ width: "100%", height: waveformHeight, cursor: "pointer" }}
+        sx={{ height: waveformHeight }}
         onClick={(e) => {
           e.stopPropagation();
           const bbox = waveSurferRef.current
@@ -441,14 +442,8 @@ const AudioPlayer: React.FC<WaveSurferProps> = (incomingProps) => {
       />
       <Box
         id={minimapId}
-        className={`minimap${showMinimap ? " visible" : ""}`}
-        sx={{
-          width: "100%",
-          height: showMinimap ? minimapHeight : 0,
-          overflow: "hidden",
-          cursor: "pointer",
-          opacity: showMinimap ? 1 : 0
-        }}
+        className={`minimap${showMinimap ? " visible" : ""} nt-web-audio-player-3198ca-sx-3`}
+        sx={{ height: showMinimap ? minimapHeight : 0, opacity: showMinimap ? 1 : 0 }}
       />
       {(isReady || alwaysShowControls) && (
         <AudioControls

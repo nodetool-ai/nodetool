@@ -73,6 +73,7 @@ import {
   nextAvailableIndex
 } from "../../../utils/modelMenuNavigation";
 import type { ModelPack, UnifiedModel } from "../../../stores/ApiTypes";
+import "./ModelMenuDialogBase.css";
 
 interface ModelMenuBaseProps<TModel extends ModelSelectorModel> {
   open: boolean;
@@ -717,22 +718,11 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
 
   const modelPane = (
     <FlexColumn
-      sx={{
-        flex: 1,
-        minWidth: 0,
-        minHeight: 0
-      }}
+      className="nt-web-model-menu-dialog-base-496d4a-sx-1"
     >
       {modelPacks.length > 0 && (
         <Box
-          sx={{
-            px: SPACING.lg,
-            pt: SPACING.md,
-            maxHeight: 180,
-            overflowY: "auto",
-            flexShrink: 0,
-            borderBottom: `1px solid ${theme.vars.palette.divider}`
-          }}
+          sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-model-menu-dialog-base-496d4a-sx-2"
         >
           {modelPacks.map((pack) => (
             <ModelPackCard
@@ -743,7 +733,7 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
           ))}
         </Box>
       )}
-      <Box sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
+      <Box className="nt-web-model-menu-dialog-base-496d4a-sx-3">
         {selectedInstall && !customView ? (
           selectedInstall.status === "installing" ? (
             <EmptyState
@@ -798,28 +788,20 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
   // Mobile stacks a chip strip above the list; desktop keeps a sidebar. A
   // click in either leaves the Favorites or Recent view for the provider.
   const body = isMobile ? (
-    <FlexColumn sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
+    <FlexColumn className="nt-web-model-menu-dialog-base-496d4a-sx-3">
       <Box
         onClickCapture={handleRailClickCapture}
-        sx={{
-          flexShrink: 0,
-          borderBottom: `1px solid ${theme.vars.palette.divider}`
-        }}
+        sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-model-menu-dialog-base-496d4a-sx-4"
       >
         {providerRail}
       </Box>
       {modelPane}
     </FlexColumn>
   ) : (
-    <FlexRow sx={{ flex: 1, minHeight: 0, overflow: "hidden" }}>
+    <FlexRow className="nt-web-model-menu-dialog-base-496d4a-sx-3">
       <FlexColumn
         onClickCapture={handleRailClickCapture}
-        sx={{
-          width: SIDEBAR_WIDTH,
-          flexShrink: 0,
-          minHeight: 0,
-          borderRight: `1px solid ${theme.vars.palette.divider}`
-        }}
+        sx={{ width: SIDEBAR_WIDTH, borderRight: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-model-menu-dialog-base-496d4a-sx-5"
       >
         {providerRail}
       </FlexColumn>
@@ -869,12 +851,7 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
           gap={SPACING.md}
           align="center"
           justify="space-between"
-          sx={{
-            px: SPACING.lg,
-            py: SPACING.md,
-            flexShrink: 0,
-            borderBottom: `1px solid ${theme.vars.palette.divider}`
-          }}
+          sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-model-menu-dialog-base-496d4a-sx-6"
         >
           <Text weight={500} truncate>
             {dialogTitle}
@@ -892,14 +869,9 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
       <FlexRow
         gap={SPACING.xs}
         align="center"
-        sx={{
-          px: SPACING.lg,
-          py: SPACING.md,
-          borderBottom: `1px solid ${theme.vars.palette.divider}`,
-          flexShrink: 0
-        }}
+        sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-model-menu-dialog-base-496d4a-sx-6"
       >
-        <Box sx={{ flex: 1, minWidth: 0, mr: SPACING.sm }}>
+        <Box className="nt-web-model-menu-dialog-base-496d4a-sx-7">
           <SearchInput
             onSearchChange={handleSearchChange}
             placeholder={dialogSearchPlaceholder}
@@ -928,11 +900,7 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
         <FlexRow
           gap={SPACING.md}
           align="center"
-          sx={{
-            px: SPACING.lg,
-            py: SPACING.sm,
-            borderBottom: `1px solid ${theme.vars.palette.divider}`
-          }}
+          sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-model-menu-dialog-base-496d4a-sx-8"
         >
           {(isLoading || isFetching) && (
             <LoadingSpinner
@@ -964,13 +932,13 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
                 gap={SPACING.xs}
                 align="center"
                 tabIndex={0}
-                sx={{ cursor: "help" }}
+                className="nt-web-model-menu-dialog-base-496d4a-sx-9"
               >
                 <WarningAmberIcon
                   fontSize="small"
-                  sx={{ color: "warning.main" }}
+                  className="nt-web-model-menu-dialog-base-496d4a-sx-10"
                 />
-                <Caption sx={{ color: "warning.main" }}>
+                <Caption className="nt-web-model-menu-dialog-base-496d4a-sx-10">
                   {t("screen_modelMenu.providerFailedToLoad", { count: providerErrors.length })}
                 </Caption>
               </FlexRow>
@@ -981,20 +949,14 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
 
       {showAddKeyRow && (
         <ListItemButton
-          className="model-menu__add-key"
+          className="model-menu__add-key nt-web-model-menu-dialog-base-496d4a-sx-11"
           onClick={() => handleConnectProvider(null)}
-          sx={{
-            flexShrink: 0,
-            gap: SPACING.md,
-            px: SPACING.lg,
-            py: SPACING.sm,
-            borderBottom: `1px solid ${theme.vars.palette.divider}`
-          }}
+          sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }}
         >
-          <KeyIcon fontSize="small" sx={{ color: "primary.main" }} />
-          <FlexColumn sx={{ flex: 1, minWidth: 0 }}>
+          <KeyIcon fontSize="small" className="nt-web-model-menu-dialog-base-496d4a-sx-12" />
+          <FlexColumn className="nt-web-model-menu-dialog-base-496d4a-sx-13">
             <Text weight={500}>{t("screen_modelMenu.addApiKey")}</Text>
-            <Caption sx={{ color: "text.secondary" }}>
+            <Caption className="nt-web-model-menu-dialog-base-496d4a-sx-14">
               {t("screen_modelMenu.addApiKeyDescription")}
             </Caption>
           </FlexColumn>
@@ -1005,14 +967,9 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
       <FlexRow
         justify="space-between"
         align="center"
-        sx={{
-          px: SPACING.lg,
-          py: SPACING.sm,
-          flexShrink: 0,
-          borderTop: `1px solid ${theme.vars.palette.divider}`
-        }}
+        sx={{ borderTop: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-model-menu-dialog-base-496d4a-sx-15"
       >
-        <Caption sx={{ color: "text.secondary" }}>{t("screen_modelMenu.missingProvider")}</Caption>
+        <Caption className="nt-web-model-menu-dialog-base-496d4a-sx-14">{t("screen_modelMenu.missingProvider")}</Caption>
         <EditorButton
           variant="text"
           size="small"

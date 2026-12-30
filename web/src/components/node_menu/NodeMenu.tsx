@@ -34,6 +34,7 @@ import {
 import { useShallow } from "zustand/react/shallow";
 import { COMFY_NODE_PREFIX, COMFY_RUN_MODE } from "@nodetool-ai/protocol";
 import { useNodes } from "../../contexts/NodeContext";
+import "./NodeMenu.css";
 
 const treeStyles = (theme: Theme) =>
   css({
@@ -321,14 +322,8 @@ const NodeMenu = ({ focusSearchInput = false }: NodeMenuProps) => {
   return (
     <FlexColumn
       ref={nodeRef}
-      sx={{
-        width: menuUserSize?.width ?? 980,
-        maxWidth: "calc(100vw - 20px)",
-        minWidth: 0,
-        height: menuUserSize?.height,
-        maxHeight: menuUserSize ? undefined : menuHeight
-      }}
-      className="floating-node-menu"
+      sx={{ width: menuUserSize?.width ?? 980, height: menuUserSize?.height, maxHeight: menuUserSize ? undefined : menuHeight }}
+      className="floating-node-menu nt-web-node-menu-527c84-sx-1"
       css={memoizedStyles}
     >
       <FlexRow
@@ -340,20 +335,14 @@ const NodeMenu = ({ focusSearchInput = false }: NodeMenuProps) => {
         <div className="main-content">
           <FlexColumn
             gap={1}
-            className="search-toolbar"
-            sx={{
-              flexGrow: 0,
-              overflow: "visible",
-              width: "100%",
-              margin: 0,
-              padding: `0 ${getSpacingPx(SPACING.xl)} 0 ${getSpacingPx(SPACING.md)}`
-            }}
+            className="search-toolbar nt-web-node-menu-527c84-sx-2"
+           
           >
             <FlexRow
               gap={1.5}
               align="center"
-              className="search-row"
-              sx={{ marginLeft: `-${getSpacingPx(SPACING.xs)}`, width: "100%" }} // was -3px
+              className="search-row nt-web-node-menu-527c84-sx-3"
+              // was -3px
             >
               <SearchInput
                 focusSearchInput={focusSearchInput}

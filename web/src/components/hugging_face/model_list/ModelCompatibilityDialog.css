@@ -1,0 +1,21 @@
+@layer nt.editors {
+  .nt-web-model-compatibility-dialog-9a993b-sx-1 {
+    align-self: flex-start;
+    color: var(--nt-color-text-secondary);
+    padding-inline: var(--nt-space-xs);
+    padding-block: var(--nt-space-micro);
+    border-radius: var(--nt-radius-xs);
+  }
+
+  .nt-web-model-compatibility-dialog-9a993b-sx-2 {
+    color: var(--nt-color-primary);
+  }
+
+  .nt-web-model-compatibility-dialog-9a993b-sx-3 {
+    margin-bottom: 0;
+  }
+
+  .nt-web-model-compatibility-dialog-9a993b-sx-4 {
+    color: var(--nt-color-text-secondary);
+  }
+}

@@ -1,0 +1,47 @@
+@layer nt.editors {
+  .nt-web-storyboard-beat-sheet-view-a1027d-sx-1 {
+    width: 100%;
+    container-type: inline-size;
+  }
+
+  .nt-web-storyboard-beat-sheet-view-a1027d-sx-2 {
+    overflow: hidden;
+    container-type: inline-size;
+  }
+
+  .nt-web-storyboard-beat-sheet-view-a1027d-sx-3 {
+    padding-inline: var(--nt-space-xl);
+    padding-block: var(--nt-space-xxxl);
+  }
+
+  .nt-web-storyboard-beat-sheet-view-a1027d-sx-4 {
+    position: sticky;
+    top: 0;
+  }
+
+  .nt-web-storyboard-beat-sheet-view-a1027d-sx-5 {
+    min-width: 0;
+  }
+
+  .nt-web-storyboard-beat-sheet-view-a1027d-sx-6 {
+    color: var(--nt-color-primary);
+    font-size: var(--nt-icon-size-lg);
+  }
+
+  .nt-web-storyboard-beat-sheet-view-a1027d-sx-7 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-storyboard-beat-sheet-view-a1027d-sx-8 {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--nt-space-lg);
+    padding: var(--nt-space-xl);
+  }
+
+  .nt-web-storyboard-beat-sheet-view-a1027d-sx-9 {
+    padding: var(--nt-space-md);
+    width: 28rem;
+    max-width: 100%;
+  }
+}

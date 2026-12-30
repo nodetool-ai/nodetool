@@ -1,0 +1,19 @@
+@layer nt.editors {
+  .nt-web-code-node-script-link-76cfb3-sx-1 {
+    padding-inline: var(--nt-space-xs);
+  }
+
+  .nt-web-code-node-script-link-76cfb3-sx-2 {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .nt-web-code-node-script-link-76cfb3-sx-3 {
+    flex: 1 1 96px;
+    min-width: 96px;
+    max-width: 160px;
+  }
+}

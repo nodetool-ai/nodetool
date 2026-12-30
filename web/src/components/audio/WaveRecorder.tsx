@@ -5,13 +5,14 @@ import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 
-import { EditorButton, Text, Box, BORDER_RADIUS, SPACING, getSpacingPx, Z_INDEX } from "../ui_primitives";
+import { EditorButton, Text, Box, BORDER_RADIUS, SPACING, getSpacingPx } from "../ui_primitives";
 import { SettingsInputComponentIcon } from "@nodetool-ai/ui/icons";
 import {
   WaveRecorderProps,
   useWaveRecorder
 } from "../../hooks/browser/useWaveRecorder";
 import Select from "../inputs/Select";
+import "./WaveRecorder.css";
 
 const WaveRecorder = (props: WaveRecorderProps) => {
   const { t } = useTranslation();
@@ -159,10 +160,7 @@ const WaveRecorder = (props: WaveRecorderProps) => {
             <>
               <Text
                 size="smaller"
-                sx={{
-                  margin: `0 0 ${getSpacingPx(SPACING.md)} 0`,
-                  color: "var(--palette-grey-100)"
-                }}
+                sx={{ color: "var(--palette-grey-100)" }} className="nt-web-wave-recorder-9ae450-sx-1"
               >
                 {t("batch2_15.audio.inputDevice")}
               </Text>
@@ -184,16 +182,7 @@ const WaveRecorder = (props: WaveRecorderProps) => {
           ) : (
             <Text
               size="small"
-              sx={{
-                position: "absolute",
-                backgroundColor: "var(--palette-warning-main)",
-                color: "var(--palette-grey-900)",
-                padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.md)}`,
-                borderRadius: BORDER_RADIUS.xs,
-                zIndex: Z_INDEX.overlay,
-                top: "0.5em",
-                left: "0.5em"
-              }}
+              sx={{ color: "var(--palette-grey-900)" }} className="nt-web-wave-recorder-9ae450-sx-2"
             >
               {t("batch2_15.audio.errors.noAudioInputDevices")}
             </Text>

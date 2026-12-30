@@ -22,6 +22,7 @@ import { useTheme } from "@mui/material/styles";
 import { CenterFocusStrongIcon, FilterCenterFocusIcon, LabelOutlinedIcon, AddOutlinedIcon as AddIcon, RemoveIcon, MapIcon } from "@nodetool-ai/ui/icons";
 import { useMiniMapStore } from "../../stores/MiniMapStore";
 import { getShortcutTooltip } from "../../config/shortcuts";
+import "./ViewportStatusIndicator.css";
 
 interface ViewportStatusIndicatorProps {
   visible?: boolean;
@@ -189,7 +190,7 @@ const ViewportStatusIndicator: React.FC<ViewportStatusIndicatorProps> = ({
           title={
             <Box>
               <Box>{getShortcutTooltip("resetZoom")}</Box>
-              <Box sx={{ mt: SPACING.micro, fontSize: "var(--fontSizeSmaller)", opacity: 0.8 }}>
+              <Box className="nt-web-viewport-status-indicator-5b7f45-sx-1">
                 {t("i18n-next32.viewportStatus.clickForZoomPresets")}
               </Box>
             </Box>
@@ -217,12 +218,7 @@ const ViewportStatusIndicator: React.FC<ViewportStatusIndicatorProps> = ({
         />
 
         <Box
-          sx={{
-            width: "1px",
-            height: "16px",
-            backgroundColor: theme.vars.palette.divider,
-            mx: SPACING.micro
-          }}
+          sx={{ backgroundColor: theme.vars.palette.divider }} className="nt-web-viewport-status-indicator-5b7f45-sx-2"
         />
 
         <ToolbarIconButton

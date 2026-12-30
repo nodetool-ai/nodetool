@@ -95,16 +95,9 @@ import {
 } from "./creativeCanvasHost";
 import { isEditableElement } from "../../utils/browser";
 import { getErrorMessage } from "../../utils/errorHandling";
-import {
-  Box,
-  FlexColumn,
-  FlexRow,
-  MOTION,
-  SPACING,
-  Text,
-  reducedMotion
-} from "../ui_primitives";
+import { Box, FlexColumn, FlexRow, MOTION, Text, reducedMotion } from "../ui_primitives";
 import { EditorButton } from "../editor_ui";
+import "./CreativeCanvas.css";
 
 /** Items a note can be pinned to. On a group or a strip it is a loose note. */
 const PINNABLE = new Set<CanvasItem["type"]>([
@@ -1535,12 +1528,7 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
     () =>
       items.length === 0 ? (
         <FlexColumn
-          sx={{
-            alignItems: "center",
-            justifyContent: "center",
-            gap: SPACING.lg,
-            pointerEvents: "none"
-          }}
+          className="nt-web-creative-canvas-47c32f-sx-1"
         >
           <Text size="big" weight={500}>
             Show NodeTool what you mean
@@ -1548,7 +1536,7 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
           <Text size="normal" color="secondary">
             Drop or paste images, double-click to write, or press Enter to generate images.
           </Text>
-          <FlexRow sx={{ gap: SPACING.md, pointerEvents: "auto" }}>
+          <FlexRow className="nt-web-creative-canvas-47c32f-sx-2">
             <EditorButton onClick={() => void sample()} disabled={loadingSample}>
               {loadingSample ? "Loading…" : "Open the Midnight Laundry sample"}
             </EditorButton>

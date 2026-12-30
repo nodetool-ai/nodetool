@@ -1,0 +1,44 @@
+@layer nt.editors {
+  .nt-web-create-surface-6d1eff-sx-1 {
+    overflow: hidden;
+    position: relative;
+  }
+
+  .nt-web-create-surface-6d1eff-sx-2 {
+    padding-inline: var(--nt-space-lg);
+    padding-bottom: var(--nt-space-sm);
+  }
+
+  .nt-web-create-surface-6d1eff-sx-3 {
+    display: inline-flex;
+    align-items: center;
+  }
+  @media (min-width: 900px) {
+    .nt-web-create-surface-6d1eff-sx-3 {
+      display: none;
+    }
+  }
+
+  .nt-web-create-surface-6d1eff-sx-4 {
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    font-family: var(--nt-font-sans);
+    line-height: 1.35;
+    white-space: nowrap;
+  }
+
+  .nt-web-create-surface-6d1eff-sx-5 {
+    margin-left: auto;
+    flex-shrink: 0;
+  }
+
+  .nt-web-create-surface-6d1eff-sx-6 {
+    flex: 1;
+    min-height: 0;
+    padding-inline: var(--nt-space-lg);
+  }
+
+  .nt-web-create-surface-6d1eff-sx-7 {
+    min-width: 0;
+  }
+}

@@ -1,0 +1,20 @@
+@layer nt.editors {
+  .nt-web-namespace-icon-c078ea-badge-styles {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 26px;
+    flex-shrink: 0;
+    border-radius: var(--nt-radius-md);
+    background-color: var(--nt-color-action-hover);
+    border: 1px solid var(--nt-color-divider);
+    transition: background-color var(--nt-motion-medium) ease, border-color var(--nt-motion-fast) ease;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-namespace-icon-c078ea-badge-styles {
+      transition: none;
+    }
+  }
+}

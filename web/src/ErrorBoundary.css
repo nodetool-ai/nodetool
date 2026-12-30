@@ -1,0 +1,8 @@
+@layer nt.editors {
+  .nt-web-error-boundary-93f162-sx-1 {
+    position: absolute;
+    top: 6px;
+    right: 6px;
+    z-index: var(--nt-z-raised);
+  }
+}

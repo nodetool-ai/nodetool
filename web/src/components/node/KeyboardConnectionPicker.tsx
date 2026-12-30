@@ -28,6 +28,7 @@ import {
   VirtualList
 } from "../ui_primitives";
 import type { VirtualListHandle } from "../ui_primitives";
+import "./KeyboardConnectionPicker.css";
 
 type HandleDirection = "source" | "target";
 
@@ -257,7 +258,7 @@ export const KeyboardConnectionPicker = ({
             variant="text"
             color="error"
             onClick={disconnect}
-            sx={{ mr: "auto" }}
+            className="nt-web-keyboard-connection-picker-a1b6cd-sx-1"
           >
             {t("i18n-next36.nodeEditor.keyboardConnectionPicker.disconnectEdges", {
               count: connectedEdgeIds.length
@@ -325,7 +326,7 @@ export const KeyboardConnectionPicker = ({
                     focusOption(filteredOptions.length - 1);
                   }
                 }}
-                sx={{ justifyContent: "flex-start", width: "100%" }}
+                className="nt-web-keyboard-connection-picker-a1b6cd-sx-2"
               >
                 <FlexRow gap={SPACING.sm} align="center">
                   <Text>{option.nodeTitle}</Text>

@@ -1,0 +1,34 @@
+@layer nt.editors {
+  .nt-web-chain-editor-bcd4eb-sx-1 {
+    flex-shrink: 0;
+  }
+
+  .nt-web-chain-editor-bcd4eb-sx-2 {
+    flex: 1;
+  }
+
+  .nt-web-chain-editor-bcd4eb-sx-3 {
+    padding-inline: var(--nt-space-sm);
+    padding-top: var(--nt-space-sm);
+  }
+
+  .nt-web-chain-editor-bcd4eb-sx-4 {
+    flex: 1;
+    overflow: auto;
+    max-width: 600px;
+    width: 100%;
+    margin-inline: auto;
+  }
+
+  .nt-web-chain-editor-bcd4eb-sx-5 {
+    padding-top: var(--nt-space-xxxl);
+  }
+
+  .nt-web-chain-editor-bcd4eb-sx-6 {
+    font-size: calc(var(--nt-icon-size-sm) * 3);
+  }
+
+  .nt-web-chain-editor-bcd4eb-sx-7 {
+    height: 120px;
+  }
+}

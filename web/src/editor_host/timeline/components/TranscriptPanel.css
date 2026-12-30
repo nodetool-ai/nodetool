@@ -1,0 +1,31 @@
+@layer nt.editors {
+  .nt-web-transcript-panel-a40b76-sx-1 {
+    height: 100%;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .nt-web-transcript-panel-a40b76-sx-2 {
+    padding: var(--nt-space-micro);
+    flex: 1;
+    min-height: 0;
+  }
+
+  .nt-web-transcript-panel-a40b76-sx-3 {
+    font-size: var(--nt-icon-size-sm);
+    color: var(--nt-color-primary);
+  }
+
+  .nt-web-transcript-panel-a40b76-sx-4 {
+    letter-spacing: 0.1em;
+  }
+
+  .nt-web-transcript-panel-a40b76-sx-5 {
+    letter-spacing: 0.08em;
+  }
+
+  .nt-web-transcript-panel-a40b76-sx-6 {
+    color: var(--nt-color-text-disabled);
+  }
+}

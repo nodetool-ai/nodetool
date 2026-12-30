@@ -1,0 +1,38 @@
+@layer nt.editors {
+  .nt-web-version-history-panel-d91aba-sx-1 {
+    background-color: var(--nt-color-bg);
+    width: 100%;
+    height: 100%;
+  }
+
+  .nt-web-version-history-panel-d91aba-sx-2 {
+    min-width: 0;
+  }
+
+  .nt-web-version-history-panel-d91aba-sx-3 {
+    font-size: 14px !important;
+    margin-right: var(--nt-space-micro);
+  }
+
+  .nt-web-version-history-panel-d91aba-sx-4 {
+    padding-block: 0;
+  }
+
+  .nt-web-version-history-panel-d91aba-sx-5 {
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+  }
+
+  .nt-web-version-history-panel-d91aba-sx-6 {
+    margin-left: auto;
+  }
+
+  .nt-web-version-history-panel-d91aba-sx-7 {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-version-history-panel-d91aba-sx-8 {
+    color: var(--nt-color-text-secondary);
+    text-align: center;
+  }
+}

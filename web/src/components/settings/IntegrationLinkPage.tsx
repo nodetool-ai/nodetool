@@ -25,6 +25,7 @@ import {
   Text
 } from "../ui_primitives";
 import { trpcClient } from "../../trpc/client";
+import "./IntegrationLinkPage.css";
 
 type LinkProvider = "telegram" | "discord";
 
@@ -73,9 +74,9 @@ const IntegrationLinkPage = () => {
     <FlexColumn
       align="center"
       justify="center"
-      sx={{ width: "100%", height: "100%", p: SPACING.xl }}
+      fullWidth fullHeight padding={SPACING.xl}
     >
-      <Card variant="outlined" padding="comfortable" sx={{ maxWidth: 480 }}>
+      <Card variant="outlined" padding="comfortable" className="nt-web-integration-link-page-b0931e-sx-1">
         <FlexColumn gap={SPACING.lg}>
           {describe.isLoading && !expired && (
             <LoadingSpinner

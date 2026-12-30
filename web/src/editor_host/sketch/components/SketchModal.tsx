@@ -31,26 +31,8 @@ import {
 import type { SketchTool } from "@nodetool-ai/sketch-editor/model";
 import { SKETCH_Z_INDEX, settingRowChildrenSx } from "@nodetool-ai/sketch-editor/controls";
 import { displayCombo } from "@nodetool-ai/sketch-editor/controls";
-import {
-  Caption,
-  FlexColumn,
-  FlexRow,
-  TabGroup,
-  TabPanel,
-  Text,
-  Box,
-  BORDER_RADIUS,
-  SPACING,
-  getSpacingPx,
-  ContextMenu,
-  MenuItemPrimitive,
-  Slider,
-  DeleteButton,
-  ICON_SIZE,
-  ToolbarDivider,
-  ToolbarIconButton,
-  CloseButton
-} from "../../../components/ui_primitives";
+import { Caption, FlexColumn, FlexRow, TabGroup, TabPanel, Text, Box, SPACING, getSpacingPx, ContextMenu, MenuItemPrimitive, Slider, DeleteButton, ICON_SIZE, ToolbarDivider, ToolbarIconButton, CloseButton } from "../../../components/ui_primitives";
+import "./SketchModal.css";
 
 function isPressureSketchTool(tool: SketchTool): boolean {
   return tool === "brush" || tool === "pencil" || tool === "eraser";
@@ -241,19 +223,17 @@ const SketchModal: React.FC<SketchModalProps> = ({
       tabIndex={-1}
     >
       <Box className="sketch-modal-header">
-        <Text sx={{ fontWeight: 500, mr: "auto" }}>
+        <Text className="nt-web-sketch-modal-9cb297-sx-1">
           {title ?? t("i18n-next4.sketch.imageEditor")}
         </Text>
 
         {isPressureSketchTool(activeTool) ? (
           <FlexRow
-            className="sketch-modal-pen-inline"
+            className="sketch-modal-pen-inline nt-web-sketch-modal-9cb297-sx-2"
             align="center"
             wrap
             gap={1}
-            sx={{
-              rowGap: getSpacingPx(SPACING.xs)
-            }}
+           
           >
             <ToolbarIconButton
               icon={<DrawOutlinedIcon />}
@@ -270,22 +250,14 @@ const SketchModal: React.FC<SketchModalProps> = ({
               aria-expanded={headerPenPressureOn}
               aria-controls="sketch-modal-pen-pressure-panel"
               nodrag={false}
-              sx={{ flexShrink: 0 }}
+              className="nt-web-sketch-modal-9cb297-sx-3"
             />
             {headerPenPressureOn ? (
               <FlexRow
                 id="sketch-modal-pen-pressure-panel"
                 align="center"
                 wrap
-                sx={{
-                  columnGap: 8,
-                  rowGap: 4,
-                  py: 0.5,
-                  pl: 1,
-                  ml: 0.5,
-                  borderLeft: `1px solid ${theme.vars.palette.divider}`,
-                  minWidth: 0
-                }}
+                sx={{ borderLeft: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-sketch-modal-9cb297-sx-4"
               >
                 <PenPressureSettingsPanel
                   settings={penPressure}
@@ -298,7 +270,7 @@ const SketchModal: React.FC<SketchModalProps> = ({
           </FlexRow>
         ) : null}
 
-        <FlexRow align="center" sx={{ gap: getSpacingPx(SPACING.micro) }}>
+        <FlexRow align="center" className="nt-web-sketch-modal-9cb297-sx-5">
           <ToolbarIconButton
             icon={<UndoIcon />}
             tooltip={t("i18n-next4.sketch.undo")}
@@ -354,7 +326,7 @@ const SketchModal: React.FC<SketchModalProps> = ({
               />
             ))}
             {(symmetryMode === "radial" || symmetryMode === "mandala") && (
-              <Box sx={{ px: SPACING.lg, py: SPACING.md }}>
+              <Box className="nt-web-sketch-modal-9cb297-sx-6">
                 <Caption color="secondary">
                   {t("i18n-next4.sketch.symmetry.rays", { count: symmetryRays })}
                 </Caption>
@@ -366,7 +338,7 @@ const SketchModal: React.FC<SketchModalProps> = ({
                   marks
                   size="small"
                   onChange={(_, v) => setSymmetryRays(v as number)}
-                  sx={{ mt: 0.5 }}
+                  className="nt-web-sketch-modal-9cb297-sx-7"
                 />
               </Box>
             )}
@@ -376,7 +348,7 @@ const SketchModal: React.FC<SketchModalProps> = ({
 
           {confirmDiscard ? (
             <>
-              <Caption sx={{ color: "warning.main", whiteSpace: "nowrap" }}>
+              <Caption className="nt-web-sketch-modal-9cb297-sx-8">
                 {t("i18n-next4.sketch.discardChangesQuestion")}
               </Caption>
               <DeleteButton
@@ -384,7 +356,7 @@ const SketchModal: React.FC<SketchModalProps> = ({
                 tooltip={t("i18n-next4.sketch.discardChanges")}
                 ariaLabel={t("i18n-next4.sketch.confirmDiscard")}
                 onClick={() => { editorRef.current?.discardToInitial(); onClose(); }}
-                sx={{ color: "error.main", "--nt-icon-size": "var(--nt-icon-size-sm)", "& .MuiSvgIcon-root, & .nt-icon": { fontSize: ICON_SIZE.sm } }}
+                sx={{ "& .MuiSvgIcon-root, & .nt-icon": { fontSize: ICON_SIZE.sm } }} className="nt-web-sketch-modal-9cb297-sx-9"
               />
               <ToolbarIconButton
                 icon={<CloseIcon />}
@@ -424,13 +396,8 @@ const SketchModal: React.FC<SketchModalProps> = ({
         </FlexRow>
       </Box>
       <FlexColumn
-        className="sketch-modal-body"
-        sx={{
-          flex: 1,
-          position: "relative",
-          minHeight: 0,
-          overflow: "hidden"
-        }}
+        className="sketch-modal-body nt-web-sketch-modal-9cb297-sx-10"
+       
       >
         <SketchEditor
           ref={editorRef}
@@ -446,12 +413,7 @@ const SketchModal: React.FC<SketchModalProps> = ({
             <Box
               aria-hidden
               onClick={() => setShortcutsPaneOpen(false)}
-              sx={{
-                position: "absolute",
-                inset: 0,
-                zIndex: SKETCH_Z_INDEX.overlay,
-                backgroundColor: `rgb(${theme.vars.palette.common.blackChannel} / 0.45)`
-              }}
+              sx={{ zIndex: SKETCH_Z_INDEX.overlay, backgroundColor: `rgb(${theme.vars.palette.common.blackChannel} / 0.45)` }} className="nt-web-sketch-modal-9cb297-sx-11"
             />
             <FlexColumn
               component="section"
@@ -459,34 +421,15 @@ const SketchModal: React.FC<SketchModalProps> = ({
               aria-modal="true"
               aria-labelledby="sketch-shortcuts-heading"
               onClick={(e) => e.stopPropagation()}
-              sx={{
-                position: "absolute",
-                top: "max(48px, 9vh)",
-                left: "50%",
-                transform: "translateX(-50%)",
-                width: "min(920px, calc(100% - 24px))",
-                height: "80vh",
-                maxHeight: "80vh",
-                zIndex: SKETCH_Z_INDEX.popover,
-                borderRadius: BORDER_RADIUS.xs,
-                border: `1px solid ${theme.vars.palette.divider}`,
-                backgroundColor: theme.vars.palette.background.paper,
-                boxShadow: theme.shadows[12],
-                overflow: "hidden"
-              }}
+              sx={{ zIndex: SKETCH_Z_INDEX.popover, border: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.paper, boxShadow: theme.shadows[12] }} className="nt-web-sketch-modal-9cb297-sx-12"
             >
               <FlexRow
                 align="center"
                 justify="space-between"
                 gap={1}
-                sx={{
-                  px: getSpacingPx(SPACING.sm),
-                  py: getSpacingPx(SPACING.xs),
-                  borderBottom: `1px solid ${theme.vars.palette.divider}`,
-                  flexShrink: 0
-                }}
+                sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-sketch-modal-9cb297-sx-13"
               >
-                <Text id="sketch-shortcuts-heading" sx={{ fontWeight: 600 }}>
+                <Text id="sketch-shortcuts-heading" className="nt-web-sketch-modal-9cb297-sx-14">
                   {t("i18n-next4.sketch.keyboardShortcuts")}
                 </Text>
                 <CloseButton
@@ -496,11 +439,7 @@ const SketchModal: React.FC<SketchModalProps> = ({
                 />
               </FlexRow>
               <FlexColumn
-                sx={{
-                  flex: 1,
-                  minHeight: 0,
-                  overflow: "hidden"
-                }}
+                className="nt-web-sketch-modal-9cb297-sx-15"
               >
                 <TabGroup
                   aria-label={t("i18n-next4.sketch.imageEditorShortcuts")}
@@ -514,34 +453,15 @@ const SketchModal: React.FC<SketchModalProps> = ({
                   }
                   size="small"
                   fullWidth
-                  sx={{
-                    flexShrink: 0,
-                    px: getSpacingPx(SPACING.sm),
-                    pt: getSpacingPx(SPACING.xs),
-                    borderBottom: `1px solid ${theme.vars.palette.divider}`
-                  }}
+                  sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-sketch-modal-9cb297-sx-16"
                 />
                 <FlexColumn
-                  sx={{
-                    flex: 1,
-                    minHeight: 0,
-                    overflow: "hidden",
-                    px: getSpacingPx(SPACING.sm),
-                    pb: getSpacingPx(SPACING.sm),
-                    pt: getSpacingPx(SPACING.xs)
-                  }}
+                  className="nt-web-sketch-modal-9cb297-sx-17"
                 >
                   <TabPanel
                     value="shortcuts"
                     activeValue={shortcutsSubTab}
-                    sx={{
-                      flex: 1,
-                      minHeight: 0,
-                      display: "flex",
-                      flexDirection: "column",
-                      overflow: "hidden",
-                      py: 0
-                    }}
+                    className="nt-web-sketch-modal-9cb297-sx-18"
                   >
                     <ShortcutsSearchableList
                       shortcuts={SKETCH_KEYBOARD_SHORTCUTS}
@@ -553,12 +473,7 @@ const SketchModal: React.FC<SketchModalProps> = ({
                   <TabPanel
                     value="keyboard"
                     activeValue={shortcutsSubTab}
-                    sx={{
-                      flex: 1,
-                      minHeight: 0,
-                      overflow: "auto",
-                      py: 0
-                    }}
+                    className="nt-web-sketch-modal-9cb297-sx-19"
                   >
                     <KeyboardShortcutsView
                       shortcuts={SKETCH_KEYBOARD_SHORTCUTS}

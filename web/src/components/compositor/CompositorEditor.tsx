@@ -37,6 +37,7 @@ import CompositorEditorCanvas, {
 import LayerTransformFields from "./LayerTransformFields";
 import type { BitmapMap } from "./useLayerBitmaps";
 import { defaultTransform, type CompositorEditorLayer } from "./types";
+import "./CompositorEditor.css";
 
 export interface CompositorEditorProps {
   canvasWidth: number;
@@ -324,7 +325,7 @@ const CompositorEditorInner: React.FC<CompositorEditorProps> = ({
         {selectedTransform ? (
           <FlexColumn gap={0.5}>
             <FlexRow justify="space-between" align="center">
-              <Text sx={{ fontWeight: 500 }}>{t("screen_sketch.compositor.selectedLayer")}</Text>
+              <Text className="nt-web-compositor-editor-4fd204-sx-1">{t("screen_sketch.compositor.selectedLayer")}</Text>
               <StateIconButton
                 icon={<RestartAltIcon fontSize="small" />}
                 onClick={handleResetTransform}
