@@ -13,3 +13,71 @@
     left: 0.5em;
   }
 }
+
+@layer nt.editors {
+  .nt-web-wave-recorder-9ae450-styles {
+    background: var(--nt-color-surface);
+    min-height: 50px;
+    margin-top: var(--nt-space-md);
+  }
+  .nt-web-wave-recorder-9ae450-styles button {
+    font-size: var(--nt-font-size-label);
+    border: 0;
+    padding: var(--nt-space-micro);
+    margin: var(--nt-space-md);
+    color: var(--nt-color-primary);
+  }
+  .nt-web-wave-recorder-9ae450-styles button.device-button {
+    float: right;
+    margin-top: var(--nt-space-xs);
+  }
+  .nt-web-wave-recorder-9ae450-styles button.play-pause-button {
+    min-width: 4em;
+  }
+  .nt-web-wave-recorder-9ae450-styles .audio-device-list {
+    position: relative;
+    max-width: 200px;
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text);
+  }
+  .nt-web-wave-recorder-9ae450-styles .device-select {
+    margin-top: var(--nt-space-md);
+  }
+  .nt-web-wave-recorder-9ae450-styles .device-select .select-container {
+    width: 100%;
+  }
+  .nt-web-wave-recorder-9ae450-styles .device-select .custom-select {
+    background-color: var(--nt-color-action-selected);
+    color: var(--nt-color-text);
+    border-radius: var(--nt-radius-sm);
+    border: 1px solid var(--nt-color-scroll-hover);
+  }
+  .nt-web-wave-recorder-9ae450-styles .device-select .select-header {
+    padding: var(--nt-space-sm) var(--nt-space-xxl) var(--nt-space-sm) var(--nt-space-md);
+  }
+  .nt-web-wave-recorder-9ae450-styles .device-select.disabled {
+    opacity: 0.5;
+    pointer-events: none;
+  }
+  .nt-web-wave-recorder-9ae450-styles .toggle-on {
+    width: 10px;
+    height: 10px;
+    opacity: 1;
+  }
+  .nt-web-wave-recorder-9ae450-styles .toggle-off {
+    width: 10px;
+    height: 10px;
+    opacity: 0.6;
+  }
+  .nt-web-wave-recorder-9ae450-styles button.recording {
+    background-color: var(--nt-color-error);
+    margin-left: var(--nt-space-md);
+    color: var(--nt-color-bg);
+    min-width: 33px;
+  }
+  .nt-web-wave-recorder-9ae450-styles .error {
+    color: var(--nt-color-error);
+    font-size: var(--nt-font-size-caption);
+    line-height: 1.1em;
+  }
+}

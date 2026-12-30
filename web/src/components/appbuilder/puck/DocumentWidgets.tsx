@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Display widgets for the two editor documents a workflow can emit: a sketch
  * (an image document with layers) and a timeline (a sequence of tracks and

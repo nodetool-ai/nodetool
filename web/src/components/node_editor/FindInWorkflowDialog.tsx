@@ -1,27 +1,10 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { memo, useEffect, useMemo, useRef, useCallback } from "react";
+import { memo, useEffect, useRef, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { useGlobalCombo } from "../../stores/KeyPressedStore";
 
-import {
-  Text,
-  Caption,
-  Box,
-  ListGroup,
-  BORDER_RADIUS,
-  MOTION,
-  SPACING,
-  getSpacingPx,
-  ListItemRow,
-  Tooltip,
-  EmptyState,
-  SearchInput
-} from "../ui_primitives";
+import { Text, Caption, Box, ListGroup, ListItemRow, Tooltip, EmptyState, SearchInput } from "../ui_primitives";
 import { SearchIcon, ArrowUpwardIcon, ArrowDownwardIcon } from "@nodetool-ai/ui/icons";
-import { CloseButton, SHADOW } from "../ui_primitives";
+import { CloseButton } from "../ui_primitives";
 import { useFindInWorkflow } from "../../hooks/useFindInWorkflow";
 import "./FindInWorkflowDialog.css";
 
@@ -33,117 +16,6 @@ const RESULT_BUTTON_SX = {
   borderColor: "divider"
 } as const;
 
-const styles = (theme: Theme) =>
-  css({
-    "&.find-dialog-container": {
-      position: "fixed",
-      top: "60px",
-      right: "20px",
-      width: "300px",
-      maxHeight: "400px",
-      zIndex: theme.zIndex.floatingPanel,
-      display: "flex",
-      flexDirection: "column",
-      backgroundColor: theme.vars.palette.background.paper,
-      borderRadius: BORDER_RADIUS.xl,
-      boxShadow: SHADOW(theme).lg,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      animation: `fadeIn ${MOTION.fast} forwards`,
-      overflow: "hidden"
-    },
-    "@keyframes fadeIn": {
-      "0%": { opacity: 0, transform: "translateY(-10px)" },
-      "100%": { opacity: 1, transform: "translateY(0)" }
-    },
-    "& .find-header": {
-      display: "flex",
-      alignItems: "center",
-      padding: `${getSpacingPx(SPACING.lg)} ${getSpacingPx(SPACING.xl)}`,
-      borderBottom: `1px solid ${theme.vars.palette.divider}`,
-      backgroundColor: theme.vars.palette.action.hover
-    },
-    "& .find-search": {
-      flex: 1,
-      position: "relative"
-    },
-    "& .results-count": {
-      padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.xl)}`,
-      fontSize: "var(--fontSizeSmall)",
-      color: theme.vars.palette.text.secondary,
-      backgroundColor: theme.vars.palette.action.hover,
-      borderBottom: `1px solid ${theme.vars.palette.divider}`
-    },
-    "& .results-list": {
-      flex: 1,
-      overflowY: "auto",
-      padding: 0,
-      margin: 0,
-      listStyle: "none"
-    },
-    "& .result-item": {
-      padding: 0,
-      margin: 0
-    },
-    "& .result-name": {
-      fontSize: "var(--fontSizeNormal)",
-      color: theme.vars.palette.text.primary,
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap"
-    },
-    "& .result-type": {
-      fontSize: "var(--fontSizeSmaller)",
-      color: theme.vars.palette.text.secondary,
-      marginLeft: getSpacingPx(SPACING.md),
-      maxWidth: "100px",
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap"
-    },
-    "& .result-main": {
-      flex: 1,
-      minWidth: 0
-    },
-    "& .result-heading": {
-      display: "flex",
-      alignItems: "center"
-    },
-    "& .result-snippet": {
-      display: "block",
-      marginTop: getSpacingPx(SPACING.xs),
-      color: theme.vars.palette.text.secondary,
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap"
-    },
-    "& .navigation-buttons": {
-      display: "flex",
-      gap: getSpacingPx(SPACING.xs),
-      marginLeft: getSpacingPx(SPACING.md)
-    },
-    "& .nav-button": {
-      padding: getSpacingPx(SPACING.xs),
-      minWidth: "28px",
-      height: "28px",
-      border: `1px solid ${theme.vars.palette.divider}`,
-      borderRadius: BORDER_RADIUS.sm,
-      backgroundColor: theme.vars.palette.background.default,
-      color: theme.vars.palette.text.secondary,
-      cursor: "pointer",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      "&:hover": {
-        backgroundColor: theme.vars.palette.action.hover,
-        color: theme.vars.palette.text.primary
-      },
-      "&:disabled": {
-        opacity: 0.5,
-        cursor: "not-allowed"
-      }
-    }
-  });
-
 interface FindInWorkflowDialogProps {
   workflowId: string;
 }
@@ -151,8 +23,6 @@ interface FindInWorkflowDialogProps {
 const FindInWorkflowDialog: React.FC<FindInWorkflowDialogProps> = memo(
   ({ workflowId: _workflowId }: FindInWorkflowDialogProps) => {
     const { t } = useTranslation();
-    const theme = useTheme();
-    const cssStyles = useMemo(() => styles(theme), [theme]);
     const inputRef = useRef<HTMLInputElement>(null);
     const listRef = useRef<HTMLUListElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
@@ -250,8 +120,8 @@ const FindInWorkflowDialog: React.FC<FindInWorkflowDialogProps> = memo(
     return (
       <Box
         ref={containerRef}
-        className="find-dialog-container"
-        css={cssStyles}
+        className="find-dialog-container nt-web-find-in-workflow-dialog-b366f5-styles"
+       
       >
         <Box className="find-header">
           <Box className="find-search">

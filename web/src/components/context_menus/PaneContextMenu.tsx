@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import { useTranslation } from "react-i18next";
 import React, { useCallback, useState } from "react";
 import { useReactFlow } from "@xyflow/react";

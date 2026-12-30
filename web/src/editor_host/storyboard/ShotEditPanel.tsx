@@ -35,7 +35,6 @@ import { ArrowDropDownIcon, ChevronLeftIcon, ChevronRightIcon, DeleteOutlinedIco
 
 import {
   Box,
-  Button,
   Card,
   Caption,
   Chip,
@@ -1342,7 +1341,7 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
         })}
         actions={
           <>
-            <Button
+            <EditorButton
               variant="text"
               color="error"
               onClick={handleDiscardInvalidLeave}
@@ -1350,13 +1349,13 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
               {t("screens4_16.shotEditPanel.invalidDuration.discard", {
                 defaultValue: "Discard changes"
               })}
-            </Button>
-            <Button
+            </EditorButton>
+            <EditorButton
               variant="contained"
               onClick={handleCancelInvalidLeave}
             >
               {t("screens4_16.shotEditPanel.keepEditing")}
-            </Button>
+            </EditorButton>
           </>
         }
       >
@@ -1384,7 +1383,7 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
         title={t("screens4_16.shotEditPanel.conflicts.title")}
         actions={
           <>
-            <Button
+            <EditorButton
               variant="text"
               color="inherit"
               onClick={() => {
@@ -1400,20 +1399,20 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
               }}
             >
               {t("screens4_16.shotEditPanel.keepEditing")}
-            </Button>
-            <Button
+            </EditorButton>
+            <EditorButton
               variant="text"
               color="inherit"
               onClick={() => resolveSaveConflicts("current")}
             >
               {t("screens4_16.shotEditPanel.conflicts.useCurrent")}
-            </Button>
-            <Button
+            </EditorButton>
+            <EditorButton
               variant="contained"
               onClick={() => resolveSaveConflicts("mine")}
             >
               {t("screens4_16.shotEditPanel.conflicts.keepMine")}
-            </Button>
+            </EditorButton>
           </>
         }
       >

@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Scene list for a bound storyboard: reorder or remove shots and write the
  * document back through the resource envelope.

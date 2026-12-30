@@ -152,7 +152,11 @@ jest.mock("../../ui_primitives/PageLayout", () => ({
     <div>{children}</div>
   )
 }));
-jest.mock("@mui/material/useMediaQuery", () => () => false);
+jest.mock("../../../hooks/useMediaQuery", () => ({
+  __esModule: true,
+  default: () => false,
+  useMediaQuery: () => false
+}));
 jest.mock("@tanstack/react-virtual", () => ({
   useVirtualizer: ({ count }: { count: number }) => ({
     getTotalSize: () => count * 100,

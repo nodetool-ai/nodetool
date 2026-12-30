@@ -7,3 +7,20 @@
     margin-bottom: var(--nt-space-sm);
   }
 }
+
+@layer nt.editors {
+  .nt-web-dashboard-example-games-a9867c-styles {
+    padding-top: var(--nt-space-xxl);
+    padding-bottom: var(--nt-space-xxxl);
+  }
+  .nt-web-dashboard-example-games-a9867c-styles .game-card {
+    min-width: 0;
+    overflow: hidden;
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-md);
+    background: var(--nt-color-surface);
+  }
+  .nt-web-dashboard-example-games-a9867c-styles .game-poster {
+    background: var(--nt-color-bg);
+  }
+}

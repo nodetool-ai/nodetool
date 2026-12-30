@@ -47,3 +47,13 @@
     border-radius: var(--nt-radius-md);
   }
 }
+
+@layer nt.editors {
+  .nt-web-chat-markdown-d1349a-video-css {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    border-radius: var(--nt-radius-md);
+    background-color: var(--nt-color-bg);
+  }
+}

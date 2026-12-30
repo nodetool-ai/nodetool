@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Standalone entry for the app-builder preview page (marketing screenshots).
  * Renders one shipped example app with seeded demo values — no backend, no

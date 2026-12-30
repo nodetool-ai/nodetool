@@ -1,111 +1,9 @@
-/** @jsxImportSource @emotion/react */
-import React, { useMemo } from "react";
+import React from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { Text, Box, BORDER_RADIUS, MOTION, reducedMotion, getSpacingPx, SPACING, EYEBROW } from "../ui_primitives";
+import { Text, Box } from "../ui_primitives";
 import { TaskUpdate } from "../../stores/ApiTypes";
 import StepView from "./StepView";
-
-const styles = (theme: Theme) =>
-  css({
-    "@keyframes aiColorShift": {
-      "0%": { color: theme.vars.palette.info.main },
-      "25%": { color: theme.vars.palette.secondary.main },
-      "50%": { color: theme.vars.palette.info.light },
-      "75%": { color: theme.vars.palette.primary.light },
-      "100%": { color: theme.vars.palette.info.main }
-    },
-
-    ".task-update-container": {
-      marginBottom: getSpacingPx(SPACING.lg),
-      padding: getSpacingPx(SPACING.xl),
-      borderRadius: BORDER_RADIUS.lg,
-      backgroundColor: theme.vars.palette.background.default,
-      border: `1px solid ${theme.vars.palette.primary.dark}`,
-      borderLeft: `3px solid ${theme.vars.palette.primary.main}`
-    },
-
-    ".task-header": {
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.lg),
-      marginBottom: getSpacingPx(SPACING.lg)
-    },
-
-    ".task-animated-heading": {
-      animation: `aiColorShift ${MOTION.pulse} infinite`,
-      ...reducedMotion({ animation: "none" }),
-      ...EYEBROW,
-      flex: 1
-    },
-
-    ".task-event-badge": {
-      display: "inline-flex",
-      alignItems: "center",
-      padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.md)}`,
-      borderRadius: BORDER_RADIUS.xl,
-      fontSize: "var(--fontSizeSmaller)",
-      fontWeight: 600,
-      textTransform: "uppercase",
-      letterSpacing: "0.3px",
-      backgroundColor: theme.vars.palette.primary.dark,
-      color: theme.vars.palette.primary.light,
-      border: `1px solid ${theme.vars.palette.primary.main}`
-    },
-
-    ".task-content": {
-      display: "flex",
-      flexDirection: "column",
-      gap: getSpacingPx(SPACING.md)
-    },
-
-    ".task-title": {
-      fontWeight: 600,
-      fontSize: "var(--fontSizeNormal)",
-      lineHeight: "1.4",
-      color: theme.vars.palette.grey[100],
-      marginBottom: getSpacingPx(SPACING.xs)
-    },
-
-    ".task-description": {
-      fontSize: "var(--fontSizeSmall)",
-      lineHeight: "1.5",
-      color: theme.vars.palette.grey[400],
-      paddingLeft: getSpacingPx(SPACING.md),
-      borderLeft: `2px solid ${theme.vars.palette.divider}`
-    },
-
-    ".step-wrapper": {
-      marginTop: getSpacingPx(SPACING.lg),
-      paddingTop: getSpacingPx(SPACING.lg),
-      borderTop: `1px solid ${theme.vars.palette.divider}`
-    },
-
-    ".steps-section": {
-      marginTop: getSpacingPx(SPACING.lg),
-      paddingTop: getSpacingPx(SPACING.lg),
-      borderTop: `1px solid ${theme.vars.palette.divider}`,
-      display: "flex",
-      flexDirection: "column",
-      gap: getSpacingPx(SPACING.lg)
-    },
-
-    ".steps-header": {
-      ...EYEBROW,
-      color: theme.vars.palette.grey[500],
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.md),
-      "&::after": {
-        content: '""',
-        flex: 1,
-        height: "1px",
-        backgroundColor: theme.vars.palette.background.paper
-      }
-    }
-  });
+import "./TaskUpdateDisplay.css";
 
 interface TaskUpdateDisplayProps {
   taskUpdate: TaskUpdate;
@@ -143,8 +41,6 @@ const TaskUpdateDisplay: React.FC<TaskUpdateDisplayProps> = ({
   taskUpdate
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   const task = taskUpdate.task;
   const currentStep = taskUpdate.step;
   const currentStepInPlan =
@@ -156,7 +52,7 @@ const TaskUpdateDisplay: React.FC<TaskUpdateDisplayProps> = ({
         : step.instructions === currentStep.instructions
     );
   return (
-    <div className="task-update-container noscroll" css={cssStyles}>
+    <div className="task-update-container noscroll nt-web-task-update-display-9d1a14-styles">
       <div className="task-header">
         <Text className="task-animated-heading">
           {t("i18n-next61.taskUpdate.agentTask")}

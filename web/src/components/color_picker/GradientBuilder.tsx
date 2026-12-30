@@ -1,75 +1,13 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import React, { useState, useCallback, useMemo, memo, useRef, useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { AddOutlinedIcon as AddIcon, ContentCopyIcon, CheckIcon } from "@nodetool-ai/ui/icons";
-import {
-  Caption,
-  DeleteButton,
-  EditorButton,
-  FlexColumn,
-  FlexRow,
-  NodeSlider,
-  NumberField,
-  TextInput,
-  ToggleGroup,
-  ToggleOption,
-  Tooltip, BORDER_RADIUS, SPACING, Z_INDEX, getSpacingPx } from "../ui_primitives";
+import { Caption, DeleteButton, EditorButton, FlexColumn, FlexRow, NodeSlider, NumberField, TextInput, ToggleGroup, ToggleOption, Tooltip, SPACING, getSpacingPx } from "../ui_primitives";
 import {
   GradientValue,
   GradientStop,
   gradientToCss
 } from "../../stores/ColorPickerStore";
 import "./GradientBuilder.css";
-
-const styles = (theme: Theme) =>
-  css({
-    ".gradient-preview": {
-      width: "100%",
-      height: "60px",
-      borderRadius: BORDER_RADIUS.lg,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      position: "relative",
-      overflow: "hidden"
-    },
-    ".stops-container": {
-      position: "relative",
-      width: "100%",
-      height: "24px",
-      backgroundColor: theme.vars.palette.background.paper,
-      borderRadius: BORDER_RADIUS.sm,
-      marginTop: getSpacingPx(SPACING.md)
-    },
-    ".stop-marker": {
-      position: "absolute",
-      width: "16px",
-      height: "24px",
-      transform: "translateX(-50%)",
-      cursor: "pointer",
-      borderRadius: BORDER_RADIUS.xs,
-      border: `2px solid white`,
-      boxShadow: "0 0 0 1px rgba(0,0,0,0.3)",
-      "&:hover": {
-        zIndex: Z_INDEX.dropdown
-      },
-      "&.selected": {
-        borderColor: theme.vars.palette.primary.main,
-        zIndex: Z_INDEX.dropdown
-      }
-    },
-    ".css-output": {
-      marginTop: getSpacingPx(SPACING.lg),
-      padding: getSpacingPx(SPACING.md),
-      backgroundColor: theme.vars.palette.background.default,
-      borderRadius: BORDER_RADIUS.sm,
-      fontSize: "var(--fontSizeSmaller)",
-      fontFamily: "var(--fontFamily2)",
-      wordBreak: "break-all",
-      color: theme.vars.palette.grey[300]
-    }
-  });
 
 interface GradientBuilderProps {
   gradient: GradientValue;
@@ -92,8 +30,6 @@ const GradientBuilder: React.FC<GradientBuilderProps> = React.memo(({
   currentColor
 }) => {
   const { t, i18n } = useTranslation();
-  const theme = useTheme();
-  const builderStyles = useMemo(() => styles(theme), [theme]);
   const [selectedStopIndex, setSelectedStopIndex] = useState<number | null>(0);
   const [copied, setCopied] = useState(false);
   const copiedTimeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(
@@ -306,7 +242,7 @@ const GradientBuilder: React.FC<GradientBuilderProps> = React.memo(({
     selectedStopIndex !== null ? gradient.stops[selectedStopIndex] : null;
 
   return (
-    <FlexColumn css={builderStyles} gap={1.5}>
+    <FlexColumn className="nt-web-gradient-builder-30b33e-styles" gap={1.5}>
       <div className="gradient-preview" style={{ background: cssOutput }} />
 
       <ToggleGroup

@@ -2,7 +2,7 @@
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import { useMediaQuery } from "@mui/material";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { AddOutlinedIcon, ArrowBackOutlinedIcon, ChevronRightOutlinedIcon, ExpandMoreOutlinedIcon, FullscreenOutlinedIcon, HomeOutlinedIcon, MenuOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -698,30 +698,6 @@ const mobileLauncherBarStyles = (theme: Theme, hasHeader: boolean) =>
     gap: getSpacingPx(SPACING.xs)
   });
 
-const mobileLauncherStyles = (theme: Theme) =>
-  css({
-    backgroundColor: theme.vars.palette.background.paper,
-    color: theme.vars.palette.text.primary,
-    border: `1px solid ${theme.vars.palette.divider}`,
-    boxShadow: SHADOW(theme).sm,
-    padding: getSpacingPx(SPACING.md),
-    borderRadius: BORDER_RADIUS.md,
-    "&:hover": {
-      backgroundColor: theme.vars.palette.action.hover
-    },
-    "& svg": {
-      fontSize: "var(--fontSizeBig)",
-      "--nt-icon-size": "var(--fontSizeBig)"
-    },
-    "&.active": {
-      backgroundColor: theme.vars.palette.primary.main,
-      color: theme.vars.palette.primary.contrastText,
-      "&:hover": {
-        backgroundColor: theme.vars.palette.primary.dark
-      }
-    }
-  });
-
 const MOBILE_ROW_SX = {
   minHeight: CONTROL.height.xl,
   borderRadius: BORDER_RADIUS.sm,
@@ -1145,8 +1121,8 @@ const MobilePanelLeft: React.FC<{
       {!hideLauncher && (
         <div css={mobileLauncherBarStyles(theme, hasHeader)}>
           <ToolbarIconButton
-            className={`panel-left-mobile-launcher ${isVisible ? "active" : ""}`}
-            css={mobileLauncherStyles(theme)}
+            className={`panel-left-mobile-launcher ${isVisible ? "active" : ""} nt-web-panel-left-cc0218-mobile-launcher-styles`}
+           
             onClick={isVisible ? onClose : onOpen}
             ariaLabel={
               isVisible

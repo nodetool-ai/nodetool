@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Plays a storyboard an operation produced as one cut: clips in shot order,
  * held stills where a shot has no clip yet. The cards view is

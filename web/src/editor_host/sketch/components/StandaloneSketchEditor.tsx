@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useGlobalCombo } from "../../../stores/KeyPressedStore";
 import { FileDownloadOutlinedIcon, LayersOutlinedIcon, FileUploadOutlinedIcon, SaveOutlinedIcon, AddPhotoAlternateOutlinedIcon } from "@nodetool-ai/ui/icons";
 
-import { ConflictBanner, EditorButton, EditorMenuItem, EmptyState, FlexColumn, ListItemIcon, ListItemText, LoadingSpinner } from "../../../components/ui_primitives";
+import { ConflictBanner, EditorButton, EmptyState, FlexColumn, LoadingSpinner, MenuItemPrimitive } from "../../../components/ui_primitives";
 import type { DocumentBarRender } from "../../../components/ui_primitives";
 import { useDocumentConflicts } from "../../../hooks/useDocumentConflicts";
 import SketchEditor, { type SketchEditorHandle } from "./SketchEditor";
@@ -177,75 +177,58 @@ const StandaloneSketchEditorBody: React.FC<StandaloneSketchEditorProps> = memo(
     // anchored to its own menu item, so it leaves the menu open and closes
     // both once a folder is chosen.
     const documentMenuItems = (close: () => void) => [
-      <EditorMenuItem
+      <MenuItemPrimitive
         key="save"
+        icon={<SaveOutlinedIcon fontSize="small" />}
+        label={saving ? t("i18n-next52.sketch.document.saving") : t("i18n-next52.sketch.document.save")}
         onClick={() => {
           close();
           handleSave();
         }}
         disabled={saving}
         data-testid="sketch-save-document"
-      >
-        <ListItemIcon>
-          <SaveOutlinedIcon fontSize="small" />
-        </ListItemIcon>
-        <ListItemText>{saving ? t("i18n-next52.sketch.document.saving") : t("i18n-next52.sketch.document.save")}</ListItemText>
-      </EditorMenuItem>,
-      <EditorMenuItem
+      />,
+      <MenuItemPrimitive
         key="save-as-asset"
+        icon={<AddPhotoAlternateOutlinedIcon fontSize="small" />}
+        label={savingAsAsset ? t("i18n-next52.sketch.document.saving") : t("i18n-next52.sketch.document.saveAsAsset")}
         onClick={(e) => {
           closeMenuRef.current = close;
           setSaveAsAssetAnchor(e.currentTarget);
         }}
         disabled={savingAsAsset}
         data-testid="sketch-save-as-asset"
-      >
-        <ListItemIcon>
-          <AddPhotoAlternateOutlinedIcon fontSize="small" />
-        </ListItemIcon>
-        <ListItemText>
-          {savingAsAsset ? t("i18n-next52.sketch.document.saving") : t("i18n-next52.sketch.document.saveAsAsset")}
-        </ListItemText>
-      </EditorMenuItem>,
-      <EditorMenuItem
+      />,
+      <MenuItemPrimitive
         key="export-png"
+        icon={<FileDownloadOutlinedIcon fontSize="small" />}
+        label={t("i18n-next52.sketch.document.exportPng")}
         onClick={() => {
           close();
           handleExportPng();
         }}
         data-testid="sketch-export-png"
-      >
-        <ListItemIcon>
-          <FileDownloadOutlinedIcon fontSize="small" />
-        </ListItemIcon>
-        <ListItemText>{t("i18n-next52.sketch.document.exportPng")}</ListItemText>
-      </EditorMenuItem>,
-      <EditorMenuItem
+      />,
+      <MenuItemPrimitive
         key="export-psd"
+        icon={<LayersOutlinedIcon fontSize="small" />}
+        label={t("i18n-next52.sketch.document.exportPsd")}
         onClick={() => {
           close();
           editorRef.current?.exportPsd();
         }}
         data-testid="sketch-export-psd"
-      >
-        <ListItemIcon>
-          <LayersOutlinedIcon fontSize="small" />
-        </ListItemIcon>
-        <ListItemText>{t("i18n-next52.sketch.document.exportPsd")}</ListItemText>
-      </EditorMenuItem>,
-      <EditorMenuItem
+      />,
+      <MenuItemPrimitive
         key="import-psd"
+        icon={<FileUploadOutlinedIcon fontSize="small" />}
+        label={t("i18n-next52.sketch.document.importPsd")}
         onClick={() => {
           close();
           editorRef.current?.importPsd();
         }}
         data-testid="sketch-import-psd"
-      >
-        <ListItemIcon>
-          <FileUploadOutlinedIcon fontSize="small" />
-        </ListItemIcon>
-        <ListItemText>{t("i18n-next52.sketch.document.importPsd")}</ListItemText>
-      </EditorMenuItem>
+      />
     ].filter((item) => !hiddenMenuKeys.has(String(item.key)));
 
     if (!documentQuery.data) {

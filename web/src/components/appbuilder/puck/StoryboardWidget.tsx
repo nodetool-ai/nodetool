@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Shows a storyboard an operation produced as shot cards, read only, with a
  * link to the full editor. {@link StoryboardPreviewWidget} plays the board.

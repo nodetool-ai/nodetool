@@ -1,6 +1,4 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { Text, TextLink, Tooltip, ToolbarIconButton, Card, Popover, FlexColumn, FlexRow, MOTION, Z_INDEX, SPACING, getSpacingPx, VirtualList, SHADOW, EYEBROW } from "../ui_primitives";
+import { Text, TextLink, Tooltip, ToolbarIconButton, Card, Popover, FlexColumn, FlexRow, VirtualList } from "../ui_primitives";
 import type { VirtualListHandle } from "../ui_primitives";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
@@ -53,164 +51,6 @@ const SEVERITY_COLORS = (theme: Theme) => ({
     border: `${theme.vars.palette.info.main}33` 
   }
 });
-
-const tableStyles = (theme: Theme) =>
-  css({
-    height: "100%",
-    width: "100%",
-    position: "relative",
-
-    ".table": {
-      flex: 1,
-      minHeight: 0,
-      borderRadius: theme.rounded.md,
-      overflow: "hidden",
-      backgroundColor: theme.vars.palette.background.paper,
-      border: `1px solid ${theme.vars.palette.divider}`
-    },
-
-    ".header": {
-      display: "grid",
-      gridTemplateColumns: "1fr 60px",
-      gap: 8,
-      alignItems: "center",
-      height: 32,
-      backgroundColor: theme.vars.palette.background.default,
-      borderBottom: `1px solid ${theme.vars.palette.divider}`,
-      padding: `0 ${getSpacingPx(SPACING.lg)}`,
-      ...EYEBROW,
-      color: theme.vars.palette.grey[400],
-    },
-
-    ".row": {
-      display: "grid",
-      gridTemplateColumns: "1fr 60px",
-      gap: 8,
-      alignItems: "center",
-      height: 36,
-      padding: `0 ${getSpacingPx(SPACING.lg)}`,
-      borderBottom: `1px solid ${theme.vars.palette.divider}`,
-      backgroundColor: "transparent",
-      transition: MOTION.background,
-      cursor: "pointer",
-      borderLeft: "3px solid transparent",
-      "&:hover": {
-        backgroundColor: theme.vars.palette.action.hover
-      },
-      "&:active": {
-        backgroundColor: theme.vars.palette.action.selected
-      },
-      "&.expanded": {
-        alignItems: "flex-start",
-        paddingTop: 8,
-        paddingBottom: 8
-      },
-      // Hide copy button by default, show on hover
-      "& .copy-btn": {
-        opacity: 0,
-        transition: MOTION.opacity
-      },
-      "&:hover .copy-btn, &:focus-within .copy-btn": {
-        opacity: 1
-      },
-    },
-
-    ".row-error": {
-      backgroundColor: `${theme.vars.palette.error.main}0a`,
-      "&:hover": {
-        backgroundColor: `${theme.vars.palette.error.main}14`
-      }
-    },
-
-    ".row-warning": {
-      backgroundColor: `${theme.vars.palette.warning.main}0a`,
-      "&:hover": {
-        backgroundColor: `${theme.vars.palette.warning.main}14`
-      }
-    },
-
-    ".cell": {
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap",
-      fontSize: "var(--fontSizeSmall)",
-      color: theme.vars.palette.text.primary
-    },
-
-    ".cell.actions": {
-      justifyContent: "flex-end",
-      whiteSpace: "normal",
-      gap: 4
-    },
-
-    ".content": {
-      fontFamily: theme.fontFamily2,
-      color: theme.vars.palette.grey[300],
-      cursor: "default"
-    },
-
-    ".execution-context": {
-      color: theme.vars.palette.text.secondary,
-      marginRight: getSpacingPx(SPACING.md),
-      whiteSpace: "nowrap"
-    },
-
-    ".context-separator": {
-      color: theme.vars.palette.text.disabled,
-      margin: `0 ${getSpacingPx(SPACING.xs)}`
-    },
-
-    ".node-link": {
-      fontFamily: "inherit",
-      fontSize: "inherit",
-      lineHeight: "inherit"
-    },
-
-    ".content.expanded": {
-      whiteSpace: "normal",
-      overflow: "visible",
-      textOverflow: "clip",
-      lineHeight: "1.35"
-    },
-
-    ".timestamp": {
-      fontFamily: theme.fontFamily2,
-      fontSize: "var(--fontSizeSmaller)",
-      color: theme.vars.palette.grey[500],
-      opacity: 1,
-      fontVariantNumeric: "tabular-nums"
-    },
-
-    ".empty": {
-      height: "100%",
-      color: theme.vars.palette.grey[500],
-      fontSize: "var(--fontSizeNormal)"
-    },
-
-    ".scroll-to-bottom": {
-      position: "absolute",
-      bottom: 16,
-      right: 16,
-      zIndex: Z_INDEX.dropdown,
-      backgroundColor: theme.vars.palette.background.paper,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      boxShadow: SHADOW(theme).md,
-      "&:hover": {
-        backgroundColor: theme.vars.palette.action.hover
-      }
-    },
-
-    ".list-container": {
-      flex: 1,
-      minHeight: 0
-    },
-
-    // Hover-revealed row details are unreachable on touch — show them.
-    "@media (hover: none)": {
-      ".row .copy-btn": { opacity: 1 },
-      ".timestamp": { opacity: 1 }
-    }
-  });
 
 type RowItemProps = {
   row: LogRow;
@@ -408,7 +248,6 @@ export const LogsTable: React.FC<LogsTableProps> = ({
 }) => {
   const { t } = useTranslation();
   const theme = useTheme();
-  const styles = useMemo(() => tableStyles(theme), [theme]);
   const listRef = useRef<VirtualListHandle>(null);
   const [isAtBottom, setIsAtBottom] = useState(true);
   const [showScrollButton, setShowScrollButton] = useState(false);
@@ -540,7 +379,7 @@ export const LogsTable: React.FC<LogsTableProps> = ({
   );
 
   return (
-    <FlexColumn css={styles} style={height ? { height } : undefined} fullWidth>
+    <FlexColumn className="nt-web-logs-table-03a603-table-styles" style={height ? { height } : undefined} fullWidth>
       <Card variant="outlined" className="table nt-web-logs-table-03a603-sx-5">
         <FlexColumn fullWidth fullHeight className="nt-web-logs-table-03a603-sx-6">
           <div className="header" style={{ gridTemplateColumns: columns }}>

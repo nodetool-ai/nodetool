@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Editor toolbar control for arming a workflow's trigger nodes.
  *

@@ -20,3 +20,49 @@
     padding-inline: var(--nt-space-xs);
   }
 }
+
+@layer nt.editors {
+  .nt-web-gradient-builder-30b33e-styles .gradient-preview {
+    width: 100%;
+    height: 60px;
+    border-radius: var(--nt-radius-lg);
+    border: 1px solid var(--nt-color-divider);
+    position: relative;
+    overflow: hidden;
+  }
+  .nt-web-gradient-builder-30b33e-styles .stops-container {
+    position: relative;
+    width: 100%;
+    height: 24px;
+    background-color: var(--nt-color-surface);
+    border-radius: var(--nt-radius-sm);
+    margin-top: var(--nt-space-md);
+  }
+  .nt-web-gradient-builder-30b33e-styles .stop-marker {
+    position: absolute;
+    width: 16px;
+    height: 24px;
+    transform: translateX(-50%);
+    cursor: pointer;
+    border-radius: var(--nt-radius-xs);
+    border: 2px solid var(--nt-color-primary-contrast);
+    box-shadow: 0 0 0 1px var(--nt-color-scrim-soft);
+  }
+  .nt-web-gradient-builder-30b33e-styles .stop-marker:hover {
+    z-index: var(--nt-z-dropdown);
+  }
+  .nt-web-gradient-builder-30b33e-styles .stop-marker.selected {
+    border-color: var(--nt-color-primary);
+    z-index: var(--nt-z-dropdown);
+  }
+  .nt-web-gradient-builder-30b33e-styles .css-output {
+    margin-top: var(--nt-space-lg);
+    padding: var(--nt-space-md);
+    background-color: var(--nt-color-bg);
+    border-radius: var(--nt-radius-sm);
+    font-size: var(--nt-font-size-caption);
+    font-family: var(--nt-font-mono);
+    word-break: break-all;
+    color: var(--nt-color-text-secondary);
+  }
+}

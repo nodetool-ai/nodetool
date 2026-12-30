@@ -26,8 +26,9 @@ const boardTab = {
   title: "Board"
 };
 
-jest.mock("@mui/material", () => ({
-  ...jest.requireActual("@mui/material"),
+jest.mock("../../../hooks/useMediaQuery", () => ({
+  __esModule: true,
+  default: () => mockMobile,
   useMediaQuery: () => mockMobile
 }));
 

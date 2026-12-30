@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import React from "react";
 import { useTranslation } from "react-i18next";
 import { parseChoiceCardOptions, type ChoiceCardOption } from "@nodetool-ai/app-runtime";

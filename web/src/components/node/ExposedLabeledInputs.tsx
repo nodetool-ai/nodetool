@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Labeled input rows for user-promoted `exposedInputsLabeled` properties.
  * Renders handle + label + property editors at the bottom of the node body

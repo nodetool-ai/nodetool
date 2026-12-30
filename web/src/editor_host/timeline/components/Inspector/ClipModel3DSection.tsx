@@ -46,7 +46,7 @@ import { useModel3DViewRequestStore } from "../../../../stores/Model3DViewReques
 import { useModel3DCameraDragStore } from "@nodetool-ai/timeline-editor/stores";
 import ErrorBanner from "../../../../components/support/ErrorBanner";
 import {
-  Button,
+  EditorButton,
   ButtonSpinner,
   Caption,
   Chip,
@@ -340,7 +340,7 @@ export const ClipModel3DSection: React.FC<ClipModel3DSectionProps> = memo(
                 <Tooltip
                   title={t("pass3_25.timeline.inspector.model3d.editSetHelp")}
                 >
-                  <Button
+                  <EditorButton
                     size="small"
                     variant="outlined"
                     startIcon={<EditOutlinedIcon />}
@@ -348,12 +348,12 @@ export const ClipModel3DSection: React.FC<ClipModel3DSectionProps> = memo(
                     data-testid="model3d-edit-set"
                   >
                     {t("pass3_25.timeline.inspector.model3d.editSet")}
-                  </Button>
+                  </EditorButton>
                 </Tooltip>
                 <Tooltip
                   title={t("pass3_25.timeline.inspector.model3d.addModelHelp")}
                 >
-                  <Button
+                  <EditorButton
                     size="small"
                     variant="outlined"
                     startIcon={<AddBoxOutlinedIcon />}
@@ -361,7 +361,7 @@ export const ClipModel3DSection: React.FC<ClipModel3DSectionProps> = memo(
                     data-testid="model3d-add-model"
                   >
                     {t("pass3_25.timeline.inspector.model3d.addModel")}
-                  </Button>
+                  </EditorButton>
                 </Tooltip>
               </FlexRow>
             )}
@@ -393,7 +393,7 @@ export const ClipModel3DSection: React.FC<ClipModel3DSectionProps> = memo(
                     }
                   >
                     <span>
-                      <Button
+                      <EditorButton
                         size="small"
                         variant="outlined"
                         startIcon={<DiamondOutlinedIcon />}
@@ -402,10 +402,10 @@ export const ClipModel3DSection: React.FC<ClipModel3DSectionProps> = memo(
                         data-testid="model3d-key-camera"
                       >
                         {t("pass3_25.timeline.inspector.model3d.keyCamera")}
-                      </Button>
+                      </EditorButton>
                     </span>
                   </Tooltip>
-                  <Button
+                  <EditorButton
                     size="small"
                     variant="outlined"
                     startIcon={<VideocamOutlinedIcon />}
@@ -414,7 +414,7 @@ export const ClipModel3DSection: React.FC<ClipModel3DSectionProps> = memo(
                     data-testid="model3d-camera-move"
                   >
                     {t("pass3_25.timeline.inspector.model3d.cameraMove")}
-                  </Button>
+                  </EditorButton>
                 </FlexRow>
                 <InspectorToggleRow
                   label={t("pass3_25.timeline.inspector.model3d.cameraDrag")}
@@ -524,7 +524,7 @@ export const ClipModel3DSection: React.FC<ClipModel3DSectionProps> = memo(
 
             <InspectorRow label={t("pass3_25.timeline.inspector.model3d.bake")}>
               <FlexColumn gap={SPACING.xs}>
-                <Button
+                <EditorButton
                   size="small"
                   variant="outlined"
                   onClick={baking ? bake.cancel : handleBake}
@@ -539,7 +539,7 @@ export const ClipModel3DSection: React.FC<ClipModel3DSectionProps> = memo(
                           bake.state.progress
                         )
                     : t("pass3_25.timeline.inspector.model3d.bakeWithBlender")}
-                </Button>
+                </EditorButton>
                 {stale && (
                   <Chip
                     compact

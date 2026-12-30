@@ -2,7 +2,7 @@
 // Full-page settings (formerly a Dialog).
 import React, { memo, useMemo, useState, useCallback, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { useMediaQuery } from "@mui/material";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useColorScheme, useTheme } from "@mui/material/styles";
 import { WarningIcon, ContentCopyIcon } from "@nodetool-ai/ui/icons";
 import { useSettingsStore } from "../../stores/SettingsStore";

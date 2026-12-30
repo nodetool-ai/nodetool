@@ -1,24 +1,7 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import {
-  Text,
-  Tooltip,
-  FlexRow,
-  FlexColumn,
-  EditorButton,
-  Box,
-  EditorMenu,
-  EditorMenuItem,
-  MenuItemPrimitive,
-  BORDER_RADIUS,
-  SPACING,
-  getSpacingPx
-} from "../ui_primitives";
+import { Text, Tooltip, FlexRow, FlexColumn, EditorButton, Box, EditorMenu, EditorMenuItem, MenuItemPrimitive } from "../ui_primitives";
 import { AddOutlinedIcon as AddIcon, DeleteOutlineIcon as DeleteIcon, FolderOpenIcon } from "@nodetool-ai/ui/icons";
 import { DeleteButton, ColorSwatch } from "../ui_primitives";
 import {
@@ -27,62 +10,6 @@ import {
   ColorPalette
 } from "../../stores/ColorPickerStore";
 import "./SwatchPanel.css";
-
-const styles = (theme: Theme) =>
-  css({
-    "&": {
-      gap: getSpacingPx(SPACING.xl)
-    },
-    ".section": {
-      gap: getSpacingPx(SPACING.md)
-    },
-    ".section-header": {
-      alignItems: "center",
-      justifyContent: "space-between"
-    },
-    ".section-title": {
-      fontSize: "var(--fontSizeSmall)",
-      fontWeight: 500,
-      color: theme.vars.palette.text.primary,
-      textTransform: "uppercase"
-    },
-    ".color-grid": {
-      gap: getSpacingPx(SPACING.xs)
-    },
-    ".add-swatch-button": {
-      width: "24px",
-      height: "24px",
-      borderRadius: BORDER_RADIUS.sm,
-      border: `1px dashed ${theme.vars.palette.grey[600]}`,
-      cursor: "pointer",
-      color: theme.vars.palette.grey[500],
-      "&:hover": {
-        borderColor: theme.vars.palette.primary.main,
-        color: theme.vars.palette.primary.main
-      }
-    },
-    ".palette-section": {
-      gap: getSpacingPx(SPACING.md),
-      padding: getSpacingPx(SPACING.md),
-      backgroundColor: theme.vars.palette.background.default,
-      borderRadius: BORDER_RADIUS.md
-    },
-    ".palette-header": {
-      alignItems: "center",
-      justifyContent: "space-between"
-    },
-    ".palette-name": {
-      fontSize: "var(--fontSizeSmaller)",
-      fontWeight: 400,
-      color: theme.vars.palette.grey[400]
-    },
-    ".empty-message": {
-      fontSize: "var(--fontSizeSmaller)",
-      color: theme.vars.palette.grey[600],
-      fontStyle: "italic",
-      padding: getSpacingPx(SPACING.md)
-    }
-  });
 
 interface SwatchPanelProps {
   currentColor: string;
@@ -94,8 +21,6 @@ const SwatchPanel: React.FC<SwatchPanelProps> = ({
   onColorSelect
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const swatchStyles = useMemo(() => styles(theme), [theme]);
   const [presetsMenuAnchor, setPresetsMenuAnchor] = useState<HTMLElement | null>(null);
   const [swatchMenuAnchor, setSwatchMenuAnchor] = useState<{
     element: HTMLElement;
@@ -202,7 +127,7 @@ const SwatchPanel: React.FC<SwatchPanelProps> = ({
   );
 
   return (
-    <FlexColumn css={swatchStyles} gap={2}>
+    <FlexColumn className="nt-web-swatch-panel-f9f4ec-styles" gap={2}>
       <FlexColumn className="section" gap={1} fullWidth>
         <FlexRow className="section-header" align="center" justify="space-between" fullWidth>
           <Text className="section-title">{t("i18n-cont-color-07.swatches.recent")}</Text>

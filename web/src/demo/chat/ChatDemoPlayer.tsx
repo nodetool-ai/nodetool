@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * ChatDemoPlayer — renders the real `ChatView` chat panel for a chat cast at
  * a given time. Sibling to `../DemoPlayer.tsx` (the graph-editor player):

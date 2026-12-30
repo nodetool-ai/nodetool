@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * AssistantDock — the editor assistant panel, replayed from a chat cast track.
  *

@@ -1,0 +1,33 @@
+@layer nt.editors {
+  .nt-web-text-property-b7c924-styles .text {
+    outline: none;
+    background-color: var(--nt-color-surface);
+    border: none;
+    border-radius: 0;
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    line-height: 1.2;
+  }
+  .nt-web-text-property-b7c924-styles .container {
+    position: relative;
+  }
+  .nt-web-text-property-b7c924-styles .button-expand {
+    position: absolute;
+    z-index: 0;
+    top: -6px;
+    right: 0px;
+    cursor: pointer;
+    width: 1em;
+    height: 1em;
+    font-size: 1em;
+    padding: 0;
+    border: none;
+    color: var(--nt-color-text);
+    background-color: var(--nt-color-scroll-hover);
+    font-weight: 600;
+  }
+  .nt-web-text-property-b7c924-styles .button-expand:hover {
+    color: var(--nt-color-primary);
+    background-color: var(--nt-color-scroll-hover);
+  }
+}

@@ -1,9 +1,74 @@
 @layer nt.editors {
   .nt-web-floating-tool-bar-0d564e-sx-1 {
     position: absolute;
-    top: -var(--nt-space-micro);
-    right: -var(--nt-space-micro);
+    top: calc(-1 * var(--nt-space-micro));
+    right: calc(-1 * var(--nt-space-micro));
     border: 2px solid;
-    border-color: grey.900;
+    border-color: var(--nt-color-bg);
+  }
+}
+
+@layer nt.editors {
+  .nt-web-floating-tool-bar-0d564e-dock-layer-styles {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 20px;
+    z-index: var(--nt-z-overlay);
+    display: flex;
+    justify-content: center;
+    pointer-events: none;
+  }
+
+  .nt-web-floating-tool-bar-0d564e-action-styles {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--nt-space-md);
+  }
+  .nt-web-floating-tool-bar-0d564e-action-styles .composer-tools, .nt-web-floating-tool-bar-0d564e-action-styles .composer-run-group {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--nt-space-xs);
+    min-width: 0;
+  }
+  .nt-web-floating-tool-bar-0d564e-action-styles .composer-run {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    border: none;
+    cursor: pointer;
+    border-radius: var(--nt-radius-pill);
+    transition: background-color var(--nt-motion-medium) ease, color var(--nt-motion-fast) ease;
+    position: relative;
+    min-width: 36px;
+    height: 36px;
+    padding: 0 var(--nt-space-lg);
+    gap: var(--nt-space-xs);
+    background-color: var(--nt-color-primary);
+    color: var(--nt-color-primary-contrast);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-floating-tool-bar-0d564e-action-styles .composer-run {
+      transition: none;
+    }
+  }
+  .nt-web-floating-tool-bar-0d564e-action-styles .composer-run:focus-visible {
+    outline: 2px solid var(--nt-color-primary);
+    outline-offset: 2px;
+  }
+  .nt-web-floating-tool-bar-0d564e-action-styles .composer-run svg {
+    font-size: var(--nt-font-size-title);
+    --nt-icon-size: var(--nt-font-size-title);
+  }
+  .nt-web-floating-tool-bar-0d564e-action-styles .composer-run:hover {
+    background-color: var(--nt-color-primary);
+  }
+  .nt-web-floating-tool-bar-0d564e-action-styles .composer-run.running {
+    background-color: var(--nt-color-surface);
+    color: var(--nt-color-text);
+  }
+  .nt-web-floating-tool-bar-0d564e-action-styles .composer-stop:hover {
+    color: var(--nt-color-warning);
   }
 }

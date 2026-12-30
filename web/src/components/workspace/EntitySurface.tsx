@@ -13,7 +13,7 @@ import React, {
   useState
 } from "react";
 import { useTranslation } from "react-i18next";
-import useMediaQuery from "@mui/material/useMediaQuery";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useTheme } from "@mui/material/styles";
 import { ArrowBackOutlinedIcon, AutoAwesomeOutlinedIcon, DeleteOutlineIcon, EditOutlinedIcon, FileUploadOutlinedIcon, KeyboardArrowDownIcon, PhotoLibraryOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { AssistantToggle, Box, Caption, Card, ConfirmDialog, EditorButton, EditorMenu, EmptyState, FieldError, FlexColumn, FlexRow, LoadingSpinner, MenuItemPrimitive, MOTION, PANEL_HEADER_HEIGHT, ResponsiveImage, SaveStatus, ScrollArea, SPACING, TabGroup, Text, Tooltip } from "../ui_primitives";

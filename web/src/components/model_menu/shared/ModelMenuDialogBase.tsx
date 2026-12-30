@@ -4,7 +4,7 @@ import React, { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { isProduction } from "../../../lib/env";
 import type { PopoverOrigin } from "@mui/material";
-import { useMediaQuery } from "@mui/material";
+import { useMediaQuery } from "../../../hooks/useMediaQuery";
 import {
   Tooltip,
   Caption,

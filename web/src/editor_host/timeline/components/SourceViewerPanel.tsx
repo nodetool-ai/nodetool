@@ -13,7 +13,7 @@ import { usePanelStore } from "../../../stores/PanelStore";
 import { useTimelineStoreApi } from "../TimelineStore";
 import { useTimelineUIStore, useTimelineUIStoreApi } from "../TimelineUIStore";
 import { useTimelinePlaybackStoreApi } from "../TimelinePlaybackStore";
-import { AudioPlayback, Button, Caption, FlexColumn, FlexRow, ResponsiveImage, ShortcutHint, SPACING, Text, Tooltip, TruncatedText, VideoPlayer } from "../../../components/ui_primitives";
+import { AudioPlayback, Caption, EditorButton, FlexColumn, FlexRow, ResponsiveImage, ShortcutHint, SPACING, Text, Tooltip, TruncatedText, VideoPlayer } from "../../../components/ui_primitives";
 import { InspectorPillInput, InspectorRow, parseSeconds } from "@nodetool-ai/timeline-editor/inspector";
 import {
   assetMediaType,
@@ -176,9 +176,9 @@ export const SourceViewerPanel: React.FC = memo(() => {
             />
             {mediaType === "video" && (
               <Tooltip title={<ShortcutHint shortcut={["I"]} />}>
-                <Button size="small" variant="text" onClick={() => markSource("in")} aria-keyshortcuts="I">
+                <EditorButton size="small" variant="text" onClick={() => markSource("in")} aria-keyshortcuts="I">
                   {t("timeline.source.markIn")}
-                </Button>
+                </EditorButton>
               </Tooltip>
             )}
           </FlexRow>
@@ -199,9 +199,9 @@ export const SourceViewerPanel: React.FC = memo(() => {
             />
             {mediaType === "video" && (
               <Tooltip title={<ShortcutHint shortcut={["O"]} />}>
-                <Button size="small" variant="text" onClick={() => markSource("out")} aria-keyshortcuts="O">
+                <EditorButton size="small" variant="text" onClick={() => markSource("out")} aria-keyshortcuts="O">
                   {t("timeline.source.markOut")}
-                </Button>
+                </EditorButton>
               </Tooltip>
             )}
           </FlexRow>
@@ -212,19 +212,19 @@ export const SourceViewerPanel: React.FC = memo(() => {
 
         <FlexRow gap={SPACING.sm} wrap>
           <Tooltip title={<ShortcutHint shortcut={keys("sourceAppend")} />}>
-            <Button size="small" variant="outlined" startIcon={<PlaylistAddOutlinedIcon />} onClick={() => run("append")} disabled={!mediaType}>
+            <EditorButton size="small" variant="outlined" startIcon={<PlaylistAddOutlinedIcon />} onClick={() => run("append")} disabled={!mediaType}>
               {t("timeline.source.append")}
-            </Button>
+            </EditorButton>
           </Tooltip>
           <Tooltip title={<ShortcutHint shortcut={keys("sourceInsert")} />}>
-            <Button size="small" variant="outlined" startIcon={<KeyboardTabOutlinedIcon />} onClick={() => run("insert")} disabled={!mediaType}>
+            <EditorButton size="small" variant="outlined" startIcon={<KeyboardTabOutlinedIcon />} onClick={() => run("insert")} disabled={!mediaType}>
               {t("timeline.source.insert")}
-            </Button>
+            </EditorButton>
           </Tooltip>
           <Tooltip title={<ShortcutHint shortcut={keys("sourceOverwrite")} />}>
-            <Button size="small" variant="outlined" startIcon={<FlipToFrontOutlinedIcon />} onClick={() => run("overwrite")} disabled={!mediaType}>
+            <EditorButton size="small" variant="outlined" startIcon={<FlipToFrontOutlinedIcon />} onClick={() => run("overwrite")} disabled={!mediaType}>
               {t("timeline.source.overwrite")}
-            </Button>
+            </EditorButton>
           </Tooltip>
         </FlexRow>
       </FlexColumn>

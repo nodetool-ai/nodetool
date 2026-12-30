@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Inline Storyboard / Video Plan card inside the Studio Make thread.
  *

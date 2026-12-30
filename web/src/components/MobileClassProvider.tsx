@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect } from 'react';
-import { useMediaQuery } from '@mui/material';
+import { useMediaQuery } from "../hooks/useMediaQuery";
 import { useTheme } from '@mui/material/styles';
 
 interface MobileClassProviderProps {

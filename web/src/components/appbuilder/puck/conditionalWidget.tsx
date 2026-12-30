@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Applies the app layer's three declarative logic props — `visibleWhen`,
  * `disabledWhen`, and `format` — to any widget, in one place.

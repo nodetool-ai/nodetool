@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Plots a bound array or dataframe.
  *

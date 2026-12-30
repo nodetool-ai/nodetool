@@ -31,7 +31,7 @@ import { useBlockoutLink } from "../../hooks/useBlockoutLink";
 import { useModel3DAssetRevision } from "../../hooks/useModel3DAssetRevision";
 import ErrorBanner from "../../../../components/support/ErrorBanner";
 import {
-  Button,
+  EditorButton,
   ButtonSpinner,
   Caption,
   Chip,
@@ -171,7 +171,7 @@ export const BlockoutReferenceSection: React.FC<BlockoutReferenceSectionProps> =
         </InspectorRow>
         <FlexColumn gap={SPACING.xs} className="nt-web-blockout-reference-section-361918-sx-1">
           <FlexRow gap={SPACING.sm} wrap align="center">
-            <Button
+            <EditorButton
               size="small"
               variant="outlined"
               onClick={rendering ? handleCancel : handleRender}
@@ -187,9 +187,9 @@ export const BlockoutReferenceSection: React.FC<BlockoutReferenceSectionProps> =
                 : status === "missing" || otherPass
                   ? t("blockout3d.reference.render")
                   : t("blockout3d.reference.renderAgain")}
-            </Button>
+            </EditorButton>
             {reference && !rendering && (
-              <Button
+              <EditorButton
                 size="small"
                 variant="text"
                 onClick={togglePlaying}
@@ -199,7 +199,7 @@ export const BlockoutReferenceSection: React.FC<BlockoutReferenceSectionProps> =
                 {playing
                   ? t("blockout3d.reference.hide")
                   : t("blockout3d.reference.play")}
-              </Button>
+              </EditorButton>
             )}
           </FlexRow>
           {otherPass && !rendering && (

@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import { memo, useMemo, useState, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { MiniMap, Node } from "@xyflow/react";
@@ -11,16 +10,9 @@ import {
   getNodeCategoryColor
 } from "../../utils/ColorUtils";
 
-import { Caption, ContextMenu, Text, ToolbarIconButton, FlexColumn, FlexRow, MenuItemPrimitive, Popover, BORDER_RADIUS, SPACING, Z_INDEX, ICON_SIZE } from "../ui_primitives";
+import { Caption, ContextMenu, Text, ToolbarIconButton, FlexColumn, FlexRow, MenuItemPrimitive, Popover, BORDER_RADIUS, SPACING, ICON_SIZE } from "../ui_primitives";
 import { PaletteIcon, LegendToggleIcon } from "@nodetool-ai/ui/icons";
 import "./MiniMapNavigator.css";
-
-const minimapStyle = {
-  position: "absolute" as const,
-  bottom: "70px",
-  right: "20px",
-  zIndex: Z_INDEX.dropdown
-};
 
 const MiniMapNavigator: React.FC = () => {
   const { t } = useTranslation();
@@ -142,7 +134,7 @@ const MiniMapNavigator: React.FC = () => {
 
   return (
     <>
-      <div className="minimap-navigator" css={minimapStyle}>
+      <div className="minimap-navigator nt-web-mini-map-navigator-f16469-minimap-style">
         <div
           style={{
             position: "relative",

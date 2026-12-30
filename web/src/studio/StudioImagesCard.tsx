@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Inline Images card inside the Studio Make thread.
  *

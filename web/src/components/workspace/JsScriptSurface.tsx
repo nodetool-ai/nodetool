@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import {
   createContext,
   useCallback,
@@ -8,7 +7,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import { useMediaQuery } from "@mui/material";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { CodeIcon, TerminalIcon, TuneIcon, AutoAwesomeIcon } from "@nodetool-ai/ui/icons";
 
 import {

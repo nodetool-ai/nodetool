@@ -3,13 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 
 const mockUseMediaQuery = jest.fn(() => false);
-jest.mock("@mui/material", () => {
-  const actual = jest.requireActual("@mui/material");
-  return {
-    ...actual,
-    useMediaQuery: () => mockUseMediaQuery()
-  };
-});
+jest.mock("../../../hooks/useMediaQuery", () => ({
+  __esModule: true,
+  default: () => mockUseMediaQuery(),
+  useMediaQuery: () => mockUseMediaQuery()
+}));
 
 import mockTheme from "../../../__mocks__/themeMock";
 import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";

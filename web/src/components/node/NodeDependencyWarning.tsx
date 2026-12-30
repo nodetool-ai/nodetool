@@ -1,9 +1,5 @@
-/** @jsxImportSource @emotion/react */
 import { memo, useCallback, useEffect, useMemo, useState, type FC } from "react";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { BORDER_RADIUS, SPACING, getSpacingPx, EditorButton, ICON_SIZE } from "../ui_primitives";
+import { EditorButton, ICON_SIZE } from "../ui_primitives";
 import { WarningAmberIcon } from "@nodetool-ai/ui/icons";
 import isEqual from "../../utils/isEqual";
 import { getIsElectronDetails } from "../../utils/browser";
@@ -16,50 +12,6 @@ import {
 } from "./NodeDependencyWarning.helpers";
 import "./NodeDependencyWarning.css";
 
-const warningStyles = (theme: Theme) =>
-  css({
-    backgroundColor: `color-mix(in srgb, ${theme.vars.palette.warning.main} 15%, transparent)`,
-    borderRadius: BORDER_RADIUS.xs,
-    padding: `${theme.spacing(2)} ${theme.spacing(3)}`,
-    display: "flex",
-    flexDirection: "column",
-    gap: getSpacingPx(SPACING.xs),
-    width: "100%",
-    maxWidth: "100%",
-
-    ".warning-title": {
-      fontFamily: theme.fontFamily1,
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.warning.main,
-      fontWeight: 600,
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.sm),
-    },
-
-    ".warning-text": {
-      fontFamily: theme.fontFamily1,
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.warning.dark,
-      lineHeight: "1.3em",
-    },
-
-    ".install-link": {
-      fontFamily: theme.fontFamily1,
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.primary.main,
-      cursor: "pointer",
-      textDecoration: "underline",
-      border: "none",
-      background: "none",
-      padding: 0,
-      "&:hover": {
-        color: theme.vars.palette.primary.light,
-      },
-    },
-
-  });
-
 interface NodeDependencyWarningProps {
   requiredRuntimes: string[];
 }
@@ -67,8 +19,6 @@ interface NodeDependencyWarningProps {
 const NodeDependencyWarning: FC<NodeDependencyWarningProps> = ({
   requiredRuntimes,
 }) => {
-  const theme = useTheme();
-  const memoizedWarningStyles = useMemo(() => warningStyles(theme), [theme]);
   const statuses = useRuntimeStatusStore((s) => s.statuses);
   const loaded = useRuntimeStatusStore((s) => s.loaded);
   const [installing, setInstalling] = useState(false);
@@ -127,8 +77,8 @@ const NodeDependencyWarning: FC<NodeDependencyWarningProps> = ({
 
   return (
     <div
-      css={memoizedWarningStyles}
-      className="node-dependency-warning nodrag nowheel"
+     
+      className="node-dependency-warning nodrag nowheel nt-web-node-dependency-warning-c94511-warning-styles"
     >
       <div className="warning-title">
         <WarningAmberIcon size="xs" />

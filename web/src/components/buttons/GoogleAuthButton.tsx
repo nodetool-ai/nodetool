@@ -1,22 +1,14 @@
-/** @jsxImportSource @emotion/react */
 
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import useAuth from "../../stores/useAuth";
 import { markMarketingOptInPending } from "../../lib/marketingConsent";
+import "./GoogleAuthButton.css";
 
 interface GoogleAuthButtonProps {
   /** The sign-in card's email opt-in. Carried across the OAuth redirect. */
   marketingOptIn?: boolean;
 }
-
-const styles = (_theme: Theme) => ({
-  svg: {
-    display: "block"
-  }
-});
 
 const GoogleAuthButton = memo(function GoogleAuthButton({
   marketingOptIn = false
@@ -29,9 +21,8 @@ const GoogleAuthButton = memo(function GoogleAuthButton({
     markMarketingOptInPending(marketingOptIn);
     await signInWithProvider("google");
   }, [state, signInWithProvider, marketingOptIn]);
-  const theme = useTheme();
   return (
-    <div css={styles(theme)}>
+    <div className="nt-web-google-auth-button-9759c8-styles">
       <button type="button" className="gsi-material-button" onClick={handleClick}>
         <div className="gsi-material-button-state"></div>
         <div className="gsi-material-button-content-wrapper">

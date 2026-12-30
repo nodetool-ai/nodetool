@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 
 import { memo } from "react";
 import { PropertyProps } from "../node/PropertyInput";

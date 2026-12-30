@@ -90,3 +90,9 @@
     background-color: var(--nt-color-action-hover);
   }
 }
+
+@layer nt.editors {
+  .nt-web-workers-panel-1c7b94-inline-1 {
+    font-family: var(--nt-font-mono);
+  }
+}

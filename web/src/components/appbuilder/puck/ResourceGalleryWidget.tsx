@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Grid over a bound collection: every member is a tile, and picking one sets
  * the binding's `ResourceRef` — the same selection a `ResourcePicker` makes,

@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * ExtractVideoFrameBody — bespoke body for `nodetool.video.ExtractFrame`.
  *
@@ -26,19 +25,9 @@ import React, {
   useState
 } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { MovieIcon, PlayArrowIcon, PauseIcon, SkipPreviousIcon, SkipNextIcon, VolumeUpIcon, VolumeOffIcon, DownloadIcon } from "@nodetool-ai/ui/icons";
 
-import {
-  BORDER_RADIUS,
-  CheckerDropzone,
-  NodeSlider,
-  SPACING,
-  ToolbarIconButton,
-  EYEBROW
-} from "../../ui_primitives";
+import { CheckerDropzone, NodeSlider, SPACING, ToolbarIconButton } from "../../ui_primitives";
 import HandleColumn from "../../node/HandleColumn";
 import NumberInput from "../../inputs/NumberInput";
 import { NodeOutputs } from "../../node/NodeOutputs";
@@ -50,6 +39,7 @@ import { useBespokePropertyWriter } from "../../../hooks/nodes/useBespokePropert
 import { useUpstreamValue } from "../../../hooks/nodes/useNodeIO";
 import { useMediaSrc } from "../../../hooks/nodes/useMediaSrc";
 import { isFunction } from "../../../utils/typePredicates";
+import "./ExtractVideoFrameBody.css";
 
 export { EXTRACT_VIDEO_FRAME_NODE_TYPE } from "./bespokeNodeTypes";
 
@@ -86,112 +76,6 @@ interface VideoFrameMeta {
   mediaTime: number;
 }
 type VideoFrameCallback = (now: number, metadata: VideoFrameMeta) => void;
-const styles = (theme: Theme) =>
-  css({
-    "&.extract-video-frame-body": {
-      position: "relative",
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(SPACING.micro),
-      padding: theme.spacing(SPACING.micro),
-      minHeight: 0
-    },
-    "& > .handle-column": {
-      top: theme.spacing(SPACING.xs),
-      bottom: theme.spacing(SPACING.xs),
-      left: theme.spacing(0)
-    },
-    ".preview-area": {
-      position: "relative",
-      flex: "1 1 auto",
-      minHeight: 96,
-      borderRadius: BORDER_RADIUS.sm,
-      overflow: "hidden",
-      backgroundColor: theme.vars.palette.common.black,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center"
-    },
-    ".preview-area video": {
-      display: "block",
-      width: "100%",
-      height: "100%",
-      objectFit: "contain",
-      cursor: "pointer"
-    },
-    ".scrubber": {
-      flex: "0 0 auto",
-      width: "100%"
-    },
-    ".transport": {
-      flex: "0 0 auto",
-      display: "flex",
-      flexWrap: "wrap",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: theme.spacing(SPACING.micro),
-      minWidth: 0
-    },
-    ".time-display": {
-      flex: "0 1 auto",
-      minWidth: 0,
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      fontFamily: theme.fontFamily2,
-      fontSize: theme.fontSizeSmaller,
-      fontVariantNumeric: "tabular-nums",
-      color: theme.vars.palette.grey[200],
-      whiteSpace: "nowrap"
-    },
-    ".transport-buttons": {
-      flex: "1 1 auto",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: theme.spacing(SPACING.micro)
-    },
-    ".transport-actions": {
-      flex: "0 0 auto",
-      display: "flex",
-      alignItems: "center",
-      gap: theme.spacing(SPACING.micro)
-    },
-    ".footer": {
-      flex: "0 0 auto",
-      display: "flex",
-      alignItems: "center",
-      gap: theme.spacing(SPACING.xs),
-      paddingTop: theme.spacing(SPACING.micro)
-    },
-    ".field": {
-      display: "flex",
-      alignItems: "center",
-      gap: theme.spacing(SPACING.micro),
-      minWidth: 0
-    },
-    ".field-label": {
-      ...EYEBROW,
-      color: theme.vars.palette.grey[400],
-    },
-    ".frame-field": {
-      width: 76
-    },
-    ".timecode-readout": {
-      fontFamily: theme.fontFamily2,
-      fontSize: theme.fontSizeSmall,
-      fontVariantNumeric: "tabular-nums",
-      color: theme.vars.palette.grey[100],
-      padding: `${theme.spacing(SPACING.micro)} ${theme.spacing(SPACING.xs)}`,
-      borderRadius: BORDER_RADIUS.sm,
-      backgroundColor: theme.vars.palette.background.paper
-    },
-    ".outputs-row": {
-      flex: "0 0 auto"
-    }
-  });
-
 interface ExtractVideoFrameBodyProps {
   id: string;
   nodeType: string;
@@ -212,9 +96,6 @@ const ExtractVideoFrameBodyInner: React.FC<ExtractVideoFrameBodyProps> = ({
   isOutputNode
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
-
   const properties = nodeMetadata.properties ?? [];
   const videoProperty = useMemo(
     () => properties.filter((p) => p.name === "video"),
@@ -447,8 +328,8 @@ const ExtractVideoFrameBodyInner: React.FC<ExtractVideoFrameBodyProps> = ({
 
   return (
     <div
-      css={cssStyles}
-      className="extract-video-frame-body"
+     
+      className="extract-video-frame-body nt-web-extract-video-frame-body-5149b0-styles"
       data-bespoke-body="ExtractVideoFrame"
     >
       <HandleColumn id={id} properties={videoProperty} />

@@ -1,0 +1,31 @@
+@layer nt.editors {
+  .nt-web-node-resizer-bf5a7e-styles {
+    position: absolute;
+    z-index: -1;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    top: 0;
+    width: 50px;
+    height: 50px;
+    pointer-events: none;
+  }
+  .nt-web-node-resizer-bf5a7e-styles .react-flow__resize-control.handle {
+    opacity: 0;
+  }
+  .nt-web-node-resizer-bf5a7e-styles .react-flow__resize-control.line {
+    opacity: 0;
+    border-width: 1px;
+    border-color: var(--nt-color-scroll-hover);
+    transition: all var(--nt-motion-fast) ease;
+  }
+  .nt-web-node-resizer-bf5a7e-styles .react-flow__resize-control.line:hover {
+    opacity: 1;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-node-resizer-bf5a7e-styles .react-flow__resize-control.line {
+      transition: none;
+    }
+  }
+}

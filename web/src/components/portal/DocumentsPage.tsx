@@ -18,7 +18,7 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import { useMediaQuery } from "@mui/material";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useTheme } from "@mui/material/styles";
 import { AccountTreeOutlinedIcon, AddOutlinedIcon, ArrowForwardIcon, BrushOutlinedIcon, DashboardCustomizeOutlinedIcon, DashboardOutlinedIcon, DataObjectOutlinedIcon, DescriptionOutlinedIcon, GridViewOutlinedIcon, KeyboardArrowDownOutlinedIcon, MovieOutlinedIcon, RecordVoiceOverOutlinedIcon, SpaceDashboardOutlinedIcon, SportsEsportsOutlinedIcon, ViewListOutlinedIcon } from "@nodetool-ai/ui/icons";
 

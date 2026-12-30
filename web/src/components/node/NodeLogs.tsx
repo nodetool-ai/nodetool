@@ -1,24 +1,9 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { memo, useRef, useEffect, useCallback, useState, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
 import useLogsStore, { nodeLogKey } from "../../stores/LogStore";
 import isEqual from "../../utils/isEqual";
-import {
-  CopyButton,
-  Chip,
-  EditorButton,
-  Dialog,
-  FlexColumn,
-  FlexRow,
-  BORDER_RADIUS,
-  Z_INDEX,
-  getSpacingPx,
-  SPACING
-} from "../ui_primitives";
+import { CopyButton, Chip, EditorButton, Dialog, FlexColumn, FlexRow, SPACING } from "../ui_primitives";
 import { ListAltIcon } from "@nodetool-ai/ui/icons";
 import LogsTable, { LogRow, Severity } from "../common/LogsTable";
 import "./NodeLogs.css";
@@ -34,25 +19,6 @@ type NodeLogsDialogProps = {
   open: boolean;
   onClose: () => void;
 };
-
-const styles = (theme: Theme) =>
-  css({
-    width: "100%",
-    zIndex: Z_INDEX.overlay,
-    ".logs-button": {
-      width: "100%",
-      justifyContent: "space-between",
-      borderRadius: BORDER_RADIUS.lg,
-      backgroundColor: "transparent",
-      color: theme.vars.palette.grey[200],
-      textTransform: "none",
-      height: "3em",
-      padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.lg)}`,
-      marginBottom: getSpacingPx(SPACING.xl),
-      border: `1px solid ${theme.vars.palette.divider}`,
-      "&:hover": { backgroundColor: theme.vars.palette.grey[600] }
-    }
-  });
 
 export const NodeLogsDialog: React.FC<NodeLogsDialogProps> = memo(
   ({ id, workflowId, open, onClose }) => {
@@ -188,8 +154,6 @@ NodeLogsDialog.displayName = "NodeLogsDialog";
 
 const NodeLogsImpl: React.FC<NodeLogsProps> = ({ id, workflowId }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const memoizedStyles = useMemo(() => styles(theme), [theme]);
   // O(1) lookup via pre-keyed map instead of filtering the full logs array.
   const logs = useLogsStore(
     (state) => state.logsByNode[nodeLogKey(workflowId, id)]
@@ -211,7 +175,7 @@ const NodeLogsImpl: React.FC<NodeLogsProps> = ({ id, workflowId }) => {
   }
 
   return (
-    <div className="node-logs-container" css={memoizedStyles}>
+    <div className="node-logs-container nt-web-node-logs-01126e-styles">
       <div className="node-logs">
         <EditorButton
           className="logs-button"

@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Chat widgets for mini apps: a thread that renders a conversation and a
  * composer that writes the next message and runs the workflow.

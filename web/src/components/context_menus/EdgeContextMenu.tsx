@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import { useTranslation } from "react-i18next";
 import React, { useCallback, memo } from "react";
 import { shallow } from "zustand/shallow";

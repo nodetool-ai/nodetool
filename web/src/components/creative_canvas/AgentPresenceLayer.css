@@ -45,3 +45,26 @@
     }
   }
 }
+
+@layer nt.editors {
+  @keyframes nt-web-agent-presence-layer-aff575-kf-pulse {
+    0%, 100% {
+      opacity: 0.35;
+    }
+    50% {
+      opacity: 1;
+    }
+  }
+
+  .nt-web-agent-presence-layer-aff575-ring-css {
+    position: absolute;
+    pointer-events: none;
+    border-radius: var(--nt-radius-md);
+    animation: nt-web-agent-presence-layer-aff575-kf-pulse var(--nt-motion-pulse) ease-in-out infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-agent-presence-layer-aff575-ring-css {
+      animation: none;
+    }
+  }
+}

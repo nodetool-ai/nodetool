@@ -1,0 +1,16 @@
+@layer nt.editors {
+  .nt-web-task-view-19a67e-styles .task-container {
+    margin-bottom: var(--nt-space-xl);
+    padding: var(--nt-space-xl);
+    border-radius: var(--nt-radius-sm);
+  }
+  .nt-web-task-view-19a67e-styles .task-title {
+    font-weight: 600;
+    color: var(--nt-color-text);
+  }
+  .nt-web-task-view-19a67e-styles .task-description {
+    margin-top: var(--nt-space-md);
+    margin-bottom: var(--nt-space-xl);
+    color: var(--nt-color-surface-overlay);
+  }
+}

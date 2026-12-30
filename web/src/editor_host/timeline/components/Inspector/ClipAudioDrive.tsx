@@ -32,7 +32,7 @@ import {
   type BakeAudioAnimationBody
 } from "../../../../utils/timelineAudioBake";
 import {
-  Button,
+  EditorButton,
   Caption,
   CollapsibleSection,
   FlexColumn,
@@ -496,7 +496,7 @@ export const ClipAudioDrive: React.FC<ClipAudioDriveProps> = memo(
                   />
                 </InspectorRow>
                 <FlexRow align="center" gap={SPACING.sm}>
-                  <Button
+                  <EditorButton
                     size="small"
                     variant="outlined"
                     onClick={handleBake}
@@ -506,7 +506,7 @@ export const ClipAudioDrive: React.FC<ClipAudioDriveProps> = memo(
                     {existing
                       ? t("pass3_23.audioDrive.rebake")
                       : t("pass3_23.audioDrive.animate")}
-                  </Button>
+                  </EditorButton>
                 </FlexRow>
                 {status && (
                   <Caption color={status.tone === "error" ? "error" : "muted"}>

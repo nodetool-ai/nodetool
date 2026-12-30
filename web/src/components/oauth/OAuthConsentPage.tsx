@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * `/oauth/consent?request_id=…` — the page an MCP client's browser flow lands
  * on after `GET /oauth/authorize` parks the pending request server-side. It

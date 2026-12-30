@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * The Studio chrome: a thin 48px topbar over a full-height body.
  *

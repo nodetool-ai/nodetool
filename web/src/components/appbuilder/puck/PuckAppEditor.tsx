@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import { useTranslation } from "react-i18next";
 import React, { useCallback, useMemo, useState, type ReactNode } from "react";
 import { Puck, useGetPuck, type Data } from "@puckeditor/core";

@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * ComponentPreview - Isolated component viewer for documentation screenshots.
  *

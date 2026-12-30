@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Studio timeline page: the full timeline editor — the product's finishing
  * surface — inside the Studio chrome. The editor brings its own top bar,

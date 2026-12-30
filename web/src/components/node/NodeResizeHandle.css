@@ -1,0 +1,47 @@
+@layer nt.editors {
+  .nt-web-node-resize-handle-7bc23e-styles {
+    position: absolute;
+    z-index: var(--nt-z-overlay);
+    right: 0;
+    bottom: 0;
+    width: 25px;
+    height: 25px;
+    overflow: hidden;
+  }
+  .nt-web-node-resize-handle-7bc23e-styles .react-flow__resize-control.nodrag.bottom.right.handle {
+    margin: 0;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    border: none;
+    pointer-events: all;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    opacity: 0.6;
+    transition: all var(--nt-motion-normal) ease;
+  }
+  .nt-web-node-resize-handle-7bc23e-styles .react-flow__resize-control.nodrag.bottom.right.handle:hover {
+    opacity: 1;
+  }
+  .nt-web-node-resize-handle-7bc23e-styles .react-flow__resize-control.nodrag.bottom.right.handle svg {
+    width: 20px;
+    height: 20px;
+    --nt-icon-size: 20px;
+    left: 50%;
+    top: 50%;
+    color: var(--nt-color-text);
+    transform: translate(-50%, -50%) rotate(-45deg);
+    transition: color var(--nt-motion-normal) ease;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-node-resize-handle-7bc23e-styles .react-flow__resize-control.nodrag.bottom.right.handle {
+      transition: none;
+    }
+    .nt-web-node-resize-handle-7bc23e-styles .react-flow__resize-control.nodrag.bottom.right.handle svg {
+      transition: none;
+    }
+  }
+}

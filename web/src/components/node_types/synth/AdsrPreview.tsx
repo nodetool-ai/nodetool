@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * AdsrPreview — small SVG sketch of the envelope shape. Segment widths are
  * log-proportional to the attack/decay/release times (with a floor so tiny

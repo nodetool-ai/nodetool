@@ -8,7 +8,7 @@
 
 import { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useMediaQuery } from "@mui/material";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useTheme } from "@mui/material/styles";
 import { useShallow } from "zustand/react/shallow";
 import { BoltIcon, DownloadIcon, LinearScaleIcon, AccountTreeIcon, DashboardCustomizeOutlinedIcon, DataObjectOutlinedIcon, SettingsOutlinedIcon, TerminalIcon, TuneOutlinedIcon, HistoryIcon } from "@nodetool-ai/ui/icons";

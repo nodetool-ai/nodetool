@@ -20,7 +20,11 @@ import { usePanelStore } from "../../../stores/PanelStore";
 jest.mock("../../../serverState/useAdminUsers", () => ({
   useIsAdmin: () => false
 }));
-jest.mock("@mui/material/useMediaQuery", () => () => true);
+jest.mock("../../../hooks/useMediaQuery", () => ({
+  __esModule: true,
+  default: () => true,
+  useMediaQuery: () => true
+}));
 
 jest.mock("react-router-dom", () => ({
   useNavigate: () => jest.fn(),

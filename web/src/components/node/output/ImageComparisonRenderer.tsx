@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import React, { useMemo, useRef, memo } from "react";
 import { useTranslation } from "react-i18next";
 import { ImageComparer } from "../../widgets";

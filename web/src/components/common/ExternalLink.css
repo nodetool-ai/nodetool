@@ -4,3 +4,16 @@
     opacity: 0.8;
   }
 }
+
+@layer nt.editors {
+  .nt-web-external-link-5c6e27-link-styles {
+    color: var(--nt-color-text-secondary);
+    text-decoration: none;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--nt-space-micro);
+  }
+  .nt-web-external-link-5c6e27-link-styles:hover {
+    text-decoration: underline;
+  }
+}

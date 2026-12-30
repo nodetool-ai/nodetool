@@ -16,7 +16,11 @@ import { useJsScriptBindings } from "../../../editor_host/jsScript/useJsScriptBi
 import JsScriptSurface from "../JsScriptSurface";
 import mockTheme from "../../../__mocks__/themeMock";
 
-jest.mock("@mui/material/useMediaQuery", () => () => true);
+jest.mock("../../../hooks/useMediaQuery", () => ({
+  __esModule: true,
+  default: () => true,
+  useMediaQuery: () => true
+}));
 
 jest.mock("../WorkspaceDocumentBar", () => ({
   __esModule: true,

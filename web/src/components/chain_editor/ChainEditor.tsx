@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Main chain-based graph editor for web.
  * Renders a vertical scrollable list of chain node cards

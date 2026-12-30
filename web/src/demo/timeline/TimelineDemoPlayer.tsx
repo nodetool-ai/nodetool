@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * TimelineDemoPlayer — renders the real timeline editor UI for a timeline cast
  * at a given time. Sibling to `../DemoPlayer.tsx` (the graph-editor player): a

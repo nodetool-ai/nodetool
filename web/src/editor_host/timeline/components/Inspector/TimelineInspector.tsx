@@ -11,7 +11,7 @@ import {
   useTimelineStoreApi
 } from "../../TimelineStore";
 import { useTimelineHistoryBatch, findClipById } from "@nodetool-ai/timeline-editor/stores";
-import { Button, Caption, CollapsibleSection, EmptyState, FlexColumn, Panel, Text, SPACING } from "../../../../components/ui_primitives";
+import { Caption, CollapsibleSection, EditorButton, EmptyState, FlexColumn, Panel, Text, SPACING } from "../../../../components/ui_primitives";
 import { trackTypeAccent, useClipSourceDuration } from "@nodetool-ai/timeline-editor/tracks";
 import {
   ClipCompositionInfo,
@@ -429,14 +429,14 @@ const TimelineInspectorContent: React.FC<{ consolidated?: boolean }> = memo(
           ]}
         />
         <FlexColumn gap={SPACING.md} className="nt-web-timeline-inspector-040b69-sx-3">
-          <Button
+          <EditorButton
             size="small"
             variant="outlined"
             startIcon={<FolderOutlinedIcon />}
             onClick={groupSelection}
           >
             {t("pass3_30.timelineInspector.groupSelectedClips")}
-          </Button>
+          </EditorButton>
           <Text size="small" className="nt-web-timeline-inspector-040b69-sx-4">
             {t("pass3_30.timelineInspector.groupSelectionHelp")}
           </Text>
@@ -600,14 +600,14 @@ const TimelineInspectorContent: React.FC<{ consolidated?: boolean }> = memo(
               />
             </InspectorRow>
             {clip.parentId !== undefined && (
-              <Button
+              <EditorButton
                 size="small"
                 variant="text"
                 onClick={handleUngroup}
                 disabled={timingLocked}
               >
                 {t("pass3_30.timelineInspector.ungroup")}
-              </Button>
+              </EditorButton>
             )}
           </FlexColumn>
         </CollapsibleSection>
@@ -637,14 +637,14 @@ const TimelineInspectorContent: React.FC<{ consolidated?: boolean }> = memo(
               />
             </InspectorRow>
             {clip.parentId !== undefined && (
-              <Button
+              <EditorButton
                 size="small"
                 variant="text"
                 onClick={handleUngroup}
                 disabled={timingLocked}
               >
                 {t("pass3_30.timelineInspector.ungroup")}
-              </Button>
+              </EditorButton>
             )}
           </FlexColumn>
         </CollapsibleSection>

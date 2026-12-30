@@ -14,8 +14,9 @@ import WorkspaceDocumentBar, {
 
 let phone = false;
 
-jest.mock("@mui/material", () => ({
-  ...jest.requireActual("@mui/material"),
+jest.mock("../../../hooks/useMediaQuery", () => ({
+  __esModule: true,
+  default: () => phone,
   useMediaQuery: () => phone
 }));
 

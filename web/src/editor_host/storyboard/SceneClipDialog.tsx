@@ -28,7 +28,7 @@ import VideoModelSelect from "../../components/properties/VideoModelSelect";
 import EntityPicker from "../../components/entities/EntityPicker";
 import SceneClipReferenceTile from "./SceneClipReferenceTile";
 import ErrorBanner from "../../components/support/ErrorBanner";
-import { Box, Button, Caption, Dialog, DownloadButton, EditorButton, FlexColumn, FlexRow, FormField, FormSection, Popover, SelectField, Text, VideoPlayer, SPACING } from "../../components/ui_primitives";
+import { Box, Caption, Dialog, DownloadButton, EditorButton, FlexColumn, FlexRow, FormField, FormSection, Popover, SelectField, Text, VideoPlayer, SPACING } from "../../components/ui_primitives";
 import {
   ONE_TAKE_FALLBACK_DURATIONS,
   ONE_TAKE_FALLBACK_RESOLUTIONS,
@@ -339,24 +339,24 @@ const SceneClipDialog: React.FC<SceneClipDialogProps> = ({
       actions={
         <>
           {saved && (
-            <Button
+            <EditorButton
               variant="text"
               color="error"
               onClick={handleRemove}
               className="nt-web-scene-clip-dialog-89af83-sx-1"
             >
               {t("screens4_14.storyboard.sceneClip.remove")}
-            </Button>
+            </EditorButton>
           )}
-          <Button
+          <EditorButton
             className="button-cancel"
             variant="text"
             color="inherit"
             onClick={onClose}
           >
             {t("screens4_14.storyboard.sceneClip.cancel")}
-          </Button>
-          <Button
+          </EditorButton>
+          <EditorButton
             className="button-confirm"
             variant="contained"
             onClick={handleConfirm}
@@ -366,7 +366,7 @@ const SceneClipDialog: React.FC<SceneClipDialogProps> = ({
             {t("screens4_14.storyboard.sceneClip.render", {
               cost: priced ? ` · ~${formatUsd(cost ?? 0)}` : ""
             })}
-          </Button>
+          </EditorButton>
         </>
       }
     >

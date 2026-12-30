@@ -18,6 +18,11 @@
   }
 
   .nt-web-layer-actions-run-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0;
+    cursor: pointer;
     width: 32px;
     height: 32px;
     min-height: 32px;

@@ -3,3 +3,125 @@
     margin-left: var(--nt-space-md);
   }
 }
+
+@layer nt.editors {
+  .nt-web-find-in-workflow-dialog-b366f5-styles.find-dialog-container {
+    position: fixed;
+    top: 60px;
+    right: 20px;
+    width: 300px;
+    max-height: 400px;
+    z-index: var(--nt-z-overlay);
+    display: flex;
+    flex-direction: column;
+    background-color: var(--nt-color-surface);
+    border-radius: var(--nt-radius-xl);
+    box-shadow: var(--nt-shadow-lg);
+    border: 1px solid var(--nt-color-divider);
+    animation: nt-find-in-workflow-fade-in var(--nt-motion-fast) ease forwards;
+    overflow: hidden;
+  }
+  @keyframes nt-find-in-workflow-fade-in {
+    0% {
+      opacity: 0;
+      transform: translateY(-10px);
+    }
+    100% {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+  .nt-web-find-in-workflow-dialog-b366f5-styles .find-header {
+    display: flex;
+    align-items: center;
+    padding: var(--nt-space-lg) var(--nt-space-xl);
+    border-bottom: 1px solid var(--nt-color-divider);
+    background-color: var(--nt-color-action-hover);
+  }
+  .nt-web-find-in-workflow-dialog-b366f5-styles .find-search {
+    flex: 1;
+    position: relative;
+  }
+  .nt-web-find-in-workflow-dialog-b366f5-styles .results-count {
+    padding: var(--nt-space-md) var(--nt-space-xl);
+    font-size: var(--nt-font-size-label);
+    color: var(--nt-color-text-secondary);
+    background-color: var(--nt-color-action-hover);
+    border-bottom: 1px solid var(--nt-color-divider);
+  }
+  .nt-web-find-in-workflow-dialog-b366f5-styles .results-list {
+    flex: 1;
+    overflow-y: auto;
+    padding: 0;
+    margin: 0;
+    list-style: none;
+  }
+  .nt-web-find-in-workflow-dialog-b366f5-styles .result-item {
+    padding: 0;
+    margin: 0;
+  }
+  .nt-web-find-in-workflow-dialog-b366f5-styles .result-name {
+    font-size: var(--nt-font-size-body);
+    color: var(--nt-color-text);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .nt-web-find-in-workflow-dialog-b366f5-styles .result-type {
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-secondary);
+    margin-left: var(--nt-space-md);
+    max-width: 100px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .nt-web-find-in-workflow-dialog-b366f5-styles .result-main {
+    flex: 1;
+    min-width: 0;
+  }
+  .nt-web-find-in-workflow-dialog-b366f5-styles .result-heading {
+    display: flex;
+    align-items: center;
+  }
+  .nt-web-find-in-workflow-dialog-b366f5-styles .result-snippet {
+    display: block;
+    margin-top: var(--nt-space-xs);
+    color: var(--nt-color-text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .nt-web-find-in-workflow-dialog-b366f5-styles .navigation-buttons {
+    display: flex;
+    gap: var(--nt-space-xs);
+    margin-left: var(--nt-space-md);
+  }
+  .nt-web-find-in-workflow-dialog-b366f5-styles .nav-button {
+    padding: var(--nt-space-xs);
+    min-width: 28px;
+    height: 28px;
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-sm);
+    background-color: var(--nt-color-bg);
+    color: var(--nt-color-text-secondary);
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .nt-web-find-in-workflow-dialog-b366f5-styles .nav-button:hover {
+    background-color: var(--nt-color-action-hover);
+    color: var(--nt-color-text);
+  }
+  .nt-web-find-in-workflow-dialog-b366f5-styles .nav-button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-find-in-workflow-dialog-b366f5-styles.find-dialog-container {
+      animation: none;
+    }
+  }
+}

@@ -13,7 +13,7 @@ import {
 } from "../../../../stores/WorkspaceTabsStore";
 import { trpcClient } from "../../../../trpc/client";
 import {
-  Button,
+  EditorButton,
   Caption,
   FlexColumn,
   FlexRow,
@@ -175,7 +175,7 @@ export default function SamplerInstrumentEditor({
         onChange={setSelected}
       />
       <FlexRow gap={SPACING.md}>
-        <Button
+        <EditorButton
           disabled={!selected || uploading || instrument.zones.length >= 32}
           onClick={() => {
             const asset = assets.data?.find((item) => item.id === selected);
@@ -183,14 +183,14 @@ export default function SamplerInstrumentEditor({
           }}
         >
           {t("i18n-cont-music-09.sampler.addSample")}
-        </Button>
-        <Button
+        </EditorButton>
+        <EditorButton
           disabled={instrument.zones.length >= 32}
           loading={uploading}
           onClick={() => fileInput.current?.click()}
         >
           {uploading ? t("i18n-cont-music-09.sampler.uploading") : t("i18n-cont-music-09.sampler.uploadAudio")}
-        </Button>
+        </EditorButton>
         <input
           ref={fileInput}
           type="file"
@@ -352,7 +352,7 @@ export default function SamplerInstrumentEditor({
             />
           </FormField>
           <FlexRow gap={SPACING.md}>
-            <Button
+            <EditorButton
               onClick={() =>
                 onChange(
                   instrument,
@@ -361,8 +361,8 @@ export default function SamplerInstrumentEditor({
               }
             >
               {t("i18n-cont-music-09.sampler.playZone", { name: zone.name })}
-            </Button>
-            <Button
+            </EditorButton>
+            <EditorButton
               onClick={() =>
                 onChange({
                   ...instrument,
@@ -371,7 +371,7 @@ export default function SamplerInstrumentEditor({
               }
             >
               {t("i18n-cont-music-09.sampler.removeZone", { name: zone.name })}
-            </Button>
+            </EditorButton>
           </FlexRow>
         </FlexColumn>
       ))}

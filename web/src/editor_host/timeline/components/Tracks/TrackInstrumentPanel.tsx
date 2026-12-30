@@ -13,7 +13,7 @@ import {
   InstrumentKeyboard,
   instrumentView
 } from "@nodetool-ai/timeline-editor/daw";
-import { Button, Caption, FlexColumn, LoadingSpinner, SelectField, SPACING } from "../../../../components/ui_primitives";
+import { Caption, EditorButton, FlexColumn, LoadingSpinner, SelectField, SPACING } from "../../../../components/ui_primitives";
 import PanelErrorBoundary from "../../../../components/common/PanelErrorBoundary";
 import "./TrackInstrumentPanel.css";
 export const AUDITION_DEBOUNCE_MS = 120;
@@ -108,9 +108,9 @@ export const TrackInstrumentPanel: React.FC<TrackInstrumentPanelProps> = memo(
               }}
             />
           )}
-          <Button size="small" variant="text" aria-pressed={showKeyboard}
+          <EditorButton size="small" variant="text" aria-pressed={showKeyboard}
             className="nt-web-track-instrument-panel-59f9e5-sx-1"
-            onClick={() => toggleKeyboard(trackId)}>{t("i18n-next59.instrument.keyboard")}</Button>
+            onClick={() => toggleKeyboard(trackId)}>{t("i18n-next59.instrument.keyboard")}</EditorButton>
           {showKeyboard && <div className={`fs-editor fs-${instrument.type}`}>
             <InstrumentKeyboard start={instrument.type === "sampler" ? Math.min(103, auditionPitch(instrument)) : instrument.type === "drum" ? instrument.baseNote : instrument.type === "bass" ? 36 : 48}
               onPlay={pitch => commit(instrument, pitch)} />

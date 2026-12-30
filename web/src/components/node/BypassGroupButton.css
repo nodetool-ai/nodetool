@@ -1,0 +1,37 @@
+@layer nt.editors {
+  .nt-web-bypass-group-button-02e6e5-styles.bypass-button {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border-radius: var(--nt-radius-circle);
+    background-color: transparent;
+    border: 1px solid var(--nt-color-scroll-hover);
+    color: var(--nt-color-text-secondary);
+    transition: all var(--nt-motion-fast) ease;
+  }
+  .nt-web-bypass-group-button-02e6e5-styles.bypass-button:hover {
+    background-color: var(--nt-color-surface-overlay);
+    color: var(--nt-color-text);
+    border-color: var(--nt-color-text-disabled);
+  }
+  .nt-web-bypass-group-button-02e6e5-styles.bypass-button svg {
+    font-size: var(--nt-icon-size-lg);
+    --nt-icon-size: var(--nt-icon-size-lg);
+  }
+
+  .nt-web-bypass-group-button-02e6e5-styles.nt-web-bypass-group-button-02e6e5-styles--is-bypassed.bypass-button {
+    background-color: var(--nt-color-warning);
+    border: 1px solid var(--nt-color-warning);
+    color: var(--nt-color-primary-contrast);
+  }
+  .nt-web-bypass-group-button-02e6e5-styles.nt-web-bypass-group-button-02e6e5-styles--is-bypassed.bypass-button:hover {
+    background-color: var(--nt-color-warning);
+    border-color: var(--nt-color-warning);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-bypass-group-button-02e6e5-styles.bypass-button {
+      transition: none;
+    }
+  }
+}

@@ -13,3 +13,32 @@
     max-width: 100%;
   }
 }
+
+@layer nt.editors {
+  .nt-web-code-block-da02cb-css-styles {
+    min-width: 0;
+    max-width: 100%;
+    border: 1px solid var(--nt-color-surface-overlay);
+    border-radius: var(--nt-radius-md);
+    overflow: hidden;
+  }
+  .nt-web-code-block-da02cb-css-styles .code-block-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--nt-space-md);
+    background-color: var(--nt-color-surface-overlay);
+    color: var(--nt-color-text);
+    padding-top: var(--nt-space-sm);
+    padding-bottom: var(--nt-space-sm);
+    padding-left: var(--nt-space-xl);
+    padding-right: var(--nt-space-xl);
+    border-bottom: 1px solid var(--nt-color-surface-overlay);
+  }
+  .nt-web-code-block-da02cb-css-styles .code-block-language {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-secondary);
+    text-transform: lowercase;
+  }
+}

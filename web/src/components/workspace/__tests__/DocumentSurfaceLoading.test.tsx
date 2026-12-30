@@ -38,7 +38,11 @@ const scriptTab = {
   title: "Script"
 };
 
-jest.mock("@mui/material/useMediaQuery", () => () => false);
+jest.mock("../../../hooks/useMediaQuery", () => ({
+  __esModule: true,
+  default: () => false,
+  useMediaQuery: () => false
+}));
 
 let storyboardLoadState: DocumentLoadState = "loading";
 let scriptLoadState: DocumentLoadState = "loading";

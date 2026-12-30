@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import { memo, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { ClearAllIcon } from "@nodetool-ai/ui/icons";

@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Settings → Packages tab.
  *

@@ -18,7 +18,7 @@ import React, {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import useMediaQuery from "@mui/material/useMediaQuery";
+import useMediaQuery from "../../../hooks/useMediaQuery";
 import { AddOutlinedIcon as AddIcon, AppsIcon, ArrowUpwardIcon, AttachFileOutlinedIcon, AutoAwesomeIcon } from "@nodetool-ai/ui/icons";
 import { isModelSelected, type Entity } from "@nodetool-ai/protocol";
 

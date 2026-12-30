@@ -20,7 +20,7 @@ import { useAssetMentionSearch } from "../../../../components/node_types/editing
 import { AssetPickSourceTabs } from "../../../../components/assets/AssetPickSourceTabs";
 import ErrorBanner from "../../../../components/support/ErrorBanner";
 import {
-  Button,
+  EditorButton,
   Caption,
   Dialog,
   EmptyState,
@@ -166,7 +166,7 @@ export const AddModelToSetDialog: React.FC<AddModelToSetDialogProps> = memo(
               onChange={(event) => void handleFile(event)}
               data-testid="add-model-upload-input"
             />
-            <Button
+            <EditorButton
               size="small"
               variant="outlined"
               startIcon={<UploadFileOutlinedIcon />}
@@ -174,7 +174,7 @@ export const AddModelToSetDialog: React.FC<AddModelToSetDialogProps> = memo(
               onClick={() => fileInput.current?.click()}
             >
               {t("pass3_25.timeline.inspector.model3d.uploadModel")}
-            </Button>
+            </EditorButton>
           </FlexRow>
           <SearchInput
             value={query}

@@ -1,7 +1,7 @@
 import { CheckCircleOutlineIcon, RadioButtonUncheckedIcon } from "@nodetool-ai/ui/icons";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import { useMediaQuery } from "@mui/material";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 
 import { EditorButton } from "../editor_ui";
 import { Caption, CloseButton, FlexColumn, FlexRow, getSpacingPx, SPACING, Surface, Text } from "../ui_primitives";

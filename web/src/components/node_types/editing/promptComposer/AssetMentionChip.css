@@ -35,3 +35,35 @@
     white-space: nowrap;
   }
 }
+
+@layer nt.editors {
+  .nt-web-asset-mention-chip-5907e6-preview-card-styles {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-xs);
+    padding: var(--nt-space-xs);
+    background: var(--nt-color-surface);
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-lg);
+    box-shadow: var(--nt-shadow-md);
+  }
+  .nt-web-asset-mention-chip-5907e6-preview-card-styles img {
+    display: block;
+    max-width: 260px;
+    max-height: 260px;
+    width: auto;
+    height: auto;
+    object-fit: contain;
+    border-radius: var(--nt-radius-sm);
+    background: var(--nt-color-bg);
+  }
+  .nt-web-asset-mention-chip-5907e6-preview-card-styles .preview-name {
+    max-width: 260px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-secondary);
+  }
+}

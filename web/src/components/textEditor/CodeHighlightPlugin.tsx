@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { useEffect } from "react";
 import { registerCodeHighlighting } from "@lexical/code";

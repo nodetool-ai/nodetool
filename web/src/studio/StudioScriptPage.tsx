@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Studio script page: the existing script editor (document pane + cast /
  * assistant dock) inside the Studio chrome. The header carries the one Studio

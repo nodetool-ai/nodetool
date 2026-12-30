@@ -21,7 +21,6 @@ import {
   Dialog,
   EditorButton,
   FlexColumn,
-  ListSubheader,
   MenuItemPrimitive,
   SPACING,
   TextInput
@@ -280,7 +279,9 @@ export function TimelineLayoutMenu({
         )}
 
         {isCustomMode && dockPanels.length > 0 && (
-          <ListSubheader>{t("batch2_2.layout.panels")}</ListSubheader>
+          <div className="nt-menu-subheader" role="presentation">
+            {t("batch2_2.layout.panels")}
+          </div>
         )}
         {isCustomMode &&
           dockPanels.map((panel) => {

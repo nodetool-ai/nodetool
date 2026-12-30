@@ -14,7 +14,6 @@
  * pointer, and history machinery has nothing to drive it here. The panel
  * callbacks are no-ops for the same reason — nothing in a replay clicks them.
  */
-/** @jsxImportSource @emotion/react */
 import React, { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { useTheme } from "@mui/material/styles";
 import { EditorLocaleProvider } from "@nodetool-ai/editor-kit/locale";

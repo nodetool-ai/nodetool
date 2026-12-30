@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * A widget bound to a workflow InputNode that renders the right input control
  * for the node's type — the same surface the mini-app form offered: strings

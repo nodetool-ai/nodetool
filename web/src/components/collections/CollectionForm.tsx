@@ -1,49 +1,13 @@
-/** @jsxImportSource @emotion/react */
-import { css, keyframes } from "@emotion/react";
 import React from "react";
 import { useState, useMemo } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import {
-  AlertBanner,
-  FormField,
-  FlexRow,
-  FlexColumn,
-  TextInput,
-  EditorButton,
-  MOTION,
-  SPACING
-} from "../ui_primitives";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
+import { AlertBanner, FormField, FlexRow, FlexColumn, TextInput, EditorButton, SPACING } from "../ui_primitives";
 import { CollectionCreate } from "../../stores/ApiTypes";
 import { trpcClient } from "../../trpc/client";
 import { AddCircleOutlineIcon } from "@nodetool-ai/ui/icons";
 import EmbeddingModelSelect from "../properties/EmbeddingModelSelect";
 import { useTranslation } from "react-i18next";
 import "./CollectionForm.css";
-
-const slideIn = keyframes`
-  from {
-    opacity: 0;
-    transform: translateY(-10px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-`;
-
-const styles = (theme: Theme) =>
-  css({
-    "&.collection-form": {
-      width: "100%",
-      padding: theme.spacing(2, 3),
-      background: theme.vars.palette.background.paper,
-      position: "relative",
-      animation: `${slideIn} ${MOTION.normal}`,
-      boxSizing: "border-box"
-    }
-  });
 
 interface CollectionFormProps {
   onClose: () => void;
@@ -52,7 +16,6 @@ interface CollectionFormProps {
 
 const CollectionForm = ({ onClose, onSuccess }: CollectionFormProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const queryClient = useQueryClient();
   const [formData, setFormData] = useState<CollectionCreate>({
     name: "",
@@ -105,8 +68,8 @@ const CollectionForm = ({ onClose, onSuccess }: CollectionFormProps) => {
     <FlexColumn
       component="form"
       onSubmit={handleSubmit}
-      css={styles(theme)}
-      className="collection-form"
+     
+      className="collection-form nt-web-collection-form-f0d7fc-styles"
     >
       <FlexRow gap={SPACING.lg} align="center" wrap>
         <TextInput

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useMediaQuery } from "@mui/material";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useStore } from "zustand";
 import { useTheme } from "@mui/material/styles";
 import type { GameDocument, GameEntity } from "@nodetool-ai/protocol/game.js";

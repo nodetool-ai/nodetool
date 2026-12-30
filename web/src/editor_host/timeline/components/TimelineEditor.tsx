@@ -44,7 +44,6 @@ import { useShallow } from "zustand/react/shallow";
 
 import {
   AlertBanner,
-  Button,
   ConflictBanner,
   Dialog,
   EditorButton,
@@ -1518,9 +1517,9 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
   const exportDialogActions = useMemo(
     () =>
       isExporting ? (
-        <Button variant="text" color="inherit" onClick={cancelExport}>
+        <EditorButton variant="text" color="inherit" onClick={cancelExport}>
           {t("i18n-next25.timeline.cancel")}
-        </Button>
+        </EditorButton>
       ) : undefined,
     [isExporting, cancelExport, t]
   );

@@ -2,7 +2,7 @@
 import { css, keyframes } from "@emotion/react";
 import { useTranslation } from "react-i18next";
 import { useTheme, type Theme } from "@mui/material/styles";
-import { useMediaQuery } from "@mui/material";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Box,

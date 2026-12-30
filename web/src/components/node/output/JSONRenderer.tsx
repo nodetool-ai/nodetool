@@ -1,85 +1,12 @@
-/** @jsxImportSource @emotion/react */
 import React, { useMemo } from "react";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import Prism from "../../../prismCore";
 import "prismjs/components/prism-json";
 import DOMPurify from "dompurify";
 import isEqual from "../../../utils/isEqual";
 import Actions from "./Actions";
 
-import { BORDER_RADIUS, Z_INDEX, getSpacingPx, SPACING } from "../../ui_primitives";
 import { isNumber, isString } from "../../../utils/typePredicates";
-const jsonStyles = (theme: Theme) =>
-  css({
-    "&": {
-      backgroundColor: "transparent",
-      height: "100%",
-      width: "100%",
-      padding: getSpacingPx(SPACING.xs),
-      overflow: "auto",
-      userSelect: "text",
-      cursor: "text",
-      position: "relative"
-    },
-    ".json-content": {
-      fontFamily: theme.fontFamily2,
-      fontSize: theme.vars.fontSizeSmaller,
-      lineHeight: 1.4,
-      whiteSpace: "pre-wrap",
-      wordBreak: "break-word",
-      padding: getSpacingPx(SPACING.md),
-      borderRadius: BORDER_RADIUS.sm,
-      backgroundColor: theme.vars.palette.background.default,
-      color: theme.vars.palette.grey[100]
-    },
-    ".actions": {
-      position: "absolute",
-      maxWidth: "50%",
-      left: "5.5em",
-      bottom: ".1em",
-      top: "unset",
-      padding: "0",
-      margin: "0",
-      display: "flex",
-      flexDirection: "row",
-      gap: getSpacingPx(SPACING.md),
-      zIndex: Z_INDEX.dropdown
-    },
-    ".actions button": {
-      minWidth: "unset",
-      width: "auto",
-      lineHeight: "1.5em",
-      padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.xs)} 0 ${getSpacingPx(SPACING.xs)}`,
-      color: theme.vars.palette.grey[200],
-      fontFamily: theme.fontFamily2,
-      fontSize: theme.fontSizeSmall
-    },
-    // Prism token styles for JSON
-    ".token.property": {
-      color: "#9cdcfe"
-    },
-    ".token.string": {
-      color: "#ce9178"
-    },
-    ".token.number": {
-      color: "#b5cea8"
-    },
-    ".token.boolean": {
-      color: "#569cd6"
-    },
-    ".token.null": {
-      color: "#569cd6"
-    },
-    ".token.punctuation": {
-      color: "#d4d4d4"
-    },
-    ".token.operator": {
-      color: "#d4d4d4"
-    }
-  });
-
+import "./JSONRenderer.css";
 interface JsonDataEnvelope {
   type: "json";
   data: unknown;
@@ -104,9 +31,6 @@ export const JSONRenderer: React.FC<JSONRendererProps> = ({
   value,
   showActions = true
 }) => {
-  const theme = useTheme();
-  const cssStyles = useMemo(() => jsonStyles(theme), [theme]);
-
   const { formattedJson, rawJson } = useMemo(() => {
     let jsonString: string;
 
@@ -225,7 +149,7 @@ export const JSONRenderer: React.FC<JSONRendererProps> = ({
   }
 
   return (
-    <div className="output json-output nodrag" css={cssStyles}>
+    <div className="output json-output nodrag nt-web-jsonrenderer-19a093-json-styles">
       {showActions && <Actions copyValue={rawJson} />}
       <div
         className="json-content"

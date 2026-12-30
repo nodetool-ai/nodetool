@@ -3,7 +3,7 @@ import { WebEditorHostProvider } from "../../editor_host/webEditorHost";
 import { WorkspaceCrossEditorBridges } from "./editor_bridges/WorkspaceCrossEditorBridges";
 import { css } from "@emotion/react";
 import React, { Suspense, useEffect, useMemo, useRef } from "react";
-import { useMediaQuery } from "@mui/material";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 

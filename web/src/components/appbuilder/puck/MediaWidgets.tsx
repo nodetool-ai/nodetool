@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Display widgets for the media a run emits that the plain `Image`/`Video` pair
  * cannot show: a 3D model ref, a PDF document ref, and a whole array of media

@@ -3,3 +3,117 @@
     flex: 1;
   }
 }
+
+@layer nt.editors {
+  .nt-web-help-abbb7f-help-styles {
+    height: 100%;
+  }
+  .nt-web-help-abbb7f-help-styles .help {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-micro);
+    overflow: hidden;
+  }
+  .nt-web-help-abbb7f-help-styles .content {
+    height: calc(100% - 40px);
+    padding: 0 var(--nt-space-xl) var(--nt-space-xxxl) var(--nt-space-xl);
+  }
+  .nt-web-help-abbb7f-help-styles .tabs-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin: 0 var(--nt-space-xl) var(--nt-space-xl) var(--nt-space-xl);
+  }
+  .nt-web-help-abbb7f-help-styles .tabpanel {
+    height: calc(100% - 40px);
+    padding: var(--nt-space-xl) 0;
+    font-size: var(--nt-font-size-title);
+  }
+  .nt-web-help-abbb7f-help-styles .tabpanel-content {
+    height: 100%;
+    overflow-y: auto;
+  }
+  .nt-web-help-abbb7f-help-styles .tabpanel-content::-webkit-scrollbar {
+    width: 8px;
+  }
+  .nt-web-help-abbb7f-help-styles .tabpanel-content::-webkit-scrollbar-track {
+    background: var(--nt-color-surface);
+  }
+  .nt-web-help-abbb7f-help-styles .tabpanel-content::-webkit-scrollbar-thumb {
+    background: var(--nt-color-text-disabled);
+    border-radius: var(--nt-radius-sm);
+  }
+  .nt-web-help-abbb7f-help-styles .tabpanel-content::-webkit-scrollbar-thumb:hover {
+    background: var(--nt-color-text-secondary);
+  }
+  .nt-web-help-abbb7f-help-styles .help-item {
+    margin-bottom: var(--nt-space-xs);
+    padding-bottom: var(--nt-space-md);
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-xl);
+  }
+  .nt-web-help-abbb7f-help-styles .help-item p {
+    min-width: 240px;
+  }
+  .nt-web-help-abbb7f-help-styles .help-item button {
+    margin-top: var(--nt-space-micro);
+    color: var(--nt-color-text);
+    border: 1px solid var(--nt-color-scroll-hover);
+    padding: var(--nt-space-micro) var(--nt-space-sm);
+    text-align: left;
+    line-height: 1.3em;
+    min-width: unset;
+    font-size: var(--nt-font-size-caption);
+    height: auto;
+  }
+  .nt-web-help-abbb7f-help-styles .help-item button.no-border {
+    border: 0;
+  }
+  .nt-web-help-abbb7f-help-styles .explanation {
+    margin-bottom: var(--nt-space-xl);
+    font-size: var(--nt-font-size-body);
+    color: var(--nt-color-text);
+  }
+
+  .nt-web-help-abbb7f-docs-button-styles {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-lg);
+    color: var(--nt-color-primary-contrast);
+    background-color: var(--nt-color-secondary);
+    text-decoration: none;
+    font-size: var(--nt-font-size-body);
+    font-weight: 500;
+    padding: var(--nt-space-md) var(--nt-space-xl);
+    border-radius: var(--nt-radius-lg);
+    transition: all var(--nt-motion-normal) ease;
+    flex-shrink: 0;
+  }
+  .nt-web-help-abbb7f-docs-button-styles:hover {
+    background-color: var(--nt-color-secondary);
+    border-color: var(--nt-color-primary);
+    text-decoration: none;
+  }
+  .nt-web-help-abbb7f-docs-button-styles .docs-button-text {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    text-transform: uppercase;
+    font-size: var(--nt-font-size-label);
+    font-family: var(--nt-font-mono);
+    line-height: 1;
+    font-weight: 600;
+  }
+  .nt-web-help-abbb7f-docs-button-styles svg {
+    font-size: var(--nt-font-size-title);
+    --nt-icon-size: var(--nt-font-size-title);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-help-abbb7f-docs-button-styles {
+      transition: none;
+    }
+  }
+}

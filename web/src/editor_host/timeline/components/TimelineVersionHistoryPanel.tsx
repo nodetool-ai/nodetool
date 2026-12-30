@@ -31,7 +31,7 @@ import {
 import { relativeTime } from "../../../utils/formatDateAndTime";
 import { notifyMutationError } from "../../../utils/notifyMutationError";
 import ErrorBanner from "../../../components/support/ErrorBanner";
-import { AlertBanner, Button, Caption, Chip, Dialog, EditorButton, EmptyState, FlexColumn, FlexRow, LoadingSpinner, ScrollArea, Text, TextInput, SPACING, PanelHeader } from "../../../components/ui_primitives";
+import { AlertBanner, Caption, Chip, Dialog, EditorButton, EmptyState, FlexColumn, FlexRow, LoadingSpinner, ScrollArea, Text, TextInput, SPACING, PanelHeader } from "../../../components/ui_primitives";
 import "./TimelineVersionHistoryPanel.css";
 
 const hasTimelineDocumentChanged = (
@@ -323,20 +323,20 @@ export const TimelineVersionHistoryPanel: React.FC<
           compact
           action={
             <FlexRow gap={SPACING.xs} align="center">
-              <Button
+              <EditorButton
                 size="small"
                 variant="outlined"
                 onClick={handleKeepLocalEdits}
               >
                 Keep my edits
-              </Button>
-              <Button
+              </EditorButton>
+              <EditorButton
                 size="small"
                 variant="contained"
                 onClick={handleApplyDeferredRestore}
               >
                 {`Apply v${deferredRestore.version}`}
-              </Button>
+              </EditorButton>
             </FlexRow>
           }
         >

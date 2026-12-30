@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * DocDemoPlayer — renders a document surface and its assistant dock for a
  * {@link DocDemoCast} at a given time. Third player in the harness, after

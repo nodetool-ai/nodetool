@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import { memo, useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useLocation, useNavigate } from "react-router-dom";

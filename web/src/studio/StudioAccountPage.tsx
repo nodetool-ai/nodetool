@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Studio Account (`/studio/account`): balance, plan selection, full workspace
  * switch, and desktop app download in a two-column card grid.

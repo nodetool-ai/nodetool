@@ -1,9 +1,8 @@
-/** @jsxImportSource @emotion/react */
 import React, { memo, useCallback, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import { OpenInNewIcon, CheckCircleIcon, ExtensionOutlinedIcon } from "@nodetool-ai/ui/icons";
-import { Card, Caption, Chip, EditorButton, FlexColumn, FlexRow, Text, TextLink, SPACING, getSpacingPx } from "../../ui_primitives";
+import { Card, Caption, Chip, EditorButton, FlexColumn, FlexRow, Text, TextLink, SPACING } from "../../ui_primitives";
 import useNodePacksStore from "../../../stores/NodePacksStore";
 import { useShallow } from "zustand/react/shallow";
 import { useOpenPackageManagerInNewTab } from "../../../hooks/useOpenPackageManager";
@@ -174,11 +173,7 @@ const EngineGuide: React.FC = () => {
           </Caption>
         </FlexColumn>
         <div
-          css={{
-            display: "grid",
-            gap: getSpacingPx(SPACING.lg),
-            gridTemplateColumns: "repeat(auto-fill, minmax(240px, 1fr))"
-          }}
+          className="nt-web-engine-guide-b7d5c3-inline-1"
         >
           {engines.map((engine) => (
             <EngineCard key={engine.id} engine={engine} />

@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";

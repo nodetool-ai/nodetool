@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * The agent on the board. A labelled cursor glides to the items it reads or
  * makes, the items it works from pulse, and media still generating holds its
@@ -7,7 +6,6 @@
  */
 
 import { memo, useEffect, useMemo, useRef, useState } from "react";
-import { css, keyframes } from "@emotion/react";
 import type { StageSlotContext } from "@nodetool-ai/canvas-stage";
 import { useTheme } from "@mui/material/styles";
 import { NearMeIcon } from "@nodetool-ai/ui/icons";
@@ -17,19 +15,7 @@ import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasSt
 import { FRAME_HEADER, absoluteRect, boundsOf, placeGroupBeside, type Rect } from "./layout";
 import { isThreadBusy, useAgentActivity } from "./useAgentActivity";
 import { useThreadRuntime } from "../../stores/GlobalChatStore";
-import {
-  BORDER_RADIUS,
-  Box,
-  FlexRow,
-  MOTION,
-  MagicGenerationFill,
-  SPACING,
-  ShimmerText,
-  Text,
-  Z_INDEX,
-  getSpacingPx,
-  reducedMotion
-} from "../ui_primitives";
+import { BORDER_RADIUS, Box, FlexRow, MagicGenerationFill, SPACING, ShimmerText, Text, Z_INDEX, getSpacingPx } from "../ui_primitives";
 import "./AgentPresenceLayer.css";
 
 const GHOST_SIZE = { width: 300, height: 200 };
@@ -42,19 +28,6 @@ const MIN_FOLLOW_ZOOM = 0.1;
 const VIEW_MARGIN = 80;
 const LABEL_MAX_WIDTH = 260;
 const ICON_SIZE = 20;
-
-const pulse = keyframes`
-  0%, 100% { opacity: 0.35; }
-  50%      { opacity: 1; }
-`;
-
-const ringCss = css({
-  position: "absolute",
-  pointerEvents: "none",
-  borderRadius: BORDER_RADIUS.md,
-  animation: `${pulse} ${MOTION.pulse} infinite`,
-  ...reducedMotion({ animation: "none" })
-});
 
 const isVisualPrediction = (capability: string): boolean =>
   capability.includes("image") || capability.includes("video");
@@ -287,7 +260,7 @@ const AgentPresenceCanvasActive = ({
           <span
             key={target.id}
             aria-hidden
-            css={ringCss}
+            className="nt-web-agent-presence-layer-aff575-ring-css"
             style={{
               left: target.rect.x - 6,
               top: target.rect.y - 6,

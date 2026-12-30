@@ -1,74 +1,16 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 
 import React, { useCallback, useMemo, useState, useEffect, memo } from "react";
 import { useTranslation } from "react-i18next";
-import { Tooltip, Text, Caption, EditorButton, LoadingSpinner, Chip, CloseButton, FlexRow, FlexColumn, CopyButton, Box, BORDER_RADIUS, SPACING, getSpacingPx } from "../ui_primitives";
+import { Tooltip, Text, Caption, EditorButton, LoadingSpinner, Chip, CloseButton, FlexRow, FlexColumn, CopyButton, Box, SPACING, getSpacingPx } from "../ui_primitives";
 import { ProgressBar } from "../ui_primitives";
 import { WarningAmberIcon } from "@nodetool-ai/ui/icons";
 import { useModelDownloadStore } from "../../stores/ModelDownloadStore";
 import { useShallow } from "zustand/react/shallow";
 import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import "./DownloadProgress.css";
 
 // Threshold in ms to consider a download stalled (30 seconds)
 const STALL_THRESHOLD_MS = 30000;
-
-const styles = (theme: Theme) =>
-  css({
-    width: "100%",
-    borderRadius: BORDER_RADIUS.lg,
-    padding: `${getSpacingPx(SPACING.lg)} ${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.xl)}`,
-    position: "relative",
-    alignItems: "stretch",
-    justifyContent: "start",
-    border: `1px solid ${theme.vars.palette.divider}`,
-    background: theme.vars.palette.background.paper,
-    boxShadow: theme.shadows[1],
-    ".download-progress-text": {
-      fontFamily: theme.fontFamily2,
-      paddingBottom: getSpacingPx(SPACING.xs),
-      width: "100%",
-      marginTop: "0",
-      fontSize: theme.fontSizeSmaller
-    },
-    ".download-status": {
-      padding: `${getSpacingPx(SPACING.sm)} 0 ${getSpacingPx(SPACING.xs)}`,
-      fontFamily: theme.fontFamily2
-    },
-    ".repo-name": {
-      lineHeight: "1.2em",
-      wordBreak: "break-word",
-      paddingRight: getSpacingPx(SPACING.xxxl),
-      fontWeight: 500
-    },
-    ".download-message": {
-      fontSize: theme.fontSizeSmall,
-      // Color is handled via dynamic style prop or class
-    },
-    ".download-progress": {
-      marginTop: getSpacingPx(SPACING.lg)
-    },
-    ".download-details": {
-      minHeight: "120px",
-      display: "grid",
-      gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-      columnGap: theme.spacing(2),
-      rowGap: theme.spacing(0.5),
-      marginTop: theme.spacing(1)
-    },
-    ".cancel-button": {
-      padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.xl)}`,
-      marginTop: getSpacingPx(SPACING.lg),
-      lineHeight: "1.1em",
-      whiteSpace: "nowrap",
-      alignSelf: "start"
-    },
-    ".meta-row": {
-      marginTop: theme.spacing(1)
-    }
-  });
 
 export const DownloadProgress: React.FC<{
   name: string;
@@ -95,8 +37,6 @@ export const DownloadProgress: React.FC<{
   const isReconnecting = wsConnectionState === "connecting";
 
   const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
-
   // The card keeps the cancelled entry visible so the manager can show what
   // happened; the inline row dismisses itself instead.
   const handleCancelDownload = useCallback(() => {
@@ -287,7 +227,7 @@ export const DownloadProgress: React.FC<{
   }
 
   return (
-    <FlexColumn css={cssStyles} fullWidth gap={1}>
+    <FlexColumn className="nt-web-download-progress-80afda-styles" fullWidth gap={1}>
       <FlexRow className="header-row" align="center" justify="space-between" gap={1} fullWidth>
         <Text className="repo-name" size="small" weight={500}>
           {name}

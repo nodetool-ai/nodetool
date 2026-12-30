@@ -1,0 +1,26 @@
+@layer nt.editors {
+  .nt-web-image-dimensions-bfd4ae-styles {
+    position: absolute;
+    bottom: 4px;
+    left: 50%;
+    width: fit-content;
+    transform: translateX(-50%);
+    z-index: var(--nt-z-overlay);
+    display: flex;
+    gap: var(--nt-space-xs);
+    transition: opacity var(--nt-motion-normal) ease;
+    pointer-events: none;
+    background-color: var(--nt-color-scrim);
+    color: var(--nt-color-text);
+    padding: 0 var(--nt-space-md);
+    border-radius: var(--nt-radius-xs);
+    font-size: var(--nt-font-size-caption);
+    font-family: var(--nt-font-mono);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-image-dimensions-bfd4ae-styles {
+      transition: none;
+    }
+  }
+}

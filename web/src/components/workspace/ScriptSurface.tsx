@@ -1,8 +1,7 @@
-/** @jsxImportSource @emotion/react */
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
-import { useMediaQuery } from "@mui/material";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { GroupsIcon, AutoAwesomeIcon } from "@nodetool-ai/ui/icons";
 import {
   useWorkspaceTabsStore,

@@ -125,14 +125,6 @@ const linkText = (node: React.ReactNode): string => {
 };
 
 const imageCss = css({ maxWidth: "100%", height: "auto", borderRadius: BORDER_RADIUS.md });
-const videoCss = css({
-  display: "block",
-  maxWidth: "100%",
-  height: "auto",
-  borderRadius: BORDER_RADIUS.md,
-  backgroundColor: "var(--palette-grey-900)"
-});
-
 const model3dFrameSx = {
   width: "100%",
   height: 280,
@@ -334,7 +326,7 @@ const ChatMarkdownMedia: React.FC<{
         controls
         playsInline
         preload="metadata"
-        css={videoCss}
+        className="nt-web-chat-markdown-d1349a-video-css"
         aria-label={label || t("i18n-next54.message.videoContent")}
       />
     );

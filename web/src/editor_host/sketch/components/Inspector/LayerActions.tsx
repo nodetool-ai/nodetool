@@ -16,8 +16,7 @@ import { useGenerateLayer } from "../../hooks/useGenerateLayer";
 import {
   ToolbarIconButton,
   FlexRow,
-  Tooltip,
-  Fab
+  Tooltip
 } from "../../../../components/ui_primitives";
 import { cn } from "../../../../components/editor_ui/editorUtils";
 import { useAlertNotifier } from "../../../../hooks/useAlertNotifier";
@@ -182,8 +181,8 @@ export const LayerActions: React.FC<LayerActionsProps> = memo(
             placement="top"
           >
             <span className="nt-web-layer-actions-run-wrap">
-              <Fab
-                size="small"
+              <button
+                type="button"
                 className={cn(
                   "nt-web-layer-actions-run-button",
                   (isGenerating || generatePending) && "running"
@@ -198,7 +197,6 @@ export const LayerActions: React.FC<LayerActionsProps> = memo(
                   isLocked ||
                   (!isActive && generatePending)
                 }
-                disableRipple
                 aria-label={
                   isActive
                     ? t("screens4_26.sketch.layerActions.cancelLayerGeneration")
@@ -207,7 +205,7 @@ export const LayerActions: React.FC<LayerActionsProps> = memo(
                 data-testid="layer-action-generate"
               >
                 {isActive || generatePending ? <StopIcon /> : <PlayArrowIcon />}
-              </Fab>
+              </button>
             </span>
           </Tooltip>
 

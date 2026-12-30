@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Studio Make (`/studio`): a one-screen conversational shell for making
  * pictures and video.

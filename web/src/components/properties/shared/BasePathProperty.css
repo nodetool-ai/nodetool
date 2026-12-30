@@ -1,0 +1,24 @@
+@layer nt.editors {
+  .nt-web-base-path-property-063f7b-create-path-property-styles {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-md);
+  }
+  .nt-web-base-path-property-063f7b-create-path-property-styles .path-picker__inputs {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-md);
+    min-height: 20px;
+    flex: 1;
+  }
+  .nt-web-base-path-property-063f7b-create-path-property-styles .path-picker__preview {
+    display: flex;
+    align-items: center;
+    flex: 1;
+    color: var(--nt-color-text-secondary);
+    font-size: var(--nt-font-size-caption);
+    margin-left: var(--nt-space-md);
+    word-break: break-all;
+    min-height: 20px;
+  }
+}

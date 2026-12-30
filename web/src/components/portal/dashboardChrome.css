@@ -29,3 +29,34 @@
     }
   }
 }
+
+@layer nt.editors {
+  .nt-web-dashboard-chrome-42a777-link-styles {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--nt-space-xs);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    font-family: var(--nt-font-sans);
+    line-height: 1.35;
+    color: var(--nt-color-primary);
+    background: none;
+    border: none;
+    border-radius: var(--nt-radius-xs);
+    padding: 0;
+    cursor: pointer;
+    transition: color var(--nt-motion-fast) ease;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-dashboard-chrome-42a777-link-styles {
+      transition: none;
+    }
+  }
+  .nt-web-dashboard-chrome-42a777-link-styles:hover {
+    color: var(--nt-color-primary);
+  }
+  .nt-web-dashboard-chrome-42a777-link-styles:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: var(--nt-focus-ring-offset);
+  }
+}

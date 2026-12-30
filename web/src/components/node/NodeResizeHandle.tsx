@@ -1,17 +1,14 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import { NodeResizeControl } from "@xyflow/react";
 import type { OnResize } from "@xyflow/system";
 import { KeyboardArrowDownIcon } from "@nodetool-ai/ui/icons";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { Box, MOTION, Z_INDEX } from "../ui_primitives";
-import { memo, useMemo } from "react";
+import { Box } from "../ui_primitives";
+import { memo } from "react";
 import { useUndoGroup } from "../../hooks/useUndoGroup";
 import MediaAspectResizeControl, {
   type ResizeCorner
 } from "./MediaAspectResizeControl";
 import MediaAutoFit from "./MediaAutoFit";
+import "./NodeResizeHandle.css";
 
 /** Upper bound shared with the edge resizer so the corner handle agrees with it. */
 const MAX_NODE_WIDTH = 800;
@@ -40,44 +37,6 @@ interface NodeResizeHandleProps {
   maxWidth?: number;
 }
 
-const styles = (theme: Theme) =>
-  css({
-    position: "absolute",
-    zIndex: Z_INDEX.overlay,
-    right: "0",
-    bottom: "0",
-    width: "25px",
-    height: "25px",
-    overflow: "hidden",
-    ".react-flow__resize-control.nodrag.bottom.right.handle": {
-      margin: 0,
-      padding: 0,
-      width: "100%",
-      height: "100%",
-      background: "transparent",
-      border: "none",
-      pointerEvents: "all",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      opacity: 0.6,
-      transition: MOTION.all,
-      "&:hover": {
-        opacity: 1
-      },
-      "& svg": {
-        width: "20px",
-        height: "20px",
-        "--nt-icon-size": "20px",
-        left: "50%",
-        top: "50%",
-        color: theme.vars.palette.grey[100],
-        transform: "translate(-50%, -50%) rotate(-45deg)",
-        transition: `color ${MOTION.normal}`
-      }
-    }
-  });
-
 const NodeResizeHandle: React.FC<NodeResizeHandleProps> = memo(function NodeResizeHandle({
   minWidth,
   minHeight,
@@ -87,8 +46,6 @@ const NodeResizeHandle: React.FC<NodeResizeHandleProps> = memo(function NodeResi
   nodeId,
   maxWidth = MAX_NODE_WIDTH
 }) {
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   const resizeUndoGroup = useUndoGroup();
 
   if (contentAware && nodeId) {
@@ -110,7 +67,7 @@ const NodeResizeHandle: React.FC<NodeResizeHandleProps> = memo(function NodeResi
   }
 
   return (
-    <Box className="node-resize-handle" css={cssStyles}>
+    <Box className="node-resize-handle nt-web-node-resize-handle-7bc23e-styles">
       <NodeResizeControl
         minWidth={minWidth}
         minHeight={minHeight}

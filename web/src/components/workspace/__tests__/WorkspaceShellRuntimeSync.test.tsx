@@ -42,8 +42,9 @@ jest.mock("../../../stores/PanelStore", () => ({
 jest.mock("../../../hooks/useWorkspaceMenuShortcuts", () => ({
   useWorkspaceMenuShortcuts: jest.fn()
 }));
-jest.mock("@mui/material", () => ({
-  ...jest.requireActual("@mui/material"),
+jest.mock("../../../hooks/useMediaQuery", () => ({
+  __esModule: true,
+  default: () => false,
   useMediaQuery: () => false
 }));
 jest.mock("@mui/material/styles", () => ({

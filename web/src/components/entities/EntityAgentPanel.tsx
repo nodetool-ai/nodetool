@@ -1,6 +1,6 @@
 import { memo, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import useMediaQuery from "@mui/material/useMediaQuery";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useTheme } from "@mui/material/styles";
 import type { UiDocumentRef } from "@nodetool-ai/protocol";
 

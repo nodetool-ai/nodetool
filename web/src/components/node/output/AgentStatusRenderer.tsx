@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import React, { memo } from "react";
 import { useTheme, type Theme } from "@mui/material/styles";
 import { AutoAwesomeIcon as PlanIcon, AssignmentIcon as TaskIcon, BuildIcon as ToolIcon, InfoOutlinedIcon as LogIcon, WarningIcon, ErrorOutlineIcon as ErrorIcon } from "@nodetool-ai/ui/icons";

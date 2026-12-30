@@ -16,13 +16,11 @@ import { SUPPORTS_BOTH_MODES } from "../WorkspaceDocumentBar";
 
 let mockIsMobile = false;
 
-jest.mock("@mui/material", () => {
-  const actual = jest.requireActual("@mui/material");
-  return {
-    ...actual,
-    useMediaQuery: () => mockIsMobile
-  };
-});
+jest.mock("../../../hooks/useMediaQuery", () => ({
+  __esModule: true,
+  default: () => mockIsMobile,
+  useMediaQuery: () => mockIsMobile
+}));
 
 jest.mock("../../../contexts/WorkflowManagerContext", () => ({
   useWorkflowManagerStore: () => ({ getState: () => ({ openWorkflows: [] }) })

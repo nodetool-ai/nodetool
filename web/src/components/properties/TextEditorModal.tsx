@@ -35,7 +35,7 @@ import { CopyButton } from "../ui_primitives";
 import { useTheme } from "@mui/material/styles";
 import { useTranslation } from "react-i18next";
 import type { Theme } from "@mui/material/styles";
-import useMediaQuery from "@mui/material/useMediaQuery";
+import useMediaQuery from "../../hooks/useMediaQuery";
 import LexicalPlugins from "../textEditor/LexicalEditor";
 import EditorController from "../textEditor/EditorController";
 import EditorStatusBar from "../textEditor/EditorStatusBar";

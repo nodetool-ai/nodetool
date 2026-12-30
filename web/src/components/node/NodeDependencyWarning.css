@@ -4,3 +4,44 @@
     margin-top: var(--nt-space-micro);
   }
 }
+
+@layer nt.editors {
+  .nt-web-node-dependency-warning-c94511-warning-styles {
+    background-color: color-mix(in srgb, var(--nt-color-warning) 15%, transparent);
+    border-radius: var(--nt-radius-xs);
+    padding: var(--nt-space-md) var(--nt-space-lg);
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-xs);
+    width: 100%;
+    max-width: 100%;
+  }
+  .nt-web-node-dependency-warning-c94511-warning-styles .warning-title {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-warning);
+    font-weight: 600;
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-sm);
+  }
+  .nt-web-node-dependency-warning-c94511-warning-styles .warning-text {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-warning);
+    line-height: 1.3em;
+  }
+  .nt-web-node-dependency-warning-c94511-warning-styles .install-link {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-primary);
+    cursor: pointer;
+    text-decoration: underline;
+    border: none;
+    background: none;
+    padding: 0;
+  }
+  .nt-web-node-dependency-warning-c94511-warning-styles .install-link:hover {
+    color: var(--nt-color-primary);
+  }
+}

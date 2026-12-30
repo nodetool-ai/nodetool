@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import React, { Suspense, lazy, memo } from "react";
 import { useTranslation } from "react-i18next";
 import { LoadingSpinner, FlexRow } from "../../ui_primitives";

@@ -1,5 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { Tooltip } from "../ui_primitives";
@@ -27,23 +25,12 @@ function ExternalLink({
   const { t } = useTranslation();
   const theme = useTheme();
 
-  const linkStyles = css({
-    color: theme.vars.palette.grey[400],
-    textDecoration: "none",
-    display: "inline-flex",
-    alignItems: "center",
-    gap: theme.spacing(0.5),
-    "&:hover": {
-      textDecoration: "underline"
-    }
-  });
-
   const link = (
     <a
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      css={linkStyles}
+     
       style={{
         fontSize:
           size === "small"
@@ -52,7 +39,7 @@ function ExternalLink({
               ? theme.fontSizeSmall
               : theme.fontSizeNormal
       }}
-      className={className}
+      className={[className, "nt-web-external-link-5c6e27-link-styles"].filter(Boolean).join(" ")}
       ref={ref}
     >
       <span>{children}</span>

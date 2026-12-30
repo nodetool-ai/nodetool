@@ -1,22 +1,8 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 
 import { OpenInNewIcon } from "@nodetool-ai/ui/icons";
-import {
-  Tooltip,
-  Box,
-  MOTION,
-  BORDER_RADIUS,
-  SPACING,
-  getSpacingPx,
-  TabGroup,
-  TabPanel,
-  type TabItem
-} from "../../ui_primitives";
+import { Tooltip, Box, TabGroup, TabPanel, type TabItem } from "../../ui_primitives";
 import { useAppHeaderStore } from "../../../stores/AppHeaderStore";
 import DataTypesList from "./DataTypesList";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { DATA_TYPES } from "../../../config/data_types";
@@ -26,116 +12,6 @@ import ControlsShortcutsTab from "./ControlsShortcutsTab";
 import { Dialog } from "../../ui_primitives";
 import CommunityLinks from "../../onboarding/CommunityLinks";
 import "./Help.css";
-
-const helpStyles = (theme: Theme) =>
-  css({
-    height: "100%",
-    ".help": {
-      height: "100%",
-      display: "flex",
-      flexDirection: "column",
-      gap: getSpacingPx(SPACING.micro),
-      overflow: "hidden"
-    },
-
-    ".content": {
-      height: "calc(100% - 40px)",
-      padding: `0 ${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.xxxl)} ${getSpacingPx(SPACING.xl)}`
-    },
-    ".tabs-row": {
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "space-between",
-      margin: `0 ${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.xl)}`
-    },
-    ".tabpanel": {
-      height: "calc(100% - 40px)",
-      padding: `${getSpacingPx(SPACING.xl)} 0`,
-      fontSize: "var(--fontSizeBig)"
-    },
-    ".tabpanel-content": {
-      height: "100%",
-      overflowY: "auto",
-      "&::-webkit-scrollbar": {
-        width: "8px"
-      },
-      "&::-webkit-scrollbar-track": {
-        background: theme.vars.palette.background.paper
-      },
-      "&::-webkit-scrollbar-thumb": {
-        background: theme.vars.palette.grey[500],
-        borderRadius: BORDER_RADIUS.sm
-      },
-      "&::-webkit-scrollbar-thumb:hover": {
-        background: theme.vars.palette.grey[400]
-      }
-    },
-    ".help-item": {
-      marginBottom: getSpacingPx(SPACING.xs),
-      paddingBottom: getSpacingPx(SPACING.md),
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.xl),
-      p: {
-        minWidth: "240px"
-      },
-      button: {
-        marginTop: getSpacingPx(SPACING.micro),
-        color: theme.vars.palette.grey[200],
-        border: `1px solid ${theme.vars.palette.grey[600]}`,
-        padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.sm)}`, // was 1px 6px
-
-        textAlign: "left",
-        lineHeight: "1.3em",
-        minWidth: "unset",
-        fontSize: "0.85em",
-        height: "auto",
-        "&.no-border": {
-          border: "0"
-        }
-      }
-    },
-    ".explanation": {
-      marginBottom: getSpacingPx(SPACING.xl),
-      fontSize: "var(--fontSizeNormal)",
-      color: theme.vars.palette.grey[200]
-    }
-  });
-
-const docsButtonStyles = (theme: Theme) =>
-  css({
-    display: "flex",
-    alignItems: "center",
-    gap: getSpacingPx(SPACING.lg), // was 10px
-    color: theme.vars.palette.secondary.contrastText,
-    backgroundColor: theme.vars.palette.secondary.main,
-    textDecoration: "none",
-    fontSize: "var(--fontSizeNormal)",
-    fontWeight: 500,
-    padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.xl)}`, // was 8px 14px
-    borderRadius: BORDER_RADIUS.lg,
-    transition: MOTION.all,
-    flexShrink: 0,
-    "&:hover": {
-      backgroundColor: theme.vars.palette.secondary.light,
-      borderColor: theme.vars.palette.primary.main,
-      textDecoration: "none"
-    },
-    ".docs-button-text": {
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "flex-start",
-      textTransform: "uppercase",
-      fontSize: "var(--fontSizeSmall)",
-      fontFamily: theme.vars.fontFamily2,
-      lineHeight: 1.0,
-      fontWeight: 600
-    },
-    "& svg": {
-      fontSize: "var(--fontSizeBig)",
-      "--nt-icon-size": "var(--fontSizeBig)"
-    }
-  });
 
 const Help = ({
   open,
@@ -157,8 +33,6 @@ const Help = ({
     setHelpIndex(helpTabs.findIndex((tab) => tab.value === newValue));
   };
   const [expandedNodetool, setExpandedNodetool] = useState(true);
-
-  const theme = useTheme();
 
   const nodetoolTypes = DATA_TYPES;
 
@@ -186,8 +60,8 @@ const Help = ({
             href="https://docs.nodetool.ai"
             target="_blank"
             rel="noopener noreferrer"
-            className="docs-button"
-            css={docsButtonStyles(theme)}
+            className="docs-button nt-web-help-abbb7f-docs-button-styles"
+           
           >
             <div className="docs-button-text">
               <span>Nodetool</span>
@@ -199,7 +73,7 @@ const Help = ({
         </>
       }
     >
-      <div css={helpStyles(theme)}>
+      <div className="nt-web-help-abbb7f-help-styles">
         <div className="help">
           <div className="tabs-row">
             <TabGroup

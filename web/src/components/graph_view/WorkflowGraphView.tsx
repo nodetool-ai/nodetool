@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import { useTranslation } from "react-i18next";
 /**
  * Standalone workflow graph viewer for screenshots.

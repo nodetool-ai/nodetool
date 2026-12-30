@@ -23,7 +23,7 @@ import {
   ICON_SIZE
 } from "../ui_primitives";
 import { useColorScheme, useTheme } from "@mui/material/styles";
-import useMediaQuery from "@mui/material/useMediaQuery";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 
 import AudioPlayer from "../audio/AudioPlayer";
 import AssetActionsMenu from "./AssetActionsMenu";

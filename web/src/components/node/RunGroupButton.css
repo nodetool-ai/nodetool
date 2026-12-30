@@ -1,0 +1,29 @@
+@layer nt.editors {
+  .nt-web-run-group-button-90ab20-styles.run-button {
+    width: 28px;
+    height: 28px;
+    padding: 0;
+    border-radius: var(--nt-radius-circle);
+    background-color: var(--nt-color-primary);
+    color: black;
+    transition: all var(--nt-motion-fast) ease;
+  }
+  .nt-web-run-group-button-90ab20-styles.run-button:hover {
+    background-color: var(--nt-color-primary);
+    border-color: var(--nt-color-primary);
+  }
+  .nt-web-run-group-button-90ab20-styles.run-button.disabled {
+    opacity: 0.7;
+    cursor: not-allowed;
+  }
+  .nt-web-run-group-button-90ab20-styles.run-button svg {
+    font-size: var(--nt-font-size-title);
+    --nt-icon-size: 18px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-run-group-button-90ab20-styles.run-button {
+      transition: none;
+    }
+  }
+}

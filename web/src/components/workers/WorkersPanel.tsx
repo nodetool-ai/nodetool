@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import React, { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -563,7 +562,7 @@ const InstanceRow: React.FC<InstanceRowProps> = ({
           </FlexRow>
         </Tooltip>
         <Caption size="small">
-          <span css={{ fontFamily: "var(--fontFamily2)" }}>{instance.provider_ref}</span>
+          <span className="nt-web-workers-panel-1c7b94-inline-1">{instance.provider_ref}</span>
           {` · ${displayLabel}`}
         </Caption>
         {statusHint && <Caption size="small">{statusHint}</Caption>}

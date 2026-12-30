@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Renders one shipped example app with seeded demo values for marketing
  * screenshots. Loads /app-preview/<slug>.json (a bundle-derived preview written

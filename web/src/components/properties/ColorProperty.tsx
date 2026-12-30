@@ -1,11 +1,10 @@
-/** @jsxImportSource @emotion/react */
 import React, { useCallback, memo } from "react";
 import { PropertyProps } from "../node/PropertyInput";
 import PropertyLabel from "../node/PropertyLabel";
 import ColorPicker from "../inputs/ColorPicker";
 import isEqual from "../../utils/isEqual";
-import { useTheme } from "@mui/material/styles";
 import { FlexRow } from "../ui_primitives";
+import "./ColorProperty.css";
 
 const ColorProperty: React.FC<PropertyProps> = ({
   property,
@@ -13,7 +12,6 @@ const ColorProperty: React.FC<PropertyProps> = ({
   propertyIndex,
   onChange
 }) => {
-  const theme = useTheme();
   const handleColorChange = useCallback(
     (newColor: string | null) => {
       onChange({ type: "color", value: newColor });
@@ -45,10 +43,7 @@ const ColorProperty: React.FC<PropertyProps> = ({
         />
 
         <span
-          css={{
-            color: theme.vars.palette.grey[400],
-            fontSize: theme.fontSizeNormal
-          }}
+          className="nt-web-color-property-1d314b-inline-1"
         >
           {color || "No color selected"}
         </span>

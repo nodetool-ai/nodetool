@@ -38,6 +38,7 @@ jest.mock("@nodetool-ai/timeline-editor/tracks", () => ({
 jest.mock("../ui_primitives", () => ({
   AudioPlayback: () => null,
   Button: ({ children, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement>) => <button {...props}>{children}</button>,
+  EditorButton: ({ children, variant: _v, size: _s, ...props }: React.ButtonHTMLAttributes<HTMLButtonElement> & { variant?: string; size?: string }) => <button {...props}>{children}</button>,
   Caption: ({ children }: React.PropsWithChildren) => <span>{children}</span>,
   FlexColumn: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
   FlexRow: ({ children }: React.PropsWithChildren) => <div>{children}</div>,

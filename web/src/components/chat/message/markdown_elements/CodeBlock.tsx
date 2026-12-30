@@ -5,16 +5,7 @@ import { useTranslation } from "react-i18next";
 import Prism from "../../../../prismCore";
 import "../../../../prismGlobal";
 import DOMPurify from "dompurify";
-import {
-  CopyButton,
-  BORDER_RADIUS,
-  FlexRow,
-  FONT_SIZE_MONO,
-  FONT_WEIGHT,
-  SPACING,
-  getSpacingPx,
-  EditorButton
-} from "../../../ui_primitives";
+import { CopyButton, FlexRow, FONT_SIZE_MONO, FONT_WEIGHT, SPACING, getSpacingPx, EditorButton } from "../../../ui_primitives";
 import { useIsDarkMode } from "../../../../hooks/useIsDarkMode";
 import {
   CodeThemeColors,
@@ -34,33 +25,6 @@ export interface CodeBlockProps
 }
 
 // One bordered card: the header and the code share an edge and a radius.
-const cssStyles = css({
-  minWidth: 0,
-  maxWidth: "100%",
-  border: "1px solid var(--palette-grey-800)",
-  borderRadius: BORDER_RADIUS.md,
-  overflow: "hidden",
-  ".code-block-header": {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    gap: getSpacingPx(SPACING.md),
-    backgroundColor: "var(--palette-grey-800)",
-    color: "var(--palette-text-primary)",
-    paddingTop: getSpacingPx(SPACING.sm),
-    paddingBottom: getSpacingPx(SPACING.sm),
-    paddingLeft: getSpacingPx(SPACING.xl),
-    paddingRight: getSpacingPx(SPACING.xl),
-    borderBottom: "1px solid var(--palette-grey-800)"
-  },
-  ".code-block-language": {
-    fontFamily: "var(--fontFamily2)",
-    fontSize: FONT_SIZE_MONO.caption,
-    color: "var(--palette-text-secondary)",
-    textTransform: "lowercase"
-  }
-});
-
 const contentStyles = (colors: CodeThemeColors) =>
   css({
     fontFamily: "var(--fontFamily2)",
@@ -284,7 +248,7 @@ export const CodeBlock: React.FC<CodeBlockProps> = memo(({
 
   if (renderAsBlock) {
     return (
-      <div css={cssStyles} className="code-block-container">
+      <div className="code-block-container nt-web-code-block-da02cb-css-styles">
         <div className="code-block-header">
           <span className="code-block-language">{match ? match[1] : ""}</span>
           <FlexRow gap={SPACING.md} align="center">

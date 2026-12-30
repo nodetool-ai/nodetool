@@ -6,7 +6,7 @@
 
 import React, { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useMediaQuery } from "@mui/material";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useTheme } from "@mui/material/styles";
 import { AddOutlinedIcon as AddIcon, ArrowBackIcon } from "@nodetool-ai/ui/icons";
 import type { Entity, EntityKind } from "@nodetool-ai/protocol";

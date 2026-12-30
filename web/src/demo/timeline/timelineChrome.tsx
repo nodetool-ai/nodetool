@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * The timeline editor's chrome, as a replay mounts it: the production
  * `TimelineDocumentBar`,

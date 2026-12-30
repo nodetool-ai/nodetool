@@ -65,3 +65,28 @@
     padding-inline: var(--nt-space-md);
   }
 }
+
+@layer nt.editors {
+  .nt-web-panel-left-cc0218-mobile-launcher-styles {
+    background-color: var(--nt-color-surface);
+    color: var(--nt-color-text);
+    border: 1px solid var(--nt-color-divider);
+    box-shadow: var(--nt-shadow-sm);
+    padding: var(--nt-space-md);
+    border-radius: var(--nt-radius-md);
+  }
+  .nt-web-panel-left-cc0218-mobile-launcher-styles:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+  .nt-web-panel-left-cc0218-mobile-launcher-styles svg {
+    font-size: var(--nt-font-size-title);
+    --nt-icon-size: var(--nt-font-size-title);
+  }
+  .nt-web-panel-left-cc0218-mobile-launcher-styles.active {
+    background-color: var(--nt-color-primary);
+    color: var(--nt-color-primary-contrast);
+  }
+  .nt-web-panel-left-cc0218-mobile-launcher-styles.active:hover {
+    background-color: var(--nt-color-primary);
+  }
+}

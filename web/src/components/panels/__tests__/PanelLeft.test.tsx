@@ -56,7 +56,11 @@ jest.mock("../../../lib/websocket/openProjectSignal", () => ({
 jest.mock("../../../serverState/useAdminUsers", () => ({
   useIsAdmin: () => false
 }));
-jest.mock("@mui/material/useMediaQuery", () => () => false);
+jest.mock("../../../hooks/useMediaQuery", () => ({
+  __esModule: true,
+  default: () => false,
+  useMediaQuery: () => false
+}));
 
 jest.mock("react-router-dom", () => ({
   useNavigate: () => jest.fn(),

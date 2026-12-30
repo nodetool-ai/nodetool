@@ -1,0 +1,109 @@
+@layer nt.editors {
+  .nt-web-extract-video-frame-body-5149b0-styles.extract-video-frame-body {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-micro);
+    padding: var(--nt-space-micro);
+    min-height: 0;
+  }
+  .nt-web-extract-video-frame-body-5149b0-styles > .handle-column {
+    top: var(--nt-space-xs);
+    bottom: var(--nt-space-xs);
+    left: 0;
+  }
+  .nt-web-extract-video-frame-body-5149b0-styles .preview-area {
+    position: relative;
+    flex: 1 1 auto;
+    min-height: 96px;
+    border-radius: var(--nt-radius-sm);
+    overflow: hidden;
+    background-color: black;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .nt-web-extract-video-frame-body-5149b0-styles .preview-area video {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    cursor: pointer;
+  }
+  .nt-web-extract-video-frame-body-5149b0-styles .scrubber {
+    flex: 0 0 auto;
+    width: 100%;
+  }
+  .nt-web-extract-video-frame-body-5149b0-styles .transport {
+    flex: 0 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: center;
+    gap: var(--nt-space-micro);
+    min-width: 0;
+  }
+  .nt-web-extract-video-frame-body-5149b0-styles .time-display {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    font-variant-numeric: tabular-nums;
+    color: var(--nt-color-text);
+    white-space: nowrap;
+  }
+  .nt-web-extract-video-frame-body-5149b0-styles .transport-buttons {
+    flex: 1 1 auto;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--nt-space-micro);
+  }
+  .nt-web-extract-video-frame-body-5149b0-styles .transport-actions {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-micro);
+  }
+  .nt-web-extract-video-frame-body-5149b0-styles .footer {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-xs);
+    padding-top: var(--nt-space-micro);
+  }
+  .nt-web-extract-video-frame-body-5149b0-styles .field {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-micro);
+    min-width: 0;
+  }
+  .nt-web-extract-video-frame-body-5149b0-styles .field-label {
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-sans);
+    line-height: 1.4;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--nt-color-text-secondary);
+  }
+  .nt-web-extract-video-frame-body-5149b0-styles .frame-field {
+    width: 76px;
+  }
+  .nt-web-extract-video-frame-body-5149b0-styles .timecode-readout {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-label);
+    font-variant-numeric: tabular-nums;
+    color: var(--nt-color-text);
+    padding: var(--nt-space-micro) var(--nt-space-xs);
+    border-radius: var(--nt-radius-sm);
+    background-color: var(--nt-color-surface);
+  }
+  .nt-web-extract-video-frame-body-5149b0-styles .outputs-row {
+    flex: 0 0 auto;
+  }
+}

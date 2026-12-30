@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import React, { memo, useMemo, useRef, useState } from "react";
 import isEqual from "../../utils/isEqual";
 import { AspectRatioIcon, DisplaySettingsIcon, AccessTimeIcon, TuneIcon } from "@nodetool-ai/ui/icons";

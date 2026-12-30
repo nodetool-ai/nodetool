@@ -5,18 +5,7 @@ import { useTheme } from "@mui/material/styles";
 import { memo, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import type { SerializedStyles } from "@emotion/react";
-import {
-  MOTION,
-  BORDER_RADIUS,
-  FlexRow,
-  SearchInput,
-  SectionHeader,
-  SPACING,
-  TYPOGRAPHY,
-  focusRing,
-  getSpacingPx,
-  reducedMotion
-} from "../ui_primitives";
+import { FlexRow, SearchInput, SectionHeader, SPACING, getSpacingPx } from "../ui_primitives";
 import "./dashboardChrome.css";
 
 /** Shared horizontal rhythm for the Examples page: a centered column that
@@ -170,24 +159,6 @@ export const DashboardSearchBox = memo(function DashboardSearchBox({
 });
 
 /** Small "Browse all →" style link used in section headers. */
-const linkStyles = (theme: Theme) =>
-  css({
-    display: "inline-flex",
-    alignItems: "center",
-    gap: `${theme.spacing(SPACING.xs)}`,
-    ...TYPOGRAPHY.sans.label,
-    color: theme.vars.palette.primary.main,
-    background: "none",
-    border: "none",
-    borderRadius: BORDER_RADIUS.xs,
-    padding: 0,
-    cursor: "pointer",
-    transition: `color ${MOTION.fast}`,
-    ...reducedMotion({ transition: MOTION.none }),
-    "&:hover": { color: theme.vars.palette.primary.light },
-    "&:focus-visible": focusRing(theme, 2)
-  });
-
 interface SectionLinkProps {
   children: ReactNode;
   onClick: () => void;
@@ -197,7 +168,6 @@ export const SectionLink = memo(function SectionLink({
   children,
   onClick
 }: SectionLinkProps) {
-  const theme = useTheme();
   const { t } = useTranslation();
   const translatedChildren =
     children === "Browse all"
@@ -206,7 +176,7 @@ export const SectionLink = memo(function SectionLink({
         })
       : children;
   return (
-    <button type="button" css={linkStyles(theme)} onClick={onClick}>
+    <button type="button" className="nt-web-dashboard-chrome-42a777-link-styles" onClick={onClick}>
       {translatedChildren}
       <svg
         width="13"

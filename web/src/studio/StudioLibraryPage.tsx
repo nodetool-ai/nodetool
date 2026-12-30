@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Studio Library (`/studio/library`): a unified, searchable, filterable gallery
  * of the user's Studio videos, images, storyboard/script plans, and uploads.

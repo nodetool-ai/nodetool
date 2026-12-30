@@ -9,7 +9,7 @@
  */
 import { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useMediaQuery } from "@mui/material";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useTheme, type Theme } from "@mui/material/styles";
 import { EditOutlinedIcon, AutoAwesomeOutlinedIcon, DownloadOutlinedIcon, ErrorOutlineIcon, ExtensionOutlinedIcon, ImageOutlinedIcon, MoreHorizIcon, MovieOutlinedIcon, ReplayIcon, StopIcon } from "@nodetool-ai/ui/icons";
 
