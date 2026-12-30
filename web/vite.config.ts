@@ -362,6 +362,16 @@ export default defineConfig(async ({ mode }) => {
         "@trpc/react-query",
         "@trpc/server",
         "@tanstack/react-query",
+        // Pre-bundle React JSX runtimes (injected by scopeEmotionJsxOffEditorsPlugin
+        // on F1/F2/F3 packages) and ui-mui-compat's Emotion/MUI deps up front so
+        // Vite 8 never triggers a mid-session re-optimization that invalidates
+        // shared chunk hashes under dynamic imports (e.g. BaseNode.tsx).
+        "react/jsx-runtime",
+        "react/jsx-dev-runtime",
+        "@emotion/cache",
+        "@emotion/serialize",
+        "@emotion/utils",
+        "@mui/system",
       ],
       exclude: [
         "monaco-editor",
