@@ -597,6 +597,10 @@ export type {
 export { OAuthCredential } from "./oauth-credential.js";
 export { resolveCodexAccessToken } from "./codex-token.js";
 export {
+  resolveSunoAccessToken,
+  SUNO_CREDENTIAL_PROVIDER
+} from "./suno-token.js";
+export {
   GOOGLE_ACCESS_TOKEN_KEY,
   GOOGLE_CREDENTIAL_PROVIDER,
   resolveGoogleAccessToken,

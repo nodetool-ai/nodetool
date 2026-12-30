@@ -21,7 +21,7 @@ describe("chromeExtensionProvider", () => {
       expect(isChromeExtensionProvider("chatgpt")).toBe(true);
       expect(isChromeExtensionProvider("GEMINI_WEB")).toBe(true);
       expect(isChromeExtensionProvider("google_flow")).toBe(true);
-      expect(isChromeExtensionProvider("suno")).toBe(true);
+      expect(isChromeExtensionProvider("suno")).toBe(false);
     });
 
     it("rejects standard API/local/CLI providers and empty values", () => {

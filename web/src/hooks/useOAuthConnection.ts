@@ -7,7 +7,7 @@ import { restFetch } from "../lib/rest-fetch";
 import { isElectron } from "../lib/env";
 import { useNotificationStore } from "../stores/NotificationStore";
 
-export type OAuthProvider = "openai" | "hf" | "claude";
+export type OAuthProvider = "openai" | "hf" | "claude" | "suno";
 
 interface OAuthProviderConfig {
   label: string;
@@ -52,6 +52,13 @@ const PROVIDER_CONFIG = {
     canDisconnect: true,
     canCompleteManually: true,
     manualInput: "code"
+  },
+  suno: {
+    label: "Suno",
+    canDisconnect: true,
+    canCompleteManually: false,
+    manualInput: "address",
+    modelProvider: PROVIDER_IDS.SUNO
   }
 } satisfies Record<OAuthProvider, OAuthProviderConfig>;
 

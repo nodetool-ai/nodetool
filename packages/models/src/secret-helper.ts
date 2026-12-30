@@ -27,6 +27,7 @@ import { isOperatorOnlySetting } from "./host-settings.js";
 import { Secret } from "./secret.js";
 import { Setting } from "./setting.js";
 import { resolveCodexAccessToken } from "./codex-token.js";
+import { resolveSunoAccessToken } from "./suno-token.js";
 import {
   GOOGLE_ACCESS_TOKEN_KEY,
   resolveGoogleAccessToken
@@ -144,6 +145,19 @@ async function resolveSecret(
       return await resolveCodexAccessToken(resolvedUserId);
     } catch (err) {
       log.error("Codex token resolution failed", {
+        userId: resolvedUserId,
+        error: String(err)
+      });
+      return null;
+    }
+  }
+
+  // The Suno MCP bearer lives in the OAuthCredential table like Codex's.
+  if (key === "SUNO_ACCESS_TOKEN") {
+    try {
+      return await resolveSunoAccessToken(resolvedUserId);
+    } catch (err) {
+      log.error("Suno token resolution failed", {
         userId: resolvedUserId,
         error: String(err)
       });
@@ -348,8 +362,12 @@ export async function credentialSource(
   userId: string
 ): Promise<CredentialSource> {
   // `getSecret` resolves these from the user's own sign-in (ChatGPT for
-  // Codex, Google for Workspace) and never from the environment.
-  if (key === "CODEX_ACCESS_TOKEN" || key === GOOGLE_ACCESS_TOKEN_KEY) {
+  // Codex, Suno, Google for Workspace) and never from the environment.
+  if (
+    key === "CODEX_ACCESS_TOKEN" ||
+    key === "SUNO_ACCESS_TOKEN" ||
+    key === GOOGLE_ACCESS_TOKEN_KEY
+  ) {
     return "user";
   }
   if (FORCE_ENV_PRIORITY.has(key) && process.env[key] !== undefined) {

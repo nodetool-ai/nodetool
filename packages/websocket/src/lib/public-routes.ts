@@ -37,7 +37,7 @@ export function isPublicWorkflowMetadataRequest(
 }
 
 /**
- * OAuth paths reachable without a session. Only the two browser redirect
+ * OAuth paths reachable without a session. Only the browser redirect
  * targets qualify: the identity provider sends the user back with no
  * `Authorization` header, and the handlers authenticate the callback through
  * the single-use PKCE `state` they minted at `/start`.
@@ -53,7 +53,8 @@ export function isPublicWorkflowMetadataRequest(
 export function isPublicOAuthRequest(pathname: string): boolean {
   return (
     pathname === "/api/oauth/hf/callback" ||
-    pathname === "/api/oauth/github/callback"
+    pathname === "/api/oauth/github/callback" ||
+    pathname === "/api/oauth/suno/callback"
   );
 }
 

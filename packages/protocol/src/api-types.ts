@@ -1381,6 +1381,32 @@ export const CODEX_OAUTH_SCOPES = [
   "email",
   "offline_access"
 ] as const;
+/**
+ * Suno's official MCP server and its OAuth authorization server, shared by the
+ * login flow (`websocket`), the token resolver (`models`) and the provider
+ * (`runtime`). Suno issues no fixed client id: each login registers a public
+ * client (RFC 7591) and the credential row keeps that client id for refresh.
+ * Endpoints are from the server's RFC 9728 and RFC 8414 metadata.
+ */
+export const SUNO_MCP_URL = "https://api.suno.com/mcp";
+export const SUNO_OAUTH_ISSUER =
+  "https://studio-api-prod.suno.com/api/v2/external/oauth";
+export const SUNO_OAUTH_AUTHORIZATION_URL = `${SUNO_OAUTH_ISSUER}/authorize/`;
+export const SUNO_OAUTH_TOKEN_URL = `${SUNO_OAUTH_ISSUER}/token/`;
+export const SUNO_OAUTH_REGISTRATION_URL = `${SUNO_OAUTH_ISSUER}/register/`;
+export const SUNO_OAUTH_REVOCATION_URL = `${SUNO_OAUTH_ISSUER}/revoke_token/`;
+/** Scopes the MCP resource advertises for song generation and downloads. */
+export const SUNO_OAUTH_SCOPES = [
+  "api:v0",
+  "credits:spend",
+  "download",
+  "library:read",
+  "library:search",
+  "library:write",
+  "offline_access",
+  "profile:read"
+] as const;
+
 /** ChatGPT backend base URL the Codex routes live under. */
 export const CODEX_BACKEND_BASE_URL = "https://chatgpt.com/backend-api/codex";
 /** `originator` header the ChatGPT backend expects from a Codex client. */

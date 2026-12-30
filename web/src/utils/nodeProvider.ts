@@ -51,6 +51,7 @@ const secretKeyToDisplayName: Record<string, string> = {
   GOOGLE_CLOUD_PROJECT: "Google Cloud Project",
   CODEX_ACCESS_TOKEN: "ChatGPT Sign-in",
   CLAUDE_SUBSCRIPTION: "Claude Code Sign-in",
+  SUNO_ACCESS_TOKEN: "Suno Sign-in",
   MESHY_API_KEY: "Meshy API Key",
   RODIN_API_KEY: "Rodin API Key",
   TRELLIS_API_KEY: "Trellis API Key",
@@ -80,14 +81,15 @@ const secretKeyToDisplayName: Record<string, string> = {
 };
 
 /**
- * Gates that are not a stored secret. A sign-in (Codex, Claude Code) or
+ * Gates that are not a stored secret. A sign-in (Codex, Claude Code, Suno) or
  * machine credentials (Vertex AI through `gcloud`) leave nothing in the
  * secrets list, so these count as set when the server offers their provider.
  */
 const gateKeyToProviderId: Record<string, string> = {
   GOOGLE_CLOUD_PROJECT: "gemini_vertex",
   CODEX_ACCESS_TOKEN: "codex",
-  CLAUDE_SUBSCRIPTION: "claude_agent_sdk"
+  CLAUDE_SUBSCRIPTION: "claude_agent_sdk",
+  SUNO_ACCESS_TOKEN: "suno"
 };
 
 /** The registry provider whose availability satisfies a gate key, if any. */

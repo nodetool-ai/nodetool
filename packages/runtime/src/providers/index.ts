@@ -317,24 +317,22 @@ export { GOOGLE_FLOW_IMAGE_MODELS, GOOGLE_FLOW_VIDEO_MODELS } from "./google-flo
 export {
   SunoProvider,
   SUNO_DEFAULT_MODEL,
-  setSunoMaxConcurrency,
-  setSunoTab,
-  setSunoTabFactory
+  resetSunoClipRegistry,
+  type SunoProviderOptions,
+  type SunoProviderSecrets
 } from "./suno-provider.js";
+export { SunoAuthError, SunoMcpClient } from "./suno-mcp-client.js";
 export {
-  SUNO_DEFAULT_IMAGE_MODEL,
-  SUNO_DEFAULT_VIDEO_MODEL,
-  SUNO_IMAGE_MODELS,
   SUNO_MODEL_SPECS,
   SUNO_MUSIC_MODELS,
+  SUNO_SONG_MODELS,
   SUNO_SOUND_MODELS,
   SUNO_SOUNDS_MODEL,
   SUNO_SPEECH_MODEL,
   SUNO_STEM_MODELS,
   SUNO_STEMS_ALL_MODEL,
   SUNO_STEMS_VOCALS_MODEL,
-  SUNO_TTS_MODELS,
-  SUNO_VIDEO_MODELS
+  SUNO_TTS_MODELS
 } from "./suno-models.js";
 export { GeminiVertexProvider } from "./gemini-vertex-provider.js";
 export {

@@ -90,7 +90,7 @@ export interface ProviderMeta {
    */
   mainlandChina?: boolean;
   /** Provider supports OAuth sign-in in place of (or alongside) an API key. */
-  oauth?: "openai" | "hf" | "claude";
+  oauth?: "openai" | "hf" | "claude" | "suno";
   /**
    * Authentication is OAuth-only — there is no API key to store, so the card
    * shows sign-in/sign-out and nothing else. `key` is a display id, not a
@@ -525,6 +525,19 @@ export const PROVIDER_META: ProviderMeta[] = [
     docsUrl: "https://dreamina.capcut.com/",
     localOnly: true,
     aliases: ["seedance", "seedream", "capcut", "dreamina-canvas"]
+  },
+  {
+    key: "SUNO_ACCESS_TOKEN",
+    providerId: PROVIDER_IDS.SUNO,
+    name: "Suno",
+    description:
+      "Songs, covers, extensions, stems, sound effects and speech on your Suno account.",
+    section: "media",
+    makes: ["music", "voice"],
+    docsUrl: "https://suno.com/mcp",
+    note: "Sign in with your Suno account. Generations use your plan's credits and land in your Suno library.",
+    oauth: "suno",
+    oauthOnly: true
   },
   {
     key: "FAL_API_KEY",

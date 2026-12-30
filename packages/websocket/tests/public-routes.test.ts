@@ -104,9 +104,10 @@ describe("isPublicAuthExemptRoute", () => {
 });
 
 describe("isPublicOAuthRequest", () => {
-  it("exempts only the two browser redirect targets", () => {
+  it("exempts only the browser redirect targets", () => {
     expect(isPublicOAuthRequest("/api/oauth/hf/callback")).toBe(true);
     expect(isPublicOAuthRequest("/api/oauth/github/callback")).toBe(true);
+    expect(isPublicOAuthRequest("/api/oauth/suno/callback")).toBe(true);
   });
 
   it("keeps credential read/write paths behind auth", () => {
@@ -120,7 +121,10 @@ describe("isPublicOAuthRequest", () => {
       "/api/oauth/github/user",
       "/api/oauth/openai/start",
       "/api/oauth/openai/tokens",
-      "/api/oauth/openai/disconnect"
+      "/api/oauth/openai/disconnect",
+      "/api/oauth/suno/start",
+      "/api/oauth/suno/tokens",
+      "/api/oauth/suno/disconnect"
     ]) {
       expect(isPublicOAuthRequest(path)).toBe(false);
     }

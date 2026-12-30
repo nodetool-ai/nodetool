@@ -531,8 +531,7 @@ const BROWSER_EXTENSION_KEYWORDS = [
   "browser extension",
   "chatgpt",
   "gemini",
-  "google flow",
-  "suno"
+  "google flow"
 ];
 const SECTION_TITLE_KEYS = {
   popular: "popular",

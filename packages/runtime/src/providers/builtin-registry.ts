@@ -132,7 +132,7 @@ registerBuiltinProvider(
 registerBuiltinProvider(
   PROVIDER_IDS.SUNO,
   () => import("./suno-provider.js").then((m) => m.SunoProvider),
-  {}
+  { SUNO_ACCESS_TOKEN: "" }
 );
 registerBuiltinProvider(
   PROVIDER_IDS.GEMINI,

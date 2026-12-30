@@ -3,7 +3,7 @@
  *
  * Port of Python's `nodetool.api.oauth`.
  *
- * Supports HuggingFace and GitHub OAuth flows with PKCE.
+ * Supports HuggingFace, GitHub and Suno OAuth flows with PKCE.
  */
 
 import { createHash, randomBytes } from "node:crypto";
@@ -16,8 +16,16 @@ import {
   OAuthCredential,
   storeGoogleCredential,
   deleteGoogleCredentials,
-  GOOGLE_CREDENTIAL_PROVIDER
+  GOOGLE_CREDENTIAL_PROVIDER,
+  SUNO_CREDENTIAL_PROVIDER
 } from "@nodetool-ai/models";
+import {
+  SUNO_MCP_URL,
+  SUNO_OAUTH_AUTHORIZATION_URL,
+  SUNO_OAUTH_REGISTRATION_URL,
+  SUNO_OAUTH_SCOPES,
+  SUNO_OAUTH_TOKEN_URL
+} from "@nodetool-ai/protocol";
 import {
   OAuthClient,
   LocalCallbackServer,
@@ -1559,6 +1567,251 @@ function normalizePath(pathname: string): string {
   return pathname;
 }
 
+// ── Suno (MCP) Endpoints ─────────────────────────────────────────────
+//
+// Signs in to the Suno account that the `suno` provider drives through Suno's
+// MCP server. Suno issues no fixed client id, so `start` registers a public
+// client (RFC 7591) for this server's callback address and the credential
+// row keeps that client id in `account_id`: the token resolver in `models`
+// needs it to refresh. The authorization and token requests name the MCP
+// server as the resource (RFC 8707).
+
+interface SunoStateData extends OAuthStateData {
+  clientId: string;
+}
+
+export const sunoOAuthStateStore = new Map<string, SunoStateData>();
+
+/** The callback address on the host the browser reached this server at. */
+function serverCallbackUri(request: Request, path: string): string {
+  let host = request.headers.get("host") ?? "localhost:7777";
+  if (host.includes("://")) {
+    host = host.split("://")[1];
+  }
+  if (host.startsWith("127.0.0.1")) {
+    host = host.replace("127.0.0.1", "localhost");
+  }
+  const scheme = host.includes("localhost") ? "http" : "https";
+  return `${scheme}://${host}${path}`;
+}
+
+async function registerSunoClient(redirectUri: string): Promise<string> {
+  const res = await fetch(SUNO_OAUTH_REGISTRATION_URL, {
+    method: "POST",
+    headers: { "content-type": "application/json", accept: "application/json" },
+    body: JSON.stringify({
+      client_name: "NodeTool",
+      redirect_uris: [redirectUri],
+      grant_types: ["authorization_code", "refresh_token"],
+      response_types: ["code"],
+      token_endpoint_auth_method: "none",
+      scope: SUNO_OAUTH_SCOPES.join(" ")
+    })
+  });
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(
+      `Suno refused the client registration (HTTP ${res.status}): ${text.slice(0, 200)}`
+    );
+  }
+  const body = (await res.json()) as { client_id?: unknown };
+  if (!isNonEmptyString(body.client_id)) {
+    throw new Error("Suno's client registration returned no client_id.");
+  }
+  return body.client_id;
+}
+
+async function handleSunoStart(
+  request: Request,
+  getUserId: () => string
+): Promise<Response> {
+  if (request.method !== "GET") return errorResponse(405, "Method not allowed");
+
+  const userId = getUserId();
+  const redirectUri = serverCallbackUri(request, "/api/oauth/suno/callback");
+  let clientId: string;
+  try {
+    clientId = await registerSunoClient(redirectUri);
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return errorResponse(502, message);
+  }
+
+  const { codeVerifier, codeChallenge } = generatePkcePair();
+  const state = generateState();
+  const now = Date.now();
+  for (const [key, data] of sunoOAuthStateStore) {
+    if (now - data.createdAt > STATE_TTL_MS) sunoOAuthStateStore.delete(key);
+  }
+  sunoOAuthStateStore.set(state, {
+    userId,
+    codeVerifier,
+    redirectUri,
+    clientId,
+    createdAt: now
+  });
+
+  const params = new URLSearchParams({
+    client_id: clientId,
+    redirect_uri: redirectUri,
+    response_type: "code",
+    scope: SUNO_OAUTH_SCOPES.join(" "),
+    state,
+    code_challenge: codeChallenge,
+    code_challenge_method: "S256",
+    resource: SUNO_MCP_URL
+  });
+  return jsonResponse({ auth_url: `${SUNO_OAUTH_AUTHORIZATION_URL}?${params}` });
+}
+
+async function handleSunoCallback(request: Request): Promise<Response> {
+  if (request.method !== "GET") return errorResponse(405, "Method not allowed");
+
+  const url = new URL(request.url);
+  const code = url.searchParams.get("code");
+  const state = url.searchParams.get("state");
+  const error = url.searchParams.get("error");
+  if (error) {
+    return oauthHtmlResponse({
+      title: "OAuth Error",
+      success: false,
+      error,
+      errorDescription:
+        url.searchParams.get("error_description") || "No description provided"
+    });
+  }
+  if (!code || !state) {
+    return oauthHtmlResponse({
+      title: "OAuth Error",
+      success: false,
+      error: "invalid_request",
+      errorDescription: "Missing required parameters (code or state)."
+    });
+  }
+  const stateData = sunoOAuthStateStore.get(state);
+  sunoOAuthStateStore.delete(state);
+  if (!stateData || Date.now() - stateData.createdAt > STATE_TTL_MS) {
+    return oauthHtmlResponse({
+      title: "OAuth Error",
+      success: false,
+      error: "invalid_state",
+      errorDescription:
+        "The sign-in request has expired or is invalid. Please try again."
+    });
+  }
+
+  try {
+    const tokenRes = await fetch(SUNO_OAUTH_TOKEN_URL, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        accept: "application/json"
+      },
+      body: new URLSearchParams({
+        grant_type: "authorization_code",
+        code,
+        redirect_uri: stateData.redirectUri,
+        client_id: stateData.clientId,
+        code_verifier: stateData.codeVerifier,
+        resource: SUNO_MCP_URL
+      })
+    });
+    if (!tokenRes.ok) {
+      const text = await tokenRes.text();
+      return oauthHtmlResponse({
+        title: "OAuth Error",
+        success: false,
+        error: "token_exchange_failed",
+        errorDescription: `Suno refused the sign-in code (HTTP ${tokenRes.status}): ${text.slice(0, 200)}`
+      });
+    }
+    const tokenData = (await tokenRes.json()) as Record<string, unknown>;
+    const accessToken = tokenData.access_token;
+    if (!isNonEmptyString(accessToken)) {
+      return oauthHtmlResponse({
+        title: "OAuth Error",
+        success: false,
+        error: "token_exchange_failed",
+        errorDescription: "Suno returned no access token."
+      });
+    }
+    const expiresIn = isFiniteNumber(tokenData.expires_in)
+      ? tokenData.expires_in
+      : null;
+
+    // One Suno sign-in per user: a new login replaces the old one, whose
+    // registered client is no longer used.
+    const previous = await OAuthCredential.listForUserAndProvider(
+      stateData.userId,
+      SUNO_CREDENTIAL_PROVIDER
+    );
+    for (const credential of previous) {
+      if (credential.account_id !== stateData.clientId) {
+        await credential.delete();
+      }
+    }
+    await OAuthCredential.upsert({
+      user_id: stateData.userId,
+      provider: SUNO_CREDENTIAL_PROVIDER,
+      account_id: stateData.clientId,
+      access_token: accessToken,
+      refresh_token: isNonEmptyString(tokenData.refresh_token)
+        ? tokenData.refresh_token
+        : null,
+      username: null,
+      token_type: isNonEmptyString(tokenData.token_type)
+        ? tokenData.token_type
+        : "Bearer",
+      scope: isNonEmptyString(tokenData.scope) ? tokenData.scope : null,
+      received_at: new Date().toISOString(),
+      expires_at:
+        expiresIn != null
+          ? new Date(Date.now() + expiresIn * 1000).toISOString()
+          : null
+    });
+    clearProviderCache();
+    return oauthHtmlResponse({
+      title: "OAuth Success",
+      success: true,
+      username: null,
+      autoClose: true
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return oauthHtmlResponse({
+      title: "OAuth Error",
+      success: false,
+      error: "internal_error",
+      errorDescription: `An unexpected error occurred: ${message}`
+    });
+  }
+}
+
+async function handleSunoTokens(getUserId: () => string): Promise<Response> {
+  const credentials = await OAuthCredential.listForUserAndProvider(
+    getUserId(),
+    SUNO_CREDENTIAL_PROVIDER
+  );
+  return jsonResponse({ tokens: credentials.map(toTokenMetadata) });
+}
+
+async function handleSunoDisconnect(
+  request: Request,
+  getUserId: () => string
+): Promise<Response> {
+  if (request.method !== "POST")
+    return errorResponse(405, "Method not allowed");
+  const credentials = await OAuthCredential.listForUserAndProvider(
+    getUserId(),
+    SUNO_CREDENTIAL_PROVIDER
+  );
+  for (const credential of credentials) {
+    await credential.delete();
+  }
+  clearProviderCache();
+  return jsonResponse({ success: true, removed: credentials.length });
+}
+
 // ── Main Router ──────────────────────────────────────────────────────
 
 /**
@@ -1620,6 +1873,16 @@ export async function handleOAuthRequest(
       return handleClaudeTokens(getUserId);
     case "/api/oauth/claude/disconnect":
       return handleClaudeDisconnect(request, getUserId);
+
+    // Suno (MCP server sign-in)
+    case "/api/oauth/suno/start":
+      return handleSunoStart(request, getUserId);
+    case "/api/oauth/suno/callback":
+      return handleSunoCallback(request);
+    case "/api/oauth/suno/tokens":
+      return handleSunoTokens(getUserId);
+    case "/api/oauth/suno/disconnect":
+      return handleSunoDisconnect(request, getUserId);
 
     // Google Workspace (token comes from the Supabase Google login)
     case "/api/oauth/google/session":
