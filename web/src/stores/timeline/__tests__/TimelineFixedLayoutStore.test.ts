@@ -2,7 +2,7 @@ import { act, renderHook } from "@testing-library/react";
 
 import useAuth from "../../useAuth";
 import { createDockLayoutStore, type DockLayoutStorage } from "../../dock/DockLayoutStore";
-import { timelineDockLayoutModel } from "@nodetool-ai/timeline-editor/stores/TimelineDockLayout";
+import { timelineDockLayoutModel } from "@nodetool-ai/timeline-editor/stores";
 import {
   timelineEditorModeKey,
   useTimelineEditorModeStore

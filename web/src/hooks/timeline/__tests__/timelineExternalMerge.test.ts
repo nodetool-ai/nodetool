@@ -7,7 +7,7 @@ import {
   applyAcceptedTimelineConflict,
   rebaseTimelineSnapshots,
   timelineMergeDocumentOf
-} from "@nodetool-ai/timeline-editor/hooks/timelineExternalMerge";
+} from "@nodetool-ai/timeline-editor/hooks";
 
 it("keeps server setup changes when undoing a local clip trim", () => {
   const store = createTimelineStore();

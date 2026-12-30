@@ -20,7 +20,7 @@ import {
 import { useStoryboardDesignSources } from "../serverState/useStoryboardDesignSources";
 import PlayArrowIcon from "@mui/icons-material/PlayArrow";
 import PauseIcon from "@mui/icons-material/Pause";
-import { PlaybackClock } from "@nodetool-ai/timeline-editor/components/preview/PlaybackClock";
+import { PlaybackClock } from "@nodetool-ai/timeline-editor/preview";
 import {
   Box,
   Caption,
@@ -32,7 +32,7 @@ import {
 import ReportBugButton from "../components/support/ReportBugButton";
 
 const PreviewCompositor = lazy(async () => {
-  const module = await import("@nodetool-ai/timeline-editor/views/preview/PreviewCompositor");
+  const module = await import("@nodetool-ai/timeline-editor/preview");
   return { default: module.PreviewCompositor };
 });
 

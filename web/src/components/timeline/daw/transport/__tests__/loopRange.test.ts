@@ -1,6 +1,6 @@
 import type { TimelineTempo } from "@nodetool-ai/timeline";
 
-import { defaultLoopRange, formatBarsBeatsTicks } from "@nodetool-ai/timeline-editor/components/daw/transport/loopRange";
+import { defaultLoopRange, formatBarsBeatsTicks } from "@nodetool-ai/timeline-editor/daw";
 
 const TEMPO: TimelineTempo = {
   bpm: 120,

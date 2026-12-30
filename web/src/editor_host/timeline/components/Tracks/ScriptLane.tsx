@@ -24,10 +24,10 @@ import {
   buildTranscriptDoc,
   isTranscriptClip,
   type TranscriptSegment
-} from "@nodetool-ai/timeline-editor/stores/transcriptOps";
+} from "@nodetool-ai/timeline/transcript";
 import { useScriptStore } from "../../../script/ScriptStore";
 import type { TimelineClip } from "@nodetool-ai/timeline";
-import { trackHeaderWidthCss } from "@nodetool-ai/timeline-editor/views/Tracks/TrackHeader";
+import { trackHeaderWidthCss } from "@nodetool-ai/timeline-editor/tracks";
 
 export const SCRIPT_LANE_HEIGHT_PX = 46;
 

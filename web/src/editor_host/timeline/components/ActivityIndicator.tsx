@@ -31,7 +31,7 @@ import {
   useFailedClipIds
 } from "../TimelineGenerationStore";
 import { useTimelineStore } from "../TimelineStore";
-import { clipsById } from "@nodetool-ai/timeline-editor/stores/clipLookup";
+import { clipsById } from "@nodetool-ai/timeline-editor/stores";
 import { useTimelineUIStore } from "../TimelineUIStore";
 
 const badgeButtonStyles = (theme: Theme) =>

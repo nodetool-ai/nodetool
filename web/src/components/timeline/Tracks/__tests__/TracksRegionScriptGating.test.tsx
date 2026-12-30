@@ -10,7 +10,7 @@ import { ThemeProvider } from "@mui/material/styles";
 
 import { WebTimelineTestProvider } from "../../../../test-utils/WebTimelineTestProvider";
 import mockTheme from "../../../../__mocks__/themeMock";
-import { TracksRegion } from "@nodetool-ai/timeline-editor/views/Tracks/TracksRegion";
+import { TracksRegion } from "@nodetool-ai/timeline-editor/tracks";
 import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 
 const renderRegion = () =>

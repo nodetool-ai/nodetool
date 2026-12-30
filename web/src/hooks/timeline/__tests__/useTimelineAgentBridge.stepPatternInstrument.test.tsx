@@ -36,11 +36,11 @@ import {
   createTimelinePlaybackStore,
   type TimelinePlaybackStoreApi
 } from "../../../editor_host/timeline/TimelinePlaybackStore";
-import { DEFAULT_TIMELINE_INSTRUMENT } from "@nodetool-ai/timeline-editor/stores/instrumentPresets";
+import { DEFAULT_TIMELINE_INSTRUMENT } from "@nodetool-ai/timeline-editor/stores";
 import { useAssetStore } from "../../../stores/AssetStore";
 import { useTimelineAgentBridge } from "../../../editor_host/timeline/useTimelineAgentBridge";
 import { useStepPatternOps } from "@nodetool-ai/timeline-editor/midi";
-import { patternDropOps } from "@nodetool-ai/timeline-editor/components/Tracks/stepPatternDrop";
+import { patternDropOps } from "@nodetool-ai/timeline-editor/tracks";
 
 let mockDoc: TimelineStoreApi;
 let mockUi: TimelineUIStoreApi;

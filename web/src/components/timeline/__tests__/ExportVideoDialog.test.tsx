@@ -12,9 +12,10 @@ import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
 import { ExportVideoDialog } from "../../../editor_host/timeline/components/ExportVideoDialog";
-import { canEncodeMp4 } from "@nodetool-ai/timeline-editor/components/render/canEncodeMp4";
+import { canEncodeMp4 } from "@nodetool-ai/timeline-editor/render";
 
-jest.mock("@nodetool-ai/timeline-editor/components/render/canEncodeMp4", () => ({
+jest.mock("@nodetool-ai/timeline-editor/render", () => ({
+  ...jest.requireActual("@nodetool-ai/timeline-editor/render"),
   canEncodeMp4: jest.fn(async () => true)
 }));
 const mockCanEncodeMp4 = canEncodeMp4 as jest.MockedFunction<typeof canEncodeMp4>;

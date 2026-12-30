@@ -16,7 +16,7 @@ import { ThemeProvider } from "@mui/material/styles";
 import type { TimelineClip, TimelineTrack } from "@nodetool-ai/timeline";
 import mockTheme from "../__mocks__/themeMock";
 import { installPointerEvent } from "./pointerEvent";
-import { TrackLane } from "@nodetool-ai/timeline-editor/views/Tracks/TrackLane";
+import { TrackLane } from "@nodetool-ai/timeline-editor/tracks";
 import { useTimelineStore } from "../editor_host/timeline/TimelineStore";
 import { useTimelineUIStore } from "../editor_host/timeline/TimelineUIStore";
 import { useTimelinePlaybackStore } from "../editor_host/timeline/TimelinePlaybackStore";

@@ -20,8 +20,7 @@ import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 
 import { useTimelineStore } from "../../TimelineStore";
-import { findClipById } from "@nodetool-ai/timeline-editor/stores/clipLookup";
-import { useTimelineHistoryBatch } from "@nodetool-ai/timeline-editor/stores/useTimelineHistoryBatch";
+import { findClipById, useTimelineHistoryBatch } from "@nodetool-ai/timeline-editor/stores";
 import { useNotificationStore } from "../../../../stores/NotificationStore";
 import { useGenerateClip } from "../../useGenerateClip";
 import { useClipCostEstimate } from "../../hooks/useClipCostEstimate";
@@ -77,8 +76,7 @@ import {
   ToggleOption
 } from "../../../../components/ui_primitives";
 import { GeneratedClipTopBar } from "./GeneratedClipTopBar";
-import { InspectorSectionTitle } from "@nodetool-ai/timeline-editor/inspector";
-import { usePersistedFold } from "@nodetool-ai/timeline-editor/components/Inspector/usePersistedFold";
+import { InspectorSectionTitle, usePersistedFold } from "@nodetool-ai/timeline-editor/inspector";
 
 interface VideoModelChange {
   type: "video_model";

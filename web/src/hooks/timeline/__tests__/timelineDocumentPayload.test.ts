@@ -1,5 +1,5 @@
 /** @jest-environment node */
-import { buildTimelineDocumentPayload } from "@nodetool-ai/timeline-editor/hooks/timelineDocumentPayload";
+import { buildTimelineDocumentPayload } from "@nodetool-ai/timeline-editor/hooks";
 
 describe("buildTimelineDocumentPayload", () => {
   const baseState = {

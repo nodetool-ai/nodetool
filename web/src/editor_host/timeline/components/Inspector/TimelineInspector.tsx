@@ -21,8 +21,7 @@ import {
   useTimelineStore,
   useTimelineStoreApi
 } from "../../TimelineStore";
-import { useTimelineHistoryBatch } from "@nodetool-ai/timeline-editor/stores/useTimelineHistoryBatch";
-import { findClipById } from "@nodetool-ai/timeline-editor/stores/clipLookup";
+import { useTimelineHistoryBatch, findClipById } from "@nodetool-ai/timeline-editor/stores";
 import {
   Button,
   Caption,
@@ -34,8 +33,7 @@ import {
   SPACING,
   getSpacingPx
 } from "../../../../components/ui_primitives";
-import { trackTypeAccent } from "@nodetool-ai/timeline-editor/components/Tracks/trackVisuals";
-import { useClipSourceDuration } from "@nodetool-ai/timeline-editor/components/Tracks/useClipSourceDuration";
+import { trackTypeAccent, useClipSourceDuration } from "@nodetool-ai/timeline-editor/tracks";
 import {
   ClipCompositionInfo,
   ClipGroupPanel,

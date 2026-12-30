@@ -20,8 +20,8 @@ import { ThemeProvider } from "@mui/material/styles";
 
 import { WebTimelineTestProvider } from "../../../../test-utils/WebTimelineTestProvider";
 import mockTheme from "../../../../__mocks__/themeMock";
-import { TracksRegion } from "@nodetool-ai/timeline-editor/views/Tracks/TracksRegion";
-import { TRACK_HEADER_WIDTH_VAR } from "@nodetool-ai/timeline-editor/views/Tracks/TrackHeader";
+import { TracksRegion } from "@nodetool-ai/timeline-editor/tracks";
+import { TRACK_HEADER_WIDTH_VAR } from "@nodetool-ai/timeline-editor/tracks";
 import {
   createTimelineInstance,
   type TimelineInstance

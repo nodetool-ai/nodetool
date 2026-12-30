@@ -45,7 +45,10 @@ let mockLoaded = false;
 let mockPending: Promise<void>;
 const mockInvalidated: string[] = [];
 
-jest.mock("@nodetool-ai/timeline-editor/components/preview/Model3DLayerSource", () => ({
+jest.mock("@nodetool-ai/timeline-editor/preview", () => ({
+  ...jest.requireActual<typeof import("@nodetool-ai/timeline-editor/preview")>(
+    "@nodetool-ai/timeline-editor/preview"
+  ),
   Model3DLayerSource: class {
     async load() {
       await mockPending;
@@ -77,7 +80,10 @@ jest.mock("../../../../editor_host/timeline/components/Inspector/AddModelToSetDi
   }
 }));
 
-jest.mock("@nodetool-ai/timeline-editor/components/Tracks/useAssetUrl", () => ({
+jest.mock("@nodetool-ai/timeline-editor/tracks", () => ({
+  ...jest.requireActual<typeof import("@nodetool-ai/timeline-editor/tracks")>(
+    "@nodetool-ai/timeline-editor/tracks"
+  ),
   useAssetUrl: (assetId: string | undefined) =>
     assetId ? `https://assets.test/${assetId}.glb` : undefined
 }));

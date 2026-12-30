@@ -1,2 +1,2 @@
-export * from "@nodetool-ai/timeline-editor/stores/TimelinePlaybackStore";
+export * from "@nodetool-ai/timeline-editor/stores";
 export { useTimelinePlaybackStore, useTimelinePlaybackStoreApi } from "./TimelineInstance";

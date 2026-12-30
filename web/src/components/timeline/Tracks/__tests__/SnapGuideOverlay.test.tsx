@@ -3,7 +3,7 @@ import { render } from "../../../../test-utils/renderTimeline";
 import { ThemeProvider } from "@mui/material/styles";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { SnapGuideOverlay } from "@nodetool-ai/timeline-editor/views/Tracks/SnapGuideOverlay";
+import { SnapGuideOverlay } from "@nodetool-ai/timeline-editor/tracks";
 import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
 
 const renderOverlay = () =>

@@ -12,7 +12,7 @@ import {
   freeLensFromWheel,
   freeOrbitFromDrag,
   freeTruckFromDrag
-} from "@nodetool-ai/timeline-editor/components/preview/model3dFreeCameraGesture";
+} from "@nodetool-ai/timeline-editor/preview";
 
 const pose = (over: Partial<Model3DFreeCameraPose> = {}): Model3DFreeCameraPose => ({
   position: [0, 1, 5],

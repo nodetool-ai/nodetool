@@ -11,7 +11,7 @@ import React, { memo, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { TimelineClip } from "@nodetool-ai/timeline";
 import { useTimelineStore } from "../../TimelineStore";
-import { findClipById } from "@nodetool-ai/timeline-editor/stores/clipLookup";
+import { findClipById } from "@nodetool-ai/timeline-editor/stores";
 import { TransformWithWorkflowView } from "../../../../components/assets/TransformWithWorkflowDialog";
 import {
   transformSourceFromAssetId,

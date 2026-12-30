@@ -15,7 +15,7 @@ import AutoAwesomeMotionIcon from "@mui/icons-material/AutoAwesomeMotion";
 
 import { useTimelineStore } from "../../TimelineStore";
 import { useTimelineUIStore } from "../../TimelineUIStore";
-import { findClipById } from "@nodetool-ai/timeline-editor/stores/clipLookup";
+import { findClipById } from "@nodetool-ai/timeline-editor/stores";
 import { ReplaceClipAssetDialog } from "../Tracks/ReplaceClipAssetDialog";
 import { ToolbarIconButton, FlexRow, SPACING } from "../../../../components/ui_primitives";
 import { useAlertNotifier } from "../../../../hooks/useAlertNotifier";

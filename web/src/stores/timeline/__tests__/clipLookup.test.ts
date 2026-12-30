@@ -6,7 +6,7 @@ import {
   clipsById,
   findClipById,
   visibleClipIdsByTrack
-} from "@nodetool-ai/timeline-editor/stores/clipLookup";
+} from "@nodetool-ai/timeline-editor/stores";
 import { stub } from "../../../test-utils/doubles";
 import type { TimelineClip } from "@nodetool-ai/timeline";
 

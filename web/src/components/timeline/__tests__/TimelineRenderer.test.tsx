@@ -19,7 +19,8 @@ const mockPaints = (): Paint[] => {
   return g.__timelineRendererPaints;
 };
 
-jest.mock("@nodetool-ai/timeline-editor/views/preview/PreviewArea", () => ({
+jest.mock("@nodetool-ai/timeline-editor/preview", () => ({
+  ...jest.requireActual("@nodetool-ai/timeline-editor/preview"),
   PreviewArea: () => {
     const ReactActual = jest.requireActual<typeof import("react")>("react");
     const { useTimelineStore } = jest.requireActual(

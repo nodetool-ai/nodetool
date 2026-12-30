@@ -2,7 +2,7 @@ import React from "react";
 import { act, renderHook } from "@testing-library/react";
 import { makeTrack } from "@nodetool-ai/timeline";
 import { createTimelineInstance, TimelineProvider } from "@nodetool-ai/timeline-editor/instance";
-import { useHarmonyUIStore } from "@nodetool-ai/timeline-editor/components/daw/harmony/harmonyUIStore";
+import { useHarmonyUIStore } from "@nodetool-ai/timeline-editor/daw";
 
 function openView() {
   const instance = createTimelineInstance();

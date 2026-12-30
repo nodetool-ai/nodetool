@@ -16,7 +16,7 @@ import {
   dockLayoutStorageKey,
   type DockLayoutStorage
 } from "../../../stores/dock/DockLayoutStore";
-import { timelineDockLayoutModel } from "@nodetool-ai/timeline-editor/stores/TimelineDockLayout";
+import { timelineDockLayoutModel } from "@nodetool-ai/timeline-editor/stores";
 import {
   DEFAULT_TIMELINE_EDITOR_MODE,
   timelineEditorModeKey,

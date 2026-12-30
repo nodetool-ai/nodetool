@@ -1,4 +1,4 @@
-export { SequentialVideoSource } from "@nodetool-ai/timeline-editor/components/render/SequentialVideoSource";
+export { SequentialVideoSource } from "@nodetool-ai/timeline-editor/render";
 export {
   Input,
   Mp4InputFormat,

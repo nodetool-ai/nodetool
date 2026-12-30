@@ -16,11 +16,11 @@ import {
   type TimelinePartializedState
 } from "@nodetool-ai/timeline-editor/store";
 import type {
-  TimelineUIState, TimelineUIStoreApi
-} from "@nodetool-ai/timeline-editor/stores/TimelineUIStore";
-import type {
-  TimelinePlaybackState, TimelinePlaybackStoreApi
-} from "@nodetool-ai/timeline-editor/stores/TimelinePlaybackStore";
+  TimelineUIState,
+  TimelineUIStoreApi,
+  TimelinePlaybackState,
+  TimelinePlaybackStoreApi
+} from "@nodetool-ai/timeline-editor/stores";
 import type { TimelineServices } from "@nodetool-ai/timeline-editor/services";
 
 import { useSettingsStore } from "../../stores/SettingsStore";

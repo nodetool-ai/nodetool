@@ -87,7 +87,16 @@ import PianoOutlinedIcon from "@mui/icons-material/PianoOutlined";
 
 import { TimelineDocumentBar } from "./TimelineDocumentBar";
 import { TimelineLayoutMenu } from "./TimelineLayoutMenu";
-import { formatActionShortcut } from "@nodetool-ai/timeline-editor/components/timelineKeymap";
+import {
+  formatActionShortcut,
+  TracksRegion,
+  timelinePanelRegistrations,
+  TimelineDockContext,
+  createTimelineDockController,
+  findFocusedDockGroup,
+  focusDockPanel,
+  type TimelineDockController
+} from "@nodetool-ai/timeline-editor/tracks";
 import { useGlobalCombo } from "../../../stores/KeyPressedStore";
 import { isMac } from "../../../utils/platform";
 import { useSettingsStore } from "../../../stores/SettingsStore";
@@ -103,7 +112,6 @@ import {
   useTimeline,
   useTimelines
 } from "../../../hooks/useTimelineSequence";
-import { TracksRegion } from "@nodetool-ai/timeline-editor/views/Tracks/TracksRegion";
 import { PianoRollPanel } from "@nodetool-ai/timeline-editor/midi";
 import {
   useTimelineUIStore,
@@ -125,7 +133,7 @@ import { TimelineTranscriptProvider } from "../TimelineTranscriptStore";
 import { trpc } from "../../../trpc/client";
 import { VideoLandingStrip } from "../../../components/setup/video/VideoLandingStrip";
 import { useReattachSequenceJobs } from "../hooks/useReattachSequenceJobs";
-import { PreviewArea } from "@nodetool-ai/timeline-editor/views/preview/PreviewArea";
+import { PreviewArea, TimelineTracksPanel, ensureBundledFontsLoaded } from "@nodetool-ai/timeline-editor/preview";
 import { DawWorkspace } from "@nodetool-ai/timeline-editor/daw";
 import { TrackInstrumentPanel } from "./Tracks/TrackInstrumentPanel";
 
@@ -154,7 +162,7 @@ import {
   useLinkedScriptSync
 } from "../../timelineScript";
 import { useLinkedBoardIds } from "../../timelineShots";
-import { useHasScript } from "@nodetool-ai/timeline-editor/hooks/useHasScript";
+import { useHasScript, useTimelineSave, useTimelineExport, useTimelineIsMobile } from "@nodetool-ai/timeline-editor/hooks";
 import { useTimelineLayoutStore } from "../TimelineLayoutStore";
 import {
   TimelineSimpleModeContext,
@@ -172,18 +180,9 @@ import {
   type TimelineWorkspaceLayout
 } from "../stores/TimelineFixedLayoutStore";
 import { useTimelineDockLayoutStore } from "../stores/useTimelineDockLayoutStore";
-import type { TimelinePanelId } from "@nodetool-ai/timeline-editor/stores/TimelineDockLayout";
+import type { TimelinePanelId } from "@nodetool-ai/timeline-editor/stores";
 import { DockCanvas, type DockMaximizeController } from "../../../components/dock/DockCanvas";
 import { useDockPresentation, type DockPanelView } from "../../../components/dock/useDockPresentation";
-import { timelinePanelRegistrations } from "@nodetool-ai/timeline-editor/views/dock/timelinePanels";
-import { TimelineTracksPanel } from "@nodetool-ai/timeline-editor/preview";
-import {
-  TimelineDockContext,
-  createTimelineDockController,
-  findFocusedDockGroup,
-  focusDockPanel,
-  type TimelineDockController
-} from "@nodetool-ai/timeline-editor/components/dock/timelineDockController";
 import { useTimelineDockCommands } from "../hooks/useTimelineDockCommands";
 import { CodePanel } from "./CodePanel";
 import TimelineShotPanel, {
@@ -196,11 +195,7 @@ import { useTimelineClipFocus } from "../hooks/useTimelineClipFocus";
 import { useWorkflowFreshnessCheck } from "../hooks/useWorkflowFreshnessCheck";
 import { useTimelineGenerationSubscriptions } from "../useGenerateClip";
 import { useCloudWindowTimelineDrafts } from "../hooks/useCloudWindowTimelineDrafts";
-import { useTimelineSave } from "@nodetool-ai/timeline-editor/hooks/useTimelineSave";
-import { useTimelineExport } from "@nodetool-ai/timeline-editor/hooks/useTimelineExport";
-import { useTimelineIsMobile } from "@nodetool-ai/timeline-editor/hooks/useTimelineIsMobile";
 import { useGuardedPanelTab } from "../hooks/useGuardedPanelTab";
-import { ensureBundledFontsLoaded } from "@nodetool-ai/timeline-editor/components/preview/fontLoading";
 
 // The `@font-face` rules for the bundled corpus, pointing at the same files
 // the server rasterizer registers (D8). Imported by the editor rather than

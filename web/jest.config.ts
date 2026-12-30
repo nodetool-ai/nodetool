@@ -146,27 +146,32 @@ export default {
       "<rootDir>/../packages/timeline-editor/src/transcript.ts",
     "^@nodetool-ai/timeline-editor/preview$":
       "<rootDir>/../packages/timeline-editor/src/preview.ts",
+    "^@nodetool-ai/timeline-editor/stores$":
+      "<rootDir>/../packages/timeline-editor/src/stores.ts",
+    "^@nodetool-ai/timeline-editor/tracks$":
+      "<rootDir>/../packages/timeline-editor/src/tracks.ts",
+    "^@nodetool-ai/timeline-editor/render$":
+      "<rootDir>/../packages/timeline-editor/src/render.ts",
+    "^@nodetool-ai/timeline-editor/hooks$":
+      "<rootDir>/../packages/timeline-editor/src/hooks.ts",
     "^@nodetool-ai/timeline-editor/perf$":
       "<rootDir>/../packages/timeline-editor/src/perf.ts",
-    "^@nodetool-ai/timeline-editor/hooks/useTimelineAutosave$":
-      "<rootDir>/../packages/timeline-editor/src/hooks/useTimelineAutosave.ts",
+    "^@nodetool-ai/timeline-editor/operations$":
+      "<rootDir>/../packages/timeline-editor/src/operations.ts",
+    "^@nodetool-ai/timeline-editor/probeMediaDuration$":
+      "<rootDir>/../packages/timeline-editor/src/probeMediaDuration.ts",
+    "^@nodetool-ai/timeline-editor/components/render/TimelineRenderer$":
+      "<rootDir>/../packages/timeline-editor/src/components/render/TimelineRenderer.ts",
+    "^@nodetool-ai/timeline-editor/components/render/encodeAudio$":
+      "<rootDir>/../packages/timeline-editor/src/components/render/encodeAudio.ts",
     "^@nodetool-ai/timeline-editor/hooks/useLoadTimelineIntoStore$":
       "<rootDir>/../packages/timeline-editor/src/hooks/useLoadTimelineIntoStore.ts",
-    "^@nodetool-ai/timeline-editor/hooks/useTimelineExternalSync$":
-      "<rootDir>/../packages/timeline-editor/src/hooks/useTimelineExternalSync.ts",
-    "^@nodetool-ai/timeline-editor/hooks/useTimelineSave$":
-      "<rootDir>/../packages/timeline-editor/src/hooks/useTimelineSave.ts",
-    "^@nodetool-ai/timeline-editor/components/preview/midiRenderWorkerClient$":
-      "<rootDir>/src/__mocks__/midiRenderWorkerClient.ts",
     "^@nodetool-ai/timeline-editor/hooks/useTimelineExport$":
       "<rootDir>/../packages/timeline-editor/src/hooks/useTimelineExport.ts",
+    "^@nodetool-ai/timeline-editor/styles\\.css$": "<rootDir>/src/__mocks__/styleMock.ts",
     "^@nodetool-ai/timeline-editor/harmony\\.css$": "<rootDir>/src/__mocks__/styleMock.ts",
     "^@nodetool-ai/timeline-editor/fonts\\.css$": "<rootDir>/src/__mocks__/styleMock.ts",
     "^@nodetool-ai/timeline-editor/fablesynth-editor\\.css$": "<rootDir>/src/__mocks__/styleMock.ts",
-    "^@nodetool-ai/timeline-editor/views/(.*)$":
-      "<rootDir>/../packages/timeline-editor/src/components/$1.tsx",
-    "^@nodetool-ai/timeline-editor/(.*)$":
-      "<rootDir>/../packages/timeline-editor/src/$1",
     "^@nodetool-ai/timeline-core$":
       "<rootDir>/../packages/timeline-core/src/index.ts",
     "^@nodetool-ai/timeline-core/(.*)$":

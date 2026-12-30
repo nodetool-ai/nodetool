@@ -18,8 +18,7 @@ import { desktopCloudLocalDraftsClient, LocalDraftStore, serverKeyOf } from "../
 import { useTimelineStoreApi, type TimelineStoreState } from "../TimelineStore";
 import { cloudSyncStatusKey, reportCloudSyncStatus } from "../../../stores/CloudSyncStatusStore";
 import { registerCloudWindowFlush } from "../../../lib/cloud/cloudWindowClosing";
-import { buildTimelineDocumentPayload } from "@nodetool-ai/timeline-editor/hooks/timelineDocumentPayload";
-import { withHistoryPaused } from "@nodetool-ai/timeline-editor/hooks/timelineExternalMerge";
+import { buildTimelineDocumentPayload, withHistoryPaused } from "@nodetool-ai/timeline-editor/hooks";
 
 type TimelineStore = ReturnType<typeof useTimelineStoreApi>;
 

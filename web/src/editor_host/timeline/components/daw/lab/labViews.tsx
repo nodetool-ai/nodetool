@@ -6,13 +6,13 @@
 import React, { Suspense, useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 
-import { PreviewArea } from "@nodetool-ai/timeline-editor/views/preview/PreviewArea";
+import { PreviewArea } from "@nodetool-ai/timeline-editor/preview";
 import { TimelineDocumentBar } from "../../TimelineDocumentBar";
 import WorkspaceTabBar from "../../../../../components/workspace/WorkspaceTabBar";
 import { WorkflowManagerProvider } from "../../../../../contexts/WorkflowManagerContext";
 import { useWorkspaceTabsStore } from "../../../../../stores/WorkspaceTabsStore";
 import { TimelineEffectControlsPanel } from "../../Inspector/TimelineClipPanels";
-import { TracksRegion } from "@nodetool-ai/timeline-editor/views/Tracks/TracksRegion";
+import { TracksRegion } from "@nodetool-ai/timeline-editor/tracks";
 import {
   DawWorkspace,
   FABLE_FX_LABELS,

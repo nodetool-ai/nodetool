@@ -26,9 +26,9 @@ jest.mock("@nodetool-ai/timeline/render", () => ({
   })
 }));
 
-import type { CompositeSource } from "@nodetool-ai/timeline-editor/components/preview/gpu/types";
-import { WebGPUCompositor } from "@nodetool-ai/timeline-editor/components/preview/gpu/compositor";
-import { expectPreviewVideoFrame, previewVideoFrameGeneration, trackPreviewVideoFrames } from "@nodetool-ai/timeline-editor/components/preview/gpu/videoFrameVersion";
+import type { CompositeSource } from "@nodetool-ai/timeline-editor/preview";
+import { WebGPUCompositor } from "@nodetool-ai/timeline-editor/preview";
+import { expectPreviewVideoFrame, previewVideoFrameGeneration, trackPreviewVideoFrames } from "@nodetool-ai/timeline-editor/preview";
 
 /** How the shared core asks this backend for a layer's texture. */
 type UploadSource = (

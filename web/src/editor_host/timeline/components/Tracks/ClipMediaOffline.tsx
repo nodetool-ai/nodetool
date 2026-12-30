@@ -23,7 +23,7 @@ import {
   canResolveLocalFilePaths,
   getLocalFilePath
 } from "../../../../utils/localFile";
-import { useAssetOffline } from "@nodetool-ai/timeline-editor/components/Tracks/useAssetOffline";
+import { useAssetOffline } from "@nodetool-ai/timeline-editor/tracks";
 import { useTracksTranslation } from "./useTracksTranslation";
 
 const stopPropagation = (e: React.SyntheticEvent): void => {

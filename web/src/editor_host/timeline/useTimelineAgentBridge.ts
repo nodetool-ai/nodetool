@@ -52,7 +52,7 @@ import {
 import { parseSvgPath } from "@nodetool-ai/timeline/scene";
 import { useEffect, useMemo } from "react";
 import { videoFormatById } from "../../components/setup/video/formats";
-import { DEFAULT_TIMELINE_INSTRUMENT } from "@nodetool-ai/timeline-editor/stores/instrumentPresets";
+import { DEFAULT_TIMELINE_INSTRUMENT } from "@nodetool-ai/timeline-editor/stores";
 import { generateFromBeats } from "./hooks/useGenerateFromBeats";
 import {
   applyBeatPlan,
@@ -80,7 +80,7 @@ import {
   type TimelineSnapshot,
   type TimelineTrackNode
 } from "./timelineAgentBridge";
-import { extractVideoFrames } from "@nodetool-ai/timeline-editor/components/Tracks/clipThumbnails";
+import { extractVideoFrames } from "@nodetool-ai/timeline-editor/tracks";
 import { useAssetStore } from "../../stores/AssetStore";
 import {
   getRememberedModel,

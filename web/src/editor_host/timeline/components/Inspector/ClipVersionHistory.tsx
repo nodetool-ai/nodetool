@@ -33,7 +33,7 @@ import type { ClipVersion, TimelineClip } from "@nodetool-ai/timeline";
 import { useTimelineStore } from "../../TimelineStore";
 import { useTimelineUIStore } from "../../TimelineUIStore";
 import { useNotificationStore } from "../../../../stores/NotificationStore";
-import { findClipById } from "@nodetool-ai/timeline-editor/stores/clipLookup";
+import { findClipById } from "@nodetool-ai/timeline-editor/stores";
 import { useAssetStore } from "../../../../stores/AssetStore";
 import { getAssetUrl } from "../../../../utils/assetHelpers";
 import { relativeTime } from "../../../../utils/formatDateAndTime";
@@ -49,8 +49,7 @@ import {
   getSpacingPx,
   ICON_SIZE
 } from "../../../../components/ui_primitives";
-import { InspectorSectionTitle } from "@nodetool-ai/timeline-editor/inspector";
-import { usePersistedFold } from "@nodetool-ai/timeline-editor/components/Inspector/usePersistedFold";
+import { InspectorSectionTitle, usePersistedFold } from "@nodetool-ai/timeline-editor/inspector";
 
 function translateTakeError(error: string, t: ReturnType<typeof useTranslation>["t"]): string {
   if (error.startsWith('Clip "') && error.includes('" is locked.')) {

@@ -4,7 +4,7 @@
 
 import { describe, it, expect, beforeEach } from "@jest/globals";
 import { makeTrack, makeClip } from "@nodetool-ai/timeline";
-import { createClipClipboard } from "@nodetool-ai/timeline-editor/stores/clipboardOps";
+import { createClipClipboard } from "@nodetool-ai/timeline-editor/stores";
 
 const clipboard = createClipClipboard();
 

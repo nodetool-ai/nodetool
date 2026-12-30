@@ -20,7 +20,7 @@ import {
 import { trpc } from "../../../../trpc/client";
 import { useStoryboards } from "../../../storyboard/useStoryboards";
 import { useTimelineStoreApi } from "../../TimelineStore";
-import { useTimelineHistoryBatch } from "@nodetool-ai/timeline-editor/stores/useTimelineHistoryBatch";
+import { useTimelineHistoryBatch } from "@nodetool-ai/timeline-editor/stores";
 
 interface LinkShotDialogProps {
   clipId: string;

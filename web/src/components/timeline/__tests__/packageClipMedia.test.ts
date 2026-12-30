@@ -9,8 +9,7 @@ import { renderHook, waitFor } from "@testing-library/react";
 import { EditorHostProvider } from "@nodetool-ai/editor-kit/host";
 import { createServerHost } from "@nodetool-ai/editor-host-server";
 import { createTimelineInstance, TimelineProvider } from "@nodetool-ai/timeline-editor/instance";
-import { packageClipMediaUrl, readClipMedia } from "@nodetool-ai/timeline-editor/components/packageClipMedia";
-import { useAssetUrl } from "@nodetool-ai/timeline-editor/components/Tracks/useAssetUrl";
+import { packageClipMediaUrl, readClipMedia, useAssetUrl } from "@nodetool-ai/timeline-editor/tracks";
 
 import { createWebTimelineServices } from "../../../editor_host/timeline/webTimelineServices";
 import { getWebEditorHost } from "../../../editor_host/webEditorHost";

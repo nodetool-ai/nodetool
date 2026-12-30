@@ -24,9 +24,8 @@ import {
   type SelectOption
 } from "../../../components/ui_primitives";
 import { useTimelineStore } from "../TimelineStore";
-import type { TimelineExportFormat } from "@nodetool-ai/timeline-editor/hooks/useTimelineExport";
-import { canEncodeMp4 } from "@nodetool-ai/timeline-editor/components/render/canEncodeMp4";
-import { AUDIO_SAMPLE_RATES, type WavBitDepth } from "@nodetool-ai/timeline-editor/components/render/audioExportSettings";
+import type { TimelineExportFormat } from "@nodetool-ai/timeline-editor/hooks";
+import { canEncodeMp4, AUDIO_SAMPLE_RATES, type WavBitDepth } from "@nodetool-ai/timeline-editor/render";
 
 
 /** What the dialog hands back when the user starts the render. */

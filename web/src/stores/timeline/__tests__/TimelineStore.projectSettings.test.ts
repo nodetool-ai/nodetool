@@ -9,7 +9,7 @@
 
 import { describe, it, expect } from "@jest/globals";
 import { createTimelineStore } from "../../../editor_host/timeline/TimelineStore";
-import { buildTimelineDocumentPayload } from "@nodetool-ai/timeline-editor/hooks/timelineDocumentPayload";
+import { buildTimelineDocumentPayload } from "@nodetool-ai/timeline-editor/hooks";
 import type { TimelineSequence } from "@nodetool-ai/timeline";
 
 function makeSequence(

@@ -3,8 +3,8 @@ import { act, renderHook } from "@testing-library/react";
 import { useCommandMenuStore } from "../../../stores/CommandMenuStore";
 import { useSettingsStore } from "../../../stores/SettingsStore";
 import { createDockLayoutStore } from "../../../stores/dock/DockLayoutStore";
-import { TIMELINE_PANEL_IDS, timelineDockLayoutModel } from "@nodetool-ai/timeline-editor/stores/TimelineDockLayout";
-import type { TimelineDockController } from "@nodetool-ai/timeline-editor/components/dock/timelineDockController";
+import { TIMELINE_PANEL_IDS, timelineDockLayoutModel } from "@nodetool-ai/timeline-editor/stores";
+import type { TimelineDockController } from "@nodetool-ai/timeline-editor/tracks";
 import { useTimelineDockCommands } from "../../../editor_host/timeline/hooks/useTimelineDockCommands";
 
 const noStorage = { getItem: () => null, setItem: () => undefined, removeItem: () => undefined };

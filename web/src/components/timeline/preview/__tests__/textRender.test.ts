@@ -4,8 +4,8 @@ import { stub } from "../../../../test-utils/doubles";
 import {
   TextRasterizer,
   TEXT_BITMAP_CACHE_BUDGET_BYTES
-} from "@nodetool-ai/timeline-editor/components/preview/textRender";
-import { BitmapFrameScope } from "@nodetool-ai/timeline-editor/components/preview/BitmapFrameScope";
+} from "@nodetool-ai/timeline-editor/preview";
+import { BitmapFrameScope } from "@nodetool-ai/timeline-editor/preview";
 import { installGlobal } from "../../../../test-utils/doubles";
 
 describe("TextRasterizer", () => {

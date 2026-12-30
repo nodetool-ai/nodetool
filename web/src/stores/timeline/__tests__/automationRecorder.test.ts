@@ -7,7 +7,7 @@ import { makeTrack, type AutomationMode } from "@nodetool-ai/timeline";
 
 import { createTimelineStore, timelineTemporalOf } from "../../../editor_host/timeline/TimelineStore";
 import { createTimelinePlaybackStore } from "../../../editor_host/timeline/TimelinePlaybackStore";
-import { AutomationRecorder } from "@nodetool-ai/timeline-editor/stores/automationRecorder";
+import { AutomationRecorder } from "@nodetool-ai/timeline-editor/stores";
 
 const overrides: Array<[string, string, number | null]> = [];
 const sink = {

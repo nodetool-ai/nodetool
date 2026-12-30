@@ -8,7 +8,7 @@ import {
   TimelineProvider,
   createTimelineInstance
 } from "../../../../editor_host/timeline/TimelineInstance";
-import { TrackEffectsPanel } from "@nodetool-ai/timeline-editor/views/Tracks/TrackEffectsPanel";
+import { TrackEffectsPanel } from "@nodetool-ai/timeline-editor/tracks";
 
 function setup() {
   const instance = createTimelineInstance();

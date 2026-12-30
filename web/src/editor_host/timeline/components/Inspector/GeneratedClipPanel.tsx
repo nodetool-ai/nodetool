@@ -16,7 +16,7 @@ import type { Theme } from "@mui/material/styles";
 
 import { useTimelineStore } from "../../TimelineStore";
 import { useNotificationStore } from "../../../../stores/NotificationStore";
-import { findClipById } from "@nodetool-ai/timeline-editor/stores/clipLookup";
+import { findClipById } from "@nodetool-ai/timeline-editor/stores";
 import { useWorkflow } from "../../../../serverState/useWorkflow";
 import { useWorkflowManager } from "../../../../contexts/WorkflowManagerContext";
 import { NodeContext } from "../../../../contexts/NodeContext";
@@ -47,8 +47,7 @@ import TuneOutlinedIcon from "@mui/icons-material/TuneOutlined";
 import AutoAwesomeOutlinedIcon from "@mui/icons-material/AutoAwesomeOutlined";
 import StopRoundedIcon from "@mui/icons-material/StopRounded";
 import { GeneratedClipTopBar } from "./GeneratedClipTopBar";
-import { InspectorSectionTitle } from "@nodetool-ai/timeline-editor/inspector";
-import { usePersistedFold } from "@nodetool-ai/timeline-editor/components/Inspector/usePersistedFold";
+import { InspectorSectionTitle, usePersistedFold } from "@nodetool-ai/timeline-editor/inspector";
 
 interface GeneratedClipPanelProps {
   clipId: string;

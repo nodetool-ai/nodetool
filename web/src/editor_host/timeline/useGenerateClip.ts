@@ -12,7 +12,7 @@ import {
   getJobTimeline,
   useTimelineGenerationStore
 } from "./TimelineGenerationStore";
-import { findClipById } from "@nodetool-ai/timeline-editor/stores/clipLookup";
+import { findClipById } from "@nodetool-ai/timeline-editor/stores";
 import { getWorkflowRunnerStore } from "../../stores/WorkflowRunner";
 import { graphNodeToReactFlowNode } from "../../stores/graphNodeToReactFlowNode";
 import { graphEdgeToReactFlowEdge } from "../../stores/graphEdgeToReactFlowEdge";

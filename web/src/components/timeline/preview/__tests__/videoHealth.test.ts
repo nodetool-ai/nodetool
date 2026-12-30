@@ -1,4 +1,4 @@
-import { VIDEO_PROGRESS_TIMEOUT_MS, watchVideoHealth } from "@nodetool-ai/timeline-editor/components/preview/videoHealth";
+import { VIDEO_PROGRESS_TIMEOUT_MS, watchVideoHealth } from "@nodetool-ai/timeline-editor/preview";
 
 describe("preview video health", () => {
   beforeEach(() => jest.useFakeTimers());

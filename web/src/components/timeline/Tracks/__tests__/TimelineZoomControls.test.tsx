@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
 
@@ -6,7 +8,7 @@ import {
   TimelineProvider
 } from "../../../../editor_host/timeline/TimelineInstance";
 import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
-import { TimelineZoomControls } from "@nodetool-ai/timeline-editor/views/Tracks/TimelineZoomControls";
+import { TimelineZoomControls } from "@nodetool-ai/timeline-editor/tracks";
 
 const theme = {
   ...mockTheme,
@@ -25,10 +27,16 @@ const renderControls = (compact: boolean) =>
 
 it("keeps the zoom slider and step buttons aligned at the production theme size", () => {
   renderControls(false);
-  expect(screen.getByRole("button", { name: "Zoom out timeline" })).toHaveStyle({
-    width: "24px",
-    height: "24px"
-  });
+  const css = fs.readFileSync(
+    path.resolve(__dirname, "../../../../../../packages/timeline-editor/src/styles/tracksOverlays.css"),
+    "utf8"
+  );
+  expect(screen.getByRole("button", { name: "Zoom out timeline" })).toHaveClass(
+    "nt-timeline-zoom-step-btn"
+  );
+  expect(css).toMatch(
+    /\.nt-timeline-zoom-step-btn\s*\{[^}]*width:\s*var\(--nt-control-height-xs\);[^}]*height:\s*var\(--nt-control-height-xs\);/
+  );
   expect(
     screen.getByRole("slider", { name: "Horizontal zoom" }).closest(".MuiSlider-root")
   ).toHaveStyle({ height: "24px", margin: "0px" });

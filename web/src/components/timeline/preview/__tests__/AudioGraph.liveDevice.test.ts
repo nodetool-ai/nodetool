@@ -5,12 +5,12 @@
  * device was still loading.
  */
 import type { MidiInstrument, TimelineClip, TimelineTrack } from "@nodetool-ai/timeline";
-import { AudioGraph } from "@nodetool-ai/timeline-editor/components/preview/AudioGraph";
+import { AudioGraph } from "@nodetool-ai/timeline-editor/preview";
 import {
   type LiveDeviceFactory,
   type LiveInstrumentDevice,
   type LiveNoteEvent
-} from "@nodetool-ai/timeline-editor/components/daw/devices/liveDevice";
+} from "@nodetool-ai/timeline-editor/daw";
 
 function param() {
   return { value: 1, setTargetAtTime: jest.fn(), setValueAtTime: jest.fn(), cancelScheduledValues: jest.fn() };

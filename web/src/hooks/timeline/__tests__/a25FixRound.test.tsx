@@ -33,7 +33,7 @@ import {
   mergeTimelineDocuments,
   timelineUnitsTouchedByOp,
   type TimelineMergeDoc
-} from "@nodetool-ai/timeline-editor/stores/merge";
+} from "@nodetool-ai/timeline-editor/stores";
 
 let mockDoc: TimelineStoreApi;
 let mockUi: TimelineUIStoreApi;

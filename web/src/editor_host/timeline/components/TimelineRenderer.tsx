@@ -20,7 +20,7 @@ import {
   createTimelineInstance,
   TimelineProvider
 } from "../TimelineInstance";
-import { PreviewArea } from "@nodetool-ai/timeline-editor/views/preview/PreviewArea";
+import { PreviewArea } from "@nodetool-ai/timeline-editor/preview";
 
 const rendererStyles = (theme: Theme) =>
   css({

@@ -11,11 +11,12 @@ import ShotDesignFrame from "../../../editor_host/ShotDesignFrame";
 jest.mock("../../../trpc/client", () => ({
   trpcClient: {assets: {get: {query: jest.fn()}, search: {query: jest.fn()}}}
 }));
-jest.mock("@nodetool-ai/timeline-editor/views/preview/PreviewCompositor", () => {
+jest.mock("@nodetool-ai/timeline-editor/preview", () => {
   const { useTimelineStore, useTimelinePlaybackStore } = jest.requireActual(
     "../../../editor_host/timeline/TimelineInstance"
   );
   return {
+    ...jest.requireActual("@nodetool-ai/timeline-editor/preview"),
     PreviewCompositor: () => {
       const clips = useTimelineStore(
         (state: { clips: unknown }) => state.clips

@@ -40,7 +40,7 @@ import {
 import { getTimelineAgentHandler } from "../../../editor_host/timeline/timelineAgentBridge";
 import { useTimelineAgentBridge } from "../../../editor_host/timeline/useTimelineAgentBridge";
 import { useLastModelStore } from "../../../stores/lastModelStore";
-import { DEFAULT_TIMELINE_INSTRUMENT } from "@nodetool-ai/timeline-editor/stores/instrumentPresets";
+import { DEFAULT_TIMELINE_INSTRUMENT } from "@nodetool-ai/timeline-editor/stores";
 /** The waveform of a voice, when the voice is the built-in synth. */
 const waveformOf = (instrument: MidiInstrument | undefined) =>
   instrument?.type === "subtractive" ? instrument.waveform : undefined;
@@ -492,7 +492,8 @@ describe("useTimelineAgentBridge setTimeRemap", () => {
 // The frame extractor and the asset lookup are the two things a frame grab
 // touches outside the store; both are stubbed so the test is about which
 // times the bridge asks for.
-jest.mock("@nodetool-ai/timeline-editor/components/Tracks/clipThumbnails", () => ({
+jest.mock("@nodetool-ai/timeline-editor/tracks", () => ({
+  ...jest.requireActual("@nodetool-ai/timeline-editor/tracks"),
   extractVideoFrames: jest.fn(
     async (_url: string, timesSec: number[], width: number) =>
       timesSec.map((time) => ({

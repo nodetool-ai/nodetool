@@ -18,8 +18,7 @@ import {
   useTimelineStoreApi
 } from "../../TimelineStore";
 import { useTimelineUIStore } from "../../TimelineUIStore";
-import { findClipById } from "@nodetool-ai/timeline-editor/stores/clipLookup";
-import { useTimelineHistoryBatch } from "@nodetool-ai/timeline-editor/stores/useTimelineHistoryBatch";
+import { findClipById, useTimelineHistoryBatch } from "@nodetool-ai/timeline-editor/stores";
 import {
   useMediaOptions,
   useVideoModelsByProvider
@@ -49,8 +48,7 @@ import {
   SPACING,
   TextArea
 } from "../../../../components/ui_primitives";
-import { InspectorSectionTitle } from "@nodetool-ai/timeline-editor/inspector";
-import { usePersistedFold } from "@nodetool-ai/timeline-editor/components/Inspector/usePersistedFold";
+import { InspectorSectionTitle, usePersistedFold } from "@nodetool-ai/timeline-editor/inspector";
 
 interface ImageToVideoPanelProps {
   clipId: string;

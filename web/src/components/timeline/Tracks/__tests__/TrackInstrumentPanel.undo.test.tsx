@@ -17,7 +17,10 @@ import { TrackInstrumentPanel } from "../../../../editor_host/timeline/component
 
 // These drive the built-in instrument editor, which the panel shows when no
 // device view is registered for the instrument.
-jest.mock("@nodetool-ai/timeline-editor/components/daw/devices/deviceViews", () => ({
+jest.mock("@nodetool-ai/timeline-editor/daw", () => ({
+  ...jest.requireActual<typeof import("@nodetool-ai/timeline-editor/daw")>(
+    "@nodetool-ai/timeline-editor/daw"
+  ),
   instrumentView: () => null,
   fxView: () => null
 }));

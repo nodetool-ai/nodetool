@@ -6,7 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../../__mocks__/themeMock";
 import type { TimelineTrack } from "@nodetool-ai/timeline";
-import { AddTextButton } from "@nodetool-ai/timeline-editor/views/Tracks/AddTextButton";
+import { AddTextButton } from "@nodetool-ai/timeline-editor/tracks";
 import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 import { useTimelinePlaybackStore } from "../../../../editor_host/timeline/TimelinePlaybackStore";
 import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";

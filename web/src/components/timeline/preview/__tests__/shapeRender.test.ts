@@ -1,10 +1,10 @@
 import type { ClipShapeStyle } from "@nodetool-ai/timeline";
 import { installGlobal, stub } from "../../../../test-utils/doubles";
-import { BitmapFrameScope } from "@nodetool-ai/timeline-editor/components/preview/BitmapFrameScope";
+import { BitmapFrameScope } from "@nodetool-ai/timeline-editor/preview";
 import {
   ShapeRasterizer,
   SHAPE_BITMAP_CACHE_BUDGET_BYTES
-} from "@nodetool-ai/timeline-editor/components/preview/shapeRender";
+} from "@nodetool-ai/timeline-editor/preview";
 
 describe("ShapeRasterizer", () => {
   const originalOffscreenCanvas = globalThis.OffscreenCanvas;

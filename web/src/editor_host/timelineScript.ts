@@ -36,7 +36,7 @@ import {
 } from "./timeline/TimelineStore";
 import type { DocumentLoadState } from "../stores/documentSync";
 import { useScriptServerSync } from "./script/useScriptServerSync";
-import { withHistoryPaused } from "@nodetool-ai/timeline-editor/hooks/timelineExternalMerge";
+import { withHistoryPaused } from "@nodetool-ai/timeline-editor/hooks";
 
 /** Lines a timeline clip deletion removed from the script. */
 interface LineDeletion {

@@ -43,8 +43,8 @@ import {
   buildCompositeLayers,
   buildCompositePrecomposites,
   toCanvas2DLayer
-} from "@nodetool-ai/timeline-editor/components/preview/compositeLayers";
-import type { CompositeSource } from "@nodetool-ai/timeline-editor/components/preview/gpu/types";
+} from "@nodetool-ai/timeline-editor/preview";
+import type { CompositeSource } from "@nodetool-ai/timeline-editor/preview";
 
 const FRAME = { width: 200, height: 100 };
 const GEOMETRY = {

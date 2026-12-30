@@ -3,7 +3,7 @@
  * seek and live edits all go through it, and a pause suspends the context
  * only once the ramp has finished. The export's signal reaches the fetch.
  */
-import { AudioGraph } from "@nodetool-ai/timeline-editor/components/preview/AudioGraph";
+import { AudioGraph } from "@nodetool-ai/timeline-editor/preview";
 
 function mockParam() {
   return {

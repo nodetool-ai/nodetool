@@ -9,7 +9,8 @@ import type {
 import { encodeScriptAudio, renderScriptAudio } from "../../../editor_host/scriptAudio";
 
 const mockRender = jest.fn();
-jest.mock("@nodetool-ai/timeline-editor/components/render/renderAudio", () => ({
+jest.mock("@nodetool-ai/timeline-editor/render", () => ({
+  ...jest.requireActual("@nodetool-ai/timeline-editor/render"),
   renderTimelineAudio: (opts: unknown) => mockRender(opts)
 }));
 

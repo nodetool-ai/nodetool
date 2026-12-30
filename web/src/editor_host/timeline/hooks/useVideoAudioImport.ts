@@ -10,14 +10,14 @@ import {
   useTimelineStoreApi,
   type TimelineStoreApi
 } from "../TimelineStore";
-import { assetToClip } from "@nodetool-ai/timeline-editor/components/dnd/assetToClipAdapter";
+import { assetToClip } from "@nodetool-ai/timeline-editor/tracks";
 import { restFetch } from "../../../lib/rest-fetch";
 import { getAssetUrl } from "../../../utils/assetHelpers";
 import { probeMediaDurationMs } from "../../../utils/probeMediaDuration";
 import {
   runAsOneUndoEntry,
   runWithoutUndoEntry
-} from "@nodetool-ai/timeline-editor/stores/useTimelineHistoryBatch";
+} from "@nodetool-ai/timeline-editor/stores";
 
 interface ExtractAudioResponse {
   has_audio: boolean;

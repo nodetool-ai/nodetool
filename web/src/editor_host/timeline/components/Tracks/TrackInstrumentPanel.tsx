@@ -7,7 +7,7 @@ import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import { findInstrumentPreset, auditionPitch } from "@nodetool-ai/timeline";
 import type { MidiInstrument } from "@nodetool-ai/timeline";
-import { DEFAULT_TIMELINE_INSTRUMENT, INSTRUMENT_TYPE_OPTIONS, instrumentForType, instrumentSelection } from "@nodetool-ai/timeline-editor/stores/instrumentPresets";
+import { DEFAULT_TIMELINE_INSTRUMENT, INSTRUMENT_TYPE_OPTIONS, instrumentForType, instrumentSelection } from "@nodetool-ai/timeline-editor/stores";
 import { useTimelineStore } from "../../TimelineStore";
 import { useTimelineUIStore } from "../../TimelineUIStore";
 import { playAuditionNote } from "../preview/audition";

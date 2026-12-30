@@ -6,7 +6,7 @@ import { act } from "@testing-library/react";
 import { render, renderHook } from "../../../test-utils/renderTimeline";
 import { useRef } from "react";
 
-import { useBatchedGesture, useWheelBatch } from "@nodetool-ai/timeline-editor/hooks/useBatchedGesture";
+import { useBatchedGesture, useWheelBatch } from "@nodetool-ai/timeline-editor/hooks";
 
 let frames: (() => void)[] = [];
 let realRaf: typeof requestAnimationFrame;

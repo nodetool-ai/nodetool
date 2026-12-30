@@ -38,7 +38,7 @@ import {
   useTimelineStoreApi
 } from "../TimelineStore";
 import { useTimelineTranscriptStore } from "../TimelineTranscriptStore";
-import { buildTranscriptDoc, isTranscriptClip } from "@nodetool-ai/timeline-editor/stores/transcriptOps";
+import { buildTranscriptDoc, isTranscriptClip } from "@nodetool-ai/timeline/transcript";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 import { useAssetStore } from "../../../stores/AssetStore";
 import { useExtractScript } from "../../script/useExtractScript";

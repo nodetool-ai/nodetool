@@ -10,12 +10,12 @@ import {
   type MidiInstrument,
   type TimelineTrack
 } from "@nodetool-ai/timeline";
-import { AudioGraph, dbToGain } from "@nodetool-ai/timeline-editor/components/preview/AudioGraph";
+import { AudioGraph, dbToGain } from "@nodetool-ai/timeline-editor/preview";
 import {
   type LiveDeviceFactory,
   type DeviceAutomationLane,
   type LiveInstrumentDevice
-} from "@nodetool-ai/timeline-editor/components/daw/devices/liveDevice";
+} from "@nodetool-ai/timeline-editor/daw";
 
 type Call = [string, ...number[]];
 

@@ -10,7 +10,7 @@ import {
   STREAM_MIN_BYTES,
   STREAM_MIN_DURATION_SEC,
   prefersStreamedPlayback
-} from "@nodetool-ai/timeline-editor/components/preview/AudioGraph";
+} from "@nodetool-ai/timeline-editor/preview";
 
 interface GainEvent {
   value: number;

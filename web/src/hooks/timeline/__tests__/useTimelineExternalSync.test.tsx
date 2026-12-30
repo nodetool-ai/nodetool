@@ -22,8 +22,10 @@ jest.mock("../../../trpc/client", () => ({
 }));
 
 import { trpc, trpcClient } from "../../../trpc/client";
-import { useTimelineExternalSync } from "@nodetool-ai/timeline-editor/hooks/useTimelineExternalSync";
-import { useTimelineAutosave } from "@nodetool-ai/timeline-editor/hooks/useTimelineAutosave";
+import {
+  useTimelineAutosave,
+  useTimelineExternalSync
+} from "@nodetool-ai/timeline-editor/hooks";
 import { getTimelineTemporal } from "../../../editor_host/timeline/TimelineInstance";
 
 const getQuery = trpcClient.timeline.get.query as jest.Mock;

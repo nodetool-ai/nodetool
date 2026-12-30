@@ -34,8 +34,7 @@ import {
   useTimelineStoreApi
 } from "../TimelineStore";
 import { useTimelineUIStore } from "../TimelineUIStore";
-import { findClipById } from "@nodetool-ai/timeline-editor/stores/clipLookup";
-import { useTimelineHistoryBatch } from "@nodetool-ai/timeline-editor/stores/useTimelineHistoryBatch";
+import { findClipById, useTimelineHistoryBatch } from "@nodetool-ai/timeline-editor/stores";
 import { useTimelineShot, useTimelineShotError } from "../../timelineShots";
 import { useClipStoryboardLink } from "../hooks/useClipStoryboardLink";
 import ShotTakesGallery from "../../storyboard/ShotTakesGallery";

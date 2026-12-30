@@ -3,7 +3,7 @@ import { renderHook } from "../../../../test-utils/renderTimeline";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 import { getTimelineTemporal } from "../../../../editor_host/timeline/TimelineInstance";
-import { planSlip, slipSourceWindow, useClipSourceSlip } from "@nodetool-ai/timeline-editor/components/Tracks/useClipSourceSlip";
+import { planSlip, slipSourceWindow, useClipSourceSlip } from "@nodetool-ai/timeline-editor/tracks";
 
 describe("slipSourceWindow", () => {
   const clip = {

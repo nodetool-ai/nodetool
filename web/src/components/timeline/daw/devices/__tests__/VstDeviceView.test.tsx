@@ -15,7 +15,7 @@ import {
   useTimelineStore
 } from "../../../../../editor_host/timeline/TimelineStore";
 import { createTimelineInstance, TimelineProvider } from "../../../../../editor_host/timeline/TimelineInstance";
-import VstDeviceView from "@nodetool-ai/timeline-editor/views/daw/devices/VstDeviceView";
+import { VstDeviceView } from "@nodetool-ai/timeline-editor/daw";
 import {
   createBrowserPluginHost,
   vstEditorInstance,

@@ -9,7 +9,7 @@ import mockTheme from "../../../__mocks__/themeMock";
 import { TimelineProvider } from "../../../editor_host/timeline/TimelineInstance";
 import { useSettingsStore } from "../../../stores/SettingsStore";
 import { useTimelineUIStore } from "../../../editor_host/timeline/TimelineUIStore";
-import { ToolToggle } from "@nodetool-ai/timeline-editor/views/ToolToggle";
+import { ToolToggle } from "@nodetool-ai/timeline-editor/tracks";
 
 const renderToggle = () =>
   render(

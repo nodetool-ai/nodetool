@@ -382,7 +382,9 @@ describe("editor package layers", () => {
     const lint = auditEditorBoundaries(root);
     const report = auditEditorBoundaries(root, { includeTests: true });
     expect(lint.editorImports).toBeUndefined();
-    expect(report.violations).toEqual([]);
+    expect(report.violations).toEqual([
+      'packages/timeline-editor/package.json: dev-only wildcard export "./views/*" is forbidden on F3 package @nodetool-ai/timeline-editor'
+    ]);
     expect(report.editorImports).toEqual({
       "timeline production public": { references: 2, files: 1, specifiers: 2 },
       "timeline production web-only": { references: 3, files: 2, specifiers: 1 },
@@ -468,7 +470,9 @@ describe("editor package layers", () => {
     write("packages/timeline-editor/src/views/Public.tsx", "export const Public = 1;");
     write("web/src/components/timeline/Panel.tsx", 'export * from "@nodetool-ai/timeline-editor/views/Panel";');
     write("electron/src/index.ts", 'export * from "@nodetool-ai/timeline-editor/views/Public";');
-    expect(auditEditorBoundaries(root).violations).toEqual([]);
+    expect(auditEditorBoundaries(root).violations).toEqual([
+      'packages/timeline-editor/package.json: dev-only wildcard export "./views/*" is forbidden on F3 package @nodetool-ai/timeline-editor'
+    ]);
     write("web/src/components/timeline/Missing.tsx", 'export * from "@nodetool-ai/timeline-editor/views/Missing";');
     write("web/src/index.ts", 'export * from "@nodetool-ai/timeline-editor/views/Private";');
     write("electron/src/index.ts", 'void import("@nodetool-ai/timeline-editor/views/Panel");');
@@ -477,6 +481,7 @@ describe("editor package layers", () => {
     const report = auditEditorBoundaries(root);
     expect(report.violations.sort()).toEqual([
       "electron/src/index.ts: web-only alias @nodetool-ai/timeline-editor/views/Panel",
+      'packages/timeline-editor/package.json: dev-only wildcard export "./views/*" is forbidden on F3 package @nodetool-ai/timeline-editor',
       "packages/timeline-editor/src/index.ts: web-only alias @nodetool-ai/timeline-editor/views/Panel",
       "scripts/fixtures/pilot.ts: web-only alias @nodetool-ai/timeline-editor/views/Panel",
       "web/src/components/timeline/Missing.tsx: missing web alias source packages/timeline-editor/src/views/Missing.tsx",

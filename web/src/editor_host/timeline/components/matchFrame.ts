@@ -17,7 +17,7 @@ import {
   type TimelineStoreState
 } from "../TimelineStore";
 import type { TimelineUIState } from "../TimelineUIStore";
-import { topClipAtTime } from "@nodetool-ai/timeline-editor/components/Tracks/editPoints";
+import { topClipAtTime } from "@nodetool-ai/timeline-editor/tracks";
 
 /** The clip match frame reads at `atMs`, and the source time it shows. */
 export function matchFrameTarget(

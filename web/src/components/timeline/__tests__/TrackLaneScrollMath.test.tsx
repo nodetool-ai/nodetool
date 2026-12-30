@@ -14,17 +14,6 @@ import { render } from "../../../test-utils/renderTimeline";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
 
-// ── Heavy media hooks → no-op mocks ─────────────────────────────────────────
-
-jest.mock("@nodetool-ai/timeline-editor/components/Tracks/useClipThumbnails", () =>
-  jest
-    .requireActual("../../../test-utils/timelineClipMocks")
-    .clipThumbnailsMock()
-);
-jest.mock("@nodetool-ai/timeline-editor/components/Tracks/useAudioPeaks", () =>
-  jest.requireActual("../../../test-utils/timelineClipMocks").audioPeaksMock()
-);
-
 // ── Stores that pull in network/api dependencies → light mocks ─────────────
 
 jest.mock("../../../stores/AssetStore", () =>
@@ -45,7 +34,7 @@ jest.mock("../../../editor_host/timeline/TimelineGenerationStore", () =>
 );
 
 import type { TimelineClip, TimelineTrack } from "@nodetool-ai/timeline";
-import { TrackLane } from "@nodetool-ai/timeline-editor/views/Tracks/TrackLane";
+import { TrackLane } from "@nodetool-ai/timeline-editor/tracks";
 import { useTimelineStore } from "../../../editor_host/timeline/TimelineStore";
 import { useTimelineUIStore } from "../../../editor_host/timeline/TimelineUIStore";
 import { useTimelinePlaybackStore } from "../../../editor_host/timeline/TimelinePlaybackStore";

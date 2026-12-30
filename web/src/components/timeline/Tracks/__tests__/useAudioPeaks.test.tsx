@@ -5,7 +5,7 @@ import { restFetch } from "../../../../lib/rest-fetch";
 import {
   FULL_ASSET_PEAK_COUNT,
   useAudioPeaks
-} from "@nodetool-ai/timeline-editor/components/Tracks/useAudioPeaks";
+} from "@nodetool-ai/timeline-editor/tracks";
 
 jest.mock("../../../../lib/rest-fetch", () => ({
   restFetch: jest.fn()

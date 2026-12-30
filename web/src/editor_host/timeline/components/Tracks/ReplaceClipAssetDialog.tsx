@@ -14,7 +14,7 @@ import React, { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ClipMediaType } from "@nodetool-ai/timeline";
 import { useTimelineStore } from "../../TimelineStore";
-import { findClipById } from "@nodetool-ai/timeline-editor/stores/clipLookup";
+import { findClipById } from "@nodetool-ai/timeline-editor/stores";
 import { MentionAssetTile } from "../../../../components/node_types/editing/promptComposer/MentionAssetTile";
 import { useAssetMentionSearch } from "../../../../components/node_types/editing/promptComposer/useAssetMentionSearch";
 import { AssetPickSourceTabs } from "../../../../components/assets/AssetPickSourceTabs";

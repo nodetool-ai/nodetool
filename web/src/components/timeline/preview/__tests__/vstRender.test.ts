@@ -1,8 +1,8 @@
 import type { VstMidiInstrument } from "@nodetool-ai/timeline";
-import { clearMidiRenderCache, getMidiClipBuffer } from "@nodetool-ai/timeline-editor/components/preview/midiRender";
+import { clearMidiRenderCache, getMidiClipBuffer } from "@nodetool-ai/timeline-editor/preview";
 import { playAuditionNote } from "../../../../editor_host/timeline/components/preview/audition";
-import { VST_DESKTOP_ONLY, VST_NO_PLUGIN } from "@nodetool-ai/timeline-editor/components/preview/vstRender";
-import type { VstBridge, VstRenderRequest } from "@nodetool-ai/timeline-editor/components/daw/devices/vstBridge";
+import { VST_DESKTOP_ONLY, VST_NO_PLUGIN } from "@nodetool-ai/timeline-editor/preview";
+import type { VstBridge, VstRenderRequest } from "@nodetool-ai/timeline-editor/daw";
 
 const instrument: VstMidiInstrument = {
   type: "vst",

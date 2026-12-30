@@ -15,9 +15,9 @@ import {
   type TimelineInstance
 } from "../../../../editor_host/timeline/TimelineInstance";
 import { timelineTemporalOf } from "../../../../editor_host/timeline/TimelineStore";
-import { AutomationHeaderRow } from "@nodetool-ai/timeline-editor/views/Tracks/automation/AutomationHeaderRow";
-import { AutomationLaneHeader } from "@nodetool-ai/timeline-editor/views/Tracks/automation/AutomationLaneHeader";
-import { AutomationCurveOverlay } from "@nodetool-ai/timeline-editor/views/Tracks/automation/AutomationCurveOverlay";
+import { AutomationHeaderRow } from "@nodetool-ai/timeline-editor/tracks";
+import { AutomationLaneHeader } from "@nodetool-ai/timeline-editor/tracks";
+import { AutomationCurveOverlay } from "@nodetool-ai/timeline-editor/tracks";
 import {
   AUTOMATION_HEADER_ROW_PX,
   AUTOMATION_LANE_HEIGHT_PX,
@@ -28,7 +28,7 @@ import {
   automationSectionHeightPx,
   shownAutomationKey,
   type AutomationLayoutInput
-} from "@nodetool-ai/timeline-editor/components/Tracks/automation/automationLayout";
+} from "@nodetool-ai/timeline-editor/tracks";
 
 class FakePointerEvent extends MouseEvent {
   pointerId: number;

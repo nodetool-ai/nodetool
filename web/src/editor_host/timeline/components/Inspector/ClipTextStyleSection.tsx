@@ -13,7 +13,7 @@ import TitleOutlinedIcon from "@mui/icons-material/TitleOutlined";
 import type { ClipTextStyle, ShapeFill, TimelineClip } from "@nodetool-ai/timeline";
 
 import { useTimelineStore } from "../../TimelineStore";
-import { useTimelineHistoryBatch } from "@nodetool-ai/timeline-editor/stores/useTimelineHistoryBatch";
+import { useTimelineHistoryBatch } from "@nodetool-ai/timeline-editor/stores";
 import {
   Caption,
   CollapsibleSection,

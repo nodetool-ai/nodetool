@@ -41,7 +41,7 @@ import {
   serializeDragData,
   type StoryboardShotDragPayload
 } from "../../../../lib/dragdrop";
-import { dropShotOnTrack } from "@nodetool-ai/timeline-editor/components/dnd/shotToClipAdapter";
+import { dropShotOnTrack } from "@nodetool-ai/timeline-editor/tracks";
 
 const shotNumber = (shot: Shot): string =>
   `SH ${String(shot.index + 1).padStart(2, "0")}`;

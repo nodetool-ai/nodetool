@@ -10,7 +10,7 @@ import {
   formatBinding,
   type KeyBinding,
   type TimelineAction
-} from "@nodetool-ai/timeline-editor/components/timelineKeymap";
+} from "@nodetool-ai/timeline-editor/tracks";
 import { isMac } from "../../../utils/platform";
 import { TIMELINE_DOCK_ACTIONS } from "./useTimelineDockCommands";
 

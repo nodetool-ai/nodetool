@@ -12,7 +12,7 @@
  */
 
 import { renderHook } from "../../../test-utils/renderTimeline";
-import { useTimelineHistoryBatch } from "@nodetool-ai/timeline-editor/stores/useTimelineHistoryBatch";
+import { useTimelineHistoryBatch } from "@nodetool-ai/timeline-editor/stores";
 import { useTimelineStore, getTimelineTemporal } from "../../../editor_host/timeline/TimelineInstance";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 

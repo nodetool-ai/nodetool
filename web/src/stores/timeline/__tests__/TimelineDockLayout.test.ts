@@ -2,7 +2,7 @@ import { DOCK_REGIONS, allDockGroups, dockRegionOfGroup } from "../../dock/DockL
 import { gameDockLayoutModel } from "../../game/GamePanelLayout";
 import {
   TIMELINE_PANEL_IDS, TIMELINE_SIDE_PANEL_IDS, TIMELINE_WORKSPACES, timelineDockLayoutModel
-} from "@nodetool-ai/timeline-editor/stores/TimelineDockLayout";
+} from "@nodetool-ai/timeline-editor/stores";
 import { createDockLayoutStoreCache } from "../../dock/browserDockLayoutStores";
 import { applyLegacyPanelVisibility, createTimelineDockLayoutStoreCache } from "../../../editor_host/timeline/stores/useTimelineDockLayoutStore";
 import type { DockLayoutStorage } from "../../dock/DockLayoutStore";

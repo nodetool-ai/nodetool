@@ -4,7 +4,7 @@
  * on after the clip's sources end, and stopping playback silences that tail.
  */
 import type { ClipAudioEffect } from "@nodetool-ai/timeline";
-import { AudioGraph } from "@nodetool-ai/timeline-editor/components/preview/AudioGraph";
+import { AudioGraph } from "@nodetool-ai/timeline-editor/preview";
 
 function mockParam() {
   return {

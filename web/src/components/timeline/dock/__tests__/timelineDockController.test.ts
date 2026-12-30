@@ -2,11 +2,11 @@ import type { StoreApi } from "zustand";
 
 import { allDockGroups } from "../../../../stores/dock/DockLayout";
 import { createDockLayoutStore, type DockLayoutState } from "../../../../stores/dock/DockLayoutStore";
-import { timelineDockLayoutModel, type TimelinePanelId } from "@nodetool-ai/timeline-editor/stores/TimelineDockLayout";
+import { timelineDockLayoutModel, type TimelinePanelId } from "@nodetool-ai/timeline-editor/stores";
 import type { DockMaximizeController } from "../../../dock/DockCanvas";
 import {
   createTimelineDockController, findFocusedDockGroup, focusDockPanel, type TimelineDockControllerOptions
-} from "@nodetool-ai/timeline-editor/components/dock/timelineDockController";
+} from "@nodetool-ai/timeline-editor/tracks";
 
 const noStorage = { getItem: () => null, setItem: () => undefined, removeItem: () => undefined };
 

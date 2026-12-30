@@ -11,12 +11,12 @@
 import { buildScriptTimeline } from "@nodetool-ai/timeline";
 import type { MediaPort } from "@nodetool-ai/editor-kit/ports";
 import type { ScriptDraft } from "@nodetool-ai/script-editor/store";
-import { renderTimelineAudio } from "@nodetool-ai/timeline-editor/components/render/renderAudio";
 import {
+  renderTimelineAudio,
   AUDIO_FILE_MIME,
   encodeAudioBuffer,
   type AudioFileFormat
-} from "@nodetool-ai/timeline-editor/components/render/encodeAudio";
+} from "@nodetool-ai/timeline-editor/render";
 
 export type ScriptAudioFormat = AudioFileFormat;
 

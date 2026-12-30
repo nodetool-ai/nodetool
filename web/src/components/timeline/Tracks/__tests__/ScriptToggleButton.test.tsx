@@ -9,7 +9,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { ScriptToggleButton } from "@nodetool-ai/timeline-editor/views/Tracks/ScriptToggleButton";
+import { ScriptToggleButton } from "@nodetool-ai/timeline-editor/tracks";
 import { TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
 import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 

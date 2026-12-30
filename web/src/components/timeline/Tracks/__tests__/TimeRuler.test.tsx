@@ -10,7 +10,7 @@ import { act, createEvent, fireEvent, render, screen } from "@testing-library/re
 import { ThemeProvider } from "@mui/material/styles";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { TimeRuler } from "@nodetool-ai/timeline-editor/views/Tracks/TimeRuler";
+import { TimeRuler } from "@nodetool-ai/timeline-editor/tracks";
 import { TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
 import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 import { useTimelinePlaybackStore } from "../../../../editor_host/timeline/TimelinePlaybackStore";

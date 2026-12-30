@@ -26,7 +26,7 @@ import {
 import {
   assetMediaType,
   assetToClip
-} from "@nodetool-ai/timeline-editor/components/dnd/assetToClipAdapter";
+} from "@nodetool-ai/timeline-editor/tracks";
 import { importVideoWithAudio } from "./useVideoAudioImport";
 
 /** Where the next clip of this kind starts: after everything on its track. */

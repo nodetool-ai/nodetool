@@ -145,7 +145,7 @@ const draw = async (assetId: string): Promise<string> => {
     { drawModel3DClipFrames }
   ] = await Promise.all([
     import("@nodetool-ai/timeline"),
-    import("@nodetool-ai/timeline-editor/components/Tracks/model3dClipFrames")
+    import("@nodetool-ai/timeline-editor/tracks")
   ]);
   const [picture] = await drawModel3DClipFrames(
     makeClip({

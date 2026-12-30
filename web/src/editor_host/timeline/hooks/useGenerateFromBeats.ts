@@ -40,7 +40,7 @@ import { getRememberedModel } from "../../../stores/lastModelStore";
 import { aspectOf } from "../../storyboard/aspectOptions";
 import { deterministicFingerprint } from "../../storyboard/productionContext";
 import { useTimelineDirectGenJob } from "../useTimelineDirectGenJob";
-import { persistTimelineDocument } from "@nodetool-ai/timeline-editor/hooks/useTimelineSave";
+import { persistTimelineDocument } from "@nodetool-ai/timeline-editor/hooks";
 
 /** How long a beat runs when its plan row has no usable length. */
 const FALLBACK_BEAT_MS = 4000;

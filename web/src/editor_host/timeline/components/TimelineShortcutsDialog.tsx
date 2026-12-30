@@ -36,7 +36,7 @@ import {
   TIMELINE_KEYMAPS,
   type TimelineAction,
   type TimelineKeyboardPreset
-} from "@nodetool-ai/timeline-editor/components/timelineKeymap";
+} from "@nodetool-ai/timeline-editor/tracks";
 
 export interface Row {
   /** The action whose bindings fill the key column, or fixed keys for a

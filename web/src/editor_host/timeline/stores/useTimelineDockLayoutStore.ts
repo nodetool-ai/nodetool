@@ -4,7 +4,7 @@ import type { StoreApi } from "zustand";
 import useAuth from "../../../stores/useAuth";
 import { browserDockLayoutStorage, createDockLayoutStoreCache } from "../../../stores/dock/browserDockLayoutStores";
 import { dockLayoutStorageKey, type DockLayoutState, type DockLayoutStorage } from "../../../stores/dock/DockLayoutStore";
-import { TIMELINE_SIDE_PANEL_IDS, timelineDockLayoutModel } from "@nodetool-ai/timeline-editor/stores/TimelineDockLayout";
+import { TIMELINE_SIDE_PANEL_IDS, timelineDockLayoutModel } from "@nodetool-ai/timeline-editor/stores";
 
 /** Where the timeline's visibility toggles were stored before the editor used the dock. */
 const LEGACY_LAYOUT_KEY = "nodetool.timeline.layout";

@@ -26,7 +26,7 @@ import {
 } from "../stores/BlockoutReferenceStore";
 import { useTimelineStoreApi } from "../TimelineStore";
 import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
-import { renderBlockoutReference } from "@nodetool-ai/timeline-editor/components/render/renderBlockoutReference";
+import { renderBlockoutReference } from "@nodetool-ai/timeline-editor/render";
 import { getAssetUrl } from "../../../utils/assetHelpers";
 
 export type BlockoutReference = NonNullable<

@@ -7,8 +7,8 @@
 import { timeline } from "@nodetool-ai/protocol/api-schemas";
 import { makeClip, splitClip, type ClipParamCurve, type TimelineClip, type TimelineSequence } from "@nodetool-ai/timeline";
 import { createTimelineStore } from "../../../editor_host/timeline/TimelineStore";
-import { buildTimelineDocumentPayload } from "@nodetool-ai/timeline-editor/hooks/timelineDocumentPayload";
-import { attributePatch } from "@nodetool-ai/timeline-editor/stores/pasteAttributes";
+import { buildTimelineDocumentPayload } from "@nodetool-ai/timeline-editor/hooks";
+import { attributePatch } from "@nodetool-ai/timeline-editor/stores";
 
 const curve = (property: string, value = 1): ClipParamCurve => ({
   property,

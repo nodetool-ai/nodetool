@@ -11,7 +11,7 @@ import { ThemeProvider } from "@mui/material/styles";
 import { DEFAULT_MIDI_INSTRUMENT, DEFAULT_TEMPO, makeTrack } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { TracksRegion } from "@nodetool-ai/timeline-editor/views/Tracks/TracksRegion";
+import { TracksRegion } from "@nodetool-ai/timeline-editor/tracks";
 import { STEP_PATTERN_DRAG_TYPE } from "@nodetool-ai/timeline-editor/midi";
 import { createTimelineInstance, TimelineProvider, type TimelineInstance } from "../../../../editor_host/timeline/TimelineInstance";
 import { timelineTemporalOf } from "../../../../editor_host/timeline/TimelineStore";

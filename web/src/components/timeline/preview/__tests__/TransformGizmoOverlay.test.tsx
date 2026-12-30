@@ -6,7 +6,7 @@ import mockTheme from "../../../../__mocks__/themeMock";
 import {
   TransformGizmoOverlay,
   cssDeltaToPositionDelta
-} from "@nodetool-ai/timeline-editor/views/preview/TransformGizmoOverlay";
+} from "@nodetool-ai/timeline-editor/preview";
 
 // jsdom ships no PointerEvent, so testing-library would otherwise drop
 // clientX/clientY. Back it with MouseEvent (which carries the coords) and a

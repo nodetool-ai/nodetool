@@ -74,4 +74,4 @@ export function useTimelineEditorMode(): TimelineEditorModeApi {
 export {
   TimelineSimpleModeContext,
   useTimelineSimpleMode
-} from "@nodetool-ai/timeline-editor/stores/TimelineEditorMode";
+} from "@nodetool-ai/timeline-editor/stores";

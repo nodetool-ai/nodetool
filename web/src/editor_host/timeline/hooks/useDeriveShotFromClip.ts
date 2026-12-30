@@ -23,7 +23,7 @@ import { derivedFrameTimesMs, makeClip } from "@nodetool-ai/timeline";
 
 import { useStoryboardStore } from "../../storyboard/StoryboardStore";
 import { useTimelineStoreApi } from "../TimelineStore";
-import { useTimelineHistoryBatch } from "@nodetool-ai/timeline-editor/stores/useTimelineHistoryBatch";
+import { useTimelineHistoryBatch } from "@nodetool-ai/timeline-editor/stores";
 import { useAssetUpload } from "../../../serverState/useAssetUpload";
 import { captureFrameAt } from "../../storyboard/lastFrame";
 import { toShotModelRef } from "@nodetool-ai/storyboard-editor/shotModelRef";

@@ -22,8 +22,8 @@ import { EmptyState, FlexColumn, LoadingSpinner } from "../../../components/ui_p
 
 import { TimelineProvider } from "../TimelineInstance";
 import { useTimeline } from "../../../hooks/useTimelineSequence";
-import { useLoadTimelineIntoStore } from "@nodetool-ai/timeline-editor/hooks/useLoadTimelineIntoStore";
-import { PreviewArea } from "@nodetool-ai/timeline-editor/views/preview/PreviewArea";
+import { useLoadTimelineIntoStore } from "@nodetool-ai/timeline-editor/hooks";
+import { PreviewArea } from "@nodetool-ai/timeline-editor/preview";
 
 const containerStyles = (theme: Theme) =>
   css({

@@ -26,7 +26,7 @@ import {
   rippleDeleteRange,
   snapshotSeededTranscript,
   voiceoverTrackId
-} from "@nodetool-ai/timeline-editor/stores/transcriptOps";
+} from "@nodetool-ai/timeline-editor/stores";
 
 // ── Fixtures ─────────────────────────────────────────────────────────────────
 

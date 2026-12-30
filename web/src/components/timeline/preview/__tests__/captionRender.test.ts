@@ -2,9 +2,9 @@ import {
   CAPTION_BITMAP_CACHE_BUDGET_BYTES,
   CaptionRasterizer,
   captionSignature
-} from "@nodetool-ai/timeline-editor/components/preview/captionRender";
+} from "@nodetool-ai/timeline-editor/preview";
 import type { ResolvedCaption } from "@nodetool-ai/timeline/render";
-import { BitmapFrameScope } from "@nodetool-ai/timeline-editor/components/preview/BitmapFrameScope";
+import { BitmapFrameScope } from "@nodetool-ai/timeline-editor/preview";
 import { installGlobal, stub } from "../../../../test-utils/doubles";
 
 describe("captionRender", () => {

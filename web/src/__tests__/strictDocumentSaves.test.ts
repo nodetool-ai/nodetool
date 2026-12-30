@@ -17,7 +17,7 @@ import * as workflowChecks from "@nodetool-ai/protocol/schema-checks/workflows.j
 import { patchJsScriptInput } from "@nodetool-ai/protocol/api-schemas/js-scripts.js";
 import { patchApplicationInput } from "@nodetool-ai/protocol/api-schemas/applications.js";
 import { createTimelineStore } from "../editor_host/timeline/TimelineStore";
-import { buildTimelineDocumentPayload } from "@nodetool-ai/timeline-editor/hooks/timelineDocumentPayload";
+import { buildTimelineDocumentPayload } from "@nodetool-ai/timeline-editor/hooks";
 import { createSketchStore } from "../editor_host/sketch/stores/SketchInstance";
 import {
   stripHistoryCanvasSnapshots,

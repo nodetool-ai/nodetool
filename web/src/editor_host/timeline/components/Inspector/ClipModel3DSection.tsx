@@ -47,7 +47,7 @@ import {
   useWorkspaceTabsStore
 } from "../../../../stores/WorkspaceTabsStore";
 import { useModel3DViewRequestStore } from "../../../../stores/Model3DViewRequestStore";
-import { useModel3DCameraDragStore } from "@nodetool-ai/timeline-editor/stores/Model3DCameraDragStore";
+import { useModel3DCameraDragStore } from "@nodetool-ai/timeline-editor/stores";
 import ErrorBanner from "../../../../components/support/ErrorBanner";
 import {
   Button,

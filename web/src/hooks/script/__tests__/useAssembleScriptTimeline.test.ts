@@ -9,7 +9,7 @@ import {
   useWorkspaceTabsStore
 } from "../../../stores/WorkspaceTabsStore";
 import { trpcClient } from "../../../trpc/client";
-import { buildTranscriptDoc } from "@nodetool-ai/timeline-editor/stores/transcriptOps";
+import { buildTranscriptDoc } from "@nodetool-ai/timeline-editor/stores";
 
 jest.mock("../../../trpc/client", () => ({
   trpcClient: {

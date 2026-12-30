@@ -11,7 +11,7 @@
 import { DEFAULT_MODEL3D_STYLE, makeClip } from "@nodetool-ai/timeline";
 import type { ClipModel3DStyle, TimelineClip } from "@nodetool-ai/timeline";
 
-import { alphaBakesToProbe, guardBakeHash } from "@nodetool-ai/timeline-editor/components/preview/bakeDecoding";
+import { alphaBakesToProbe, guardBakeHash } from "@nodetool-ai/timeline-editor/preview";
 
 const HASH = "hash-of-the-live-clip";
 

@@ -23,7 +23,7 @@ import {
   TimelineProvider,
   type TimelineInstance
 } from "../../../TimelineInstance";
-import { renderTimelineAudio } from "@nodetool-ai/timeline-editor/components/render/renderAudio";
+import { renderTimelineAudio } from "@nodetool-ai/timeline-editor/render";
 import { labDocument } from "./labDocument";
 import { LAB_VIEWS } from "./labViews";
 

@@ -12,7 +12,7 @@ import {
 import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
 import { trpcClient } from "../../../trpc/client";
 import { invalidateTimelineGetQuery } from "../../storyboardTimelineSync";
-import { buildTimelineDocumentPayload } from "@nodetool-ai/timeline-editor/hooks/timelineDocumentPayload";
+import { buildTimelineDocumentPayload } from "@nodetool-ai/timeline-editor/hooks";
 
 export type AdaptFormatStrategy = "center" | "smart" | "track";
 

@@ -36,9 +36,14 @@ import {
   getSpacingPx
 } from "../../../components/ui_primitives";
 import { InspectorPillInput, InspectorRow, parseSeconds } from "@nodetool-ai/timeline-editor/inspector";
-import { assetMediaType } from "@nodetool-ai/timeline-editor/components/dnd/assetToClipAdapter";
-import { performSourceEdit, sourceRangeFor, type SourceEditKind } from "@nodetool-ai/timeline-editor/components/sourceEdit";
-import { TIMELINE_KEYMAPS, bindingKeys } from "@nodetool-ai/timeline-editor/components/timelineKeymap";
+import {
+  assetMediaType,
+  performSourceEdit,
+  sourceRangeFor,
+  type SourceEditKind,
+  TIMELINE_KEYMAPS,
+  bindingKeys
+} from "@nodetool-ai/timeline-editor/tracks";
 import { useSettingsStore } from "../../../stores/SettingsStore";
 
 const panelStyles = (theme: Theme) =>

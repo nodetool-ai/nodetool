@@ -1,4 +1,4 @@
-import { timelineTypedDocumentOf } from "@nodetool-ai/timeline-editor/hooks/timelineExternalMerge";
+import { timelineTypedDocumentOf, buildTimelineDocumentPayload } from "@nodetool-ai/timeline-editor/hooks";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   clipSourceMsAt,
@@ -14,8 +14,7 @@ import {
   useTimelineStoreApi,
   type TimelineStoreState
 } from "../TimelineStore";
-import { mergeTimelineDocuments, type TimelineMergeDoc } from "@nodetool-ai/timeline-editor/stores/merge";
-import { buildTimelineDocumentPayload } from "@nodetool-ai/timeline-editor/hooks/timelineDocumentPayload";
+import { mergeTimelineDocuments, type TimelineMergeDoc } from "@nodetool-ai/timeline-editor/stores";
 import { restFetch } from "../../../lib/rest-fetch";
 
 export interface TrackObjectSelection {

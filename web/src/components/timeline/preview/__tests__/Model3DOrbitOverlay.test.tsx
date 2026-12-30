@@ -29,11 +29,11 @@ import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore
 import {
   Model3DOrbitOverlay,
   WHEEL_COMMIT_IDLE_MS
-} from "@nodetool-ai/timeline-editor/views/preview/Model3DOrbitOverlay";
+} from "@nodetool-ai/timeline-editor/preview";
 import {
   MAX_ELEVATION_DEG,
   ZOOM_WHEEL_BASE
-} from "@nodetool-ai/timeline-editor/components/preview/model3dOrbitGesture";
+} from "@nodetool-ai/timeline-editor/preview";
 
 /** One CSS pixel of travel is one degree at this height. */
 const FRAME_HEIGHT = 360;

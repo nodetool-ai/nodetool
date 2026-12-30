@@ -9,10 +9,6 @@ import {
   type ScriptTake
 } from "../../../editor_host/script/ScriptStore";
 
-jest.mock("@nodetool-ai/timeline-editor/components/Tracks/useAssetUrl", () => ({
-  useAssetUrl: () => undefined
-}));
-
 const mockVoiceLine = jest.fn((_scriptId: string, _lineId: string) =>
   Promise.resolve()
 );

@@ -12,7 +12,7 @@ import { useCallback } from "react";
 import { blockoutLinkPatches } from "@nodetool-ai/timeline";
 
 import { useTimelineStoreApi } from "../TimelineStore";
-import { useTimelineHistoryBatch } from "@nodetool-ai/timeline-editor/stores/useTimelineHistoryBatch";
+import { useTimelineHistoryBatch } from "@nodetool-ai/timeline-editor/stores";
 
 export type BlockoutLinkTarget = { boardId: string; shotId: string } | null;
 

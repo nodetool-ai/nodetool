@@ -12,7 +12,7 @@ import {
   timelineUnitsTouchedByOp,
   type GeneratedClipField,
   type TimelineMergeDoc
-} from "@nodetool-ai/timeline-editor/stores/merge";
+} from "@nodetool-ai/timeline-editor/stores";
 import { bakedAudioAnimationField } from "../../../editor_host/timeline/TimelineStore";
 
 const trackOf = (id: string, name = id) => ({

@@ -11,19 +11,22 @@ import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 
 import { findInstrumentPreset } from "@nodetool-ai/timeline";
-import { DEFAULT_TIMELINE_INSTRUMENT } from "@nodetool-ai/timeline-editor/stores/instrumentPresets";
+import { DEFAULT_TIMELINE_INSTRUMENT } from "@nodetool-ai/timeline-editor/stores";
 
 import mockTheme from "../../../../__mocks__/themeMock";
 import { TimelineInstrumentsPanel } from "../../../../editor_host/timeline/components/TimelineInstrumentsPanel";
 import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
-import { TracksRegion } from "@nodetool-ai/timeline-editor/views/Tracks/TracksRegion";
+import { TracksRegion } from "@nodetool-ai/timeline-editor/tracks";
 import { TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
 import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 import { maxTrackHeaderWidthForViewport } from "../../../../editor_host/timeline/TimelineUIStore";
 
 // These drive the built-in instrument editor, which the panel shows when no
 // device view is registered for the instrument.
-jest.mock("@nodetool-ai/timeline-editor/components/daw/devices/deviceViews", () => ({
+jest.mock("@nodetool-ai/timeline-editor/daw", () => ({
+  ...jest.requireActual<typeof import("@nodetool-ai/timeline-editor/daw")>(
+    "@nodetool-ai/timeline-editor/daw"
+  ),
   instrumentView: () => null,
   fxView: () => null
 }));

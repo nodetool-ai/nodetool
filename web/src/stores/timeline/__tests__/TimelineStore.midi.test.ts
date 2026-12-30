@@ -8,7 +8,7 @@
  * a silent strip only shows up as "my part came back at the wrong speed after
  * a save".
  */
-import { DEFAULT_TIMELINE_INSTRUMENT } from "@nodetool-ai/timeline-editor/stores/instrumentPresets";
+import { DEFAULT_TIMELINE_INSTRUMENT } from "@nodetool-ai/timeline-editor/stores";
 import { describe, it, expect } from "@jest/globals";
 import { timeline } from "@nodetool-ai/protocol/api-schemas";
 import {
@@ -27,7 +27,7 @@ import type {
 const waveformOf = (instrument: MidiInstrument | undefined) =>
   instrument?.type === "subtractive" ? instrument.waveform : undefined;
 import { createTimelineStore, timelineTemporalOf } from "../../../editor_host/timeline/TimelineStore";
-import { buildTimelineDocumentPayload } from "@nodetool-ai/timeline-editor/hooks/timelineDocumentPayload";
+import { buildTimelineDocumentPayload } from "@nodetool-ai/timeline-editor/hooks";
 
 const tempoAt = (bpm: number): TimelineTempo => ({
   bpm,

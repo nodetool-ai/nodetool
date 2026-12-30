@@ -17,7 +17,10 @@ jest.mock("../../../../editor_host/timeline/components/preview/audition", () => 
   AUDITION_NOTE_MS: 600,
   AUDITION_DEFAULT_PITCH: 60
 }));
-jest.mock("@nodetool-ai/timeline-editor/components/daw/devices/deviceViews", () => {
+jest.mock("@nodetool-ai/timeline-editor/daw", () => {
+  const actual = jest.requireActual<typeof import("@nodetool-ai/timeline-editor/daw")>(
+    "@nodetool-ai/timeline-editor/daw"
+  );
   const { lazy } = jest.requireActual<typeof import("react")>("react");
   const { createElement } = jest.requireActual<typeof import("react")>("react");
   const WavetableView = lazy(async () => ({
@@ -25,6 +28,7 @@ jest.mock("@nodetool-ai/timeline-editor/components/daw/devices/deviceViews", () 
       createElement("div", { "data-testid": "wt1-device-view" }, trackId)
   }));
   return {
+    ...actual,
     instrumentView: (type: string | undefined) => (type === "wavetable" ? WavetableView : null),
     fxView: () => null
   };

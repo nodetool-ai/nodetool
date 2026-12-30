@@ -34,7 +34,8 @@ let created = 0;
 const mockGet = jest.fn(async (id: string) => ({ id, updated_at: revision }));
 const mockCreate = jest.fn(async () => ({ id: `ref_${++created}` }));
 
-jest.mock("@nodetool-ai/timeline-editor/components/render/renderBlockoutReference", () => ({
+jest.mock("@nodetool-ai/timeline-editor/render", () => ({
+  ...jest.requireActual("@nodetool-ai/timeline-editor/render"),
   renderBlockoutReference: (options: { pass: Model3DReferencePass }) => mockRender(options)
 }));
 jest.mock("../../../stores/AssetStore", () => ({

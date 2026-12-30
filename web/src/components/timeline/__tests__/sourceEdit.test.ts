@@ -1,7 +1,7 @@
 import { createTimelineStore } from "../../../editor_host/timeline/TimelineStore";
 import { createTimelineUIStore } from "../../../editor_host/timeline/TimelineUIStore";
 import type { Asset } from "../../../stores/ApiTypes";
-import { performSourceEdit, sourceRangeFor, sourceTargetTrackId } from "@nodetool-ai/timeline-editor/components/sourceEdit";
+import { performSourceEdit, sourceRangeFor, sourceTargetTrackId } from "@nodetool-ai/timeline-editor/tracks";
 import { DEFAULT_MEDIA_CLIP_DURATION_MS, makeClip } from "@nodetool-ai/timeline";
 
 const videoAsset = {

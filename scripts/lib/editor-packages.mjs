@@ -52,12 +52,9 @@ export function isReservedF1Library(specifier) {
   return RESERVED_F1_PATTERN.test(specifier);
 }
 
-// Temporary Wave 3 exception for the 4 legacy Timeline dev-only wildcard aliases.
-// Every other F3 package (and any new wildcard on timeline-editor) must maintain
-// strict nodetool-dev <-> import/default export parity.
-export const LEGACY_F3_WILDCARD_ALLOWLIST = new Map([
-  ["@nodetool-ai/timeline-editor", new Set(["./components/*", "./views/*", "./hooks/*", "./stores/*"])]
-]);
+// All F3 packages must maintain strict nodetool-dev <-> import/default export
+// parity; dev-only wildcard exports are forbidden across every F3 package.
+export const LEGACY_F3_WILDCARD_ALLOWLIST = new Map();
 
 // Exact matches take precedence, followed by the most specific wildcard.
 // Both source imports and packed file checks must respect null exclusions.

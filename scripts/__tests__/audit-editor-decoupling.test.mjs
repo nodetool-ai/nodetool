@@ -38,8 +38,7 @@ beforeEach(() => {
     name: "@nodetool-ai/timeline-editor",
     nodetool: { layer: "F3" },
     exports: {
-      ".": { "nodetool-dev": "./src/index.ts", import: "./dist/index.js" },
-      "./stores/*": { "nodetool-dev": "./src/stores/*.ts" }
+      ".": { "nodetool-dev": "./src/index.ts", import: "./dist/index.js" }
     }
   });
   write("packages/storyboard-editor/package.json", {
@@ -118,6 +117,14 @@ describe("auditEditorDecoupling", () => {
   });
 
   it("detects cross-editor-host (static, lazy, root-adapter), creative_canvas host refs, and shim-independent wildcard consumers", () => {
+    write("packages/timeline-editor/package.json", {
+      name: "@nodetool-ai/timeline-editor",
+      nodetool: { layer: "F3" },
+      exports: {
+        ".": { "nodetool-dev": "./src/index.ts", import: "./dist/index.js" },
+        "./stores/*": { "nodetool-dev": "./src/stores/*.ts" }
+      }
+    });
     write("web/src/editor_host/storyboard/Board.tsx", "export const Board = () => null;");
     write("web/src/editor_host/StoryboardPreview.tsx", 'export * from "./storyboard/Board";');
     write("web/src/editor_host/timeline/View.tsx", `
@@ -140,6 +147,9 @@ describe("auditEditorDecoupling", () => {
     write("web/tests/benchmarks/timeline-bench.mjs", 'import "@nodetool-ai/timeline-editor/stores/TimelineStore";');
 
     const report = auditEditorDecoupling(root);
+    expect(report.violations).toEqual([
+      'packages/timeline-editor/package.json: dev-only wildcard export "./stores/*" is forbidden on F3 package @nodetool-ai/timeline-editor'
+    ]);
     expect(report.baseline.files["web/src/editor_host/timeline/View.tsx"]).toEqual({ crossEditorHost: 3 });
     expect(report.baseline.files["web/src/components/creative_canvas/Strip.tsx"]).toEqual({ creativeCanvasHostRefs: 1 });
     expect(report.baseline.files["web/src/editor_host/timeline/useStore.ts"]).toEqual({ webOnlyAliasRefs: 1 });

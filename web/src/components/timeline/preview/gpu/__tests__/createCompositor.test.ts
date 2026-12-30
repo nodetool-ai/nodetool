@@ -1,6 +1,6 @@
 import { describe, expect, it, beforeEach, afterEach } from "@jest/globals";
 import { stub } from "../../../../../test-utils/doubles";
-import { createCompositor } from "@nodetool-ai/timeline-editor/components/preview/gpu/createCompositor";
+import { createCompositor } from "@nodetool-ai/timeline-editor/preview";
 
 /**
  * Minimal fake canvas: vends a stub 2D context and refuses WebGPU, so the

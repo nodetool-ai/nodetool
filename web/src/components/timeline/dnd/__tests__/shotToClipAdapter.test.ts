@@ -6,7 +6,7 @@ import {
 } from "../../../../editor_host/timeline/TimelineStore";
 import type { StoryboardShotDragPayload } from "../../../../lib/dragdrop";
 import { serializeDragData, deserializeDragData } from "../../../../lib/dragdrop";
-import { dropShotOnTrack, isShotDrag } from "@nodetool-ai/timeline-editor/components/dnd/shotToClipAdapter";
+import { dropShotOnTrack, isShotDrag } from "@nodetool-ai/timeline-editor/tracks";
 
 const videoShot: StoryboardShotDragPayload = {
   boardId: "board-1",

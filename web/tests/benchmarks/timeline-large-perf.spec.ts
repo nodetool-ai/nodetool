@@ -11,8 +11,10 @@ import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test, expect, type Page } from "@playwright/test";
-import { SHAPE_BITMAP_CACHE_BUDGET_BYTES } from "@nodetool-ai/timeline-editor/components/preview/shapeRender";
-import { TEXT_BITMAP_CACHE_BUDGET_BYTES } from "@nodetool-ai/timeline-editor/components/preview/textRender";
+import {
+  SHAPE_BITMAP_CACHE_BUDGET_BYTES,
+  TEXT_BITMAP_CACHE_BUDGET_BYTES
+} from "@nodetool-ai/timeline-editor/preview";
 import { readTrpcBatchId } from "@nodetool-ai/timeline-editor/perf";
 
 const REPORT_DIR = process.env.TIMELINE_PERF_REPORT_DIR ?? join(tmpdir(), "nodetool-timeline-perf-reports");

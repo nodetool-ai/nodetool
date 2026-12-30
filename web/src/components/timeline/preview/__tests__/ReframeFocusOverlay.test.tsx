@@ -14,12 +14,12 @@ import {
   timelineTemporalOf,
   type TimelineStoreApi
 } from "../../../../editor_host/timeline/TimelineStore";
-import { useTimelineHistoryBatch } from "@nodetool-ai/timeline-editor/stores/useTimelineHistoryBatch";
+import { useTimelineHistoryBatch } from "@nodetool-ai/timeline-editor/stores";
 import {
   ReframeFocusOverlay,
   reframeViewportPointToSource,
   sourcePointToReframeViewport
-} from "@nodetool-ai/timeline-editor/views/preview/ReframeFocusOverlay";
+} from "@nodetool-ai/timeline-editor/preview";
 
 class FakePointerEvent extends MouseEvent {
   pointerId: number;

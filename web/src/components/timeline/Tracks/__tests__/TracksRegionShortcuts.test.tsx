@@ -16,7 +16,7 @@ import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 import { createTimelineInstance as createPortableInstance } from "@nodetool-ai/timeline-editor/instance";
 import { WebTimelineTestProvider } from "../../../../test-utils/WebTimelineTestProvider";
 import mockTheme from "../../../../__mocks__/themeMock";
-import { TracksRegion } from "@nodetool-ai/timeline-editor/views/Tracks/TracksRegion";
+import { TracksRegion } from "@nodetool-ai/timeline-editor/tracks";
 import {
   createTimelineInstance,
   getTimelineTemporal
@@ -27,22 +27,17 @@ import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIS
 import { useSettingsStore } from "../../../../stores/SettingsStore";
 import { useTimelinePlaybackStore } from "../../../../editor_host/timeline/TimelinePlaybackStore";
 import { usePanelStore } from "../../../../stores/PanelStore";
-import { performSourceEdit } from "@nodetool-ai/timeline-editor/components/sourceEdit";
+import { revealAssetInExplorer } from "../../../../stores/AssetGridStore";
+import type { Asset } from "../../../../stores/ApiTypes";
 
 afterEach(() => {
   useSettingsStore.getState().updateSettings({ timelineKeyboardPreset: "premiere" });
   usePanelStore.getState().setActiveView("documents");
-  mockedPerformSourceEdit.mockClear();
 });
 
 jest.mock("../../../../lib/rest-fetch", () => ({
   restFetch: jest.fn()
 }));
-jest.mock("@nodetool-ai/timeline-editor/components/sourceEdit", () => ({
-  performSourceEdit: jest.fn(() => null)
-}));
-
-const mockedPerformSourceEdit = jest.mocked(performSourceEdit);
 
 /** Render the region, then seed three clips and a clean UI baseline into the
  *  mounted instance's stores. */
@@ -293,18 +288,35 @@ describe("TracksRegion keyboard shortcuts", () => {
   });
 
   it("passes the transient playback time to source edits", () => {
-    act(() => usePanelStore.getState().setActiveView("assets"));
+    act(() => {
+      usePanelStore.getState().setActiveView("assets");
+      revealAssetInExplorer({
+        id: "src-asset-1",
+        user_id: "u1",
+        parent_id: "p1",
+        name: "Source Clip",
+        content_type: "video/mp4",
+        duration: 2,
+        created_at: "2026-01-01T00:00:00.000Z",
+        updated_at: "2026-01-01T00:00:00.000Z"
+      } as Asset);
+    });
     setup();
     act(() => {
+      useTimelineStore.setState({
+        tracks: [makeTrack({ id: "t1", type: "video", name: "V" })],
+        clips: []
+      });
       useTimelinePlaybackStore.getState().seek(1000);
       useTimelinePlaybackStore.getState().setTimeMs(5000);
       fireEvent.keyDown(window, { key: "," });
     });
 
-    expect(mockedPerformSourceEdit).toHaveBeenCalledWith(
-      "insert",
-      expect.objectContaining({ playheadMs: 5000 })
-    );
+    const inserted = useTimelineStore
+      .getState()
+      .clips.find((candidate) => candidate.currentAssetId === "src-asset-1");
+    expect(inserted).toBeDefined();
+    expect(inserted?.startMs).toBe(5000);
   });
 });
 

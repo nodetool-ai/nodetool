@@ -11,13 +11,12 @@ import {
   TextArea,
   SPACING
 } from "../../../../components/ui_primitives";
-import { findClipById } from "@nodetool-ai/timeline-editor/stores/clipLookup";
+import { findClipById } from "@nodetool-ai/timeline-editor/stores";
 import { useTimelineStore } from "../../TimelineStore";
 import { useDirectGenPendingStore } from "../../hooks/directGenPending";
 import { useLineDeliveryRevision } from "../../hooks/useLineDeliveryRevision";
 import { useScriptStore, effectiveVoice } from "../../../script/ScriptStore";
-import { InspectorSectionTitle } from "@nodetool-ai/timeline-editor/inspector";
-import { usePersistedFold } from "@nodetool-ai/timeline-editor/components/Inspector/usePersistedFold";
+import { InspectorSectionTitle, usePersistedFold } from "@nodetool-ai/timeline-editor/inspector";
 
 interface LineDeliveryPanelProps {
   clipId: string;

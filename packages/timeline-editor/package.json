@@ -94,23 +94,35 @@
       "import": "./dist/preview.js",
       "default": "./dist/preview.js"
     },
+    "./stores": {
+      "nodetool-dev": "./src/stores.ts",
+      "types": "./dist/stores.d.ts",
+      "import": "./dist/stores.js",
+      "default": "./dist/stores.js"
+    },
+    "./tracks": {
+      "nodetool-dev": "./src/tracks.ts",
+      "types": "./dist/tracks.d.ts",
+      "import": "./dist/tracks.js",
+      "default": "./dist/tracks.js"
+    },
+    "./render": {
+      "nodetool-dev": "./src/render.ts",
+      "types": "./dist/render.d.ts",
+      "import": "./dist/render.js",
+      "default": "./dist/render.js"
+    },
+    "./hooks": {
+      "nodetool-dev": "./src/hooks.ts",
+      "types": "./dist/hooks.d.ts",
+      "import": "./dist/hooks.js",
+      "default": "./dist/hooks.js"
+    },
     "./perf": {
       "nodetool-dev": "./src/perf.ts",
       "types": "./dist/perf.d.ts",
       "import": "./dist/perf.js",
       "default": "./dist/perf.js"
-    },
-    "./components/*": {
-      "nodetool-dev": "./src/components/*.ts"
-    },
-    "./views/*": {
-      "nodetool-dev": "./src/components/*.tsx"
-    },
-    "./hooks/*": {
-      "nodetool-dev": "./src/hooks/*.ts"
-    },
-    "./stores/*": {
-      "nodetool-dev": "./src/stores/*.ts"
     },
     "./operations": {
       "nodetool-dev": "./src/operations.ts",
@@ -124,12 +136,6 @@
       "import": "./dist/probeMediaDuration.js",
       "default": "./dist/probeMediaDuration.js"
     },
-    "./views/preview/midiRender.worker": null,
-    "./components/preview/midiRender.worker": null,
-    "./views/daw/*.worklet": null,
-    "./components/daw/*.worklet": null,
-    "./views/daw/*.worklet.js": null,
-    "./components/daw/*.worklet.js": null,
     "./styles.css": {
       "nodetool-dev": "./src/styles.css",
       "types": "./dist/styles.css.d.ts",

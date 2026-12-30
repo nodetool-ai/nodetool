@@ -1,7 +1,7 @@
 import { renderMidiClip } from "@nodetool-ai/timeline";
 import type { SamplerMidiInstrument } from "@nodetool-ai/timeline";
-import { getMidiClipBuffer, clearMidiRenderCache } from "@nodetool-ai/timeline-editor/components/preview/midiRender";
-import { getSamplerAudio } from "@nodetool-ai/timeline-editor/components/preview/samplerAudio";
+import { getMidiClipBuffer, clearMidiRenderCache } from "@nodetool-ai/timeline-editor/preview";
+import { getSamplerAudio } from "@nodetool-ai/timeline-editor/preview";
 
 const assetId = "c".repeat(32);
 const instrument: SamplerMidiInstrument = {

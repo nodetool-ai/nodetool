@@ -6,7 +6,7 @@ import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../../__mocks__/themeMock";
 import type { TimelineTrack } from "@nodetool-ai/timeline";
-import { AddTrackButton } from "@nodetool-ai/timeline-editor/views/Tracks/AddTrackButton";
+import { AddTrackButton } from "@nodetool-ai/timeline-editor/tracks";
 import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 
 const track = (id: string, type: TimelineTrack["type"], index: number) =>

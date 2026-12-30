@@ -11,8 +11,10 @@ import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
 import { makeClip, makeSequence } from "@nodetool-ai/timeline";
 import { useTimelineStoreApi } from "@nodetool-ai/timeline-editor/instance";
-import { useLoadTimelineIntoStore } from "@nodetool-ai/timeline-editor/hooks/useLoadTimelineIntoStore";
-import { useTimelineAutosave } from "@nodetool-ai/timeline-editor/hooks/useTimelineAutosave";
+import {
+  useLoadTimelineIntoStore,
+  useTimelineAutosave
+} from "@nodetool-ai/timeline-editor/hooks";
 import mockTheme from "../../../__mocks__/themeMock";
 import { TimelineEditor } from "../../../editor_host/timeline/components/TimelineEditor";
 import { useTimelineStore } from "../../../editor_host/timeline/TimelineStore";
@@ -35,7 +37,7 @@ import {
   useTimelineFixedLayoutStore
 } from "../../../editor_host/timeline/stores/TimelineFixedLayoutStore";
 import { createDockLayoutStore } from "../../../stores/dock/DockLayoutStore";
-import { timelineDockLayoutModel } from "@nodetool-ai/timeline-editor/stores/TimelineDockLayout";
+import { timelineDockLayoutModel } from "@nodetool-ai/timeline-editor/stores";
 import { browserDockLayoutStorage } from "../../../stores/dock/browserDockLayoutStores";
 import { useTimelineLayoutStore } from "../../../editor_host/timeline/TimelineLayoutStore";
 
@@ -77,12 +79,12 @@ jest.mock("../../../editor_host/timeline/hooks/useWorkflowFreshnessCheck", () =>
 jest.mock("../../../editor_host/timeline/useGenerateClip", () => ({
   useTimelineGenerationSubscriptions: jest.fn()
 }));
-jest.mock("@nodetool-ai/timeline-editor/hooks/useLoadTimelineIntoStore", () => ({
+jest.mock("../../../../../packages/timeline-editor/src/hooks/useLoadTimelineIntoStore", () => ({
   useLoadTimelineIntoStore: jest.fn(
-    jest.requireActual("@nodetool-ai/timeline-editor/hooks/useLoadTimelineIntoStore").useLoadTimelineIntoStore
+    jest.requireActual("../../../../../packages/timeline-editor/src/hooks/useLoadTimelineIntoStore").useLoadTimelineIntoStore
   )
 }));
-jest.mock("@nodetool-ai/timeline-editor/hooks/useTimelineAutosave", () => ({
+jest.mock("../../../../../packages/timeline-editor/src/hooks/useTimelineAutosave", () => ({
   useTimelineAutosave: jest.fn()
 }));
 jest.mock("../../../utils/timelineBundle", () => ({
@@ -99,7 +101,7 @@ jest.mock("../../../editor_host/timeline/TimelineGenerationStore", () => ({
 
 // ── TracksRegion mock ────────────────────────────────────────────────────────
 
-jest.mock("@nodetool-ai/timeline-editor/views/Tracks/TracksRegion", () => ({
+jest.mock("../../../../../packages/timeline-editor/src/components/Tracks/TracksRegion", () => ({
   TracksRegion: ({ heightPx }: { heightPx: number }) =>
     React.createElement(
       "div",
@@ -111,7 +113,7 @@ jest.mock("@nodetool-ai/timeline-editor/views/Tracks/TracksRegion", () => ({
 
 // ── PreviewArea mock ─────────────────────────────────────────────────────────
 
-jest.mock("@nodetool-ai/timeline-editor/views/preview/PreviewArea", () => ({
+jest.mock("../../../../../packages/timeline-editor/src/components/preview/PreviewArea", () => ({
   PreviewArea: () =>
     React.createElement("div", { "data-testid": "preview-area" }, "Preview")
 }));

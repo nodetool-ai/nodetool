@@ -3,7 +3,7 @@
  * after decode (F13), the buffer cache is keyed by asset and URL (F29), and a
  * streamed element re-syncs when it really starts playing (F59).
  */
-import { AudioGraph, audioBufferCacheKey } from "@nodetool-ai/timeline-editor/components/preview/AudioGraph";
+import { AudioGraph, audioBufferCacheKey } from "@nodetool-ai/timeline-editor/preview";
 
 function mockGain() {
   return {

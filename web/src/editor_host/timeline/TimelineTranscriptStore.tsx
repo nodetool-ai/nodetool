@@ -32,7 +32,7 @@ import {
   lockedUserTargetIds, useTimelineStoreApi, type TimelineStoreApi, type TimelineStoreState
 } from "./TimelineStore";
 import { useTimelinePlaybackStoreApi, type TimelinePlaybackStoreApi } from "./TimelinePlaybackStore";
-import * as ops from "@nodetool-ai/timeline-editor/stores/transcriptOps";
+import * as ops from "@nodetool-ai/timeline/transcript";
 
 /** Locks a transcript edit must respect, read from the live timeline. */
 function editLocks(
@@ -40,7 +40,7 @@ function editLocks(
 ): ops.TranscriptEditLocks {
   return { lockedClipIds: lockedUserTargetIds(store.clips, store.tracks) };
 }
-import type { TokenRef } from "@nodetool-ai/timeline-editor/stores/transcriptOps";
+import type { TokenRef } from "@nodetool-ai/timeline/transcript";
 import { rpcRequest } from "../../lib/websocket/rpcRequest";
 import { useAssetStore } from "../../stores/AssetStore";
 import type { Asset } from "../../stores/ApiTypes";
@@ -48,7 +48,7 @@ import { getAssetUrl } from "../../utils/assetHelpers";
 import {
   assetToClip,
   assetMediaType
-} from "@nodetool-ai/timeline-editor/components/dnd/assetToClipAdapter";
+} from "@nodetool-ai/timeline-editor/tracks";
 import { isNumber, isObjectLike, isString } from "../../utils/typePredicates";
 
 // ── Generation config ────────────────────────────────────────────────────────

@@ -24,7 +24,7 @@ import {
   type TimelineStoreApi
 } from "../TimelineStore";
 import { useTimelineUIStore } from "../TimelineUIStore";
-import { findClipById } from "@nodetool-ai/timeline-editor/stores/clipLookup";
+import { findClipById } from "@nodetool-ai/timeline-editor/stores";
 import { resolveMediaUri } from "../../../utils/resolveMediaUri";
 
 /** Sample rate the clip is decoded at. Onsets need no more than this. */

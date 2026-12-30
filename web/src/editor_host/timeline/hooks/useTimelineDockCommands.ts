@@ -4,11 +4,14 @@ import { useStore, type StoreApi } from "zustand";
 import { useSettingsStore } from "../../../stores/SettingsStore";
 import type { ContextCommand } from "../../../stores/CommandMenuStore";
 import type { DockLayoutState } from "../../../stores/dock/DockLayoutStore";
-import { TIMELINE_WORKSPACES } from "@nodetool-ai/timeline-editor/stores/TimelineDockLayout";
+import { TIMELINE_WORKSPACES } from "@nodetool-ai/timeline-editor/stores";
 import { useTimelineIsActive } from "../TimelineInstance";
-import type { TimelineDockController } from "@nodetool-ai/timeline-editor/components/dock/timelineDockController";
-import { timelinePanelRegistrations } from "@nodetool-ai/timeline-editor/views/dock/timelinePanels";
-import { formatActionShortcut, type TimelineAction } from "@nodetool-ai/timeline-editor/components/timelineKeymap";
+import {
+  type TimelineDockController,
+  timelinePanelRegistrations,
+  formatActionShortcut,
+  type TimelineAction
+} from "@nodetool-ai/timeline-editor/tracks";
 import { useContextCommands } from "../../../hooks/useContextCommands";
 
 /** The actions that switch workspace, in the order of the built-in workspaces. */

@@ -5,7 +5,7 @@
  * the master fader.
  */
 import type { TimelineTrack, TrackEffect } from "@nodetool-ai/timeline";
-import { AudioGraph, dbToGain } from "@nodetool-ai/timeline-editor/components/preview/AudioGraph";
+import { AudioGraph, dbToGain } from "@nodetool-ai/timeline-editor/preview";
 
 function mockParam(value = 1) {
   return {

@@ -12,7 +12,7 @@ import { renderMidiClip } from "@nodetool-ai/timeline";
 import type {
   MidiRenderRequest,
   MidiRenderResponse
-} from "@nodetool-ai/timeline-editor/components/preview/midiRenderWorkerClient";
+} from "@nodetool-ai/timeline-editor/preview";
 
 class FakeMidiRenderWorker extends EventTarget {
   terminated = false;

@@ -19,7 +19,7 @@ import {
   googleFontFamilyReady,
   resetBundledFontsForTest,
   resetGoogleFontsForTest
-} from "@nodetool-ai/timeline-editor/components/preview/fontLoading";
+} from "@nodetool-ai/timeline-editor/preview";
 
 const originalFonts = Object.getOwnPropertyDescriptor(document, "fonts");
 

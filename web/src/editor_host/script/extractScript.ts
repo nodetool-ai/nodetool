@@ -10,7 +10,7 @@
  * first take so the extracted script is immediately playable.
  */
 
-import { buildTranscriptDoc } from "@nodetool-ai/timeline-editor/stores/transcriptOps";
+import { buildTranscriptDoc } from "@nodetool-ai/timeline/transcript";
 import type { TimelineClip } from "@nodetool-ai/timeline";
 import type {
   ScriptCaptionWord,

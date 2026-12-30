@@ -32,7 +32,8 @@ jest.mock("../../../../trpc/client", () => ({
     useUtils: () => ({ timeline: { get: { setData: mockSetData } } })
   }
 }));
-jest.mock("@nodetool-ai/timeline-editor/hooks/useTimelineAutosave", () => ({
+jest.mock("@nodetool-ai/timeline-editor/hooks", () => ({
+  ...jest.requireActual("@nodetool-ai/timeline-editor/hooks"),
   useTimelineAutosave: () => ({ flush: mockFlush }),
   markTimelineLoadMigrated: () => undefined
 }));

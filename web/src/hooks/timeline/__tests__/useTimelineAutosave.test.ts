@@ -16,7 +16,7 @@ import {
 } from "../../../editor_host/timeline/TimelineStore";
 import {
   useTimelineAutosave
-} from "@nodetool-ai/timeline-editor/hooks/useTimelineAutosave";
+} from "@nodetool-ai/timeline-editor/hooks";
 import { trpcClient } from "../../../__mocks__/trpcClientMock";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 import { useConflictStore } from "../../../stores/ConflictStore";

@@ -10,7 +10,7 @@ import {
 } from "../../../../editor_host/timeline/TimelineInstance";
 import { timelineTemporalOf } from "../../../../editor_host/timeline/TimelineStore";
 import { ClipTracking } from "../../../../editor_host/timeline/components/Inspector/ClipTracking";
-import { ClipTrackingOverlay } from "@nodetool-ai/timeline-editor/views/preview/ClipTrackingOverlay";
+import { ClipTrackingOverlay } from "@nodetool-ai/timeline-editor/preview";
 
 jest.mock("../../../../hooks/useProviders", () => ({
   useProvidersByCapability: () => ({ providers: [], isLoading: false })
@@ -26,7 +26,10 @@ jest.mock("../../../../editor_host/timeline/hooks/useTrackObject", () => ({
     start: jest.fn()
   })
 }));
-jest.mock("@nodetool-ai/timeline-editor/components/Inspector/usePersistedFold", () => ({
+jest.mock("@nodetool-ai/timeline-editor/inspector", () => ({
+  ...jest.requireActual<typeof import("@nodetool-ai/timeline-editor/inspector")>(
+    "@nodetool-ai/timeline-editor/inspector"
+  ),
   usePersistedFold: () => [true, jest.fn()]
 }));
 

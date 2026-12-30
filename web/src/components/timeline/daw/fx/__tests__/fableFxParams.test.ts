@@ -1,15 +1,15 @@
 import { trackEffect } from "@nodetool-ai/protocol/api-schemas/timeline.js";
 import { FABLE_EFFECT_KINDS, makeTrackEffect } from "@nodetool-ai/timeline";
 
-import { PARAMS } from "@nodetool-ai/timeline-editor/components/daw/fablesynth/params";
 import {
   FABLE_FX_LABELS,
   FABLE_FX_ON_PARAM,
+  PARAMS,
   defaultFableFxParams,
   fableFxParamIds,
   makeFableEffect,
   resolvedFableFxParams
-} from "@nodetool-ai/timeline-editor/components/daw/fx/fableFxParams";
+} from "@nodetool-ai/timeline-editor/daw";
 
 describe("fable effect params", () => {
   it("takes every kind's defaults from the FableSynth param table", () => {

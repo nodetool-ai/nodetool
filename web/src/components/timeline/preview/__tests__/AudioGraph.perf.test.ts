@@ -1,5 +1,5 @@
 import { makeClip } from "@nodetool-ai/timeline";
-import { AudioGraph } from "@nodetool-ai/timeline-editor/components/preview/AudioGraph";
+import { AudioGraph } from "@nodetool-ai/timeline-editor/preview";
 
 describe("AudioGraph Performance", () => {
   afterEach(() => {

@@ -14,7 +14,7 @@ jest.mock("../../../trpc/client", () => ({
 }));
 
 import { trpcClient } from "../../../trpc/client";
-import { useTimelineSave } from "@nodetool-ai/timeline-editor/hooks/useTimelineSave";
+import { useTimelineSave } from "@nodetool-ai/timeline-editor/hooks";
 
 const updateMutate = trpcClient.timeline.update.mutate as jest.Mock;
 

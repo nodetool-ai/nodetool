@@ -14,13 +14,13 @@ import {
   type StepPattern,
   type WavetableMidiInstrument
 } from "@nodetool-ai/timeline";
-import { AudioGraph } from "@nodetool-ai/timeline-editor/components/preview/AudioGraph";
+import { AudioGraph } from "@nodetool-ai/timeline-editor/preview";
 import {
   type LiveDeviceFactory,
   type LiveDeviceOptions,
   type LiveInstrumentDevice,
   type LiveNoteEvent
-} from "@nodetool-ai/timeline-editor/components/daw/devices/liveDevice";
+} from "@nodetool-ai/timeline-editor/daw";
 
 type Call = [string, ...number[]];
 

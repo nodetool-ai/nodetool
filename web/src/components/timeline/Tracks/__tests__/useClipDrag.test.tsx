@@ -1,7 +1,7 @@
 import { act, fireEvent } from "@testing-library/react";
 import { renderHook } from "../../../../test-utils/renderTimeline";
 import { installGlobal } from "../../../../test-utils/doubles";
-import { useClipDrag } from "@nodetool-ai/timeline-editor/components/Tracks/useClipDrag";
+import { useClipDrag } from "@nodetool-ai/timeline-editor/tracks";
 import {
   getTimelineTemporal,
   useTimelineStore

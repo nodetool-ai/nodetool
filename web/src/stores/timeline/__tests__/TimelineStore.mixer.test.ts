@@ -9,8 +9,8 @@ import { timeline } from "@nodetool-ai/protocol/api-schemas";
 import type { TimelineSequence, TrackEffect } from "@nodetool-ai/timeline";
 
 import { createTimelineStore, timelineTemporalOf } from "../../../editor_host/timeline/TimelineStore";
-import { mergeTimelineDocuments, type TimelineMergeDoc } from "@nodetool-ai/timeline-editor/stores/merge";
-import { buildTimelineDocumentPayload } from "@nodetool-ai/timeline-editor/hooks/timelineDocumentPayload";
+import { mergeTimelineDocuments, type TimelineMergeDoc } from "@nodetool-ai/timeline-editor/stores";
+import { buildTimelineDocumentPayload } from "@nodetool-ai/timeline-editor/hooks";
 
 function seed() {
   const store = createTimelineStore();

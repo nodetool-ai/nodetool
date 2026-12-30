@@ -7,7 +7,7 @@
  * fetched, the clip is scheduled at its own start, and a midi track joins the
  * solo group the audio tracks are in.
  */
-import { AudioGraph } from "@nodetool-ai/timeline-editor/components/preview/AudioGraph";
+import { AudioGraph } from "@nodetool-ai/timeline-editor/preview";
 
 interface StartedSource {
   buffer: unknown;

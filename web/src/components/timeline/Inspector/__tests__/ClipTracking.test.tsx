@@ -29,7 +29,10 @@ const mockSelection = {
 jest.mock("../../../../editor_host/timeline/hooks/useTrackObject", () => ({
   useTrackObject: (...args: unknown[]) => mockTrackObject(...args)
 }));
-jest.mock("@nodetool-ai/timeline-editor/components/preview/useTrackingSelection", () => ({
+jest.mock("@nodetool-ai/timeline-editor/preview", () => ({
+  ...jest.requireActual<typeof import("@nodetool-ai/timeline-editor/preview")>(
+    "@nodetool-ai/timeline-editor/preview"
+  ),
   useTrackingSelection: () => ({
     selection: mockSelection,
     select: jest.fn()

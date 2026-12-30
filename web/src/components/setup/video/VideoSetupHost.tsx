@@ -20,11 +20,11 @@ import {
 import { TimelineProvider } from "../../../editor_host/timeline/TimelineInstance";
 import {
   useLoadTimelineIntoStore,
-  type WireSequence
-} from "@nodetool-ai/timeline-editor/hooks/useLoadTimelineIntoStore";
-import { useTimelineAutosave } from "@nodetool-ai/timeline-editor/hooks/useTimelineAutosave";
+  type WireSequence,
+  useTimelineAutosave,
+  buildTimelineDocumentPayload
+} from "@nodetool-ai/timeline-editor/hooks";
 import { useTimelineAgentBridge } from "../../../editor_host/timeline/useTimelineAgentBridge";
-import { buildTimelineDocumentPayload } from "@nodetool-ai/timeline-editor/hooks/timelineDocumentPayload";
 import DocumentLoadStatus from "../../workspace/DocumentLoadStatus";
 import { FlexColumn, PADDING, ThinkingIndicator } from "../../ui_primitives";
 import { SetupFlow } from "../SetupFlow";

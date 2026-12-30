@@ -11,7 +11,7 @@ import {
   createTimelineInstance
 } from "../../../../editor_host/timeline/TimelineInstance";
 import { useTimelineLayoutStore } from "../../../../editor_host/timeline/TimelineLayoutStore";
-import { ChordClipStrip } from "@nodetool-ai/timeline-editor/views/daw/harmony/ChordClipStrip";
+import { ChordClipStrip } from "@nodetool-ai/timeline-editor/daw";
 
 jest.mock("../../daw/harmony/harmony.css", () => ({}));
 

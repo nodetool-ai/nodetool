@@ -1,7 +1,7 @@
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
-import { clipEnabledPatch, isClipDisabled } from "@nodetool-ai/timeline-editor/components/Tracks/clipEnabled";
+import { clipEnabledPatch, isClipDisabled } from "@nodetool-ai/timeline-editor/tracks";
 import { createTimelineStore } from "../../../editor_host/timeline/TimelineStore";
-import { runAsOneUndoEntry } from "@nodetool-ai/timeline-editor/stores/useTimelineHistoryBatch";
+import { runAsOneUndoEntry } from "@nodetool-ai/timeline-editor/stores";
 
 function seed(count = 150) {
   const store = createTimelineStore();

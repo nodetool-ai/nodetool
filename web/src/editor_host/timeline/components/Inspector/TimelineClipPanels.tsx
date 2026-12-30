@@ -15,7 +15,7 @@ import type { TimelineClip } from "@nodetool-ai/timeline";
 
 import { useTimelineUIStore } from "../../TimelineUIStore";
 import { useTimelineStore } from "../../TimelineStore";
-import { findClipById } from "@nodetool-ai/timeline-editor/stores/clipLookup";
+import { findClipById } from "@nodetool-ai/timeline-editor/stores";
 import {
   ClipAdjustments,
   ClipAnimations,

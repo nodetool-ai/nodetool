@@ -7,10 +7,9 @@
  * must never join the mix the export reads.
  */
 
-import { getSamplerAudio } from "@nodetool-ai/timeline-editor/components/preview/samplerAudio";
+import { getSamplerAudio, renderVstBuffer } from "@nodetool-ai/timeline-editor/preview";
 import { auditionPitch, renderAuditionNote, VST_TAIL_MS } from "@nodetool-ai/timeline";
 import type { MidiInstrument } from "@nodetool-ai/timeline";
-import { renderVstBuffer } from "@nodetool-ai/timeline-editor/components/preview/vstRender";
 import { getWebEditorHost } from "../../../webEditorHost";
 import { vstBridge } from "../daw/devices/vstBridge";
 

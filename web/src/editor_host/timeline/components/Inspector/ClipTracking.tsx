@@ -21,7 +21,7 @@ import {
   EditorButton,
   FlexColumn
 } from "../../../../components/ui_primitives";
-import { useTrackingSelection } from "@nodetool-ai/timeline-editor/components/preview/useTrackingSelection";
+import { useTrackingSelection } from "@nodetool-ai/timeline-editor/preview";
 import {
   INSPECTOR_SECTION_CONTENT_CLASS,
   InspectorDivider,

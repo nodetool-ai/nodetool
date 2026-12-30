@@ -24,7 +24,7 @@ import {
   Model3DLayerSource,
   type Model3DRenderSession,
   type Model3DSessionOptions
-} from "@nodetool-ai/timeline-editor/components/preview/Model3DLayerSource";
+} from "@nodetool-ai/timeline-editor/preview";
 
 const SIZE = { width: 320, height: 180 };
 

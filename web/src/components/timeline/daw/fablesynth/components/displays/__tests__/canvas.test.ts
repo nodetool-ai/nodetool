@@ -1,4 +1,4 @@
-import { startCanvasLoop } from '@nodetool-ai/timeline-editor/components/daw/fablesynth/components/displays/canvas';
+import { startCanvasLoop } from '@nodetool-ai/timeline-editor/daw';
 
 function mockMatchMedia(matches: boolean) {
   const listeners: Array<() => void> = [];

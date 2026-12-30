@@ -1,6 +1,6 @@
 import type { TimelineTempo } from "@nodetool-ai/timeline";
 
-import { Metronome, firstBeatIndexAt, metronomeClicks } from "@nodetool-ai/timeline-editor/components/daw/transport/metronome";
+import { Metronome, firstBeatIndexAt, metronomeClicks } from "@nodetool-ai/timeline-editor/daw";
 
 const TEMPO_120: TimelineTempo = {
   bpm: 120,

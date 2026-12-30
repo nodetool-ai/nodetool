@@ -23,10 +23,12 @@ jest.mock("../../../trpc/client", () => ({
 }));
 
 import { trpc, trpcClient } from "../../../trpc/client";
-import { useTimelineExternalSync } from "@nodetool-ai/timeline-editor/hooks/useTimelineExternalSync";
-import { useTimelineAutosave } from "@nodetool-ai/timeline-editor/hooks/useTimelineAutosave";
-import { useLoadTimelineIntoStore } from "@nodetool-ai/timeline-editor/hooks/useLoadTimelineIntoStore";
-import { persistTimelineDocument } from "@nodetool-ai/timeline-editor/hooks/useTimelineSave";
+import {
+  persistTimelineDocument,
+  useLoadTimelineIntoStore,
+  useTimelineAutosave,
+  useTimelineExternalSync
+} from "@nodetool-ai/timeline-editor/hooks";
 import { useTimelineProjectSettings } from "../../../editor_host/timeline/hooks/useTimelineProjectSettings";
 import { useDocumentDraftStore } from "../../../stores/DocumentDraftStore";
 

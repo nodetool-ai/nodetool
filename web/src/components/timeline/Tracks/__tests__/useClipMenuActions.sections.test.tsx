@@ -5,7 +5,7 @@ import { act, renderHook, waitFor } from "@testing-library/react";
 import { WebTimelineTestProvider } from "../../../../test-utils/WebTimelineTestProvider";
 import { createTimelineInstance } from "../../../../editor_host/timeline/TimelineInstance";
 import { makeClip } from "@nodetool-ai/timeline";
-import { useClipMenuActions } from "@nodetool-ai/timeline-editor/components/Tracks/useClipMenuActions";
+import { useClipMenuActions } from "@nodetool-ai/timeline-editor/tracks";
 
 const clip = makeClip({
   id: "c1",

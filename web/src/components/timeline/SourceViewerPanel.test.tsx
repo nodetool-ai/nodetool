@@ -28,10 +28,12 @@ jest.mock("../../editor_host/timeline/TimelineUIStore", () => ({
 jest.mock("../../editor_host/timeline/TimelineStore", () => ({ useTimelineStoreApi: () => ({ getState: () => ({}) }) }));
 jest.mock("../../editor_host/timeline/TimelinePlaybackStore", () => ({ useTimelinePlaybackStoreApi: () => ({ getState: () => ({ currentTimeMs: 0 }) }) }));
 jest.mock("../../stores/SettingsStore", () => ({ useSettingsStore: (selector: (state: unknown) => unknown) => selector({ settings: { timelineKeyboardPreset: "premiere" } }) }));
-jest.mock("@nodetool-ai/timeline-editor/components/dnd/assetToClipAdapter", () => ({ assetMediaType: () => "video" }));
-jest.mock("@nodetool-ai/timeline-editor/components/sourceEdit", () => ({
+jest.mock("@nodetool-ai/timeline-editor/tracks", () => ({
+  assetMediaType: () => "video",
   performSourceEdit: (kind: unknown, context: unknown) => mockPerformSourceEdit(kind, context),
-  sourceRangeFor: (asset: { duration: number | null }, range: { inMs: number; outMs: number } | null) => ({ inMs: range?.inMs ?? 1000, outMs: range?.outMs ?? (asset.duration ?? 5) * 1000 })
+  sourceRangeFor: (asset: { duration: number | null }, range: { inMs: number; outMs: number } | null) => ({ inMs: range?.inMs ?? 1000, outMs: range?.outMs ?? (asset.duration ?? 5) * 1000 }),
+  TIMELINE_KEYMAPS: { premiere: { sourceAppend: ["A"], sourceInsert: ["I"], sourceOverwrite: ["O"] } },
+  bindingKeys: () => "A"
 }));
 jest.mock("../ui_primitives", () => ({
   AudioPlayback: () => null,
@@ -54,7 +56,6 @@ jest.mock("@nodetool-ai/timeline-editor/inspector", () => ({
   InspectorRow: ({ children }: React.PropsWithChildren) => <div>{children}</div>,
   parseSeconds: (value: string) => Math.round(Number(value) * 1000)
 }));
-jest.mock("@nodetool-ai/timeline-editor/components/timelineKeymap", () => ({ TIMELINE_KEYMAPS: { premiere: { sourceAppend: ["A"], sourceInsert: ["I"], sourceOverwrite: ["O"] } }, bindingKeys: () => "A" }));
 
 describe("SourceViewerPanel", () => {
   beforeEach(() => {

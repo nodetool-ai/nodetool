@@ -8,11 +8,13 @@
  * live time pushes, and that those pushes don't trigger a component render.
  */
 
+import fs from "node:fs";
+import path from "node:path";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { Playhead } from "@nodetool-ai/timeline-editor/views/Tracks/Playhead";
+import { Playhead } from "@nodetool-ai/timeline-editor/tracks";
 import { TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
 import { useTimelinePlaybackStore } from "../../../../editor_host/timeline/TimelinePlaybackStore";
 import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
@@ -87,10 +89,16 @@ describe("Playhead", () => {
       renderWithRuler();
       const root = screen.getByTestId("playhead");
       const grab = screen.getByTestId("playhead-grab");
+      const css = fs.readFileSync(
+        path.resolve(__dirname, "../../../../../../packages/timeline-editor/src/styles/tracksOverlays.css"),
+        "utf8"
+      );
       // The full-height root draws the line and pill but takes no pointer.
-      expect(getComputedStyle(root).pointerEvents).toBe("none");
+      expect(root).toHaveClass("nt-timeline-playhead");
+      expect(css).toMatch(/\.nt-timeline-playhead\s*\{[^}]*pointer-events:\s*none;/);
       // Only the zone below the ruler grabs the playhead.
-      expect(getComputedStyle(grab).pointerEvents).toBe("auto");
+      expect(grab).toHaveClass("nt-timeline-playhead-grab");
+      expect(css).toMatch(/\.nt-timeline-playhead-grab\s*\{[^}]*pointer-events:\s*auto;/);
       expect(grab.style.top).toBe("28px");
     });
 

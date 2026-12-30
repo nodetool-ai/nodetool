@@ -3,10 +3,10 @@ import { ThemeProvider } from "@mui/material/styles";
 import { makeClip } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../../__mocks__/themeMock";
-import { TimeRuler } from "@nodetool-ai/timeline-editor/views/Tracks/TimeRuler";
+import { TimeRuler } from "@nodetool-ai/timeline-editor/tracks";
 import { createTimelineInstance, TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
 import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
-import { createSectionActions } from "@nodetool-ai/timeline-editor/components/Tracks/sectionRange";
+import { createSectionActions } from "@nodetool-ai/timeline-editor/tracks";
 
 /** jsdom's pointer events drop clientX/buttons, so set them on the event. */
 const pointer = (

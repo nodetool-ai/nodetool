@@ -13,10 +13,10 @@ import { findInstrumentPreset, INSTRUMENT_DEVICE_ID, type AutomationLane } from 
 import mockTheme from "../../../../__mocks__/themeMock";
 import { getTimelineTemporal, useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
-import { AutomationLaneView } from "@nodetool-ai/timeline-editor/views/Tracks/automation/AutomationLaneView";
-import { AutomationLaneHeader } from "@nodetool-ai/timeline-editor/views/Tracks/automation/AutomationLaneHeader";
-import { automationTargetSpecs } from "@nodetool-ai/timeline-editor/components/Tracks/automation/automationTargets";
-import { AUTOMATION_LANE_HEIGHT_PX } from "@nodetool-ai/timeline-editor/components/Tracks/automation/automationLayout";
+import { AutomationLaneView } from "@nodetool-ai/timeline-editor/tracks";
+import { AutomationLaneHeader } from "@nodetool-ai/timeline-editor/tracks";
+import { automationTargetSpecs } from "@nodetool-ai/timeline-editor/tracks";
+import { AUTOMATION_LANE_HEIGHT_PX } from "@nodetool-ai/timeline-editor/tracks";
 
 // jsdom has no PointerEvent, so fireEvent would drop the coordinates.
 class FakePointerEvent extends MouseEvent {

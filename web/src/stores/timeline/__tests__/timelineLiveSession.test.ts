@@ -45,7 +45,7 @@ import {
   type TimelineClip,
   type TimelineTrack
 } from "@nodetool-ai/timeline";
-import { DEFAULT_TIMELINE_INSTRUMENT } from "@nodetool-ai/timeline-editor/stores/instrumentPresets";
+import { DEFAULT_TIMELINE_INSTRUMENT } from "@nodetool-ai/timeline-editor/stores";
 import { importVideoWithAudio } from "../../../editor_host/timeline/hooks/useVideoAudioImport";
 import type { ResourceChangeUpdate } from "../../ApiTypes";
 import { handleResourceChange } from "../../resourceChangeHandler";

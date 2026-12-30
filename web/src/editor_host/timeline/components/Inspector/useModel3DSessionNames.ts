@@ -15,8 +15,8 @@ import type { ActiveLayer } from "@nodetool-ai/timeline/render";
 import {
   Model3DLayerSource,
   type Model3DRenderSession
-} from "@nodetool-ai/timeline-editor/components/preview/Model3DLayerSource";
-import { useAssetUrl } from "@nodetool-ai/timeline-editor/components/Tracks/useAssetUrl";
+} from "@nodetool-ai/timeline-editor/preview";
+import { useAssetUrl } from "@nodetool-ai/timeline-editor/tracks";
 import { useAssetRevision } from "../../../../stores/AssetRevisionStore";
 import { useWebEditorHost } from "../../../webEditorHost";
 

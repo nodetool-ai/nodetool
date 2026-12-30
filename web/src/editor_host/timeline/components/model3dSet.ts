@@ -22,7 +22,7 @@ import {
 } from "@nodetool-ai/timeline";
 
 import type { Asset } from "../../../stores/ApiTypes";
-import { assetToClip } from "@nodetool-ai/timeline-editor/components/dnd/assetToClipAdapter";
+import { assetToClip } from "@nodetool-ai/timeline-editor/tracks";
 
 export const BLOCKOUT_SET_CONTENT_TYPE = "model/gltf-binary";
 

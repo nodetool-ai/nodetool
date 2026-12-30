@@ -58,10 +58,10 @@ jest.mock("../../../editor_host/timeline/hooks/useWorkflowFreshnessCheck", () =>
 jest.mock("../../../editor_host/timeline/useGenerateClip", () => ({
   useTimelineGenerationSubscriptions: jest.fn()
 }));
-jest.mock("@nodetool-ai/timeline-editor/hooks/useLoadTimelineIntoStore", () => ({
+jest.mock("../../../../../packages/timeline-editor/src/hooks/useLoadTimelineIntoStore", () => ({
   useLoadTimelineIntoStore: jest.fn()
 }));
-jest.mock("@nodetool-ai/timeline-editor/hooks/useTimelineAutosave", () => ({
+jest.mock("../../../../../packages/timeline-editor/src/hooks/useTimelineAutosave", () => ({
   useTimelineAutosave: jest.fn()
 }));
 jest.mock("../../../utils/timelineBundle", () => ({
@@ -78,7 +78,7 @@ jest.mock("../../../editor_host/timeline/TimelineGenerationStore", () => ({
 
 // ── TracksRegion mock ────────────────────────────────────────────────────────
 
-jest.mock("@nodetool-ai/timeline-editor/views/Tracks/TracksRegion", () => ({
+jest.mock("../../../../../packages/timeline-editor/src/components/Tracks/TracksRegion", () => ({
   TracksRegion: ({ heightPx }: { heightPx: number }) =>
     React.createElement("div", { "data-testid": "tracks-region", style: { height: heightPx } }, "Tracks")
 }));
@@ -87,7 +87,7 @@ jest.mock("@nodetool-ai/timeline-editor/views/Tracks/TracksRegion", () => ({
 
 // The audio-only form is the DAW transport: the mock reports which form the
 // editor asked for, so the layout can be checked without an audio graph.
-jest.mock("@nodetool-ai/timeline-editor/views/preview/PreviewArea", () => ({
+jest.mock("../../../../../packages/timeline-editor/src/components/preview/PreviewArea", () => ({
   PreviewArea: ({ audioOnly }: { audioOnly?: boolean }) =>
     React.createElement(
       "div",
@@ -152,7 +152,7 @@ import {
   useTimelines,
   useCreateTimeline
 } from "../../../hooks/useTimelineSequence";
-import { useTimelineAutosave } from "@nodetool-ai/timeline-editor/hooks/useTimelineAutosave";
+import { useTimelineAutosave } from "@nodetool-ai/timeline-editor/hooks";
 
 const renderEditor = () =>
   render(

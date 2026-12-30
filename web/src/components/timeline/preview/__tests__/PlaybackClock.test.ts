@@ -23,7 +23,7 @@ installGlobal(
   })
 );
 
-import { PlaybackClock } from "@nodetool-ai/timeline-editor/components/preview/PlaybackClock";
+import { PlaybackClock } from "@nodetool-ai/timeline-editor/preview";
 
 function flushRAF() {
   if (rafCallback) {

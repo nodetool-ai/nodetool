@@ -14,7 +14,7 @@ import {
   type MediaEditSourceContextResult
 } from "@nodetool-ai/timeline";
 import { useTimelineStore } from "../../TimelineStore";
-import { findClipById } from "@nodetool-ai/timeline-editor/stores/clipLookup";
+import { findClipById } from "@nodetool-ai/timeline-editor/stores";
 import { useDirectGenPendingStore } from "../../hooks/directGenPending";
 import { useVideoModelsByProvider } from "../../../../hooks/useModelsByProvider";
 import { useTimelineDirectGenJob } from "../../useTimelineDirectGenJob";
