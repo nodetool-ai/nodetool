@@ -6,7 +6,7 @@ description: "How to add a new AtlasCloud model or node to NodeTool by editing t
 
 **Navigation**: [Developer Index](../index.md) | [Providers Overview](../../providers.md) → **AtlasCloud**
 
-> **Runs:** cloud. **Needs:** `ATLASCLOUD_API_KEY` (Settings → API Keys). Chat models use AtlasCloud's OpenAI-compatible API and need no manifest entry.
+> **Runs:** cloud. **Needs:** `ATLASCLOUD_API_KEY` (Settings → Models & providers). Chat models use AtlasCloud's OpenAI-compatible API and need no manifest entry.
 {: .callout-note}
 
 Add a model by appending to the manifest and running the sync and build commands:

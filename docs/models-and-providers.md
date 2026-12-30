@@ -28,7 +28,7 @@ Missing key, rejected key, rate limit, and insufficient balance errors are descr
 
 ## Cloud models
 
-Add a key in **Settings → Models & Providers** and that provider's models appear in the node's model dropdown. Chat model lists usually come straight from the provider, so new releases show up without an update. Image, video, audio, and 3D model lists ship with NodeTool and grow with each release. Model names below are examples. The secret each provider needs is in [Providers](providers.md).
+Add a key in **Settings → Models & Providers** and that provider's models appear in the node's model dropdown. Chat model lists usually come straight from the provider, so new releases show up without an update. Most image, video, audio, and 3D model lists ship with NodeTool and grow with each release. Model names below are examples. The secret each provider needs is in [Providers](providers.md).
 
 ### Text & chat models (LLMs)
 
@@ -41,7 +41,7 @@ Most people need one row from the first table. The other tables are for running 
 | <img src="assets/icons/openai.svg" width="16" height="16" style="vertical-align: middle;" alt="" /> OpenAI | GPT-5.6 (plus the Sol, Terra, and Luna variants), GPT-5.5, GPT-5.5 Pro, GPT-5.4 with its Pro/mini/nano tiers, GPT-5, GPT-5 mini, GPT-5 nano |
 | <img src="assets/icons/anthropic.svg" width="16" height="16" style="vertical-align: middle;" alt="" /> Anthropic | Claude Fable 5, Claude Opus 5, Claude Sonnet 5, Claude Opus 4.8/4.7/4.6, Claude Sonnet 4.6, Claude Haiku 4.5 |
 | <img src="assets/icons/gemini.svg" width="16" height="16" style="vertical-align: middle;" alt="" /> Google Gemini | Gemini 3.5 Flash, Gemini 3.1 Pro, Gemini 3.1 Flash-Lite, Gemini 2.5 Pro |
-| <img src="assets/icons/xai.svg" width="16" height="16" style="vertical-align: middle;" alt="" /> xAI | Grok 4, Grok 3, Grok Code |
+| <img src="assets/icons/xai.svg" width="16" height="16" style="vertical-align: middle;" alt="" /> xAI | Grok 4.7, Grok 4.6, Grok 4.5, Grok 4.3, Grok Build |
 | DeepSeek | DeepSeek-V3, DeepSeek-R1 (reasoning) |
 | Mistral | Mistral Large, Mistral Medium, Mistral Small, Mixtral, Codestral, Magistral |
 | Alibaba Cloud | Qwen3-Max, Qwen-Plus, Qwen-Flash, Qwen-Turbo, Qwen3-VL |
@@ -107,7 +107,7 @@ An agent calls NodeTool's tools on every step, so its model must support tool ca
 |---|---|
 | No tools | The provider says the model can't call tools, so agents can't use it. |
 | Free tier | An OpenRouter `:free` route. OpenRouter [limits free models](https://openrouter.ai/docs/api-reference/limits) to 20 requests a minute, and to 50 a day on an account that has bought fewer than 10 credits. An agent run makes a request per step, so a long run often stalls or fails. The paid route of the same model is not under these limits. |
-| Agent default | A model NodeTool uses by default for agent work: Claude Sonnet 5, GPT-5.4 mini and GPT-5 mini. |
+| Agent default | A model NodeTool uses by default for agent work: Claude Sonnet 5.5, Claude Sonnet 5, GPT-6.2, GPT-5.4 mini and Gemini 4 Neon Preview. |
 | No label | NodeTool has no information either way. The model may work. |
 
 The labels say whether a model can run an agent. They do not say which model is best for text, image, or video work.
@@ -182,7 +182,7 @@ Generate video with the **Text To Video** and **Image To Video** nodes, or ask t
 
 ### Speech, audio & music models
 
-Generate speech with the **Text To Speech** node, transcribe with the **Automatic Speech Recognition** node, and create music with each provider's music nodes.
+Generate speech with the **Text To Speech** node, transcribe with the **Automatic Speech Recognition** node, and create music with the **Text To Music** node or each provider's music nodes.
 
 **Text-to-speech (TTS)**
 
@@ -210,8 +210,8 @@ Generate speech with the **Text To Speech** node, transcribe with the **Automati
 |---|---|
 | Suno (via kie.ai) | Suno: song generation, extend, cover, remix |
 | <img src="assets/icons/elevenlabs.svg" width="16" height="16" style="vertical-align: middle;" alt="" /> ElevenLabs | V3 Dialogue, Sound Effects |
-| <img src="assets/icons/minimax.svg" width="16" height="16" style="vertical-align: middle;" alt="" /> MiniMax | Music 01, Music 1.5, Music 2.6 |
-| <img src="assets/icons/gemini.svg" width="16" height="16" style="vertical-align: middle;" alt="" /> Google | Lyria 3.5, Lyria 3 Clip |
+| <img src="assets/icons/minimax.svg" width="16" height="16" style="vertical-align: middle;" alt="" /> MiniMax | Music 01, Music 1.5, Music 2.6, Music 3.0 |
+| <img src="assets/icons/gemini.svg" width="16" height="16" style="vertical-align: middle;" alt="" /> Google | Lyria 4, Lyria 3.5, Lyria 3 Clip |
 | Open models | MusicGen, Stable Audio 2.5, ACE-Step, DiffRhythm, YuE, Riffusion, Flux Music, MMAudio, ThinkSound |
 
 ### 3D generation models
@@ -223,7 +223,7 @@ Generate 3D models with the **Text To 3D** and **Image To 3D** nodes.
 | **Meshy AI** | Meshy (`MESHY_API_KEY`) | T2M/I2M | Textured mesh generation |
 | **Rodin AI** | Rodin (`RODIN_API_KEY`) | T2M/I2M | High-fidelity 3D creation |
 
-AtlasCloud also lists 3D models. Open 3D families such as Hunyuan3D and Trellis run through provider-specific FAL and Replicate nodes, not the generic nodes. See [Providers](providers.md#media-specialists) for the providers.
+AtlasCloud and Comfy Cloud also list 3D models, including Hunyuan3D on both and TRELLIS.2 on Comfy Cloud. FAL and Replicate run 3D models through their own nodes, not the generic ones. See [Providers](providers.md#media-specialists) for the providers.
 
 ### Embedding models
 
@@ -238,13 +238,13 @@ Embedding models turn text into numbers so that [collections](collections.md) ca
 | Voyage AI | voyage-3.5 and the Voyage line |
 | Jina AI | jina-embeddings-v3 |
 | AssetFeed | assetfeed/assetfeed-embed-v1 |
-| Together AI | m2-bert, BGE, and other open embedding models |
+| Together AI | intfloat/multilingual-e5-large-instruct |
 | Ollama · llama.cpp local · Transformers.js | Embedding models that run on your machine with no key (Transformers.js downloads its models on first use) |
-| vLLM · OpenRouter · Replicate · HuggingFace | Any embedding model the server or provider lists |
+| vLLM · OpenRouter · HuggingFace | Any embedding model the server or provider lists |
 
 ### Using these models
 
-Music uses the kie.ai Suno nodes (Generate Music, Extend Music, Upload And Cover Audio, Add Vocals, and others). kie.ai and fal.ai carry many of the models above under one key each. Cloud models charge per generation.
+Suno's operations also have kie.ai nodes (Generate Music, Extend Music, Upload And Cover Audio, Add Vocals, and others). kie.ai and fal.ai carry many of the models above under one key each. Cloud models charge per generation.
 
 ---
 

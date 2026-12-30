@@ -83,7 +83,7 @@ To register the server with Claude Code by hand, run:
 claude mcp add --scope user nodetool -- npx -y @nodetool-ai/cli-mcp serve
 ```
 
-Claude Desktop can also install the bundled extension from the desktop app: open **Settings → Integrations → MCP integration** and select **Install extension**.
+Claude Desktop can also install the bundled extension from the desktop app: open **Settings → Agents & tools → MCP integration** and select **Install extension**.
 
 ## What the agent can do
 
@@ -122,9 +122,11 @@ updates the workflow. The commands need the workflow feature:
 Store a key once in the NodeTool secret store:
 
 ```bash
-nodetool secrets store FAL_API_KEY
-nodetool secrets store OPENAI_API_KEY
+printf %s "$FAL_API_KEY" | nodetool secrets set FAL_API_KEY
+printf %s "$OPENAI_API_KEY" | nodetool secrets set OPENAI_API_KEY
 ```
+
+The value is read from stdin. Without a server token, `secrets set` needs `SECRETS_MASTER_KEY`.
 
 Keys you add in the desktop app's settings go to the same store. When a key is not in the store, the server reads the environment variable with the same name. To pass one through Claude Code, add `-e FAL_API_KEY=...` to `claude mcp add`.
 
@@ -154,7 +156,7 @@ nodetool-mcp install --http                       # http://127.0.0.1:7777/mcp
 nodetool-mcp install --url http://127.0.0.1:8000/mcp
 ```
 
-For a NodeTool server on another machine, create an access token in **Settings → Integrations → MCP integration → Connect an agent remotely**. See [MCP on a production server](mcp-production.md) for the server side.
+For a NodeTool server on another machine, create an access token in **Settings → Agents & tools → MCP integration → Connect an agent remotely**. See [MCP on a production server](mcp-production.md) for the server side.
 
 ## Mini apps in the host
 
@@ -176,7 +178,7 @@ The renderer and the app-only tools behind the screen are described in the [MCP 
 | `npm error could not determine executable to run` | Use `npx -y @nodetool-ai/cli-mcp install`. This package supplies one executable, which npm selects automatically. |
 | The first start times out | Run `nodetool-mcp install` again. It fills the `npx` cache before the harness starts the server. |
 | `nodetool-mcp serve` fails, but `npx` works | The MCP executable is missing from `PATH` or is an older install. Use `--npx`, or update the global `@nodetool-ai/cli-mcp` package. |
-| A generation fails with a missing key | Store the key with `nodetool secrets store <NAME>`, or add `<NAME>=…` to `~/.nodetool/.env`. |
+| A generation fails with a missing key | Pipe the key to `nodetool secrets set <NAME>`, or add `<NAME>=…` to `~/.nodetool/.env`. |
 
 ## Codex in a managed environment
 
@@ -205,7 +207,7 @@ The `codex` provider inside NodeTool (`nodetool agent run -p codex`) is a separa
 
 The other direction also works: the NodeTool agent can use the tools of any MCP server, such as Blender, Hugging Face, or a script of your own.
 
-Open **Settings → Integrations → MCP integration → External servers** in the desktop app. Select **Add server** and fill in:
+Open **Settings → Agents & tools → MCP integration → External servers** in the desktop app. Select **Add server** and fill in:
 
 - **ID**: lowercase letters, digits, and `_`, starting with a letter or digit, up to 32 characters. The id must be unique.
 - **Name**: the label shown in the list.

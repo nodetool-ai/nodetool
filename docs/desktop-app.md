@@ -81,7 +81,7 @@ During boot, an available update appears in a card at the top right of the start
 
 **Vaults**
 
-A vault is a separate data store with its own database, assets, and RAG collections. Use vaults to keep different sets of workflows and data apart. In **Settings → Vaults** you can create a vault, **Switch** to it, **Rename** it, or **Delete** it. The built-in default vault cannot be renamed or deleted, and you cannot delete the active vault. Switching restarts the backend and reloads the window. You can also switch from the **Vaults** menu in the menu bar. Vaults use SQLite, so they are skipped when an external `DATABASE_URL` is set.
+A vault is a separate data store with its own database, assets, and RAG collections. Use vaults to keep different sets of workflows and data apart. In **Settings → Account & access → Vaults** you can create a vault, **Switch** to it, **Rename** it, or **Delete** it. The built-in default vault cannot be renamed or deleted, and you cannot delete the active vault. Switching restarts the backend and reloads the window. You can also switch from the **Vaults** menu in the menu bar. Vaults use SQLite, so they are skipped when an external `DATABASE_URL` is set.
 
 ---
 

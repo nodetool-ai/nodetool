@@ -47,7 +47,7 @@ async getAvailableLanguageModels(): Promise<LanguageModel[]> {
 
 **URL resolution order** (highest priority first):
 
-1. Secret store, key `OLLAMA_API_URL` (set via `nodetool secrets store OLLAMA_API_URL` or Settings → Integrations → Local Model Servers)
+1. Secret store, key `OLLAMA_API_URL` (pipe the value to `nodetool secrets set OLLAMA_API_URL`, or set it under **On this computer** in Settings → Models & Providers)
 2. Environment variable — `OLLAMA_API_URL`
 3. Registered default — `http://127.0.0.1:11434` (`OLLAMA_DEFAULT_URL` in `defaults.ts`)
 
@@ -99,8 +99,7 @@ NodeTool picks up the model on the next call to `getAvailableLanguageModels()` o
 **To point NodeTool at a non-default Ollama instance** (remote host, different port):
 
 ```bash
-npm run dev:nodetool -- secrets store OLLAMA_API_URL
-# Paste the URL when prompted, e.g.: http://192.168.1.10:11434
+printf %s http://192.168.1.10:11434 | npm run dev:nodetool -- secrets set OLLAMA_API_URL
 ```
 
 Or set the environment variable before starting the server:

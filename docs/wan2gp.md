@@ -44,7 +44,7 @@ Running Wan2GP on another machine or in Docker? See [Wan2GP Server](wan2gp-serve
 
 ## 2. Point NodeTool at the server
 
-If you installed Wan2GP from the Package Manager, there is nothing to set. To use a server you run yourself, enter its address as **WAN2GP_MCP_URL** in **Settings → Integrations**. A changed setting applies to the next call, without a restart. Add **WAN2GP_MCP_TOKEN** if the server sits behind a proxy that asks for a token.
+If you installed Wan2GP from the Package Manager, there is nothing to set. To use a server you run yourself, enter its address as **WAN2GP_MCP_URL** under **On this computer** in **Settings → Models & Providers**. A changed setting applies to the next call, without a restart. Add **WAN2GP_MCP_TOKEN** if the server sits behind a proxy that asks for a token.
 
 The nodes pick the server when they run, in this order:
 

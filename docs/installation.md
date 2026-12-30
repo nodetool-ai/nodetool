@@ -67,7 +67,7 @@ Where a missing provider blocks you (a model dropdown, a node warning, the getti
 
 ![Connect an AI provider](assets/screenshots/provider-onboarding-dialog.png)
 
-Press **Test** next to a connected provider to confirm the key works.
+Press **Recheck** next to a connected provider to confirm the key works.
 
 Every provider, what it generates, and its key name are in [Providers](providers.md).
 
@@ -126,7 +126,7 @@ Which graphics cards and drivers the HuggingFace pack supports is in
 
 For problems after NodeTool is running, see [Troubleshooting](troubleshooting.md).
 
-**A node says no provider is configured.** Nothing is connected, or the key is for a provider that cannot do what the node asks (Anthropic makes no images, FAL runs no chat). Connect one in **Settings → Models & Providers** and press **Test**. The [Providers page](providers.md#capability-matrix) lists what each provider can make.
+**A node says no provider is configured.** Nothing is connected, or the key is for a provider that cannot do what the node asks (Anthropic makes no images, ElevenLabs runs no chat). Connect one in **Settings → Models & Providers**, then select **Manage** and **Test connection** on its card. The [Providers page](providers.md#capability-matrix) lists what each provider can make.
 
 **The Python install fails.** It needs an internet connection and free disk space. Retry from **Tools → Package Manager**.
 

@@ -496,7 +496,7 @@ the code over tRPC (`integrations.describeLinkCode`, then
 linked is the one they are signed in as — never one the code named.
 
 **Web-initiated.** The mirror image, and the one `/link/complete` exists for.
-Settings → Integrations mints a code bound to the signed-in user
+Settings → Connections & services → Connected accounts mints a code bound to the signed-in user
 (`integrations.createLinkCode`) and renders it as `t.me/<bot>?start=<code>`.
 Pressing **Start** delivers `/start <code>` to the bot, which redeems it with the
 external id it can see:

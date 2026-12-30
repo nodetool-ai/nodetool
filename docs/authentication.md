@@ -287,7 +287,7 @@ Desktop sign-in needs a server that enforces authentication (Supabase or SSO mod
 | Refresh token | Replaced on every use. Expires after 90 days without use. |
 | Session | Ends at `NODETOOL_OAUTH_GRANT_MAX_AGE_DAYS`, however often it refreshes. Default 30 days in SSO mode, no maximum otherwise. |
 
-Each computer holds one session, shared by both apps on it. Signing in on one computer never ends the session on another. **Settings → Signed-in devices** lists the sessions with their computer name, app and last use, and **End session** ends one. Its tokens are deleted at once, its open connections close, and other server processes refuse it within 30 seconds. Signing out in the app ends its session the same way.
+Each computer holds one session, shared by both apps on it. Signing in on one computer never ends the session on another. **Settings → Account & access → Signed-in devices** lists the sessions with their computer name, app and last use, and **End session** ends one. Its tokens are deleted at once, its open connections close, and other server processes refuse it within 30 seconds. Signing out in the app ends its session the same way.
 
 Access tokens, OAuth approvals and messaging-bridge links can only be created from an interactive sign-in: the web app, or the local user in Local mode. A desktop session, an access token, an MCP OAuth token or a messaging-bridge token cannot create them.
 

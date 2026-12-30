@@ -46,13 +46,13 @@ Each row is color-coded as info, warning, or error. The toolbar has a **Search l
 
 ## Update Notification
 
-Auto-updates are opt-in and run only in packaged builds. Turn **Automatic updates** on in **Settings → General → Updates**, or run a manual check from Settings or **Check for Updates…** in the menu bar (**NodeTool** on macOS, **Help** on Windows and Linux).
+Auto-updates are opt-in and run only in packaged builds. Turn **Automatic updates** on in **Settings → About & updates → Updates**, or run a manual check from Settings or **Check for Updates…** in the menu bar (**NodeTool** on macOS, **Help** on Windows and Linux).
 
 Update progress and install controls appear in four places:
 
 - **Startup screen card.** While the boot splash is open, a card at the top right shows "Version X is available. Downloading in the background..." with **View Release Notes**, then "Version X has been downloaded and will be installed on restart." with **Restart to Update**.
 - **Editor update banner.** Once the main editor loads, a persistent card at the bottom right shows download progress, a **Release notes** link, **Later** to dismiss, and **Restart to update** when the download finishes. Choosing **Check for Updates…** resurfaces a dismissed banner when a download is in progress or ready. If an update fails, the banner offers retry, GitHub download, and bug-report actions.
-- **Settings → General → Updates.** Shows the current update status, **Check for updates**, and **Restart to update** once a release is downloaded, alongside the **Automatic updates** toggle and **Update channel** selector.
+- **Settings → About & updates → Updates.** Shows the current update status, **Check for updates**, and **Restart to update** once a release is downloaded, alongside the **Automatic updates** toggle and **Update channel** selector.
 - **Native OS notifications.** A system notification appears when a download starts and again ("NodeTool Update Ready") when it finishes. Clicking the ready notification starts the restart and install flow.
 
 When **Automatic updates** is on, a downloaded update installs automatically on your next quit if you do not restart first. When **Automatic updates** is off, a manual check downloads the release without installing on quit, so you must choose **Restart to update** from the banner, Settings, or the system notification.

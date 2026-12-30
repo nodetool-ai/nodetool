@@ -26,7 +26,7 @@ Because the folder is the project, you can back it up, put it in git, edit a fil
 A new project gets the folder `~/NodeTool/<project name>`. A name already taken gets ` 2`, ` 3` and so on.
 
 - **One project elsewhere**: on the desktop app, **Location** in the **New project** dialog puts the folder in another directory, such as a project drive or a client folder. It must exist and be writable, and it cannot be inside another project's folder.
-- **All new projects elsewhere**: change **PROJECTS DIR** under **Settings → Integrations → Folders**. The folder must already exist. Existing projects keep their folders.
+- **All new projects elsewhere**: change **PROJECTS DIR** under **Settings → Connections & services → Folders**. The folder must already exist. Existing projects keep their folders.
 - **Personal** is the project for loose work. Its folder sits in NodeTool's data folder: `~/.local/share/nodetool/workspaces/` on macOS and Linux, `%APPDATA%\nodetool\workspaces\` on Windows.
 
 Deleting a project leaves its files on disk.

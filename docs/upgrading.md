@@ -29,7 +29,7 @@ Export the workflows you cannot afford to lose as a second copy. The API serves 
 
 ### Turn on automatic updates
 
-**Automatic updates** is off by default. With it off, the app does not check for updates in the background, though you can still check on demand from **Settings → General → Updates** or **Check for Updates…** in the menu bar.
+**Automatic updates** is off by default. With it off, the app does not check for updates in the background, though you can still check on demand from **Settings → About & updates → Updates** or **Check for Updates…** in the menu bar.
 
 1. Open **Settings**.
 2. In **General**, find **Updates**.
@@ -49,11 +49,11 @@ A build whose version ends in `-nightly.<date>.<n>` starts on **Nightly**. Any o
 
 ### What you see
 
-When a newer version is found, the app downloads it in the background and shows progress in a persistent update banner at the bottom right of the editor, in **Settings → General → Updates**, and in a system notification. If an update arrives during boot, the startup screen shows a card at its top right.
+When a newer version is found, the app downloads it in the background and shows progress in a persistent update banner at the bottom right of the editor, in **Settings → About & updates → Updates**, and in a system notification. If an update arrives during boot, the startup screen shows a card at its top right.
 
-When the download finishes, the update banner and **Settings → General → Updates** offer **Restart to update**, and a "NodeTool Update Ready" system notification appears. Choosing **Restart to update** or clicking that notification closes open windows, stops local services, and runs the installer.
+When the download finishes, the update banner and **Settings → About & updates → Updates** offer **Restart to update**, and a "NodeTool Update Ready" system notification appears. Choosing **Restart to update** or clicking that notification closes open windows, stops local services, and runs the installer.
 
-When **Automatic updates** is on, a downloaded update also installs on your next normal quit if you do not restart first. When **Automatic updates** is off, a manual check downloads the update but does not install it automatically on quit. Choose **Restart to update** from the in-app banner, **Settings → General → Updates**, or the system notification to install it.
+When **Automatic updates** is on, a downloaded update also installs on your next normal quit if you do not restart first. When **Automatic updates** is off, a manual check downloads the update but does not install it automatically on quit. Choose **Restart to update** from the in-app banner, **Settings → About & updates → Updates**, or the system notification to install it.
 
 Use **Check for Updates…** in the menu bar (**NodeTool** on macOS, **Help** on Windows and Linux) to check on demand or to resurface the update banner if you previously clicked **Later**. If you are already on the latest release, a brief notification confirms it. See [Update Notification](electron-views.md#update-notification).
 

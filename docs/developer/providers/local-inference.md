@@ -16,7 +16,7 @@ and `whisper_cpp_server` calls a user-run whisper-server. See
 ## TL;DR
 
 1. Start the local server and load a model.
-2. Set the server's base URL (env var or Settings → Integrations → Local Model Servers).
+2. Set the server's base URL (env var, or **On this computer** in Settings → Models & Providers).
 3. Models appear in NodeTool through a `/v1/models` fetch. No code change is needed.
 
 Edit code only to change provider behavior (URL resolution, message normalization, tool-call handling). See [Provider-level changes](#provider-level-changes-dev-path).
@@ -101,7 +101,7 @@ Enable the server in LM Studio → Local Server. NodeTool then connects with no 
 To use a different port:
 
 ```bash
-# In your shell environment, or via Settings → Integrations → Local Model Servers
+# In your shell environment, or under On this computer in Settings → Models & Providers
 export LMSTUDIO_API_URL=http://127.0.0.1:8080
 ```
 
