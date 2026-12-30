@@ -9643,6 +9643,10 @@
           "button": "Obtenir la clé API Sidehop",
           "tooltip": "Accédez à la plateforme Sidehop pour obtenir votre clé API"
         },
+        "NODECODE_API_KEY": {
+          "button": "Obtenir la clé API Nodecode",
+          "tooltip": "Accédez à la plateforme Nodecode pour obtenir votre clé API"
+        },
         "API_ROUTE_API_KEY": {
           "button": "Obtenir la clé de route API",
           "tooltip": "Accédez à la page Clés API API Route"

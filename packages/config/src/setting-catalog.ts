@@ -601,6 +601,11 @@ sec(
   "Sidehop API key for open and uncensored chat models through an OpenAI-compatible API. Get yours at https://sidehop.com/dashboard/settings/keys/"
 );
 sec(
+  "NODECODE_API_KEY",
+  "Nodecode",
+  "Nodecode API key for Cyber v1, an uncensored DeepSeek V4.1 Flash for coding and authorized security testing. Get yours at https://nodecode.ai/account/keys"
+);
+sec(
   "ANTHROPIC_API_KEY",
   "Anthropic",
   "Anthropic API key for accessing Claude models and other Anthropic services. Get yours at https://console.anthropic.com/settings/keys"

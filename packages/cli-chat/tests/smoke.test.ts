@@ -56,6 +56,7 @@ describe("cli settings and provider helpers", () => {
       "TRUSTEDROUTER_API_KEY",
       "AIGROW_API_KEY",
       "SIDEHOP_API_KEY",
+      "NODECODE_API_KEY",
       "HF_TOKEN",
       "REPLICATE_API_TOKEN",
       "KIE_API_KEY",

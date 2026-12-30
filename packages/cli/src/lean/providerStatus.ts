@@ -65,6 +65,7 @@ export const KEYED_PROVIDERS: readonly ProviderCredential[] = [
   { id: "trustedrouter", name: "TrustedRouter", credentials: ["TRUSTEDROUTER_API_KEY"] },
   { id: "aigrow", name: "AIGROW", credentials: ["AIGROW_API_KEY"] },
   { id: "sidehop", name: "Sidehop", credentials: ["SIDEHOP_API_KEY"] },
+  { id: "nodecode", name: "Nodecode", credentials: ["NODECODE_API_KEY"] },
   { id: "together", name: "Together", credentials: ["TOGETHER_API_KEY"] },
   { id: "alibaba", name: "Alibaba", credentials: ["DASHSCOPE_API_KEY"] },
   { id: "byteplus", name: "BytePlus", credentials: ["BYTEPLUS_ARK_API_KEY"] },

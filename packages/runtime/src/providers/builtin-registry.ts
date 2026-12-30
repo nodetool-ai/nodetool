@@ -409,6 +409,12 @@ registerBuiltinProvider(
   () => import("./sidehop-provider.js").then((m) => m.SidehopProvider),
   { SIDEHOP_API_KEY: "" }
 );
+
+registerBuiltinProvider(
+  PROVIDER_IDS.NODECODE,
+  () => import("./nodecode-provider.js").then((m) => m.NodecodeProvider),
+  { NODECODE_API_KEY: "" }
+);
 registerBuiltinProvider(
   PROVIDER_IDS.TOGETHER,
   () => import("./together-provider.js").then((m) => m.TogetherProvider),

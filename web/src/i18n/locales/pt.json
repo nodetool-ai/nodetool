@@ -9643,6 +9643,10 @@
           "button": "Obtenha a chave da API Sidehop",
           "tooltip": "Acesse a plataforma Sidehop para obter sua chave API"
         },
+        "NODECODE_API_KEY": {
+          "button": "Obtenha a chave da API Nodecode",
+          "tooltip": "Acesse a plataforma Nodecode para obter sua chave API"
+        },
         "API_ROUTE_API_KEY": {
           "button": "Obtenha a chave de rota da API",
           "tooltip": "Vá para a página de chaves da API Route API"

@@ -9502,6 +9502,10 @@
           "button": "Verkrijg de Sidehop API-sleutel",
           "tooltip": "Ga naar het Sidehop-platform om uw API-sleutel op te halen"
         },
+        "NODECODE_API_KEY": {
+          "button": "Verkrijg de Nodecode API-sleutel",
+          "tooltip": "Ga naar het Nodecode-platform om uw API-sleutel op te halen"
+        },
         "API_ROUTE_API_KEY": {
           "button": "API-routesleutel ophalen",
           "tooltip": "Ga naar de pagina API Route API-sleutels"

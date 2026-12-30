@@ -74,6 +74,7 @@ Most people need one row from the first table. The other tables are for running 
 | TrustedRouter | Claude, GPT, Gemini, Grok, DeepSeek, Qwen, Kimi, GLM, and more |
 | AIGROW | Claude, GPT, Gemini, and other chat models |
 | Sidehop | GLM, DeepSeek, Kimi, Qwen, GPT-OSS, and other downloadable models, including uncensored variants |
+| Nodecode | Cyber v1, an uncensored DeepSeek V4.1 Flash for coding and authorized security testing |
 | Evolink | GPT, Claude, Gemini, and DeepSeek |
 | kie.ai | GPT, Claude, Grok, Kimi, DeepSeek, and Gemini |
 | FAL | The OpenRouter catalog, on your FAL key |

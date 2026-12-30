@@ -189,6 +189,12 @@ const PROBES: Record<string, CredentialProbe> = {
     url: () => "https://api.trustedrouter.com/v1/key",
     headers: (v) => ({ Authorization: `Bearer ${v}` })
   },
+  // /v1/models is public on Nodecode; /v1/usage answers 401 without a valid key.
+  NODECODE_API_KEY: {
+    label: "Nodecode",
+    url: () => "https://api.nodecode.ai/v1/usage",
+    headers: (v) => ({ Authorization: `Bearer ${v}` })
+  },
   // /v1/models is public without a key on AIGROW, but answers 401 to a wrong one.
   AIGROW_API_KEY: {
     label: "AIGROW",
