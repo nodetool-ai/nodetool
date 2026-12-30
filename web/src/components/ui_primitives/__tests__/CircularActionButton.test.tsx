@@ -1,7 +1,24 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
 import { CircularActionButton } from "../CircularActionButton";
 import mockTheme from "../../../__mocks__/themeMock";
+
+const actionButtonsCss = readFileSync(
+  resolve(__dirname, "../../../../../packages/ui/src/styles/actionButtons.css"),
+  "utf8"
+);
+const uiTokensCss = readFileSync(
+  resolve(__dirname, "../../../../../packages/ui/src/tokens.css"),
+  "utf8"
+);
+
+const cssRuleBody = (css: string, selector: string): string => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`));
+  return match?.[1] ?? "";
+};
 
 // Mock icons
 const MockIcon = () => <span data-testid="mock-icon">Icon</span>;
@@ -350,6 +367,10 @@ describe("CircularActionButton", () => {
     );
 
     const button = screen.getByRole("button");
-    expect(button).toHaveStyle({ borderRadius: "50%" });
+    expect(button).toHaveClass("nt-circular-action-btn");
+    expect(cssRuleBody(actionButtonsCss, ".nt-circular-action-btn")).toContain(
+      "border-radius: var(--nt-radius-circle)"
+    );
+    expect(uiTokensCss).toContain("--nt-radius-circle: 50%;");
   });
 });

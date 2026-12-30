@@ -2,14 +2,12 @@
  * SectionHeader Component
  *
  * A consistent section header with title and optional action area.
- * Replaces repeated flex-row header patterns with title + actions across the codebase.
  */
 
 import React from "react";
-import { Box, BoxProps, Typography } from "@mui/material";
-import { useTheme } from "@mui/material/styles";
+import { Box as MuiBox, type BoxProps } from "@mui/material";
+import { hasEmotionClassName, hasMuiSystemProps, joinClassNames } from "./Box.js";
 import { SPACING } from "./spacing.js";
-import { EYEBROW, TYPOGRAPHY } from "./tokens.js";
 
 export interface SectionHeaderProps extends BoxProps {
   /** Section title text */
@@ -28,24 +26,14 @@ export interface SectionHeaderProps extends BoxProps {
   uppercase?: boolean;
 }
 
+const PADDING_Y = {
+  small: SPACING.xs,
+  medium: SPACING.sm,
+  large: SPACING.md
+} as const;
+
 /**
  * SectionHeader - A titled header with optional action area
- *
- * @example
- * // Basic section header
- * <SectionHeader title="Recent Items" />
- *
- * @example
- * // With action button
- * <SectionHeader title="Settings" action={<Button>Reset</Button>} />
- *
- * @example
- * // Small uppercase header (for sidebar sections)
- * <SectionHeader title="Filters" size="small" uppercase />
- *
- * @example
- * // With subtitle
- * <SectionHeader title="Workflows" subtitle="Your saved workflows" />
  */
 export const SectionHeader: React.FC<SectionHeaderProps> = ({
   title,
@@ -54,84 +42,83 @@ export const SectionHeader: React.FC<SectionHeaderProps> = ({
   action,
   size = "medium",
   uppercase = false,
-  titleComponent,
+  titleComponent = "p",
+  className,
+  component,
   sx,
-  ...props
+  ...rest
 }) => {
-  const theme = useTheme();
+  const TitleTag = titleComponent;
 
-  // Each size maps onto a sanctioned type style. `small` is the eyebrow used
-  // to group rows inside a panel: the shared `EYEBROW` token (the same style
-  // `InspectorSectionTitle` draws), always uppercase, muted.
-  const titleStyle =
-    size === "small"
-      ? { ...EYEBROW, color: theme.vars.palette.text.secondary }
-      : {
-          ...(size === "large" ? TYPOGRAPHY.sans.title : TYPOGRAPHY.sans.label),
-          color: theme.vars.palette.text.primary,
-          ...(uppercase && {
-            textTransform: EYEBROW.textTransform,
-            letterSpacing: EYEBROW.letterSpacing
-          })
-        };
-  const paddingY = { small: SPACING.xs, medium: SPACING.sm, large: SPACING.md }[size];
-
-  return (
-    <Box
-      sx={[
-        {
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          py: paddingY,
-          px: SPACING.none
-        },
-        ...(Array.isArray(sx) ? sx : sx ? [sx] : [])
-      ]}
-      {...props}
-    >
-      <Box sx={{ minWidth: 0 }}>
-        <Box sx={{ display: "flex", alignItems: "baseline", gap: SPACING.md }}>
-          <Typography
-            className="section-header-title"
-            component={titleComponent ?? "p"}
-            sx={{ ...titleStyle, margin: 0 }}
+  const inner = (
+    <>
+      <div className="nt-section-header__main">
+        <div className="nt-section-header__title-row">
+          <TitleTag
+            className={joinClassNames(
+              "nt-section-header__title",
+              `nt-section-header__title--${size}`,
+              uppercase &&
+                size !== "small" &&
+                "nt-section-header__title--uppercase",
+              "section-header-title"
+            )}
           >
             {title}
-          </Typography>
+          </TitleTag>
           {count !== undefined && count !== null && (
-            <Box
-              component="span"
-              className="section-header-count"
-              sx={{
-                ...TYPOGRAPHY.sans.caption,
-                flexShrink: 0,
-                fontVariantNumeric: "tabular-nums",
-                color: theme.vars.palette.text.secondary
-              }}
-            >
+            <span className="nt-section-header__count section-header-count">
               {count}
-            </Box>
+            </span>
           )}
-        </Box>
-        {subtitle && (
-          <Typography
-            sx={{
-              ...TYPOGRAPHY.sans.caption,
-              color: theme.vars.palette.text.secondary,
-              mt: SPACING.micro
-            }}
-          >
-            {subtitle}
-          </Typography>
-        )}
-      </Box>
+        </div>
+        {subtitle && <p className="nt-section-header__subtitle">{subtitle}</p>}
+      </div>
       {action && (
-        <Box className="section-header-action" sx={{ flexShrink: 0, ml: SPACING.xs }}>
+        <div className="nt-section-header__action section-header-action">
           {action}
-        </Box>
+        </div>
       )}
-    </Box>
+    </>
+  );
+
+  if (
+    sx !== undefined ||
+    hasEmotionClassName(className) ||
+    hasMuiSystemProps(rest as Record<string, unknown>)
+  ) {
+    return (
+      <MuiBox
+        {...(component ? { component } : undefined)}
+        className={className}
+        sx={[
+          {
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            py: PADDING_Y[size],
+            px: SPACING.none
+          },
+          ...(Array.isArray(sx) ? sx : sx ? [sx] : [])
+        ]}
+        {...rest}
+      >
+        {inner}
+      </MuiBox>
+    );
+  }
+
+  return React.createElement(
+    component ?? "div",
+    {
+      className: joinClassNames(
+        "nt-section-header",
+        `nt-section-header--${size}`,
+        className
+      ),
+      ...rest
+    },
+    inner
   );
 };
 

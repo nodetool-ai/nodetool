@@ -12,10 +12,7 @@ describe("AlertBanner", () => {
         render(<AlertBanner severity={severity}>Message</AlertBanner>);
         const alert = screen.getByRole("alert");
         expect(alert).toBeInTheDocument();
-        // Default variant is "standard"
-        const capitalizedSeverity =
-          severity.charAt(0).toUpperCase() + severity.slice(1);
-        expect(alert).toHaveClass(`MuiAlert-standard${capitalizedSeverity}`);
+        expect(alert).toHaveClass("nt-alert", "nt-alert--standard", `nt-alert--${severity}`);
       });
     });
   });
@@ -33,7 +30,7 @@ describe("AlertBanner", () => {
     it("does not display title when not provided", () => {
       render(<AlertBanner severity="info">Message content</AlertBanner>);
       // Check that no title element exists
-      const titles = document.querySelectorAll(".MuiAlertTitle-root");
+      const titles = document.querySelectorAll(".nt-alert__title");
       expect(titles).toHaveLength(0);
     });
   });
@@ -60,7 +57,7 @@ describe("AlertBanner", () => {
     it("renders standard variant by default", () => {
       render(<AlertBanner severity="info">Message</AlertBanner>);
       const alert = screen.getByRole("alert");
-      expect(alert).toHaveClass("MuiAlert-standard");
+      expect(alert).toHaveClass("nt-alert", "nt-alert--standard");
     });
 
     it("renders filled variant when specified", () => {
@@ -70,7 +67,7 @@ describe("AlertBanner", () => {
         </AlertBanner>
       );
       const alert = screen.getByRole("alert");
-      expect(alert).toHaveClass("MuiAlert-filled");
+      expect(alert).toHaveClass("nt-alert", "nt-alert--filled");
     });
 
     it("renders outlined variant when specified", () => {
@@ -80,7 +77,7 @@ describe("AlertBanner", () => {
         </AlertBanner>
       );
       const alert = screen.getByRole("alert");
-      expect(alert).toHaveClass("MuiAlert-outlined");
+      expect(alert).toHaveClass("nt-alert", "nt-alert--outlined");
     });
   });
 

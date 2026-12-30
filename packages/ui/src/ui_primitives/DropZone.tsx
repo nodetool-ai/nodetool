@@ -18,20 +18,17 @@
 import React, { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import type { CSSObject } from "@emotion/react";
-import type { Theme } from "@mui/material/styles";
-import type { SxProps } from "@mui/material/styles";
-import Box from "@mui/material/Box";
+import type { Theme, SxProps } from "@mui/material/styles";
+import MuiBox from "@mui/material/Box";
 import { UploadFileIcon } from "../icons.js";
 import { useDragOverState } from "../hooks/useDragOverState.js";
+import { hasEmotionClassName, joinClassNames } from "./Box.js";
 import {
   BORDER_RADIUS,
-  FONT_WEIGHT,
   MOTION,
-  Z_INDEX,
   reducedMotion,
   sxEntries
 } from "./tokens.js";
-import { SPACING } from "./spacing.js";
 
 export type DropZoneState = "idle" | "over" | "reject";
 
@@ -167,46 +164,72 @@ const DropZoneInner: React.FC<DropZoneProps> = ({
     [tracking, onFilesDrop, onDrop]
   );
 
+  if (sx !== undefined || hasEmotionClassName(className)) {
+    return (
+      <MuiBox
+        {...rest}
+        className={joinClassNames("drop-zone", `drop-zone-${state}`, className)}
+        data-state={state}
+        onDragEnter={handleDragOver}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+        sx={[
+          (theme) => {
+            const base: CSSObject = {
+              position: "relative",
+              borderRadius: BORDER_RADIUS.md,
+              transition: MOTION.all,
+              ...reducedMotion({ transition: MOTION.none })
+            };
+            if (overlay) {
+              return base;
+            }
+            if (state === "reject") {
+              return { ...base, ...dropZoneRejectStyle(theme) };
+            }
+            if (state === "over") {
+              return { ...base, ...dropZoneOverStyle(theme) };
+            }
+            return {
+              ...base,
+              outline: `1px dashed ${theme.vars.palette.divider}`,
+              backgroundColor: theme.vars.palette.Paper.overlay
+            };
+          },
+          ...sxEntries(sx)
+        ]}
+      >
+        {children}
+        {overlay && state !== "idle" && (
+          <DropZoneOverlay state={state} label={resolvedOverlayLabel} />
+        )}
+      </MuiBox>
+    );
+  }
+
   return (
-    <Box
+    <div
       {...rest}
-      className={`drop-zone drop-zone-${state}${className ? ` ${className}` : ""}`}
+      className={joinClassNames(
+        "nt-drop-zone",
+        `nt-drop-zone--${state}`,
+        overlay && "nt-drop-zone--overlay",
+        "drop-zone",
+        `drop-zone-${state}`,
+        className
+      )}
       data-state={state}
       onDragEnter={handleDragOver}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      sx={[
-        (theme) => {
-          const base: CSSObject = {
-            position: "relative",
-            borderRadius: BORDER_RADIUS.md,
-            transition: MOTION.all,
-            ...reducedMotion({ transition: MOTION.none })
-          };
-          if (overlay) {
-            return base;
-          }
-          if (state === "reject") {
-            return { ...base, ...dropZoneRejectStyle(theme) };
-          }
-          if (state === "over") {
-            return { ...base, ...dropZoneOverStyle(theme) };
-          }
-          return {
-            ...base,
-            outline: `1px dashed ${theme.vars.palette.divider}`,
-            backgroundColor: theme.vars.palette.Paper.overlay
-          };
-        },
-        ...sxEntries(sx)
-      ]}
     >
       {children}
       {overlay && state !== "idle" && (
         <DropZoneOverlay state={state} label={resolvedOverlayLabel} />
       )}
-    </Box>
+    </div>
   );
 };
 
@@ -225,33 +248,16 @@ export const DropZoneOverlay: React.FC<DropZoneOverlayProps> = ({
     label === undefined ? t("i18n-next97.dropZone.overlayLabel") : label;
 
   return (
-    <Box
-      className="drop-zone-overlay"
-      sx={(theme) => ({
-        position: "absolute",
-        inset: 0,
-        zIndex: Z_INDEX.overlay,
-        pointerEvents: "none",
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: theme.spacing(SPACING.md),
-        borderRadius: BORDER_RADIUS.md,
-        backgroundColor: `rgba(${theme.vars.palette.background.defaultChannel} / 0.6)`,
-        color:
-          state === "reject"
-            ? theme.vars.palette.error.main
-            : theme.vars.palette.primary.main,
-        fontSize: theme.fontSizeNormal,
-        fontWeight: FONT_WEIGHT.semibold,
-        textTransform: "uppercase",
-        letterSpacing: "0.05em",
-        ...dropZoneOutline(theme, state)
-      })}
+    <div
+      className={joinClassNames(
+        "nt-drop-zone-overlay",
+        state === "reject" && "nt-drop-zone-overlay--reject",
+        "drop-zone-overlay"
+      )}
     >
       <UploadFileIcon size="sm" />
       {resolvedLabel}
-    </Box>
+    </div>
   );
 };
 

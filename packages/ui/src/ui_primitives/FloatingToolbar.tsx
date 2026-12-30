@@ -12,12 +12,18 @@
  * </FloatingToolbar>
  */
 
-import { forwardRef } from "react";
+import React, { forwardRef } from "react";
+import { Box as MuiBox } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
-import { Box } from "./Box.js";
-import type { BoxProps } from "./Box.js";
+import {
+  type BoxProps,
+  hasEmotionClassName,
+  hasMuiSystemProps,
+  joinClassNames
+} from "./Box.js";
 import { menuPaperStyles } from "./menuStyles.js";
 import { SPACING } from "./spacing.js";
+import { sxEntries } from "./tokens.js";
 
 export interface FloatingToolbarProps extends BoxProps {
   /**
@@ -27,30 +33,73 @@ export interface FloatingToolbarProps extends BoxProps {
   orientation?: "horizontal" | "vertical";
 }
 
+const FloatingToolbarMuiFallback = forwardRef<
+  HTMLDivElement,
+  FloatingToolbarProps
+>(({ orientation = "horizontal", sx, children, ...props }, ref) => {
+  const theme = useTheme();
+  return (
+    <MuiBox
+      ref={ref}
+      role="toolbar"
+      aria-orientation={orientation}
+      sx={[
+        {
+          ...menuPaperStyles(theme),
+          display: "flex",
+          flexDirection: orientation === "vertical" ? "column" : "row",
+          alignItems: "center",
+          gap: SPACING.xs,
+          p: SPACING.xs,
+          boxSizing: "border-box"
+        },
+        ...sxEntries(sx)
+      ]}
+      {...props}
+    >
+      {children}
+    </MuiBox>
+  );
+});
+
+FloatingToolbarMuiFallback.displayName = "FloatingToolbarMuiFallback";
+
 export const FloatingToolbar = forwardRef<HTMLDivElement, FloatingToolbarProps>(
-  ({ orientation = "horizontal", sx, children, ...props }, ref) => {
-    const theme = useTheme();
-    return (
-      <Box
-        ref={ref}
-        role="toolbar"
-        aria-orientation={orientation}
-        sx={[
-          {
-            ...menuPaperStyles(theme),
-            display: "flex",
-            flexDirection: orientation === "vertical" ? "column" : "row",
-            alignItems: "center",
-            gap: SPACING.xs,
-            p: SPACING.xs,
-            boxSizing: "border-box"
-          },
-          ...(Array.isArray(sx) ? sx : [sx])
-        ]}
-        {...props}
-      >
-        {children}
-      </Box>
+  ({ orientation = "horizontal", sx, className, component, children, ...props }, ref) => {
+    const needsMuiFallback =
+      sx !== undefined ||
+      hasEmotionClassName(className) ||
+      hasMuiSystemProps(props as Record<string, unknown>);
+
+    if (needsMuiFallback) {
+      return (
+        <FloatingToolbarMuiFallback
+          ref={ref}
+          orientation={orientation}
+          sx={sx}
+          className={className}
+          {...(component ? { component } : {})}
+          {...props}
+        >
+          {children}
+        </FloatingToolbarMuiFallback>
+      );
+    }
+
+    return React.createElement(
+      component ?? "div",
+      {
+        ref,
+        role: "toolbar",
+        "aria-orientation": orientation,
+        className: joinClassNames(
+          "nt-floating-toolbar",
+          orientation === "vertical" && "nt-floating-toolbar--vertical",
+          className
+        ),
+        ...props
+      },
+      children
     );
   }
 );

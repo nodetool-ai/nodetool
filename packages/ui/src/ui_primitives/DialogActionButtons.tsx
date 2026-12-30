@@ -1,9 +1,11 @@
-/** @jsxImportSource @emotion/react */
 /**
  * DialogActionButtons
  *
  * A standardized component for dialog confirm/cancel button pairs.
- * Provides consistent styling and behavior for dialog actions.
+ * Provides consistent styling and behavior for dialog actions. Renders
+ * semantic `<div class="nt-dialog-actions">` + `<button>` elements styled via
+ * `@layer nt.components` on the fast path, falling back to MUI `Button` only
+ * for buttons that pass `sx`, an Emotion `css-*` className, or MUI `classes`.
  *
  * @example
  * <DialogActionButtons
@@ -14,12 +16,13 @@
  * />
  */
 
-import { forwardRef, useCallback, memo } from "react";
+import React, { forwardRef, useCallback, memo } from "react";
 import { useTranslation } from "react-i18next";
 import { Button, ButtonProps } from "@mui/material";
 import { ButtonSpinner } from "./ButtonSpinner.js";
-import DialogActions from "@mui/material/DialogActions";
 import { MOTION } from "./tokens.js";
+import { cn } from "../editor_ui/editorUtils.js";
+import { hasEmotionClassName } from "./Box.js";
 
 export interface DialogActionButtonsProps {
   /**
@@ -80,6 +83,144 @@ export interface DialogActionButtonsProps {
   cancelButtonProps?: Partial<ButtonProps>;
 }
 
+interface ActionBtnConfig {
+  baseClassName: string;
+  defaultColor: ButtonProps["color"];
+  defaultVariant: ButtonProps["variant"];
+  onClick: () => void;
+  disabled: boolean;
+  autoFocus?: boolean;
+  ariaBusy?: boolean;
+  startIcon?: React.ReactNode;
+  label: string;
+  extraProps?: Partial<ButtonProps>;
+}
+
+const renderActionButton = ({
+  baseClassName,
+  defaultColor,
+  defaultVariant,
+  onClick,
+  disabled,
+  autoFocus,
+  ariaBusy,
+  startIcon,
+  label,
+  extraProps
+}: ActionBtnConfig) => {
+  const needsMuiFallback =
+    extraProps?.sx !== undefined ||
+    hasEmotionClassName(extraProps?.className) ||
+    extraProps?.classes !== undefined;
+
+  if (needsMuiFallback) {
+    return (
+      <Button
+        className={cn(baseClassName, extraProps?.className)}
+        onClick={onClick}
+        disabled={disabled}
+        color={defaultColor}
+        variant={defaultVariant}
+        autoFocus={autoFocus}
+        aria-busy={ariaBusy}
+        sx={{ transition: MOTION.all }}
+        {...extraProps}
+        startIcon={startIcon}
+      >
+        {label}
+      </Button>
+    );
+  }
+
+  const {
+    className: extraClassName,
+    color = defaultColor,
+    variant = defaultVariant,
+    size = "medium",
+    startIcon: _extraStartIcon,
+    endIcon,
+    type,
+    href,
+    sx: _sx,
+    classes: _classes,
+    // MUI Button / ButtonBase props stripped on semantic fast path
+    disableElevation: _disableElevation,
+    disableFocusRipple: _disableFocusRipple,
+    disableRipple: _disableRipple,
+    disableTouchRipple: _disableTouchRipple,
+    centerRipple: _centerRipple,
+    focusRipple: _focusRipple,
+    TouchRippleProps: _touchRippleProps,
+    touchRippleRef: _touchRippleRef,
+    focusVisibleClassName: _focusVisibleClassName,
+    action: _action,
+    LinkComponent: _linkComponent,
+    onFocusVisible: _onFocusVisible,
+    loading: _loading,
+    loadingIndicator: _loadingIndicator,
+    loadingPosition: _loadingPosition,
+    fullWidth: _fullWidth,
+    ...rest
+  } = extraProps ?? {};
+
+  const resolvedVariant = variant ?? "text";
+  const resolvedColor = color ?? "primary";
+
+  const sharedClassName = cn(
+    "nt-dialog-action-btn",
+    `nt-dialog-action-btn--${resolvedVariant}`,
+    `nt-dialog-action-btn--color-${resolvedColor}`,
+    size !== "medium" && `nt-dialog-action-btn--size-${size}`,
+    baseClassName,
+    extraClassName
+  );
+
+  const innerContent = (
+    <>
+      {startIcon ? (
+        <span className="nt-dialog-action-btn-icon">
+          {startIcon}
+        </span>
+      ) : null}
+      {label}
+      {endIcon ? (
+        <span className="nt-dialog-action-btn-icon">
+          {endIcon}
+        </span>
+      ) : null}
+    </>
+  );
+
+  if (href) {
+    return (
+      <a
+        href={href}
+        className={sharedClassName}
+        onClick={onClick as unknown as React.MouseEventHandler<HTMLAnchorElement>}
+        aria-disabled={disabled || undefined}
+        aria-busy={ariaBusy}
+        autoFocus={autoFocus}
+      >
+        {innerContent}
+      </a>
+    );
+  }
+
+  return (
+    <button
+      type={type ?? "button"}
+      className={sharedClassName}
+      onClick={onClick}
+      disabled={disabled}
+      autoFocus={autoFocus}
+      aria-busy={ariaBusy}
+      {...rest}
+    >
+      {innerContent}
+    </button>
+  );
+};
+
 /**
  * Standardized dialog action buttons for confirm/cancel pairs.
  * Handles loading states, disabled states, and destructive action styling.
@@ -104,8 +245,11 @@ export const DialogActionButtons = memo(
       ref
     ) => {
       const { t } = useTranslation();
-      const resolvedConfirmText = confirmText ?? t("i18n-next103.dialogActionButtons.confirm");
-      const resolvedCancelText = cancelText ?? t("i18n-next103.dialogActionButtons.cancel");
+      const resolvedConfirmText =
+        confirmText ?? t("i18n-next103.dialogActionButtons.confirm");
+      const resolvedCancelText =
+        cancelText ?? t("i18n-next103.dialogActionButtons.cancel");
+
       const handleConfirm = useCallback(() => {
         if (!isLoading && !confirmDisabled) {
           onConfirm();
@@ -120,42 +264,40 @@ export const DialogActionButtons = memo(
         }
       }, [onCancel, cancelHeld]);
 
+      const confirmStartIcon = isLoading ? (
+        <ButtonSpinner size={confirmButtonProps?.size ?? "medium"} />
+      ) : (
+        confirmButtonProps?.startIcon
+      );
+
       return (
-        <DialogActions
+        <div
           ref={ref}
-          className={`dialog-actions ${className ?? ""}`}
+          className={cn("nt-dialog-actions", "dialog-actions", className)}
         >
-          <Button
-            className="button-cancel"
-            onClick={handleCancel}
-            disabled={cancelHeld}
-            color="inherit"
-            sx={{ transition: MOTION.all }}
-            {...cancelButtonProps}
-          >
-            {resolvedCancelText}
-          </Button>
-          <Button
-            className="button-confirm"
-            onClick={handleConfirm}
-            disabled={isLoading || confirmDisabled}
-            color={destructive ? "error" : "primary"}
-            variant="contained"
-            autoFocus
-            sx={{ transition: MOTION.all }}
-            aria-busy={isLoading || undefined}
-            {...confirmButtonProps}
-            startIcon={
-              isLoading ? (
-                <ButtonSpinner size={confirmButtonProps?.size ?? "medium"} />
-              ) : (
-                confirmButtonProps?.startIcon
-              )
-            }
-          >
-            {resolvedConfirmText}
-          </Button>
-        </DialogActions>
+          {renderActionButton({
+            baseClassName: "button-cancel",
+            defaultColor: "inherit",
+            defaultVariant: "text",
+            onClick: handleCancel,
+            disabled: cancelHeld,
+            startIcon: cancelButtonProps?.startIcon,
+            label: resolvedCancelText,
+            extraProps: cancelButtonProps
+          })}
+          {renderActionButton({
+            baseClassName: "button-confirm",
+            defaultColor: destructive ? "error" : "primary",
+            defaultVariant: "contained",
+            onClick: handleConfirm,
+            disabled: isLoading || confirmDisabled,
+            autoFocus: true,
+            ariaBusy: isLoading || undefined,
+            startIcon: confirmStartIcon,
+            label: resolvedConfirmText,
+            extraProps: confirmButtonProps
+          })}
+        </div>
       );
     }
   )

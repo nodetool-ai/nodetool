@@ -10,17 +10,17 @@
 
 import { forwardRef, useCallback, useEffect, useId, useRef, useState, type ChangeEvent, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
-import Box from "@mui/material/Box";
-import { useTheme, type SxProps, type Theme } from "@mui/material/styles";
+import type { SxProps, Theme } from "@mui/material/styles";
 
 import { EditorButton } from "../editor_ui/index.js";
+import { joinClassNames } from "./Box.js";
 import { Caption } from "./Caption.js";
 import { FlexColumn } from "./FlexColumn.js";
 import { FlexRow } from "./FlexRow.js";
 import { InspectorValueInput } from "./InspectorValueInput.js";
 import { clampNumber, draggedCoordinate, evaluateGradientStops, insertKey, insertionTime, removeKey, roundKeyNumber, snapToStep, updateKey, type GradientStop } from "./keyframeEditing.js";
-import { SPACING, getSpacingPx } from "./spacing.js";
-import { BORDER_RADIUS, CONTROL, MOTION, reducedMotion } from "./tokens.js";
+import { SPACING } from "./spacing.js";
+import { sxEntries } from "./tokens.js";
 
 export type { GradientStop } from "./keyframeEditing.js";
 
@@ -42,7 +42,6 @@ export interface GradientEditorProps {
 /** Position moved by one arrow-key press. Shift moves ten times as far. */
 export const GRADIENT_POSITION_STEP = 0.01;
 const LARGE_STEP = 10;
-const HANDLE_SIZE = getSpacingPx(SPACING.lg);
 
 function gradientCss(stops: readonly GradientStop[]): string {
   const parts = stops.map((stop) => `${stop.color} ${roundKeyNumber(stop.t * 100)}%`);
@@ -59,7 +58,6 @@ export const GradientEditor = forwardRef<HTMLDivElement, GradientEditorProps>(fu
   sx
 }, ref) {
   const { t } = useTranslation();
-  const theme = useTheme();
   const hintId = useId();
   const [selected, setSelected] = useState(0);
   const [draft, setDraft] = useState<GradientStop[] | null>(null);
@@ -213,28 +211,39 @@ export const GradientEditor = forwardRef<HTMLDivElement, GradientEditorProps>(fu
     }
   };
 
-  const palette = theme.vars.palette;
-
   return (
-    <FlexColumn ref={ref} role="group" aria-label={label} gap={SPACING.xs} sx={{ width: "100%", minWidth: 0, opacity: disabled ? 0.5 : 1, ...sx }}>
-      <Box sx={{ px: SPACING.sm }}>
-        <Box
+    <FlexColumn
+      ref={ref}
+      role="group"
+      aria-label={label}
+      gap={SPACING.xs}
+      className={
+        sx === undefined
+          ? joinClassNames("nt-gradient-editor", disabled && "nt-gradient-editor--disabled")
+          : undefined
+      }
+      sx={
+        sx !== undefined
+          ? [{ width: "100%", minWidth: 0, opacity: disabled ? 0.5 : 1 }, ...sxEntries(sx)]
+          : undefined
+      }
+    >
+      <div className="nt-gradient-editor__frame">
+        <div
           ref={barRef}
           data-testid="gradient-editor-bar"
           onDoubleClick={handleDoubleClick}
-          sx={{
-            height: CONTROL.height.sm,
-            background: gradientCss(stops),
-            border: `1px solid ${palette.divider}`,
-            borderRadius: BORDER_RADIUS.sm,
-            cursor: disabled ? "default" : "copy"
-          }}
+          className={joinClassNames(
+            "nt-gradient-editor__bar",
+            disabled && "nt-gradient-editor__bar--disabled"
+          )}
+          style={{ background: gradientCss(stops) }}
         />
-        <Box sx={{ position: "relative", height: HANDLE_SIZE, mt: SPACING.xs }}>
+        <div className="nt-gradient-editor__track">
           {stops.map((stop, index) => {
             const active = index === selectedIndex;
             return (
-              <Box
+              <div
                 key={index}
                 ref={(element: HTMLDivElement | null) => { handleRefs.current[index] = element; }}
                 role="slider"
@@ -253,52 +262,30 @@ export const GradientEditor = forwardRef<HTMLDivElement, GradientEditorProps>(fu
                 onPointerUp={endDrag(true)}
                 onPointerCancel={endDrag(false)}
                 onLostPointerCapture={endDrag(false)}
-                sx={{
-                  position: "absolute",
-                  top: 0,
+                className={joinClassNames(
+                  "nt-gradient-editor__handle",
+                  active && "nt-gradient-editor__handle--active",
+                  disabled && "nt-gradient-editor__handle--disabled"
+                )}
+                style={{
                   left: `${roundKeyNumber(stop.t * 100)}%`,
-                  width: HANDLE_SIZE,
-                  height: HANDLE_SIZE,
-                  transform: "translateX(-50%)",
-                  borderRadius: BORDER_RADIUS.xs,
-                  border: `2px solid ${active ? palette.primary.main : palette.text.secondary}`,
-                  backgroundColor: stop.color,
-                  cursor: disabled ? "default" : "grab",
-                  touchAction: "none",
-                  transition: MOTION.border,
-                  ...reducedMotion({ transition: MOTION.none }),
-                  "&:focus-visible": {
-                    outline: `2px solid ${palette.primary.light}`,
-                    outlineOffset: "2px"
-                  }
+                  backgroundColor: stop.color
                 }}
               />
             );
           })}
-        </Box>
-      </Box>
+        </div>
+      </div>
       <FlexRow gap={SPACING.xs} align="center" wrap>
-        <Box
+        <input
           ref={colorRef}
-          component="input"
           type="color"
+          className="nt-color-input"
           aria-label={t("i18n-next88.gradientEditor.stopColor", { index: selectedIndex + 1 })}
           value={selectedStop.color}
           disabled={disabled}
           onChange={(event: ChangeEvent<HTMLInputElement>) => setColorDraft(event.target.value.toLowerCase())}
           onBlur={commitColor}
-          sx={{
-            width: CONTROL.height.sm,
-            height: CONTROL.height.sm,
-            p: 0,
-            flexShrink: 0,
-            border: `1px solid ${palette.divider}`,
-            borderRadius: BORDER_RADIUS.sm,
-            background: "none",
-            cursor: disabled ? "default" : "pointer",
-            "&::-webkit-color-swatch": { border: "none", borderRadius: BORDER_RADIUS.xs },
-            "&::-moz-color-swatch": { border: "none", borderRadius: BORDER_RADIUS.xs }
-          }}
         />
         <InspectorValueInput
           ariaLabel={t("i18n-next88.gradientEditor.stopPosition", { index: selectedIndex + 1 })}

@@ -2,6 +2,9 @@
  * DownloadButton
  *
  * A standardized download button.
+ * Renders a semantic `<button>` styled via `@layer nt.components` on the fast
+ * path and falls back to MUI `Button` / `IconButton` when `sx` or an Emotion
+ * `css-*` className is passed.
  *
  * @example
  * <DownloadButton onClick={handleDownload} tooltip="Download file" />
@@ -20,6 +23,7 @@ import {
 } from "../tooltipDelays.js";
 import { editorClassNames, cn } from "../editor_ui/editorUtils.js";
 import { iconButtonBoxSx } from "./ToolbarIconButton.js";
+import { hasEmotionClassName } from "./Box.js";
 
 export interface DownloadButtonProps {
   /**
@@ -90,57 +94,56 @@ export interface DownloadButtonProps {
   tabIndex?: number;
 }
 
-export const DownloadButton = memo(
-  forwardRef<HTMLButtonElement, DownloadButtonProps>(
-    (
-      {
-        onClick,
-        tooltip,
-        label,
-        tooltipPlacement = "bottom",
-        buttonSize = "small",
-        iconVariant = "download",
-        nodrag = true,
-        disabled = false,
-        isLoading = false,
-        className,
-        sx,
-        tabIndex = 0
+const DownloadButtonMuiFallback = forwardRef<HTMLButtonElement, DownloadButtonProps>(
+  (
+    {
+      onClick,
+      tooltip,
+      label,
+      tooltipPlacement = "bottom",
+      buttonSize = "small",
+      iconVariant = "download",
+      nodrag = true,
+      disabled = false,
+      isLoading = false,
+      className,
+      sx,
+      tabIndex = 0
+    },
+    ref
+  ) => {
+    const theme = useTheme();
+    const { t } = useTranslation();
+    const tooltipText = tooltip ?? t("i18n-next85.uiPrimitives.download");
+
+    const handleClick = useCallback(
+      (e: React.MouseEvent<HTMLButtonElement>) => {
+        e.stopPropagation();
+        if (!isLoading) {
+          onClick(e);
+        }
       },
-      ref
-    ) => {
-      const theme = useTheme();
-      const { t } = useTranslation();
-      const tooltipText = tooltip ?? t("i18n-next85.uiPrimitives.download");
+      [onClick, isLoading]
+    );
 
-      const handleClick = useCallback(
-        (e: React.MouseEvent<HTMLButtonElement>) => {
-          e.stopPropagation();
-          if (!isLoading) {
-            onClick(e);
-          }
-        },
-        [onClick, isLoading]
-      );
+    const Icon = iconVariant === "file" ? FileDownloadIcon : DownloadIcon;
+    const iconSize = buttonSize === "small" ? "sm" : buttonSize === "medium" ? "md" : "lg";
 
-      const Icon = iconVariant === "file" ? FileDownloadIcon : DownloadIcon;
-      const iconSize = buttonSize === "small" ? "sm" : buttonSize === "medium" ? "md" : "lg";
+    const content = isLoading ? (
+      <LoadingSpinner inline size={buttonSize === "small" ? 16 : 20} color="inherit" />
+    ) : (
+      <Icon size={iconSize} />
+    );
 
-      const content = isLoading ? (
-        <LoadingSpinner inline size={buttonSize === "small" ? 16 : 20} color="inherit" />
-      ) : (
-        <Icon size={iconSize} />
-      );
-
-      if (label) {
-        return (
-          <Tooltip
-            title={tooltipText}
-            enterDelay={TOOLTIP_ENTER_DELAY}
-            enterNextDelay={TOOLTIP_ENTER_NEXT_DELAY}
-            placement={tooltipPlacement}
-          >
-            <span style={{ display: "inline-flex" }}>
+    if (label) {
+      return (
+        <Tooltip
+          title={tooltipText}
+          enterDelay={TOOLTIP_ENTER_DELAY}
+          enterNextDelay={TOOLTIP_ENTER_NEXT_DELAY}
+          placement={tooltipPlacement}
+        >
+          <span className="nt-action-icon-btn-wrap">
             <Button
               ref={ref}
               tabIndex={tabIndex}
@@ -165,19 +168,19 @@ export const DownloadButton = memo(
             >
               {label}
             </Button>
-            </span>
-          </Tooltip>
-        );
-      }
+          </span>
+        </Tooltip>
+      );
+    }
 
-      return (
-        <Tooltip
-          title={tooltipText}
-          enterDelay={TOOLTIP_ENTER_DELAY}
-          enterNextDelay={TOOLTIP_ENTER_NEXT_DELAY}
-          placement={tooltipPlacement}
-        >
-          <span style={{ display: "inline-flex" }}>
+    return (
+      <Tooltip
+        title={tooltipText}
+        enterDelay={TOOLTIP_ENTER_DELAY}
+        enterNextDelay={TOOLTIP_ENTER_NEXT_DELAY}
+        placement={tooltipPlacement}
+      >
+        <span className="nt-action-icon-btn-wrap">
           <IconButton
             ref={ref}
             tabIndex={tabIndex}
@@ -202,11 +205,124 @@ export const DownloadButton = memo(
           >
             {content}
           </IconButton>
+        </span>
+      </Tooltip>
+    );
+  }
+);
+
+DownloadButtonMuiFallback.displayName = "DownloadButtonMuiFallback";
+
+export const DownloadButton = memo(
+  forwardRef<HTMLButtonElement, DownloadButtonProps>((props, ref) => {
+    const {
+      onClick,
+      tooltip,
+      label,
+      tooltipPlacement = "bottom",
+      buttonSize = "small",
+      iconVariant = "download",
+      nodrag = true,
+      disabled = false,
+      isLoading = false,
+      className,
+      sx,
+      tabIndex = 0
+    } = props;
+
+    const { t } = useTranslation();
+
+    const handleClick = useCallback(
+      (e: React.MouseEvent<HTMLButtonElement>) => {
+        e.stopPropagation();
+        if (!isLoading) {
+          onClick(e);
+        }
+      },
+      [onClick, isLoading]
+    );
+
+    if (sx !== undefined || hasEmotionClassName(className)) {
+      return <DownloadButtonMuiFallback ref={ref} {...props} />;
+    }
+
+    const tooltipText = tooltip ?? t("i18n-next85.uiPrimitives.download");
+    const isDisabled = disabled || isLoading;
+    const Icon = iconVariant === "file" ? FileDownloadIcon : DownloadIcon;
+    const iconSize = buttonSize === "small" ? "sm" : buttonSize === "medium" ? "md" : "lg";
+
+    const content = isLoading ? (
+      <LoadingSpinner inline size={buttonSize === "small" ? 16 : 20} color="inherit" />
+    ) : (
+      <Icon size={iconSize} />
+    );
+
+    if (label) {
+      return (
+        <Tooltip
+          title={tooltipText}
+          enterDelay={TOOLTIP_ENTER_DELAY}
+          enterNextDelay={TOOLTIP_ENTER_NEXT_DELAY}
+          placement={tooltipPlacement}
+        >
+          <span className="nt-action-icon-btn-wrap">
+            <button
+              ref={ref}
+              type="button"
+              tabIndex={isDisabled ? -1 : tabIndex}
+              aria-label={tooltipText}
+              aria-busy={isLoading || undefined}
+              className={cn(
+                "nt-action-text-btn",
+                `nt-action-text-btn--size-${buttonSize}`,
+                "download-button",
+                nodrag && editorClassNames.nodrag,
+                className
+              )}
+              onClick={handleClick}
+              disabled={isDisabled}
+            >
+              <span className="nt-action-text-btn-icon">
+                {content}
+              </span>
+              {label}
+            </button>
           </span>
         </Tooltip>
       );
     }
-  )
+
+    return (
+      <Tooltip
+        title={tooltipText}
+        enterDelay={TOOLTIP_ENTER_DELAY}
+        enterNextDelay={TOOLTIP_ENTER_NEXT_DELAY}
+        placement={tooltipPlacement}
+      >
+        <span className="nt-action-icon-btn-wrap">
+          <button
+            ref={ref}
+            type="button"
+            tabIndex={isDisabled ? -1 : tabIndex}
+            aria-label={tooltipText}
+            aria-busy={isLoading || undefined}
+            className={cn(
+              "nt-action-icon-btn",
+              `nt-action-icon-btn--size-${buttonSize}`,
+              "nt-action-icon-btn--primary-hover",
+              "download-button",
+              nodrag && editorClassNames.nodrag,
+              className
+            )}
+            onClick={handleClick}
+            disabled={isDisabled}
+          >
+            {content}
+          </button>
+        </span>
+      </Tooltip>
+    );
+  })
 );
 
 DownloadButton.displayName = "DownloadButton";

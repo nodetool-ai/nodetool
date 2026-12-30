@@ -1,24 +1,15 @@
-/** @jsxImportSource @emotion/react */
-import React, { memo, useCallback } from "react";
+import React, { Fragment, memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import {
-  Breadcrumbs as MuiBreadcrumbs,
-  Link,
-  Typography
-} from "@mui/material";
 import { Tooltip } from "./Tooltip.js";
 import {
   ChevronRightIcon,
   FolderOutlinedIcon,
   HomeIcon,
+  MoreHorizIcon,
   NavigateNextIcon
 } from "../icons.js";
 import { TOOLTIP_ENTER_DELAY } from "../tooltipDelays.js";
-import { BORDER_RADIUS, MOTION } from "./tokens.js";
-import { SPACING, getSpacingPx } from "./spacing.js";
+import { joinClassNames } from "./Box.js";
 
 export interface BreadcrumbItem {
   /** Label to display */
@@ -48,71 +39,34 @@ export interface BreadcrumbsProps {
   className?: string;
 }
 
-const styles = (theme: Theme) => css`
-  .breadcrumb-link {
-    display: flex;
-    align-items: center;
-    gap: ${getSpacingPx(SPACING.xs)};
-    color: ${theme.vars.palette.text.secondary};
-    text-decoration: none;
-    font-size: var(--fontSizeSmall);
-    padding: ${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.md)};
-    border-radius: ${BORDER_RADIUS.sm};
-    transition: ${MOTION.all};
-    cursor: pointer;
-    
-    &:hover {
-      color: ${theme.vars.palette.primary.main};
-      background-color: ${theme.vars.palette.action.hover};
-    }
-    
-    .breadcrumb-icon {
-      font-size: var(--fontSizeBig);
-      --nt-icon-size: var(--fontSizeBig);
-    }
-  }
-  
-  .breadcrumb-current {
-    display: flex;
-    align-items: center;
-    gap: ${getSpacingPx(SPACING.xs)};
-    color: ${theme.vars.palette.text.primary};
-    font-size: var(--fontSizeSmall);
-    font-weight: 500;
-    padding: ${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.md)};
-    
-    .breadcrumb-icon {
-      font-size: var(--fontSizeBig);
-      --nt-icon-size: var(--fontSizeBig);
-    }
-  }
-  
-  .breadcrumb-separator {
-    color: ${theme.vars.palette.text.disabled};
-    font-size: var(--fontSizeBig);
-    --nt-icon-size: var(--fontSizeBig);
-  }
-  
-  .home-button {
-    padding: ${getSpacingPx(SPACING.xs)};
-    color: ${theme.vars.palette.text.secondary};
-    
-    &:hover {
-      color: ${theme.vars.palette.primary.main};
-      background-color: ${theme.vars.palette.action.hover};
-    }
-  }
-`;
-
 const getSeparator = (type: BreadcrumbsProps["separator"]) => {
   switch (type) {
     case "chevron":
-      return <ChevronRightIcon className="breadcrumb-separator" size="sm" />;
+      return (
+        <ChevronRightIcon
+          className="nt-breadcrumbs__separator-glyph breadcrumb-separator"
+          size="sm"
+          aria-hidden="true"
+        />
+      );
     case "slash":
-      return <Typography className="breadcrumb-separator">/</Typography>;
+      return (
+        <span
+          className="nt-breadcrumbs__separator-glyph breadcrumb-separator"
+          aria-hidden="true"
+        >
+          /
+        </span>
+      );
     case "arrow":
     default:
-      return <NavigateNextIcon className="breadcrumb-separator" size="sm" />;
+      return (
+        <NavigateNextIcon
+          className="nt-breadcrumbs__separator-glyph breadcrumb-separator"
+          size="sm"
+          aria-hidden="true"
+        />
+      );
   }
 };
 
@@ -126,79 +80,130 @@ const BreadcrumbsInternal: React.FC<BreadcrumbsProps> = ({
   className
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
+  const [expanded, setExpanded] = useState(false);
 
-  const handleClick = useCallback((e: React.MouseEvent<HTMLElement>) => {
-    e.preventDefault();
-    const index = Number(e.currentTarget.dataset.index);
-    const item = items[index];
-    if (item) {
-      onNavigate?.(item, index);
-    }
-  }, [items, onNavigate]);
+  const handleClick = useCallback(
+    (e: React.MouseEvent<HTMLAnchorElement>) => {
+      e.preventDefault();
+      const index = Number(e.currentTarget.dataset.index);
+      const item = items[index];
+      if (item) {
+        onNavigate?.(item, index);
+      }
+    },
+    [items, onNavigate]
+  );
 
   const getIcon = (item: BreadcrumbItem, index: number) => {
     if (item.icon) {
       return item.icon;
     }
     if (showHomeIcon && index === 0) {
-      return <HomeIcon className="breadcrumb-icon" />;
+      return <HomeIcon className="nt-breadcrumbs__icon breadcrumb-icon" aria-hidden="true" />;
     }
     if (showFolderIcons && index > 0) {
-      return <FolderOutlinedIcon className="breadcrumb-icon" />;
+      return (
+        <FolderOutlinedIcon
+          className="nt-breadcrumbs__icon breadcrumb-icon"
+          aria-hidden="true"
+        />
+      );
     }
     return null;
   };
-  
+
+  const shouldCollapse =
+    maxItems !== undefined && maxItems >= 2 && items.length > maxItems && !expanded;
+
+  const renderEntry = (item: BreadcrumbItem, index: number) => {
+    const isLast = index === items.length - 1;
+    const icon = getIcon(item, index);
+
+    if (isLast) {
+      return (
+        <span
+          className="nt-breadcrumbs__current breadcrumb-current"
+          aria-current="page"
+        >
+          {icon}
+          {item.label}
+        </span>
+      );
+    }
+
+    const linkContent = (
+      <a
+        className="nt-breadcrumbs__link breadcrumb-link"
+        href={item.path || "#"}
+        data-index={index}
+        onClick={handleClick}
+      >
+        {icon}
+        {item.label}
+      </a>
+    );
+
+    if (item.tooltip) {
+      return (
+        <Tooltip title={item.tooltip} enterDelay={TOOLTIP_ENTER_DELAY}>
+          {linkContent}
+        </Tooltip>
+      );
+    }
+
+    return linkContent;
+  };
+
+  const entries: Array<{ key: string | number; node: React.ReactNode }> = [];
+  if (shouldCollapse) {
+    const first = items[0];
+    const lastIndex = items.length - 1;
+    const last = items[lastIndex];
+    entries.push({ key: first.path || 0, node: renderEntry(first, 0) });
+    entries.push({
+      key: "__collapse__",
+      node: (
+        <button
+          type="button"
+          className="nt-breadcrumbs__expand"
+          aria-label="Show path"
+          onClick={() => setExpanded(true)}
+        >
+          <MoreHorizIcon size="sm" aria-hidden="true" />
+        </button>
+      )
+    });
+    entries.push({ key: last.path || lastIndex, node: renderEntry(last, lastIndex) });
+  } else {
+    items.forEach((item, index) => {
+      entries.push({ key: item.path || index, node: renderEntry(item, index) });
+    });
+  }
+
   return (
-    <div className={`breadcrumbs-wrapper nodrag ${className || ""}`} css={styles(theme)}>
-      <MuiBreadcrumbs
-        separator={getSeparator(separator)}
-        maxItems={maxItems}
+    <div
+      className={joinClassNames(
+        "nt-breadcrumbs-wrapper breadcrumbs-wrapper nodrag",
+        className
+      )}
+    >
+      <nav
+        className="nt-breadcrumbs"
         aria-label={t("i18n-next88.breadcrumbs.label")}
       >
-        {items.map((item, index) => {
-          const isLast = index === items.length - 1;
-          const icon = getIcon(item, index);
-
-          if (isLast) {
-            return (
-              <Typography key={item.path || index} className="breadcrumb-current">
-                {icon}
-                {item.label}
-              </Typography>
-            );
-          }
-
-          const linkContent = (
-            <Link
-              key={item.path || index}
-              className="breadcrumb-link"
-              href={item.path || "#"}
-              data-index={index}
-              onClick={handleClick}
-              underline="none"
-            >
-              {icon}
-              {item.label}
-            </Link>
-          );
-
-          if (item.tooltip) {
-            return (
-              <Tooltip
-                key={item.path || index}
-                title={item.tooltip}
-                enterDelay={TOOLTIP_ENTER_DELAY}
-              >
-                {linkContent}
-              </Tooltip>
-            );
-          }
-
-          return linkContent;
-        })}
-      </MuiBreadcrumbs>
+        <ol className="nt-breadcrumbs__list">
+          {entries.map((entry, idx) => (
+            <Fragment key={entry.key}>
+              {idx > 0 && (
+                <li aria-hidden="true" className="nt-breadcrumbs__separator">
+                  {getSeparator(separator)}
+                </li>
+              )}
+              <li className="nt-breadcrumbs__item">{entry.node}</li>
+            </Fragment>
+          ))}
+        </ol>
+      </nav>
     </div>
   );
 };

@@ -1,16 +1,7 @@
-/** @jsxImportSource @emotion/react */
 import React, { memo } from "react";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { ExpandLessIcon } from "../icons.js";
-import {
-  BORDER_RADIUS,
-  FlexRow,
-  Text,
-  MOTION,
-  Tooltip
-} from "./index.js";
+import { joinClassNames } from "./Box.js";
+import { Tooltip } from "./index.js";
 
 interface MediaControlChipProps {
   /** Leading icon (e.g. clock, aspect, resolution). */
@@ -52,86 +43,6 @@ interface MediaControlChipProps {
   ref?: React.Ref<HTMLButtonElement>;
 }
 
-const createStyles = (
-  theme: Theme,
-  size: "sm" | "md",
-  emphasis: "default" | "primary",
-  warning: boolean,
-  active: boolean,
-  truncate: boolean,
-  grow: boolean,
-  iconOnly: boolean,
-  maxWidth: number
-) =>
-  css({
-    display: "inline-flex",
-    alignItems: "center",
-    gap: iconOnly ? 0 : size === "sm" ? 6 : 8,
-    height: size === "sm" ? 30 : 34,
-    padding: iconOnly
-      ? size === "sm"
-        ? "0 7px"
-        : "0 8px"
-      : size === "sm"
-        ? "0 10px"
-        : "0 12px",
-    borderRadius: BORDER_RADIUS.pill,
-    border: "1px solid transparent",
-    backgroundColor: active
-      ? theme.vars.palette.c_overlay_strong
-      : emphasis === "primary"
-        ? theme.vars.palette.c_overlay
-        : "transparent",
-    color: warning
-      ? theme.vars.palette.warning.main
-      : theme.vars.palette.grey[100],
-    fontFamily: theme.fontFamily1,
-    fontSize: size === "sm" ? "var(--fontSizeSmall)" : "var(--fontSizeNormal)",
-    lineHeight: 1,
-    cursor: "pointer",
-    outline: "none",
-    transition: `background-color ${MOTION.normal}, border-color ${MOTION.normal}, color ${MOTION.normal}`,
-    whiteSpace: "nowrap",
-    justifyContent: "flex-start",
-    flex: grow ? "1 1 auto" : undefined,
-    flexShrink: grow || truncate ? 1 : 0,
-    // Enough room for an icon and a few letters, so a squeezed chip stays a chip.
-    minWidth: grow || truncate ? (iconOnly ? 0 : 72) : undefined,
-    maxWidth: grow || truncate ? maxWidth : undefined,
-    overflow: grow || truncate ? "hidden" : undefined,
-    "&:hover:not(:disabled)": {
-      backgroundColor: theme.vars.palette.c_overlay
-    },
-    "&:focus-visible": {
-      borderColor: theme.vars.palette.primary.main
-    },
-    "&:disabled": {
-      opacity: 0.5,
-      cursor: "not-allowed"
-    },
-    ".media-chip-icon": {
-      display: "inline-flex",
-      alignItems: "center",
-      flexShrink: 0,
-      color: warning
-        ? theme.vars.palette.warning.main
-        : theme.vars.palette.grey[300],
-      "--nt-icon-size": size === "sm" ? "16px" : "18px",
-      "& svg": { fontSize: size === "sm" ? 16 : 18 }
-    },
-    ".media-chip-chevron": {
-      display: "inline-flex",
-      alignItems: "center",
-      flexShrink: 0,
-      opacity: 0.6,
-      // A grown chip pins its caret to the far edge, so the widened pill
-      // reads as a select rather than a label with a gap after it.
-      marginLeft: grow ? "auto" : 2,
-      "--nt-icon-size": "16px",
-      "& svg": { fontSize: 16 }
-    }
-  });
-
 /**
  * Compact rounded chip used for the media-generation composer controls
  * (mode selector, model chip, resolution chip, aspect ratio, duration, etc.).
@@ -154,7 +65,6 @@ const MediaControlChip = memo(function MediaControlChip({
   maxWidth = 200,
   ref
 }: MediaControlChipProps) {
-  const theme = useTheme();
   const hasLabel = label !== undefined && label !== null && label !== "";
   return (
     <Tooltip title={title} describeChild disabled={disabled}>
@@ -162,53 +72,34 @@ const MediaControlChip = memo(function MediaControlChip({
         ref={ref}
         type="button"
         aria-label={!hasLabel ? title : undefined}
-        className={`media-control-chip${className ? ` ${className}` : ""}${grow ? " media-control-chip-grow" : ""}${active ? " active" : ""}`}
-        css={createStyles(
-          theme,
-          size,
-          emphasis,
-          warning,
-          active,
-          truncate,
-          grow,
-          !hasLabel,
-          maxWidth
+        className={joinClassNames(
+          "nt-media-chip",
+          size === "sm" && "nt-media-chip--sm",
+          !hasLabel && "nt-media-chip--icon-only",
+          emphasis === "primary" && "nt-media-chip--primary",
+          active && "nt-media-chip--active",
+          warning && "nt-media-chip--warning",
+          truncate && "nt-media-chip--truncate",
+          grow && "nt-media-chip--grow",
+          "media-control-chip",
+          grow && "media-control-chip-grow",
+          active && "active",
+          className
         )}
+        style={grow || truncate ? { maxWidth } : undefined}
         onClick={onClick}
         disabled={disabled}
         aria-pressed={active || undefined}
       >
-        <FlexRow
-          align="center"
-          gap={hasLabel ? 1 : 0}
-          sx={grow || truncate ? { flex: 1, minWidth: 0 } : undefined}
-        >
+        <span className="nt-media-chip__inner">
           {icon && <span className="media-chip-icon">{icon}</span>}
-          {hasLabel && (
-            <Text
-              component="span"
-              size="small"
-              weight={500}
-              sx={{
-                color: "inherit",
-                lineHeight: 1.2,
-                ...((grow || truncate) && {
-                  minWidth: 0,
-                  overflow: "hidden",
-                  textOverflow: "ellipsis",
-                  whiteSpace: "nowrap"
-                })
-              }}
-            >
-              {label}
-            </Text>
-          )}
+          {hasLabel && <span className="nt-media-chip__label">{label}</span>}
           {showChevron && (
             <span className="media-chip-chevron">
               <ExpandLessIcon />
             </span>
           )}
-        </FlexRow>
+        </span>
       </button>
     </Tooltip>
   );

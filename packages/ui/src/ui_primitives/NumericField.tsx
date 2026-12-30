@@ -83,17 +83,31 @@ export function NumericField({
     onCommit(parsed);
   }, [edited, text, value, integer, min, max, onCommit]);
 
-  return (
-    <Box sx={[{ flex: 1, minWidth: 0, width: "100%" }, ...(Array.isArray(sx) ? sx : [sx])]}>
-      <NumberField
-        className="nodrag nowheel"
-        size="small"
-        step={step}
-        ariaLabel={label}
-        value={text}
-        onChange={handleChange}
-        onBlur={handleBlur}
-      />
-    </Box>
+  const field = (
+    <NumberField
+      className="nodrag nowheel"
+      size="small"
+      step={step}
+      ariaLabel={label}
+      value={text}
+      onChange={handleChange}
+      onBlur={handleBlur}
+    />
   );
+
+  if (sx !== undefined) {
+    return (
+      <Box
+        className="nt-numeric-field"
+        sx={[
+          { flex: 1, minWidth: 0, width: "100%" },
+          ...(Array.isArray(sx) ? sx : [sx])
+        ]}
+      >
+        {field}
+      </Box>
+    );
+  }
+
+  return <div className="nt-numeric-field">{field}</div>;
 }

@@ -1,19 +1,23 @@
-/** @jsxImportSource @emotion/react */
 import React, { useCallback, useRef, useState, memo, forwardRef } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
 import type { SxProps, Theme } from "@mui/material/styles";
-import { CONTROL, MOTION } from "./tokens.js";
+import {
+  IconButton as MuiIconButton,
+  InputAdornment as MuiInputAdornment,
+  TextField as MuiTextField
+} from "@mui/material";
+import { useTheme } from "@mui/material/styles";
+import { Box, hasEmotionClassName } from "./Box.js";
+import { CONTROL, MOTION, sxEntries } from "./tokens.js";
 import { SPACING, getSpacingPx } from "./spacing.js";
 import { useFieldDensity } from "./fieldDensity.js";
-import { IconButton, InputAdornment, TextField } from "@mui/material";
 import { Tooltip } from "./Tooltip.js";
 import { LoadingSpinner } from "./LoadingSpinner.js";
 import { ClearIcon, SearchIcon } from "../icons.js";
 import type { InputHTMLAttributes, ReactNode } from "react";
 import { TOOLTIP_ENTER_DELAY } from "../tooltipDelays.js";
 import { isImeComposing } from "../utils/ime.js";
+import { cn } from "../editor_ui/editorUtils.js";
 
 export interface SearchInputProps {
   /** Current search value */
@@ -75,190 +79,113 @@ export interface SearchInputProps {
   sx?: SxProps<Theme>;
 }
 
-const styles = (theme: Theme, dense: boolean) => css`
-  .search-input {
-    .MuiInputBase-root {
-      border-radius: ${CONTROL.radius};
-      background-color: ${theme.vars.palette.Paper.overlay};
-      transition: ${MOTION.all};
-      min-height: ${CONTROL.height.lg}px;
+interface SearchInputMuiFallbackProps {
+  localValue: string;
+  handleChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
+  handleKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => void;
+  handleClear: () => void;
+  setInputRef: (node: HTMLInputElement | null) => void;
+  placeholderText: string;
+  ariaLabel: string;
+  clearLabel: string;
+  clearTooltipText: ReactNode;
+  tooltipPlacement: "top" | "bottom" | "left" | "right";
+  size: "small" | "medium";
+  dense: boolean;
+  disabled: boolean;
+  autoFocus: boolean;
+  fullWidth: boolean;
+  showClear: boolean;
+  loading: boolean;
+  startAdornment?: ReactNode;
+  endHint?: ReactNode;
+  clearTestId?: string;
+  inputProps?: SearchInputProps["inputProps"];
+  className?: string;
+  sx?: SxProps<Theme>;
+}
 
-      &.MuiInputBase-sizeSmall {
-        min-height: ${CONTROL.height.sm}px;
-      }
-
-      &:hover {
-        background-color: ${theme.vars.palette.action.selected};
-      }
-
-      &.Mui-focused {
-        background-color: ${theme.vars.palette.action.selected};
-        box-shadow: 0 0 0 2px ${theme.vars.palette.primary.main}40;
-      }
-    }
-
-    /* MUI's outlined vertical padding targets ~56px / 40px fields. Drop it
-       so the root's min-height (the CONTROL token heights, 36 / 28) sets the
-       height and the value centres in it. */
-    .MuiOutlinedInput-input {
-      padding-top: 0;
-      padding-bottom: 0;
-    }
-
-    /* Shared form-control sizing: value at the 15px body token, placeholder
-       softened to read as a muted hint rather than entered text. */
-    .MuiInputBase-input {
-      font-size: ${dense ? "var(--fontSizeSmall)" : "var(--fontSizeNormal)"};
-    }
-    .MuiInputBase-input::placeholder {
-      opacity: 0.6;
-    }
-    
-    .MuiOutlinedInput-notchedOutline {
-      border-color: ${theme.vars.palette.divider};
-      transition: ${MOTION.border};
-    }
-    
-    &:hover .MuiOutlinedInput-notchedOutline {
-      border-color: ${theme.vars.palette.text.disabled};
-    }
-    
-    .Mui-focused .MuiOutlinedInput-notchedOutline {
-      border-color: ${theme.vars.palette.primary.main};
-    }
-  }
-  
-  .search-icon {
-    color: ${theme.vars.palette.text.disabled};
-  }
-  
-  .clear-button {
-    padding: ${getSpacingPx(SPACING.xs)};
-    color: ${theme.vars.palette.text.disabled};
-    transition: color ${MOTION.normal};
-    
-    &:hover {
-      color: ${theme.vars.palette.text.primary};
-      background-color: transparent;
-    }
-    
-    &.disabled {
-      visibility: hidden;
-    }
-  }
-`;
-
-export const SearchInput = memo(forwardRef<HTMLInputElement, SearchInputProps>(({
-  value,
-  onChange,
-  placeholder,
+function SearchInputMuiFallback({
+  localValue,
+  handleChange,
+  handleKeyDown,
+  handleClear,
+  setInputRef,
+  placeholderText,
   ariaLabel,
-  showClear = true,
-  size = "small",
-  disabled = false,
-  autoFocusEnabled = true,
-  autoFocus = false,
-  debounceMs = 0,
-  onSubmit,
-  onClear,
-  className,
-  fullWidth = false,
-  clearTooltip,
-  tooltipPlacement = "top",
+  clearLabel,
+  clearTooltipText,
+  tooltipPlacement,
+  size,
+  dense,
+  disabled,
+  autoFocus,
+  fullWidth,
+  showClear,
+  loading,
   startAdornment,
-  loading = false,
-  onKeyDown,
-  escapeClears = true,
-  inputProps,
   endHint,
   clearTestId,
+  inputProps,
+  className,
   sx
-}, ref) => {
+}: SearchInputMuiFallbackProps) {
   const theme = useTheme();
-  const { t } = useTranslation();
-  const placeholderText = placeholder ?? t("i18n-next85.uiPrimitives.search");
-  const clearTooltipText = clearTooltip ?? t("i18n-next85.uiPrimitives.clearSearch");
-  const dense = useFieldDensity() === "compact";
-  const [localValue, setLocalValue] = useState(value);
-  const timeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const inputRef = useRef<HTMLInputElement | null>(null);
-  const setInputRef = useCallback(
-    (node: HTMLInputElement | null) => {
-      inputRef.current = node;
-      if (typeof ref === "function") {
-        ref(node);
-      } else if (ref) {
-        ref.current = node;
-      }
-    },
-    [ref]
-  );
-  
-  const handleChange = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
-    const newValue = e.target.value;
-    setLocalValue(newValue);
-    
-    if (debounceMs > 0) {
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current);
-      }
-      timeoutRef.current = setTimeout(() => {
-        onChange(newValue);
-      }, debounceMs);
-    } else {
-      onChange(newValue);
-    }
-  }, [onChange, debounceMs]);
-  
-  const handleClear = useCallback(() => {
-    // Drop the pending debounced change, or it fires after the clear and puts
-    // the query the user just wiped back into the parent.
-    if (timeoutRef.current) {
-      clearTimeout(timeoutRef.current);
-      timeoutRef.current = undefined;
-    }
-    setLocalValue("");
-    onChange("");
-    onClear?.();
-    // Keep the cursor in the field so typing can continue after a clear.
-    inputRef.current?.focus();
-  }, [onChange, onClear]);
-
-  const handleKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
-    onKeyDown?.(e);
-    if (e.defaultPrevented) {
-      return;
-    }
-    if (e.key === "Enter" && onSubmit && !isImeComposing(e)) {
-      onSubmit(localValue);
-    }
-    if (escapeClears && e.key === "Escape" && localValue) {
-      // Escape clears the query first; a second Escape reaches the menu or
-      // dialog around us and closes it. One key press must not do both.
-      e.stopPropagation();
-      handleClear();
-    }
-  }, [localValue, onSubmit, handleClear, onKeyDown, escapeClears]);
-  const clearLabel =
-    typeof clearTooltipText === "string"
-      ? clearTooltipText
-      : t("i18n-next85.uiPrimitives.clearSearch");
-  
-  React.useEffect(() => {
-    setLocalValue(value);
-  }, [value]);
-
-  React.useEffect(() => {
-    return () => {
-      if (timeoutRef.current) {
-        clearTimeout(timeoutRef.current);
-      }
-    };
-  }, []);
-  
   return (
-    <div className={`search-input-wrapper nodrag ${className || ""}`} css={styles(theme, dense)}>
-      <TextField
+    <Box
+      className={cn("search-input-wrapper nodrag", className)}
+      sx={{
+        "& .search-input .MuiInputBase-root": {
+          borderRadius: CONTROL.radius,
+          backgroundColor: theme.vars.palette.Paper.overlay,
+          transition: MOTION.all,
+          minHeight: `${CONTROL.height.lg}px`,
+          "&.MuiInputBase-sizeSmall": {
+            minHeight: `${CONTROL.height.sm}px`
+          },
+          "&:hover": {
+            backgroundColor: theme.vars.palette.action.selected
+          },
+          "&.Mui-focused": {
+            backgroundColor: theme.vars.palette.action.selected,
+            boxShadow: `0 0 0 2px color-mix(in srgb, ${theme.vars.palette.primary.main} 25%, transparent)`
+          }
+        },
+        "& .search-input .MuiOutlinedInput-input": {
+          paddingTop: 0,
+          paddingBottom: 0
+        },
+        "& .search-input .MuiInputBase-input": {
+          fontSize: dense ? "var(--fontSizeSmall)" : "var(--fontSizeNormal)"
+        },
+        "& .search-input .MuiInputBase-input::placeholder": {
+          opacity: 0.6
+        },
+        "& .search-input .MuiOutlinedInput-notchedOutline": {
+          borderColor: theme.vars.palette.divider,
+          transition: MOTION.border
+        },
+        "& .search-input:hover .MuiOutlinedInput-notchedOutline": {
+          borderColor: theme.vars.palette.text.disabled
+        },
+        "& .search-input .Mui-focused .MuiOutlinedInput-notchedOutline": {
+          borderColor: theme.vars.palette.primary.main
+        },
+        "& .search-icon": {
+          color: theme.vars.palette.text.disabled
+        },
+        "& .clear-button": {
+          padding: getSpacingPx(SPACING.xs),
+          color: theme.vars.palette.text.disabled,
+          transition: `color ${MOTION.normal}`,
+          "&:hover": {
+            color: theme.vars.palette.text.primary,
+            backgroundColor: "transparent"
+          }
+        }
+      }}
+    >
+      <MuiTextField
         className="search-input"
         value={localValue}
         onChange={handleChange}
@@ -266,32 +193,32 @@ export const SearchInput = memo(forwardRef<HTMLInputElement, SearchInputProps>((
         placeholder={placeholderText}
         size={size}
         disabled={disabled}
-        autoFocus={autoFocus && autoFocusEnabled}
+        autoFocus={autoFocus}
         fullWidth={fullWidth}
-        sx={sx}
+        sx={sx ? [...sxEntries(sx)] : undefined}
         inputRef={setInputRef}
         slotProps={{
-          htmlInput: { "aria-label": ariaLabel ?? placeholderText, ...inputProps },
+          htmlInput: { "aria-label": ariaLabel, ...inputProps },
           input: {
             startAdornment: (
-              <InputAdornment position="start">
+              <MuiInputAdornment position="start">
                 {startAdornment ?? (
                   <SearchIcon className="search-icon" size="sm" />
                 )}
-              </InputAdornment>
+              </MuiInputAdornment>
             ),
             endAdornment: loading ? (
-              <InputAdornment position="end">
+              <MuiInputAdornment position="end">
                 <LoadingSpinner size="small" />
-              </InputAdornment>
+              </MuiInputAdornment>
             ) : showClear && localValue ? (
-              <InputAdornment position="end">
-                <Tooltip 
+              <MuiInputAdornment position="end">
+                <Tooltip
                   title={clearTooltipText}
                   enterDelay={TOOLTIP_ENTER_DELAY}
                   placement={tooltipPlacement}
                 >
-                  <IconButton
+                  <MuiIconButton
                     className="clear-button"
                     aria-label={clearLabel}
                     data-testid={clearTestId}
@@ -299,18 +226,255 @@ export const SearchInput = memo(forwardRef<HTMLInputElement, SearchInputProps>((
                     size="small"
                   >
                     <ClearIcon size="sm" />
-                  </IconButton>
+                  </MuiIconButton>
                 </Tooltip>
-              </InputAdornment>
+              </MuiInputAdornment>
             ) : endHint ? (
-              <InputAdornment position="end">{endHint}</InputAdornment>
+              <MuiInputAdornment position="end">{endHint}</MuiInputAdornment>
             ) : null
           }
         }}
       />
-    </div>
+    </Box>
   );
-}));
+}
+
+export const SearchInput = memo(
+  forwardRef<HTMLInputElement, SearchInputProps>(
+    (
+      {
+        value,
+        onChange,
+        placeholder,
+        ariaLabel,
+        showClear = true,
+        size = "small",
+        disabled = false,
+        autoFocusEnabled = true,
+        autoFocus = false,
+        debounceMs = 0,
+        onSubmit,
+        onClear,
+        className,
+        fullWidth = false,
+        clearTooltip,
+        tooltipPlacement = "top",
+        startAdornment,
+        loading = false,
+        onKeyDown,
+        escapeClears = true,
+        inputProps,
+        endHint,
+        clearTestId,
+        sx
+      },
+      ref
+    ) => {
+      const { t } = useTranslation();
+      const placeholderText =
+        placeholder ?? t("i18n-next85.uiPrimitives.search");
+      const clearTooltipText =
+        clearTooltip ?? t("i18n-next85.uiPrimitives.clearSearch");
+      const dense = useFieldDensity() === "compact";
+      const [localValue, setLocalValue] = useState(value);
+      const timeoutRef = useRef<ReturnType<typeof setTimeout> | undefined>(
+        undefined
+      );
+      const inputRef = useRef<HTMLInputElement | null>(null);
+      const setInputRef = useCallback(
+        (node: HTMLInputElement | null) => {
+          inputRef.current = node;
+          if (typeof ref === "function") {
+            ref(node);
+          } else if (ref) {
+            ref.current = node;
+          }
+        },
+        [ref]
+      );
+
+      const handleChange = useCallback(
+        (e: React.ChangeEvent<HTMLInputElement>) => {
+          const newValue = e.target.value;
+          setLocalValue(newValue);
+
+          if (debounceMs > 0) {
+            if (timeoutRef.current) {
+              clearTimeout(timeoutRef.current);
+            }
+            timeoutRef.current = setTimeout(() => {
+              onChange(newValue);
+            }, debounceMs);
+          } else {
+            onChange(newValue);
+          }
+        },
+        [onChange, debounceMs]
+      );
+
+      const handleClear = useCallback(() => {
+        // Drop the pending debounced change, or it fires after the clear and puts
+        // the query the user just wiped back into the parent.
+        if (timeoutRef.current) {
+          clearTimeout(timeoutRef.current);
+          timeoutRef.current = undefined;
+        }
+        setLocalValue("");
+        onChange("");
+        onClear?.();
+        // Keep the cursor in the field so typing can continue after a clear.
+        inputRef.current?.focus();
+      }, [onChange, onClear]);
+
+      const handleKeyDown = useCallback(
+        (e: React.KeyboardEvent<HTMLInputElement>) => {
+          onKeyDown?.(e);
+          if (e.defaultPrevented) {
+            return;
+          }
+          if (e.key === "Enter" && onSubmit && !isImeComposing(e)) {
+            onSubmit(localValue);
+          }
+          if (escapeClears && e.key === "Escape" && localValue) {
+            // Escape clears the query first; a second Escape reaches the menu or
+            // dialog around us and closes it. One key press must not do both.
+            e.stopPropagation();
+            handleClear();
+          }
+        },
+        [localValue, onSubmit, handleClear, onKeyDown, escapeClears]
+      );
+
+      const clearLabel =
+        typeof clearTooltipText === "string"
+          ? clearTooltipText
+          : t("i18n-next85.uiPrimitives.clearSearch");
+
+      React.useEffect(() => {
+        setLocalValue(value);
+      }, [value]);
+
+      React.useEffect(() => {
+        return () => {
+          if (timeoutRef.current) {
+            clearTimeout(timeoutRef.current);
+          }
+        };
+      }, []);
+
+      const effectiveAriaLabel = ariaLabel ?? placeholderText;
+      const shouldAutoFocus = autoFocus && autoFocusEnabled;
+
+      if (sx !== undefined || hasEmotionClassName(className)) {
+        return (
+          <SearchInputMuiFallback
+            localValue={localValue}
+            handleChange={handleChange}
+            handleKeyDown={handleKeyDown}
+            handleClear={handleClear}
+            setInputRef={setInputRef}
+            placeholderText={placeholderText}
+            ariaLabel={effectiveAriaLabel}
+            clearLabel={clearLabel}
+            clearTooltipText={clearTooltipText}
+            tooltipPlacement={tooltipPlacement}
+            size={size}
+            dense={dense}
+            disabled={disabled}
+            autoFocus={shouldAutoFocus}
+            fullWidth={fullWidth}
+            showClear={showClear}
+            loading={loading}
+            startAdornment={startAdornment}
+            endHint={endHint}
+            clearTestId={clearTestId}
+            inputProps={inputProps}
+            className={className}
+            sx={sx}
+          />
+        );
+      }
+
+      const {
+        className: inputClassName,
+        onChange: _ignoredInputOnChange,
+        onKeyDown: _ignoredInputOnKeyDown,
+        ...restInputProps
+      } = inputProps ?? {};
+
+      return (
+        <div
+          data-nt-ui="base"
+          data-nt-part="root"
+          className={cn(
+            "nt-search-input-wrapper search-input-wrapper nodrag",
+            fullWidth && "nt-search-input-wrapper--full-width",
+            className
+          )}
+        >
+          <div
+            data-nt-part="field"
+            className={cn(
+              "nt-search-input search-input",
+              size === "small" && "nt-search-input--size-small",
+              dense && "nt-search-input--dense",
+              disabled && "nt-search-input--disabled"
+            )}
+          >
+            <span className="nt-search-input-adornment nt-search-input-adornment--start">
+              {startAdornment ?? (
+                <SearchIcon className="nt-search-icon search-icon" size="sm" />
+              )}
+            </span>
+            <input
+              ref={setInputRef}
+              type="text"
+              data-nt-part="input"
+              aria-label={effectiveAriaLabel}
+              {...restInputProps}
+              className={cn("nt-search-input-control", inputClassName)}
+              style={{ outline: "none", ...restInputProps.style }}
+              value={localValue}
+              onChange={handleChange}
+              onKeyDown={handleKeyDown}
+              placeholder={placeholderText}
+              disabled={disabled}
+              autoFocus={shouldAutoFocus}
+            />
+            {loading ? (
+              <span className="nt-search-input-adornment nt-search-input-adornment--end">
+                <LoadingSpinner size="small" />
+              </span>
+            ) : showClear && localValue ? (
+              <span className="nt-search-input-adornment nt-search-input-adornment--end">
+                <Tooltip
+                  title={clearTooltipText}
+                  enterDelay={TOOLTIP_ENTER_DELAY}
+                  placement={tooltipPlacement}
+                >
+                  <button
+                    type="button"
+                    className="nt-search-clear-button clear-button"
+                    aria-label={clearLabel}
+                    data-testid={clearTestId}
+                    onClick={handleClear}
+                    disabled={disabled}
+                  >
+                    <ClearIcon size="sm" />
+                  </button>
+                </Tooltip>
+              </span>
+            ) : endHint ? (
+              <span className="nt-search-input-adornment nt-search-input-adornment--end">
+                {endHint}
+              </span>
+            ) : null}
+          </div>
+        </div>
+      );
+    }
+  )
+);
 
 SearchInput.displayName = "SearchInput";
 

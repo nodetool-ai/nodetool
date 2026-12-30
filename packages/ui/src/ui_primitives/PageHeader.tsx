@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * PageHeader
  *
@@ -10,25 +9,19 @@
  * - `bar`: the same strip without the gradient, with the icon unframed.
  * - `plain`: no padding, rule or background. The caller places it and sets
  *   spacing through `sx`.
- *
- * @example
- * <PageHeader title="Costs" subtitle="Spend per node execution" actions={<Controls />} />
  */
 
-import React, { memo, useMemo } from "react";
+import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import type { SxProps } from "@mui/material/styles";
+import { Box as MuiBox } from "@mui/material";
+import { useTheme, type SxProps, type Theme } from "@mui/material/styles";
 import { OpenInNewIcon } from "../icons.js";
 import { docsLink, type DocsTopic } from "../utils/docsLinks.js";
-import { Box } from "./Box.js";
+import { hasEmotionClassName, joinClassNames } from "./Box.js";
 import { EditorButton } from "../editor_ui/index.js";
 import { FlexColumn } from "./FlexColumn.js";
 import { FlexRow } from "./FlexRow.js";
 import { SPACING, getSpacingPx } from "./spacing.js";
-import { BORDER_RADIUS } from "./tokens.js";
 
 export type PageHeaderVariant = "hero" | "bar" | "plain";
 
@@ -58,7 +51,7 @@ export interface PageHeaderProps {
   sx?: SxProps<Theme>;
 }
 
-const variantStyles = (theme: Theme, variant: PageHeaderVariant) => {
+const variantFallbackSx = (theme: Theme, variant: PageHeaderVariant) => {
   if (variant === "hero") {
     return {
       padding: theme.spacing(2.5, 4),
@@ -77,71 +70,33 @@ const variantStyles = (theme: Theme, variant: PageHeaderVariant) => {
   return {};
 };
 
-const iconStyles = (theme: Theme, variant: PageHeaderVariant) => {
-  const base = {
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0
-  };
-  if (variant !== "hero") {
-    return base;
-  }
-  return {
-    ...base,
-    width: 44,
-    height: 44,
-    minWidth: 44,
-    borderRadius: BORDER_RADIUS.lg,
-    background: `rgba(${theme.vars.palette.primary.mainChannel} / 0.12)`,
-    color: theme.vars.palette.primary.main
-  };
+const MuiPageHeaderRoot: React.FC<{
+  variant: PageHeaderVariant;
+  className?: string;
+  sx?: SxProps<Theme>;
+  children: React.ReactNode;
+}> = ({ variant, className, sx, children }) => {
+  const theme = useTheme();
+  return (
+    <MuiBox
+      component="header"
+      className={joinClassNames("page-header", className)}
+      sx={[
+        {
+          display: "flex",
+          alignItems: "center",
+          gap: theme.spacing(variant === "hero" ? 2 : 1.5),
+          flexShrink: 0,
+          minWidth: 0,
+          ...variantFallbackSx(theme, variant)
+        },
+        ...(Array.isArray(sx) ? sx : sx ? [sx] : [])
+      ]}
+    >
+      {children}
+    </MuiBox>
+  );
 };
-
-const styles = (theme: Theme, variant: PageHeaderVariant) =>
-  css({
-    "&": {
-      display: "flex",
-      alignItems: "center",
-      gap: theme.spacing(variant === "hero" ? 2 : 1.5),
-      flexShrink: 0,
-      minWidth: 0,
-      ...variantStyles(theme, variant)
-    },
-    ".page-header-icon": iconStyles(theme, variant),
-    ".page-header-titles": {
-      minWidth: 0
-    },
-    ".page-header-title": {
-      margin: 0,
-      fontSize: "var(--fontSizeBig)",
-      fontWeight: 600,
-      lineHeight: 1.2,
-      letterSpacing: "-0.01em",
-      color: theme.vars.palette.text.primary
-    },
-    ".page-header-title--truncate": {
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap"
-    },
-    ".page-header-subtitle": {
-      marginTop: getSpacingPx(SPACING.micro),
-      fontSize: theme.fontSizeSmall,
-      lineHeight: 1.4,
-      color: theme.vars.palette.text.secondary
-    },
-    ".page-header-subtitle--hide-mobile": {
-      [theme.breakpoints.down("md")]: { display: "none" }
-    },
-    ".page-header-actions": {
-      marginLeft: "auto",
-      alignItems: "center",
-      gap: theme.spacing(1),
-      flexShrink: variant === "plain" ? 1 : 0,
-      minWidth: 0
-    }
-  });
 
 export const PageHeader = memo(function PageHeader({
   title,
@@ -157,40 +112,56 @@ export const PageHeader = memo(function PageHeader({
   className,
   sx
 }: PageHeaderProps) {
-  const theme = useTheme();
   const { t } = useTranslation();
-  const cssStyles = useMemo(() => styles(theme, variant), [theme, variant]);
   const resolvedDocsUrl = docsTopic ? docsLink(docsTopic) : docsUrl;
-  const resolvedDocsLabel = docsLabel ?? t("i18n-next96.uiPrimitives.pageHeader.documentation");
+  const resolvedDocsLabel =
+    docsLabel ?? t("i18n-next96.uiPrimitives.pageHeader.documentation");
 
-  return (
-    <Box
-      component="header"
-      css={cssStyles}
-      className={className ? `page-header ${className}` : "page-header"}
-      sx={sx}
-    >
-      {icon && <span className="page-header-icon">{icon}</span>}
-      <FlexColumn className="page-header-titles" gap={0}>
+  const inner = (
+    <>
+      {icon && (
+        <span
+          className={joinClassNames(
+            "nt-page-header__icon",
+            `nt-page-header__icon--${variant}`,
+            "page-header-icon"
+          )}
+        >
+          {icon}
+        </span>
+      )}
+      <FlexColumn
+        className="nt-page-header__titles page-header-titles"
+        gap={0}
+      >
         <h1
-          className={`page-header-title${
-            truncateTitle ? " page-header-title--truncate" : ""
-          }`}
+          className={joinClassNames(
+            "nt-page-header__title page-header-title",
+            truncateTitle &&
+              "nt-page-header__title--truncate page-header-title--truncate"
+          )}
         >
           {title}
         </h1>
         {subtitle && (
           <div
-            className={`page-header-subtitle${
-              hideSubtitleOnMobile ? " page-header-subtitle--hide-mobile" : ""
-            }`}
+            className={joinClassNames(
+              "nt-page-header__subtitle page-header-subtitle",
+              hideSubtitleOnMobile &&
+                "nt-page-header__subtitle--hide-mobile page-header-subtitle--hide-mobile"
+            )}
           >
             {subtitle}
           </div>
         )}
       </FlexColumn>
       {(resolvedDocsUrl || actions) && (
-        <FlexRow className="page-header-actions">
+        <FlexRow
+          className={joinClassNames(
+            "nt-page-header__actions page-header-actions",
+            variant === "plain" && "nt-page-header__actions--plain"
+          )}
+        >
           {actions}
           {resolvedDocsUrl && (
             <EditorButton
@@ -206,7 +177,28 @@ export const PageHeader = memo(function PageHeader({
           )}
         </FlexRow>
       )}
-    </Box>
+    </>
+  );
+
+  if (sx !== undefined || hasEmotionClassName(className)) {
+    return (
+      <MuiPageHeaderRoot variant={variant} className={className} sx={sx}>
+        {inner}
+      </MuiPageHeaderRoot>
+    );
+  }
+
+  return (
+    <header
+      className={joinClassNames(
+        "nt-page-header",
+        `nt-page-header--${variant}`,
+        "page-header",
+        className
+      )}
+    >
+      {inner}
+    </header>
   );
 });
 

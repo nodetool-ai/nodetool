@@ -1,26 +1,14 @@
-/** @jsxImportSource @emotion/react */
 /**
  * PageLayout
  *
  * Full-screen page chrome for the global managers (Models, Collections,
  * Workspaces, Packages, Memory, Assets). A `PageHeader` hero on top, then the
- * rest of the viewport for its children. A centred card or a modal flow is not
- * a page: use `PageHeader` alone or no header at all.
- *
- * @example
- * <PageLayout icon={<FolderIcon />} title="Workspaces" subtitle="Folders agents work in.">
- *   <WorkspaceList />
- * </PageLayout>
+ * rest of the viewport for its children.
  */
 
-import React, { memo, useMemo } from "react";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { Box } from "./Box.js";
-import { PageHeader } from "./PageHeader.js";
-import type { PageHeaderProps } from "./PageHeader.js";
-import { SPACING } from "./spacing.js";
+import React, { memo } from "react";
+import { joinClassNames } from "./Box.js";
+import { PageHeader, type PageHeaderProps } from "./PageHeader.js";
 
 export interface PageLayoutProps
   extends Pick<
@@ -51,32 +39,6 @@ export interface PageLayoutProps
   children: React.ReactNode;
 }
 
-const styles = (theme: Theme) =>
-  css({
-    "&": {
-      display: "flex",
-      flexDirection: "column",
-      width: "100%",
-      height: "100%",
-      minHeight: 0,
-      backgroundColor: theme.vars.palette.background.default
-    },
-    ".page-layout-content": {
-      flex: 1,
-      minHeight: 0,
-      display: "flex",
-      flexDirection: "column",
-      overflow: "hidden"
-    },
-    ".page-layout-content--padded": {
-      overflowY: "auto",
-      padding: theme.spacing(SPACING.lg, SPACING.xl)
-    },
-    ".page-layout-content--scrollable": {
-      overflowY: "auto"
-    }
-  });
-
 export const PageLayout = memo(function PageLayout({
   title,
   padded = true,
@@ -85,20 +47,21 @@ export const PageLayout = memo(function PageLayout({
   children,
   ...headerProps
 }: PageLayoutProps) {
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
-
   return (
-    <Box css={cssStyles} className="page-layout">
+    <div className="nt-page-layout page-layout">
       {showHeader && title && <PageHeader title={title} {...headerProps} />}
-      <Box
-        className={`page-layout-content${
-          padded ? " page-layout-content--padded" : ""
-        }${scrollable ? " page-layout-content--scrollable" : ""}`}
+      <div
+        className={joinClassNames(
+          "nt-page-layout__content page-layout-content",
+          padded &&
+            "nt-page-layout__content--padded page-layout-content--padded",
+          scrollable &&
+            "nt-page-layout__content--scrollable page-layout-content--scrollable"
+        )}
       >
         {children}
-      </Box>
-    </Box>
+      </div>
+    </div>
   );
 });
 

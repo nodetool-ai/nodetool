@@ -1,10 +1,6 @@
-/** @jsxImportSource @emotion/react */
 import { memo, useCallback, useEffect, useRef, useState } from "react";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
 
 import { useBatchedGesture, type GestureHistory } from "../hooks/useBatchedGesture.js";
-import { BORDER_RADIUS, CONTROL } from "./tokens.js";
 
 export interface BatchedColorInputProps {
   value: string;
@@ -27,7 +23,6 @@ export const BatchedColorInput = memo(function BatchedColorInput({
   ariaLabel,
   disabled = false
 }: BatchedColorInputProps) {
-  const theme = useTheme();
   const gesture = useBatchedGesture<string>(onChange, history);
   const [draft, setDraft] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -54,24 +49,7 @@ export const BatchedColorInput = memo(function BatchedColorInput({
     <input
       ref={inputRef}
       type="color"
-      css={css({
-        width: CONTROL.height.sm,
-        height: CONTROL.height.sm,
-        borderRadius: BORDER_RADIUS.sm,
-        border: `1px solid ${theme.vars.palette.divider}`,
-        cursor: disabled ? "default" : "pointer",
-        padding: 0,
-        background: "none",
-        flexShrink: 0,
-        "&::-webkit-color-swatch": {
-          border: "none",
-          borderRadius: BORDER_RADIUS.xs
-        },
-        "&::-moz-color-swatch": {
-          border: "none",
-          borderRadius: BORDER_RADIUS.xs
-        }
-      })}
+      className="nt-color-input"
       value={draft ?? value}
       disabled={disabled}
       aria-label={ariaLabel}

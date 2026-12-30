@@ -1,11 +1,5 @@
-/** @jsxImportSource @emotion/react */
 import React, { memo } from "react";
-import { css, keyframes } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { Box, Typography } from "@mui/material";
-import { GAP } from "./spacing.js";
-import { MOTION, TYPOGRAPHY, reducedMotion } from "./tokens.js";
+import { joinClassNames } from "./Box.js";
 import { Tooltip } from "./Tooltip.js";
 import { StatusDot, type StatusDotTone } from "./StatusDot.js";
 import {
@@ -14,31 +8,6 @@ import {
   PendingIcon,
   WarningIcon
 } from "../icons.js";
-
-const pulseAnimation = keyframes`
-  0% { opacity: 1; }
-  50% { opacity: 0.4; }
-  100% { opacity: 1; }
-`;
-
-const styles = (theme: Theme, pulse: boolean) =>
-  css({
-    display: "inline-flex",
-    alignItems: "center",
-    gap: theme.spacing(GAP.tight),
-    ".status-icon": {
-      fontSize: 12,
-      "--nt-icon-size": "12px",
-      animation: pulse ? `${pulseAnimation} ${MOTION.pulse} infinite` : "none",
-      ...reducedMotion({ animation: "none" })
-    },
-    ".status-label": TYPOGRAPHY.sans.caption
-  });
-
-const LABEL_STYLE = {
-  small: TYPOGRAPHY.sans.caption,
-  medium: TYPOGRAPHY.sans.label
-} as const;
 
 /**
  * `running` is work in flight (generating, rendering), `pending` is work
@@ -90,16 +59,6 @@ const STATUS_DOT_TONE = {
   default: "neutral"
 } satisfies Record<StatusType, StatusDotTone>;
 
-const statusColors = {
-  success: "success.main",
-  error: "error.main",
-  warning: "warning.main",
-  info: "info.main",
-  running: "primary.main",
-  pending: "text.secondary",
-  default: "text.secondary"
-} satisfies Record<StatusType, string>;
-
 const StatusIndicatorInternal: React.FC<StatusIndicatorProps> = ({
   status,
   label,
@@ -111,22 +70,44 @@ const StatusIndicatorInternal: React.FC<StatusIndicatorProps> = ({
   size = "small",
   className
 }) => {
-  const theme = useTheme();
-
   const getIcon = () => {
     const iconSize = size === "small" ? "sm" : "md";
-    
+
     if (filledIcon) {
       switch (status) {
         case "success":
-          return <CheckCircleIcon className="status-icon" size={iconSize} />;
+          return (
+            <CheckCircleIcon
+              className="nt-status-indicator__icon status-icon"
+              size={iconSize}
+              aria-hidden="true"
+            />
+          );
         case "error":
-          return <ErrorIcon className="status-icon" size={iconSize} />;
+          return (
+            <ErrorIcon
+              className="nt-status-indicator__icon status-icon"
+              size={iconSize}
+              aria-hidden="true"
+            />
+          );
         case "warning":
-          return <WarningIcon className="status-icon" size={iconSize} />;
+          return (
+            <WarningIcon
+              className="nt-status-indicator__icon status-icon"
+              size={iconSize}
+              aria-hidden="true"
+            />
+          );
         case "pending":
         case "running":
-          return <PendingIcon className="status-icon" size={iconSize} />;
+          return (
+            <PendingIcon
+              className="nt-status-indicator__icon status-icon"
+              size={iconSize}
+              aria-hidden="true"
+            />
+          );
         default:
           break;
       }
@@ -134,44 +115,35 @@ const StatusIndicatorInternal: React.FC<StatusIndicatorProps> = ({
 
     return (
       <StatusDot
-        className="status-icon"
+        className="nt-status-indicator__icon status-icon"
         tone={STATUS_DOT_TONE[status]}
         size="medium"
       />
     );
   };
 
-  const statusClassName = `status-indicator status-${status}${className ? ` ${className}` : ""}`;
-
   const content = (
-    <Box
-      css={styles(theme, pulse)}
-      className={statusClassName}
-      sx={{
-        ".status-icon": {
-          color: statusColors[status]
-        },
-        ".status-label": {
-          ...LABEL_STYLE[size],
-          color: labelTone === "muted" ? "text.secondary" : statusColors[status]
-        }
-      }}
+    <span
+      className={joinClassNames(
+        "nt-status-indicator",
+        `nt-status-indicator--${status}`,
+        `nt-status-indicator--${size}`,
+        pulse && "nt-status-indicator--pulse",
+        labelTone === "muted" && "nt-status-indicator--label-muted",
+        "status-indicator",
+        `status-${status}`,
+        className
+      )}
     >
       {showIcon && getIcon()}
       {label && (
-        <Typography className="status-label" component="span">
-          {label}
-        </Typography>
+        <span className="nt-status-indicator__label status-label">{label}</span>
       )}
-    </Box>
+    </span>
   );
 
   if (tooltip) {
-    return (
-      <Tooltip title={tooltip}>
-        {content}
-      </Tooltip>
-    );
+    return <Tooltip title={tooltip}>{content}</Tooltip>;
   }
 
   return content;

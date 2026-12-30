@@ -12,17 +12,17 @@
 
 import { forwardRef, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
-import Box from "@mui/material/Box";
-import { useTheme, type SxProps, type Theme } from "@mui/material/styles";
+import type { SxProps, Theme } from "@mui/material/styles";
 
 import { EditorButton } from "../editor_ui/index.js";
+import { joinClassNames } from "./Box.js";
 import { Caption } from "./Caption.js";
 import { FlexColumn } from "./FlexColumn.js";
 import { FlexRow } from "./FlexRow.js";
 import { InspectorValueInput } from "./InspectorValueInput.js";
 import { clampNumber, draggedCoordinate, evaluateCurveKeys, insertKey, insertionTime, removeKey, roundKeyNumber, snapToStep, updateKey, type CurveKey } from "./keyframeEditing.js";
-import { SPACING, getSpacingPx } from "./spacing.js";
-import { BORDER_RADIUS, CONTROL, MOTION, reducedMotion } from "./tokens.js";
+import { SPACING } from "./spacing.js";
+import { sxEntries } from "./tokens.js";
 
 export type { CurveKey } from "./keyframeEditing.js";
 
@@ -48,8 +48,6 @@ export interface CurveEditorProps {
 /** Time moved by one arrow-key press. Shift moves ten times as far. */
 export const CURVE_TIME_STEP = 0.01;
 const LARGE_STEP = 10;
-const PLOT_HEIGHT = CONTROL.height.xl * 3;
-const HANDLE_SIZE = getSpacingPx(SPACING.lg);
 
 /**
  * Top of the plot: the largest key value rounded up to 1, 2 or 5 times a power
@@ -78,7 +76,6 @@ export const CurveEditor = forwardRef<HTMLDivElement, CurveEditorProps>(function
   disabled = false,
   sx
 }, ref) {
-  const theme = useTheme();
   const { t } = useTranslation();
   const hintId = useId();
   const [selected, setSelected] = useState(0);
@@ -247,33 +244,50 @@ export const CurveEditor = forwardRef<HTMLDivElement, CurveEditorProps>(function
     ...keys.map((key) => `${toX(key.t)},${toY(key.value)}`),
     `100,${toY(keys[keys.length - 1].value)}`
   ].join(" ");
-  const palette = theme.vars.palette;
 
   return (
-    <FlexColumn ref={ref} role="group" aria-label={label} gap={SPACING.xs} sx={{ width: "100%", minWidth: 0, opacity: disabled ? 0.5 : 1, ...sx }}>
-      <Box sx={{ p: SPACING.sm }}>
-        <Box
+    <FlexColumn
+      ref={ref}
+      role="group"
+      aria-label={label}
+      gap={SPACING.xs}
+      className={
+        sx === undefined
+          ? joinClassNames("nt-curve-editor", disabled && "nt-curve-editor--disabled")
+          : undefined
+      }
+      sx={
+        sx !== undefined
+          ? [{ width: "100%", minWidth: 0, opacity: disabled ? 0.5 : 1 }, ...sxEntries(sx)]
+          : undefined
+      }
+    >
+      <div className="nt-curve-editor__frame">
+        <div
           ref={plotRef}
           data-testid="curve-editor-plot"
           onDoubleClick={handleDoubleClick}
-          sx={{
-            position: "relative",
-            height: PLOT_HEIGHT,
-            backgroundColor: palette.background.default,
-            border: `1px solid ${palette.divider}`,
-            borderRadius: BORDER_RADIUS.sm,
-            cursor: disabled ? "default" : "crosshair"
-          }}
+          className={joinClassNames(
+            "nt-curve-editor__plot",
+            disabled && "nt-curve-editor__plot--disabled"
+          )}
         >
-          <svg width="100%" height="100%" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true" style={{ position: "absolute", inset: 0, pointerEvents: "none" }}>
-            <line x1="0" y1="50" x2="100" y2="50" stroke={palette.divider} vectorEffect="non-scaling-stroke" />
-            <line x1="50" y1="0" x2="50" y2="100" stroke={palette.divider} vectorEffect="non-scaling-stroke" />
-            <polyline points={points} fill="none" stroke={palette.primary.main} strokeWidth={2} vectorEffect="non-scaling-stroke" />
+          <svg
+            width="100%"
+            height="100%"
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            aria-hidden="true"
+            className="nt-curve-editor__svg"
+          >
+            <line x1="0" y1="50" x2="100" y2="50" stroke="var(--nt-color-divider)" vectorEffect="non-scaling-stroke" />
+            <line x1="50" y1="0" x2="50" y2="100" stroke="var(--nt-color-divider)" vectorEffect="non-scaling-stroke" />
+            <polyline points={points} fill="none" stroke="var(--nt-color-primary)" strokeWidth={2} vectorEffect="non-scaling-stroke" />
           </svg>
           {keys.map((key, index) => {
             const active = index === selectedIndex;
             return (
-              <Box
+              <div
                 key={index}
                 ref={(element: HTMLDivElement | null) => { handleRefs.current[index] = element; }}
                 role="slider"
@@ -292,30 +306,20 @@ export const CurveEditor = forwardRef<HTMLDivElement, CurveEditorProps>(function
                 onPointerUp={endDrag(true)}
                 onPointerCancel={endDrag(false)}
                 onLostPointerCapture={endDrag(false)}
-                sx={{
-                  position: "absolute",
+                className={joinClassNames(
+                  "nt-curve-editor__handle",
+                  active && "nt-curve-editor__handle--active",
+                  disabled && "nt-curve-editor__handle--disabled"
+                )}
+                style={{
                   left: `${toX(key.t)}%`,
-                  top: `${toY(key.value)}%`,
-                  width: HANDLE_SIZE,
-                  height: HANDLE_SIZE,
-                  transform: "translate(-50%, -50%)",
-                  borderRadius: BORDER_RADIUS.circle,
-                  border: `2px solid ${palette.primary.main}`,
-                  backgroundColor: active ? palette.primary.main : palette.background.paper,
-                  cursor: disabled ? "default" : "grab",
-                  touchAction: "none",
-                  transition: MOTION.background,
-                  ...reducedMotion({ transition: MOTION.none }),
-                  "&:focus-visible": {
-                    outline: `2px solid ${palette.primary.light}`,
-                    outlineOffset: "2px"
-                  }
+                  top: `${toY(key.value)}%`
                 }}
               />
             );
           })}
-        </Box>
-      </Box>
+        </div>
+      </div>
       <FlexRow gap={SPACING.xs} align="center" wrap>
         <InspectorValueInput
           ariaLabel={t("i18n-next86.curveEditor.keyTime", { index: selectedIndex + 1 })}

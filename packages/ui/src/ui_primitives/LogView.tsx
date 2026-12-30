@@ -7,19 +7,16 @@
  *
  * Virtualised consoles that need their own row layout can take the line style
  * from `logLevelColor` and `LOG_LINE_STYLE` instead of rendering `LogView`.
- *
- * @example
- * <LogView lines={output} autoScroll emptyText="No output yet." />
- * <LogView lines={[{ text: "boom", level: "error" }]} copyable />
  */
 
 import { forwardRef, memo, useEffect, useImperativeHandle, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { Box } from "@mui/material";
+import { Box as MuiBox } from "@mui/material";
 import type { SxProps, Theme } from "@mui/material/styles";
+import { type CssVarStyle, hasEmotionClassName, joinClassNames } from "./Box.js";
 import { CopyButton } from "./CopyButton.js";
 import { SPACING } from "./spacing.js";
-import { BORDER_RADIUS, TYPOGRAPHY, Z_INDEX } from "./tokens.js";
+import { BORDER_RADIUS, TYPOGRAPHY } from "./tokens.js";
 
 export type LogLevel = "debug" | "info" | "success" | "warning" | "error";
 
@@ -92,64 +89,78 @@ const LogViewInternal = forwardRef<HTMLDivElement, LogViewProps>(
     const normalized = lines.map((line) =>
       typeof line === "string" ? { text: line } : line
     );
-    const resolvedEmptyText = emptyText ?? t("i18n-next96.uiPrimitives.logView.noOutputYet");
+    const resolvedEmptyText =
+      emptyText ?? t("i18n-next96.uiPrimitives.logView.noOutputYet");
 
-    return (
-      <Box
-        ref={innerRef}
-        role="log"
-        className={className}
-        sx={[
-          (theme) => ({
-            position: "relative",
-            border: `1px solid ${theme.vars.palette.divider}`,
-            borderRadius: BORDER_RADIUS.sm,
-            backgroundColor: theme.vars.palette.action.hover,
-            padding: theme.spacing(SPACING.md, SPACING.lg),
-            maxHeight,
-            overflow: "auto"
-          }),
-          ...(Array.isArray(sx) ? sx : [sx])
-        ]}
-      >
+    const inner = (
+      <>
         {copyable && normalized.length > 0 && (
-          <Box
-            sx={{
-              position: "sticky",
-              top: 0,
-              float: "right",
-              zIndex: Z_INDEX.raised
-            }}
-          >
+          <div className="nt-log-view__copy">
             <CopyButton
               value={normalized.map((line) => line.text).join("\n")}
             />
-          </Box>
+          </div>
         )}
         {normalized.length === 0 ? (
-          <Box
-            sx={(theme) => ({
-              ...LOG_LINE_STYLE,
-              color: logLevelColor(theme, "debug")
-            })}
-          >
+          <div className="nt-log-view__line nt-log-view__line--debug">
             {resolvedEmptyText}
-          </Box>
+          </div>
         ) : (
-          normalized.map((line, index) => (
-            <Box
-              key={index}
-              data-level={line.level ?? "info"}
-              sx={(theme) => ({
-                ...LOG_LINE_STYLE,
-                color: logLevelColor(theme, line.level)
-              })}
-            >
-              {line.text}
-            </Box>
-          ))
+          normalized.map((line, index) => {
+            const level = line.level ?? "info";
+            return (
+              <div
+                key={index}
+                data-level={level}
+                className={joinClassNames(
+                  "nt-log-view__line",
+                  `nt-log-view__line--${level}`
+                )}
+              >
+                {line.text}
+              </div>
+            );
+          })
         )}
-      </Box>
+      </>
+    );
+
+    if (sx !== undefined || hasEmotionClassName(className)) {
+      return (
+        <MuiBox
+          ref={innerRef}
+          role="log"
+          className={className}
+          sx={[
+            (theme) => ({
+              position: "relative",
+              border: `1px solid ${theme.vars.palette.divider}`,
+              borderRadius: BORDER_RADIUS.sm,
+              backgroundColor: theme.vars.palette.action.hover,
+              padding: theme.spacing(SPACING.md, SPACING.lg),
+              maxHeight,
+              overflow: "auto"
+            }),
+            ...(Array.isArray(sx) ? sx : [sx])
+          ]}
+        >
+          {inner}
+        </MuiBox>
+      );
+    }
+
+    const style: CssVarStyle | undefined =
+      maxHeight !== "220px" ? { "--nt-log-view-max-height": maxHeight } : undefined;
+
+    return (
+      <div
+        ref={innerRef}
+        role="log"
+        className={joinClassNames("nt-log-view", className)}
+        style={style}
+      >
+        {inner}
+      </div>
     );
   }
 );

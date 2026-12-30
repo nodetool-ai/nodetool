@@ -1,18 +1,6 @@
-/** @jsxImportSource @emotion/react */
-import React, { memo, useMemo } from "react";
+import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import {
-  Caption,
-  Popover,
-  EYEBROW,
-  MOTION,
-  BORDER_RADIUS,
-  SPACING,
-  getSpacingPx
-} from "./index.js";
+import { Caption, Popover } from "./index.js";
 import type { AspectRatioOption } from "../utils/imageSizes.js";
 
 interface MediaAspectRatioMenuProps {
@@ -23,76 +11,6 @@ interface MediaAspectRatioMenuProps {
   options: AspectRatioOption[];
   onChange: (value: string) => void;
 }
-
-const styles = (theme: Theme) =>
-  css({
-    padding: theme.spacing(4, 4),
-    minWidth: 480,
-    maxWidth: "100%",
-    ".aspect-header": {
-      ...EYEBROW,
-      display: "block",
-      color: theme.vars.palette.text.secondary,
-      marginBottom: getSpacingPx(SPACING.md)
-    },
-    ".aspect-grid": {
-      display: "grid",
-      gridTemplateColumns: "repeat(6, minmax(70px, 1fr))",
-      gap: getSpacingPx(SPACING.md)
-    },
-    ".aspect-option": {
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.sm),
-      padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.xs)}`,
-      background: "transparent",
-      border: "none",
-      cursor: "pointer",
-      color: theme.vars.palette.grey[100],
-      borderRadius: BORDER_RADIUS.lg,
-      transition: MOTION.background,
-      "&:hover": {
-        backgroundColor: theme.vars.palette.c_overlay_subtle
-      },
-      "&.selected": {
-        backgroundColor: "rgba(var(--palette-primary-mainChannel) / 0.12)"
-      }
-    },
-    ".aspect-glyph": {
-      position: "relative",
-      width: 48,
-      height: 36,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center"
-    },
-    ".aspect-rect": {
-      border: `2px solid ${theme.vars.palette.grey[400]}`,
-      borderRadius: BORDER_RADIUS.md,
-      boxSizing: "border-box"
-    },
-    ".aspect-option.selected .aspect-rect": {
-      borderColor: theme.vars.palette.primary.light
-    },
-    ".aspect-label": {
-      fontSize: "var(--fontSizeSmall)",
-      fontWeight: 500,
-      color: theme.vars.palette.grey[200]
-    },
-    ".aspect-option.selected .aspect-label": {
-      color: theme.vars.palette.primary.light
-    },
-    // Six 70px columns plus padding need ~520px, so on a phone the popover ran
-    // off the screen. Drop to three columns and trim the padding.
-    [theme.breakpoints.down("sm")]: {
-      minWidth: 0,
-      padding: theme.spacing(2, 2),
-      ".aspect-grid": {
-        gridTemplateColumns: "repeat(3, minmax(0, 1fr))"
-      }
-    }
-  });
 
 /**
  * Render a single aspect ratio glyph (outlined rectangle sized proportionally).
@@ -138,9 +56,7 @@ const MediaAspectRatioMenu: React.FC<MediaAspectRatioMenuProps> = ({
   options,
   onChange
 }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   return (
     <Popover
       open={open}
@@ -148,7 +64,11 @@ const MediaAspectRatioMenu: React.FC<MediaAspectRatioMenuProps> = ({
       onClose={onClose}
       placement="top-center"
     >
-      <div css={cssStyles} role="dialog" aria-label={t("i18n-next22.chat.composer.aspectRatio.title")}>
+      <div
+        className="nt-aspect-menu"
+        role="dialog"
+        aria-label={t("i18n-next22.chat.composer.aspectRatio.title")}
+      >
         <Caption className="aspect-header" size="small">
           {t("i18n-next22.chat.composer.aspectRatio.title")}
         </Caption>

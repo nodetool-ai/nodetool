@@ -3,16 +3,17 @@
  *
  * A responsive CSS grid for form layouts: content column(s) plus a fixed
  * settings rail by default, stacking to one column on narrow viewports.
- * Replaces hand-rolled `.header-grid` CSS (see StoryboardBoard).
  */
 
 import React, { forwardRef } from "react";
-import { Box } from "@mui/material";
+import { Box as MuiBox } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 import type { SxProps, Theme } from "@mui/material/styles";
+import { type CssVarStyle, hasEmotionClassName, joinClassNames } from "./Box.js";
 import {
   SPACING,
   SPACING_STEPS,
+  getSpacingPx,
   resolveSpacing,
   snapSpacing,
   type SpacingStep,
@@ -31,27 +32,15 @@ export interface FormGridProps {
   sx?: SxProps<Theme>;
 }
 
+const SUPPORTED_STACK_BREAKPOINTS = new Set([600, 720, 860, 900, 1024]);
+
 /** One canonical step below the given spacing (xl → lg); floors at the smallest step. */
 const stepDownSpacing = (units: number): SpacingStep => {
   const index = SPACING_STEPS.indexOf(snapSpacing(units));
   return SPACING_STEPS[Math.max(index - 1, 0)];
 };
 
-/**
- * FormGrid - A responsive form grid
- *
- * @example
- * // Content on the left, 260px settings rail on the right; stacks under 860px
- * <FormGrid>
- *   <FlexColumn gap={3}>...fields...</FlexColumn>
- *   <FormSection label="Run settings">...fields...</FormSection>
- * </FormGrid>
- *
- * @example
- * // Equal two-column grid, no stacking
- * <FormGrid columns="1fr 1fr" stackBelow={0}>...</FormGrid>
- */
-export const FormGrid = forwardRef<HTMLDivElement, FormGridProps>(
+const MuiFormGridFallback = forwardRef<HTMLDivElement, FormGridProps>(
   (
     {
       columns = "minmax(0, 1fr) 260px",
@@ -67,7 +56,7 @@ export const FormGrid = forwardRef<HTMLDivElement, FormGridProps>(
     const gapUnits = resolveSpacing(gap);
 
     return (
-      <Box
+      <MuiBox
         ref={ref}
         className={className}
         sx={[
@@ -83,15 +72,61 @@ export const FormGrid = forwardRef<HTMLDivElement, FormGridProps>(
               }
             })
           },
-          // Compose caller sx as an array entry so the function form `(theme) =>
-          // ({...})` is honored — spreading `...sx` silently drops callbacks.
           ...(Array.isArray(sx) ? sx : [sx])
         ]}
       >
         {children}
-      </Box>
+      </MuiBox>
     );
   }
 );
+
+MuiFormGridFallback.displayName = "MuiFormGridFallback";
+
+/**
+ * FormGrid - A responsive form grid
+ */
+export const FormGrid = forwardRef<HTMLDivElement, FormGridProps>((allProps, ref) => {
+  const {
+    columns = "minmax(0, 1fr) 260px",
+    gap = SPACING.xl,
+    stackBelow = 860,
+    children,
+    className,
+    sx
+  } = allProps;
+
+  const hasCustomBreakpoint =
+    stackBelow > 0 && !SUPPORTED_STACK_BREAKPOINTS.has(stackBelow);
+
+  if (sx !== undefined || hasEmotionClassName(className) || hasCustomBreakpoint) {
+    return <MuiFormGridFallback ref={ref} {...allProps} />;
+  }
+
+  const gapUnits = resolveSpacing(gap);
+  const stackedGapUnits = stepDownSpacing(gapUnits);
+  const style: CssVarStyle = {};
+  if (columns !== "minmax(0, 1fr) 260px") {
+    style["--nt-form-grid-cols"] = columns;
+  }
+  if (gapUnits !== SPACING.xl) {
+    style["--nt-form-grid-gap"] = getSpacingPx(gapUnits);
+    style["--nt-form-grid-gap-stacked"] = getSpacingPx(stackedGapUnits);
+  }
+
+  return (
+    <div
+      ref={ref}
+      className={joinClassNames(
+        "nt-form-grid",
+        stackBelow > 0 && `nt-form-grid--stack-${stackBelow}`,
+        className
+      )}
+      style={Object.keys(style).length > 0 ? style : undefined}
+    >
+      {children}
+    </div>
+  );
+});
 
 FormGrid.displayName = "FormGrid";

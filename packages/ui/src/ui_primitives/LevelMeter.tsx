@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * LevelMeter
  *
@@ -16,14 +15,10 @@
  * - The clip light latches at 0 dBFS; pressing it clears it.
  */
 
-import React, { memo, useCallback, useEffect, useMemo, useRef } from "react";
+import React, { memo, useCallback, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
-import { BORDER_RADIUS } from "./tokens.js";
-import { SPACING } from "./spacing.js";
+import { joinClassNames } from "./Box.js";
 
 export interface LevelMeterProps {
   /** Each channel's current peak, linear. */
@@ -48,68 +43,9 @@ export interface LevelMeterProps {
 /** How fast the bar and a released peak line fall, dB per second. */
 const FALL_DB_PER_SEC = 24;
 const SILENT_DB = -120;
-const BAR_WIDTH = 6;
 
 export const linearToDb = (amplitude: number): number =>
   amplitude > 0 ? Math.max(SILENT_DB, 20 * Math.log10(amplitude)) : SILENT_DB;
-
-const meterStyles = (theme: Theme) =>
-  css({
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    height: "100%",
-    minHeight: 0,
-    gap: theme.spacing(SPACING.micro),
-    ".level-meter__clip": {
-      width: "100%",
-      height: BAR_WIDTH,
-      padding: 0,
-      border: "none",
-      borderRadius: BORDER_RADIUS.xs,
-      backgroundColor: theme.vars.palette.action.selected,
-      cursor: "pointer"
-    },
-    ".level-meter__clip[data-clipped='true']": {
-      backgroundColor: theme.vars.palette.error.main
-    },
-    ".level-meter__clip:focus-visible": {
-      outline: `2px solid ${theme.vars.palette.primary.main}`,
-      outlineOffset: 1
-    },
-    ".level-meter__bars": {
-      display: "flex",
-      flexDirection: "row",
-      flex: "1 1 auto",
-      minHeight: 0,
-      gap: theme.spacing(SPACING.micro)
-    },
-    ".level-meter__bar": {
-      position: "relative",
-      width: BAR_WIDTH,
-      height: "100%",
-      borderRadius: BORDER_RADIUS.xs,
-      overflow: "hidden",
-      backgroundColor: theme.vars.palette.action.selected
-    },
-    ".level-meter__fill": {
-      position: "absolute",
-      inset: 0,
-      background: `linear-gradient(to top, ${theme.vars.palette.success.main} 0%, ${theme.vars.palette.success.main} 70%, ${theme.vars.palette.warning.main} 85%, ${theme.vars.palette.error.main} 100%)`,
-      clipPath: "inset(100% 0 0 0)",
-      willChange: "clip-path"
-    },
-    ".level-meter__peak": {
-      position: "absolute",
-      left: 0,
-      right: 0,
-      height: 2,
-      bottom: 0,
-      backgroundColor: theme.vars.palette.text.primary,
-      opacity: 0,
-      transform: "translateY(50%)"
-    }
-  });
 
 export const LevelMeter = memo(function LevelMeter({
   read,
@@ -122,7 +58,6 @@ export const LevelMeter = memo(function LevelMeter({
   label,
   className
 }: LevelMeterProps): React.JSX.Element {
-  const theme = useTheme();
   const { t } = useTranslation();
   const rootRef = useRef<HTMLDivElement>(null);
   const fills = useRef<(HTMLDivElement | null)[]>([]);
@@ -229,11 +164,15 @@ export const LevelMeter = memo(function LevelMeter({
     };
   }, [active, channels, holdMs, position]);
 
-  const styles = useMemo(() => meterStyles(theme), [theme]);
   const bars = Array.from({ length: channels }, (_, c) => c);
 
   return (
-    <div ref={rootRef} css={styles} className={className} role="group" aria-label={label}>
+    <div
+      ref={rootRef}
+      className={joinClassNames("nt-level-meter", className)}
+      role="group"
+      aria-label={label}
+    >
       <button
         ref={clipRef}
         type="button"

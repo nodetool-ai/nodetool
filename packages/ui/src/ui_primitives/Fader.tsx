@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Fader
  *
@@ -18,12 +17,9 @@
  */
 
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
-import { BORDER_RADIUS, CONTROL, TYPOGRAPHY } from "./tokens.js";
-import { SPACING } from "./spacing.js";
+import { joinClassNames } from "./Box.js";
+import { CONTROL } from "./tokens.js";
 
 export interface FaderMark {
   value: number;
@@ -56,88 +52,8 @@ const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
 
 /** Cap size, from the control scale. */
 const CAP_HEIGHT = CONTROL.height.xs - 4;
-const CAP_WIDTH = CONTROL.height.sm;
-const TRACK_WIDTH = 4;
 /** Closest two scale labels may sit, in px (one caption line). */
 const MARK_LABEL_GAP = 12;
-
-const faderStyles = (theme: Theme, disabled: boolean) =>
-  css({
-    position: "relative",
-    display: "flex",
-    flexDirection: "row",
-    alignItems: "stretch",
-    height: "100%",
-    minHeight: 0,
-    gap: theme.spacing(SPACING.xs),
-    opacity: disabled ? 0.5 : 1,
-    userSelect: "none",
-    ".fader__scale": {
-      position: "relative",
-      width: theme.spacing(SPACING.xl + SPACING.xs),
-      margin: `${CAP_HEIGHT / 2}px 0`
-    },
-    ".fader__mark": {
-      position: "absolute",
-      right: 0,
-      transform: "translateY(50%)",
-      ...TYPOGRAPHY.mono.caption,
-      lineHeight: 1,
-      color: theme.vars.palette.text.secondary,
-      whiteSpace: "nowrap"
-    },
-    ".fader__slot": {
-      position: "relative",
-      width: CAP_WIDTH,
-      cursor: disabled ? "default" : "pointer",
-      touchAction: "none",
-      outline: "none",
-      borderRadius: BORDER_RADIUS.sm
-    },
-    ".fader__slot:focus-visible": {
-      boxShadow: `0 0 0 2px ${theme.vars.palette.primary.main}`
-    },
-    ".fader__track": {
-      position: "absolute",
-      left: "50%",
-      top: CAP_HEIGHT / 2,
-      bottom: CAP_HEIGHT / 2,
-      width: TRACK_WIDTH,
-      transform: "translateX(-50%)",
-      borderRadius: BORDER_RADIUS.pill,
-      backgroundColor: theme.vars.palette.action.selected
-    },
-    ".fader__tick": {
-      position: "absolute",
-      left: "50%",
-      width: CAP_WIDTH - 8,
-      height: 1,
-      transform: "translate(-50%, 50%)",
-      backgroundColor: theme.vars.palette.divider
-    },
-    ".fader__cap": {
-      position: "absolute",
-      left: 0,
-      width: CAP_WIDTH,
-      height: CAP_HEIGHT,
-      transform: "translateY(50%)",
-      borderRadius: BORDER_RADIUS.sm,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      backgroundColor: theme.vars.palette.grey[300],
-      boxSizing: "border-box",
-      cursor: disabled ? "default" : "grab"
-    },
-    ".fader__cap::after": {
-      content: '""',
-      position: "absolute",
-      left: 2,
-      right: 2,
-      top: "50%",
-      height: 2,
-      transform: "translateY(-50%)",
-      backgroundColor: theme.vars.palette.background.default
-    }
-  });
 
 export const Fader = memo(function Fader({
   value,
@@ -155,7 +71,6 @@ export const Fader = memo(function Fader({
   disabled = false,
   className
 }: FaderProps): React.JSX.Element {
-  const theme = useTheme();
   const slotRef = useRef<HTMLDivElement>(null);
   const drag = useRef<{ grabOffset: number } | null>(null);
   const [travelPx, setTravelPx] = useState(0);
@@ -302,7 +217,6 @@ export const Fader = memo(function Fader({
     if (!disabled && defaultValue !== undefined) once(defaultValue);
   }, [disabled, defaultValue, once]);
 
-  const styles = useMemo(() => faderStyles(theme, disabled), [theme, disabled]);
   const position = posOf(value);
   const capBottom = `calc(${position} * (100% - ${CAP_HEIGHT}px))`;
   const markBottom = (v: number): string => `${posOf(v) * 100}%`;
@@ -319,7 +233,7 @@ export const Fader = memo(function Fader({
   }, [marks, travelPx, posOf]);
 
   return (
-    <div css={styles} className={className}>
+    <div className={joinClassNames("nt-fader", disabled && "nt-fader--disabled", className)}>
       {marks && marks.length > 0 && (
         <div className="fader__scale" aria-hidden="true">
           {labelledMarks.map((mark) => (

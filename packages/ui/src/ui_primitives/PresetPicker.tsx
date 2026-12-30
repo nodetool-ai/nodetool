@@ -8,7 +8,6 @@ import React, {
   useState
 } from "react";
 import { useTranslation } from "react-i18next";
-import { Box } from "@mui/material";
 import { CloseOutlinedIcon } from "../icons.js";
 import { AutoGrid } from "./AutoGrid.js";
 import { Caption } from "./Caption.js";
@@ -307,8 +306,9 @@ const PresetPickerInner = forwardRef<HTMLDivElement, PresetPickerProps>(
             onAction={filtersActive ? clearFilters : undefined}
           />
         ) : (
-          <Box
+          <div
             ref={gridRef}
+            className="nt-preset-picker__grid"
             role="listbox"
             aria-multiselectable="true"
             aria-label={t("preset_picker.listLabel")}
@@ -335,7 +335,7 @@ const PresetPickerInner = forwardRef<HTMLDivElement, PresetPickerProps>(
                 );
               })}
             </AutoGrid>
-          </Box>
+          </div>
         )}
       </FlexColumn>
     );

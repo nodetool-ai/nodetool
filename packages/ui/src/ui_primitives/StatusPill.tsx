@@ -5,17 +5,12 @@
  * corner of a thumbnail or beside a name. Five tones — a finished render
  * (success green), a render in flight (`accent`, the caller's own colour), a
  * step still waiting (neutral), a warning, and a failure (error).
- *
- * @example
- * <StatusPill tone="done">clip · 38s</StatusPill>
- * <StatusPill tone="rendering" accent={CLIP_COLOR}>rendering clip</StatusPill>
  */
 
-import { memo, type ReactNode } from "react";
-import type { SxProps, Theme } from "@mui/material/styles";
-import { useTheme } from "@mui/material/styles";
-
-import { Box } from "./Box.js";
+import React, { memo, type ReactNode } from "react";
+import { Box as MuiBox } from "@mui/material";
+import { useTheme, type SxProps, type Theme } from "@mui/material/styles";
+import { type CssVarStyle, hasEmotionClassName, joinClassNames } from "./Box.js";
 import { BORDER_RADIUS, CONTROL, TYPOGRAPHY } from "./tokens.js";
 import { SPACING } from "./spacing.js";
 import { hexToRgba } from "../utils/ColorUtils.js";
@@ -60,8 +55,6 @@ export const statusPillColors = (
     case "rendering":
       if (accent) {
         return {
-          // Lifted off the tint it sits on, so the label stays readable on
-          // dark surfaces. Light surfaces read the accent as it is.
           color: toHex(brighten(accent, 1.4)),
           lightColor: accent,
           border: accent,
@@ -87,39 +80,84 @@ export const statusPillColors = (
   }
 };
 
-const StatusPillInner = ({
+const MuiStatusPillFallback: React.FC<StatusPillProps> = ({
   tone,
   accent,
   children,
   className,
   "data-testid": testId,
   sx
-}: StatusPillProps) => {
+}) => {
   const theme = useTheme();
   const colors = statusPillColors(tone, theme, accent);
   return (
-    <Box
+    <MuiBox
       className={className}
       data-testid={testId}
       data-tone={tone}
-      sx={{
-        display: "inline-flex",
-        alignItems: "center",
-        height: `${CONTROL.height.xs}px`,
-        px: SPACING.sm,
-        borderRadius: BORDER_RADIUS.pill,
-        border: "1px solid",
-        borderColor: colors.border,
-        backgroundColor: colors.background,
-        color: colors.color,
-        ...(colors.lightColor && theme.applyStyles?.("light", { color: colors.lightColor })),
-        whiteSpace: "nowrap",
-        ...TYPOGRAPHY.mono.caption,
-        ...sx
-      }}
+      sx={[
+        {
+          display: "inline-flex",
+          alignItems: "center",
+          height: `${CONTROL.height.xs}px`,
+          px: SPACING.sm,
+          borderRadius: BORDER_RADIUS.pill,
+          border: "1px solid",
+          borderColor: colors.border,
+          backgroundColor: colors.background,
+          color: colors.color,
+          ...(colors.lightColor &&
+            theme.applyStyles?.("light", { color: colors.lightColor })),
+          whiteSpace: "nowrap",
+          ...TYPOGRAPHY.mono.caption
+        },
+        ...(Array.isArray(sx) ? sx : sx ? [sx] : [])
+      ]}
     >
       {children}
-    </Box>
+    </MuiBox>
+  );
+};
+
+const StatusPillInner = (allProps: StatusPillProps) => {
+  const {
+    tone,
+    accent,
+    children,
+    className,
+    "data-testid": testId,
+    sx
+  } = allProps;
+
+  if (sx !== undefined || hasEmotionClassName(className)) {
+    return <MuiStatusPillFallback {...allProps} />;
+  }
+
+  const hasCustomAccent = tone === "rendering" && Boolean(accent);
+  const customStyle: CssVarStyle | undefined =
+    hasCustomAccent && accent
+      ? {
+          "--nt-status-pill-color": toHex(brighten(accent, 1.4)),
+          "--nt-status-pill-light-color": accent,
+          "--nt-status-pill-border": accent,
+          "--nt-status-pill-bg": hexToRgba(accent, 0.16)
+        }
+      : undefined;
+
+  return (
+    <span
+      className={joinClassNames(
+        "nt-status-pill",
+        `nt-status-pill--${tone}`,
+        hasCustomAccent && "nt-status-pill--custom-accent",
+        className
+      )}
+      data-testid={testId}
+      data-tone={tone}
+      style={customStyle}
+    >
+      {children}
+    </span>
   );
 };
 

@@ -35,23 +35,25 @@ describe("ButtonGroup", () => {
   });
 
   it("renders vertical orientation", () => {
-    const { container } = renderWithTheme(
+    renderWithTheme(
       <ButtonGroup orientation="vertical">
         <Button>Top</Button>
         <Button>Bottom</Button>
       </ButtonGroup>
     );
-    const group = container.querySelector(".MuiButtonGroup-root");
+    const group = screen.getByRole("group");
     expect(group).toBeInTheDocument();
+    expect(group).toHaveClass("nt-button-group", "nt-button-group--vertical");
   });
 
   it("renders full width", () => {
-    const { container } = renderWithTheme(
+    renderWithTheme(
       <ButtonGroup fullWidth>
         <Button>Full</Button>
       </ButtonGroup>
     );
-    const group = container.querySelector(".MuiButtonGroup-root");
+    const group = screen.getByRole("group");
     expect(group).toBeInTheDocument();
+    expect(group).toHaveClass("nt-button-group", "nt-button-group--full-width");
   });
 });

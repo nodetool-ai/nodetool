@@ -9,6 +9,10 @@
 @import "./styles/dialogsTabs.css";
 @import "./styles/interactiveControls.css";
 @import "./styles/selectControls.css";
+@import "./styles/formInputs.css";
+@import "./styles/actionButtons.css";
+@import "./styles/compositeSurfaces.css";
+@import "./styles/specializedMedia.css";
 
 @layer nt.components {
   /* Opt-in bridge mapping --nt-* tokens onto @nodetool-ai/canvas-stage --nt-canvas-* tokens.

@@ -2,9 +2,11 @@
 
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { Box } from "@mui/material";
+import { Box as MuiBox } from "@mui/material";
 import type { SxProps, Theme } from "@mui/material/styles";
 import type { ResolvedMediaUrl } from "../mediaUrl.js";
+import { hasEmotionClassName, joinClassNames } from "./Box.js";
+import { sxEntries } from "./tokens.js";
 
 export interface AudioPlaybackProps {
   /** A URL resolved by the host. */
@@ -31,17 +33,31 @@ export const AudioPlayback: React.FC<AudioPlaybackProps> = ({
   const { t } = useTranslation();
   const playerLabel = label ?? t("i18n-next94.audioPlayback.label");
 
+  if (sx !== undefined || hasEmotionClassName(className)) {
+    return (
+      <MuiBox
+        component="audio"
+        className={className}
+        src={src || undefined}
+        controls
+        preload="metadata"
+        autoPlay={autoPlay}
+        loop={loop}
+        aria-label={playerLabel}
+        sx={[{ width: "100%" }, ...sxEntries(sx)]}
+      />
+    );
+  }
+
   return (
-    <Box
-      component="audio"
-      className={className}
+    <audio
+      className={joinClassNames("nt-audio-playback", className)}
       src={src || undefined}
       controls
       preload="metadata"
       autoPlay={autoPlay}
       loop={loop}
       aria-label={playerLabel}
-      sx={{ width: "100%", ...sx }}
     />
   );
 };

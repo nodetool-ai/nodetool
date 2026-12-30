@@ -1,14 +1,9 @@
-/** @jsxImportSource @emotion/react */
 import React, { memo } from "react";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { HelpOutlineIcon, OpenInNewIcon } from "../icons.js";
-import { IconButton } from "@mui/material";
 import { Tooltip } from "./Tooltip.js";
 import { TOOLTIP_ENTER_DELAY } from "../tooltipDelays.js";
 import { docsLink, type DocsTopic } from "../utils/docsLinks.js";
-import { MOTION, reducedMotion } from "./tokens.js";
+import { joinClassNames } from "./Box.js";
 
 export interface DocsHelpLinkProps {
   /** Documentation page this surface maps to. */
@@ -22,37 +17,6 @@ export interface DocsHelpLinkProps {
   className?: string;
 }
 
-const iconStyles = (theme: Theme) =>
-  css({
-    color: theme.vars.palette.text.disabled,
-    transition: `color ${MOTION.normal}`,
-    ...reducedMotion({ transition: MOTION.none }),
-    "&:hover": {
-      color: theme.vars.palette.primary.main,
-      backgroundColor: theme.vars.palette.action.hover
-    }
-  });
-
-const labelStyles = (theme: Theme) =>
-  css({
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    color: theme.vars.palette.text.disabled,
-    lineHeight: 1,
-    textDecoration: "none",
-    whiteSpace: "nowrap",
-    transition: `color ${MOTION.normal}`,
-    ...reducedMotion({ transition: MOTION.none }),
-    "&:hover": {
-      color: theme.vars.palette.primary.main
-    },
-    "& .docs-help-link-icon": {
-      fontSize: "var(--fontSizeSmall)",
-      "--nt-icon-size": "var(--fontSizeSmall)"
-    }
-  });
-
 /**
  * Opens the matching documentation page in a new tab, as either a compact
  * help icon or an explicit text action.
@@ -65,7 +29,6 @@ const DocsHelpLinkInternal: React.FC<DocsHelpLinkProps> = ({
   tooltipPlacement = "bottom",
   className
 }) => {
-  const theme = useTheme();
   const title = `${label} documentation`;
 
   const commonProps = {
@@ -80,21 +43,28 @@ const DocsHelpLinkInternal: React.FC<DocsHelpLinkProps> = ({
     variant === "label" ? (
       <a
         {...commonProps}
-        className={`docs-help-link nodrag${className ? ` ${className}` : ""}`}
-        css={labelStyles(theme)}
+        className={joinClassNames(
+          "nt-docs-help-link nt-docs-help-link--label docs-help-link nodrag",
+          className
+        )}
       >
-        <OpenInNewIcon className="docs-help-link-icon" aria-hidden="true" />
+        <OpenInNewIcon
+          className="nt-docs-help-link__icon docs-help-link-icon"
+          aria-hidden="true"
+        />
       </a>
     ) : (
-      <IconButton
+      <a
         {...commonProps}
-        className={`docs-help-link nodrag${className ? ` ${className}` : ""}`}
-        css={iconStyles(theme)}
-        size={size}
-        component="a"
+        className={joinClassNames(
+          "nt-docs-help-link nt-docs-help-link--icon",
+          `nt-docs-help-link--${size}`,
+          "docs-help-link nodrag",
+          className
+        )}
       >
-        <HelpOutlineIcon size={size === "medium" ? "md" : "sm"} />
-      </IconButton>
+        <HelpOutlineIcon size={size === "medium" ? "md" : "sm"} aria-hidden="true" />
+      </a>
     );
 
   return (

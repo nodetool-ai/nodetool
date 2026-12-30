@@ -1,24 +1,29 @@
 /**
  * ListGroup & ListItemRow Components
  *
- * Semantic list primitives wrapping MUI List/ListItem/ListItemText/ListItemButton.
- * Provides a simplified API for common list patterns.
+ * Semantic list primitives (`<ul>`/`<li>`/`<button>`) styled via
+ * `@layer nt.components` when no `sx`, `textSx`, `buttonSx`, or Emotion `css-*`
+ * className is passed, and delegating to MUI List components otherwise.
  */
 
-import React, { memo } from "react";
+import React, { createContext, memo, useContext } from "react";
 import {
   List,
-  ListProps,
   ListItem,
-  ListItemProps,
   ListItemText,
   ListItemButton,
-  ListItemIcon
+  ListItemIcon,
+  type ListProps,
+  type ListItemProps,
+  type SxProps,
+  type Theme
 } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
-import { SxProps, Theme } from "@mui/material";
+import { hasEmotionClassName, joinClassNames } from "./Box.js";
 import { focusRing, selectableRowStyles, selectedRowStyles } from "./selectionStyles.js";
 import { TYPOGRAPHY } from "./tokens.js";
+
+const ListGroupCompactContext = createContext(false);
 
 // --- ListGroup ---
 
@@ -31,40 +36,65 @@ export interface ListGroupProps extends Omit<ListProps, "dense"> {
 
 /**
  * ListGroup - A semantic list container
- *
- * @example
- * // Basic list
- * <ListGroup>
- *   <ListItemRow primary="Item 1" />
- *   <ListItemRow primary="Item 2" />
- * </ListGroup>
- *
- * @example
- * // Compact flush list
- * <ListGroup compact flush>
- *   <ListItemRow primary="Dense item" secondary="Details" />
- * </ListGroup>
  */
-const ListGroupInternal: React.FC<ListGroupProps> = ({
-  compact = false,
-  flush = false,
-  sx,
-  children,
-  ...props
-}) => {
+const ListGroupInternal: React.FC<ListGroupProps> = (allProps) => {
+  const {
+    compact = false,
+    flush = false,
+    sx,
+    className,
+    component,
+    subheader,
+    classes,
+    children,
+    ...rest
+  } = allProps;
+
+  if (
+    sx !== undefined ||
+    subheader !== undefined ||
+    classes !== undefined ||
+    hasEmotionClassName(className)
+  ) {
+    return (
+      <ListGroupCompactContext.Provider value={compact}>
+        <List
+          dense={compact}
+          disablePadding={flush}
+          subheader={subheader}
+          classes={classes}
+          className={className}
+          sx={sx}
+          {...(component ? { component } : undefined)}
+          {...rest}
+        >
+          {children}
+        </List>
+      </ListGroupCompactContext.Provider>
+    );
+  }
+
   return (
-    <List
-      dense={compact}
-      disablePadding={flush}
-      sx={sx}
-      {...props}
-    >
-      {children}
-    </List>
+    <ListGroupCompactContext.Provider value={compact}>
+      {React.createElement(
+        component ?? "ul",
+        {
+          className: joinClassNames(
+            "nt-list-group",
+            compact && "nt-list-group--compact",
+            flush && "nt-list-group--flush",
+            className
+          ),
+          ...rest
+        },
+        children
+      )}
+    </ListGroupCompactContext.Provider>
   );
 };
 
 export const ListGroup = memo(ListGroupInternal);
+ListGroup.displayName = "ListGroup";
 
 // --- ListItemRow ---
 
@@ -87,30 +117,7 @@ export interface ListItemRowProps extends Omit<ListItemProps, "button"> {
   buttonSx?: SxProps<Theme>;
 }
 
-/**
- * ListItemRow - A single list item with optional icon, text, and click behavior
- *
- * @example
- * // Simple text item
- * <ListItemRow primary="Settings" secondary="Configure your preferences" />
- *
- * @example
- * // Clickable item with icon
- * <ListItemRow
- *   icon={<FolderIcon />}
- *   primary="Documents"
- *   secondary="12 files"
- *   onClick={handleOpen}
- *   selected={isSelected}
- * />
- *
- * @example
- * // Custom children (no primary/secondary)
- * <ListItemRow>
- *   <CustomContent />
- * </ListItemRow>
- */
-const ListItemRowInternal: React.FC<ListItemRowProps> = ({
+const MuiListItemRowFallback: React.FC<ListItemRowProps> = ({
   primary,
   secondary,
   icon,
@@ -177,4 +184,103 @@ const ListItemRowInternal: React.FC<ListItemRowProps> = ({
   );
 };
 
+/**
+ * ListItemRow - A single list item with optional icon, text, and click behavior
+ */
+const ListItemRowInternal: React.FC<ListItemRowProps> = (allProps) => {
+  const compact = useContext(ListGroupCompactContext);
+  const {
+    primary,
+    secondary,
+    icon,
+    onClick,
+    selected = false,
+    disabled = false,
+    textSx,
+    buttonSx,
+    children,
+    sx,
+    className,
+    classes,
+    secondaryAction,
+    divider,
+    disableGutters,
+    disablePadding,
+    alignItems,
+    dense,
+    components,
+    componentsProps,
+    slotProps,
+    slots,
+    ...rest
+  } = allProps;
+
+  const needsMuiFallback =
+    sx !== undefined ||
+    textSx !== undefined ||
+    buttonSx !== undefined ||
+    classes !== undefined ||
+    secondaryAction !== undefined ||
+    divider !== undefined ||
+    disableGutters !== undefined ||
+    disablePadding !== undefined ||
+    alignItems !== undefined ||
+    dense !== undefined ||
+    components !== undefined ||
+    componentsProps !== undefined ||
+    slotProps !== undefined ||
+    slots !== undefined ||
+    hasEmotionClassName(className);
+
+  if (needsMuiFallback) {
+    return <MuiListItemRowFallback {...allProps} />;
+  }
+
+  const content = (
+    <>
+      {icon && <span className="nt-list-item__icon">{icon}</span>}
+      {(primary || secondary) && (
+        <div className="nt-list-item__text">
+          {primary && <span className="nt-list-item__primary">{primary}</span>}
+          {secondary && (
+            <span className="nt-list-item__secondary">{secondary}</span>
+          )}
+        </div>
+      )}
+      {children}
+    </>
+  );
+
+  if (onClick) {
+    return (
+      <li
+        className={joinClassNames("nt-list-item nt-list-item--clickable", className)}
+        {...rest}
+      >
+        <button
+          type="button"
+          className={joinClassNames(
+            "nt-list-item__button",
+            selected && "nt-list-item__button--selected",
+            compact && "nt-list-item__button--compact"
+          )}
+          onClick={disabled ? undefined : onClick}
+          disabled={disabled}
+          aria-disabled={disabled ? "true" : undefined}
+          tabIndex={disabled ? -1 : undefined}
+        >
+          {content}
+        </button>
+      </li>
+    );
+  }
+
+  return (
+    <li className={joinClassNames("nt-list-item", className)} {...rest}>
+      {content}
+    </li>
+  );
+};
+
 export const ListItemRow = memo(ListItemRowInternal);
+ListItemRow.displayName = "ListItemRow";

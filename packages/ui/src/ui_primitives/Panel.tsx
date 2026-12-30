@@ -1,19 +1,24 @@
 /**
  * Panel Component
- * 
+ *
  * A panel component for grouping related content with optional header and footer.
- * Useful for creating sections within a page or dialog. The title row is a
- * `PanelHeader`, so a Panel's title matches every other panel title strip; a
- * collapsible Panel puts its expand/collapse button in the header's actions.
+ * The title row is a `PanelHeader`; a collapsible Panel puts its expand/collapse
+ * button in the header's actions.
  */
 
-import React, { useRef } from "react";
-import { Box, BoxProps } from "@mui/material";
+import React, { useId } from "react";
+import { Box as MuiBox, type BoxProps } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
+import {
+  type CssVarStyle,
+  hasEmotionClassName,
+  hasMuiSystemProps,
+  joinClassNames
+} from "./Box.js";
 import { Caption } from "./Caption.js";
 import { ExpandCollapseButton } from "./ExpandCollapseButton.js";
 import { PanelHeader } from "./PanelHeader.js";
-import { SPACING, snapSpacing } from "./spacing.js";
+import { getSpacingPx, snapSpacing } from "./spacing.js";
 import { isNumber } from "../utils/typePredicates.js";
 
 export interface PanelProps extends BoxProps {
@@ -45,47 +50,47 @@ const PADDING_VARIANTS = {
   normal: 2,
   comfortable: 3,
   spacious: 3
+} as const;
+
+const MuiPanelRoot: React.FC<{
+  background: NonNullable<PanelProps["background"]>;
+  bordered: boolean;
+  component?: React.ElementType;
+  className?: string;
+  sx?: BoxProps["sx"];
+  rest: Record<string, unknown>;
+  children: React.ReactNode;
+}> = ({ background, bordered, component, className, sx, rest, children }) => {
+  const theme = useTheme();
+  const backgroundColor =
+    background === "paper"
+      ? theme.vars.palette.background.paper
+      : background === "transparent"
+        ? "transparent"
+        : theme.vars.palette.background.default;
+
+  return (
+    <MuiBox
+      {...(component ? { component } : undefined)}
+      className={className}
+      sx={[
+        {
+          backgroundColor,
+          border: bordered ? `1px solid ${theme.vars.palette.divider}` : undefined,
+          borderRadius: theme.rounded.md,
+          overflow: "hidden"
+        },
+        ...(Array.isArray(sx) ? sx : sx ? [sx] : [])
+      ]}
+      {...rest}
+    >
+      {children}
+    </MuiBox>
+  );
 };
 
 /**
  * Panel - A panel component for grouping content
- * 
- * @example
- * // Basic panel with title
- * <Panel title="Settings">
- *   <Typography>Panel content</Typography>
- * </Panel>
- * 
- * @example
- * // Panel with header action
- * <Panel 
- *   title="Users" 
- *   subtitle="Manage user accounts"
- *   headerAction={<Button>Add user</Button>}
- * >
- *   <UserList />
- * </Panel>
- * 
- * @example
- * // Bordered panel with footer
- * <Panel 
- *   title="Confirm Changes"
- *   bordered
- *   footer={<Button>Save</Button>}
- * >
- *   <Typography>Review your changes</Typography>
- * </Panel>
- * 
- * @example
- * // Collapsible panel
- * <Panel 
- *   title="Advanced Options"
- *   collapsible
- *   collapsed={isCollapsed}
- *   onToggleCollapse={() => setIsCollapsed(!isCollapsed)}
- * >
- *   <AdvancedSettings />
- * </Panel>
  */
 export const Panel: React.FC<PanelProps> = ({
   title,
@@ -99,50 +104,39 @@ export const Panel: React.FC<PanelProps> = ({
   collapsed = false,
   onToggleCollapse,
   sx,
+  className,
+  component,
   children,
-  ...props
+  ...rest
 }) => {
-  const theme = useTheme();
+  const reactId = useId();
+  const contentId = `panel-content-${reactId.replace(/[^a-zA-Z0-9_-]/g, "")}`;
 
-  // Generate unique ID for accessibility using a ref to ensure stability
-  const idRef = useRef<string | undefined>(undefined);
-  if (!idRef.current) {
-    idRef.current = `panel-content-${Math.random().toString(36).substr(2, 9)}`;
-  }
-  const contentId = idRef.current;
+  const paddingValue = isNumber(padding) ? padding : PADDING_VARIANTS[padding];
+  const hasHeader = Boolean(title || subtitle || headerAction);
 
-  const paddingValue = isNumber(padding)
-    ? padding
-    : PADDING_VARIANTS[padding];
+  const bodyStyle: CssVarStyle | undefined =
+    paddingValue !== 2
+      ? { "--nt-panel-pad": getSpacingPx(paddingValue) }
+      : undefined;
 
-  const getBackgroundColor = () => {
-    if (background === "paper") {
-      return theme.vars.palette.background.paper;
-    }
-    if (background === "transparent") {
-      return "transparent";
-    }
-    return theme.vars.palette.background.default;
-  };
+  const footerTopPad = snapSpacing(paddingValue / 2);
+  const footerStyle: CssVarStyle | undefined =
+    paddingValue !== 2
+      ? {
+          "--nt-panel-pad": getSpacingPx(paddingValue),
+          "--nt-panel-footer-pad-top": getSpacingPx(footerTopPad)
+        }
+      : undefined;
 
-  const hasHeader = title || subtitle || headerAction;
-
-  return (
-    <Box
-      sx={{
-        backgroundColor: getBackgroundColor(),
-        border: bordered ? `1px solid ${theme.vars.palette.divider}` : undefined,
-        borderRadius: theme.rounded.md,
-        overflow: "hidden",
-        ...sx
-      }}
-      {...props}
-    >
+  const inner = (
+    <>
       {hasHeader && (
-        <Box
-          sx={{
-            borderBottom: collapsed ? undefined : `1px solid ${theme.vars.palette.divider}`
-          }}
+        <div
+          className={joinClassNames(
+            "nt-panel__header",
+            !collapsed && "nt-panel__header--divided"
+          )}
         >
           <PanelHeader
             title={title}
@@ -168,36 +162,67 @@ export const Panel: React.FC<PanelProps> = ({
             <Caption
               component="p"
               color="secondary"
-              sx={{ margin: 0, px: SPACING.lg, pb: SPACING.md }}
+              className="nt-panel__subtitle"
             >
               {subtitle}
             </Caption>
           )}
-        </Box>
+        </div>
       )}
 
       {!collapsed && (
         <>
-          <Box
+          <div
             id={contentId}
             role={collapsible ? "region" : undefined}
-            sx={{ padding: theme.spacing(paddingValue) }}
+            className="nt-panel__body"
+            style={bodyStyle}
           >
             {children}
-          </Box>
+          </div>
 
           {footer && (
-            <Box
-              sx={{
-                padding: theme.spacing(snapSpacing(paddingValue / 2), paddingValue, paddingValue, paddingValue),
-                borderTop: `1px solid ${theme.vars.palette.divider}`
-              }}
-            >
+            <div className="nt-panel__footer" style={footerStyle}>
               {footer}
-            </Box>
+            </div>
           )}
         </>
       )}
-    </Box>
+    </>
+  );
+
+  if (
+    sx !== undefined ||
+    hasEmotionClassName(className) ||
+    hasMuiSystemProps(rest as Record<string, unknown>)
+  ) {
+    return (
+      <MuiPanelRoot
+        background={background}
+        bordered={bordered}
+        component={component}
+        className={className}
+        sx={sx}
+        rest={rest as Record<string, unknown>}
+      >
+        {inner}
+      </MuiPanelRoot>
+    );
+  }
+
+  return React.createElement(
+    component ?? "div",
+    {
+      className: joinClassNames(
+        "nt-panel",
+        `nt-panel--bg-${background}`,
+        bordered && "nt-panel--bordered",
+        className
+      ),
+      ...rest
+    },
+    inner
   );
 };
+
+Panel.displayName = "Panel";

@@ -1,11 +1,7 @@
-/** @jsxImportSource @emotion/react */
 import { memo, useMemo } from "react";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { MOTION } from "./tokens.js";
+import { joinClassNames } from "./Box.js";
 
-interface HighlightTextProps {
+export interface HighlightTextProps {
   text: string;
   query: string | null;
   className?: string;
@@ -50,35 +46,11 @@ const tokenize = (text: string, query: string | null): TextPart[] => {
   }
 };
 
-const highlightStyles = (theme: Theme, matchStyle: "primary" | "underline") =>
-  css({
-    ".highlight-match": {
-      ...(matchStyle === "primary" && {
-        color: theme.vars.palette.primary.main,
-        fontWeight: 600
-      }),
-      ...(matchStyle === "underline" && {
-        borderBottom: `2px solid rgba(${theme.vars.palette.primary.mainChannel} / 0.6)`,
-        color: theme.vars.palette.primary.main
-      }),
-      transition: MOTION.all
-    },
-    "ul": {
-      listStyleType: "disc",
-      paddingLeft: "1.5em",
-      margin: "0.5em 0"
-    },
-    "li": {
-      marginBottom: "0.25em"
-    }
-  });
-
 /**
  * Format text as bullet list if needed
  */
-const formatBulletList = (text: string): string[] => {
-  return text.split("\n").filter((line) => line.trim());
-};
+const formatBulletList = (text: string): string[] =>
+  text.split("\n").filter((line) => line.trim());
 
 /**
  * HighlightText component that safely highlights matching text
@@ -86,13 +58,6 @@ const formatBulletList = (text: string): string[] => {
  */
 export const HighlightText = memo<HighlightTextProps>(
   ({ text, query, className, matchStyle = "primary", isBulletList = false }) => {
-    const theme = useTheme();
-
-    const styles = useMemo(
-      () => highlightStyles(theme, matchStyle),
-      [theme, matchStyle]
-    );
-
     const parts = useMemo(
       () => (isBulletList ? EMPTY_PARTS : tokenize(text, query)),
       [text, query, isBulletList]
@@ -111,16 +76,27 @@ export const HighlightText = memo<HighlightTextProps>(
 
     if (lines) {
       return (
-        <ul className={className} css={styles}>
+        <ul
+          className={joinClassNames(
+            "nt-highlight-text nt-highlight-text--list",
+            `nt-highlight-text--${matchStyle}`,
+            className
+          )}
+        >
           {lines.map(({ line, parts: lineParts }, lineIndex) => (
             <li key={`${line}-${lineIndex}`}>
               {lineParts.map((part, partIndex) =>
                 part.match ? (
-                  <span key={`${lineIndex}-${partIndex}-${part.text}`} className="highlight-match">
+                  <span
+                    key={`${lineIndex}-${partIndex}-${part.text}`}
+                    className="nt-highlight-text__match highlight-match"
+                  >
                     {part.text}
                   </span>
                 ) : (
-                  <span key={`${lineIndex}-${partIndex}-${part.text}`}>{part.text}</span>
+                  <span key={`${lineIndex}-${partIndex}-${part.text}`}>
+                    {part.text}
+                  </span>
                 )
               )}
             </li>
@@ -130,10 +106,19 @@ export const HighlightText = memo<HighlightTextProps>(
     }
 
     return (
-      <span className={className} css={styles}>
+      <span
+        className={joinClassNames(
+          "nt-highlight-text",
+          `nt-highlight-text--${matchStyle}`,
+          className
+        )}
+      >
         {parts.map((part, index) =>
           part.match ? (
-            <span key={`${index}-${part.text}`} className="highlight-match">
+            <span
+              key={`${index}-${part.text}`}
+              className="nt-highlight-text__match highlight-match"
+            >
               {part.text}
             </span>
           ) : (

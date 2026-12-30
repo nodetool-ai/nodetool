@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * CheckerDropzone
  *
@@ -12,63 +11,9 @@
 
 import React, { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { MOTION, BORDER_RADIUS, reducedMotion } from "./tokens.js";
-import { dropZoneOutline } from "./DropZone.js";
+import { type CssVarStyle, joinClassNames } from "./Box.js";
 
 const DEFAULT_CHECKER_SIZE = 12;
-
-const styles = (theme: Theme, checkerSize: number, isOver: boolean) =>
-  css({
-    position: "relative",
-    width: "100%",
-    height: "100%",
-    minHeight: 80,
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: theme.spacing(0.5),
-    borderRadius: BORDER_RADIUS.sm,
-    color: theme.vars.palette.text.secondary,
-    fontFamily: theme.fontFamily1,
-    fontSize: theme.fontSizeSmall,
-    textAlign: "center",
-    overflow: "hidden",
-    // CSS-only checker pattern using two layered gradients
-    backgroundColor: theme.vars.palette.c_overlay_subtle,
-    backgroundImage: `
-      linear-gradient(45deg, color-mix(in srgb, ${theme.vars.palette.c_overlay_subtle} 35%, transparent) 25%, transparent 25%),
-      linear-gradient(-45deg, color-mix(in srgb, ${theme.vars.palette.c_overlay_subtle} 35%, transparent) 25%, transparent 25%),
-      linear-gradient(45deg, transparent 75%, color-mix(in srgb, ${theme.vars.palette.c_overlay_subtle} 35%, transparent) 75%),
-      linear-gradient(-45deg, transparent 75%, color-mix(in srgb, ${theme.vars.palette.c_overlay_subtle} 35%, transparent) 75%)
-    `,
-    backgroundSize: `${checkerSize * 2}px ${checkerSize * 2}px`,
-    backgroundPosition: [
-      `0 0`,
-      `0 ${checkerSize}px`,
-      `${checkerSize}px -${checkerSize}px`,
-      `-${checkerSize}px 0px`
-    ].join(", "),
-    transition: `${MOTION.shadow}, ${MOTION.border}`,
-    ...reducedMotion({ transition: MOTION.none }),
-    ...(isOver
-      ? dropZoneOutline(theme, "over")
-      : { outline: "1px solid transparent", outlineOffset: 0 }),
-    ".checker-icon": {
-      opacity: 0.55,
-      "& svg": {
-        fontSize: "1.5em",
-        display: "block"
-      }
-    },
-    ".checker-message": {
-      opacity: 0.85,
-      userSelect: "none"
-    }
-  });
 
 export interface CheckerDropzoneProps {
   /** Optional message rendered below the icon */
@@ -92,13 +37,12 @@ const CheckerDropzoneInner: React.FC<CheckerDropzoneProps> = ({
   children,
   className
 }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
   const [isOver, setIsOver] = useState(false);
 
   const handleDragOver = useCallback(
     (e: React.DragEvent<HTMLDivElement>) => {
-      if (!onDrop) {return;}
+      if (!onDrop) { return; }
       e.preventDefault();
       e.stopPropagation();
       setIsOver(true);
@@ -108,7 +52,7 @@ const CheckerDropzoneInner: React.FC<CheckerDropzoneProps> = ({
 
   const handleDragLeave = useCallback(
     (e: React.DragEvent<HTMLDivElement>) => {
-      if (!onDrop) {return;}
+      if (!onDrop) { return; }
       e.preventDefault();
       e.stopPropagation();
       setIsOver(false);
@@ -118,20 +62,30 @@ const CheckerDropzoneInner: React.FC<CheckerDropzoneProps> = ({
 
   const handleDrop = useCallback(
     (e: React.DragEvent<HTMLDivElement>) => {
-      if (!onDrop) {return;}
+      if (!onDrop) { return; }
       e.preventDefault();
       e.stopPropagation();
       setIsOver(false);
       const files = Array.from(e.dataTransfer.files ?? []);
-      if (files.length > 0) {onDrop(files);}
+      if (files.length > 0) { onDrop(files); }
     },
     [onDrop]
   );
 
+  const style: CssVarStyle | undefined =
+    checkerSize !== DEFAULT_CHECKER_SIZE
+      ? { "--nt-checker-size": `${checkerSize}px` }
+      : undefined;
+
   return (
     <div
-      css={styles(theme, checkerSize, isOver)}
-      className={`checker-dropzone ${className ?? ""}`}
+      className={joinClassNames(
+        "nt-checker-dropzone",
+        isOver && "nt-checker-dropzone--over",
+        "checker-dropzone",
+        className
+      )}
+      style={style}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}

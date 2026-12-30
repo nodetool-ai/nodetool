@@ -1,8 +1,25 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
 import { Container } from "../Container";
 import mockTheme from "../../../__mocks__/themeMock";
 import { firstElement } from "../../../test-utils/doubles";
+
+const compositeSurfacesCss = readFileSync(
+  resolve(__dirname, "../../../../../packages/ui/src/styles/compositeSurfaces.css"),
+  "utf8"
+);
+const uiTokensCss = readFileSync(
+  resolve(__dirname, "../../../../../packages/ui/src/tokens.css"),
+  "utf8"
+);
+
+const cssRuleBody = (css: string, selector: string): string => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`));
+  return match?.[1] ?? "";
+};
 
 describe("Container", () => {
   const renderContainer = (props = {}) => {
@@ -24,7 +41,10 @@ describe("Container", () => {
     it("renders with normal padding by default", () => {
       const { container } = renderContainer();
       const box = firstElement(container);
-      expect(box).toHaveStyle({ padding: "16px" });
+      expect(box).toHaveClass("nt-container", "nt-container--pad-normal");
+      expect(
+        cssRuleBody(compositeSurfacesCss, ".nt-container--pad-normal")
+      ).toContain("padding: var(--nt-space-md)");
     });
 
     it("renders children correctly", () => {
@@ -37,37 +57,56 @@ describe("Container", () => {
     it("renders with none padding", () => {
       const { container } = renderContainer({ padding: "none" });
       const box = firstElement(container);
-      expect(box).toHaveStyle({ padding: "0px" });
+      expect(box).toHaveClass("nt-container", "nt-container--pad-none");
+      expect(
+        cssRuleBody(compositeSurfacesCss, ".nt-container--pad-none")
+      ).toContain("padding: var(--nt-space-none)");
     });
 
     it("renders with compact padding", () => {
       const { container } = renderContainer({ padding: "compact" });
       const box = firstElement(container);
-      expect(box).toHaveStyle({ padding: "8px" });
+      expect(box).toHaveClass("nt-container", "nt-container--pad-compact");
+      expect(
+        cssRuleBody(compositeSurfacesCss, ".nt-container--pad-compact")
+      ).toContain("padding: var(--nt-space-xs)");
     });
 
     it("renders with normal padding", () => {
       const { container } = renderContainer({ padding: "normal" });
       const box = firstElement(container);
-      expect(box).toHaveStyle({ padding: "16px" });
+      expect(box).toHaveClass("nt-container", "nt-container--pad-normal");
+      expect(
+        cssRuleBody(compositeSurfacesCss, ".nt-container--pad-normal")
+      ).toContain("padding: var(--nt-space-md)");
     });
 
     it("renders with comfortable padding", () => {
       const { container } = renderContainer({ padding: "comfortable" });
       const box = firstElement(container);
-      expect(box).toHaveStyle({ padding: "24px" });
+      expect(box).toHaveClass("nt-container", "nt-container--pad-comfortable");
+      expect(
+        cssRuleBody(compositeSurfacesCss, ".nt-container--pad-comfortable")
+      ).toContain("padding: var(--nt-space-lg)");
     });
 
     it("renders with spacious padding", () => {
       const { container } = renderContainer({ padding: "spacious" });
       const box = firstElement(container);
-      expect(box).toHaveStyle({ padding: "32px" });
+      expect(box).toHaveClass("nt-container", "nt-container--pad-spacious");
+      expect(
+        cssRuleBody(compositeSurfacesCss, ".nt-container--pad-spacious")
+      ).toContain("padding: var(--nt-space-xl)");
     });
 
     it("renders with custom number padding", () => {
       const { container } = renderContainer({ padding: 3 });
       const box = firstElement(container);
-      expect(box).toHaveStyle({ padding: "24px" });
+      expect(box).toHaveClass("nt-container", "nt-container--pad-custom");
+      expect(box.style.getPropertyValue("--nt-container-pad")).toBe("12px");
+      expect(
+        cssRuleBody(compositeSurfacesCss, ".nt-container--pad-custom")
+      ).toContain("padding: var(--nt-container-pad)");
     });
   });
 
@@ -75,13 +114,16 @@ describe("Container", () => {
     it("does not set overflow when scrollable is false", () => {
       const { container } = renderContainer({ scrollable: false });
       const box = firstElement(container);
-      expect(box).not.toHaveStyle({ overflow: "auto" });
+      expect(box).not.toHaveClass("nt-container--scrollable");
     });
 
     it("sets overflow auto when scrollable is true", () => {
       const { container } = renderContainer({ scrollable: true });
       const box = firstElement(container);
-      expect(box).toHaveStyle({ overflow: "auto" });
+      expect(box).toHaveClass("nt-container--scrollable");
+      expect(
+        cssRuleBody(compositeSurfacesCss, ".nt-container--scrollable")
+      ).toContain("overflow: auto");
     });
   });
 
@@ -109,13 +151,16 @@ describe("Container", () => {
     it("does not center when centered is false", () => {
       const { container } = renderContainer({ centered: false });
       const box = firstElement(container);
-      expect(box).not.toHaveStyle({ margin: "0 auto" });
+      expect(box).not.toHaveClass("nt-container--centered");
     });
 
     it("centers horizontally when centered is true", () => {
       const { container } = renderContainer({ centered: true });
       const box = firstElement(container);
-      expect(box).toHaveStyle({ margin: "0 auto" });
+      expect(box).toHaveClass("nt-container--centered");
+      expect(
+        cssRuleBody(compositeSurfacesCss, ".nt-container--centered")
+      ).toContain("margin: 0 auto");
     });
   });
 
@@ -165,7 +210,7 @@ describe("Container", () => {
         maxWidth: 600
       });
       const box = firstElement(container);
-      expect(box).toHaveStyle({ overflow: "auto" });
+      expect(box).toHaveClass("nt-container--scrollable");
       expect(box).toHaveStyle({ maxWidth: "600px" });
     });
 
@@ -175,7 +220,7 @@ describe("Container", () => {
         maxWidth: 800
       });
       const box = firstElement(container);
-      expect(box).toHaveStyle({ margin: "0 auto" });
+      expect(box).toHaveClass("nt-container--centered");
       expect(box).toHaveStyle({ maxWidth: "800px" });
     });
 
@@ -187,10 +232,13 @@ describe("Container", () => {
         centered: true
       });
       const box = firstElement(container);
-      expect(box).toHaveStyle({ padding: "24px" });
-      expect(box).toHaveStyle({ overflow: "auto" });
+      expect(box).toHaveClass(
+        "nt-container",
+        "nt-container--pad-comfortable",
+        "nt-container--scrollable",
+        "nt-container--centered"
+      );
       expect(box).toHaveStyle({ maxWidth: "1000px" });
-      expect(box).toHaveStyle({ margin: "0 auto" });
     });
   });
 
@@ -245,11 +293,14 @@ describe("Container", () => {
   });
 
   describe("Theme Integration", () => {
-    it("uses theme spacing for padding calculation", () => {
+    it("uses spacing tokens for padding calculation", () => {
       const { container } = renderContainer({ padding: "normal" });
       const box = firstElement(container);
-      // theme.spacing(2) should return "16px" (2 * 8px)
-      expect(box).toHaveStyle({ padding: "16px" });
+      expect(box).toHaveClass("nt-container", "nt-container--pad-normal");
+      expect(
+        cssRuleBody(compositeSurfacesCss, ".nt-container--pad-normal")
+      ).toContain("padding: var(--nt-space-md)");
+      expect(uiTokensCss).toContain("--nt-space-md: 8px;");
     });
   });
 });

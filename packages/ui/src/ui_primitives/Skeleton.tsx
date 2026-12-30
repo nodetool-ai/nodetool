@@ -1,14 +1,17 @@
 /**
  * Skeleton Component
  *
- * A loading placeholder primitive wrapping MUI Skeleton with
- * semantic size presets and consistent styling.
+ * A loading placeholder primitive with semantic size presets and pure CSS
+ * pulse/wave animations paired with `prefers-reduced-motion: reduce`.
+ * Delegates to MUI Skeleton only when `sx`, Emotion `css-*` className, or
+ * MUI `classes` are passed.
  */
 
 import React, { memo } from "react";
 import MuiSkeleton, {
-  SkeletonProps as MuiSkeletonProps
+  type SkeletonProps as MuiSkeletonProps
 } from "@mui/material/Skeleton";
+import { hasEmotionClassName, hasMuiSystemProps, joinClassNames } from "./Box.js";
 
 export interface SkeletonProps extends MuiSkeletonProps {
   /** Preset size for common placeholder shapes */
@@ -24,7 +27,7 @@ const PRESET_STYLES = {
 } satisfies Record<
   NonNullable<SkeletonProps["preset"]>,
   {
-    variant: MuiSkeletonProps["variant"];
+    variant: NonNullable<MuiSkeletonProps["variant"]>;
     width: number | string;
     height: number | string;
   }
@@ -32,40 +35,81 @@ const PRESET_STYLES = {
 
 /**
  * Skeleton - Loading placeholder
- *
- * @example
- * // Text placeholder
- * <Skeleton preset="text" />
- *
- * @example
- * // Avatar placeholder
- * <Skeleton preset="avatar" />
- *
- * @example
- * // Custom size
- * <Skeleton variant="rectangular" width={200} height={120} />
- *
- * @example
- * // Card placeholder with animation
- * <Skeleton preset="card" animation="wave" />
  */
-const SkeletonInternal: React.FC<SkeletonProps> = ({
-  preset,
-  variant,
-  width,
-  height,
-  ...props
-}) => {
-  const presetStyles: Partial<typeof PRESET_STYLES[keyof typeof PRESET_STYLES]> = preset ? PRESET_STYLES[preset] : {};
+const SkeletonInternal: React.FC<SkeletonProps> = (allProps) => {
+  const {
+    preset,
+    variant,
+    width,
+    height,
+    animation = "pulse",
+    component,
+    className,
+    style,
+    sx,
+    classes,
+    children,
+    ...rest
+  } = allProps;
 
-  return (
-    <MuiSkeleton
-      variant={variant ?? presetStyles.variant ?? "rectangular"}
-      width={width ?? presetStyles.width}
-      height={height ?? presetStyles.height}
-      {...props}
-    />
+  const presetStyles: Partial<
+    (typeof PRESET_STYLES)[keyof typeof PRESET_STYLES]
+  > = preset ? PRESET_STYLES[preset] : {};
+
+  const resolvedVariant = variant ?? presetStyles.variant ?? "rectangular";
+  const resolvedWidth = width ?? presetStyles.width;
+  const resolvedHeight = height ?? presetStyles.height;
+
+  if (
+    sx !== undefined ||
+    classes !== undefined ||
+    hasEmotionClassName(className) ||
+    hasMuiSystemProps(rest as Record<string, unknown>)
+  ) {
+    return (
+      <MuiSkeleton
+        variant={resolvedVariant}
+        width={resolvedWidth}
+        height={resolvedHeight}
+        animation={animation}
+        {...(component ? { component } : undefined)}
+        className={className}
+        style={style}
+        sx={sx}
+        classes={classes}
+        {...rest}
+      >
+        {children}
+      </MuiSkeleton>
+    );
+  }
+
+  const mergedStyle: React.CSSProperties | undefined =
+    resolvedWidth !== undefined || resolvedHeight !== undefined || style
+      ? {
+          ...(resolvedWidth !== undefined ? { width: resolvedWidth } : undefined),
+          ...(resolvedHeight !== undefined ? { height: resolvedHeight } : undefined),
+          ...style
+        }
+      : undefined;
+
+  return React.createElement(
+    component ?? "span",
+    {
+      className: joinClassNames(
+        "nt-skeleton",
+        `nt-skeleton--${resolvedVariant}`,
+        animation !== false && `nt-skeleton--${animation}`,
+        Boolean(children) && "nt-skeleton--with-children",
+        className
+      ),
+      style: mergedStyle,
+      "aria-hidden": children ? undefined : true,
+      ...rest
+    },
+    children
   );
 };
 
 export const Skeleton = memo(SkeletonInternal);
+Skeleton.displayName = "Skeleton";

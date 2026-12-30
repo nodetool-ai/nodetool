@@ -1,15 +1,29 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
 
 import MagicGenerationFill from "../MagicGenerationFill";
+
+const specializedMediaCss = readFileSync(
+  resolve(__dirname, "../../../../../packages/ui/src/styles/specializedMedia.css"),
+  "utf8"
+);
+
+const cssRuleBody = (css: string, selector: string): string => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`));
+  return match?.[1] ?? "";
+};
 
 describe("MagicGenerationFill", () => {
   it("covers and clips to its positioned host, hidden from assistive tech", () => {
     render(<MagicGenerationFill data-testid="fill" />);
     const fill = screen.getByTestId("fill");
-    const style = getComputedStyle(fill);
-    expect(style.position).toBe("absolute");
-    expect(style.overflow).toBe("hidden");
-    expect(style.pointerEvents).toBe("none");
+    expect(fill).toHaveClass("nt-magic-fill");
+    const rules = cssRuleBody(specializedMediaCss, ".nt-magic-fill");
+    expect(rules).toContain("position: absolute");
+    expect(rules).toContain("overflow: hidden");
+    expect(rules).toContain("pointer-events: none");
     expect(fill).toHaveAttribute("aria-hidden", "true");
   });
 
@@ -24,11 +38,12 @@ describe("MagicGenerationFill", () => {
 
   it("adds a border only when framed", () => {
     const { rerender } = render(<MagicGenerationFill data-testid="fill" />);
-    expect(getComputedStyle(screen.getByTestId("fill")).borderStyle).toBe("");
+    expect(screen.getByTestId("fill")).not.toHaveClass("nt-magic-fill--framed");
 
     rerender(<MagicGenerationFill data-testid="fill" framed />);
-    expect(getComputedStyle(screen.getByTestId("fill")).borderStyle).toBe(
-      "solid"
-    );
+    expect(screen.getByTestId("fill")).toHaveClass("nt-magic-fill--framed");
+    expect(
+      cssRuleBody(specializedMediaCss, ".nt-magic-fill--framed")
+    ).toContain("border: 2px solid");
   });
 });

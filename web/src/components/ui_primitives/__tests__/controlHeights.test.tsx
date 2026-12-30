@@ -18,8 +18,11 @@ import mockTheme from "../../../__mocks__/themeMock";
 import { TextInput } from "../TextInput";
 import { SelectField } from "../SelectField";
 import { CONTROL } from "../tokens";
-import { asElement } from "../../../test-utils/doubles";
 
+const formInputsCss = readFileSync(
+  resolve(__dirname, "../../../../../packages/ui/src/styles/formInputs.css"),
+  "utf8"
+);
 const selectControlsCss = readFileSync(
   resolve(__dirname, "../../../../../packages/ui/src/styles/selectControls.css"),
   "utf8"
@@ -39,28 +42,6 @@ const renderWithTheme = (component: React.ReactElement) => {
   return render(<ThemeProvider theme={mockTheme}>{component}</ThemeProvider>);
 };
 
-/**
- * Emotion rules scoped to the element's generated css- class, whitespace
- * stripped. Read through the CSSOM — emotion inserts via insertRule, so the
- * <style> tags' textContent is empty.
- */
-const cssRulesFor = (el: Element): string => {
-  const cls = Array.from(el.classList).find((c) => c.startsWith("css-"));
-  expect(cls).toBeDefined();
-  return Array.from(document.styleSheets)
-    .flatMap((sheet) => {
-      try {
-        return Array.from(sheet.cssRules);
-      } catch {
-        return [];
-      }
-    })
-    .map((rule) => rule.cssText)
-    .filter((text) => text.includes(`.${cls}`))
-    .join("\n")
-    .replace(/\s+/g, "");
-};
-
 const options = [
   { value: "a", label: "Alpha" },
   { value: "b", label: "Beta" }
@@ -69,22 +50,52 @@ const options = [
 describe("control token heights", () => {
   it("TextInput medium: root floor 36px, input padding 7px", () => {
     renderWithTheme(<TextInput label="Name" />);
-    const rules = cssRulesFor(
-      asElement(screen.getByLabelText("Name").closest(".MuiFormControl-root"))
+    const input = screen.getByLabelText("Name");
+    const root = input.closest('[data-nt-part="root"]');
+    const field = input.closest('[data-nt-part="field"]');
+
+    expect(root).toHaveClass("nt-text-input");
+    expect(root).toHaveAttribute("data-nt-ui", "base");
+    expect(field).toHaveClass("nt-text-field");
+    expect(field).not.toHaveClass("nt-text-field--small");
+    expect(input).toHaveClass("nt-text-field-input");
+
+    expect(uiTokensCss).toContain(`--nt-control-height-lg: ${CONTROL.height.lg}px;`);
+    expect(uiTokensCss).toContain("--nt-space-md: 8px;");
+    expect(uiTokensCss).toContain("--nt-space-micro: 2px;");
+    expect(
+      cssRuleBody(formInputsCss, '.nt-text-input[data-nt-ui="base"] .nt-text-field')
+    ).toContain("min-height:var(--nt-control-height-lg)");
+    expect(cssRuleBody(formInputsCss, ".nt-text-field-input")).toContain(
+      "padding:calc(var(--nt-space-md)-var(--nt-space-micro)/2)"
     );
-    expect(rules).toContain(`min-height:${CONTROL.height.lg}px`);
-    expect(rules).toContain("padding-top:7px");
-    expect(rules).toContain("padding-bottom:7px");
   });
 
   it("TextInput compact: root floor 28px, input padding 3px", () => {
     renderWithTheme(<TextInput label="Name" compact />);
-    const rules = cssRulesFor(
-      asElement(screen.getByLabelText("Name").closest(".MuiFormControl-root"))
+    const input = screen.getByLabelText("Name");
+    const root = input.closest('[data-nt-part="root"]');
+    const field = input.closest('[data-nt-part="field"]');
+
+    expect(root).toHaveClass("nt-text-input");
+    expect(root).toHaveAttribute("data-nt-ui", "base");
+    expect(field).toHaveClass("nt-text-field", "nt-text-field--small");
+    expect(input).toHaveClass("nt-text-field-input");
+
+    expect(uiTokensCss).toContain(`--nt-control-height-sm: ${CONTROL.height.sm}px;`);
+    expect(uiTokensCss).toContain("--nt-space-sm: 6px;");
+    expect(
+      cssRuleBody(
+        formInputsCss,
+        '.nt-text-input[data-nt-ui="base"] .nt-text-field--small'
+      )
+    ).toContain("min-height:var(--nt-control-height-sm)");
+    const smallInputRules = cssRuleBody(
+      formInputsCss,
+      ".nt-text-field--small .nt-text-field-input"
     );
-    expect(rules).toContain(`min-height:${CONTROL.height.sm}px`);
-    expect(rules).toContain("padding-top:3px");
-    expect(rules).toContain("padding-bottom:3px");
+    expect(smallInputRules).toContain("padding-top:calc(var(--nt-space-sm)/2)");
+    expect(smallInputRules).toContain("padding-bottom:calc(var(--nt-space-sm)/2)");
   });
 
   it.each(["standard", "outlined"] as const)(

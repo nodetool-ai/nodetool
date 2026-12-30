@@ -1,4 +1,6 @@
 import React from "react";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
 import { TextInput } from "../TextInput";
 import { FieldDensityContext } from "../fieldDensity";
@@ -6,6 +8,21 @@ import { FormField } from "../FormField";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
 import userEvent from "@testing-library/user-event";
+
+const formInputsCss = readFileSync(
+  resolve(__dirname, "../../../../../packages/ui/src/styles/formInputs.css"),
+  "utf8"
+);
+const uiTokensCss = readFileSync(
+  resolve(__dirname, "../../../../../packages/ui/src/tokens.css"),
+  "utf8"
+);
+
+const cssRuleBody = (css: string, selector: string): string => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`));
+  return match?.[1] ?? "";
+};
 
 describe("TextInput", () => {
   const renderWithTheme = (component: React.ReactElement) => {
@@ -112,9 +129,17 @@ describe("TextInput", () => {
 
   it("renders the value in the mono code style when monospace is set", () => {
     renderWithTheme(<TextInput label="Source" multiline monospace />);
-    expect(getComputedStyle(screen.getByLabelText("Source")).fontFamily).toBe(
-      "var(--fontFamily2)"
+    const textarea = screen.getByLabelText("Source");
+    expect(textarea).toHaveClass("nt-text-field-input");
+    expect(textarea.closest('[data-nt-part="field"]')).toHaveClass(
+      "nt-text-field--monospace"
     );
+    expect(
+      cssRuleBody(
+        formInputsCss,
+        ".nt-text-field--monospace .nt-text-field-input"
+      )
+    ).toContain("font-family: var(--nt-font-mono)");
   });
 
   it("takes the control text size on a compact surface", () => {
@@ -126,11 +151,20 @@ describe("TextInput", () => {
         </FieldDensityContext.Provider>
       </>
     );
-    expect(getComputedStyle(screen.getByLabelText("Dense")).fontSize).toBe(
-      "var(--fontSizeSmall)"
+    const denseField = screen
+      .getByLabelText("Dense")
+      .closest('[data-nt-part="field"]');
+    const normalField = screen
+      .getByLabelText("Normal")
+      .closest('[data-nt-part="field"]');
+    expect(denseField).toHaveClass("nt-text-field--dense");
+    expect(normalField).not.toHaveClass("nt-text-field--dense");
+    expect(
+      cssRuleBody(formInputsCss, ".nt-text-field--dense .nt-text-field-input")
+    ).toContain("font-size: var(--nt-font-size-label)");
+    expect(cssRuleBody(formInputsCss, ".nt-text-field-input")).toContain(
+      "font-size: var(--nt-font-size-body)"
     );
-    expect(getComputedStyle(screen.getByLabelText("Normal")).fontSize).not.toBe(
-      "var(--fontSizeSmall)"
-    );
+    expect(uiTokensCss).toContain("--nt-font-size-label: var(--fontSizeSmall, 13px);");
   });
 });

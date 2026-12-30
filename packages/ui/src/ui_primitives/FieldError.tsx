@@ -11,31 +11,52 @@
 import React, { memo } from "react";
 import { Typography } from "@mui/material";
 import type { SxProps, Theme } from "@mui/material/styles";
+import { hasEmotionClassName, joinClassNames } from "./Box.js";
 
 export interface FieldErrorProps {
   children: React.ReactNode;
   /** Announce the message when it appears, for errors raised by an edit. */
   alert?: boolean;
   id?: string;
+  className?: string;
   sx?: SxProps<Theme>;
 }
 
-export const FieldError = memo(function FieldError({ children, alert = false, id, sx }: FieldErrorProps) {
+export const FieldError = memo(function FieldError({
+  children,
+  alert = false,
+  id,
+  className,
+  sx
+}: FieldErrorProps) {
+  if (sx !== undefined || hasEmotionClassName(className)) {
+    return (
+      <Typography
+        id={id}
+        variant="body2"
+        role={alert ? "alert" : undefined}
+        className={className}
+        sx={[
+          (theme) => ({
+            fontSize: theme.fontSizeSmaller,
+            color: theme.vars.palette.error.main,
+            lineHeight: 1.4
+          }),
+          ...(Array.isArray(sx) ? sx : [sx])
+        ]}
+      >
+        {children}
+      </Typography>
+    );
+  }
+
   return (
-    <Typography
+    <p
       id={id}
-      variant="body2"
       role={alert ? "alert" : undefined}
-      sx={[
-        (theme) => ({
-          fontSize: theme.fontSizeSmaller,
-          color: theme.vars.palette.error.main,
-          lineHeight: 1.4
-        }),
-        ...(Array.isArray(sx) ? sx : [sx])
-      ]}
+      className={joinClassNames("nt-field-error", className)}
     >
       {children}
-    </Typography>
+    </p>
   );
 });

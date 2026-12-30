@@ -167,7 +167,10 @@ describe("CloseButton", () => {
       </ThemeProvider>
     );
 
-    expect(screen.getByRole("button")).toHaveClass("MuiIconButton-sizeSmall");
+    expect(screen.getByRole("button")).toHaveClass(
+      "nt-action-icon-btn",
+      "nt-action-icon-btn--size-small"
+    );
   });
 
   it("renders with medium buttonSize", () => {
@@ -177,7 +180,10 @@ describe("CloseButton", () => {
       </ThemeProvider>
     );
 
-    expect(screen.getByRole("button")).toHaveClass("MuiIconButton-sizeMedium");
+    expect(screen.getByRole("button")).toHaveClass(
+      "nt-action-icon-btn",
+      "nt-action-icon-btn--size-medium"
+    );
   });
 
   it("renders with large buttonSize", () => {
@@ -187,7 +193,10 @@ describe("CloseButton", () => {
       </ThemeProvider>
     );
 
-    expect(screen.getByRole("button")).toHaveClass("MuiIconButton-sizeLarge");
+    expect(screen.getByRole("button")).toHaveClass(
+      "nt-action-icon-btn",
+      "nt-action-icon-btn--size-large"
+    );
   });
 
   describe("tooltips", () => {

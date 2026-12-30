@@ -1,8 +1,6 @@
-/** @jsxImportSource @emotion/react */
 // The shell every sidebar document list shares: filter box, loading/error/empty
 // states, date-grouped rows, delete confirmation. Rows come from `renderItem`.
 
-import { useTheme } from "@mui/material/styles";
 import { useTranslation } from "react-i18next";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
@@ -12,7 +10,6 @@ import { SearchInput } from "./SearchInput.js";
 import { ConfirmDialog } from "./ConfirmDialog.js";
 import { EmptyState } from "./EmptyState.js";
 import { FlexColumn } from "./FlexColumn.js";
-import { listPanelStyles } from "./listPanelStyles.js";
 import { LoadingSpinner } from "./LoadingSpinner.js";
 
 export interface DocumentListPanelDocument {
@@ -76,7 +73,6 @@ export function DocumentListPanel<T extends DocumentListPanelDocument>({
   autoFocusEnabled = true,
   autoFocusSearch = false
 }: DocumentListPanelProps<T>) {
-  const theme = useTheme();
   const { t } = useTranslation();
   const [filterValue, setFilterValue] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
@@ -130,7 +126,7 @@ export function DocumentListPanel<T extends DocumentListPanelDocument>({
   }, [documents, filterValue, matches, datedGroupLabel, undatedGroupLabel]);
 
   return (
-    <FlexColumn fullHeight fullWidth gap={0} css={listPanelStyles(theme)}>
+    <FlexColumn fullHeight fullWidth gap={0} className="nt-document-list-panel">
       <ConfirmDialog
         open={deleteTarget !== null}
         onClose={onCancelDelete}
@@ -157,7 +153,12 @@ export function DocumentListPanel<T extends DocumentListPanelDocument>({
       </div>
 
       {isLoading ? (
-        <FlexColumn gap={2} justify="center" align="center" sx={{ flex: 1 }}>
+        <FlexColumn
+          gap={2}
+          justify="center"
+          align="center"
+          className="nt-document-list-panel__state"
+        >
           <LoadingSpinner
             size="large"
             text={t("i18n-next87.documentListPanel.loading", { plural })}
@@ -168,7 +169,7 @@ export function DocumentListPanel<T extends DocumentListPanelDocument>({
           gap={2}
           justify="center"
           align="center"
-          sx={{ flex: 1, px: 2 }}
+          className="nt-document-list-panel__state nt-document-list-panel__state--padded"
         >
           <EmptyState
             variant="error"
@@ -184,7 +185,7 @@ export function DocumentListPanel<T extends DocumentListPanelDocument>({
           gap={2}
           justify="center"
           align="center"
-          sx={{ flex: 1, px: 2 }}
+          className="nt-document-list-panel__state nt-document-list-panel__state--padded"
         >
           <EmptyState
             title={

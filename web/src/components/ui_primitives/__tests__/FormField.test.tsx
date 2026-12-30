@@ -1,10 +1,31 @@
 import React from "react";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
 import { FormField } from "../FormField";
 import { TextInput } from "../TextInput";
 import { SelectField } from "../SelectField";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
+
+const compositeSurfacesCss = readFileSync(
+  resolve(__dirname, "../../../../../packages/ui/src/styles/compositeSurfaces.css"),
+  "utf8"
+);
+const layoutTextCss = readFileSync(
+  resolve(__dirname, "../../../../../packages/ui/src/styles/layoutText.css"),
+  "utf8"
+);
+const uiTokensCss = readFileSync(
+  resolve(__dirname, "../../../../../packages/ui/src/tokens.css"),
+  "utf8"
+);
+
+const cssRuleBody = (css: string, selector: string): string => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`));
+  return match?.[1] ?? "";
+};
 
 describe("FormField", () => {
   const renderWithTheme = (component: React.ReactElement) => {
@@ -71,9 +92,11 @@ describe("FormField", () => {
         <TextInput />
       </FormField>
     );
-    expect(screen.getByText("Your full name")).toHaveStyle({
-      marginTop: mockTheme.spacing(1)
-    });
+    const helper = screen.getByText("Your full name");
+    expect(helper).toHaveClass("nt-form-field__helper");
+    expect(
+      cssRuleBody(compositeSurfacesCss, ".nt-form-field__helper")
+    ).toContain("margin-top: var(--nt-space-xs)");
   });
 
   it("shows the error message instead of helper text", () => {
@@ -112,7 +135,13 @@ describe("FormField", () => {
         <TextInput />
       </FormField>
     );
-    expect(screen.getByText("Name")).toHaveStyle({ fontSize: "var(--fontSizeSmall)" });
+    const label = screen.getByText("Name");
+    expect(label).toHaveClass("nt-label");
+    expect(label).not.toHaveClass("nt-label--small");
+    expect(cssRuleBody(layoutTextCss, ".nt-label")).toContain(
+      "font-size: var(--nt-font-size-label)"
+    );
+    expect(uiTokensCss).toContain("--nt-font-size-label: var(--fontSizeSmall, 13px);");
   });
 
   it("still renders a child's own helperText", () => {

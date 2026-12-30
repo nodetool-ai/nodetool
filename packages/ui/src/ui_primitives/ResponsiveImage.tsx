@@ -6,13 +6,18 @@
  */
 
 import React, { useState } from "react";
-import { Box, BoxProps, Skeleton } from "@mui/material";
+import { Box as MuiBox, type BoxProps } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 import { BrokenImageIcon } from "../icons.js";
-import { MOTION } from "./tokens.js";
+import {
+  hasEmotionClassName,
+  hasMuiSystemProps,
+  joinClassNames
+} from "./Box.js";
+import { sxEntries } from "./tokens.js";
 import type { ResolvedMediaUrl } from "../mediaUrl.js";
 
-export interface ResponsiveImageProps extends Omit<BoxProps, 'onError'> {
+export interface ResponsiveImageProps extends Omit<BoxProps, "onError"> {
   /** A URL resolved by the host. */
   src?: ResolvedMediaUrl | "";
   /** Alt text for accessibility */
@@ -35,6 +40,32 @@ export interface ResponsiveImageProps extends Omit<BoxProps, 'onError'> {
   onLoad?: () => void;
 }
 
+const ResponsiveImageErrorFallback: React.FC<
+  Omit<ResponsiveImageProps, "alt" | "onError" | "onLoad">
+> = ({ aspectRatio, borderRadius = 0, sx, ...props }) => {
+  const theme = useTheme();
+  return (
+    <MuiBox
+      sx={[
+        {
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          aspectRatio,
+          borderRadius,
+          backgroundColor: theme.vars.palette.grey[900],
+          color: theme.vars.palette.grey[600],
+          width: "100%"
+        },
+        ...sxEntries(sx)
+      ]}
+      {...props}
+    >
+      <BrokenImageIcon size="lg" />
+    </MuiBox>
+  );
+};
+
 /** The rendering half: `src` is already resolved. */
 export const ResponsiveImage: React.FC<ResponsiveImageProps> = ({
   src,
@@ -48,9 +79,11 @@ export const ResponsiveImage: React.FC<ResponsiveImageProps> = ({
   onError,
   onLoad,
   sx,
+  className,
+  style,
+  component,
   ...props
 }) => {
-  const theme = useTheme();
   // Load state belongs to one URL. A thumbnail that 404s while the server is
   // still writing it is replaced by the original; that URL gets its own load.
   const [settled, setSettled] = useState<{
@@ -71,71 +104,103 @@ export const ResponsiveImage: React.FC<ResponsiveImageProps> = ({
     onError?.(e);
   };
 
+  const needsMuiFallback =
+    sx !== undefined ||
+    hasEmotionClassName(className) ||
+    hasMuiSystemProps(props as Record<string, unknown>);
+
+  const containerStyle: React.CSSProperties | undefined =
+    aspectRatio !== undefined || borderRadius !== 0 || style !== undefined
+      ? {
+          ...(aspectRatio !== undefined ? { aspectRatio } : undefined),
+          ...(borderRadius !== 0 ? { borderRadius } : undefined),
+          ...style
+        }
+      : undefined;
+
   if (error && showErrorFallback) {
-    return (
-      <Box
-        sx={{
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          aspectRatio,
-          borderRadius,
-          backgroundColor: theme.vars.palette.grey[900],
-          color: theme.vars.palette.grey[600],
-          width: "100%",
-          ...sx,
-        }}
-        {...props}
-      >
-        <BrokenImageIcon size="lg" />
-      </Box>
+    if (needsMuiFallback) {
+      return (
+        <ResponsiveImageErrorFallback
+          aspectRatio={aspectRatio}
+          borderRadius={borderRadius}
+          sx={sx}
+          className={className}
+          style={style}
+          {...(component ? { component } : {})}
+          {...props}
+        />
+      );
+    }
+
+    return React.createElement(
+      component ?? "div",
+      {
+        className: joinClassNames(
+          "nt-responsive-image",
+          "nt-responsive-image--error",
+          className
+        ),
+        style: containerStyle,
+        ...props
+      },
+      <BrokenImageIcon size="lg" />
     );
   }
 
-  return (
-    <Box
-      sx={{
-        position: "relative",
-        overflow: "hidden",
-        borderRadius,
-        aspectRatio,
-        width: "100%",
-        ...sx,
-      }}
-      {...props}
-    >
+  const inner = (
+    <>
       {showSkeleton && loading && (
-        <Skeleton
-          variant="rectangular"
-          sx={{
-            position: "absolute",
-            top: 0,
-            left: 0,
-            width: "100%",
-            height: "100%",
-          }}
-        />
+        <div className="nt-responsive-image__skeleton" aria-hidden="true" />
       )}
-      <Box
-        component="img"
+      <img
         src={src || undefined}
         alt={alt}
         loading={loadingAttr}
         decoding="async"
         onLoad={handleLoad}
         onError={handleError}
-        sx={{
-          width: "100%",
-          height: "100%",
-          objectFit: fit,
-          display: "block",
-          opacity: showSkeleton && loading ? 0 : 1,
-          transition: MOTION.opacity,
-        }}
+        className={joinClassNames(
+          "nt-responsive-image__img",
+          fit !== "cover" && `nt-responsive-image__img--fit-${fit}`,
+          showSkeleton && loading && "nt-responsive-image__img--loading"
+        )}
       />
-    </Box>
+    </>
+  );
+
+  if (needsMuiFallback) {
+    return (
+      <MuiBox
+        className={className}
+        style={style}
+        {...(component ? { component } : {})}
+        sx={[
+          {
+            position: "relative",
+            overflow: "hidden",
+            borderRadius,
+            aspectRatio,
+            width: "100%"
+          },
+          ...sxEntries(sx)
+        ]}
+        {...props}
+      >
+        {inner}
+      </MuiBox>
+    );
+  }
+
+  return React.createElement(
+    component ?? "div",
+    {
+      className: joinClassNames("nt-responsive-image", className),
+      style: containerStyle,
+      ...props
+    },
+    inner
   );
 };
 
 ResponsiveImage.displayName = "ResponsiveImage";
-

@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * NodeTextPreview
  *
@@ -10,14 +9,14 @@
 import {
   memo,
   useCallback,
+  type CSSProperties,
   type KeyboardEvent,
   type MouseEvent,
   type Ref
 } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import type { SxProps, Theme } from "@mui/material/styles";
-import { Box } from "@mui/material";
+import { Box, hasEmotionClassName } from "../ui_primitives/Box.js";
 import { cn } from "./editorUtils.js";
 
 export interface NodeTextPreviewProps {
@@ -33,10 +32,8 @@ export interface NodeTextPreviewProps {
   ref?: Ref<HTMLDivElement>;
 }
 
-// Match the node text field: its text sets 1.5em lines, and MUI sizes each
-// row from the field's 1.7em minimum height and rounds up to a pixel.
-const LINE_HEIGHT_EM = 1.5;
-
+// Match the node text field: its text sets 1.5em lines, and each row sizes
+// from the field's 1.7em minimum height rounded up to a pixel.
 const ROW_HEIGHT_EM = 1.7;
 
 /** Text offset under a click, when the click lands in the preview's text. */
@@ -60,8 +57,6 @@ export function NodeTextPreview({
   ref
 }: NodeTextPreviewProps) {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const padY = theme.editor.padYNode;
 
   const handleClick = useCallback(
     (event: MouseEvent<HTMLElement>) => {
@@ -80,50 +75,58 @@ export function NodeTextPreview({
     [onActivate]
   );
 
-  return (
-    <Box
-      ref={ref}
-      role="button"
-      aria-label={
-        ariaLabel || t("i18n-next60.editorUi.textPreview.editText")
-      }
-      tabIndex={tabIndex}
-      className={cn("node-text-preview", className)}
-      onClick={handleClick}
-      onKeyDown={handleKeyDown}
-      sx={[
-        {
-          boxSizing: "border-box",
-          width: "100%",
-          padding: `${padY} ${theme.editor.padXNode}`,
+  const rowHeightStyle: CSSProperties | undefined =
+    minRows !== undefined || maxRows !== undefined
+      ? {
           minHeight:
             minRows === undefined
               ? undefined
-              : `round(up, ${minRows * ROW_HEIGHT_EM}em + 2 * ${padY}, 1px)`,
+              : `round(up, ${minRows * ROW_HEIGHT_EM}em + 2 * var(--nt-space-xs), 1px)`,
           maxHeight:
             maxRows === undefined
               ? undefined
-              : `round(up, ${maxRows * ROW_HEIGHT_EM}em + 2 * ${padY}, 1px)`,
-          overflow: "hidden",
-          whiteSpace: "pre-wrap",
-          overflowWrap: "anywhere",
-          fontFamily: theme.fontFamily1,
-          fontSize: theme.fontSizeSmaller,
-          fontWeight: 400,
-          lineHeight: `${LINE_HEIGHT_EM}em`,
-          color: theme.vars.palette.text.primary,
-          backgroundColor: theme.vars.palette.c_overlay_subtle,
-          borderRadius: theme.editor.controlRadius,
-          cursor: "text",
-          "&:hover": {
-            backgroundColor: theme.vars.palette.action.selected
-          }
-        },
-        ...(Array.isArray(sx) ? sx : [sx])
-      ]}
+              : `round(up, ${maxRows * ROW_HEIGHT_EM}em + 2 * var(--nt-space-xs), 1px)`
+        }
+      : undefined;
+
+  const effectiveAriaLabel =
+    ariaLabel || t("i18n-next60.editorUi.textPreview.editText");
+  const mergedClassName = cn(
+    "nt-node-text-preview node-text-preview",
+    className
+  );
+
+  if (sx !== undefined || hasEmotionClassName(className)) {
+    return (
+      <Box
+        ref={ref}
+        role="button"
+        aria-label={effectiveAriaLabel}
+        tabIndex={tabIndex}
+        className={mergedClassName}
+        style={rowHeightStyle}
+        onClick={handleClick}
+        onKeyDown={handleKeyDown}
+        sx={sx}
+      >
+        {value}
+      </Box>
+    );
+  }
+
+  return (
+    <div
+      ref={ref}
+      role="button"
+      aria-label={effectiveAriaLabel}
+      tabIndex={tabIndex}
+      className={mergedClassName}
+      style={rowHeightStyle}
+      onClick={handleClick}
+      onKeyDown={handleKeyDown}
     >
       {value}
-    </Box>
+    </div>
   );
 }
 

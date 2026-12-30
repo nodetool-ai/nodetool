@@ -8,8 +8,6 @@
 
 import { memo, useCallback, type MouseEvent } from "react";
 import { useTranslation } from "react-i18next";
-import { Box } from "@mui/material";
-import { Z_INDEX } from "../ui_primitives/index.js";
 
 export interface EditorActivationCoverProps {
   onActivate: (clientX: number, clientY: number) => void;
@@ -28,13 +26,11 @@ export function EditorActivationCover({
   );
 
   return (
-    <Box
-      className="editor-activation-cover"
+    <div
+      className="nt-editor-activation-cover editor-activation-cover"
       aria-hidden
       aria-label={t("i18n-next60.editorUi.activationCover.activateEditor")}
       onClick={handleClick}
-      // Above Monaco's own layers (scrollbars sit near 10).
-      sx={{ position: "absolute", inset: 0, zIndex: Z_INDEX.sticky, cursor: "text" }}
     />
   );
 }

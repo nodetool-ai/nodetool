@@ -7,9 +7,15 @@
  */
 
 import React, { forwardRef, memo } from "react";
-import { Box } from "@mui/material";
+import { Box as MuiBox } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 import type { SxProps, Theme } from "@mui/material/styles";
+import {
+  type CssVarStyle,
+  hasEmotionClassName,
+  joinClassNames,
+  resolveSpacingModifier
+} from "./Box.js";
 import { SPACING, resolveSpacing, type SpacingValue } from "./spacing.js";
 
 export interface AutoGridProps {
@@ -29,60 +35,91 @@ export interface AutoGridProps {
   "aria-label"?: string;
 }
 
+const MuiAutoGridFallback = forwardRef<HTMLDivElement, AutoGridProps>(
+  (
+    {
+      minItemWidth = 200,
+      gap = SPACING.md,
+      fill = "fill",
+      children,
+      className,
+      sx,
+      role,
+      "aria-label": ariaLabel
+    },
+    ref
+  ) => {
+    const theme = useTheme();
+    return (
+      <MuiBox
+        ref={ref}
+        className={className}
+        role={role}
+        aria-label={ariaLabel}
+        sx={[
+          {
+            display: "grid",
+            gridTemplateColumns: `repeat(auto-${fill}, minmax(min(100%, ${minItemWidth}px), 1fr))`,
+            gap: theme.spacing(resolveSpacing(gap))
+          },
+          ...(Array.isArray(sx) ? sx : [sx])
+        ]}
+      >
+        {children}
+      </MuiBox>
+    );
+  }
+);
+
+MuiAutoGridFallback.displayName = "MuiAutoGridFallback";
+
 /**
  * AutoGrid - A responsive auto-fill/auto-fit grid
- *
- * @example
- * // Tiles at least 180px wide, 12px gap
- * <AutoGrid minItemWidth={180} gap={SPACING.lg}>
- *   {items.map((item) => <Tile key={item.id} {...item} />)}
- * </AutoGrid>
- *
- * @example
- * // Stretch items to fill the row instead of leaving empty tracks
- * <AutoGrid minItemWidth={240} fill="fit" role="list" aria-label="Assets">
- *   {assets.map((asset) => <AssetCard key={asset.id} asset={asset} />)}
- * </AutoGrid>
  */
 export const AutoGrid = memo(
-  forwardRef<HTMLDivElement, AutoGridProps>(
-    (
-      {
-        minItemWidth = 200,
-        gap = SPACING.md,
-        fill = "fill",
-        children,
-        className,
-        sx,
-        role,
-        "aria-label": ariaLabel
-      },
-      ref
-    ) => {
-      const theme = useTheme();
+  forwardRef<HTMLDivElement, AutoGridProps>((allProps, ref) => {
+    const {
+      minItemWidth = 200,
+      gap = SPACING.md,
+      fill = "fill",
+      children,
+      className,
+      sx,
+      role,
+      "aria-label": ariaLabel
+    } = allProps;
 
-      return (
-        <Box
-          ref={ref}
-          className={className}
-          role={role}
-          aria-label={ariaLabel}
-          sx={[
-            {
-              display: "grid",
-              gridTemplateColumns: `repeat(auto-${fill}, minmax(min(100%, ${minItemWidth}px), 1fr))`,
-              gap: theme.spacing(resolveSpacing(gap))
-            },
-            // Compose caller sx as an array entry so the function form `(theme) =>
-            // ({...})` is honored — spreading `...sx` silently drops callbacks.
-            ...(Array.isArray(sx) ? sx : [sx])
-          ]}
-        >
-          {children}
-        </Box>
-      );
+    if (sx !== undefined || hasEmotionClassName(className)) {
+      return <MuiAutoGridFallback ref={ref} {...allProps} />;
     }
-  )
+
+    const gapUnits = resolveSpacing(gap);
+    const gapMod = resolveSpacingModifier(gapUnits);
+    const style: CssVarStyle = {};
+    if (minItemWidth !== 200) {
+      style["--nt-auto-grid-min"] = `${minItemWidth}px`;
+    }
+    if (gapMod.custom !== undefined) {
+      style["--nt-flex-gap"] = gapMod.custom;
+    }
+
+    return (
+      <div
+        ref={ref}
+        role={role}
+        aria-label={ariaLabel}
+        className={joinClassNames(
+          "nt-auto-grid",
+          `nt-auto-grid--${fill}`,
+          gapMod.token ? `nt-gap-${gapMod.token}` : gapMod.custom !== undefined && "nt-gap-custom",
+          className
+        )}
+        style={Object.keys(style).length > 0 ? style : undefined}
+      >
+        {children}
+      </div>
+    );
+  })
 );
 
 AutoGrid.displayName = "AutoGrid";

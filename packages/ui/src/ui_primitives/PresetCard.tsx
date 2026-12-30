@@ -14,17 +14,16 @@
 
 import React, { forwardRef, memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Box } from "@mui/material";
 import { MovieOutlinedIcon } from "../icons.js";
 import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion.js";
 import type { ResolvedMediaUrl } from "../mediaUrl.js";
+import { joinClassNames } from "./Box.js";
 import { Caption } from "./Caption.js";
 import { Chip } from "./Chip.js";
 import { FlexColumn } from "./FlexColumn.js";
 import { FlexRow } from "./FlexRow.js";
 import { Label } from "./Label.js";
 import { ResponsiveImage } from "./ResponsiveImage.js";
-import { selectableTileStyles } from "./selectionStyles.js";
 import { SPACING } from "./spacing.js";
 import { Tooltip } from "./Tooltip.js";
 import { TruncatedText } from "./TruncatedText.js";
@@ -81,6 +80,7 @@ const PresetCardInner = forwardRef<HTMLButtonElement, PresetCardProps>(
       onMouseLeave,
       onFocus,
       onBlur,
+      className,
       ...rest
     },
     ref
@@ -101,11 +101,16 @@ const PresetCardInner = forwardRef<HTMLButtonElement, PresetCardProps>(
         title={disabled && disabledReason ? disabledReason : description}
         placement="top"
       >
-        <Box
+        <button
           {...rest}
           ref={ref}
-          component="button"
           type="button"
+          className={joinClassNames(
+            "nt-preset-card",
+            selected && "nt-preset-card--selected",
+            disabled && "nt-preset-card--disabled",
+            className
+          )}
           aria-disabled={disabled || undefined}
           aria-pressed={rest.role === "option" ? undefined : selected}
           aria-selected={rest.role === "option" ? selected : undefined}
@@ -132,30 +137,9 @@ const PresetCardInner = forwardRef<HTMLButtonElement, PresetCardProps>(
             release();
             onBlur?.(event);
           }}
-          sx={(theme) => ({
-            ...selectableTileStyles(theme, { selected, disabled }),
-            display: "block",
-            width: "100%",
-            p: 0,
-            overflow: "hidden",
-            textAlign: "left",
-            font: "inherit",
-            color: "text.primary",
-            bgcolor: "background.paper",
-            cursor: disabled ? "not-allowed" : "pointer",
-            opacity: disabled ? 0.5 : 1
-          })}
         >
           <FlexColumn>
-            <Box
-              sx={{
-                position: "relative",
-                width: "100%",
-                aspectRatio: "16/9",
-                overflow: "hidden",
-                bgcolor: "action.hover"
-              }}
-            >
+            <div className="nt-preset-card__media">
               {hasPreview ? (
                 <>
                   {posterUrl ? (
@@ -167,7 +151,7 @@ const PresetCardInner = forwardRef<HTMLButtonElement, PresetCardProps>(
                     />
                   ) : null}
                   {playing && previewUrl ? (
-                    <Box sx={{ position: "absolute", inset: 0 }}>
+                    <div className="nt-preset-card__video">
                       <VideoPlayer
                         src={previewUrl}
                         poster={posterUrl ?? undefined}
@@ -177,36 +161,41 @@ const PresetCardInner = forwardRef<HTMLButtonElement, PresetCardProps>(
                         muted
                         bare
                       />
-                    </Box>
+                    </div>
                   ) : null}
                 </>
               ) : (
                 <FlexColumn
                   gap={SPACING.xs}
                   padding={SPACING.lg}
-                  sx={{ height: "100%", color: "text.secondary" }}
+                  className="nt-preset-card__text-only"
                   data-testid="preset-card-text-only"
                 >
                   <MovieOutlinedIcon size="sm" />
-                  <TruncatedText maxLines={3} sx={{ color: "text.secondary" }}>
+                  <TruncatedText
+                    maxLines={3}
+                    className="nt-preset-card__description"
+                  >
                     {description}
                   </TruncatedText>
                 </FlexColumn>
               )}
-            </Box>
+            </div>
             <FlexColumn gap={SPACING.xs} padding={SPACING.md}>
               <FlexRow align="center" justify="space-between" gap={SPACING.md}>
-                <Label sx={{ minWidth: 0 }}>
+                <Label className="nt-preset-card__title">
                   <TruncatedText>{name}</TruncatedText>
                 </Label>
                 {costHint ? (
-                  <Caption color="secondary" sx={{ flexShrink: 0 }}>
+                  <Caption color="secondary" className="nt-preset-card__cost">
                     {costHint}
                   </Caption>
                 ) : null}
               </FlexRow>
               {preset.author ? (
-                <Caption color="secondary">{t("preset_picker.author", { author: preset.author })}</Caption>
+                <Caption color="secondary">
+                  {t("preset_picker.author", { author: preset.author })}
+                </Caption>
               ) : null}
               {families.length > 0 ? (
                 <FlexRow wrap gap={SPACING.xs}>
@@ -222,7 +211,7 @@ const PresetCardInner = forwardRef<HTMLButtonElement, PresetCardProps>(
               ) : null}
             </FlexColumn>
           </FlexColumn>
-        </Box>
+        </button>
       </Tooltip>
     );
   }

@@ -3,6 +3,9 @@
  *
  * A standardized copy-to-clipboard button with visual feedback.
  * Shows a checkmark on successful copy and an error icon on failure.
+ * Renders a semantic `<button>` styled via `@layer nt.components` on the fast
+ * path and falls back to MUI `IconButton` when `sx` or an Emotion `css-*`
+ * className is passed.
  *
  * @example
  * <CopyButton
@@ -15,9 +18,8 @@ import { useState, useCallback, useRef, useEffect, memo, forwardRef } from "reac
 import { useTranslation } from "react-i18next";
 import { IconButton } from "@mui/material";
 import { Tooltip } from "./Tooltip.js";
-import { SxProps, Theme } from "@mui/material/styles";
+import { SxProps, Theme, useTheme } from "@mui/material/styles";
 import { CheckIcon, CloseOutlinedIcon, ContentCopyIcon } from "../icons.js";
-import { useTheme } from "@mui/material/styles";
 import {
   TOOLTIP_ENTER_DELAY,
   TOOLTIP_ENTER_NEXT_DELAY
@@ -25,6 +27,7 @@ import {
 import { editorClassNames, cn } from "../editor_ui/editorUtils.js";
 import { isString } from "../utils/typePredicates.js";
 import { iconButtonBoxSx } from "./ToolbarIconButton.js";
+import { hasEmotionClassName } from "./Box.js";
 
 const copyText = (text: string): Promise<void> => navigator.clipboard.writeText(text);
 const FEEDBACK_TIMEOUT = 2000;
@@ -94,98 +97,40 @@ export interface CopyButtonProps {
   tabIndex?: number;
 }
 
-export const CopyButton = memo(
-  forwardRef<HTMLButtonElement, CopyButtonProps>(
-    (
-      {
-        value,
-        writeClipboard = copyText,
-        tooltip,
-        tooltipPlacement = "bottom",
-        buttonSize = "small",
-        nodrag = true,
-        onCopySuccess,
-        onCopyError,
-        disabled = false,
-        className,
-        sx,
-        tabIndex = 0
-      },
-      ref
-    ) => {
-      const theme = useTheme();
-      const { t } = useTranslation();
-      const defaultTooltip = t("i18n-next85.uiPrimitives.copy");
-      const [state, setState] = useState<"idle" | "copied" | "error">("idle");
-      const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+interface CopyButtonFallbackProps extends CopyButtonProps {
+  state: "idle" | "copied" | "error";
+  tooltipText: string;
+  iconSize: "sm" | "md" | "lg";
+  handleCopy: () => void;
+}
 
-      useEffect(() => {
-        return () => {
-          if (timeoutRef.current) {
-            clearTimeout(timeoutRef.current);
-          }
-        };
-      }, []);
+const CopyButtonMuiFallback = forwardRef<HTMLButtonElement, CopyButtonFallbackProps>(
+  (
+    {
+      tooltipPlacement = "bottom",
+      buttonSize = "small",
+      nodrag = true,
+      disabled = false,
+      className,
+      sx,
+      tabIndex = 0,
+      state,
+      tooltipText,
+      iconSize,
+      handleCopy
+    },
+    ref
+  ) => {
+    const theme = useTheme();
 
-      const handleCopy = useCallback(() => {
-        if (disabled) {
-          return;
-        }
-
-        if (timeoutRef.current) {
-          clearTimeout(timeoutRef.current);
-        }
-
-        const textToCopy =
-          isString(value) ? value : JSON.stringify(value, null, 2);
-
-        if (!textToCopy || textToCopy.trim().length === 0) {
-          setState("error");
-          timeoutRef.current = setTimeout(() => setState("idle"), FEEDBACK_TIMEOUT);
-          return;
-        }
-
-        writeClipboard(textToCopy)
-          .then(() => {
-            setState("copied");
-            onCopySuccess?.();
-            timeoutRef.current = setTimeout(
-              () => setState("idle"),
-              FEEDBACK_TIMEOUT
-            );
-          })
-          .catch((_err: Error) => {
-            setState("error");
-            onCopyError?.(_err);
-            timeoutRef.current = setTimeout(
-              () => setState("idle"),
-              FEEDBACK_TIMEOUT
-            );
-          });
-      }, [value, disabled, writeClipboard, onCopySuccess, onCopyError]);
-
-      const tooltipText =
-        state === "error"
-          ? t("i18n-next85.uiPrimitives.nothingToCopy")
-          : state === "copied"
-            ? t("i18n-next85.uiPrimitives.copied")
-            : tooltip ?? defaultTooltip;
-
-      const iconSize =
-        buttonSize === "small"
-          ? "sm"
-          : buttonSize === "medium"
-            ? "md"
-            : "lg";
-
-      return (
-        <Tooltip
-          title={tooltipText}
-          enterDelay={TOOLTIP_ENTER_DELAY}
-          enterNextDelay={TOOLTIP_ENTER_NEXT_DELAY}
-          placement={tooltipPlacement}
-        >
-          <span style={{ display: "inline-flex" }}>
+    return (
+      <Tooltip
+        title={tooltipText}
+        enterDelay={TOOLTIP_ENTER_DELAY}
+        enterNextDelay={TOOLTIP_ENTER_NEXT_DELAY}
+        placement={tooltipPlacement}
+      >
+        <span className="nt-action-icon-btn-wrap">
           <IconButton
             ref={ref}
             tabIndex={tabIndex}
@@ -209,24 +154,150 @@ export const CopyButton = memo(
             }}
           >
             {state === "error" ? (
-              <CloseOutlinedIcon
-                tone="error"
-                size={iconSize}
-              />
+              <CloseOutlinedIcon tone="error" size={iconSize} />
             ) : state === "copied" ? (
-              <CheckIcon
-                tone="success"
-                size={iconSize}
-              />
+              <CheckIcon tone="success" size={iconSize} />
             ) : (
               <ContentCopyIcon size={iconSize} />
             )}
           </IconButton>
-          </span>
-        </Tooltip>
+        </span>
+      </Tooltip>
+    );
+  }
+);
+
+CopyButtonMuiFallback.displayName = "CopyButtonMuiFallback";
+
+export const CopyButton = memo(
+  forwardRef<HTMLButtonElement, CopyButtonProps>((props, ref) => {
+    const {
+      value,
+      writeClipboard = copyText,
+      tooltip,
+      tooltipPlacement = "bottom",
+      buttonSize = "small",
+      nodrag = true,
+      onCopySuccess,
+      onCopyError,
+      disabled = false,
+      className,
+      sx,
+      tabIndex = 0
+    } = props;
+
+    const { t } = useTranslation();
+    const defaultTooltip = t("i18n-next85.uiPrimitives.copy");
+    const [state, setState] = useState<"idle" | "copied" | "error">("idle");
+    const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    useEffect(() => {
+      return () => {
+        if (timeoutRef.current) {
+          clearTimeout(timeoutRef.current);
+        }
+      };
+    }, []);
+
+    const handleCopy = useCallback(() => {
+      if (disabled) {
+        return;
+      }
+
+      if (timeoutRef.current) {
+        clearTimeout(timeoutRef.current);
+      }
+
+      const textToCopy =
+        isString(value) ? value : JSON.stringify(value, null, 2);
+
+      if (!textToCopy || textToCopy.trim().length === 0) {
+        setState("error");
+        timeoutRef.current = setTimeout(() => setState("idle"), FEEDBACK_TIMEOUT);
+        return;
+      }
+
+      writeClipboard(textToCopy)
+        .then(() => {
+          setState("copied");
+          onCopySuccess?.();
+          timeoutRef.current = setTimeout(
+            () => setState("idle"),
+            FEEDBACK_TIMEOUT
+          );
+        })
+        .catch((_err: Error) => {
+          setState("error");
+          onCopyError?.(_err);
+          timeoutRef.current = setTimeout(
+            () => setState("idle"),
+            FEEDBACK_TIMEOUT
+          );
+        });
+    }, [value, disabled, writeClipboard, onCopySuccess, onCopyError]);
+
+    const tooltipText =
+      state === "error"
+        ? t("i18n-next85.uiPrimitives.nothingToCopy")
+        : state === "copied"
+          ? t("i18n-next85.uiPrimitives.copied")
+          : tooltip ?? defaultTooltip;
+
+    const iconSize =
+      buttonSize === "small"
+        ? "sm"
+        : buttonSize === "medium"
+          ? "md"
+          : "lg";
+
+    if (sx !== undefined || hasEmotionClassName(className)) {
+      return (
+        <CopyButtonMuiFallback
+          ref={ref}
+          {...props}
+          state={state}
+          tooltipText={tooltipText}
+          iconSize={iconSize}
+          handleCopy={handleCopy}
+        />
       );
     }
-  )
+
+    return (
+      <Tooltip
+        title={tooltipText}
+        enterDelay={TOOLTIP_ENTER_DELAY}
+        enterNextDelay={TOOLTIP_ENTER_NEXT_DELAY}
+        placement={tooltipPlacement}
+      >
+        <span className="nt-action-icon-btn-wrap">
+          <button
+            ref={ref}
+            type="button"
+            tabIndex={disabled ? -1 : tabIndex}
+            aria-label={tooltipText}
+            className={cn(
+              "nt-action-icon-btn",
+              `nt-action-icon-btn--size-${buttonSize}`,
+              "copy-button",
+              nodrag && editorClassNames.nodrag,
+              className
+            )}
+            onClick={handleCopy}
+            disabled={disabled}
+          >
+            {state === "error" ? (
+              <CloseOutlinedIcon tone="error" size={iconSize} />
+            ) : state === "copied" ? (
+              <CheckIcon tone="success" size={iconSize} />
+            ) : (
+              <ContentCopyIcon size={iconSize} />
+            )}
+          </button>
+        </span>
+      </Tooltip>
+    );
+  })
 );
 
 CopyButton.displayName = "CopyButton";

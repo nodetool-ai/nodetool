@@ -3,20 +3,19 @@
  *
  * A labelled figure: small uppercase label, a large value, and an optional
  * delta and hint line. One look for the costs dashboard tiles and the asset
- * storage summary, so a number never gets its own `stat-value` styles.
+ * storage summary.
  */
 
-import { memo } from "react";
+import React, { memo } from "react";
 import type { ReactNode, ComponentType } from "react";
 import type { SvgIconProps } from "@mui/material/SvgIcon";
 import type { IconComponent } from "../icons.js";
-import { Box } from "@mui/material";
+import { joinClassNames } from "./Box.js";
 import { Card } from "./Card.js";
 import { FlexRow } from "./FlexRow.js";
 import { FlexColumn } from "./FlexColumn.js";
 import { Text } from "./Text.js";
 import { SPACING } from "./spacing.js";
-import { BORDER_RADIUS, ICON_SIZE } from "./tokens.js";
 
 export interface StatCardProps {
   label: string;
@@ -59,60 +58,39 @@ const StatCardInternal: React.FC<StatCardProps> = ({
   const plain = layout === "plain";
 
   const labelEl = (
-    <Text
-      component="span"
-      size="smaller"
-      weight={600}
-      sx={{
-        letterSpacing: plain ? "0.06em" : "0.08em",
-        textTransform: "uppercase",
-        color: "text.secondary",
-        lineHeight: plain ? 1 : undefined
-      }}
+    <span
+      className={joinClassNames(
+        "nt-stat-card__label",
+        plain && "nt-stat-card__label--plain"
+      )}
     >
       {label}
-    </Text>
+    </span>
   );
 
   const valueEl = (
-    <Text
-      component="span"
-      size={plain ? "small" : undefined}
-      weight={plain ? 500 : 600}
-      sx={{
-        ...(plain
-          ? { lineHeight: 1.1 }
-          : {
-              fontSize: isLabel ? "1.25rem" : "2rem",
-              lineHeight: isLabel ? 1.2 : 1.05
-            }),
-        color: "text.primary",
-        minWidth: 0,
-        ...(isLabel && {
-          wordBreak: "break-word",
-          overflowWrap: "anywhere"
-        })
-      }}
+    <span
+      className={joinClassNames(
+        "nt-stat-card__value",
+        plain
+          ? "nt-stat-card__value--plain"
+          : isLabel
+            ? "nt-stat-card__value--label"
+            : "nt-stat-card__value--metric"
+      )}
     >
       {value}
-      {decimal && (
-        <Text
-          component="span"
-          sx={{
-            fontSize: "var(--fontSizeBig)",
-            fontWeight: 600,
-            color: "text.disabled"
-          }}
-        >
-          {decimal}
-        </Text>
-      )}
-    </Text>
+      {decimal && <span className="nt-stat-card__decimal">{decimal}</span>}
+    </span>
   );
 
   if (plain) {
     return (
-      <FlexColumn gap={SPACING.micro} align="flex-start">
+      <FlexColumn
+        gap={SPACING.micro}
+        align="flex-start"
+        className="nt-stat-card nt-stat-card--plain"
+      >
         {labelEl}
         {valueEl}
       </FlexColumn>
@@ -124,42 +102,31 @@ const StatCardInternal: React.FC<StatCardProps> = ({
       variant="outlined"
       radius="lg"
       padding={SPACING.xl}
-      sx={{
-        flex: "1 1 0",
-        minWidth: 200,
-        display: "flex",
-        flexDirection: "column",
-        gap: SPACING.sm
-      }}
+      className="nt-stat-card nt-stat-card--card"
     >
       <FlexRow justify="space-between" align="center">
         {labelEl}
         {Icon && (
-          <FlexRow
-            align="center"
-            justify="center"
-            sx={{
-              width: 26,
-              height: 26,
-              borderRadius: BORDER_RADIUS.lg,
-              backgroundColor: "action.hover",
-              color: "text.disabled"
-            }}
-          >
-            <Icon sx={{ fontSize: ICON_SIZE.sm }} />
-          </FlexRow>
+          <span className="nt-stat-card__icon" aria-hidden="true">
+            <Icon fontSize="inherit" />
+          </span>
         )}
       </FlexRow>
 
       <FlexRow
         gap={SPACING.xs}
         align={isLabel ? "flex-start" : "center"}
-        sx={{ minWidth: 0 }}
+        className="nt-stat-card__value-row"
       >
         {valueAdornment && (
-          <Box sx={{ mt: isLabel ? SPACING.md : 0, display: "flex" }}>
+          <span
+            className={joinClassNames(
+              "nt-stat-card__adornment",
+              isLabel && "nt-stat-card__adornment--label"
+            )}
+          >
             {valueAdornment}
-          </Box>
+          </span>
         )}
         {valueEl}
       </FlexRow>
@@ -168,8 +135,8 @@ const StatCardInternal: React.FC<StatCardProps> = ({
         <FlexRow
           gap={SPACING.xs}
           align="center"
-          sx={{ rowGap: SPACING.micro }}
           wrap
+          className="nt-stat-card__footer"
         >
           {delta}
           {hint && (

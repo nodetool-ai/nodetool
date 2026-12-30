@@ -11,10 +11,15 @@
  */
 
 import { useCallback, useRef, useState } from "react";
-import Box from "@mui/material/Box";
+import MuiBox from "@mui/material/Box";
 import type { SxProps, Theme } from "@mui/material/styles";
 
-import { BORDER_RADIUS, MOTION, Z_INDEX } from "./tokens.js";
+import {
+  type CssVarStyle,
+  hasEmotionClassName,
+  joinClassNames
+} from "./Box.js";
+import { BORDER_RADIUS, MOTION, Z_INDEX, sxEntries } from "./tokens.js";
 import { SPACING, getSpacingPx } from "./spacing.js";
 
 /** Pixels one arrow-key press moves the separator. */
@@ -238,76 +243,103 @@ export const ResizeHandle = ({
     ]
   );
 
+  const sharedProps = {
+    role: "separator" as const,
+    tabIndex: disabled ? -1 : 0,
+    "aria-label": ariaLabel,
+    "aria-orientation": orientation,
+    "aria-valuenow": value === undefined ? undefined : Math.round(value),
+    "aria-valuemin": min,
+    "aria-valuemax": max,
+    "aria-disabled": disabled || undefined,
+    "data-dragging": isDragging ? "true" : undefined,
+    onPointerDown: handlePointerDown,
+    onPointerMove: handlePointerMove,
+    onPointerUp: endDrag,
+    onPointerCancel: endDrag,
+    onKeyDown: handleKeyDown,
+    onDoubleClick: disabled ? undefined : onDoubleClick
+  };
+
+  if (sx !== undefined || hasEmotionClassName(className)) {
+    return (
+      <MuiBox
+        {...sharedProps}
+        className={className}
+        sx={[
+          (theme) => ({
+            ...(vertical
+              ? { width: getSpacingPx(thickness) }
+              : { height: getSpacingPx(thickness) }),
+            flex: `0 0 ${getSpacingPx(thickness)}`,
+            alignSelf: "stretch",
+            boxSizing: "border-box",
+            border: "none",
+            padding: 0,
+            background: "transparent",
+            position: edge ? "absolute" : "relative",
+            ...edgePlacement(orientation, edge),
+            zIndex: edge ? Z_INDEX.dropdown : undefined,
+            cursor: disabled
+              ? "default"
+              : orientation === "vertical"
+                ? "col-resize"
+                : "row-resize",
+            transition: MOTION.background,
+            touchAction: "none",
+            "&:hover, &[data-dragging='true']": {
+              backgroundColor:
+                disabled || invisible
+                  ? "transparent"
+                  : theme.vars.palette.primary.main
+            },
+            "&::after": grip
+              ? {
+                  content: '""',
+                  position: "absolute",
+                  top: "50%",
+                  left: "50%",
+                  transform: "translate(-50%, -50%)",
+                  width: getSpacingPx(vertical ? SPACING.micro : SPACING.xxxl),
+                  height: getSpacingPx(vertical ? SPACING.xxxl : SPACING.micro),
+                  borderRadius: BORDER_RADIUS.pill,
+                  backgroundColor: theme.vars.palette.text.disabled,
+                  transition: MOTION.background,
+                  pointerEvents: "none"
+                }
+              : undefined,
+            "&:hover::after, &[data-dragging='true']::after": {
+              backgroundColor: theme.vars.palette.primary.contrastText
+            },
+            "&:focus-visible": {
+              outline: `2px solid ${theme.vars.palette.primary.main}`,
+              outlineOffset: "-2px"
+            }
+          }),
+          ...sxEntries(sx)
+        ]}
+      />
+    );
+  }
+
+  const style: CssVarStyle | undefined =
+    thickness !== SPACING.sm
+      ? { "--nt-resize-thickness": getSpacingPx(thickness) }
+      : undefined;
+
   return (
-    <Box
-      className={className}
-      role="separator"
-      tabIndex={disabled ? -1 : 0}
-      aria-label={ariaLabel}
-      aria-orientation={orientation}
-      aria-valuenow={value === undefined ? undefined : Math.round(value)}
-      aria-valuemin={min}
-      aria-valuemax={max}
-      aria-disabled={disabled || undefined}
-      data-dragging={isDragging ? "true" : undefined}
-      onPointerDown={handlePointerDown}
-      onPointerMove={handlePointerMove}
-      onPointerUp={endDrag}
-      onPointerCancel={endDrag}
-      onKeyDown={handleKeyDown}
-      onDoubleClick={disabled ? undefined : onDoubleClick}
-      sx={[
-        (theme) => ({
-          ...(vertical
-            ? { width: getSpacingPx(thickness) }
-            : { height: getSpacingPx(thickness) }),
-          flex: `0 0 ${getSpacingPx(thickness)}`,
-          alignSelf: "stretch",
-          boxSizing: "border-box",
-          border: "none",
-          padding: 0,
-          background: "transparent",
-          position: edge ? "absolute" : "relative",
-          ...edgePlacement(orientation, edge),
-          zIndex: edge ? Z_INDEX.dropdown : undefined,
-          cursor: disabled
-            ? "default"
-            : orientation === "vertical"
-              ? "col-resize"
-              : "row-resize",
-          transition: MOTION.background,
-          touchAction: "none",
-          "&:hover, &[data-dragging='true']": {
-            backgroundColor:
-              disabled || invisible
-                ? "transparent"
-                : theme.vars.palette.primary.main
-          },
-          "&::after": grip
-            ? {
-                content: '""',
-                position: "absolute",
-                top: "50%",
-                left: "50%",
-                transform: "translate(-50%, -50%)",
-                width: getSpacingPx(vertical ? SPACING.micro : SPACING.xxxl),
-                height: getSpacingPx(vertical ? SPACING.xxxl : SPACING.micro),
-                borderRadius: BORDER_RADIUS.pill,
-                backgroundColor: theme.vars.palette.text.disabled,
-                transition: MOTION.background,
-                pointerEvents: "none"
-              }
-            : undefined,
-          "&:hover::after, &[data-dragging='true']::after": {
-            backgroundColor: theme.vars.palette.primary.contrastText
-          },
-          "&:focus-visible": {
-            outline: `2px solid ${theme.vars.palette.primary.main}`,
-            outlineOffset: "-2px"
-          }
-        }),
-        ...(Array.isArray(sx) ? sx : [sx])
-      ]}
+    <div
+      {...sharedProps}
+      className={joinClassNames(
+        "nt-resize-handle",
+        vertical ? "nt-resize-handle--vertical" : "nt-resize-handle--horizontal",
+        edge && `nt-resize-handle--edge-${edge}`,
+        invisible && "nt-resize-handle--invisible",
+        grip && "nt-resize-handle--grip",
+        disabled && "nt-resize-handle--disabled",
+        className
+      )}
+      style={style}
     />
   );
 };

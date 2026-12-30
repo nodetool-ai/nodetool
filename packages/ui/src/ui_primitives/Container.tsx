@@ -1,14 +1,24 @@
 /**
  * Container Component
- * 
+ *
  * A standardized container with consistent padding.
- * Eliminates repetitive padding patterns across the app.
+ * Renders semantic HTML styled via `@layer nt.components` when no `sx`,
+ * Emotion `css-*` className, or MUI system props are passed, and delegates to
+ * MUI Box otherwise.
  */
 
-import { forwardRef } from "react";
-import { Box, BoxProps } from "@mui/material";
+import React, { forwardRef } from "react";
+import { Box as MuiBox, type BoxProps } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
-import { isNumber } from "../utils/typePredicates.js";
+import {
+  type CssVarStyle,
+  hasEmotionClassName,
+  hasMuiSystemProps,
+  joinClassNames
+} from "./Box.js";
+import { getSpacingPx } from "./spacing.js";
+import { TOKEN_BREAKPOINTS } from "../tokenSource.js";
+import { isNumber, isString } from "../utils/typePredicates.js";
 
 export interface ContainerProps extends BoxProps {
   /** Padding size variant */
@@ -27,64 +37,111 @@ const PADDING_VARIANTS = {
   normal: 2,
   comfortable: 3,
   spacious: 4
+} as const;
+
+const BREAKPOINT_MAX_WIDTH: Readonly<Record<string, string>> = {
+  xs: "0px",
+  sm: `${TOKEN_BREAKPOINTS.sm}px`,
+  md: `${TOKEN_BREAKPOINTS.md}px`,
+  lg: `${TOKEN_BREAKPOINTS.lg}px`,
+  xl: `${TOKEN_BREAKPOINTS.xl}px`
 };
+
+const MuiContainerFallback = forwardRef<HTMLDivElement, ContainerProps>(
+  (
+    {
+      padding = "normal",
+      scrollable = false,
+      maxWidth,
+      centered = false,
+      sx,
+      children,
+      ...props
+    },
+    ref
+  ) => {
+    const theme = useTheme();
+    const paddingValue = isNumber(padding) ? padding : PADDING_VARIANTS[padding];
+
+    return (
+      <MuiBox
+        ref={ref}
+        sx={[
+          {
+            padding: theme.spacing(paddingValue),
+            overflow: scrollable ? "auto" : undefined,
+            maxWidth,
+            margin: centered ? "0 auto" : undefined
+          },
+          ...(Array.isArray(sx) ? sx : sx ? [sx] : [])
+        ]}
+        {...props}
+      >
+        {children}
+      </MuiBox>
+    );
+  }
+);
+
+MuiContainerFallback.displayName = "MuiContainerFallback";
 
 /**
  * Container - A standardized container with consistent padding
- * 
- * @example
- * // Basic usage with normal padding
- * <Container>
- *   <Typography>Content</Typography>
- * </Container>
- * 
- * @example
- * // Custom padding
- * <Container padding="spacious">
- *   <Typography>Spacious content</Typography>
- * </Container>
- * 
- * @example
- * // Scrollable container
- * <Container scrollable maxWidth={800}>
- *   <LongContent />
- * </Container>
- * 
- * @example
- * // Centered container
- * <Container centered maxWidth="lg">
- *   <Typography>Centered content</Typography>
- * </Container>
  */
-export const Container = forwardRef<HTMLDivElement, ContainerProps>(({
-  padding = "normal",
-  scrollable = false,
-  maxWidth,
-  centered = false,
-  sx,
-  children,
-  ...props
-}, ref) => {
-  const theme = useTheme();
+export const Container = forwardRef<HTMLDivElement, ContainerProps>((allProps, ref) => {
+  const {
+    padding = "normal",
+    scrollable = false,
+    maxWidth,
+    centered = false,
+    component,
+    className,
+    style,
+    sx,
+    children,
+    ...rest
+  } = allProps;
 
-  const paddingValue = isNumber(padding)
-    ? padding
-    : PADDING_VARIANTS[padding];
+  if (
+    sx !== undefined ||
+    hasEmotionClassName(className) ||
+    hasMuiSystemProps(rest as Record<string, unknown>)
+  ) {
+    return <MuiContainerFallback ref={ref} {...allProps} />;
+  }
 
-  return (
-    <Box
-      ref={ref}
-      sx={{
-        padding: theme.spacing(paddingValue),
-        overflow: scrollable ? "auto" : undefined,
-        maxWidth,
-        margin: centered ? "0 auto" : undefined,
-        ...sx
-      }}
-      {...props}
-    >
-      {children}
-    </Box>
+  const isPreset = !isNumber(padding);
+  const resolvedMaxWidth =
+    maxWidth === undefined
+      ? undefined
+      : isString(maxWidth) && maxWidth in BREAKPOINT_MAX_WIDTH
+        ? BREAKPOINT_MAX_WIDTH[maxWidth]
+        : maxWidth;
+
+  const mergedStyle: CssVarStyle | undefined =
+    !isPreset || resolvedMaxWidth !== undefined || style
+      ? {
+          ...(!isPreset ? { "--nt-container-pad": getSpacingPx(padding) } : undefined),
+          ...(resolvedMaxWidth !== undefined ? { maxWidth: resolvedMaxWidth } : undefined),
+          ...style
+        }
+      : undefined;
+
+  return React.createElement(
+    component ?? "div",
+    {
+      ref,
+      className: joinClassNames(
+        "nt-container",
+        isPreset ? `nt-container--pad-${padding}` : "nt-container--pad-custom",
+        scrollable && "nt-container--scrollable",
+        centered && "nt-container--centered",
+        className
+      ),
+      style: mergedStyle,
+      ...rest
+    },
+    children
   );
 });
 

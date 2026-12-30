@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Knob
  *
@@ -14,13 +13,10 @@
  *   press), so a caller can record it as one undo entry.
  */
 
-import React, { memo, useCallback, useMemo, useRef } from "react";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
+import React, { memo, useCallback, useRef } from "react";
 
-import { BORDER_RADIUS, CONTROL, MOTION, TYPOGRAPHY, reducedMotion } from "./tokens.js";
-import { SPACING } from "./spacing.js";
+import { joinClassNames } from "./Box.js";
+import { CONTROL } from "./tokens.js";
 
 export interface KnobProps {
   value: number;
@@ -70,33 +66,6 @@ function arcPath(cx: number, cy: number, r: number, fromDeg: number, toDeg: numb
   return `M ${x1} ${y1} A ${r} ${r} 0 ${large} 1 ${x2} ${y2}`;
 }
 
-const knobStyles = (theme: Theme, disabled: boolean) =>
-  css({
-    display: "inline-flex",
-    flexDirection: "column",
-    alignItems: "center",
-    gap: theme.spacing(SPACING.micro),
-    opacity: disabled ? 0.5 : 1,
-    ".knob__dial": {
-      display: "block",
-      cursor: disabled ? "default" : "ns-resize",
-      touchAction: "none",
-      borderRadius: BORDER_RADIUS.circle,
-      outline: "none",
-      transition: MOTION.shadow,
-      ...reducedMotion({ transition: MOTION.none })
-    },
-    ".knob__dial:focus-visible": {
-      boxShadow: `0 0 0 2px ${theme.vars.palette.primary.main}`
-    },
-    ".knob__caption": {
-      ...TYPOGRAPHY.sans.caption,
-      color: theme.vars.palette.text.secondary,
-      whiteSpace: "nowrap",
-      userSelect: "none"
-    }
-  });
-
 export const Knob = memo(function Knob({
   value,
   min,
@@ -114,7 +83,6 @@ export const Knob = memo(function Knob({
   disabled = false,
   className
 }: KnobProps): React.JSX.Element {
-  const theme = useTheme();
   const range = max - min || 1;
   const keyStep = step ?? range / 100;
   const reset = defaultValue ?? (bipolar ? (min + max) / 2 : min);
@@ -208,7 +176,6 @@ export const Knob = memo(function Knob({
     if (!disabled) once(reset);
   }, [disabled, once, reset]);
 
-  const styles = useMemo(() => knobStyles(theme, disabled), [theme, disabled]);
   const t = (clamp(value, min, max) - min) / range;
   const angle = START_DEG + t * SWEEP_DEG;
   const originDeg = bipolar ? 0 : START_DEG;
@@ -218,9 +185,9 @@ export const Knob = memo(function Knob({
   const text = valueText ? valueText(value) : String(Math.round(value * 100) / 100);
 
   return (
-    <div css={styles} className={className}>
+    <div className={joinClassNames("nt-knob", disabled && "nt-knob--disabled", className)}>
       <div
-        className="knob__dial"
+        className="nt-knob__dial knob__dial"
         role="slider"
         tabIndex={disabled ? -1 : 0}
         aria-label={label}
@@ -240,18 +207,18 @@ export const Knob = memo(function Knob({
         style={{ width: size, height: size }}
       >
         <svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} aria-hidden="true">
-          <circle cx={c} cy={c} r={r - 2} fill={theme.vars.palette.action.hover} />
+          <circle cx={c} cy={c} r={r - 2} fill="var(--nt-color-action-hover)" />
           <path
             d={arcPath(c, c, r, START_DEG, START_DEG + SWEEP_DEG)}
             fill="none"
-            stroke={theme.vars.palette.divider}
+            stroke="var(--nt-color-divider)"
             strokeWidth={3}
             strokeLinecap="round"
           />
           <path
             d={arcPath(c, c, r, originDeg, angle)}
             fill="none"
-            stroke={theme.vars.palette.primary.main}
+            stroke="var(--nt-color-primary)"
             strokeWidth={3}
             strokeLinecap="round"
           />
@@ -260,13 +227,13 @@ export const Knob = memo(function Knob({
             y1={c}
             x2={px}
             y2={py}
-            stroke={theme.vars.palette.text.primary}
+            stroke="var(--nt-color-text)"
             strokeWidth={2}
             strokeLinecap="round"
           />
         </svg>
       </div>
-      {caption !== undefined && <span className="knob__caption">{caption}</span>}
+      {caption !== undefined && <span className="nt-knob__caption knob__caption">{caption}</span>}
     </div>
   );
 });

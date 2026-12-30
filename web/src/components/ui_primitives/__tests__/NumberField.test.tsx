@@ -55,7 +55,7 @@ describe("NumberField", () => {
       <NumberField label="Size" value="10" min={0} max={12} step={1} scrub onValueChange={onValueChange} />
     );
     const field = screen.getByRole("spinbutton", { name: "Size" });
-    const root = field.closest(".MuiTextField-root") as HTMLElement;
+    const root = field.closest('[data-nt-part="root"]') as HTMLElement;
     fireEvent.pointerDown(root, { clientX: 0, button: 0, pointerId: 1 });
     fireEvent.pointerMove(root, { clientX: 5, pointerId: 1 });
     expect(onValueChange).toHaveBeenLastCalledWith("12");

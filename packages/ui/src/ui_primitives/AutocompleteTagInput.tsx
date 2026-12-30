@@ -1,41 +1,14 @@
 /**
  * AutocompleteTagInput Component
  *
- * A tag input with autocomplete suggestions, wrapping MUI Autocomplete.
- * Users can select from suggestions or type custom tags (freeSolo).
- *
- * @example
- * <AutocompleteTagInput
- *   label="Tags"
- *   value={tags}
- *   onChange={setTags}
- *   suggestions={["image", "audio", "video"]}
- * />
- *
- * @example
- * <AutocompleteTagInput
- *   label="Categories"
- *   value={categories}
- *   onChange={setCategories}
- *   suggestions={allCategories}
- *   placeholder="Add category..."
- *   description="Select or type custom categories"
- * />
+ * A tag input with autocomplete suggestions built on the Base UI `Autocomplete`
+ * primitive. Users can select from suggestions or type custom tags (freeSolo).
  */
 
 import React, { memo, useCallback, useId, useState } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  Autocomplete,
-  TextField,
-  createFilterOptions
-} from "@mui/material";
-import { useTheme } from "@mui/material/styles";
-import { Label } from "./Label.js";
+import { Autocomplete } from "./Autocomplete.js";
 import { isString } from "../utils/typePredicates.js";
-import { useOverlayRegistration } from "../OverlayStack.js";
-import { usePortalContainerTarget } from "../PortalContainerContext.js";
-import { useOverlayLayer } from "./OverlayLayer.js";
 
 export interface AutocompleteTagInputProps {
   /** Label for the input */
@@ -56,8 +29,6 @@ export interface AutocompleteTagInputProps {
   size?: "small" | "medium";
 }
 
-const filter = createFilterOptions<string>();
-
 const AutocompleteTagInputInternal: React.FC<AutocompleteTagInputProps> = ({
   label,
   value,
@@ -68,25 +39,17 @@ const AutocompleteTagInputInternal: React.FC<AutocompleteTagInputProps> = ({
   disabled = false,
   size = "small"
 }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
   const fieldId = useId();
-  const placeholderText = placeholder ?? t("i18n-next87.autocompleteTagInput.placeholder");
+  const placeholderText =
+    placeholder ?? t("i18n-next87.autocompleteTagInput.placeholder");
   const [open, setOpen] = useState(false);
-  const parentLayer = useOverlayLayer();
-  const portalContainer = usePortalContainerTarget();
-  const overlay = useOverlayRegistration({
-    open,
-    kind: "popover",
-    dismissOnEscape: true,
-    onDismiss: () => setOpen(false)
-  });
-  const fallbackZIndex =
-    parentLayer === undefined ? undefined : parentLayer + 1;
-  const effectiveZIndex = overlay.zIndex ?? fallbackZIndex;
 
   const handleChange = useCallback(
-    (_event: React.SyntheticEvent, newValue: (string | { inputValue?: string })[]) => {
+    (
+      _event: React.SyntheticEvent,
+      newValue: (string | { inputValue?: string })[]
+    ) => {
       const tags = newValue.map((v) =>
         isString(v) ? v : (v.inputValue ?? "")
       );
@@ -96,8 +59,16 @@ const AutocompleteTagInputInternal: React.FC<AutocompleteTagInputProps> = ({
   );
 
   const filterOptions = useCallback(
-    (options: string[], params: { inputValue: string; getOptionLabel: (option: string) => string }) => {
-      const filtered = filter(options, params);
+    (
+      options: string[],
+      params: { inputValue: string; getOptionLabel: (option: string) => string }
+    ) => {
+      const query = params.inputValue.trim().toLowerCase();
+      const filtered = query
+        ? options.filter((opt) =>
+            params.getOptionLabel(opt).toLowerCase().includes(query)
+          )
+        : [...options];
       const { inputValue } = params;
       const isExisting = options.some(
         (option) => inputValue.toLowerCase() === option.toLowerCase()
@@ -110,12 +81,17 @@ const AutocompleteTagInputInternal: React.FC<AutocompleteTagInputProps> = ({
     []
   );
 
-  const getOptionLabel = useCallback((option: string | { inputValue?: string }) => {
-    return isString(option) ? option : (option.inputValue ?? "");
-  }, []);
+  const getOptionLabel = useCallback(
+    (option: string | { inputValue?: string }) =>
+      isString(option) ? option : (option.inputValue ?? ""),
+    []
+  );
 
   const renderOption = useCallback(
-    (props: React.HTMLAttributes<HTMLLIElement> & { key: React.Key }, option: string) => {
+    (
+      props: React.HTMLAttributes<HTMLLIElement> & { key: React.Key },
+      option: string
+    ) => {
       const { key, ...rest } = props;
       const isNew = option !== "" && !suggestions.includes(option);
       return (
@@ -130,12 +106,11 @@ const AutocompleteTagInputInternal: React.FC<AutocompleteTagInputProps> = ({
   );
 
   return (
-    <div style={{ marginBottom: theme.spacing(1) }}>
-      <Label htmlFor={fieldId} disabled={disabled}>
-        {label}
-      </Label>
-      <Autocomplete
+    <div className="nt-autocomplete-tag-input">
+      <Autocomplete<string, true, true>
         id={fieldId}
+        label={label}
+        placeholder={placeholderText}
         size={size}
         open={open}
         onOpen={() => setOpen(true)}
@@ -152,43 +127,9 @@ const AutocompleteTagInputInternal: React.FC<AutocompleteTagInputProps> = ({
         filterOptions={filterOptions}
         getOptionLabel={getOptionLabel}
         renderOption={renderOption}
-        slotProps={{
-          popper: {
-            container: portalContainer,
-            style:
-              effectiveZIndex !== undefined
-                ? { zIndex: effectiveZIndex }
-                : undefined
-          }
-        }}
-        renderInput={(params) => (
-          <TextField
-            {...params}
-            placeholder={placeholderText}
-            sx={{
-              // Shared form-control sizing with TextInput/SelectField: value at
-              // the 15px body token, placeholder softened to read as a hint.
-              "& .MuiInputBase-input": {
-                fontSize: theme.fontSizeNormal || "15px"
-              },
-              "& .MuiInputBase-input::placeholder": {
-                opacity: 0.6
-              }
-            }}
-          />
-        )}
       />
       {description && (
-        <span
-          style={{
-            display: "block",
-            marginTop: theme.spacing(0.5),
-            color: theme.vars.palette.text.secondary,
-            fontSize: theme.fontSizeSmaller
-          }}
-        >
-          {description}
-        </span>
+        <span className="nt-autocomplete-tag-description">{description}</span>
       )}
     </div>
   );

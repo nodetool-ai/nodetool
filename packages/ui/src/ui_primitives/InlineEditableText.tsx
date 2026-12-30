@@ -2,21 +2,10 @@
  * InlineEditableText
  *
  * Rename-in-place control: a display element that swaps for a transparent
- * input while `editing` is true. Replaces a dozen hand-rolled copies that each
- * carried a different subset of the same fixes:
- *
- * - a blur arriving after the input already left edit mode must not commit a
- *   stale draft (was only in TrackHeader);
- * - Escape must cancel, and the blur it triggers must not commit
- *   (was only in WorkspaceTabItem);
- * - commit trims, and skips empty or unchanged values
- *   (was only in WorkflowListItem).
- *
- * `editing` is controlled — the parent owns "which row is being renamed" — and
- * the draft lives here.
+ * input while `editing` is true.
  */
 
-import {
+import React, {
   useCallback,
   useEffect,
   useRef,
@@ -31,11 +20,12 @@ import {
 } from "react";
 import type { SxProps, Theme } from "@mui/material/styles";
 
-import { Box } from "./Box.js";
+import { Box, hasEmotionClassName } from "./Box.js";
 import { Tooltip } from "./Tooltip.js";
 import { BORDER_RADIUS } from "./tokens.js";
 import { SPACING, getSpacingPx } from "./spacing.js";
 import { isImeComposing } from "../utils/ime.js";
+import { cn } from "../editor_ui/editorUtils.js";
 
 export interface InlineEditableTextProps {
   /** The committed text. Seeds the draft each time editing starts. */
@@ -133,12 +123,7 @@ export const InlineEditableText = ({
 }: InlineEditableTextProps) => {
   const [draft, setDraft] = useState(value);
   const inputRef = useRef<HTMLInputElement & HTMLTextAreaElement>(null);
-  /**
-   * Set by Escape and by an Enter that already committed. The blur those cause
-   * arrives after edit mode is gone and must be swallowed.
-   */
   const suppressBlurRef = useRef(false);
-  /** Mirrors the prop so a blur can tell "still editing" from "already left". */
   const editingRef = useRef(editing);
   const valueRef = useRef(value);
   valueRef.current = value;
@@ -150,8 +135,6 @@ export const InlineEditableText = ({
     }
     suppressBlurRef.current = false;
     setDraft(valueRef.current);
-    // The input is not mounted until this render lands, and a deferred focus
-    // also outruns a closing menu's own focus handling.
     const id = setTimeout(() => {
       inputRef.current?.focus();
       if (selectOnFocus) {
@@ -163,8 +146,6 @@ export const InlineEditableText = ({
 
   const commit = useCallback(
     (raw: string) => {
-      // A blur fires even when this element is no longer in edit mode — never
-      // commit a draft from a finished editing session.
       if (!editingRef.current) {
         return;
       }
@@ -256,8 +237,6 @@ export const InlineEditableText = ({
     [onEditingChange, stopPropagation]
   );
 
-  // The wrapper stays mounted across edit mode so a `displayAsInput` field
-  // keeps its DOM node; only the hint text empties while editing.
   const withHint = (node: ReactElement): ReactElement =>
     title === undefined ? (
       node
@@ -268,48 +247,103 @@ export const InlineEditableText = ({
     );
 
   if (editing || displayAsInput) {
-    return withHint(
-      <Box
-        component={multiline ? "textarea" : "input"}
+    const handleChange = (
+      event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>
+    ) => {
+      const next = sanitize ? sanitize(event.target.value) : event.target.value;
+      setDraft(next);
+      onDraftChange?.(next);
+    };
+
+    if (sx !== undefined || hasEmotionClassName(className)) {
+      return withHint(
+        <Box
+          component={multiline ? "textarea" : "input"}
+          ref={inputRef}
+          className={className}
+          aria-label={ariaLabel}
+          value={editing ? draft : value}
+          readOnly={!editing}
+          placeholder={placeholder}
+          maxLength={maxLength}
+          rows={multiline ? 2 : undefined}
+          type={multiline ? undefined : "text"}
+          onChange={handleChange}
+          onFocus={handleFocus}
+          onBlur={handleBlur}
+          onKeyDown={handleKeyDown}
+          onClick={handleClick}
+          onDoubleClick={editing ? handleClick : handleDisplayDoubleClick}
+          sx={(unstyled ? sx : { ...inputBaseSx, ...sx }) as SxProps<Theme>}
+        />
+      );
+    }
+
+    const inputClassName = cn(!unstyled && "nt-inline-editable-input", className);
+    const control = multiline ? (
+      <textarea
         ref={inputRef}
-        className={className}
+        className={inputClassName}
         aria-label={ariaLabel}
         value={editing ? draft : value}
         readOnly={!editing}
         placeholder={placeholder}
         maxLength={maxLength}
-        rows={multiline ? 2 : undefined}
-        type={multiline ? undefined : "text"}
-        onChange={(event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
-          const next = sanitize
-            ? sanitize(event.target.value)
-            : event.target.value;
-          setDraft(next);
-          onDraftChange?.(next);
-        }}
+        rows={2}
+        onChange={handleChange}
         onFocus={handleFocus}
         onBlur={handleBlur}
         onKeyDown={handleKeyDown}
         onClick={handleClick}
         onDoubleClick={editing ? handleClick : handleDisplayDoubleClick}
-        sx={(unstyled ? sx : { ...inputBaseSx, ...sx }) as SxProps<Theme>}
+      />
+    ) : (
+      <input
+        ref={inputRef}
+        type="text"
+        className={inputClassName}
+        aria-label={ariaLabel}
+        value={editing ? draft : value}
+        readOnly={!editing}
+        placeholder={placeholder}
+        maxLength={maxLength}
+        onChange={handleChange}
+        onFocus={handleFocus}
+        onBlur={handleBlur}
+        onKeyDown={handleKeyDown}
+        onClick={handleClick}
+        onDoubleClick={editing ? handleClick : handleDisplayDoubleClick}
       />
     );
+    return withHint(control);
   }
 
   if (children !== undefined) {
     return <>{children}</>;
   }
 
+  if (displaySx !== undefined || hasEmotionClassName(displayClassName)) {
+    return withHint(
+      <Box
+        component={as}
+        className={displayClassName}
+        onDoubleClick={handleDisplayDoubleClick}
+        sx={displaySx}
+      >
+        {value}
+      </Box>
+    );
+  }
+
   return withHint(
-    <Box
-      component={as}
-      className={displayClassName}
-      onDoubleClick={handleDisplayDoubleClick}
-      sx={displaySx}
-    >
-      {value}
-    </Box>
+    React.createElement(
+      as,
+      {
+        className: displayClassName,
+        onDoubleClick: handleDisplayDoubleClick
+      },
+      value
+    )
   );
 };
 

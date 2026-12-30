@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
@@ -5,6 +7,17 @@ import ForumOutlinedIcon from "@mui/icons-material/ForumOutlined";
 
 import mockTheme from "../../../__mocks__/themeMock";
 import { RailButton } from "../RailButton";
+
+const actionButtonsCss = readFileSync(
+  resolve(__dirname, "../../../../../packages/ui/src/styles/actionButtons.css"),
+  "utf8"
+);
+
+const cssRuleBody = (css: string, selector: string): string => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`));
+  return match?.[1] ?? "";
+};
 
 const renderButton = (props: Partial<React.ComponentProps<typeof RailButton>> = {}) =>
   render(
@@ -53,7 +66,13 @@ describe("RailButton", () => {
     const iconIndicator = button.querySelector(".rail-button-icon");
 
     expect(iconIndicator).not.toBeNull();
-    expect(getComputedStyle(button).borderRadius).toBe("var(--rounded-sm)");
-    expect(getComputedStyle(iconIndicator!).borderRadius).toBe("var(--rounded-md)");
+    expect(button).toHaveClass("nt-rail-btn");
+    expect(iconIndicator).toHaveClass("nt-rail-btn-icon");
+    expect(cssRuleBody(actionButtonsCss, ".nt-rail-btn")).toContain(
+      "border-radius: var(--nt-radius-sm)"
+    );
+    expect(cssRuleBody(actionButtonsCss, ".nt-rail-btn-icon")).toContain(
+      "border-radius: var(--nt-radius-md)"
+    );
   });
 });

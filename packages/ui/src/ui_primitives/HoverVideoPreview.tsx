@@ -19,9 +19,8 @@ import {
   useRef,
   useState
 } from "react";
-import { Box } from "@mui/material";
 import type { ResolvedMediaUrl } from "../mediaUrl.js";
-import { MOTION, reducedMotion } from "./tokens.js";
+import { joinClassNames } from "./Box.js";
 
 export interface HoverVideoPreviewProps {
   /** Resolved video URL (preferring ready `proxy_url` over `get_url`). */
@@ -70,17 +69,11 @@ const HoverVideoPreviewBase = forwardRef<
   }, [src]);
 
   return (
-    <Box
-      sx={{
-        position: "absolute",
-        inset: 0,
-        width: "100%",
-        height: "100%",
-        pointerEvents: "none",
-        opacity: ready ? 1 : 0,
-        transition: MOTION.opacity,
-        ...reducedMotion({ transition: MOTION.none })
-      }}
+    <div
+      className={joinClassNames(
+        "nt-hover-video-preview",
+        ready && "nt-hover-video-preview--ready"
+      )}
     >
       <video
         ref={internalRef}
@@ -92,23 +85,18 @@ const HoverVideoPreviewBase = forwardRef<
         autoPlay
         preload="metadata"
         aria-label={label}
-        className={
+        className={joinClassNames(
+          "nt-hover-video-preview__video",
+          fit === "contain" && "nt-hover-video-preview__video--contain",
+          "hover-video-preview",
           className
-            ? `hover-video-preview ${className}`
-            : "hover-video-preview"
-        }
+        )}
         data-testid="hover-video-preview"
         onLoadedData={markReady}
         onCanPlay={markReady}
         onPlaying={markReady}
-        style={{
-          width: "100%",
-          height: "100%",
-          objectFit: fit,
-          display: "block"
-        }}
       />
-    </Box>
+    </div>
   );
 });
 

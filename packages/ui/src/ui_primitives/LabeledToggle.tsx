@@ -4,41 +4,22 @@
  * A toggle button with an icon, label, and expand/collapse indicator.
  * Combines IconButton with visual label and rotatable expand icon.
  * Commonly used for collapsible sections, mode toggles, and feature toggles.
- *
- * @example
- * // Basic toggle with label
- * <LabeledToggle
- *   isOpen={showDetails}
- *   onToggle={() => setShowDetails(!showDetails)}
- *   label="Show details"
- *   icon={<InfoIcon />}
- * />
- *
- * @example
- * // Mode toggle without expand indicator
- * <LabeledToggle
- *   isOpen={agentMode}
- *   onToggle={() => setAgentMode(!agentMode)}
- *   showLabel="Enable agent mode"
- *   hideLabel="Disable agent mode"
- *   icon={<PsychologyIcon />}
- *   showExpandIcon={false}
- * />
  */
 
 import React, { useCallback, useMemo, memo } from "react";
 import { useTranslation } from "react-i18next";
-import { Box } from "@mui/material";
-import { Tooltip } from "./Tooltip.js";
-import { ExpandMoreIcon } from "../icons.js";
-import { useTheme, SxProps, Theme } from "@mui/material/styles";
+import { Box as MuiBox } from "@mui/material";
+import { useTheme, type SxProps, type Theme } from "@mui/material/styles";
 import type { TooltipProps } from "@mui/material/Tooltip";
+import { ExpandMoreIcon } from "../icons.js";
+import { Tooltip } from "./Tooltip.js";
 import {
   TOOLTIP_ENTER_DELAY,
   TOOLTIP_ENTER_NEXT_DELAY
 } from "../tooltipDelays.js";
-import { editorClassNames, cn } from "../editor_ui/editorUtils.js";
-import { MOTION, FONT_SIZE_SANS, BORDER_RADIUS } from "./tokens.js";
+import { editorClassNames } from "../editor_ui/editorUtils.js";
+import { hasEmotionClassName, joinClassNames } from "./Box.js";
+import { MOTION, BORDER_RADIUS, sxEntries } from "./tokens.js";
 import { focusRing } from "./selectionStyles.js";
 import { activateOnKey } from "./keyboardActivation.js";
 import { Text } from "./Text.js";
@@ -117,6 +98,71 @@ export interface LabeledToggleProps {
   nodrag?: boolean;
 }
 
+const LabeledToggleMuiFallback: React.FC<{
+  isOpen: boolean;
+  disabled: boolean;
+  showExpandIcon: boolean;
+  className?: string;
+  nodrag: boolean;
+  sx?: SxProps<Theme>;
+  onClick?: (event: React.MouseEvent) => void;
+  onKeyDown?: React.KeyboardEventHandler;
+  children: React.ReactNode;
+}> = ({
+  isOpen,
+  disabled,
+  showExpandIcon,
+  className,
+  nodrag,
+  sx,
+  onClick,
+  onKeyDown,
+  children
+}) => {
+  const theme = useTheme();
+  return (
+    <MuiBox
+      className={joinClassNames(
+        "labeled-toggle",
+        isOpen && "open",
+        disabled && "disabled",
+        nodrag && editorClassNames.nodrag,
+        className
+      )}
+      sx={[
+        {
+          display: "flex",
+          alignItems: "center",
+          width: "fit-content",
+          gap: 1,
+          px: 0,
+          py: 0.5,
+          lineHeight: 1.35,
+          color: isOpen
+            ? theme.vars.palette.text.primary
+            : theme.vars.palette.text.secondary,
+          cursor: disabled ? "default" : "pointer",
+          userSelect: "none",
+          opacity: disabled ? 0.5 : 1,
+          transition: MOTION.opacity,
+          borderRadius: BORDER_RADIUS.sm,
+          "&:focus-visible": focusRing(theme, 2)
+        },
+        ...sxEntries(sx)
+      ]}
+      role="button"
+      tabIndex={disabled ? -1 : 0}
+      aria-disabled={disabled || undefined}
+      aria-expanded={showExpandIcon ? isOpen : undefined}
+      aria-pressed={showExpandIcon ? undefined : isOpen}
+      onClick={onClick}
+      onKeyDown={onKeyDown}
+    >
+      {children}
+    </MuiBox>
+  );
+};
+
 const LabeledToggleInternal: React.FC<LabeledToggleProps> = ({
   isOpen,
   onToggle,
@@ -134,7 +180,6 @@ const LabeledToggleInternal: React.FC<LabeledToggleProps> = ({
   showTooltip = true,
   nodrag = true
 }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
 
   const labelText = isOpen
@@ -160,84 +205,60 @@ const LabeledToggleInternal: React.FC<LabeledToggleProps> = ({
     [onToggle]
   );
 
-  const expandButtonSx: SxProps<Theme> = useMemo(() => ({
-    transform: isOpen ? "rotate(180deg)" : "rotate(0deg)",
-    transition: MOTION.transform,
-    display: "inline-flex",
-    alignItems: "center",
-    justifyContent: "center",
-    flexShrink: 0,
-    width: theme.spacing(6),
-    height: theme.spacing(6),
-    color: "inherit",
-    "--nt-icon-size": FONT_SIZE_SANS.label,
-    "& svg": {
-      fontSize: FONT_SIZE_SANS.label
-    }
-  }), [isOpen, theme]);
-
-  const iconBoxSx: SxProps<Theme> = useMemo(() => ({
-    display: "inline-flex",
-    alignItems: "center",
-    lineHeight: 1,
-    "--nt-icon-size": FONT_SIZE_SANS.label,
-    "& svg": {
-      fontSize: FONT_SIZE_SANS.label
-    }
-  }), []);
-
-  const containerSx: SxProps<Theme> = useMemo(() => ({
-    display: "flex",
-    alignItems: "center",
-    width: "fit-content",
-    gap: 1,
-    px: 0,
-    py: 0.5,
-    lineHeight: 1.35,
-    color: isOpen
-      ? theme.vars.palette.text.primary
-      : theme.vars.palette.text.secondary,
-    cursor: disabled ? "default" : "pointer",
-    userSelect: "none",
-    opacity: disabled ? 0.5 : 1,
-    transition: MOTION.opacity,
-    borderRadius: BORDER_RADIUS.sm,
-    "&:focus-visible": focusRing(theme, 2),
-    ...sx
-  }), [disabled, isOpen, sx, theme]);
-
   // A visual indicator only: the whole toggle is the button, so a nested
   // button here would be a second, redundant tab stop.
-  const expandIconNode = showExpandIcon ? (
-    <Box
-      component="span"
-      aria-hidden
-      className="labeled-toggle-expand"
-      sx={expandButtonSx}
-    >
-      {expandIcon || <ExpandMoreIcon size="inherit" />}
-    </Box>
-  ) : null;
+  const inner = (
+    <>
+      {showExpandIcon && (
+        <span
+          aria-hidden
+          className={joinClassNames(
+            "nt-labeled-toggle__expand",
+            isOpen && "nt-labeled-toggle__expand--open",
+            "labeled-toggle-expand"
+          )}
+        >
+          {expandIcon || <ExpandMoreIcon size="inherit" />}
+        </span>
+      )}
+      {icon && <span className="nt-labeled-toggle__icon">{icon}</span>}
+      <Text
+        component="span"
+        size="small"
+        className="nt-labeled-toggle__label labeled-toggle-label"
+      >
+        {labelText}
+      </Text>
+    </>
+  );
 
-  const iconNode = icon ? (
-    <Box
-      component="span"
-      sx={iconBoxSx}
-    >
-      {icon}
-    </Box>
-  ) : null;
+  const needsMuiFallback = sx !== undefined || hasEmotionClassName(className);
 
-  const content = (
-    <Box
-      className={cn(
+  const content = needsMuiFallback ? (
+    <LabeledToggleMuiFallback
+      isOpen={isOpen}
+      disabled={disabled}
+      showExpandIcon={showExpandIcon}
+      className={className}
+      nodrag={nodrag}
+      sx={sx}
+      onClick={disabled ? undefined : handleToggle}
+      onKeyDown={disabled ? undefined : handleKeyDown}
+    >
+      {inner}
+    </LabeledToggleMuiFallback>
+  ) : (
+    <div
+      className={joinClassNames(
+        "nt-labeled-toggle",
+        isOpen && "nt-labeled-toggle--open",
+        disabled && "nt-labeled-toggle--disabled",
         "labeled-toggle",
         isOpen && "open",
         disabled && "disabled",
         nodrag && editorClassNames.nodrag,
         className
       )}
-      sx={containerSx}
       role="button"
       tabIndex={disabled ? -1 : 0}
       aria-disabled={disabled || undefined}
@@ -246,17 +267,8 @@ const LabeledToggleInternal: React.FC<LabeledToggleProps> = ({
       onClick={disabled ? undefined : handleToggle}
       onKeyDown={disabled ? undefined : handleKeyDown}
     >
-      {expandIconNode}
-      {iconNode}
-      <Text
-        component="span"
-        size="small"
-        className="labeled-toggle-label"
-        sx={{ m: 0, lineHeight: 1.35, color: "inherit" }}
-      >
-        {labelText}
-      </Text>
-    </Box>
+      {inner}
+    </div>
   );
 
   if (showTooltip && labelText) {

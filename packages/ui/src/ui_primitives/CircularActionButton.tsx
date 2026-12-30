@@ -3,34 +3,15 @@
  *
  * A circular action button with consistent styling for primary actions.
  * Combines icon, loading state, and circular background with hover effects.
- * Commonly used for floating actions, primary workflow actions, and quick access buttons.
+ * Renders a semantic `<button>` styled via `@layer nt.components` on the fast
+ * path and falls back to MUI `IconButton` when `sx` or an Emotion `css-*`
+ * className is passed.
  *
  * @example
- * // Simple action button
  * <CircularActionButton
  *   icon={<PlayArrowIcon />}
  *   onClick={handleRun}
  *   tooltip="Run workflow"
- * />
- *
- * @example
- * // With loading state
- * <CircularActionButton
- *   icon={<SaveIcon />}
- *   onClick={handleSave}
- *   tooltip="Save"
- *   isLoading={isSaving}
- * />
- *
- * @example
- * // Fixed positioned button (like scroll to bottom)
- * <CircularActionButton
- *   icon={<ArrowDownwardIcon />}
- *   onClick={scrollToBottom}
- *   position="fixed"
- *   bottom={120}
- *   left="50%"
- *   transform="translateX(-50%)"
  * />
  */
 
@@ -46,6 +27,7 @@ import {
 import { editorClassNames, cn } from "../editor_ui/editorUtils.js";
 import { MOTION } from "./tokens.js";
 import { isObjectLike, isString } from "../utils/typePredicates.js";
+import { hasEmotionClassName, type CssVarStyle } from "./Box.js";
 
 export interface CircularActionButtonProps {
   /**
@@ -184,11 +166,44 @@ export interface CircularActionButtonProps {
   tabIndex?: number;
 }
 
+const TOKEN_COLOR_MAP: Readonly<Record<string, string>> = {
+  primary: "var(--nt-color-primary)",
+  "primary.main": "var(--nt-color-primary)",
+  "primary.light": "color-mix(in srgb, var(--nt-color-primary) 75%, var(--nt-color-text))",
+  "primary.dark": "color-mix(in srgb, var(--nt-color-primary) 80%, var(--nt-color-bg))",
+  secondary: "var(--nt-color-secondary)",
+  "secondary.main": "var(--nt-color-secondary)",
+  error: "var(--nt-color-error)",
+  "error.main": "var(--nt-color-error)",
+  warning: "var(--nt-color-warning)",
+  "warning.main": "var(--nt-color-warning)",
+  success: "var(--nt-color-success)",
+  "success.main": "var(--nt-color-success)",
+  info: "var(--nt-color-info)",
+  "info.main": "var(--nt-color-info)",
+  "text.primary": "var(--nt-color-text)",
+  "text.secondary": "var(--nt-color-text-secondary)",
+  "background.default": "var(--nt-color-bg)",
+  "background.paper": "var(--nt-color-surface)"
+};
+
+const PALETTE_PATH_PATTERN = /^[a-z][a-z0-9]*\.[a-z0-9_]+$/i;
+
+const resolveTokenColor = (colorKey: string): string => {
+  const mapped = TOKEN_COLOR_MAP[colorKey];
+  if (mapped !== undefined) {
+    return mapped;
+  }
+  if (PALETTE_PATH_PATTERN.test(colorKey)) {
+    const [group, variant] = colorKey.split(".");
+    return `var(--palette-${group}-${variant})`;
+  }
+  return colorKey;
+};
+
 /**
  * Resolves a `"group.variant"` palette path, or a top-level palette color's
- * `main`. MUI's `Palette` carries no index signature, so the dynamic key a
- * `color` prop names is matched against the palette's entries. An unresolvable
- * key comes back unchanged, which is how a literal CSS color passes through.
+ * `main` against MUI's theme vars palette (used only on MUI fallback).
  */
 const getThemeColor = (theme: Theme, colorKey: string): string => {
   const [group, variant] = colorKey.split(".");
@@ -206,143 +221,267 @@ const getThemeColor = (theme: Theme, colorKey: string): string => {
   return (isString(color) && color) || colorKey;
 };
 
-export const CircularActionButton = memo(
-  forwardRef<HTMLButtonElement, CircularActionButtonProps>(
-    (
-      {
-        icon,
-        onClick,
-        tooltip,
-        tooltipPlacement = "bottom",
-        size = 32,
-        iconSize,
-        isLoading = false,
-        loadingSize,
-        disabled = false,
-        backgroundColor = "primary",
-        hoverBackgroundColor,
-        color,
-        position = "relative",
-        top,
-        bottom,
-        left,
-        right,
-        transform,
-        zIndex,
-        opacity = 1,
-        isVisible = true,
-        nodrag = true,
-        className,
-        sx,
-        disableRipple = false,
-        tabIndex = 0,
-        ariaLabel
-      },
-      ref
-    ) => {
-      const theme = useTheme();
+const CircularActionButtonMuiFallback = forwardRef<
+  HTMLButtonElement,
+  CircularActionButtonProps
+>(
+  (
+    {
+      icon,
+      onClick,
+      tooltip,
+      tooltipPlacement = "bottom",
+      size = 32,
+      iconSize,
+      isLoading = false,
+      loadingSize,
+      disabled = false,
+      backgroundColor = "primary",
+      hoverBackgroundColor,
+      color,
+      position = "relative",
+      top,
+      bottom,
+      left,
+      right,
+      transform,
+      zIndex,
+      opacity = 1,
+      isVisible = true,
+      nodrag = true,
+      className,
+      sx,
+      disableRipple = false,
+      tabIndex = 0,
+      ariaLabel
+    },
+    ref
+  ) => {
+    const theme = useTheme();
 
-      const handleClick = useCallback(() => {
-        if (!isLoading && !disabled) {
-          onClick();
-        }
-      }, [onClick, isLoading, disabled]);
-
-      const finalIconSize = iconSize || size - 14;
-      const finalLoadingSize = loadingSize || size - 16;
-
-      const bgColor = getThemeColor(theme, backgroundColor);
-      const hoverBgColor = hoverBackgroundColor
-        ? getThemeColor(theme, hoverBackgroundColor)
-        : backgroundColor === "primary"
-          ? theme.vars.palette.primary.light
-          : theme.vars.palette.grey[400];
-      const iconColor = color
-        ? getThemeColor(theme, color)
-        : backgroundColor === "primary"
-          ? theme.vars.palette.common.black
-          : theme.vars.palette.grey[0];
-
-      const buttonStyles: SxProps<Theme> = {
-        width: `${size}px`,
-        height: `${size}px`,
-        padding: 0,
-        borderRadius: theme.rounded.circle,
-        backgroundColor: bgColor,
-        color: iconColor,
-        transition: MOTION.all,
-        position,
-        ...(top !== undefined && { top }),
-        ...(bottom !== undefined && { bottom }),
-        ...(left !== undefined && { left }),
-        ...(right !== undefined && { right }),
-        ...(transform && { transform }),
-        ...(zIndex !== undefined && { zIndex }),
-        opacity: isVisible ? opacity : 0,
-        pointerEvents: isVisible ? "auto" : "none",
-        "&:hover": {
-          backgroundColor: `${hoverBgColor} !important`
-        },
-        "&.disabled": {
-          opacity: 0.7,
-          cursor: "not-allowed"
-        },
-        "& svg": {
-          fontSize: `${finalIconSize}px`
-        },
-        "& .MuiCircularProgress-root": {
-          width: `${finalLoadingSize}px !important`,
-          height: `${finalLoadingSize}px !important`,
-          color: iconColor
-        },
-        ...sx
-      };
-
-      const displayContent = isLoading ? (
-        <LoadingSpinner inline size={finalLoadingSize} />
-      ) : (
-        icon
-      );
-
-      const label = ariaLabel || (isString(tooltip) ? tooltip : undefined);
-
-      const button = (
-        <IconButton
-          ref={ref}
-          tabIndex={tabIndex}
-          aria-label={label}
-          className={cn(
-            "circular-action-button",
-            nodrag && editorClassNames.nodrag,
-            (disabled || isLoading) && "disabled",
-            className
-          )}
-          onClick={handleClick}
-          disabled={disabled || isLoading}
-          size="small"
-          disableRipple={disableRipple}
-          sx={buttonStyles}
-        >
-          {displayContent}
-        </IconButton>
-      );
-
-      if (tooltip) {
-        return (
-          <Tooltip
-            title={tooltip}
-            enterDelay={TOOLTIP_ENTER_DELAY}
-            enterNextDelay={TOOLTIP_ENTER_NEXT_DELAY}
-            placement={tooltipPlacement}
-          >
-            <span>{button}</span>
-          </Tooltip>
-        );
+    const handleClick = useCallback(() => {
+      if (!isLoading && !disabled) {
+        onClick();
       }
+    }, [onClick, isLoading, disabled]);
 
-      return button;
+    const finalIconSize = iconSize || size - 14;
+    const finalLoadingSize = loadingSize || size - 16;
+
+    const bgColor = getThemeColor(theme, backgroundColor);
+    const hoverBgColor = hoverBackgroundColor
+      ? getThemeColor(theme, hoverBackgroundColor)
+      : backgroundColor === "primary"
+        ? theme.vars.palette.primary.light
+        : theme.vars.palette.grey[400];
+    const iconColor = color
+      ? getThemeColor(theme, color)
+      : backgroundColor === "primary"
+        ? theme.vars.palette.common.black
+        : theme.vars.palette.grey[0];
+
+    const buttonStyles: SxProps<Theme> = {
+      width: `${size}px`,
+      height: `${size}px`,
+      padding: 0,
+      borderRadius: theme.rounded.circle,
+      backgroundColor: bgColor,
+      color: iconColor,
+      transition: MOTION.all,
+      position,
+      ...(top !== undefined && { top }),
+      ...(bottom !== undefined && { bottom }),
+      ...(left !== undefined && { left }),
+      ...(right !== undefined && { right }),
+      ...(transform && { transform }),
+      ...(zIndex !== undefined && { zIndex }),
+      opacity: isVisible ? opacity : 0,
+      pointerEvents: isVisible ? "auto" : "none",
+      "&:hover": {
+        backgroundColor: `${hoverBgColor} !important`
+      },
+      "&.disabled": {
+        opacity: 0.7,
+        cursor: "not-allowed"
+      },
+      "& svg": {
+        fontSize: `${finalIconSize}px`
+      },
+      "& .MuiCircularProgress-root": {
+        width: `${finalLoadingSize}px !important`,
+        height: `${finalLoadingSize}px !important`,
+        color: iconColor
+      },
+      ...sx
+    };
+
+    const displayContent = isLoading ? (
+      <LoadingSpinner inline size={finalLoadingSize} />
+    ) : (
+      icon
+    );
+
+    const label = ariaLabel || (isString(tooltip) ? tooltip : undefined);
+
+    const button = (
+      <IconButton
+        ref={ref}
+        tabIndex={tabIndex}
+        aria-label={label}
+        className={cn(
+          "circular-action-button",
+          nodrag && editorClassNames.nodrag,
+          (disabled || isLoading) && "disabled",
+          className
+        )}
+        onClick={handleClick}
+        disabled={disabled || isLoading}
+        size="small"
+        disableRipple={disableRipple}
+        sx={buttonStyles}
+      >
+        {displayContent}
+      </IconButton>
+    );
+
+    if (tooltip) {
+      return (
+        <Tooltip
+          title={tooltip}
+          enterDelay={TOOLTIP_ENTER_DELAY}
+          enterNextDelay={TOOLTIP_ENTER_NEXT_DELAY}
+          placement={tooltipPlacement}
+        >
+          <span className="nt-action-icon-btn-wrap">{button}</span>
+        </Tooltip>
+      );
     }
-  )
+
+    return button;
+  }
+);
+
+CircularActionButtonMuiFallback.displayName = "CircularActionButtonMuiFallback";
+
+export const CircularActionButton = memo(
+  forwardRef<HTMLButtonElement, CircularActionButtonProps>((props, ref) => {
+    const {
+      icon,
+      onClick,
+      tooltip,
+      tooltipPlacement = "bottom",
+      size = 32,
+      iconSize,
+      isLoading = false,
+      loadingSize,
+      disabled = false,
+      backgroundColor = "primary",
+      hoverBackgroundColor,
+      color,
+      position = "relative",
+      top,
+      bottom,
+      left,
+      right,
+      transform,
+      zIndex,
+      opacity = 1,
+      isVisible = true,
+      nodrag = true,
+      className,
+      sx,
+      tabIndex = 0,
+      ariaLabel
+    } = props;
+
+    const handleClick = useCallback(() => {
+      if (!isLoading && !disabled) {
+        onClick();
+      }
+    }, [onClick, isLoading, disabled]);
+
+    if (sx !== undefined || hasEmotionClassName(className)) {
+      return <CircularActionButtonMuiFallback ref={ref} {...props} />;
+    }
+
+    const finalIconSize = iconSize || size - 14;
+    const finalLoadingSize = loadingSize || size - 16;
+
+    const bgColor = resolveTokenColor(backgroundColor);
+    const hoverBgColor = hoverBackgroundColor
+      ? resolveTokenColor(hoverBackgroundColor)
+      : backgroundColor === "primary"
+        ? "color-mix(in srgb, var(--nt-color-primary) 78%, var(--nt-color-text))"
+        : "var(--nt-color-text-secondary)";
+    const iconColor = color
+      ? resolveTokenColor(color)
+      : backgroundColor === "primary"
+        ? "var(--palette-common-black, var(--nt-color-bg))"
+        : "var(--nt-color-primary-contrast)";
+
+    const inlineStyle: CssVarStyle = {
+      width: `${size}px`,
+      height: `${size}px`,
+      position,
+      ...(top !== undefined && { top }),
+      ...(bottom !== undefined && { bottom }),
+      ...(left !== undefined && { left }),
+      ...(right !== undefined && { right }),
+      ...(transform !== undefined && { transform }),
+      ...(zIndex !== undefined && { zIndex }),
+      opacity: isVisible ? opacity : 0,
+      pointerEvents: isVisible ? "auto" : "none",
+      "--nt-icon-size": `${finalIconSize}px`,
+      "--nt-circular-bg": bgColor,
+      "--nt-circular-hover-bg": hoverBgColor,
+      "--nt-circular-color": iconColor
+    };
+
+    const displayContent = isLoading ? (
+      <LoadingSpinner inline size={finalLoadingSize} color="inherit" />
+    ) : (
+      icon
+    );
+
+    const label = ariaLabel || (isString(tooltip) ? tooltip : undefined);
+
+    const button = (
+      <button
+        ref={ref}
+        type="button"
+        tabIndex={tabIndex}
+        aria-label={label}
+        aria-busy={isLoading || undefined}
+        className={cn(
+          "nt-circular-action-btn",
+          "circular-action-button",
+          nodrag && editorClassNames.nodrag,
+          (disabled || isLoading) && "disabled",
+          className
+        )}
+        style={inlineStyle}
+        onClick={handleClick}
+        disabled={disabled || isLoading}
+      >
+        {displayContent}
+      </button>
+    );
+
+    if (tooltip) {
+      return (
+        <Tooltip
+          title={tooltip}
+          enterDelay={TOOLTIP_ENTER_DELAY}
+          enterNextDelay={TOOLTIP_ENTER_NEXT_DELAY}
+          placement={tooltipPlacement}
+        >
+          <span className="nt-action-icon-btn-wrap">{button}</span>
+        </Tooltip>
+      );
+    }
+
+    return button;
+  })
 );
 
 CircularActionButton.displayName = "CircularActionButton";

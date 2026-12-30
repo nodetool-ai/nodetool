@@ -1,65 +1,17 @@
-/** @jsxImportSource @emotion/react */
 /**
  * RunModelButton
  *
  * Bottom-right primary action used by ContentCardBody and editing-node
- * bodies. Pure presentational primitive — call sites provide `isRunning`
- * (typically derived from the workflow runner / status store) and
- * `onClick` (typically triggers a single-node run via the existing
- * runner API).
+ * bodies. Pure presentational primitive styled via `@layer nt.components`.
  *
  * For full-workflow run/stop controls, use `RunWorkflowButton` instead.
  */
 
-import { forwardRef, memo, useCallback, useMemo } from "react";
-import { css } from "@emotion/react";
+import { forwardRef, memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { PlayArrowIcon } from "../icons.js";
-import { Button } from "@mui/material";
 import { ButtonSpinner } from "./ButtonSpinner.js";
-import { BORDER_RADIUS, MOTION, shadowColor } from "./tokens.js";
-import { SPACING, getSpacingPx } from "./spacing.js";
-
-const styles = (theme: Theme) =>
-  css({
-    "&.run-model-button": {
-      textTransform: "none",
-      fontFamily: theme.fontFamily1,
-      fontSize: theme.fontSizeSmall,
-      fontWeight: 600,
-      letterSpacing: "0.01em",
-      color: theme.vars.palette.common.black,
-      backgroundColor: theme.vars.palette.primary.main,
-      borderRadius: BORDER_RADIUS.sm,
-      padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.lg)}`,
-      minWidth: 0,
-      gap: 6,
-      boxShadow: `0 1px 3px ${shadowColor(theme, 0.25)}`,
-      transition: `${MOTION.background}, ${MOTION.shadow}`,
-      "&:hover": {
-        backgroundColor: theme.vars.palette.primary.light,
-        boxShadow: `0 2px 6px ${shadowColor(theme, 0.35)}`
-      },
-      "&.Mui-disabled": {
-        opacity: 0.55,
-        color: theme.vars.palette.common.black,
-        backgroundColor: theme.vars.palette.primary.main
-      },
-      "&.running": {
-        backgroundColor: theme.vars.palette.primary.dark,
-        color: theme.vars.palette.common.white
-      },
-      "& .MuiButton-startIcon": {
-        margin: 0
-      },
-      "--nt-icon-size": "16px",
-      "& svg": {
-        fontSize: 16
-      }
-    }
-  });
+import { editorClassNames, cn } from "../editor_ui/editorUtils.js";
 
 export interface RunModelButtonProps {
   /** Label shown next to the icon */
@@ -77,30 +29,38 @@ const RunModelButtonInner = forwardRef<
   HTMLButtonElement,
   RunModelButtonProps
 >(({ label, isRunning = false, disabled = false, onClick, className }, ref) => {
-  const theme = useTheme();
   const { t } = useTranslation();
   const resolvedLabel = label ?? t("i18n-next95.runModelButton.label");
-  const cssStyles = useMemo(() => styles(theme), [theme]);
 
   const handleClick = useCallback(() => {
-    if (disabled || isRunning) {return;}
+    if (disabled || isRunning) {
+      return;
+    }
     onClick();
   }, [disabled, isRunning, onClick]);
 
   return (
-    <Button
+    <button
       ref={ref}
-      css={cssStyles}
-      className={`run-model-button nodrag ${isRunning ? "running" : ""} ${className ?? ""}`}
+      type="button"
+      className={cn(
+        "nt-run-model-btn",
+        isRunning && "nt-run-model-btn--running",
+        "run-model-button",
+        editorClassNames.nodrag,
+        isRunning && "running",
+        className
+      )}
       onClick={handleClick}
       disabled={disabled}
       aria-busy={isRunning || undefined}
-      startIcon={isRunning ? <ButtonSpinner /> : <PlayArrowIcon />}
       aria-label={resolvedLabel}
-      size="small"
     >
+      <span className="nt-run-model-btn-icon">
+        {isRunning ? <ButtonSpinner /> : <PlayArrowIcon />}
+      </span>
       {resolvedLabel}
-    </Button>
+    </button>
   );
 });
 

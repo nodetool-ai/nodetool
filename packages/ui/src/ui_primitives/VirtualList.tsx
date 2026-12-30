@@ -1,23 +1,26 @@
 /**
  * VirtualList Component
  *
- * The TanStack `useVirtualizer` scaffold every long list in the app was
- * hand-rolling: a themed scroll container, a spacer sized to
- * `getTotalSize()`, and absolutely-positioned rows offset with
- * `transform: translateY(start)`.
- *
- * The list owns the scroll element and the row positioning. Everything a
- * call site still needs — measuring after row sizes change, scrolling a row
- * into view, reading scroll position — is reachable through the ref handle.
+ * The TanStack `useVirtualizer` scaffold every long list in the app shares:
+ * a themed Base UI `ScrollArea`, a spacer sized to `getTotalSize()`, and
+ * absolutely-positioned rows offset with `transform: translateY(start)`.
  */
 
-import React, { forwardRef, memo, useCallback, useImperativeHandle, useMemo, useRef } from "react";
+import React, {
+  forwardRef,
+  memo,
+  useCallback,
+  useImperativeHandle,
+  useMemo,
+  useRef
+} from "react";
 import type { SxProps, Theme } from "@mui/material/styles";
-import { useTheme } from "@mui/material/styles";
 import { useVirtualizer } from "@tanstack/react-virtual";
-
+import { joinClassNames } from "./Box.js";
 import { ScrollArea } from "./ScrollArea.js";
-import { scrollbarStyles } from "./tokens.js";
+
+/** Default overscan count matching ThemeNodetool.virtualScroll.overscan.normal. */
+const DEFAULT_OVERSCAN = 25;
 
 export type VirtualListAlign = "start" | "center" | "end" | "auto";
 
@@ -37,7 +40,7 @@ export interface VirtualListProps<T> {
   estimateSize: number | ((index: number) => number);
   /** Stable key per row. Defaults to the index. */
   getItemKey?: (item: T, index: number) => string | number;
-  /** Rows rendered outside the viewport. Defaults to `theme.virtualScroll.overscan.normal`. */
+  /** Rows rendered outside the viewport. Defaults to 25. */
   overscan?: number;
   /** Row content. The wrapper div and its positioning belong to the list. */
   renderItem: (item: T, index: number) => React.ReactNode;
@@ -59,17 +62,12 @@ export interface VirtualListProps<T> {
   style?: React.CSSProperties;
 }
 
-const SPACER_BASE_STYLE: React.CSSProperties = {
-  width: "100%",
-  position: "relative"
-};
-
 function VirtualListInner<T>(
   {
     items,
     estimateSize,
     getItemKey,
-    overscan,
+    overscan = DEFAULT_OVERSCAN,
     renderItem,
     getItemProps,
     scrollToIndex,
@@ -84,7 +82,6 @@ function VirtualListInner<T>(
   }: VirtualListProps<T>,
   ref: React.Ref<VirtualListHandle>
 ) {
-  const theme = useTheme();
   const scrollRef = useRef<HTMLDivElement>(null);
 
   const sizeFor = useCallback(
@@ -104,7 +101,7 @@ function VirtualListInner<T>(
     count: items.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: sizeFor,
-    overscan: overscan ?? theme.virtualScroll.overscan.normal,
+    overscan,
     getItemKey: keyFor
   });
 
@@ -126,24 +123,20 @@ function VirtualListInner<T>(
     virtualizer.scrollToIndex(scrollToIndex, { align: scrollAlign });
   }, [scrollToIndex, scrollAlign, virtualizer]);
 
-  const containerSx = useMemo<SxProps<Theme>>(
-    () => ({ ...scrollbarStyles(theme), ...(sx as object) }),
-    [theme, sx]
-  );
-
   return (
     <ScrollArea
       ref={scrollRef}
       direction={direction}
-      className={className}
+      className={joinClassNames("nt-virtual-list", className)}
       style={style}
       onScroll={onScroll}
-      sx={containerSx}
+      sx={sx}
     >
       <div
         role={role}
         aria-label={ariaLabel}
-        style={{ ...SPACER_BASE_STYLE, height: virtualizer.getTotalSize() }}
+        className="nt-virtual-list__spacer"
+        style={{ height: virtualizer.getTotalSize() }}
       >
         {virtualizer.getVirtualItems().map((virtualItem) => {
           const item = items[virtualItem.index];
@@ -152,11 +145,8 @@ function VirtualListInner<T>(
             <div
               {...extra}
               key={virtualItem.key}
+              className={joinClassNames("nt-virtual-list__item", extra?.className)}
               style={{
-                position: "absolute",
-                top: 0,
-                left: 0,
-                width: "100%",
                 height: virtualItem.size,
                 transform: `translateY(${virtualItem.start}px)`,
                 ...extra?.style
@@ -171,16 +161,6 @@ function VirtualListInner<T>(
   );
 }
 
-/**
- * @example
- * <VirtualList
- *   items={rows}
- *   estimateSize={36}
- *   getItemKey={(row) => row.id}
- *   ariaLabel="Log messages"
- *   renderItem={(row) => <LogRow row={row} />}
- * />
- */
 export const VirtualList = memo(forwardRef(VirtualListInner)) as <T>(
   props: VirtualListProps<T> & { ref?: React.Ref<VirtualListHandle> }
 ) => React.ReactElement;

@@ -2,6 +2,9 @@
  * CloseButton
  *
  * A standardized close button for dialogs, panels, and popovers.
+ * Renders a semantic `<button>` styled via `@layer nt.components` on the fast
+ * path and falls back to MUI `IconButton` when `sx` or an Emotion `css-*`
+ * className is passed.
  *
  * @example
  * <CloseButton onClick={handleClose} />
@@ -15,6 +18,7 @@ import { useTheme, SxProps, Theme } from "@mui/material/styles";
 import { editorClassNames, cn } from "../editor_ui/editorUtils.js";
 import { Tooltip, tooltipWithShortcut } from "./Tooltip.js";
 import { iconButtonBoxSx } from "./ToolbarIconButton.js";
+import { hasEmotionClassName } from "./Box.js";
 
 export interface CloseButtonProps {
   /**
@@ -81,45 +85,44 @@ export interface CloseButtonProps {
   tabIndex?: number;
 }
 
-export const CloseButton = memo(
-  forwardRef<HTMLButtonElement, CloseButtonProps>(
-    (
-      {
-        onClick,
-        tooltip,
-        shortcut,
-        tooltipPlacement = "bottom",
-        buttonSize = "small",
-        iconVariant = "close",
-        nodrag = true,
-        disabled = false,
-        className,
-        sx,
-        tabIndex = 0
+const CloseButtonMuiFallback = forwardRef<HTMLButtonElement, CloseButtonProps>(
+  (
+    {
+      onClick,
+      tooltip,
+      shortcut,
+      tooltipPlacement = "bottom",
+      buttonSize = "small",
+      iconVariant = "close",
+      nodrag = true,
+      disabled = false,
+      className,
+      sx,
+      tabIndex = 0
+    },
+    ref
+  ) => {
+    const theme = useTheme();
+    const { t } = useTranslation();
+    const tooltipText = tooltip ?? t("i18n-next85.uiPrimitives.close");
+
+    const handleClick = useCallback(
+      (e: React.MouseEvent<HTMLButtonElement>) => {
+        e.stopPropagation();
+        onClick(e);
       },
-      ref
-    ) => {
-      const theme = useTheme();
-      const { t } = useTranslation();
-      const tooltipText = tooltip ?? t("i18n-next85.uiPrimitives.close");
+      [onClick]
+    );
 
-      const handleClick = useCallback(
-        (e: React.MouseEvent<HTMLButtonElement>) => {
-          e.stopPropagation();
-          onClick(e);
-        },
-        [onClick]
-      );
+    const Icon = iconVariant === "clear" ? ClearIcon : CloseOutlinedIcon;
+    const iconSize = buttonSize === "small" ? "sm" : buttonSize === "medium" ? "md" : "lg";
 
-      const Icon = iconVariant === "clear" ? ClearIcon : CloseOutlinedIcon;
-      const iconSize = buttonSize === "small" ? "sm" : buttonSize === "medium" ? "md" : "lg";
-
-      return (
-        <Tooltip
-          title={tooltipWithShortcut(tooltipText, shortcut)}
-          placement={tooltipPlacement}
-        >
-          <span style={{ display: "inline-flex" }}>
+    return (
+      <Tooltip
+        title={tooltipWithShortcut(tooltipText, shortcut)}
+        placement={tooltipPlacement}
+      >
+        <span className="nt-action-icon-btn-wrap">
           <IconButton
             ref={ref}
             tabIndex={tabIndex}
@@ -144,11 +147,75 @@ export const CloseButton = memo(
           >
             <Icon size={iconSize} />
           </IconButton>
-          </span>
-        </Tooltip>
-      );
+        </span>
+      </Tooltip>
+    );
+  }
+);
+
+CloseButtonMuiFallback.displayName = "CloseButtonMuiFallback";
+
+export const CloseButton = memo(
+  forwardRef<HTMLButtonElement, CloseButtonProps>((props, ref) => {
+    const {
+      onClick,
+      tooltip,
+      shortcut,
+      tooltipPlacement = "bottom",
+      buttonSize = "small",
+      iconVariant = "close",
+      nodrag = true,
+      disabled = false,
+      className,
+      sx,
+      tabIndex = 0
+    } = props;
+
+    const { t } = useTranslation();
+
+    const handleClick = useCallback(
+      (e: React.MouseEvent<HTMLButtonElement>) => {
+        e.stopPropagation();
+        onClick(e);
+      },
+      [onClick]
+    );
+
+    if (sx !== undefined || hasEmotionClassName(className)) {
+      return <CloseButtonMuiFallback ref={ref} {...props} />;
     }
-  )
+
+    const tooltipText = tooltip ?? t("i18n-next85.uiPrimitives.close");
+    const Icon = iconVariant === "clear" ? ClearIcon : CloseOutlinedIcon;
+    const iconSize = buttonSize === "small" ? "sm" : buttonSize === "medium" ? "md" : "lg";
+
+    return (
+      <Tooltip
+        title={tooltipWithShortcut(tooltipText, shortcut)}
+        placement={tooltipPlacement}
+      >
+        <span className="nt-action-icon-btn-wrap">
+          <button
+            ref={ref}
+            type="button"
+            tabIndex={disabled ? -1 : tabIndex}
+            aria-label={tooltipText}
+            className={cn(
+              "nt-action-icon-btn",
+              `nt-action-icon-btn--size-${buttonSize}`,
+              "close-button",
+              nodrag && editorClassNames.nodrag,
+              className
+            )}
+            onClick={handleClick}
+            disabled={disabled}
+          >
+            <Icon size={iconSize} />
+          </button>
+        </span>
+      </Tooltip>
+    );
+  })
 );
 
 CloseButton.displayName = "CloseButton";

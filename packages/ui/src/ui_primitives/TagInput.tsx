@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * TagInput Component
  *
@@ -6,106 +5,22 @@
  * Users can add tags by typing and pressing Enter, and remove tags by clicking
  * the delete button or pressing Backspace.
  *
- * Features:
- * - Add tags via Enter key or button click
- * - Remove tags via click, Backspace/Delete keys
- * - Duplicate tag prevention
- * - Optional tag validation
- * - Full keyboard navigation
- * - Accessible with proper ARIA labels
- *
- * @example
- * <TagInput
- *   tags={tags}
- *   onTagsChange={setTags}
- *   placeholder="Add a tag..."
- *   label="Tags"
- * />
+ * Semantic HTML + Wave 6A `Chip` & `Tooltip` + `@layer nt.components` CSS.
  */
 
-import React, { memo, useCallback, useRef, useState, useEffect, KeyboardEvent } from "react";
+import React, {
+  memo,
+  useCallback,
+  useRef,
+  useState,
+  useEffect,
+  type KeyboardEvent
+} from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import {
-  Box,
-  Chip,
-  IconButton,
-  Typography,
-} from "@mui/material";
 import { AddOutlinedIcon, CloseOutlinedIcon } from "../icons.js";
-import { CONTROL, MOTION } from "./tokens.js";
+import { Chip } from "./Chip.js";
 import { Tooltip } from "./Tooltip.js";
-
-const styles = (theme: Theme) =>
-  css({
-    display: "flex",
-    flexDirection: "column",
-    gap: theme.spacing(1),
-    ".tag-input-container": {
-      display: "flex",
-      flexWrap: "wrap",
-      alignItems: "center",
-      gap: theme.spacing(1),
-      padding: theme.spacing(1),
-      minHeight: `${CONTROL.height.xl}px`,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      borderRadius: theme.shape.borderRadius,
-      backgroundColor: theme.vars.palette.background.paper,
-      transition: `${MOTION.border}, ${MOTION.shadow}`,
-      "&:focus-within": {
-        borderColor: theme.vars.palette.primary.main,
-        boxShadow: `0 0 0 2px ${theme.vars.palette.primary.main}33`,
-      },
-      "&:hover": {
-        borderColor: theme.vars.palette.action.hover,
-      },
-    },
-    ".tag-input-container-disabled": {
-      backgroundColor: theme.vars.palette.action.disabledBackground,
-      borderColor: theme.vars.palette.action.disabled,
-      cursor: "not-allowed",
-    },
-    ".tag-input-container-error": {
-      borderColor: theme.vars.palette.error.main,
-      "&:focus-within": {
-        boxShadow: `0 0 0 2px ${theme.vars.palette.error.main}33`,
-      },
-    },
-    ".tag-chip": {
-      transition: MOTION.all,
-      "&:hover": {
-        transform: "scale(1.02)",
-      },
-    },
-    ".tag-input": {
-      flex: 1,
-      minWidth: "120px",
-      border: "none",
-      outline: "none",
-      background: "transparent",
-      fontSize: "var(--fontSizeNormal)",
-      color: theme.vars.palette.text.primary,
-      "&::placeholder": {
-        color: theme.vars.palette.text.secondary,
-      },
-    },
-    ".tag-input-disabled": {
-      cursor: "not-allowed",
-    },
-    ".add-button": {
-      flexShrink: 0,
-    },
-    ".helper-text": {
-      fontSize: "var(--fontSizeSmall)",
-      color: theme.vars.palette.text.secondary,
-      marginTop: theme.spacing(0.5),
-    },
-    ".helper-text-error": {
-      color: theme.vars.palette.error.main,
-    },
-  });
+import { cn } from "../editor_ui/editorUtils.js";
 
 export type TagValidationResult = {
   valid: boolean;
@@ -139,231 +54,255 @@ export interface TagInputProps {
   className?: string;
 }
 
-export const TagInput: React.FC<TagInputProps> = memo(
-  function TagInput({
-    tags,
-    onTagsChange,
-    placeholder,
-    label,
-    allowDuplicates = false,
-    maxTags,
-    validateTag,
-    disabled = false,
-    error = false,
-    helperText,
-    chipSize = "small",
-    className,
-  }) {
-    const theme = useTheme();
-    const { t } = useTranslation();
-    const [inputValue, setInputValue] = useState("");
-    const [validationError, setValidationError] = useState<string>("");
-    const inputRef = useRef<HTMLInputElement>(null);
-    const containerRef = useRef<HTMLDivElement>(null);
+export const TagInput: React.FC<TagInputProps> = memo(function TagInput({
+  tags,
+  onTagsChange,
+  placeholder,
+  label,
+  allowDuplicates = false,
+  maxTags,
+  validateTag,
+  disabled = false,
+  error = false,
+  helperText,
+  chipSize = "small",
+  className
+}) {
+  const { t } = useTranslation();
+  const [inputValue, setInputValue] = useState("");
+  const [validationError, setValidationError] = useState<string>("");
+  const inputRef = useRef<HTMLInputElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
 
-    // Clear validation error when input changes
-    useEffect(() => {
-      if (inputValue.trim() === "") {
+  // Clear validation error when input changes
+  useEffect(() => {
+    if (inputValue.trim() === "") {
+      setValidationError("");
+    }
+  }, [inputValue]);
+
+  // Focus input on mount if container somehow received focus
+  useEffect(() => {
+    if (
+      !disabled &&
+      inputRef.current &&
+      document.activeElement === containerRef.current
+    ) {
+      inputRef.current.focus();
+    }
+  }, [disabled]);
+
+  const validateAndAddTag = useCallback(
+    (tag: string): boolean => {
+      const trimmedTag = tag.trim();
+
+      if (trimmedTag === "") {
+        setValidationError(t("i18n-next86.tagInput.errors.empty"));
+        return false;
+      }
+
+      if (!allowDuplicates && tags.includes(trimmedTag)) {
+        setValidationError(t("i18n-next86.tagInput.errors.duplicate"));
+        return false;
+      }
+
+      if (maxTags !== undefined && tags.length >= maxTags) {
+        setValidationError(
+          t("i18n-next86.tagInput.errors.maxTags", { count: maxTags })
+        );
+        return false;
+      }
+
+      if (validateTag) {
+        const result = validateTag(trimmedTag);
+        if (!result.valid) {
+          setValidationError(
+            result.errorMessage || t("i18n-next86.tagInput.errors.invalid")
+          );
+          return false;
+        }
+      }
+
+      return true;
+    },
+    [tags, allowDuplicates, maxTags, validateTag, t]
+  );
+
+  const addTag = useCallback(
+    (tag: string) => {
+      if (disabled) {
+        return;
+      }
+
+      if (validateAndAddTag(tag)) {
+        const trimmedTag = tag.trim();
+        onTagsChange([...tags, trimmedTag]);
+        setInputValue("");
         setValidationError("");
       }
-    }, [inputValue]);
+    },
+    [disabled, tags, onTagsChange, validateAndAddTag]
+  );
 
-    // Focus input on mount if not disabled
-    useEffect(() => {
-      if (!disabled && inputRef.current && document.activeElement === containerRef.current) {
-        inputRef.current.focus();
+  const removeTag = useCallback(
+    (indexToRemove: number) => {
+      if (disabled) {
+        return;
       }
-    }, [disabled]);
+      onTagsChange(tags.filter((_, index) => index !== indexToRemove));
+    },
+    [disabled, tags, onTagsChange]
+  );
 
-    const validateAndAddTag = useCallback(
-      (tag: string): boolean => {
-        const trimmedTag = tag.trim();
+  const handleInputChange = useCallback(
+    (event: React.ChangeEvent<HTMLInputElement>) => {
+      setInputValue(event.target.value);
+    },
+    []
+  );
 
-        if (trimmedTag === "") {
-          setValidationError(t("i18n-next86.tagInput.errors.empty"));
-          return false;
-        }
-
-        if (!allowDuplicates && tags.includes(trimmedTag)) {
-          setValidationError(t("i18n-next86.tagInput.errors.duplicate"));
-          return false;
-        }
-
-        if (maxTags !== undefined && tags.length >= maxTags) {
-          setValidationError(t("i18n-next86.tagInput.errors.maxTags", { count: maxTags }));
-          return false;
-        }
-
-        if (validateTag) {
-          const result = validateTag(trimmedTag);
-          if (!result.valid) {
-            setValidationError(result.errorMessage || t("i18n-next86.tagInput.errors.invalid"));
-            return false;
+  const handleInputKeyDown = useCallback(
+    (event: KeyboardEvent<HTMLInputElement>) => {
+      switch (event.key) {
+        case "Enter":
+          event.preventDefault();
+          if (inputValue.trim()) {
+            addTag(inputValue);
           }
-        }
-
-        return true;
-      },
-      [tags, allowDuplicates, maxTags, validateTag, t]
-    );
-
-    const addTag = useCallback(
-      (tag: string) => {
-        if (disabled) {
-          return;
-        }
-
-        if (validateAndAddTag(tag)) {
-          const trimmedTag = tag.trim();
-          onTagsChange([...tags, trimmedTag]);
+          break;
+        case "Backspace":
+          if (inputValue === "" && tags.length > 0) {
+            event.preventDefault();
+            removeTag(tags.length - 1);
+          }
+          break;
+        case "Escape":
           setInputValue("");
           setValidationError("");
-        }
-      },
-      [disabled, tags, onTagsChange, validateAndAddTag]
-    );
-
-    const removeTag = useCallback(
-      (indexToRemove: number) => {
-        if (disabled) {
-          return;
-        }
-        onTagsChange(tags.filter((_, index) => index !== indexToRemove));
-      },
-      [disabled, tags, onTagsChange]
-    );
-
-    const handleInputChange = useCallback((event: React.ChangeEvent<HTMLInputElement>) => {
-      setInputValue(event.target.value);
-    }, []);
-
-    const handleInputKeyDown = useCallback(
-      (event: KeyboardEvent<HTMLInputElement>) => {
-        switch (event.key) {
-          case "Enter":
-            event.preventDefault();
-            if (inputValue.trim()) {
-              addTag(inputValue);
-            }
-            break;
-          case "Backspace":
-            if (inputValue === "" && tags.length > 0) {
-              event.preventDefault();
-              removeTag(tags.length - 1);
-            }
-            break;
-          case "Escape":
-            setInputValue("");
-            setValidationError("");
-            break;
-        }
-      },
-      [inputValue, tags, addTag, removeTag]
-    );
-
-    const handleAddButtonClick = useCallback(() => {
-      if (inputValue.trim()) {
-        addTag(inputValue);
+          break;
       }
-    }, [inputValue, addTag]);
+    },
+    [inputValue, tags, addTag, removeTag]
+  );
 
-    const handleContainerClick = useCallback(() => {
-      if (!disabled && inputRef.current) {
-        inputRef.current.focus();
-      }
-    }, [disabled]);
+  const handleAddButtonClick = useCallback(() => {
+    if (inputValue.trim()) {
+      addTag(inputValue);
+    }
+  }, [inputValue, addTag]);
 
-    const isMaxReached = maxTags !== undefined && tags.length >= maxTags;
-    const hasError = error || Boolean(validationError);
-    const displayHelperText = validationError || helperText;
-    const inputPlaceholder = placeholder ?? t("i18n-next86.tagInput.placeholder");
+  const handleContainerClick = useCallback(() => {
+    if (!disabled && inputRef.current) {
+      inputRef.current.focus();
+    }
+  }, [disabled]);
 
-    return (
-      <Box css={styles(theme)} className={`tag-input-root ${className || ""}`}>
-        {label && (
-          <Typography
-            variant="body2"
-            component="label"
-            sx={{
-              fontWeight: 500,
-              color: hasError ? "error.main" : "text.primary",
-            }}
-          >
-            {label}
-          </Typography>
-        )}
-        <Box
-          ref={containerRef}
-          className={`tag-input-container ${disabled ? "tag-input-container-disabled" : ""} ${
-            hasError ? "tag-input-container-error" : ""
-          }`}
-          onClick={handleContainerClick}
-          role="combobox"
-          aria-expanded={false}
-          aria-haspopup="listbox"
-          aria-label={label || t("i18n-next86.tagInput.label")}
-          aria-disabled={disabled}
-          aria-describedby={displayHelperText ? `${label || "tag"}-helper-text` : undefined}
-        >
-          {tags.map((tag, index) => (
-            <Chip
-              key={`${tag}-${index}`}
-              label={tag}
-              size={chipSize}
-              onDelete={() => removeTag(index)}
-              deleteIcon={<CloseOutlinedIcon size="sm" />}
-              disabled={disabled}
-              className="tag-chip"
-              aria-label={t("i18n-next86.tagInput.removeTag", { tag })}
-              tabIndex={-1}
-            />
-          ))}
-          <input
-            ref={inputRef}
-            type="text"
-            className={`tag-input ${disabled ? "tag-input-disabled" : ""}`}
-            value={inputValue}
-            onChange={handleInputChange}
-            onKeyDown={handleInputKeyDown}
-            placeholder={tags.length === 0 ? inputPlaceholder : ""}
-            disabled={disabled || isMaxReached}
-            aria-label={t("i18n-next86.tagInput.addNewTag")}
-            aria-invalid={hasError}
-            aria-describedby={displayHelperText ? `${label || "tag"}-helper-text` : undefined}
-          />
-          {!disabled && !isMaxReached && inputValue.trim() && (
-            <Tooltip title={t("i18n-next86.tagInput.addTag")}>
-              <IconButton
-                className="add-button"
-                size="small"
-                onClick={handleAddButtonClick}
-                aria-label={t("i18n-next86.tagInput.addTag")}
-              >
-                <AddOutlinedIcon size="sm" />
-              </IconButton>
-            </Tooltip>
+  const isMaxReached = maxTags !== undefined && tags.length >= maxTags;
+  const hasError = error || Boolean(validationError);
+  const displayHelperText = validationError || helperText;
+  const inputPlaceholder = placeholder ?? t("i18n-next86.tagInput.placeholder");
+  const helperId = `${label || "tag"}-helper-text`;
+
+  return (
+    <div
+      data-nt-part="root"
+      className={cn("nt-tag-input-root tag-input-root", className)}
+    >
+      {label && (
+        <label
+          className={cn(
+            "nt-tag-input-label",
+            hasError && "nt-tag-input-label--error"
           )}
-        </Box>
-        {displayHelperText && (
-          <Typography
-            id={`${label || "tag"}-helper-text`}
-            variant="caption"
-            className={`helper-text ${hasError ? "helper-text-error" : ""}`}
-            role="alert"
-            aria-live="polite"
-          >
-            {displayHelperText}
-          </Typography>
+        >
+          {label}
+        </label>
+      )}
+      <div
+        ref={containerRef}
+        data-nt-part="field"
+        className={cn(
+          "nt-tag-input-container tag-input-container",
+          disabled && "nt-tag-input-container--disabled tag-input-container-disabled",
+          hasError && "nt-tag-input-container--error tag-input-container-error"
         )}
-        {maxTags && (
-          <Typography variant="caption" className="helper-text">
-            {t("i18n-next86.tagInput.tagCount", { current: tags.length, max: maxTags })}
-          </Typography>
+        onClick={handleContainerClick}
+        role="combobox"
+        aria-expanded={false}
+        aria-haspopup="listbox"
+        aria-label={label || t("i18n-next86.tagInput.label")}
+        aria-disabled={disabled}
+        aria-describedby={displayHelperText ? helperId : undefined}
+      >
+        {tags.map((tag, index) => (
+          <Chip
+            key={`${tag}-${index}`}
+            label={tag}
+            size={chipSize}
+            variant="filled"
+            onDelete={() => removeTag(index)}
+            deleteIcon={<CloseOutlinedIcon size="sm" />}
+            disabled={disabled}
+            className="nt-tag-chip tag-chip"
+            aria-label={t("i18n-next86.tagInput.removeTag", { tag })}
+            tabIndex={-1}
+          />
+        ))}
+        <input
+          ref={inputRef}
+          type="text"
+          data-nt-part="input"
+          className={cn(
+            "nt-tag-input tag-input",
+            disabled && "nt-tag-input--disabled tag-input-disabled"
+          )}
+          value={inputValue}
+          onChange={handleInputChange}
+          onKeyDown={handleInputKeyDown}
+          placeholder={tags.length === 0 ? inputPlaceholder : ""}
+          disabled={disabled || isMaxReached}
+          aria-label={t("i18n-next86.tagInput.addNewTag")}
+          aria-invalid={hasError}
+          aria-describedby={displayHelperText ? helperId : undefined}
+        />
+        {!disabled && !isMaxReached && inputValue.trim() && (
+          <Tooltip title={t("i18n-next86.tagInput.addTag")}>
+            <button
+              type="button"
+              className="nt-tag-add-button add-button"
+              onClick={handleAddButtonClick}
+              aria-label={t("i18n-next86.tagInput.addTag")}
+            >
+              <AddOutlinedIcon size="sm" />
+            </button>
+          </Tooltip>
         )}
-      </Box>
-    );
-  }
-);
+      </div>
+      {displayHelperText && (
+        <span
+          id={helperId}
+          data-nt-part="helper"
+          className={cn(
+            "nt-tag-helper-text helper-text",
+            hasError && "nt-tag-helper-text--error helper-text-error"
+          )}
+          role="alert"
+          aria-live="polite"
+        >
+          {displayHelperText}
+        </span>
+      )}
+      {maxTags && (
+        <span className="nt-tag-helper-text helper-text">
+          {t("i18n-next86.tagInput.tagCount", {
+            current: tags.length,
+            max: maxTags
+          })}
+        </span>
+      )}
+    </div>
+  );
+});
 
 TagInput.displayName = "TagInput";
 

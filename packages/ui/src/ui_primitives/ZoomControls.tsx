@@ -1,41 +1,16 @@
-/** @jsxImportSource @emotion/react */
+/**
+ * ZoomControls
+ *
+ * Standardized zoom in / percentage / zoom out / reset control strip styled
+ * via `@layer nt.components`.
+ */
+
 import React, { useCallback, memo } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { IconButton, Box, Typography } from "@mui/material";
 import { Tooltip } from "./Tooltip.js";
 import { RestartAltIcon, ZoomInIcon, ZoomOutIcon } from "../icons.js";
 import { TOOLTIP_ENTER_DELAY } from "../tooltipDelays.js";
-import { CONTROL, MOTION } from "./tokens.js";
-
-const styles = (theme: Theme) =>
-  css({
-    display: "flex",
-    alignItems: "center",
-    gap: theme.spacing(0.5),
-    ".zoom-button": {
-      borderRadius: theme.rounded.lg,
-      backgroundColor: "transparent",
-      color: theme.vars.palette.text.secondary,
-      transition: MOTION.fast,
-      "&:hover": {
-        backgroundColor: theme.vars.palette.action.hover,
-        color: theme.vars.palette.text.primary
-      },
-      "&:disabled": {
-        color: theme.vars.palette.action.disabled
-      }
-    },
-    ".zoom-value": {
-      fontSize: "var(--fontSizeSmall)",
-      color: theme.vars.palette.text.secondary,
-      minWidth: `${CONTROL.height.xl}px`,
-      textAlign: "center",
-      fontFamily: "var(--fontFamily2)"
-    }
-  });
+import { editorClassNames, cn } from "../editor_ui/editorUtils.js";
 
 export interface ZoomControlsProps {
   /** Current zoom level (1 = 100%) */
@@ -75,7 +50,6 @@ export const ZoomControls: React.FC<ZoomControlsProps> = memo(({
   tooltipPlacement = "top",
   className
 }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
 
   const handleZoomIn = useCallback(() => {
@@ -92,57 +66,79 @@ export const ZoomControls: React.FC<ZoomControlsProps> = memo(({
 
   const zoomPercentage = Math.round(zoom * 100);
   const iconSize = buttonSize === "small" ? "sm" : "md";
-  const containerClassName = `nodrag zoom-controls${className ? ` ${className}` : ""}`;
 
   return (
-    <Box css={styles(theme)} className={containerClassName} role="group" aria-label={t("batch2_18.zoom.controls")}>
+    <div
+      className={cn(
+        "nt-zoom-controls",
+        editorClassNames.nodrag,
+        "zoom-controls",
+        className
+      )}
+      role="group"
+      aria-label={t("batch2_18.zoom.controls")}
+    >
       <Tooltip title={t("batch2_18.zoom.out")} placement={tooltipPlacement} enterDelay={TOOLTIP_ENTER_DELAY}>
-        <span>
-          <IconButton
-            className="zoom-button"
+        <span className="nt-action-icon-btn-wrap">
+          <button
+            type="button"
+            className={cn(
+              "nt-zoom-btn",
+              `nt-zoom-btn--size-${buttonSize}`,
+              "zoom-button"
+            )}
             onClick={handleZoomOut}
             disabled={zoom <= minZoom}
-            size={buttonSize}
             aria-label={t("batch2_18.zoom.out")}
           >
             <ZoomOutIcon size={iconSize} />
-          </IconButton>
+          </button>
         </span>
       </Tooltip>
 
       {showValue && (
-        <Typography className="zoom-value" component="span">
+        <span className="nt-zoom-value zoom-value">
           {zoomPercentage}%
-        </Typography>
+        </span>
       )}
 
       <Tooltip title={t("batch2_18.zoom.in")} placement={tooltipPlacement} enterDelay={TOOLTIP_ENTER_DELAY}>
-        <span>
-          <IconButton
-            className="zoom-button"
+        <span className="nt-action-icon-btn-wrap">
+          <button
+            type="button"
+            className={cn(
+              "nt-zoom-btn",
+              `nt-zoom-btn--size-${buttonSize}`,
+              "zoom-button"
+            )}
             onClick={handleZoomIn}
             disabled={zoom >= maxZoom}
-            size={buttonSize}
             aria-label={t("batch2_18.zoom.in")}
           >
             <ZoomInIcon size={iconSize} />
-          </IconButton>
+          </button>
         </span>
       </Tooltip>
 
       {showReset && (
         <Tooltip title={t("batch2_18.zoom.reset")} placement={tooltipPlacement} enterDelay={TOOLTIP_ENTER_DELAY}>
-          <IconButton
-            className="zoom-button"
-            onClick={handleReset}
-            size={buttonSize}
-            aria-label={t("batch2_18.zoom.reset")}
-          >
-            <RestartAltIcon size={iconSize} />
-          </IconButton>
+          <span className="nt-action-icon-btn-wrap">
+            <button
+              type="button"
+              className={cn(
+                "nt-zoom-btn",
+                `nt-zoom-btn--size-${buttonSize}`,
+                "zoom-button"
+              )}
+              onClick={handleReset}
+              aria-label={t("batch2_18.zoom.reset")}
+            >
+              <RestartAltIcon size={iconSize} />
+            </button>
+          </span>
         </Tooltip>
       )}
-    </Box>
+    </div>
   );
 });
 

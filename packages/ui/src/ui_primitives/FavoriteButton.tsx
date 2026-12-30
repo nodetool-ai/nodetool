@@ -1,10 +1,12 @@
-/** @jsxImportSource @emotion/react */
+/**
+ * FavoriteButton
+ *
+ * A standardized favorite/star/bookmark toggle icon button styled via
+ * `@layer nt.components`.
+ */
+
 import React, { useCallback, memo } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { IconButton } from "@mui/material";
 import { Tooltip } from "./Tooltip.js";
 import {
   BookmarkBorderIcon,
@@ -15,29 +17,7 @@ import {
   StarIcon
 } from "../icons.js";
 import { TOOLTIP_ENTER_DELAY } from "../tooltipDelays.js";
-import { MOTION } from "./tokens.js";
-
-const styles = (theme: Theme, isFavorite: boolean, variant: string) =>
-  css({
-    transition: MOTION.all,
-    color: isFavorite
-      ? variant === "star"
-        ? theme.vars.palette.warning.main
-        : variant === "heart"
-        ? theme.vars.palette.error.main
-        : theme.vars.palette.primary.main
-      : theme.vars.palette.text.secondary,
-    "&:hover": {
-      transform: "scale(1.1)",
-      color: isFavorite
-        ? variant === "star"
-          ? theme.vars.palette.warning.light
-          : variant === "heart"
-          ? theme.vars.palette.error.light
-          : theme.vars.palette.primary.light
-        : theme.vars.palette.text.primary
-    }
-  });
+import { editorClassNames, cn } from "../editor_ui/editorUtils.js";
 
 export interface FavoriteButtonProps {
   /** Whether the item is favorited */
@@ -71,7 +51,6 @@ export const FavoriteButton: React.FC<FavoriteButtonProps> = ({
   disabled = false,
   className
 }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
   const resolvedAddTooltip = addTooltip ?? t("i18n-next96.uiPrimitives.favoriteButton.add");
   const resolvedRemoveTooltip = removeTooltip ?? t("i18n-next96.uiPrimitives.favoriteButton.remove");
@@ -99,23 +78,29 @@ export const FavoriteButton: React.FC<FavoriteButtonProps> = ({
     }
   };
 
+  const label = isFavorite ? resolvedRemoveTooltip : resolvedAddTooltip;
+
   return (
-    <Tooltip
-      title={isFavorite ? resolvedRemoveTooltip : resolvedAddTooltip}
-      enterDelay={TOOLTIP_ENTER_DELAY}
-    >
-      <span>
-        <IconButton
-          className={`nodrag favorite-button ${className || ""}`}
-          css={styles(theme, isFavorite, variant)}
+    <Tooltip title={label} enterDelay={TOOLTIP_ENTER_DELAY}>
+      <span className="nt-action-icon-btn-wrap">
+        <button
+          type="button"
+          className={cn(
+            "nt-favorite-btn",
+            `nt-favorite-btn--size-${buttonSize}`,
+            `nt-favorite-btn--variant-${variant}`,
+            isFavorite && "nt-favorite-btn--active",
+            editorClassNames.nodrag,
+            "favorite-button",
+            className
+          )}
           onClick={handleClick}
           disabled={disabled}
-          size={buttonSize}
-          aria-label={isFavorite ? resolvedRemoveTooltip : resolvedAddTooltip}
+          aria-label={label}
           aria-pressed={isFavorite}
         >
           {getIcon()}
-        </IconButton>
+        </button>
       </span>
     </Tooltip>
   );

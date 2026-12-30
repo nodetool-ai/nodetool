@@ -1,34 +1,16 @@
-/** @jsxImportSource @emotion/react */
+/**
+ * ExternalLink
+ *
+ * Semantic external anchor primitive with `target="_blank"`,
+ * `rel="noopener noreferrer"`, optional trailing icon, and optional tooltip.
+ * Styled via `@layer nt.components`.
+ */
+
 import React, { memo } from "react";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { Tooltip } from "./Tooltip.js";
 import { LaunchIcon, NorthEastIcon, OpenInNewIcon } from "../icons.js";
 import { TOOLTIP_ENTER_DELAY } from "../tooltipDelays.js";
-import { MOTION } from "./tokens.js";
-
-const styles = (theme: Theme) =>
-  css({
-    color: theme.vars.palette.primary.main,
-    textDecoration: "none",
-    display: "inline-flex",
-    alignItems: "center",
-    gap: theme.spacing(0.5),
-    transition: `color ${MOTION.normal}`,
-    "&:hover": {
-      textDecoration: "underline",
-      color: theme.vars.palette.primary.light
-    },
-    "&:visited": {
-      color: theme.vars.palette.primary.dark
-    },
-    ".link-icon": {
-      fontSize: "inherit",
-      "--nt-icon-size": "inherit",
-      opacity: 0.8
-    }
-  });
+import { editorClassNames, cn } from "../editor_ui/editorUtils.js";
 
 export interface ExternalLinkProps {
   /** URL to link to */
@@ -53,15 +35,6 @@ const ExternalLinkInternal: React.FC<ExternalLinkProps> = ({
   tooltip,
   className
 }) => {
-  const theme = useTheme();
-
-  const fontSize =
-    size === "small"
-      ? theme.fontSizeSmaller
-      : size === "large"
-      ? theme.fontSizeNormal
-      : theme.fontSizeSmall;
-
   const getIcon = () => {
     switch (iconVariant) {
       case "open":
@@ -76,16 +49,18 @@ const ExternalLinkInternal: React.FC<ExternalLinkProps> = ({
     }
   };
 
-  const linkClassName = `external-link nodrag${className ? ` ${className}` : ""}`;
-
   const link = (
     <a
       href={href}
       target="_blank"
       rel="noopener noreferrer"
-      css={styles(theme)}
-      className={linkClassName}
-      style={{ fontSize }}
+      className={cn(
+        "nt-external-link",
+        `nt-external-link--size-${size}`,
+        "external-link",
+        editorClassNames.nodrag,
+        className
+      )}
     >
       <span>{children}</span>
       {getIcon()}

@@ -1,5 +1,4 @@
 import React, { memo } from "react";
-import { ListSubheader } from "@mui/material";
 import {
   ContextMenu,
   MenuItemPrimitive
@@ -48,7 +47,11 @@ function MediaOptionMenuInternal<T extends string | number>({
       transformOrigin={{ vertical: "bottom", horizontal: "center" }}
       minWidth={minWidth}
     >
-      {header && <ListSubheader>{header}</ListSubheader>}
+      {header && (
+        <div className="nt-menu-subheader" role="presentation">
+          {header}
+        </div>
+      )}
       {options.map((opt) => {
         const selected = opt.id === value;
         return (

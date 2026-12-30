@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * VideoPlayer
  *
@@ -14,14 +13,10 @@ import React, {
   memo,
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState
 } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import {
   FullscreenExitIcon,
   FullscreenIcon,
@@ -30,9 +25,7 @@ import {
   VolumeOffIcon,
   VolumeUpIcon
 } from "../icons.js";
-import { IconButton } from "@mui/material";
-import { BORDER_RADIUS, MOTION, reducedMotion } from "./tokens.js";
-import { SPACING, getSpacingPx } from "./spacing.js";
+import { joinClassNames } from "./Box.js";
 import type { ResolvedMediaUrl } from "../mediaUrl.js";
 
 interface FullscreenVideoElement extends HTMLVideoElement {
@@ -44,127 +37,11 @@ const SPEED_OPTIONS = [0.5, 1, 1.5, 2] as const;
 const CONTROLS_HIDE_DELAY_MS = 1800;
 
 const formatTime = (seconds: number): string => {
-  if (!isFinite(seconds) || seconds < 0) {return "0:00";}
+  if (!isFinite(seconds) || seconds < 0) { return "0:00"; }
   const m = Math.floor(seconds / 60);
   const s = Math.floor(seconds % 60);
   return `${m}:${s.toString().padStart(2, "0")}`;
 };
-
-const styles = (theme: Theme, controlsVisible: boolean) =>
-  css({
-    position: "relative",
-    width: "100%",
-    height: "100%",
-    backgroundColor: theme.vars.palette.common.black,
-    overflow: "hidden",
-    borderRadius: BORDER_RADIUS.sm,
-    video: {
-      display: "block",
-      width: "100%",
-      height: "100%",
-      objectFit: "contain"
-    },
-    ".controls": {
-      position: "absolute",
-      left: 0,
-      right: 0,
-      bottom: 0,
-      padding: `${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.md)}`,
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.md),
-      background:
-        `linear-gradient(to top, rgb(${theme.vars.palette.common.blackChannel} / 0.65), transparent)`,
-      color: theme.vars.palette.common.white,
-      opacity: controlsVisible ? 1 : 0,
-      transition: MOTION.opacity,
-      ...reducedMotion({ transition: MOTION.none }),
-      pointerEvents: controlsVisible ? "auto" : "none",
-      fontFamily: theme.fontFamily1,
-      fontSize: theme.fontSizeSmall
-    },
-    // A control that holds keyboard focus never fades out under it.
-    "&:focus-within .controls": {
-      opacity: 1,
-      pointerEvents: "auto"
-    },
-    ".play-button, .mute-button, .fullscreen-button": {
-      width: 28,
-      height: 28,
-      flexShrink: 0,
-      padding: 0,
-      "@media (pointer: coarse)": {
-        width: 40,
-        height: 40,
-        "--nt-icon-size": "24px",
-        "& svg": { fontSize: 24 }
-      },
-      color: theme.vars.palette.common.white,
-      "--nt-icon-size": "20px",
-      "& svg": { fontSize: 20 },
-      "&:hover": {
-        backgroundColor: `rgb(${theme.vars.palette.common.whiteChannel} / 0.14)`,
-        transition: MOTION.background,
-        ...reducedMotion({ transition: MOTION.none })
-      }
-    },
-    ".seek": {
-      flex: 1,
-      minWidth: 0,
-      height: 4,
-      appearance: "none",
-      background: `rgb(${theme.vars.palette.common.whiteChannel} / 0.25)`,
-      borderRadius: BORDER_RADIUS.xs,
-      cursor: "pointer",
-      "@media (pointer: coarse)": {
-        height: 6,
-        "&::-webkit-slider-thumb": { width: 16, height: 16 },
-        "&::-moz-range-thumb": { width: 16, height: 16 }
-      },
-      "&::-webkit-slider-thumb": {
-        appearance: "none",
-        width: 10,
-        height: 10,
-        borderRadius: BORDER_RADIUS.circle,
-        backgroundColor: theme.vars.palette.primary.main,
-        cursor: "pointer",
-        transition: MOTION.transform,
-        ...reducedMotion({ transition: MOTION.none })
-      },
-      "&::-moz-range-thumb": {
-        width: 10,
-        height: 10,
-        borderRadius: BORDER_RADIUS.circle,
-        backgroundColor: theme.vars.palette.primary.main,
-        border: "none",
-        cursor: "pointer",
-        transition: MOTION.transform,
-        ...reducedMotion({ transition: MOTION.none })
-      }
-    },
-    ".timestamp": {
-      fontVariantNumeric: "tabular-nums",
-      minWidth: 70,
-      textAlign: "right",
-      opacity: 0.9
-    },
-    ".speed-select": {
-      appearance: "none",
-      background: `rgb(${theme.vars.palette.common.whiteChannel} / 0.1)`,
-      color: theme.vars.palette.common.white,
-      border: `1px solid rgb(${theme.vars.palette.common.whiteChannel} / 0.2)`,
-      borderRadius: BORDER_RADIUS.sm,
-      padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.sm)}`,
-      fontSize: theme.fontSizeSmall,
-      fontFamily: theme.fontFamily1,
-      cursor: "pointer",
-      transition: MOTION.background,
-      ...reducedMotion({ transition: MOTION.none }),
-      "&:hover": {
-        background: `rgb(${theme.vars.palette.common.whiteChannel} / 0.18)`
-      }
-    }
-  });
 
 export interface VideoPlayerProps {
   /** A URL resolved by the host. */
@@ -232,7 +109,6 @@ const ResolvedVideoPlayer: React.FC<VideoPlayerProps> = ({
   elementRef,
   className
 }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
   const videoRef = useRef<FullscreenVideoElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -259,13 +135,13 @@ const ResolvedVideoPlayer: React.FC<VideoPlayerProps> = ({
 
   const handleToggleMute = useCallback(() => {
     const v = videoRef.current;
-    if (!v) {return;}
+    if (!v) { return; }
     v.muted = !v.muted;
     setIsMuted(v.muted);
   }, []);
 
   const scheduleHide = useCallback(() => {
-    if (hideTimerRef.current) {clearTimeout(hideTimerRef.current);}
+    if (hideTimerRef.current) { clearTimeout(hideTimerRef.current); }
     hideTimerRef.current = setTimeout(() => {
       setControlsVisible(false);
     }, CONTROLS_HIDE_DELAY_MS);
@@ -278,14 +154,14 @@ const ResolvedVideoPlayer: React.FC<VideoPlayerProps> = ({
 
   useEffect(
     () => () => {
-      if (hideTimerRef.current) {clearTimeout(hideTimerRef.current);}
+      if (hideTimerRef.current) { clearTimeout(hideTimerRef.current); }
     },
     []
   );
 
   const handleTogglePlay = useCallback(() => {
     const v = videoRef.current;
-    if (!v) {return;}
+    if (!v) { return; }
     if (v.paused) {
       void v.play();
     } else {
@@ -298,7 +174,7 @@ const ResolvedVideoPlayer: React.FC<VideoPlayerProps> = ({
 
   const parkAt = useCallback((seconds: number | undefined) => {
     const v = videoRef.current;
-    if (!v || seconds === undefined || !Number.isFinite(seconds)) {return;}
+    if (!v || seconds === undefined || !Number.isFinite(seconds)) { return; }
     v.currentTime = Math.max(0, seconds);
     setCurrentTime(v.currentTime);
   }, []);
@@ -309,23 +185,23 @@ const ResolvedVideoPlayer: React.FC<VideoPlayerProps> = ({
 
   const handleLoadedMetadata = useCallback(() => {
     if (videoRef.current) {
-      const duration = videoRef.current.duration;
-      setDuration(duration);
-      onDurationChange?.(duration);
+      const nextDuration = videoRef.current.duration;
+      setDuration(nextDuration);
+      onDurationChange?.(nextDuration);
       parkAt(seekToSeconds);
     }
   }, [onDurationChange, parkAt, seekToSeconds]);
 
   const handleVideoTimeUpdate = useCallback(() => {
     const v = videoRef.current;
-    if (!v) {return;}
+    if (!v) { return; }
     setCurrentTime(v.currentTime);
     onTimeUpdate?.(v.currentTime);
   }, [onTimeUpdate]);
 
   const handleSeek = useCallback((e: React.ChangeEvent<HTMLInputElement>) => {
     const v = videoRef.current;
-    if (!v) {return;}
+    if (!v) { return; }
     const newTime = Number(e.target.value);
     v.currentTime = newTime;
     setCurrentTime(newTime);
@@ -376,22 +252,23 @@ const ResolvedVideoPlayer: React.FC<VideoPlayerProps> = ({
     (e: React.ChangeEvent<HTMLSelectElement>) => {
       const newSpeed = Number(e.target.value);
       setSpeed(newSpeed);
-      if (videoRef.current) {videoRef.current.playbackRate = newSpeed;}
+      if (videoRef.current) { videoRef.current.playbackRate = newSpeed; }
     },
     []
   );
 
-  const cssStyles = useMemo(
-    () => styles(theme, controlsVisible),
-    [theme, controlsVisible]
-  );
   const playerLabel = label ?? t("i18n-next86.videoPlayer.label");
 
   return (
     <div
       ref={containerRef}
-      css={cssStyles}
-      className={`video-player ${className ?? ""}`}
+      className={joinClassNames(
+        "nt-video-player",
+        controlsVisible && "nt-video-player--controls-visible",
+        hoverControls && "nt-video-player--hover-controls",
+        "video-player",
+        className
+      )}
       onMouseMove={showControls}
       onMouseEnter={showControls}
       onMouseLeave={() => setControlsVisible(false)}
@@ -417,45 +294,32 @@ const ResolvedVideoPlayer: React.FC<VideoPlayerProps> = ({
         onClick={bare ? undefined : handleTogglePlay}
       />
       {prominentPlay && !bare && !isPlaying && (
-        <IconButton
+        <button
+          type="button"
+          className={joinClassNames(
+            "nt-video-player__prominent-play",
+            hoverControls && "nt-video-player__prominent-play--hover"
+          )}
           aria-label={t("i18n-next86.videoPlayer.playClip")}
           onClick={handleTogglePlay}
-          sx={[
-            {
-              position: "absolute",
-              top: "50%",
-              left: "50%",
-              transform: "translate(-50%, -50%)",
-              p: SPACING.md,
-              color: theme.vars.palette.common.white,
-              bgcolor: theme.vars.palette.common.black,
-              borderRadius: BORDER_RADIUS.circle,
-              "--nt-icon-size": "2em",
-              "& svg": { fontSize: "2em" }
-            },
-            hoverControls && {
-              opacity: controlsVisible ? 1 : 0,
-              transition: MOTION.opacity,
-              ...reducedMotion({ transition: MOTION.none }),
-              "&:focus-visible": { opacity: 1 },
-              // Touch devices cannot hover; keep the play action reachable.
-              "@media (pointer: coarse)": { opacity: 1 }
-            }
-          ]}
         >
           <PlayArrowIcon />
-        </IconButton>
+        </button>
       )}
       {!bare && (
         <div className="controls">
-          <IconButton
-            className="play-button"
-            size="small"
+          <button
+            type="button"
+            className="nt-video-player__btn play-button"
             onClick={handleTogglePlay}
-            aria-label={isPlaying ? t("i18n-next86.videoPlayer.pause") : t("i18n-next86.videoPlayer.play")}
+            aria-label={
+              isPlaying
+                ? t("i18n-next86.videoPlayer.pause")
+                : t("i18n-next86.videoPlayer.play")
+            }
           >
             {isPlaying ? <PauseIcon /> : <PlayArrowIcon />}
-          </IconButton>
+          </button>
           <input
             type="range"
             className="seek"
@@ -470,14 +334,18 @@ const ResolvedVideoPlayer: React.FC<VideoPlayerProps> = ({
             {formatTime(currentTime)} / {formatTime(duration)}
           </span>
           {compact ? (
-            <IconButton
-              className="mute-button"
-              size="small"
+            <button
+              type="button"
+              className="nt-video-player__btn mute-button"
               onClick={handleToggleMute}
-              aria-label={isMuted ? t("i18n-next86.videoPlayer.unmute") : t("i18n-next86.videoPlayer.mute")}
+              aria-label={
+                isMuted
+                  ? t("i18n-next86.videoPlayer.unmute")
+                  : t("i18n-next86.videoPlayer.mute")
+              }
             >
               {isMuted ? <VolumeOffIcon /> : <VolumeUpIcon />}
-            </IconButton>
+            </button>
           ) : (
             <select
               className="speed-select"
@@ -493,14 +361,18 @@ const ResolvedVideoPlayer: React.FC<VideoPlayerProps> = ({
             </select>
           )}
           {fullscreenAvailable && (
-            <IconButton
-              className="fullscreen-button"
-              size="small"
+            <button
+              type="button"
+              className="nt-video-player__btn fullscreen-button"
               onClick={handleToggleFullscreen}
-              aria-label={isFullscreen ? t("i18n-next86.videoPlayer.exitFullscreen") : t("i18n-next86.videoPlayer.enterFullscreen")}
+              aria-label={
+                isFullscreen
+                  ? t("i18n-next86.videoPlayer.exitFullscreen")
+                  : t("i18n-next86.videoPlayer.enterFullscreen")
+              }
             >
               {isFullscreen ? <FullscreenExitIcon /> : <FullscreenIcon />}
-            </IconButton>
+            </button>
           )}
         </div>
       )}

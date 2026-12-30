@@ -12,15 +12,10 @@
 
 import { forwardRef, useState, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
-import Alert from "@mui/material/Alert";
-import AlertTitle from "@mui/material/AlertTitle";
-import Box from "@mui/material/Box";
-import { FlexRow } from "./FlexRow.js";
-import { FlexColumn } from "./FlexColumn.js";
+import { AlertBanner, type AlertBannerProps } from "./AlertBanner.js";
 import { Caption } from "./Caption.js";
 import { EditorButton } from "../editor_ui/EditorButton.js";
-import { SPACING } from "./spacing.js";
-import { BORDER_RADIUS, TYPOGRAPHY } from "./tokens.js";
+import { joinClassNames } from "./Box.js";
 
 export interface ConflictBannerConflict {
   /** Stable id of the merge unit, used as the React key and in callbacks. */
@@ -41,24 +36,8 @@ export interface ConflictBannerProps {
   acceptLabel?: string;
   /** Label for the discard action. Defaults to "Discard". */
   discardLabel?: string;
-  sx?: object;
+  sx?: AlertBannerProps["sx"];
 }
-
-/** One conflict row: label, actions, and the optional external-value view. */
-const valuePaneSx = {
-  margin: 0,
-  p: SPACING.md,
-  flex: 1,
-  minWidth: 0,
-  maxHeight: 240,
-  overflow: "auto",
-  whiteSpace: "pre-wrap",
-  wordBreak: "break-word",
-  ...TYPOGRAPHY.mono.code,
-  borderRadius: BORDER_RADIUS.sm,
-  border: 1,
-  borderColor: "divider"
-} as const;
 
 function ConflictRow({
   conflict,
@@ -85,10 +64,10 @@ function ConflictRow({
       ? t("i18n-next88.conflictBanner.hideExternalValue")
       : t("i18n-next88.conflictBanner.viewExternalValue");
   return (
-    <FlexColumn gap={0.25}>
-      <FlexRow align="center" justify="space-between">
+    <div className="nt-conflict-banner__row">
+      <div className="nt-conflict-banner__row-header">
         <Caption noWrap>{conflict.label}</Caption>
-        <FlexRow gap={0.5} align="center">
+        <div className="nt-conflict-banner__actions">
           {hasDetail && (
             <EditorButton
               size="small"
@@ -103,39 +82,35 @@ function ConflictRow({
           <EditorButton size="small" onClick={() => onDiscard(conflict.unitId)}>
             {discardLabel}
           </EditorButton>
-        </FlexRow>
-      </FlexRow>
+        </div>
+      </div>
       {showDetail && hasDetail && (
-        <FlexRow gap={SPACING.md} align="stretch">
+        <div className="nt-conflict-banner__panes">
           {hasDraft && (
-            <FlexColumn gap={0.25} sx={{ flex: 1, minWidth: 0 }}>
+            <div className="nt-conflict-banner__pane nt-conflict-banner__pane--flex">
               <Caption>{t("i18n-next88.conflictBanner.yourEdit")}</Caption>
-              <Box component="pre" sx={valuePaneSx}>
-                {conflict.draftDetail}
-              </Box>
-            </FlexColumn>
+              <pre className="nt-conflict-banner__code">{conflict.draftDetail}</pre>
+            </div>
           )}
-          <FlexColumn gap={0.25} sx={{ flex: hasDraft ? 1 : undefined, minWidth: 0 }}>
-            {hasDraft && <Caption>{t("i18n-next88.conflictBanner.external")}</Caption>}
-            <Box component="pre" sx={valuePaneSx}>
-              {conflict.detail}
-            </Box>
-          </FlexColumn>
-        </FlexRow>
+          <div
+            className={joinClassNames(
+              "nt-conflict-banner__pane",
+              hasDraft && "nt-conflict-banner__pane--flex"
+            )}
+          >
+            {hasDraft && (
+              <Caption>{t("i18n-next88.conflictBanner.external")}</Caption>
+            )}
+            <pre className="nt-conflict-banner__code">{conflict.detail}</pre>
+          </div>
+        </div>
       )}
-    </FlexColumn>
+    </div>
   );
 }
 
 /**
  * ConflictBanner - lists the external values a dirty draft refused.
- *
- * @example
- * <ConflictBanner
- *   conflicts={[{ unitId: "shot-3", label: "Shot 3" }]}
- *   onAccept={(id) => acceptExternal(id)}
- *   onDiscard={(id) => keepDraft(id)}
- * />
  */
 export const ConflictBanner = forwardRef<HTMLDivElement, ConflictBannerProps>(
   (
@@ -148,9 +123,8 @@ export const ConflictBanner = forwardRef<HTMLDivElement, ConflictBannerProps>(
     const summary = t("i18n-next88.conflictBanner.summary", { count: conflicts.length });
 
     return (
-      <Alert ref={ref} severity="warning" sx={sx}>
-        <AlertTitle>{summary}</AlertTitle>
-        <FlexColumn gap={0.5}>
+      <AlertBanner ref={ref} severity="warning" title={summary} sx={sx}>
+        <div className="nt-conflict-banner__list">
           {conflicts.map((conflict) => (
             <ConflictRow
               key={conflict.unitId}
@@ -161,8 +135,8 @@ export const ConflictBanner = forwardRef<HTMLDivElement, ConflictBannerProps>(
               discardLabel={resolvedDiscardLabel}
             />
           ))}
-        </FlexColumn>
-      </Alert>
+        </div>
+      </AlertBanner>
     );
   }
 );

@@ -1,10 +1,11 @@
-/** @jsxImportSource @emotion/react */
+/**
+ * HelpButton
+ *
+ * A standardized help icon button styled via `@layer nt.components`.
+ */
+
 import React, { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { IconButton } from "@mui/material";
 import { Tooltip } from "./Tooltip.js";
 import {
   HelpIcon,
@@ -13,8 +14,7 @@ import {
   QuestionMarkIcon
 } from "../icons.js";
 import { TOOLTIP_ENTER_DELAY } from "../tooltipDelays.js";
-import { MOTION } from "./tokens.js";
-import { iconButtonBoxSx } from "./ToolbarIconButton.js";
+import { editorClassNames, cn } from "../editor_ui/editorUtils.js";
 
 export type HelpIconVariant = "help" | "helpOutline" | "question" | "liveHelp";
 
@@ -38,27 +38,6 @@ export interface HelpButtonProps {
   /** Tab index for keyboard navigation */
   tabIndex?: number;
 }
-
-const styles = (theme: Theme) => css`
-  .help-button {
-    color: ${theme.vars.palette.text.secondary};
-    transition: ${MOTION.all};
-    
-    &:hover {
-      color: ${theme.vars.palette.text.primary};
-      background-color: ${theme.vars.palette.action.hover};
-    }
-    
-    &.active {
-      color: ${theme.vars.palette.primary.main};
-      background-color: ${theme.vars.palette.action.selected};
-    }
-    
-    &.Mui-disabled {
-      color: ${theme.vars.palette.action.disabled};
-    }
-  }
-`;
 
 const getIcon = (variant: HelpIconVariant, fontSize: "small" | "medium" | "inherit") => {
   const size = fontSize === "medium" ? "md" : "sm";
@@ -86,7 +65,6 @@ export const HelpButton: React.FC<HelpButtonProps> = memo(({
   className,
   tabIndex = 0
 }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
   const tooltipText = tooltip ?? t("i18n-next85.uiPrimitives.help");
   const iconSize = size === "large" ? "medium" : "small";
@@ -98,32 +76,37 @@ export const HelpButton: React.FC<HelpButtonProps> = memo(({
     },
     [onClick]
   );
-  
+
   const button = (
-    <IconButton
-      className={`help-button nodrag ${active ? "active" : ""} ${className || ""}`}
-      size={size}
+    <button
+      type="button"
+      className={cn(
+        "nt-action-icon-btn",
+        `nt-action-icon-btn--size-${size}`,
+        active && "nt-action-icon-btn--active",
+        "help-button",
+        editorClassNames.nodrag,
+        active && "active",
+        className
+      )}
       onClick={handleClick}
       disabled={disabled}
       aria-label={tooltipText}
-      tabIndex={tabIndex}
-      sx={iconButtonBoxSx(size)}
+      tabIndex={disabled ? -1 : tabIndex}
     >
       {getIcon(iconVariant, iconSize)}
-    </IconButton>
+    </button>
   );
-  
+
   if (tooltipText) {
     return (
-      <span css={styles(theme)}>
-        <Tooltip title={tooltipText} enterDelay={TOOLTIP_ENTER_DELAY} placement={tooltipPlacement}>
-          <span>{button}</span>
-        </Tooltip>
-      </span>
+      <Tooltip title={tooltipText} enterDelay={TOOLTIP_ENTER_DELAY} placement={tooltipPlacement}>
+        <span className="nt-action-icon-btn-wrap">{button}</span>
+      </Tooltip>
     );
   }
 
-  return <span css={styles(theme)}>{button}</span>;
+  return button;
 });
 
 HelpButton.displayName = "HelpButton";

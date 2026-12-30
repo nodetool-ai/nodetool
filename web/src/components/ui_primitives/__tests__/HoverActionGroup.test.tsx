@@ -1,9 +1,22 @@
 import React from "react";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
 import { HoverActionGroup } from "../HoverActionGroup";
 import mockTheme from "../../../__mocks__/themeMock";
 import { firstElement } from "../../../test-utils/doubles";
+
+const actionButtonsCss = readFileSync(
+  resolve(__dirname, "../../../../../packages/ui/src/styles/actionButtons.css"),
+  "utf8"
+);
+
+const cssRuleBody = (css: string, selector: string): string => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`));
+  return match?.[1] ?? "";
+};
 
 /**
  * The group's own props, plus the `data-*` the pass-through test sets.
@@ -35,31 +48,41 @@ describe("HoverActionGroup", () => {
   it("starts hidden by default", () => {
     const { container } = renderGroup();
     const box = firstElement(container);
-    expect(box).toHaveStyle({ opacity: "0" });
+    expect(box).toHaveClass("nt-hover-action-group");
+    expect(box).not.toHaveClass("nt-hover-action-group--always-visible");
+    expect(cssRuleBody(actionButtonsCss, ".nt-hover-action-group")).toContain(
+      "opacity: 0"
+    );
   });
 
   it("is always visible when alwaysVisible is set", () => {
     const { container } = renderGroup({ alwaysVisible: true });
     const box = firstElement(container);
-    expect(box).toHaveStyle({ opacity: "1" });
+    expect(box).toHaveClass(
+      "nt-hover-action-group",
+      "nt-hover-action-group--always-visible"
+    );
+    expect(
+      cssRuleBody(actionButtonsCss, ".nt-hover-action-group--always-visible")
+    ).toContain("opacity: 1");
   });
 
   // A pointer without hover can never trigger the reveal, so the group must
   // opt out of hiding entirely there.
   it("reveals the actions where hover is unavailable", () => {
     renderGroup();
-    // Emotion inserts through the CSSOM, so the <style> tags read as empty.
-    const sheets = Array.from(document.styleSheets)
-      .flatMap((sheet) => Array.from(sheet.cssRules))
-      .map((rule) => rule.cssText)
-      .join("");
-    expect(sheets).toMatch(/@media \(hover: none\) \{[^}]*opacity: 1/);
+    expect(actionButtonsCss).toMatch(
+      /@media \(hover: none\)\s*\{\s*\.nt-hover-action-group\s*\{[^}]*opacity:\s*1/
+    );
   });
 
   it("applies configured transition duration", () => {
     const { container } = renderGroup({ transitionMs: 300 });
     const box = firstElement(container);
-    expect(box).toHaveStyle({ transition: "opacity 300ms ease" });
+    expect(box.style.getPropertyValue("--nt-hag-duration")).toBe("300ms");
+    expect(cssRuleBody(actionButtonsCss, ".nt-hover-action-group")).toContain(
+      "transition: opacity var(--nt-hag-duration, var(--nt-motion-medium)) ease"
+    );
   });
 
   it("passes through extra props", () => {

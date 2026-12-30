@@ -2,16 +2,19 @@
  * FormSection Component
  *
  * A titled group of form fields: an optional eyebrow group label above a
- * vertical stack with on-grid gaps. Replaces hand-rolled `.group-label` +
- * flex-column CSS (see StoryboardBoard's header fields).
+ * vertical stack with on-grid gaps.
  */
 
 import React, { forwardRef } from "react";
-import { Box } from "@mui/material";
-import { useTheme } from "@mui/material/styles";
+import { Box as MuiBox } from "@mui/material";
 import type { SxProps, Theme } from "@mui/material/styles";
+import {
+  type CssVarStyle,
+  hasEmotionClassName,
+  joinClassNames,
+  resolveSpacingModifier
+} from "./Box.js";
 import { SPACING, resolveSpacing, type SpacingValue } from "./spacing.js";
-import { EYEBROW } from "./tokens.js";
 
 export interface FormSectionProps {
   /** Optional uppercase group label above the body */
@@ -25,48 +28,46 @@ export interface FormSectionProps {
 
 /**
  * FormSection - A titled group of form fields
- *
- * @example
- * <FormSection label="Run settings">
- *   <SelectField label="Provider" ... />
- *   <TextInput label="Model" ... />
- * </FormSection>
  */
 export const FormSection = forwardRef<HTMLDivElement, FormSectionProps>(
   ({ label, gap = SPACING.lg, children, className, sx }, ref) => {
-    const theme = useTheme();
+    const gapMod = resolveSpacingModifier(resolveSpacing(gap));
+    const bodyStyle: CssVarStyle | undefined =
+      gapMod.custom !== undefined ? { "--nt-flex-gap": gapMod.custom } : undefined;
 
-    return (
-      <Box
-        ref={ref}
-        className={className}
-        // Compose caller sx as an array so the function form `(theme) =>
-        // ({...})` is honored — spreading `...sx` silently drops callbacks.
-        sx={[...(Array.isArray(sx) ? sx : [sx])]}
-      >
-        {label && (
-          // A group heading, not a <label>: there is no single control to
-          // reference, so a plain div avoids a dangling label association.
-          <Box
-            sx={{
-              ...EYEBROW,
-              color: theme.vars.palette.text.secondary,
-              marginBottom: theme.spacing(SPACING.md)
-            }}
-          >
-            {label}
-          </Box>
-        )}
-        <Box
-          sx={{
-            display: "flex",
-            flexDirection: "column",
-            gap: theme.spacing(resolveSpacing(gap))
-          }}
+    const inner = (
+      <>
+        {label && <div className="nt-form-section__label">{label}</div>}
+        <div
+          className={joinClassNames(
+            "nt-form-section__body",
+            gapMod.token
+              ? `nt-gap-${gapMod.token}`
+              : gapMod.custom !== undefined && "nt-gap-custom"
+          )}
+          style={bodyStyle}
         >
           {children}
-        </Box>
-      </Box>
+        </div>
+      </>
+    );
+
+    if (sx !== undefined || hasEmotionClassName(className)) {
+      return (
+        <MuiBox
+          ref={ref}
+          className={className}
+          sx={[...(Array.isArray(sx) ? sx : [sx])]}
+        >
+          {inner}
+        </MuiBox>
+      );
+    }
+
+    return (
+      <div ref={ref} className={joinClassNames("nt-form-section", className)}>
+        {inner}
+      </div>
     );
   }
 );

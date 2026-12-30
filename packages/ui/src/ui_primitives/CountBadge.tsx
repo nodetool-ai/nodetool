@@ -1,12 +1,10 @@
-/** @jsxImportSource @emotion/react */
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { Badge, BadgeProps } from "@mui/material";
-import { Box } from "./Box.js";
+import { Box as MuiBox, type BadgeProps } from "@mui/material";
 import type { BoxProps } from "./Box.js";
+import { hasEmotionClassName, joinClassNames } from "./Box.js";
 import { SPACING, getSpacingPx } from "./spacing.js";
-import { BORDER_RADIUS, MOTION } from "./tokens.js";
+import { BORDER_RADIUS } from "./tokens.js";
 import { Tooltip } from "./Tooltip.js";
 import { TOOLTIP_ENTER_DELAY } from "../tooltipDelays.js";
 
@@ -42,40 +40,6 @@ export interface CountBadgeProps {
   ariaLabel?: string;
 }
 
-const styles = (animate: boolean) => css`
-  .notification-badge {
-    .MuiBadge-badge {
-      font-size: var(--fontSizeSmaller);
-      font-weight: 600;
-      min-width: 18px;
-      height: 18px;
-      padding: 0 ${getSpacingPx(SPACING.xs)};
-      ${animate ? css`
-        transition: transform ${MOTION.normal}, opacity ${MOTION.normal};
-        
-        &.MuiBadge-invisible {
-          transform: scale(0);
-          opacity: 0;
-        }
-      ` : ""}
-    }
-    
-    &.small .MuiBadge-badge {
-      font-size: var(--fontSizeSmaller);
-      min-width: 16px;
-      height: 16px;
-      padding: 0 ${getSpacingPx(SPACING.micro)};
-    }
-    
-    &.dot .MuiBadge-badge {
-      min-width: 8px;
-      height: 8px;
-      padding: 0;
-      border-radius: 50%;
-    }
-  }
-`;
-
 const CountBadgeInternal: React.FC<CountBadgeProps> = ({
   count,
   max = 99,
@@ -92,6 +56,7 @@ const CountBadgeInternal: React.FC<CountBadgeProps> = ({
   ariaLabel
 }) => {
   const { t } = useTranslation();
+
   const getAriaLabel = () => {
     if (ariaLabel) {
       return ariaLabel;
@@ -99,89 +64,121 @@ const CountBadgeInternal: React.FC<CountBadgeProps> = ({
     if (tooltip) {
       return tooltip;
     }
-
-    // Provide a reasonable default for screen readers
     if (!showZero && count === 0) {
       return undefined;
     }
-
     if (dot) {
       return t("i18n-next92.countBadge.notificationNew", { count: 1 });
     }
-
     return count > max
       ? t("i18n-next92.countBadge.notificationMax", { max })
       : t("i18n-next92.countBadge.notificationNew", { count });
   };
-  
+
+  const formattedCount = dot ? null : count > max ? `${max}+` : count;
+
   if (children === undefined) {
     if (!showZero && count === 0) {
       return null;
     }
-    const side = getSpacingPx(
-      dot ? SPACING.md : size === "small" ? SPACING.xl : SPACING.xl + SPACING.xs
-    );
+    if (sx !== undefined || hasEmotionClassName(className)) {
+      const side = getSpacingPx(
+        dot ? SPACING.md : size === "small" ? SPACING.xl : SPACING.xl + SPACING.xs
+      );
+      return (
+        <MuiBox
+          component="span"
+          className={className}
+          role={ariaLabel ? "img" : undefined}
+          aria-label={ariaLabel}
+          aria-hidden={ariaLabel ? undefined : true}
+          sx={[
+            {
+              display: "inline-flex",
+              alignItems: "center",
+              justifyContent: "center",
+              boxSizing: "border-box",
+              minWidth: side,
+              height: side,
+              px: dot ? SPACING.none : SPACING.xs,
+              borderRadius: BORDER_RADIUS.pill,
+              bgcolor: `${color}.main`,
+              color: `${color}.contrastText`,
+              fontSize: "var(--fontSizeSmaller)",
+              fontWeight: 600,
+              lineHeight: 1,
+              flexShrink: 0
+            },
+            ...(Array.isArray(sx) ? sx : [sx])
+          ]}
+        >
+          {formattedCount}
+        </MuiBox>
+      );
+    }
+
     return (
-      <Box
-        component="span"
-        className={className}
+      <span
+        className={joinClassNames(
+          "nt-count-badge-pill",
+          `nt-count-badge--color-${color}`,
+          `nt-count-badge--${size}`,
+          dot && "nt-count-badge--dot",
+          className
+        )}
         role={ariaLabel ? "img" : undefined}
         aria-label={ariaLabel}
         aria-hidden={ariaLabel ? undefined : true}
-        sx={[
-          {
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            boxSizing: "border-box",
-            minWidth: side,
-            height: side,
-            px: dot ? SPACING.none : SPACING.xs,
-            borderRadius: BORDER_RADIUS.pill,
-            bgcolor: `${color}.main`,
-            color: `${color}.contrastText`,
-            fontSize: "var(--fontSizeSmaller)",
-            fontWeight: 600,
-            lineHeight: 1,
-            flexShrink: 0
-          },
-          ...(Array.isArray(sx) ? sx : [sx])
-        ]}
       >
-        {dot ? null : count > max ? `${max}+` : count}
-      </Box>
+        {formattedCount}
+      </span>
     );
   }
 
+  const invisible = !showZero && count === 0;
+  const vertical = anchorOrigin?.vertical ?? "top";
+  const horizontal = anchorOrigin?.horizontal ?? "right";
+
   const badgeContent = (
-    <Badge
-      className={`notification-badge ${size} ${dot ? "dot" : ""}`}
-      badgeContent={dot ? undefined : count}
-      max={max}
-      color={color}
-      showZero={showZero}
-      variant={dot ? "dot" : "standard"}
-      anchorOrigin={anchorOrigin}
-      invisible={!showZero && count === 0}
+    <span
+      className={joinClassNames(
+        "nt-count-badge notification-badge",
+        size,
+        dot && "dot",
+        animate && "nt-count-badge--animated"
+      )}
       aria-label={getAriaLabel()}
     >
       {children}
-    </Badge>
+      <span
+        className={joinClassNames(
+          "nt-count-badge__badge",
+          `nt-count-badge--color-${color}`,
+          `nt-count-badge__badge--${size}`,
+          dot && "nt-count-badge__badge--dot",
+          `nt-count-badge__badge--${vertical}-${horizontal}`,
+          invisible && "nt-count-badge__badge--invisible"
+        )}
+      >
+        {formattedCount}
+      </span>
+    </span>
   );
-  
-  if (tooltip) {
-    return (
-      <div className={`notification-badge-wrapper nodrag ${className || ""}`} css={styles(animate)}>
+
+  return (
+    <div
+      className={joinClassNames(
+        "nt-count-badge-wrapper notification-badge-wrapper nodrag",
+        className
+      )}
+    >
+      {tooltip ? (
         <Tooltip title={tooltip} enterDelay={TOOLTIP_ENTER_DELAY}>
           {badgeContent}
         </Tooltip>
-      </div>
-    );
-  }
-  
-  return (
-    <div className={`notification-badge-wrapper nodrag ${className || ""}`} css={styles(animate)}>
-      {badgeContent}
+      ) : (
+        badgeContent
+      )}
     </div>
   );
 };

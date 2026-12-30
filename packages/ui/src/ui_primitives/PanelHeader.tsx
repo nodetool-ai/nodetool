@@ -2,9 +2,7 @@
  * PanelHeader
  *
  * The title strip every docked or floating panel shares: side panels, bottom
- * panel views, editor sidebars and overlays. One height, one title style, one
- * divider, one action slot, so panels read as the same family wherever they
- * appear.
+ * panel views, editor sidebars and overlays.
  *
  * Structure: [icon] title [count] [docs link] [controls …]   [actions] [close]
  */
@@ -12,10 +10,9 @@
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
 import type { ReactNode } from "react";
-import { useTheme } from "@mui/material/styles";
-import type { SxProps, Theme } from "@mui/material/styles";
-
+import { useTheme, type SxProps, type Theme } from "@mui/material/styles";
 import type { DocsTopic } from "../utils/docsLinks.js";
+import { hasEmotionClassName, joinClassNames } from "./Box.js";
 import { CloseButton } from "./CloseButton.js";
 import { DocsHelpLink } from "./DocsHelpLink.js";
 import { FlexRow } from "./FlexRow.js";
@@ -56,18 +53,67 @@ export interface PanelHeaderProps {
 /** Fixed strip height, shared by every panel header. */
 export const PANEL_HEADER_HEIGHT = CONTROL.height.lg;
 
+const MuiPanelHeaderRoot: React.FC<{
+  divider: boolean;
+  className?: string;
+  sx?: SxProps<Theme>;
+  children: ReactNode;
+}> = ({ divider, className, sx, children }) => {
+  const theme = useTheme();
+  return (
+    <FlexRow
+      className={joinClassNames("panel-header", className)}
+      align="center"
+      gap={SPACING.sm}
+      fullWidth
+      sx={[
+        {
+          flexShrink: 0,
+          minHeight: PANEL_HEADER_HEIGHT,
+          boxSizing: "border-box",
+          paddingInline: getSpacingPx(SPACING.lg),
+          borderBottom: divider
+            ? `1px solid ${theme.vars.palette.divider}`
+            : "none",
+          color: theme.vars.palette.text.secondary,
+          userSelect: "none",
+          "& .panel-header-icon": {
+            display: "inline-flex",
+            alignItems: "center",
+            flexShrink: 0,
+            "& svg": { fontSize: "var(--fontSizeNormal)" }
+          },
+          "& .panel-header-title": {
+            ...TYPOGRAPHY.sans.label,
+            margin: 0,
+            minWidth: 0,
+            color: theme.vars.palette.text.primary,
+            whiteSpace: "nowrap",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            cursor: "default"
+          },
+          "& .panel-header-count": {
+            ...TYPOGRAPHY.sans.caption,
+            flexShrink: 0,
+            fontVariantNumeric: "tabular-nums",
+            color: theme.vars.palette.text.secondary
+          },
+          "& .panel-header-actions": {
+            marginLeft: "auto",
+            flexShrink: 0
+          }
+        },
+        ...(Array.isArray(sx) ? sx : sx ? [sx] : [])
+      ]}
+    >
+      {children}
+    </FlexRow>
+  );
+};
+
 /**
  * PanelHeader - title strip for panels
- *
- * @example
- * <PanelHeader title="Versions" count={12} onClose={close} />
- *
- * @example
- * <PanelHeader
- *   title="Workflows"
- *   docsTopic="workflows"
- *   actions={<ToolbarIconButton icon={<AddIcon />} tooltip="New workflow" />}
- * />
  */
 export const PanelHeader: React.FC<PanelHeaderProps> = memo(
   function PanelHeader({
@@ -85,71 +131,34 @@ export const PanelHeader: React.FC<PanelHeaderProps> = memo(
     className,
     sx
   }) {
-    const theme = useTheme();
     const { t } = useTranslation();
     const TitleTag = component;
     const titleText = typeof title === "string" ? title : undefined;
-    const resolvedCloseLabel = closeLabel ?? t("i18n-next96.uiPrimitives.panelHeader.close");
+    const resolvedCloseLabel =
+      closeLabel ?? t("i18n-next96.uiPrimitives.panelHeader.close");
 
-    return (
-      <FlexRow
-        className={className ? `panel-header ${className}` : "panel-header"}
-        align="center"
-        gap={SPACING.sm}
-        fullWidth
-        sx={[
-          {
-            flexShrink: 0,
-            minHeight: PANEL_HEADER_HEIGHT,
-            boxSizing: "border-box",
-            paddingInline: getSpacingPx(SPACING.lg),
-            borderBottom: divider
-              ? `1px solid ${theme.vars.palette.divider}`
-              : "none",
-            color: theme.vars.palette.text.secondary,
-            userSelect: "none",
-            "& .panel-header-icon": {
-              display: "inline-flex",
-              alignItems: "center",
-              flexShrink: 0,
-              "& svg": { fontSize: "var(--fontSizeNormal)" }
-            },
-            "& .panel-header-title": {
-              ...TYPOGRAPHY.sans.label,
-              margin: 0,
-              minWidth: 0,
-              color: theme.vars.palette.text.primary,
-              whiteSpace: "nowrap",
-              overflow: "hidden",
-              textOverflow: "ellipsis",
-              cursor: "default"
-            },
-            "& .panel-header-count": {
-              ...TYPOGRAPHY.sans.caption,
-              flexShrink: 0,
-              fontVariantNumeric: "tabular-nums",
-              color: theme.vars.palette.text.secondary
-            },
-            "& .panel-header-actions": {
-              marginLeft: "auto",
-              flexShrink: 0
-            }
-          },
-          ...(Array.isArray(sx) ? sx : sx ? [sx] : [])
-        ]}
-      >
-        {icon && <span className="panel-header-icon">{icon}</span>}
+    const inner = (
+      <>
+        {icon && (
+          <span className="nt-panel-header__icon panel-header-icon">
+            {icon}
+          </span>
+        )}
         {title !== undefined && title !== null && (
           <Tooltip
             title={description ?? ""}
             disabled={!description}
             placement="bottom-start"
           >
-            <TitleTag className="panel-header-title">{title}</TitleTag>
+            <TitleTag className="nt-panel-header__title panel-header-title">
+              {title}
+            </TitleTag>
           </Tooltip>
         )}
         {count !== undefined && count !== null && (
-          <span className="panel-header-count">{count}</span>
+          <span className="nt-panel-header__count panel-header-count">
+            {count}
+          </span>
         )}
         {docsTopic && (
           <DocsHelpLink
@@ -160,11 +169,7 @@ export const PanelHeader: React.FC<PanelHeaderProps> = memo(
         )}
         {children}
         {(actions || onClose) && (
-          <FlexRow
-            className="panel-header-actions"
-            align="center"
-            gap={SPACING.micro}
-          >
+          <div className="nt-panel-header__actions panel-header-actions">
             {actions}
             {onClose && (
               <CloseButton
@@ -173,9 +178,30 @@ export const PanelHeader: React.FC<PanelHeaderProps> = memo(
                 buttonSize="small"
               />
             )}
-          </FlexRow>
+          </div>
         )}
-      </FlexRow>
+      </>
+    );
+
+    if (sx !== undefined || hasEmotionClassName(className)) {
+      return (
+        <MuiPanelHeaderRoot divider={divider} className={className} sx={sx}>
+          {inner}
+        </MuiPanelHeaderRoot>
+      );
+    }
+
+    return (
+      <div
+        className={joinClassNames(
+          "nt-panel-header",
+          divider && "nt-panel-header--divided",
+          "panel-header",
+          className
+        )}
+      >
+        {inner}
+      </div>
     );
   }
 );

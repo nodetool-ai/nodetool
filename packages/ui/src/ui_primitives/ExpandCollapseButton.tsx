@@ -1,9 +1,11 @@
-/** @jsxImportSource @emotion/react */
 /**
  * ExpandCollapseButton
  *
  * A button for expanding or collapsing content sections.
- * Provides animated rotation and consistent styling.
+ * Provides animated rotation and consistent styling. Renders a semantic
+ * `<button>` styled via `@layer nt.components` on the fast path and falls
+ * back to MUI `IconButton` when `sx`, an Emotion `css-*` className, or MUI
+ * `classes` is passed.
  *
  * @example
  * <ExpandCollapseButton
@@ -24,6 +26,7 @@ import {
 } from "../tooltipDelays.js";
 import { editorClassNames, cn } from "../editor_ui/editorUtils.js";
 import { MOTION } from "./tokens.js";
+import { hasEmotionClassName } from "./Box.js";
 
 export interface ExpandCollapseButtonProps
   extends Omit<IconButtonProps, "children"> {
@@ -82,75 +85,185 @@ export interface ExpandCollapseButtonProps
   tabIndex?: number;
 }
 
-/**
- * Button for expanding/collapsing content with animated icon.
- */
-export const ExpandCollapseButton = memo(
-  forwardRef<HTMLButtonElement, ExpandCollapseButtonProps>(
-    (
-      {
-        expanded,
-        iconVariant = "rotate",
-        expandTooltip,
-        collapseTooltip,
-        tooltipPlacement = "top",
-        nodrag = true,
-        buttonSize = "small",
-        className,
-        sx,
-        tabIndex = 0,
-        ...props
-      },
-      ref
-    ) => {
-      const theme = useTheme();
-      const { t } = useTranslation();
-      const resolvedExpandTooltip =
-        expandTooltip === undefined
-          ? t("i18n-next97.expandCollapseButton.expand")
-          : expandTooltip;
-      const resolvedCollapseTooltip =
-        collapseTooltip === undefined
-          ? t("i18n-next97.expandCollapseButton.collapse")
-          : collapseTooltip;
+const ExpandCollapseButtonMuiFallback = forwardRef<
+  HTMLButtonElement,
+  ExpandCollapseButtonProps
+>(
+  (
+    {
+      expanded,
+      iconVariant = "rotate",
+      expandTooltip,
+      collapseTooltip,
+      tooltipPlacement = "top",
+      nodrag = true,
+      buttonSize = "small",
+      className,
+      sx,
+      tabIndex = 0,
+      ...props
+    },
+    ref
+  ) => {
+    const theme = useTheme();
+    const { t } = useTranslation();
+    const resolvedExpandTooltip =
+      expandTooltip === undefined
+        ? t("i18n-next97.expandCollapseButton.expand")
+        : expandTooltip;
+    const resolvedCollapseTooltip =
+      collapseTooltip === undefined
+        ? t("i18n-next97.expandCollapseButton.collapse")
+        : collapseTooltip;
 
-      const tooltip = expanded ? resolvedCollapseTooltip : resolvedExpandTooltip;
+    const tooltip = expanded ? resolvedCollapseTooltip : resolvedExpandTooltip;
+    const icon =
+      iconVariant === "chevron" && !expanded ? (
+        <ChevronRightIcon />
+      ) : (
+        <ExpandMoreIcon />
+      );
 
-      const getIcon = () => {
-        if (iconVariant === "chevron") {
-          return expanded ? <ExpandMoreIcon /> : <ChevronRightIcon />;
-        }
-        // rotate variant - same icon, different rotation
-        return <ExpandMoreIcon />;
-      };
-
-      const getSizeStyles = () => {
-        if (buttonSize === "medium") {
-          return {
+    const sizeStyles =
+      buttonSize === "medium"
+        ? {
             width: 32,
             height: 32,
             "--nt-icon-size": "22px",
             "& svg": { fontSize: 22 }
+          }
+        : {
+            width: 24,
+            height: 24,
+            "--nt-icon-size": "18px",
+            "& svg": { fontSize: 18 }
           };
-        }
-        return {
-          width: 24,
-          height: 24,
-          "--nt-icon-size": "18px",
-          "& svg": { fontSize: 18 }
-        };
-      };
 
-      return (
-        <Tooltip
-          title={tooltip}
-          enterDelay={TOOLTIP_ENTER_DELAY}
-          enterNextDelay={TOOLTIP_ENTER_NEXT_DELAY}
-          placement={tooltipPlacement}
+    return (
+      <Tooltip
+        title={tooltip}
+        enterDelay={TOOLTIP_ENTER_DELAY}
+        enterNextDelay={TOOLTIP_ENTER_NEXT_DELAY}
+        placement={tooltipPlacement}
+      >
+        <IconButton
+          ref={ref}
+          className={cn(
+            "expand-collapse-button",
+            nodrag && editorClassNames.nodrag,
+            expanded && "expanded",
+            className
+          )}
+          aria-label={tooltip}
+          tabIndex={tabIndex}
+          sx={{
+            ...sizeStyles,
+            color: theme.vars.palette.grey[300],
+            padding: 0,
+            transition: `${MOTION.transform}, color ${MOTION.normal}`,
+            transform:
+              iconVariant === "rotate" && expanded
+                ? "rotate(180deg)"
+                : "rotate(0deg)",
+            "&:hover": {
+              backgroundColor: theme.vars.palette.grey[800],
+              color: theme.vars.palette.grey[100]
+            },
+            ...sx
+          }}
+          {...props}
         >
-          <IconButton
+          {icon}
+        </IconButton>
+      </Tooltip>
+    );
+  }
+);
+
+ExpandCollapseButtonMuiFallback.displayName = "ExpandCollapseButtonMuiFallback";
+
+/**
+ * Button for expanding/collapsing content with animated icon.
+ */
+export const ExpandCollapseButton = memo(
+  forwardRef<HTMLButtonElement, ExpandCollapseButtonProps>((allProps, ref) => {
+    const {
+      expanded,
+      iconVariant = "rotate",
+      expandTooltip,
+      collapseTooltip,
+      tooltipPlacement = "top",
+      nodrag = true,
+      buttonSize = "small",
+      className,
+      sx,
+      tabIndex = 0,
+      classes,
+      type,
+      // MUI IconButton / ButtonBase props stripped on semantic fast path
+      color: _color,
+      size: _size,
+      edge: _edge,
+      loading: _loading,
+      loadingIndicator: _loadingIndicator,
+      disableRipple: _disableRipple,
+      disableFocusRipple: _disableFocusRipple,
+      disableTouchRipple: _disableTouchRipple,
+      centerRipple: _centerRipple,
+      focusRipple: _focusRipple,
+      TouchRippleProps: _touchRippleProps,
+      touchRippleRef: _touchRippleRef,
+      focusVisibleClassName: _focusVisibleClassName,
+      action: _action,
+      LinkComponent: _linkComponent,
+      onFocusVisible: _onFocusVisible,
+      ...rest
+    } = allProps;
+
+    const { t } = useTranslation();
+
+    if (
+      sx !== undefined ||
+      hasEmotionClassName(className) ||
+      classes !== undefined
+    ) {
+      return <ExpandCollapseButtonMuiFallback ref={ref} {...allProps} />;
+    }
+
+    const resolvedExpandTooltip =
+      expandTooltip === undefined
+        ? t("i18n-next97.expandCollapseButton.expand")
+        : expandTooltip;
+    const resolvedCollapseTooltip =
+      collapseTooltip === undefined
+        ? t("i18n-next97.expandCollapseButton.collapse")
+        : collapseTooltip;
+
+    const tooltip = expanded ? resolvedCollapseTooltip : resolvedExpandTooltip;
+    const icon =
+      iconVariant === "chevron" && !expanded ? (
+        <ChevronRightIcon />
+      ) : (
+        <ExpandMoreIcon />
+      );
+
+    return (
+      <Tooltip
+        title={tooltip}
+        enterDelay={TOOLTIP_ENTER_DELAY}
+        enterNextDelay={TOOLTIP_ENTER_NEXT_DELAY}
+        placement={tooltipPlacement}
+      >
+        <span className="nt-action-icon-btn-wrap">
+          <button
             ref={ref}
+            type={type ?? "button"}
             className={cn(
+              "nt-expand-collapse-btn",
+              `nt-expand-collapse-btn--size-${buttonSize}`,
+              iconVariant === "rotate" &&
+                expanded &&
+                "nt-expand-collapse-btn--rotated",
               "expand-collapse-button",
               nodrag && editorClassNames.nodrag,
               expanded && "expanded",
@@ -158,29 +271,14 @@ export const ExpandCollapseButton = memo(
             )}
             aria-label={tooltip}
             tabIndex={tabIndex}
-            sx={{
-              ...getSizeStyles(),
-              color: theme.vars.palette.grey[300],
-              padding: 0,
-              transition: `${MOTION.transform}, color ${MOTION.normal}`,
-              transform:
-                iconVariant === "rotate" && expanded
-                  ? "rotate(180deg)"
-                  : "rotate(0deg)",
-              "&:hover": {
-                backgroundColor: theme.vars.palette.grey[800],
-                color: theme.vars.palette.grey[100]
-              },
-              ...sx
-            }}
-            {...props}
+            {...rest}
           >
-            {getIcon()}
-          </IconButton>
-        </Tooltip>
-      );
-    }
-  )
+            {icon}
+          </button>
+        </span>
+      </Tooltip>
+    );
+  })
 );
 
 ExpandCollapseButton.displayName = "ExpandCollapseButton";
