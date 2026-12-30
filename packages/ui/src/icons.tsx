@@ -327,6 +327,7 @@ export function createIcon(content: IconContent, displayName: string): IconCompo
 
     return (
       <svg
+        data-testid={displayName}
         {...rest}
         className={classes.join(" ")}
         style={Object.keys(mergedStyle).length > 0 ? mergedStyle : undefined}

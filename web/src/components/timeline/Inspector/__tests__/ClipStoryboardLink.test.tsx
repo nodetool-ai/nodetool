@@ -40,6 +40,7 @@ jest.mock("../../../../trpc/client", () => ({
   trpcClient: {}
 }));
 
+import { WebTimelineCrossEditorProvider } from "../../../workspace/timelineCrossEditorBridge";
 import ClipStoryboardLink from "../../../../editor_host/timeline/components/Inspector/ClipStoryboardLink";
 import { useStoryboardStore } from "../../../../editor_host/storyboard/StoryboardStore";
 import { useWorkspaceTabsStore } from "../../../../stores/WorkspaceTabsStore";
@@ -63,7 +64,9 @@ const clip = (overrides: Partial<TimelineClip> = {}): TimelineClip =>
 const renderLink = (c: TimelineClip) =>
   render(
     <ThemeProvider theme={mockTheme}>
-      <ClipStoryboardLink clip={c} />
+      <WebTimelineCrossEditorProvider>
+        <ClipStoryboardLink clip={c} />
+      </WebTimelineCrossEditorProvider>
     </ThemeProvider>
   );
 

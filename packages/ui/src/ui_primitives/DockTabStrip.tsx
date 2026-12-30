@@ -18,7 +18,7 @@
 import React, { forwardRef, memo, useRef } from "react";
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
+import { CloseOutlinedIcon } from "../icons.js";
 import { useTheme } from "@mui/material/styles";
 import type { SxProps, Theme } from "@mui/material/styles";
 
@@ -177,7 +177,7 @@ const DockTabStripBase = forwardRef<HTMLDivElement, DockTabStripProps>(function 
               } : undefined,
               "&:hover": active ? undefined : { bgcolor: "action.hover", color: "text.primary" },
               "&:focus-visible": focusRing(theme),
-              "& .dock-tab-icon": { display: "inline-flex", flexShrink: 0, color: active ? "primary.main" : "inherit", "& svg": { fontSize: FONT_SIZE_SANS.body } },
+              "& .dock-tab-icon": { display: "inline-flex", flexShrink: 0, color: active ? "primary.main" : "inherit", "--nt-icon-size": FONT_SIZE_SANS.body, "& svg": { fontSize: FONT_SIZE_SANS.body } },
               "& .dock-tab-close": { visibility: active ? "visible" : "hidden" },
               "&:hover .dock-tab-close, &:focus-visible .dock-tab-close": { visibility: "visible" }
             }}
@@ -194,9 +194,10 @@ const DockTabStripBase = forwardRef<HTMLDivElement, DockTabStripProps>(function 
                 width: CONTROL.height.xs - 8, height: CONTROL.height.xs - 8, p: 0, border: 0, cursor: "pointer",
                 borderRadius: BORDER_RADIUS.sm, bgcolor: "transparent", color: "text.secondary",
                 "&:hover": { bgcolor: "action.hover", color: "text.primary" },
+                "--nt-icon-size": FONT_SIZE_SANS.caption,
                 "& svg": { fontSize: FONT_SIZE_SANS.caption }
               }}>
-              <CloseIcon />
+              <CloseOutlinedIcon />
             </Box>}
           </FlexRow>
         </React.Fragment>;

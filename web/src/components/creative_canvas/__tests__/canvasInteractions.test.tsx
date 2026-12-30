@@ -16,6 +16,7 @@ import { canvasNodeTypes, type CanvasNodeProps } from "../CanvasNodes";
 import { SelectionBar } from "../CanvasSelectionUi";
 import { CanvasTagLayer } from "../CanvasTagLayer";
 import { compareSelection, setDecision } from "../commands";
+import { registerWebCreativeCanvasHost } from "../../workspace/creativeCanvasHostBridge";
 import { CanvasLinkedStoryboards, CreativeCanvas } from "../CreativeCanvas";
 import {
   CreativeCanvasStoreContext,
@@ -196,6 +197,7 @@ describe("Creative canvas interactions and safeguards", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    registerWebCreativeCanvasHost();
     capturedStage = null;
     useStoryboardStore.setState({ boards: {}, serverRevisions: {}, history: {} });
     useKeyPressedStore.setState({

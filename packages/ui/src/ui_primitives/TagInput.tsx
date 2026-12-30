@@ -34,8 +34,7 @@ import {
   IconButton,
   Typography,
 } from "@mui/material";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
-import AddIcon from "@mui/icons-material/AddOutlined";
+import { AddOutlinedIcon, CloseOutlinedIcon } from "../icons.js";
 import { CONTROL, MOTION } from "./tokens.js";
 import { Tooltip } from "./Tooltip.js";
 
@@ -312,7 +311,7 @@ export const TagInput: React.FC<TagInputProps> = memo(
               label={tag}
               size={chipSize}
               onDelete={() => removeTag(index)}
-              deleteIcon={<CloseIcon fontSize="small" />}
+              deleteIcon={<CloseOutlinedIcon size="sm" />}
               disabled={disabled}
               className="tag-chip"
               aria-label={t("i18n-next86.tagInput.removeTag", { tag })}
@@ -340,7 +339,7 @@ export const TagInput: React.FC<TagInputProps> = memo(
                 onClick={handleAddButtonClick}
                 aria-label={t("i18n-next86.tagInput.addTag")}
               >
-                <AddIcon fontSize="small" />
+                <AddOutlinedIcon size="sm" />
               </IconButton>
             </Tooltip>
           )}

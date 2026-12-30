@@ -6,10 +6,12 @@ import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import { IconButton } from "@mui/material";
 import { Tooltip } from "./Tooltip.js";
-import HelpIcon from "@mui/icons-material/Help";
-import HelpOutlineIcon from "@mui/icons-material/HelpOutline";
-import QuestionMarkIcon from "@mui/icons-material/QuestionMark";
-import LiveHelpIcon from "@mui/icons-material/LiveHelp";
+import {
+  HelpIcon,
+  HelpOutlineIcon,
+  LiveHelpIcon,
+  QuestionMarkIcon
+} from "../icons.js";
 import { TOOLTIP_ENTER_DELAY } from "../tooltipDelays.js";
 import { MOTION } from "./tokens.js";
 import { iconButtonBoxSx } from "./ToolbarIconButton.js";
@@ -59,17 +61,17 @@ const styles = (theme: Theme) => css`
 `;
 
 const getIcon = (variant: HelpIconVariant, fontSize: "small" | "medium" | "inherit") => {
-  const size = fontSize === "medium" ? "medium" : "small";
+  const size = fontSize === "medium" ? "md" : "sm";
   switch (variant) {
     case "helpOutline":
-      return <HelpOutlineIcon fontSize={size} />;
+      return <HelpOutlineIcon size={size} />;
     case "question":
-      return <QuestionMarkIcon fontSize={size} />;
+      return <QuestionMarkIcon size={size} />;
     case "liveHelp":
-      return <LiveHelpIcon fontSize={size} />;
+      return <LiveHelpIcon size={size} />;
     case "help":
     default:
-      return <HelpIcon fontSize={size} />;
+      return <HelpIcon size={size} />;
   }
 };
 

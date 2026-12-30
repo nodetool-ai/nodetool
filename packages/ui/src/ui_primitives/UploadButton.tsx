@@ -11,9 +11,7 @@ import React, { memo, forwardRef, useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { IconButton, Button } from "@mui/material";
 import { Tooltip } from "./Tooltip.js";
-import UploadIcon from "@mui/icons-material/Upload";
-import FileUploadIcon from "@mui/icons-material/FileUpload";
-import CloudUploadIcon from "@mui/icons-material/CloudUpload";
+import { CloudUploadIcon, FileUploadIcon, UploadIcon } from "../icons.js";
 import { useTheme, SxProps, Theme } from "@mui/material/styles";
 import {
   TOOLTIP_ENTER_DELAY,
@@ -146,7 +144,8 @@ export const UploadButton = memo(
             ? CloudUploadIcon
             : UploadIcon;
 
-      const content = <Icon fontSize={buttonSize} />;
+      const iconSize = buttonSize === "small" ? "sm" : buttonSize === "medium" ? "md" : "lg";
+      const content = <Icon size={iconSize} />;
 
       return (
         <>

@@ -6,7 +6,7 @@
  * Double-clicking (or choosing "Open in tab") opens the source document.
  */
 
-import React, { Suspense, lazy, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTheme } from "@mui/material/styles";
 import AddIcon from "@mui/icons-material/AddOutlined";
 import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
@@ -22,6 +22,7 @@ import type {
 } from "@nodetool-ai/protocol/api-schemas/scripts.js";
 
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
+import { useCreativeCanvasHost } from "./creativeCanvasHost";
 import type { CanvasNodeProps } from "./CanvasNodes";
 import { newId } from "./layout";
 import {
@@ -68,9 +69,6 @@ import {
   VideoPlayer,
   reducedMotion
 } from "../ui_primitives";
-
-const LazySketchRenderer = lazy(() => import("../../editor_host/sketch/components/SketchRenderer"));
-const LazyTimelineRenderer = lazy(() => import("../../editor_host/timeline/components/TimelineRenderer"));
 
 const KIND_LABELS: Record<LinkedItem["kind"], string> = {
   asset: "Asset",
@@ -543,6 +541,7 @@ const LinkedSketchBody = ({
   onTitle: (title: string) => void;
 }): React.ReactElement => {
   const theme = useTheme();
+  const { SketchRenderer } = useCreativeCanvasHost();
   const query = trpc.sketch.get.useQuery({ id: item.refId }, { staleTime: 5_000 });
   const document = useMemo(() => resolveSketchDocument(query.data), [query.data]);
 
@@ -557,7 +556,7 @@ const LinkedSketchBody = ({
     return (
       <Box sx={{ width: "100%", height: "100%", bgcolor: theme.vars.palette.background.paper, pointerEvents: "none" }}>
         <Suspense fallback={<LoadingSpinner size="small" />}>
-          <LazySketchRenderer document={document} ariaLabel={item.title ?? "Sketch"} />
+          <SketchRenderer document={document} ariaLabel={item.title ?? "Sketch"} />
         </Suspense>
       </Box>
     );
@@ -587,6 +586,7 @@ const LinkedTimelineBody = ({
   onTitle: (title: string) => void;
 }): React.ReactElement => {
   const theme = useTheme();
+  const { TimelineRenderer } = useCreativeCanvasHost();
   const query = trpc.timeline.get.useQuery({ id: item.refId }, { staleTime: 5_000 });
   const sequence = useMemo(() => resolveTimelineSequence(query.data), [query.data]);
 
@@ -601,7 +601,7 @@ const LinkedTimelineBody = ({
     return (
       <Box sx={{ width: "100%", height: "100%", bgcolor: theme.vars.palette.background.paper, overflow: "hidden" }}>
         <Suspense fallback={<LoadingSpinner size="small" />}>
-          <LazyTimelineRenderer sequence={sequence} ariaLabel={item.title ?? "Timeline"} showMetadata />
+          <TimelineRenderer sequence={sequence} ariaLabel={item.title ?? "Timeline"} showMetadata />
         </Suspense>
       </Box>
     );

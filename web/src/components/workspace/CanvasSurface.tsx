@@ -12,6 +12,7 @@ import {
   type WorkspaceTabMode
 } from "../../stores/WorkspaceTabsStore";
 import { CanvasDocumentHost } from "../creative_canvas/CreativeCanvasPage";
+import { WebCreativeCanvasHostProvider } from "./creativeCanvasHostBridge";
 
 interface CanvasSurfaceProps {
   refId: string;
@@ -30,13 +31,15 @@ const CanvasSurface = ({ refId, active, tab }: CanvasSurfaceProps) => {
   );
 
   return (
-    <CanvasDocumentHost
-      canvasId={refId}
-      projectId={tab.projectId}
-      active={active}
-      initialTitle={tab.title}
-      onTitleChange={handleTitleChange}
-    />
+    <WebCreativeCanvasHostProvider>
+      <CanvasDocumentHost
+        canvasId={refId}
+        projectId={tab.projectId}
+        active={active}
+        initialTitle={tab.title}
+        onTitleChange={handleTitleChange}
+      />
+    </WebCreativeCanvasHostProvider>
   );
 };
 

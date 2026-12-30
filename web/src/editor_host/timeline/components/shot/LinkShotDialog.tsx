@@ -18,7 +18,7 @@ import {
   SPACING
 } from "../../../../components/ui_primitives";
 import { trpc } from "../../../../trpc/client";
-import { useStoryboards } from "../../../storyboard/useStoryboards";
+import { useTimelineCrossEditor } from "../../timelineCrossEditorContext";
 import { useTimelineStoreApi } from "../../TimelineStore";
 import { useTimelineHistoryBatch } from "@nodetool-ai/timeline-editor/stores";
 
@@ -34,6 +34,7 @@ const shotLabel = (shot: Shot, untitled: string): string =>
 
 const LinkShotDialogInner = ({ clipId, onClose }: LinkShotDialogProps) => {
   const { t } = useTranslation();
+  const { useStoryboards } = useTimelineCrossEditor();
   const timeline = useTimelineStoreApi();
   const history = useTimelineHistoryBatch();
   const { data: boards, isLoading: boardsLoading } = useStoryboards();

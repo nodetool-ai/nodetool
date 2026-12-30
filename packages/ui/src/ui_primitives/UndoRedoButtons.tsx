@@ -1,7 +1,6 @@
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
-import UndoIcon from "@mui/icons-material/Undo";
-import RedoIcon from "@mui/icons-material/Redo";
+import { RedoIcon, UndoIcon } from "../icons.js";
 import { Box } from "./Box.js";
 import { ToolbarIconButton } from "./ToolbarIconButton.js";
 import { ToolbarDivider } from "./Toolbar.js";

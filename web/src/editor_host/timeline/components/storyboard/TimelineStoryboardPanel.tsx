@@ -16,13 +16,12 @@ import { useTranslation } from "react-i18next";
 import type { Shot } from "@nodetool-ai/protocol";
 import { shotClipPlacements, type ShotClipPlacement } from "@nodetool-ai/timeline";
 
-import { useStoryboardStore } from "../../../storyboard/StoryboardStore";
 import { useTimelineStoreApi } from "../../TimelineStore";
 import { useTimelineUIStoreApi } from "../../TimelineUIStore";
 import { useTimelinePlaybackStoreApi } from "../../TimelinePlaybackStore";
 import { trpc } from "../../../../trpc/client";
-import { useStoryboards } from "../../../storyboard/useStoryboards";
-import { useLinkedBoardIds } from "../../../timelineShots";
+import { useLinkedBoardIds } from "../../hooks/useLinkedBoardIds";
+import { useTimelineCrossEditor } from "../../timelineCrossEditorContext";
 import {
   Box,
   BORDER_RADIUS,
@@ -176,6 +175,7 @@ ShotTile.displayName = "ShotTile";
 
 const TimelineStoryboardPanelInner = () => {
   const { t } = useTranslation();
+  const { useStoryboardStore, useStoryboards } = useTimelineCrossEditor();
   const linkedBoardIds = useLinkedBoardIds();
   const { data: boards, isLoading: boardsLoading } = useStoryboards();
   const [pickedBoardId, setPickedBoardId] = useState<string | null>(null);

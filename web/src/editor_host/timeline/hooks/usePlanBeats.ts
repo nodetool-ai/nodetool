@@ -55,7 +55,7 @@ import {
   deterministicFingerprint,
   productionRequirementsFrom,
   type CreativeContext
-} from "../../storyboard/productionContext";
+} from "@nodetool-ai/storyboard-editor/productionContext";
 import { refusalText } from "../../../components/setup/refusalText";
 
 /** What asks the model. Injectable so the planner is testable without a socket. */

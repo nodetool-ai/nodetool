@@ -11,8 +11,7 @@ import React, { memo, forwardRef, useCallback, useMemo, ReactNode } from "react"
 import { useTranslation } from "react-i18next";
 import { IconButton } from "@mui/material";
 import { Tooltip } from "./Tooltip.js";
-import ClearIcon from "@mui/icons-material/Clear";
-import DeleteOutlineIcon from "@mui/icons-material/DeleteOutline";
+import { ClearIcon, DeleteOutlineIcon } from "../icons.js";
 import { useTheme, SxProps, Theme } from "@mui/material/styles";
 import {
   TOOLTIP_ENTER_DELAY,
@@ -139,11 +138,12 @@ export const DeleteButton = memo(
       }), [theme, sx, buttonSize]);
 
       const renderIcon = () => {
+        const mappedSize = buttonSize === "small" ? "sm" : buttonSize === "medium" ? "md" : "lg";
         if (iconVariant === "clear") {
-          return <ClearIcon fontSize={buttonSize} />;
+          return <ClearIcon size={mappedSize} />;
         }
         if (iconVariant === "outline") {
-          return <DeleteOutlineIcon fontSize={buttonSize} />;
+          return <DeleteOutlineIcon size={mappedSize} />;
         }
         return <TrashIcon size={iconSize} />;
       };

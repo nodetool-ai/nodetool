@@ -35,7 +35,7 @@ import type {
   TextItem
 } from "./types";
 import type { StoryboardBoard } from "@nodetool-ai/storyboard-editor/store";
-import { useStoryboardStore } from "../../editor_host/storyboard/StoryboardStore";
+import { getCanvasStoryboardStore } from "./creativeCanvasHost";
 import { assetIdFromLocator } from "../../utils/mediaRef";
 
 const WORDS_WIDTH = 240;
@@ -187,7 +187,7 @@ export const rememberFilmTake = (
   store: StoreApi<CreativeCanvasState>,
   { storyboardId, shotId }: StoryShot
 ): void => {
-  const shot: Shot | undefined = useStoryboardStore
+  const shot: Shot | undefined = getCanvasStoryboardStore()
     .getState()
     .getBoard(storyboardId)
     ?.shots.find((candidate) => candidate.id === shotId);

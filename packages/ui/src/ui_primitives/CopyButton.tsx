@@ -16,9 +16,7 @@ import { useTranslation } from "react-i18next";
 import { IconButton } from "@mui/material";
 import { Tooltip } from "./Tooltip.js";
 import { SxProps, Theme } from "@mui/material/styles";
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
-import CheckIcon from "@mui/icons-material/Check";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
+import { CheckIcon, CloseOutlinedIcon, ContentCopyIcon } from "../icons.js";
 import { useTheme } from "@mui/material/styles";
 import {
   TOOLTIP_ENTER_DELAY,
@@ -175,10 +173,10 @@ export const CopyButton = memo(
 
       const iconSize =
         buttonSize === "small"
-          ? "0.875rem"
+          ? "sm"
           : buttonSize === "medium"
-            ? "1rem"
-            : "1.25rem";
+            ? "md"
+            : "lg";
 
       return (
         <Tooltip
@@ -211,15 +209,17 @@ export const CopyButton = memo(
             }}
           >
             {state === "error" ? (
-              <CloseIcon
-                sx={{ fontSize: iconSize, color: theme.vars.palette.error.main }}
+              <CloseOutlinedIcon
+                tone="error"
+                size={iconSize}
               />
             ) : state === "copied" ? (
               <CheckIcon
-                sx={{ fontSize: iconSize, color: theme.vars.palette.success.main }}
+                tone="success"
+                size={iconSize}
               />
             ) : (
-              <ContentCopyIcon sx={{ fontSize: iconSize }} />
+              <ContentCopyIcon size={iconSize} />
             )}
           </IconButton>
           </span>

@@ -112,6 +112,42 @@
       "import": "./dist/previewSequence.js",
       "default": "./dist/previewSequence.js"
     },
+    "./aspectOptions": {
+      "nodetool-dev": "./src/aspectOptions.ts",
+      "types": "./dist/aspectOptions.d.ts",
+      "import": "./dist/aspectOptions.js",
+      "default": "./dist/aspectOptions.js"
+    },
+    "./productionContext": {
+      "nodetool-dev": "./src/productionContext.ts",
+      "types": "./dist/productionContext.d.ts",
+      "import": "./dist/productionContext.js",
+      "default": "./dist/productionContext.js"
+    },
+    "./lastFrame": {
+      "nodetool-dev": "./src/lastFrame.ts",
+      "types": "./dist/lastFrame.d.ts",
+      "import": "./dist/lastFrame.js",
+      "default": "./dist/lastFrame.js"
+    },
+    "./clipEditView": {
+      "nodetool-dev": "./src/clipEditView.ts",
+      "types": "./dist/clipEditView.d.ts",
+      "import": "./dist/clipEditView.js",
+      "default": "./dist/clipEditView.js"
+    },
+    "./storyboardTextAssist": {
+      "nodetool-dev": "./src/storyboardTextAssist.ts",
+      "types": "./dist/storyboardTextAssist.d.ts",
+      "import": "./dist/storyboardTextAssist.js",
+      "default": "./dist/storyboardTextAssist.js"
+    },
+    "./storyboardSaveRegistry": {
+      "nodetool-dev": "./src/storyboardSaveRegistry.ts",
+      "types": "./dist/storyboardSaveRegistry.d.ts",
+      "import": "./dist/storyboardSaveRegistry.js",
+      "default": "./dist/storyboardSaveRegistry.js"
+    },
     "./parsers": {
       "nodetool-dev": "./src/parsers/index.ts",
       "types": "./dist/parsers/index.d.ts",

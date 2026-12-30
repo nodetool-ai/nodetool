@@ -49,6 +49,8 @@ import {
   createTimelineInstance,
   TimelineProvider
 } from "../../../editor_host/timeline/TimelineInstance";
+import { TimelineCrossEditorProvider } from "../../../editor_host/timeline/timelineCrossEditorContext";
+import { useScriptStore } from "../../../editor_host/script/ScriptStore";
 import { useDirectGenPendingStore } from "../../../editor_host/timeline/hooks/directGenPending";
 import { useLineDeliveryRevision } from "../../../editor_host/timeline/hooks/useLineDeliveryRevision";
 
@@ -79,7 +81,9 @@ describe("useLineDeliveryRevision", () => {
       });
     });
     const wrapper = ({ children }: { children: React.ReactNode }) => (
-      <TimelineProvider instance={instance}>{children}</TimelineProvider>
+      <TimelineCrossEditorProvider services={{ useScriptStore }}>
+        <TimelineProvider instance={instance}>{children}</TimelineProvider>
+      </TimelineCrossEditorProvider>
     );
     const { result } = renderHook(() => useLineDeliveryRevision(), { wrapper });
 

@@ -2,6 +2,10 @@ import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import type { Shot } from "@nodetool-ai/protocol";
 
 import {
+  createFallbackCreativeCanvasHost,
+  registerCreativeCanvasHost
+} from "../creativeCanvasHost";
+import {
   createCreativeCanvasStore,
   emptyDocument,
   serializeDocument
@@ -28,7 +32,10 @@ import type {
 import { rpcRequest } from "../../../lib/websocket/rpcRequest";
 import { queryClient } from "../../../queryClient";
 import { blankStoryboardFields } from "@nodetool-ai/storyboard-editor/store";
-import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
+import {
+  useStoryboardStore,
+  workspaceStoryboardStore
+} from "../../../editor_host/storyboard/StoryboardStore";
 import { resolveMediaUri } from "../../../utils/resolveMediaUri";
 import { asMock } from "../../../test-utils/doubles";
 
@@ -82,6 +89,9 @@ const defaultModel = {
 describe("canvas direct image generation", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    registerCreativeCanvasHost(
+      createFallbackCreativeCanvasHost({ storyboardStore: workspaceStoryboardStore })
+    );
     useStoryboardStore.setState({ boards: {}, serverRevisions: {}, history: {} });
     resolveMediaUriMock.mockResolvedValue("https://assets.example/generated.png");
     loadImageMock.mockResolvedValue({ width: 1408, height: 768 } as HTMLImageElement);

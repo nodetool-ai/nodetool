@@ -8,10 +8,12 @@ import { GAP } from "./spacing.js";
 import { MOTION, TYPOGRAPHY, reducedMotion } from "./tokens.js";
 import { Tooltip } from "./Tooltip.js";
 import { StatusDot, type StatusDotTone } from "./StatusDot.js";
-import CheckCircleIcon from "@mui/icons-material/CheckCircle";
-import ErrorIcon from "@mui/icons-material/Error";
-import WarningIcon from "@mui/icons-material/Warning";
-import PendingIcon from "@mui/icons-material/Pending";
+import {
+  CheckCircleIcon,
+  ErrorIcon,
+  PendingIcon,
+  WarningIcon
+} from "../icons.js";
 
 const pulseAnimation = keyframes`
   0% { opacity: 1; }
@@ -26,6 +28,7 @@ const styles = (theme: Theme, pulse: boolean) =>
     gap: theme.spacing(GAP.tight),
     ".status-icon": {
       fontSize: 12,
+      "--nt-icon-size": "12px",
       animation: pulse ? `${pulseAnimation} ${MOTION.pulse} infinite` : "none",
       ...reducedMotion({ animation: "none" })
     },
@@ -111,19 +114,19 @@ const StatusIndicatorInternal: React.FC<StatusIndicatorProps> = ({
   const theme = useTheme();
 
   const getIcon = () => {
-    const iconSize = size === "small" ? "small" : "medium";
+    const iconSize = size === "small" ? "sm" : "md";
     
     if (filledIcon) {
       switch (status) {
         case "success":
-          return <CheckCircleIcon className="status-icon" fontSize={iconSize} />;
+          return <CheckCircleIcon className="status-icon" size={iconSize} />;
         case "error":
-          return <ErrorIcon className="status-icon" fontSize={iconSize} />;
+          return <ErrorIcon className="status-icon" size={iconSize} />;
         case "warning":
-          return <WarningIcon className="status-icon" fontSize={iconSize} />;
+          return <WarningIcon className="status-icon" size={iconSize} />;
         case "pending":
         case "running":
-          return <PendingIcon className="status-icon" fontSize={iconSize} />;
+          return <PendingIcon className="status-icon" size={iconSize} />;
         default:
           break;
       }

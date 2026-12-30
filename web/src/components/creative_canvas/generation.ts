@@ -44,7 +44,7 @@ import {
   resolveImageSize,
   type ImageResolution
 } from "../../stores/MediaGenerationStore";
-import { useStoryboardStore } from "../../editor_host/storyboard/StoryboardStore";
+import { getCanvasStoryboardStore } from "./creativeCanvasHost";
 import { redactSecretsInText } from "../../utils/bugReportBundle";
 import { getErrorMessage } from "../../utils/errorHandling";
 import { assetLocator } from "../../utils/mediaRef";
@@ -120,7 +120,7 @@ const shotKeyframeAssetId = (
   storyboardId: string,
   shotId: string
 ): string | undefined => {
-  const shot = useStoryboardStore
+  const shot = getCanvasStoryboardStore()
     .getState()
     .boards[storyboardId]?.shots.find((candidate) => candidate.id === shotId);
   if (shot?.keyframe?.asset_id) {

@@ -347,6 +347,7 @@ describe("@nodetool-ai/ui/icons registry", () => {
         <FolderOutlinedIcon data-testid="icon-folder" sx={{ fontSize: 16, flexShrink: 0 }} />
         <DeleteIcon data-testid="icon-role-delete" />
         <CustomStar data-testid="icon-custom" size="xs" />
+        <AddIcon size="sm" />
       </div>
     );
 
@@ -383,6 +384,8 @@ describe("@nodetool-ai/ui/icons registry", () => {
 
     const customSvg = screen.getByTestId("icon-custom");
     expect(customSvg.getAttribute("class")).toContain("nt-icon--xs");
-    expect(container.querySelectorAll("svg")).toHaveLength(8);
+    const defaultTestIdSvg = screen.getByTestId("AddIcon");
+    expect(defaultTestIdSvg.getAttribute("class")).toContain("nt-icon--sm");
+    expect(container.querySelectorAll("svg")).toHaveLength(9);
   });
 });

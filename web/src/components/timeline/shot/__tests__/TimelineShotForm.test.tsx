@@ -10,6 +10,7 @@ import { ThemeProvider } from "@mui/material/styles";
 import type { Shot } from "@nodetool-ai/protocol";
 import mockTheme from "../../../../__mocks__/themeMock";
 
+import { WebTimelineCrossEditorProvider } from "../../../workspace/timelineCrossEditorBridge";
 import { useStoryboardStore } from "../../../../editor_host/storyboard/StoryboardStore";
 import TimelineShotForm from "../../../../editor_host/timeline/components/shot/TimelineShotForm";
 
@@ -54,7 +55,9 @@ const storedShot = (): Shot | undefined =>
 const renderForm = () =>
   render(
     <ThemeProvider theme={mockTheme}>
-      <TimelineShotForm boardId={BOARD} shot={storedShot() ?? SHOT} />
+      <WebTimelineCrossEditorProvider>
+        <TimelineShotForm boardId={BOARD} shot={storedShot() ?? SHOT} />
+      </WebTimelineCrossEditorProvider>
     </ThemeProvider>
   );
 

@@ -71,7 +71,10 @@ import useMediaGenerationStore, {
 import useModelPreferencesStore from "../../stores/ModelPreferencesStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { openProviderOnboarding } from "../../stores/ProviderOnboardingStore";
-import { useStoryboardStore } from "../../editor_host/storyboard/StoryboardStore";
+import {
+  getCanvasStoryboardStore,
+  useCanvasStoryboardStore
+} from "./creativeCanvasHost";
 import { useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
 import { getErrorMessage } from "../../utils/errorHandling";
 import { clipTakesOf, isModelSelected } from "@nodetool-ai/protocol";
@@ -117,7 +120,7 @@ import { imageModelPatch } from "../chat/composer/modelSelection";
 const DEFAULT_ROLES: ReferenceRole[] = ["subject", "style", "lighting", "composition"];
 
 const openStoryboardItemInTab = (item: StoryboardShotItem): void => {
-  const board = useStoryboardStore.getState().boards[item.storyboardId];
+  const board = getCanvasStoryboardStore().getState().boards[item.storyboardId];
   useWorkspaceTabsStore.getState().openTab({
     type: "storyboard",
     ref: item.storyboardId,
@@ -826,7 +829,7 @@ const ShowTakesButton = ({
   item: StoryboardShotItem;
 }): React.ReactElement | null => {
   const showTakes = useShowTakes();
-  const hasTakes = useStoryboardStore((state) => {
+  const hasTakes = useCanvasStoryboardStore((state) => {
     const owner = clipOwnerOf(state.boards[item.storyboardId]?.shots ?? [], item.shotId);
     return owner !== undefined && clipTakesOf(owner).length > 0;
   });
@@ -902,7 +905,7 @@ const InputChip = ({
   // The same number as on the canvas, so both name one picture one way.
   const tag = useCreativeCanvas((state) => state.tags[item.id]);
   const url = useMediaUrl(item.type === "image" ? item.mediaKey : undefined);
-  const storyboardBoard = useStoryboardStore((state) =>
+  const storyboardBoard = useCanvasStoryboardStore((state) =>
     item.type === "storyboard-shot" ? state.boards[item.storyboardId] : undefined
   );
   const shotInfo = useMemo(

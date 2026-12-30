@@ -2,14 +2,14 @@ import { memo, type CSSProperties } from "react";
 import { Box, cn } from "@nodetool-ai/ui";
 import type { ScriptSpeaker } from "./ScriptStore.js";
 
-interface ScriptSpeakerAvatarProps {
+export interface ScriptSpeakerAvatarProps {
   speaker: ScriptSpeaker | null;
   /** Diameter in px. */
   size: number;
 }
 
 /** The ring and fill every portrait shares; `image` replaces the initial. */
-const ScriptSpeakerAvatar = ({
+const ScriptSpeakerAvatarInner = ({
   speaker,
   size
 }: ScriptSpeakerAvatarProps) => {
@@ -35,4 +35,6 @@ const ScriptSpeakerAvatar = ({
   );
 };
 
-export default memo(ScriptSpeakerAvatar);
+export const ScriptSpeakerAvatar = memo(ScriptSpeakerAvatarInner);
+
+export default ScriptSpeakerAvatar;

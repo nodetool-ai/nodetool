@@ -1211,7 +1211,7 @@ function scanPackage(root, packages, pkg, report) {
       const peer = manifest.peerDependencies?.[name];
       const webRange = packages.get("nodetool")?.manifest.dependencies?.[name];
       if (!webRange && !dependencies.has(name) && !peer) { continue; }
-      const required = name === "react" || name === "react-dom" || (layer === "F1" && name === "@mui/icons-material");
+      const required = name === "react" || name === "react-dom";
       const optional = manifest.peerDependenciesMeta?.[name]?.optional;
       if (!peer || (required && optional) || (UI_FONTS.has(name) && !optional) ||
           manifest.dependencies?.[name] || manifest.optionalDependencies?.[name] ||

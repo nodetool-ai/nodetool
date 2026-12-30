@@ -157,11 +157,8 @@ import TimelineStoryboardPanel from "./storyboard/TimelineStoryboardPanel";
 import { useTimelineAgentBridge } from "../useTimelineAgentBridge";
 import { useTimelineMenuCommands } from "../hooks/useTimelineMenuCommands";
 import { TimelineScriptPanel } from "../TimelineScriptPanel";
-import {
-  useLinkedScriptId,
-  useLinkedScriptSync
-} from "../../timelineScript";
-import { useLinkedBoardIds } from "../../timelineShots";
+import { useTimelineCrossEditor } from "../timelineCrossEditorContext";
+import { useLinkedBoardIds } from "../hooks/useLinkedBoardIds";
 import { useHasScript, useTimelineSave, useTimelineExport, useTimelineIsMobile } from "@nodetool-ai/timeline-editor/hooks";
 import { useTimelineLayoutStore } from "../TimelineLayoutStore";
 import {
@@ -612,6 +609,7 @@ interface TimelineEditorProps {
 
 /** Keeps the linked script loaded and reconciled into this timeline. */
 const LinkedScriptSync: React.FC<{ scriptId: string }> = ({ scriptId }) => {
+  const { useLinkedScriptSync } = useTimelineCrossEditor();
   useLinkedScriptSync(scriptId);
   return null;
 };
@@ -766,6 +764,7 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
   // code, opens the Code panel (Custom dock on desktop, sheet on phone).
   const hasCode = useTimelineHasCode(sequenceId);
   const hasScript = useHasScript();
+  const { useLinkedScriptId } = useTimelineCrossEditor();
   const linkedScriptId = useLinkedScriptId(sequenceId ?? null);
   const linkedBoardIds = useLinkedBoardIds();
   const hasLinkedScript = hasScript || !!linkedScriptId;

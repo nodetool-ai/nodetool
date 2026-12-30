@@ -128,7 +128,6 @@
     "i18next": "^26.5.2",
     "react-i18next": "^17.1.0",
     "@mui/system": "^7.3.11",
-    "@mui/icons-material": "^7.3.11",
     "@fontsource/inter": "^5.2.8",
     "@fontsource/jetbrains-mono": "^5.2.8"
   },

@@ -1,8 +1,7 @@
 import React from "react";
 import { useTheme } from "@mui/material/styles";
 import { Box, MenuItem, ListItemIcon, ListItemText, Divider } from "@mui/material";
-import KeyboardArrowRightIcon from "@mui/icons-material/KeyboardArrowRight";
-import CheckIcon from "@mui/icons-material/Check";
+import { CheckIcon, KeyboardArrowRightIcon } from "../icons.js";
 import { TOOLTIP_ENTER_DELAY } from "../tooltipDelays.js";
 import { Tooltip } from "./Tooltip.js";
 import {
@@ -131,11 +130,11 @@ export const MenuItemPrimitive = React.forwardRef<
       {checkable && (
         <CheckIcon
           className="check-icon"
+          tone="muted"
           aria-hidden
-          sx={{
+          style={{
             marginLeft: shortcut ? 0 : "auto",
             fontSize: MENU_ICON_SIZE,
-            color: theme.vars.palette.text.secondary,
             visibility: checked ? "visible" : "hidden"
           }}
         />
@@ -143,10 +142,10 @@ export const MenuItemPrimitive = React.forwardRef<
       {hasSubmenu && (
         <KeyboardArrowRightIcon
           className="submenu-icon"
-          sx={{
+          tone="muted"
+          style={{
             marginLeft: shortcut ? 0 : "auto",
-            fontSize: MENU_ICON_SIZE,
-            color: theme.vars.palette.text.secondary
+            fontSize: MENU_ICON_SIZE
           }}
         />
       )}

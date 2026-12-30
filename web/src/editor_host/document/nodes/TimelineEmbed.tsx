@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback } from "react";
+import { Suspense, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 
 import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
@@ -8,11 +8,8 @@ import {
   Caption,
   LoadingSpinner
 } from "../../../components/ui_primitives";
+import { useDocumentCrossEditorSlots } from "../documentCrossEditorContext";
 import { EmbedCard } from "./EmbedCard";
-
-const LazyTimelinePlayer = lazy(
-  () => import("../../timeline/components/TimelinePlayer")
-);
 
 /** The player keeps the timeline's frame: 16:9 unless the sequence says otherwise. */
 const DEFAULT_ASPECT = "16 / 9";
@@ -29,6 +26,7 @@ const TimelineEmbed = ({
   alt: string;
 }) => {
   const { t } = useTranslation();
+  const { renderTimelinePlayer } = useDocumentCrossEditorSlots();
   const openTab = useWorkspaceTabsStore((state) => state.openTab);
   const { data: timeline, isLoading } = useTimeline(timelineId);
 
@@ -75,7 +73,8 @@ const TimelineEmbed = ({
         sx={{ display: "block", width: "100%", aspectRatio }}
       >
         <Suspense fallback={<LoadingSpinner size="small" />}>
-          <LazyTimelinePlayer sequenceId={timeline.id} active={false} />
+          {renderTimelinePlayer?.({ sequenceId: timeline.id, active: false }) ??
+            null}
         </Suspense>
       </Box>
     </EmbedCard>

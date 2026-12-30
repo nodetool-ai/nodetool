@@ -41,7 +41,7 @@ import { useTimelineTranscriptStore } from "../TimelineTranscriptStore";
 import { buildTranscriptDoc, isTranscriptClip } from "@nodetool-ai/timeline/transcript";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 import { useAssetStore } from "../../../stores/AssetStore";
-import { useExtractScript } from "../../script/useExtractScript";
+import { useTimelineCrossEditor } from "../timelineCrossEditorContext";
 import { registerComboCallback } from "../../../stores/KeyPressedStore";
 import {
   TranscriptEditor,
@@ -67,6 +67,7 @@ export const TranscriptPanel: React.FC<TranscriptPanelProps> = memo(({ headerAct
   const docApi = useTimelineStoreApi();
   const createAsset = useAssetStore((s) => s.createAsset);
   const addNotification = useNotificationStore((s) => s.addNotification);
+  const { useExtractScript } = useTimelineCrossEditor();
   const { extract, extracting } = useExtractScript();
 
   const fileInputRef = useRef<HTMLInputElement>(null);

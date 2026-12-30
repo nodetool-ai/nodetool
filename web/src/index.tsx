@@ -164,7 +164,7 @@ const SketchEditorPage = React.lazy(
   () => import("./editor_host/sketch/components/SketchEditorPage")
 );
 const CreativeCanvasPage = React.lazy(
-  () => import("./components/creative_canvas/CreativeCanvasPage")
+  () => import("./components/workspace/CreativeCanvasRoute")
 );
 const WorkspaceShell = React.lazy(
   () => import("./components/workspace/WorkspaceShell")
@@ -1010,6 +1010,11 @@ const configReady = loadRuntimeConfig().then((config) => {
   initProductAnalytics();
   startSurfaceAnalytics();
   startFunnelAnalytics();
+  // Wire live editor-host services for imperative creative-canvas callers
+  // (e.g. openStoryboardOnCanvas, drawCanvasPicture) without delaying boot.
+  void import("./components/workspace/creativeCanvasHostBridge").then((bridge) =>
+    bridge.registerWebCreativeCanvasHost()
+  );
   return config;
 });
 configReady.catch((err) => console.error(err));

@@ -6,7 +6,7 @@ import {
 } from "@nodetool-ai/timeline";
 import type { LineDeliveryRequest } from "@nodetool-ai/timeline";
 import { globalWebSocketManager } from "../../../lib/websocket/GlobalWebSocketManager";
-import { useScriptStore } from "../../script/ScriptStore";
+import { useTimelineCrossEditor } from "../timelineCrossEditorContext";
 import { useTimelineStoreApi } from "../TimelineStore";
 import {
   durationBucketKey,
@@ -25,6 +25,7 @@ interface UseLineDeliveryRevisionApi {
 
 /** Submit a Script-linked audio revision as an inactive timeline candidate. */
 export function useLineDeliveryRevision(): UseLineDeliveryRevisionApi {
+  const { useScriptStore } = useTimelineCrossEditor();
   const timeline = useTimelineStoreApi();
 
   const reviseLine = useCallback(
@@ -111,7 +112,7 @@ export function useLineDeliveryRevision(): UseLineDeliveryRevisionApi {
         return null;
       }
     },
-    [timeline]
+    [timeline, useScriptStore]
   );
 
   return { reviseLine };

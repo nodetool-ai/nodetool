@@ -16,6 +16,7 @@ import { hasStoryboardSaver } from "../storyboard/storyboardSaveRegistry";
 import { useStoryboardServerSync, useWebStoryboardBinding } from "../storyboard/useStoryboardServerSync";
 import { useStoryboardStore } from "../storyboard/StoryboardStore";
 import { TimelineLinkedBoards } from "../timeline/components/shot/TimelineLinkedBoards";
+import { WebTimelineCrossEditorProvider } from "../../components/workspace/timelineCrossEditorBridge";
 import { getWebEditorHost, WebEditorHostProvider } from "../webEditorHost";
 
 const mockBoard = {
@@ -27,6 +28,9 @@ const mockBoard = {
   updatedAt: "rev-1"
 };
 
+jest.mock("../timeline/hooks/useLinkedBoardIds", () => ({
+  useLinkedBoardIds: () => ["linked-board"]
+}));
 jest.mock("../timelineShots", () => ({
   useLinkedBoardIds: () => ["linked-board"],
   useLinkedShotTakes: () => {}
@@ -119,7 +123,9 @@ it("keeps the original project for an unscoped script tab while its first read i
 it("shares the linked board's writer when the timeline belongs to a different project", async () => {
   const timeline = render(
     <WebEditorHostProvider projectId="timeline-project">
-      <TimelineLinkedBoards />
+      <WebTimelineCrossEditorProvider>
+        <TimelineLinkedBoards />
+      </WebTimelineCrossEditorProvider>
     </WebEditorHostProvider>
   );
   await waitFor(() => {

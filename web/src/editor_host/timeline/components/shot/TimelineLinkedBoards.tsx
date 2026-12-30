@@ -16,23 +16,19 @@
 import { memo, useEffect, useState } from "react";
 
 import { trpc } from "../../../../trpc/client";
-import { useStoryboardServerSync } from "../../../storyboard/useStoryboardServerSync";
 import { WebEditorHostProvider } from "../../../webEditorHost";
-import {
-  hasStoryboardSaver,
-  subscribeStoryboardSavers
-} from "../../../storyboard/storyboardSaveRegistry";
-import {
-  useLinkedBoardIds,
-  useLinkedShotTakes
-} from "../../../timelineShots";
+import { useLinkedBoardIds } from "../../hooks/useLinkedBoardIds";
+import { useTimelineCrossEditor } from "../../timelineCrossEditorContext";
 
 const LinkedBoardWriter = ({ boardId }: { boardId: string }) => {
+  const { useStoryboardServerSync } = useTimelineCrossEditor();
   useStoryboardServerSync(boardId);
   return null;
 };
 
 const LinkedBoardSession = ({ boardId }: { boardId: string }) => {
+  const { hasStoryboardSaver, subscribeStoryboardSavers } =
+    useTimelineCrossEditor();
   const { data } = trpc.storyboards.get.useQuery(
     { id: boardId },
     { staleTime: 30_000, retry: false }
@@ -50,7 +46,7 @@ const LinkedBoardSession = ({ boardId }: { boardId: string }) => {
     };
     takeOverWhenFree();
     return subscribeStoryboardSavers(takeOverWhenFree);
-  }, [writer, boardId]);
+  }, [writer, boardId, hasStoryboardSaver, subscribeStoryboardSavers]);
 
   return writer && data ? (
     <WebEditorHostProvider projectId={data.projectId}>
@@ -60,6 +56,7 @@ const LinkedBoardSession = ({ boardId }: { boardId: string }) => {
 };
 
 const TimelineLinkedBoardsInner = () => {
+  const { useLinkedShotTakes } = useTimelineCrossEditor();
   const boardIds = useLinkedBoardIds();
   useLinkedShotTakes(boardIds);
   return (

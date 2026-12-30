@@ -6,12 +6,14 @@ import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import { IconButton } from "@mui/material";
 import { Tooltip } from "./Tooltip.js";
-import StarIcon from "@mui/icons-material/Star";
-import StarBorderIcon from "@mui/icons-material/StarBorder";
-import FavoriteIcon from "@mui/icons-material/Favorite";
-import FavoriteBorderIcon from "@mui/icons-material/FavoriteBorder";
-import BookmarkIcon from "@mui/icons-material/Bookmark";
-import BookmarkBorderIcon from "@mui/icons-material/BookmarkBorder";
+import {
+  BookmarkBorderIcon,
+  BookmarkIcon,
+  FavoriteBorderIcon,
+  FavoriteIcon,
+  StarBorderIcon,
+  StarIcon
+} from "../icons.js";
 import { TOOLTIP_ENTER_DELAY } from "../tooltipDelays.js";
 import { MOTION } from "./tokens.js";
 
@@ -85,14 +87,15 @@ export const FavoriteButton: React.FC<FavoriteButtonProps> = ({
   );
 
   const getIcon = () => {
+    const iconSize = buttonSize === "small" ? "sm" : buttonSize === "medium" ? "md" : "lg";
     switch (variant) {
       case "heart":
-        return isFavorite ? <FavoriteIcon fontSize={buttonSize} /> : <FavoriteBorderIcon fontSize={buttonSize} />;
+        return isFavorite ? <FavoriteIcon size={iconSize} /> : <FavoriteBorderIcon size={iconSize} />;
       case "bookmark":
-        return isFavorite ? <BookmarkIcon fontSize={buttonSize} /> : <BookmarkBorderIcon fontSize={buttonSize} />;
+        return isFavorite ? <BookmarkIcon size={iconSize} /> : <BookmarkBorderIcon size={iconSize} />;
       case "star":
       default:
-        return isFavorite ? <StarIcon fontSize={buttonSize} /> : <StarBorderIcon fontSize={buttonSize} />;
+        return isFavorite ? <StarIcon size={iconSize} /> : <StarBorderIcon size={iconSize} />;
     }
   };
 

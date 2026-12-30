@@ -79,7 +79,7 @@ import {
 import { ScriptSections, type ScriptLineRowProps } from "@nodetool-ai/script-editor";
 import { WebScriptTools } from "../scriptTools";
 import ScriptLineRow, { TEXT_INSET } from "./ScriptLineRow";
-import { useScriptLineShotLink } from "../useScriptShotLinks";
+import { useScriptCrossEditorSlots } from "./scriptCrossEditorContext";
 import { useScriptLineFocus } from "./useScriptLineFocus";
 import StoryboardLinkControl from "./StoryboardLinkControl";
 import ScriptSaveIndicator from "./ScriptSaveIndicator";
@@ -105,6 +105,7 @@ interface ScriptDocumentPaneProps {
 }
 
 const LinkedLine = memo(function LinkedLine(props: ScriptLineRowProps) {
+  const { useScriptLineShotLink } = useScriptCrossEditorSlots();
   const link = useScriptLineShotLink(props.scriptId, props.line.id);
   return <ScriptLineRow {...props} {...link} />;
 });

@@ -554,20 +554,20 @@ describe("editor package layers", () => {
     expect(check()).toEqual([]);
   });
 
-  it("requires a single shared icon runtime and opt-in font packages", () => {
-    const icons = "@mui/icons-material";
+  it("requires a single shared UI runtime and opt-in font packages", () => {
+    const mui = "@mui/material";
     const font = "@fontsource/inter";
     write("web/package.json", {
       name: "nodetool", nodetool: { layer: "F5" },
-      dependencies: { [icons]: "^7.3.11", [font]: "^5.2.8" }
+      dependencies: { [mui]: "^7.3.11", [font]: "^5.2.8" }
     });
     const uiViolations = () => auditEditorBoundaries(root).violations.filter((v) => v.includes("packages/ui/"));
-    workspace("ui", "F1", { dependencies: { [icons]: "^7.3.11", [font]: "^5.2.8" } });
+    workspace("ui", "F1", { dependencies: { [mui]: "^7.3.11", [font]: "^5.2.8" } });
     expect(uiViolations()).toEqual(expect.arrayContaining([
-      expect.stringContaining(icons), expect.stringContaining(font)
+      expect.stringContaining(mui), expect.stringContaining(font)
     ]));
     workspace("ui", "F1", {
-      peerDependencies: { [icons]: "^7.3.11", [font]: "^5.2.8" },
+      peerDependencies: { [mui]: "^7.3.11", [font]: "^5.2.8" },
       peerDependenciesMeta: { [font]: { optional: true } }
     });
     expect(uiViolations()).toEqual([]);

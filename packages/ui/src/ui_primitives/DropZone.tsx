@@ -21,7 +21,7 @@ import type { CSSObject } from "@emotion/react";
 import type { Theme } from "@mui/material/styles";
 import type { SxProps } from "@mui/material/styles";
 import Box from "@mui/material/Box";
-import UploadFileIcon from "@mui/icons-material/UploadFile";
+import { UploadFileIcon } from "../icons.js";
 import { useDragOverState } from "../hooks/useDragOverState.js";
 import {
   BORDER_RADIUS,
@@ -249,7 +249,7 @@ export const DropZoneOverlay: React.FC<DropZoneOverlayProps> = ({
         ...dropZoneOutline(theme, state)
       })}
     >
-      <UploadFileIcon fontSize="small" />
+      <UploadFileIcon size="sm" />
       {resolvedLabel}
     </Box>
   );

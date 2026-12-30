@@ -11,9 +11,11 @@ import React, { memo, forwardRef, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { IconButton } from "@mui/material";
 import { Tooltip } from "./Tooltip.js";
-import EditIcon from "@mui/icons-material/EditOutlined";
-import EditNoteIcon from "@mui/icons-material/EditNote";
-import DriveFileRenameOutlineIcon from "@mui/icons-material/DriveFileRenameOutline";
+import {
+  DriveFileRenameOutlineIcon,
+  EditNoteIcon,
+  EditOutlinedIcon
+} from "../icons.js";
 import { useTheme, SxProps, Theme } from "@mui/material/styles";
 import {
   TOOLTIP_ENTER_DELAY,
@@ -117,7 +119,8 @@ export const EditButton = memo(
           ? EditNoteIcon
           : iconVariant === "rename"
             ? DriveFileRenameOutlineIcon
-            : EditIcon;
+            : EditOutlinedIcon;
+      const iconSize = buttonSize === "small" ? "sm" : buttonSize === "medium" ? "md" : "lg";
 
       return (
         <Tooltip
@@ -149,7 +152,7 @@ export const EditButton = memo(
               ...sx
             }}
           >
-            <Icon fontSize={buttonSize} />
+            <Icon size={iconSize} />
           </IconButton>
           </span>
         </Tooltip>

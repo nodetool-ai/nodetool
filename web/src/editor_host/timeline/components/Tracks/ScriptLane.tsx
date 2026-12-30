@@ -25,7 +25,7 @@ import {
   isTranscriptClip,
   type TranscriptSegment
 } from "@nodetool-ai/timeline/transcript";
-import { useScriptStore } from "../../../script/ScriptStore";
+import { useTimelineCrossEditor } from "../../timelineCrossEditorContext";
 import type { TimelineClip } from "@nodetool-ai/timeline";
 import { trackHeaderWidthCss } from "@nodetool-ai/timeline-editor/tracks";
 
@@ -249,6 +249,7 @@ function useStaleLineTexts(clips: TimelineClip[]): ReadonlyMap<string, string> {
   // The editor keeps the linked script loaded (`useLinkedScriptSync`), so the
   // store is enough here.
   const sequenceId = useTimelineStore((s) => s.sequenceId);
+  const { useScriptStore } = useTimelineCrossEditor();
   const script = useScriptStore((s) =>
     sequenceId
       ? Object.values(s.scripts).find((candidate) => candidate.timelineId === sequenceId)

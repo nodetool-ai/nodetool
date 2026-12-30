@@ -16,7 +16,11 @@ const mockUseScripts = jest.fn();
 jest.mock("../../../trpc/client", () => ({
   trpc: {
     storyboards: {
+      list: { useQuery: (input?: { projectId?: string }) => mockUseStoryboards(input?.projectId) },
       get: { useQuery: (input: { id: string }) => mockUseStoryboard(input) }
+    },
+    scripts: {
+      list: { useQuery: (input?: { projectId?: string }) => mockUseScripts(input?.projectId) }
     }
   },
   trpcClient: {
@@ -27,14 +31,8 @@ jest.mock("../../../trpc/client", () => ({
     }
   }
 }));
-jest.mock("../../storyboard/useStoryboards", () => ({
-  useStoryboards: (projectId?: string) => mockUseStoryboards(projectId)
-}));
 jest.mock("../../../hooks/useTimelineSequence", () => ({
   useTimelines: (projectId?: string) => mockUseTimelines(projectId)
-}));
-jest.mock("../../script/useScripts", () => ({
-  useScripts: (projectId?: string) => mockUseScripts(projectId)
 }));
 jest.mock("../../../components/ui_primitives/MediaThumbnail", () => ({
   MediaThumbnail: ({ alt }: { alt: string }) => (

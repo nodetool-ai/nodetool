@@ -12,6 +12,7 @@ import TimelinePlayer from "../../editor_host/timeline/components/TimelinePlayer
 import VideoSetupHost from "../setup/video/VideoSetupHost";
 import DocumentLoadStatus from "./DocumentLoadStatus";
 import { WithDocumentBar } from "./documentBarParts";
+import { WebTimelineCrossEditorProvider } from "./timelineCrossEditorBridge";
 
 interface TimelineSurfaceProps {
   refId: string;
@@ -97,13 +98,15 @@ const TimelineSurface = ({
   // Keyed by sequence: switching sequences unmounts the editor, and its
   // closing autosave flush writes the previous sequence's pending edits.
   return (
-    <TimelineEditor
-      key={refId}
-      sequenceId={refId}
-      active={active}
-      tab={tab}
-      hideAssistant={hideAssistant}
-    />
+    <WebTimelineCrossEditorProvider>
+      <TimelineEditor
+        key={refId}
+        sequenceId={refId}
+        active={active}
+        tab={tab}
+        hideAssistant={hideAssistant}
+      />
+    </WebTimelineCrossEditorProvider>
   );
 };
 

@@ -40,7 +40,7 @@ import {
 } from "./tagLayout";
 import { describeTake } from "./takes";
 import type { CanvasItem, InkColor, InkItem, LinkedItem, SvgItem } from "./types";
-import { useStoryboardStore } from "../../editor_host/storyboard/StoryboardStore";
+import { getCanvasStoryboardStore } from "./creativeCanvasHost";
 import { assetLocator } from "../../utils/mediaRef";
 import { resolveMediaUri } from "../../utils/resolveMediaUri";
 
@@ -198,7 +198,7 @@ const pictureUrl = async (item: CanvasItem): Promise<string | null> => {
   if (item.type === "storyboard-shot" || (item.type === "linked" && linkedShot(item))) {
     const boardId = item.type === "linked" ? item.refId : item.storyboardId;
     const shot = item.type === "linked" ? linkedShot(item) : item;
-    const board = useStoryboardStore.getState().boards[boardId];
+    const board = getCanvasStoryboardStore().getState().boards[boardId];
     const locator = shot?.shotId
       ? resolveShotInfo(board, { shotId: shot.shotId }).locator
       : null;
@@ -392,7 +392,7 @@ const drawItem = (
       });
       break;
     case "storyboard-strip": {
-      const board = useStoryboardStore.getState().boards[item.storyboardId];
+      const board = getCanvasStoryboardStore().getState().boards[item.storyboardId];
       drawPanel(ctx, rect, colors.panel, colors.border);
       drawText(ctx, board?.title || "Storyboard", rect.x + 12, rect.y + 11, rect.width - 24, {
         size: 15, color: colors.text, weight: 600, maxLines: 1
@@ -418,7 +418,7 @@ const drawItem = (
       const still = pictureRect(item);
       drawPanel(ctx, rect, colors.board, colors.border);
       drawPicture({ ...still, x: rect.x + still.x, y: rect.y + still.y });
-      const board = useStoryboardStore.getState().boards[item.storyboardId];
+      const board = getCanvasStoryboardStore().getState().boards[item.storyboardId];
       drawText(
         ctx,
         resolveShotInfo(board, item).label,
@@ -430,7 +430,7 @@ const drawItem = (
       break;
     }
     case "take": {
-      const board = useStoryboardStore.getState().boards[item.storyboardId];
+      const board = getCanvasStoryboardStore().getState().boards[item.storyboardId];
       drawPanel(ctx, rect, colors.board, colors.border);
       drawText(ctx, describeTake(item, board), rect.x + 16, rect.y + 16, rect.width - 32, {
         size: 16, color: colors.text, weight: 500, maxLines: 12

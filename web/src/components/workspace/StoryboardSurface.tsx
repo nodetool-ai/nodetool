@@ -37,6 +37,7 @@ import StoryboardAgentPanel from "../../editor_host/storyboard/StoryboardAgentPa
 import ResizableSideDock from "../chat/assistant/ResizableSideDock";
 import DocumentLoadStatus from "./DocumentLoadStatus";
 import { WithDocumentBar, useDocumentBarHost } from "./documentBarParts";
+import { StoryboardCrossEditorBridge } from "./editor_bridges/StoryboardCrossEditorBridge";
 import { SetupFlow } from "../setup/SetupFlow";
 import {
   useStoryboardSetupFlow,
@@ -355,12 +356,14 @@ export const StoryboardWorkspaceLayout = ({
 export default function StoryboardSurface(props: StoryboardSurfaceProps) {
   const binding = useWebStoryboardBinding(props.refId, props.mode === "view");
   return (
-    <StoryboardEditor
-      {...binding}
-      slots={{
-        layout: ({ loadState, retry }) =>
-          <StoryboardWorkspaceLayout {...props} loadState={loadState} retry={retry} />
-      }}
-    />
+    <StoryboardCrossEditorBridge>
+      <StoryboardEditor
+        {...binding}
+        slots={{
+          layout: ({ loadState, retry }) =>
+            <StoryboardWorkspaceLayout {...props} loadState={loadState} retry={retry} />
+        }}
+      />
+    </StoryboardCrossEditorBridge>
   );
 }

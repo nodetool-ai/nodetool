@@ -8,7 +8,7 @@
 import React, { useState } from "react";
 import { Box, BoxProps, Skeleton } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
-import BrokenImageIcon from "@mui/icons-material/BrokenImage";
+import { BrokenImageIcon } from "../icons.js";
 import { MOTION } from "./tokens.js";
 import type { ResolvedMediaUrl } from "../mediaUrl.js";
 
@@ -87,7 +87,7 @@ export const ResponsiveImage: React.FC<ResponsiveImageProps> = ({
         }}
         {...props}
       >
-        <BrokenImageIcon />
+        <BrokenImageIcon size="lg" />
       </Box>
     );
   }

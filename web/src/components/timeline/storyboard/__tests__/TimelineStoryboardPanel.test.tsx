@@ -43,6 +43,7 @@ jest.mock("../../../../editor_host/storyboard/useStoryboards", () => ({
   })
 }));
 
+import { WebTimelineCrossEditorProvider } from "../../../workspace/timelineCrossEditorBridge";
 import { TimelineStoryboardPanel } from "../../../../editor_host/timeline/components/storyboard/TimelineStoryboardPanel";
 import {
   createTimelineInstance,
@@ -76,7 +77,9 @@ beforeEach(() => {
   });
   render(
     <ThemeProvider theme={mockTheme}>
-      <TimelineStoryboardPanel />
+      <WebTimelineCrossEditorProvider>
+        <TimelineStoryboardPanel />
+      </WebTimelineCrossEditorProvider>
     </ThemeProvider>
   );
 });

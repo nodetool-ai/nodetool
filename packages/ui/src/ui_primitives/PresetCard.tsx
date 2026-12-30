@@ -15,7 +15,7 @@
 import React, { forwardRef, memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Box } from "@mui/material";
-import MovieOutlinedIcon from "@mui/icons-material/MovieOutlined";
+import { MovieOutlinedIcon } from "../icons.js";
 import { usePrefersReducedMotion } from "../hooks/usePrefersReducedMotion.js";
 import type { ResolvedMediaUrl } from "../mediaUrl.js";
 import { Caption } from "./Caption.js";
@@ -187,7 +187,7 @@ const PresetCardInner = forwardRef<HTMLButtonElement, PresetCardProps>(
                   sx={{ height: "100%", color: "text.secondary" }}
                   data-testid="preset-card-text-only"
                 >
-                  <MovieOutlinedIcon fontSize="small" />
+                  <MovieOutlinedIcon size="sm" />
                   <TruncatedText maxLines={3} sx={{ color: "text.secondary" }}>
                     {description}
                   </TruncatedText>

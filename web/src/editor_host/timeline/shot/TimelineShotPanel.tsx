@@ -35,15 +35,12 @@ import {
 } from "../TimelineStore";
 import { useTimelineUIStore } from "../TimelineUIStore";
 import { findClipById, useTimelineHistoryBatch } from "@nodetool-ai/timeline-editor/stores";
-import { useTimelineShot, useTimelineShotError } from "../../timelineShots";
+import { trpc } from "../../../trpc/client";
+import {
+  useTimelineCrossEditor,
+  type TimelineShotRenderStep
+} from "../timelineCrossEditorContext";
 import { useClipStoryboardLink } from "../hooks/useClipStoryboardLink";
-import ShotTakesGallery from "../../storyboard/ShotTakesGallery";
-import ShotRenderDialog, {
-  type ShotRenderStep
-} from "../../storyboard/ShotRenderDialog";
-import ShotStatusPill, {
-  isShotGenerating
-} from "../../storyboard/ShotStatusPill";
 import ErrorBanner from "../../../components/support/ErrorBanner";
 import {
   Caption,
@@ -122,8 +119,41 @@ interface ShotContentProps {
   shot: Shot;
 }
 
+const isShotGenerating = (shot: Shot): boolean =>
+  shot.status === "keyframe_generating" || shot.status === "clip_generating";
+
+function useTimelineShot(
+  boardId: string | null,
+  shotId: string | null
+): {
+  boardLoaded: boolean;
+  shot: Shot | undefined;
+  isError: boolean;
+} {
+  const { useStoryboardStore } = useTimelineCrossEditor();
+  const boardLoaded = useStoryboardStore(
+    (state) => !!boardId && !!state.boards[boardId]
+  );
+  const shot = useStoryboardStore((state) =>
+    boardId && shotId
+      ? state.boards[boardId]?.shots.find((candidate) => candidate.id === shotId)
+      : undefined
+  );
+  const { isError } = trpc.storyboards.get.useQuery(
+    { id: boardId ?? "" },
+    { enabled: !!boardId && !boardLoaded, staleTime: 30_000, retry: false }
+  );
+  return { boardLoaded, shot, isError };
+}
+
 const ShotContent = memo(({ clip, boardId, shot }: ShotContentProps) => {
   const { t } = useTranslation();
+  const {
+    useTimelineShotError,
+    ShotTakesGallery,
+    ShotRenderDialog,
+    ShotStatusPill
+  } = useTimelineCrossEditor();
   const timeline = useTimelineStoreApi();
   const history = useTimelineHistoryBatch();
   const link = useClipStoryboardLink(boardId, shot.id);
@@ -136,7 +166,7 @@ const ShotContent = memo(({ clip, boardId, shot }: ShotContentProps) => {
     true
   );
   const blockout = useShotBlockout(boardId, shot.id);
-  const [renderStep, setRenderStep] = useState<ShotRenderStep | null>(null);
+  const [renderStep, setRenderStep] = useState<TimelineShotRenderStep | null>(null);
 
   const generating = isShotGenerating(shot);
   const needsStill = shotRenderMode(shot) === "keyframe" && !shot.keyframe;

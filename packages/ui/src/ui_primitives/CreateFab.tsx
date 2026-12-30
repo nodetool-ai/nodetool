@@ -17,7 +17,7 @@ import React, { forwardRef, memo } from "react";
 import { useTranslation } from "react-i18next";
 import { Fab, FabProps } from "@mui/material";
 import { Tooltip } from "./Tooltip.js";
-import AddIcon from "@mui/icons-material/AddOutlined";
+import { AddOutlinedIcon } from "../icons.js";
 import { useTheme } from "@mui/material/styles";
 import {
   TOOLTIP_ENTER_DELAY,
@@ -77,7 +77,7 @@ export const CreateFab = memo(
   forwardRef<HTMLButtonElement, CreateFabProps>(
     (
       {
-        icon = <AddIcon />,
+        icon = <AddOutlinedIcon size="lg" />,
         label,
         tooltip,
         tooltipPlacement = "top",

@@ -41,14 +41,9 @@ import { trpc } from "../../trpc/client";
 import {
   effectiveVoice,
   lineStatus,
-  useTimelineScriptRecord,
-  useTimelineScriptLine,
-  useScriptTimelineLink,
-  voiceLine,
-  scriptSpeed,
   type ScriptLine,
   type ScriptSpeaker
-} from "../timelineScript";
+} from "@nodetool-ai/script-editor/store";
 import { useWebEditorHost } from "../webEditorHost";
 import {
   useTimelineStore,
@@ -61,13 +56,14 @@ import {
 } from "./TimelineInstance";
 import { useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
-import { useLinkedScriptId } from "../timelineScript";
+import { useTimelineCrossEditor } from "./timelineCrossEditorContext";
 import { useTimeline } from "../../hooks/useTimelineSequence";
 import { getErrorMessage } from "../../utils/errorHandling";
 import { TranscriptPanel } from "./components/TranscriptPanel";
 
 export const TimelineScriptPanel: React.FC = memo(() => {
   const sequenceId = useTimelineStore((s) => s.sequenceId);
+  const { useLinkedScriptId } = useTimelineCrossEditor();
   const scriptId = useLinkedScriptId(sequenceId);
   return scriptId ? (
     <LinkedScriptPanel scriptId={scriptId} />
@@ -82,6 +78,7 @@ const LinkScriptButton: React.FC = memo(() => {
   const sequenceId = useTimelineStore((s) => s.sequenceId);
   const { data: sequence } = useTimeline(sequenceId);
   const host = useWebEditorHost();
+  const { useScriptTimelineLink } = useTimelineCrossEditor();
   const setScriptTimelineLink = useScriptTimelineLink();
   const utils = trpc.useUtils();
   const addNotification = useNotificationStore((s) => s.addNotification);
@@ -161,7 +158,13 @@ LinkScriptButton.displayName = "LinkScriptButton";
 const LinkedScriptPanel: React.FC<{ scriptId: string }> = memo(
   ({ scriptId }) => {
     const { t } = useTranslation();
-    const {script, addLine} = useTimelineScriptRecord(scriptId);
+    const {
+      useScriptStore,
+      useScriptTimelineLink,
+      scriptSpeed
+    } = useTimelineCrossEditor();
+    const script = useScriptStore((state) => state.scripts[scriptId]);
+    const addLine = useScriptStore((state) => state.addLine);
     const setScriptTimelineLink = useScriptTimelineLink();
     const openTab = useWorkspaceTabsStore((s) => s.openTab);
     const utils = trpc.useUtils();
@@ -300,7 +303,10 @@ interface ScriptLineItemProps {
 const ScriptLineItem: React.FC<ScriptLineItemProps> = memo(
   ({ scriptId, line, cast, speed, showSpeaker }) => {
     const { t } = useTranslation();
-    const {patchLine, removeLine, voicing} = useTimelineScriptLine(line.id);
+    const { useScriptStore, voiceLine } = useTimelineCrossEditor();
+    const patchLine = useScriptStore((state) => state.patchLine);
+    const removeLine = useScriptStore((state) => state.removeLine);
+    const voicing = useScriptStore((state) => !!state.voicingLineIds[line.id]);
     const addNotification = useNotificationStore((s) => s.addNotification);
     const docApi = useTimelineStoreApi();
     const playbackApi = useTimelinePlaybackStoreApi();
@@ -352,7 +358,7 @@ const ScriptLineItem: React.FC<ScriptLineItemProps> = memo(
           alert: true
         });
       }
-    }, [scriptId, line.id, addNotification, t]);
+    }, [voiceLine, scriptId, line.id, addNotification, t]);
 
     const voiceTooltip =
       status === "draft"

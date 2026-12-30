@@ -54,7 +54,7 @@ import {
 } from "../../components/ui_primitives";
 import { useBoard } from "./StoryboardStore";
 import { sceneOrder } from "@nodetool-ai/storyboard-editor/sceneOrder";
-import ShotDesignFrame from "../ShotDesignFrame";
+import { useStoryboardCrossEditorSlots } from "./storyboardCrossEditorContext";
 
 /** How long a still holds when its shot states no running time. */
 export const DEFAULT_HOLD_SECONDS = 3;
@@ -161,6 +161,7 @@ const StoryboardSlideshowInner: React.FC<StoryboardSlideshowProps> = ({
   onEditShot
 }) => {
   const { t, i18n } = useTranslation();
+  const { renderShotDesignFrame } = useStoryboardCrossEditorSlots();
   const { shots, screenplay, aspectRatio } = useBoard(boardId);
   const thumbAspect = (aspectRatio || "16:9").replace(":", " / ");
   const numberFormat = useMemo(
@@ -369,7 +370,7 @@ const StoryboardSlideshowInner: React.FC<StoryboardSlideshowProps> = ({
               </Caption>
             ) : hasGraphics(slide.shot) ? (
               <Box sx={mediaSx}>
-                <ShotDesignFrame boardId={boardId} shot={slide.shot} />
+                {renderShotDesignFrame?.({ boardId, shot: slide.shot }) ?? null}
               </Box>
             ) : clip ? (
               <Box sx={mediaSx}>

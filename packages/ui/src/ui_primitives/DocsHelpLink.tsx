@@ -3,8 +3,7 @@ import React, { memo } from "react";
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import HelpOutlineIcon from "@mui/icons-material/HelpOutline";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
+import { HelpOutlineIcon, OpenInNewIcon } from "../icons.js";
 import { IconButton } from "@mui/material";
 import { Tooltip } from "./Tooltip.js";
 import { TOOLTIP_ENTER_DELAY } from "../tooltipDelays.js";
@@ -49,7 +48,8 @@ const labelStyles = (theme: Theme) =>
       color: theme.vars.palette.primary.main
     },
     "& .docs-help-link-icon": {
-      fontSize: "var(--fontSizeSmall)"
+      fontSize: "var(--fontSizeSmall)",
+      "--nt-icon-size": "var(--fontSizeSmall)"
     }
   });
 
@@ -93,7 +93,7 @@ const DocsHelpLinkInternal: React.FC<DocsHelpLinkProps> = ({
         size={size}
         component="a"
       >
-        <HelpOutlineIcon fontSize={size === "medium" ? "medium" : "small"} />
+        <HelpOutlineIcon size={size === "medium" ? "md" : "sm"} />
       </IconButton>
     );
 

@@ -9,8 +9,8 @@
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
 
-import { WebStoryboardPlayer } from "../WebStoryboardPlayer";
 import StoryboardCutTimeline from "./StoryboardCutTimeline";
+import { useStoryboardCrossEditorSlots } from "./storyboardCrossEditorContext";
 import {
   BORDER_RADIUS,
   Box,
@@ -74,6 +74,7 @@ const StoryboardPreviewInner: React.FC<StoryboardPreviewProps> = ({
   onOpenTimelineTab
 }) => {
   const { t } = useTranslation();
+  const { renderStoryboardPlayer } = useStoryboardCrossEditorSlots();
   const store = useOptionalStoryboardInstance()?.store ?? workspaceStoryboardStore;
   const preview = useStoryboardPreview(store, boardId, !interactive);
 
@@ -101,10 +102,10 @@ const StoryboardPreviewInner: React.FC<StoryboardPreviewProps> = ({
   return (
     <FlexColumn gap={SPACING.sm} className="storyboard-preview">
       <Box sx={{ width: "100%", height, minHeight: 0, overflow: "hidden" }}>
-        <WebStoryboardPlayer
-          scene={preview}
-          ariaLabel={t("screens4_21.storyboardPreview.playerLabel")}
-        />
+        {renderStoryboardPlayer?.({
+          scene: preview,
+          ariaLabel: t("screens4_21.storyboardPreview.playerLabel")
+        }) ?? null}
       </Box>
       <FlexRow gap={SPACING.sm} align="center">
         <Caption color="secondary">

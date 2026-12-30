@@ -10,6 +10,10 @@ export * from "./ScriptSections.js";
 export * from "./ScriptLineRow.js";
 export { default as ScriptLineRow } from "./ScriptLineRow.js";
 export * from "./ScriptSpeakerPicker.js";
+export {
+  ScriptSpeakerAvatar,
+  type ScriptSpeakerAvatarProps
+} from "./ScriptSpeakerAvatar.js";
 export * from "./ScriptShotChip.js";
 export * from "./ScriptTakeWaveform.js";
 export { default as ScriptTakeWaveform } from "./ScriptTakeWaveform.js";

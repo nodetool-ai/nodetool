@@ -12,7 +12,7 @@ import type { Entity } from "@nodetool-ai/protocol";
 
 import EntityAssetPickerDialog from "../../../components/entities/EntityAssetPickerDialog";
 import { CreateEntityButton } from "../../../components/entities/EntityListPanel";
-import EntityTilesField from "../../storyboard/EntityTilesField";
+import { useTimelineCrossEditor } from "../timelineCrossEditorContext";
 import {
   Box,
   Caption,
@@ -106,6 +106,7 @@ const TimelineReferencesFieldInner: React.FC<TimelineReferencesFieldProps> = ({
   disabled
 }) => {
   const { t } = useTranslation();
+  const { EntityTilesField } = useTimelineCrossEditor();
   const [imagePickerOpen, setImagePickerOpen] = useState(false);
 
   const addImage = useCallback(

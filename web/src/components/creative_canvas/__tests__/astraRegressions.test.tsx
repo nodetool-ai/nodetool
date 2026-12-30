@@ -10,6 +10,7 @@ import type { StageItem } from "@nodetool-ai/canvas-stage";
 
 import mockTheme from "../../../__mocks__/themeMock";
 import { createCreativeCanvasSpecs } from "../CanvasNodes";
+import { registerWebCreativeCanvasHost } from "../../workspace/creativeCanvasHostBridge";
 import { CreativeCanvas } from "../CreativeCanvas";
 import {
   CreativeCanvasStoreContext,
@@ -207,6 +208,7 @@ describe("Creative canvas Astra regressions (real CanvasStage)", () => {
   beforeEach(() => {
     installJsdomPointerEvent();
     jest.clearAllMocks();
+    registerWebCreativeCanvasHost();
     useStoryboardStore.setState({ boards: {}, serverRevisions: {}, history: {} });
     useKeyPressedStore.setState({
       pressedKeys: new Set(),

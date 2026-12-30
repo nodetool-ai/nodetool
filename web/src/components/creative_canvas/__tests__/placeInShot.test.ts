@@ -1,6 +1,10 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import type { ClipEdit, Shot, TakeNote } from "@nodetool-ai/protocol";
 
+import {
+  createFallbackCreativeCanvasHost,
+  registerCreativeCanvasHost
+} from "../creativeCanvasHost";
 import { createCreativeCanvasStore, emptyDocument } from "../CreativeCanvasStore";
 import { resetImageUploadState } from "../imageUploadState";
 import {
@@ -19,7 +23,10 @@ import {
   getAcknowledgedStoryboardSnapshot
 } from "../../../serverState/storyboardAcknowledgedSnapshot";
 import { blankStoryboardFields } from "@nodetool-ai/storyboard-editor/store";
-import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
+import {
+  useStoryboardStore,
+  workspaceStoryboardStore
+} from "../../../editor_host/storyboard/StoryboardStore";
 import { registerStoryboardSaver } from "../../../editor_host/storyboard/storyboardSaveRegistry";
 import { useAssetStore } from "../../../stores/AssetStore";
 import { useNotificationStore } from "../../../stores/NotificationStore";
@@ -76,6 +83,9 @@ describe("placeInShot", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    registerCreativeCanvasHost(
+      createFallbackCreativeCanvasHost({ storyboardStore: workspaceStoryboardStore })
+    );
     resetImageUploadState();
     clearAllAcknowledgedStoryboardSnapshots();
     useStoryboardStore.setState({

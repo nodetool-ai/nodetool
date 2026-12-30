@@ -12,6 +12,7 @@ import TextDocumentEditor from "./TextDocumentEditor";
 import TextPreview from "./TextPreview";
 import SpreadsheetDocumentEditor from "./SpreadsheetDocumentEditor";
 import DocumentEditor from "../../editor_host/document/DocumentEditor";
+import { DocumentCrossEditorBridge } from "./editor_bridges/DocumentCrossEditorBridge";
 import {
   isSpreadsheetAsset,
   languageFromAsset
@@ -104,7 +105,11 @@ const TextSurface = ({ refId, mode, active, tab }: TextSurfaceProps) => {
   }
 
   if (languageFromAsset(asset) === "markdown") {
-    return <DocumentEditor asset={asset} documentBar={documentBar} />;
+    return (
+      <DocumentCrossEditorBridge>
+        <DocumentEditor asset={asset} documentBar={documentBar} />
+      </DocumentCrossEditorBridge>
+    );
   }
 
   if (mode === "edit") {

@@ -29,7 +29,7 @@ import {
   ANGLE_OPTIONS,
   FRAMING_OPTIONS,
   cameraOptions
-} from "../../../storyboard/cameraOptions";
+} from "@nodetool-ai/storyboard-editor/cameraOptions";
 import {
   changedDraftKeys,
   draftFromShot,
@@ -38,9 +38,9 @@ import {
   shotPatchFromChangedDraft,
   type ShotDraft
 } from "@nodetool-ai/storyboard-editor/shotDraft";
-import ShotMovementField from "../../../storyboard/ShotMovementField";
-import { useStoryboardStore } from "../../../storyboard/StoryboardStore";
-import { useShotVideoModelId } from "../../../storyboard/useShotVideoModelId";
+import { ShotMovementField } from "@nodetool-ai/storyboard-editor";
+import { presetCatalog } from "../../../../lib/presets/catalog";
+import { useTimelineCrossEditor } from "../../timelineCrossEditorContext";
 
 interface TimelineShotFormProps {
   boardId: string;
@@ -54,8 +54,12 @@ const TimelineShotFormInner = ({
   readOnly
 }: TimelineShotFormProps) => {
   const { t } = useTranslation();
+  const { useStoryboardStore } = useTimelineCrossEditor();
   const applyShotDraft = useStoryboardStore((state) => state.applyShotDraft);
-  const videoModelId = useShotVideoModelId(boardId, shot);
+  const videoModelId = useStoryboardStore(
+    (state) =>
+      shot.clip_model?.id ?? state.boards[boardId]?.videoModel?.id ?? null
+  );
   const scene = useStoryboardStore(
     (state) =>
       state.boards[boardId]?.screenplay?.scenes?.find(
@@ -217,6 +221,7 @@ const TimelineShotFormInner = ({
         videoModelId={videoModelId}
         renderMode={draft.renderMode}
         readOnly={readOnly}
+        catalog={presetCatalog}
       />
       <SelectField
         size="small"

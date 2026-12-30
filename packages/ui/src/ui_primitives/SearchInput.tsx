@@ -10,8 +10,7 @@ import { useFieldDensity } from "./fieldDensity.js";
 import { IconButton, InputAdornment, TextField } from "@mui/material";
 import { Tooltip } from "./Tooltip.js";
 import { LoadingSpinner } from "./LoadingSpinner.js";
-import SearchIcon from "@mui/icons-material/Search";
-import ClearIcon from "@mui/icons-material/Clear";
+import { ClearIcon, SearchIcon } from "../icons.js";
 import type { InputHTMLAttributes, ReactNode } from "react";
 import { TOOLTIP_ENTER_DELAY } from "../tooltipDelays.js";
 import { isImeComposing } from "../utils/ime.js";
@@ -277,7 +276,7 @@ export const SearchInput = memo(forwardRef<HTMLInputElement, SearchInputProps>((
             startAdornment: (
               <InputAdornment position="start">
                 {startAdornment ?? (
-                  <SearchIcon className="search-icon" fontSize="small" />
+                  <SearchIcon className="search-icon" size="sm" />
                 )}
               </InputAdornment>
             ),
@@ -299,7 +298,7 @@ export const SearchInput = memo(forwardRef<HTMLInputElement, SearchInputProps>((
                     onClick={handleClear}
                     size="small"
                   >
-                    <ClearIcon fontSize="small" />
+                    <ClearIcon size="sm" />
                   </IconButton>
                 </Tooltip>
               </InputAdornment>

@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 
 import mockTheme from "../../../__mocks__/themeMock";
 import DocumentEmbed from "../nodes/DocumentEmbed";
+import { DocumentCrossEditorProvider } from "../documentCrossEditorContext";
 import { DocumentLocationProvider } from "../documentEditorContext";
 
 const mockOpenTab = jest.fn();
@@ -40,26 +41,6 @@ jest.mock("../../../components/workspaces/workspaceTreeActions", () => ({
 }));
 jest.mock("../../../hooks/useTimelineSequence", () => ({
   useTimeline: (id: string) => mockUseTimeline(id)
-}));
-jest.mock("../../timeline/components/TimelinePlayer", () => ({
-  __esModule: true,
-  default: ({
-    sequenceId,
-    active
-  }: {
-    sequenceId: string;
-    active: boolean;
-  }) => (
-    <div
-      data-testid="timeline-player"
-      data-id={sequenceId}
-      data-active={String(active)}
-    />
-  )
-}));
-jest.mock("../../script/ScriptSpeakerAvatar", () => ({
-  __esModule: true,
-  default: () => <span data-testid="avatar" />
 }));
 jest.mock("../../../components/asset_viewer/LazyModel3DViewer", () => ({
   __esModule: true,
@@ -96,9 +77,22 @@ const renderEmbed = (
   const wrap = (children: ReactNode) => (
     <ThemeProvider theme={mockTheme}>
       <QueryClientProvider client={client}>
-        <DocumentLocationProvider value={{ projectId: "p1", path }}>
-          {children}
-        </DocumentLocationProvider>
+        <DocumentCrossEditorProvider
+          value={{
+            renderTimelinePlayer: ({ sequenceId, active }) => (
+              <div
+                data-testid="timeline-player"
+                data-id={sequenceId}
+                data-active={String(active)}
+              />
+            ),
+            renderScriptSpeakerAvatar: () => <span data-testid="avatar" />
+          }}
+        >
+          <DocumentLocationProvider value={{ projectId: "p1", path }}>
+            {children}
+          </DocumentLocationProvider>
+        </DocumentCrossEditorProvider>
       </QueryClientProvider>
     </ThemeProvider>
   );

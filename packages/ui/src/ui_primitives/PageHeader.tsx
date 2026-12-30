@@ -21,7 +21,7 @@ import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import type { SxProps } from "@mui/material/styles";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
+import { OpenInNewIcon } from "../icons.js";
 import { docsLink, type DocsTopic } from "../utils/docsLinks.js";
 import { Box } from "./Box.js";
 import { EditorButton } from "../editor_ui/index.js";

@@ -16,8 +16,7 @@ import { forwardRef, memo } from "react";
 import { useTranslation } from "react-i18next";
 import { IconButton, IconButtonProps } from "@mui/material";
 import { Tooltip } from "./Tooltip.js";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
-import ChevronRightIcon from "@mui/icons-material/ChevronRight";
+import { ChevronRightIcon, ExpandMoreIcon } from "../icons.js";
 import { useTheme } from "@mui/material/styles";
 import {
   TOOLTIP_ENTER_DELAY,
@@ -130,12 +129,14 @@ export const ExpandCollapseButton = memo(
           return {
             width: 32,
             height: 32,
+            "--nt-icon-size": "22px",
             "& svg": { fontSize: 22 }
           };
         }
         return {
           width: 24,
           height: 24,
+          "--nt-icon-size": "18px",
           "& svg": { fontSize: 18 }
         };
       };

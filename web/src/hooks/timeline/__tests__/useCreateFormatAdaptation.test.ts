@@ -15,7 +15,7 @@ jest.mock("../../../trpc/client", () => ({
 jest.mock("../../../stores/WorkspaceTabsStore", () => ({
   useWorkspaceTabsStore: { getState: () => ({ openTab: jest.fn() }) }
 }));
-jest.mock("../../../editor_host/storyboardTimelineSync", () => ({
+jest.mock("../../../hooks/useTimelineSequence", () => ({
   invalidateTimelineGetQuery: jest.fn()
 }));
 jest.mock("../../../editor_host/timeline/TimelineStore", () => ({

@@ -27,10 +27,7 @@ import {
   LoadingSpinner,
   SPACING
 } from "../../components/ui_primitives";
-
-const LazyTimelineEditor = React.lazy(
-  () => import("../timeline/components/TimelineEditor")
-);
+import { useStoryboardCrossEditorSlots } from "./storyboardCrossEditorContext";
 
 export interface StoryboardCutTimelineProps {
   boardId: string;
@@ -46,6 +43,7 @@ const StoryboardCutTimelineInner: React.FC<StoryboardCutTimelineProps> = ({
   onOpenTimelineTab
 }) => {
   const { t } = useTranslation();
+  const { renderCutTimelineEditor } = useStoryboardCrossEditorSlots();
   const timelineId = useStoryboardStore(
     (state) => state.boards[boardId]?.timelineId ?? null
   );
@@ -228,7 +226,11 @@ const StoryboardCutTimelineInner: React.FC<StoryboardCutTimelineProps> = ({
             </FlexColumn>
           }
         >
-          <LazyTimelineEditor sequenceId={timelineId} active embedded />
+          {renderCutTimelineEditor?.({
+            sequenceId: timelineId,
+            active: true,
+            embedded: true
+          }) ?? null}
         </React.Suspense>
       </Box>
     </FlexColumn>

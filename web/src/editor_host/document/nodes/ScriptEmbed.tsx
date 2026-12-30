@@ -5,9 +5,10 @@ import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
 import type {
   ScriptLine,
   ScriptSpeaker
-} from "../../script/ScriptStore";
+} from "@nodetool-ai/script-editor/store";
+import { ScriptSpeakerAvatar } from "@nodetool-ai/script-editor";
 import { trpc } from "../../../trpc/client";
-import ScriptSpeakerAvatar from "../../script/ScriptSpeakerAvatar";
+import { useDocumentCrossEditorSlots } from "../documentCrossEditorContext";
 import {
   AudioPlayback,
   Caption,
@@ -33,10 +34,15 @@ const ScriptLineRow = ({
   line: ScriptLine;
   speaker: ScriptSpeaker | null;
 }) => {
+  const { renderScriptSpeakerAvatar } = useDocumentCrossEditorSlots();
   const take = lineTake(line);
   return (
     <FlexRow component="span" gap={GAP.normal} align="flex-start">
-      <ScriptSpeakerAvatar speaker={speaker} size={AVATAR_SIZE} />
+      {renderScriptSpeakerAvatar ? (
+        renderScriptSpeakerAvatar({ speaker, size: AVATAR_SIZE })
+      ) : (
+        <ScriptSpeakerAvatar speaker={speaker} size={AVATAR_SIZE} />
+      )}
       <FlexColumn
         component="span"
         gap={GAP.tight}

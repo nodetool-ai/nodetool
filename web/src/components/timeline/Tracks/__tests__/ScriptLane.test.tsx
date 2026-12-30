@@ -10,6 +10,7 @@ import { makeClip } from "@nodetool-ai/timeline";
 import type { CaptionWord, TimelineClip } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../../__mocks__/themeMock";
+import { WebTimelineCrossEditorProvider } from "../../../workspace/timelineCrossEditorBridge";
 import { ScriptLane } from "../../../../editor_host/timeline/components/Tracks/ScriptLane";
 import { TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
 import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
@@ -34,9 +35,11 @@ const voicedClip = (words: CaptionWord[]): TimelineClip =>
 const renderLane = () =>
   render(
     <ThemeProvider theme={mockTheme}>
-      <TimelineProvider>
-        <ScriptLane />
-      </TimelineProvider>
+      <WebTimelineCrossEditorProvider>
+        <TimelineProvider>
+          <ScriptLane />
+        </TimelineProvider>
+      </WebTimelineCrossEditorProvider>
     </ThemeProvider>
   );
 

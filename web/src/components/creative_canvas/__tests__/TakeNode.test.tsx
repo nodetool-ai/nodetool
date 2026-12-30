@@ -37,11 +37,11 @@ jest.mock("../../ui_primitives/VideoPlayer", () => ({
 jest.mock("../../../hooks/useResolvedMediaUri", () => ({
   useResolvedMediaUri: () => "blob:take"
 }));
-jest.mock("../../../editor_host/storyboard/lastFrame", () => ({
+jest.mock("@nodetool-ai/storyboard-editor/lastFrame", () => ({
   captureFrameAt: jest.fn(async () => new File(["f"], "f.png"))
 }));
-jest.mock("../../../editor_host/storyboard/clipEdit/clipEditView", () => ({
-  ...jest.requireActual("../../../editor_host/storyboard/clipEdit/clipEditView"),
+jest.mock("@nodetool-ai/storyboard-editor/clipEditView", () => ({
+  ...jest.requireActual("@nodetool-ai/storyboard-editor/clipEditView"),
   markedFrameDataUrl: jest.fn(async () => "data:image/jpeg;base64,MARKED")
 }));
 const mockPersist = jest.fn(async () => undefined);
@@ -74,6 +74,7 @@ jest.mock("../../../editor_host/storyboard/takeActions", () => ({
 }));
 jest.mock("../../../trpc/client", () => ({ trpc: {}, trpcClient: {} }));
 
+import { registerWebCreativeCanvasHost } from "../../workspace/creativeCanvasHostBridge";
 import {
   createCreativeCanvasStore,
   CreativeCanvasStoreContext,
@@ -126,6 +127,7 @@ const owner = (): Shot =>
 
 beforeEach(() => {
   jest.clearAllMocks();
+  registerWebCreativeCanvasHost();
   useNotificationStore.setState({ notifications: [] });
   useStoryboardStore.setState({ boards: {}, serverRevisions: {}, history: {} });
   const store = useStoryboardStore.getState();

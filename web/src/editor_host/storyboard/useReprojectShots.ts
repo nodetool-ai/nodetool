@@ -15,7 +15,7 @@ import { useCallback, useState } from "react";
 
 import { trpcClient } from "../../trpc/client";
 import { useStoryboardStore } from "./StoryboardStore";
-import { useScriptStore } from "../script/ScriptStore";
+import { useScriptStore } from "../../components/workspace/editor_bridges/scriptWorkspaceStore";
 import {
   draftProjectionSource,
   driftedShotIds,

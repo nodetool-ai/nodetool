@@ -9,7 +9,7 @@ import React, {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { Box } from "@mui/material";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
+import { CloseOutlinedIcon } from "../icons.js";
 import { AutoGrid } from "./AutoGrid.js";
 import { Caption } from "./Caption.js";
 import { Chip } from "./Chip.js";
@@ -283,7 +283,7 @@ const PresetPickerInner = forwardRef<HTMLDivElement, PresetPickerProps>(
                 label={name}
                 onDelete={() => onChange(value.filter((item) => item !== id))}
                 deleteIcon={
-                  <CloseIcon
+                  <CloseOutlinedIcon
                     titleAccess={t("preset_picker.remove", { name })}
                   />
                 }

@@ -3,7 +3,7 @@
  * name and icon, whatever its assistant is built on.
  */
 import { useTranslation } from "react-i18next";
-import AutoAwesomeIcon from "@mui/icons-material/AutoAwesome";
+import { AutoAwesomeIcon } from "../icons.js";
 
 import { CountBadge } from "./CountBadge.js";
 import { ToolbarIconButton } from "./ToolbarIconButton.js";

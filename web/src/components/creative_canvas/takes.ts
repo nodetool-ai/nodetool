@@ -26,8 +26,7 @@ import {
   type Rect
 } from "./layout";
 import type { CanvasItem, CanvasRelationship, TakeItem } from "./types";
-import { useStoryboardStore } from "../../editor_host/storyboard/StoryboardStore";
-import { markTake } from "../../editor_host/storyboard/takeActions";
+import { getCanvasStoryboardStore, getCreativeCanvasHost } from "./creativeCanvasHost";
 
 type Store = StoreApi<CreativeCanvasState>;
 
@@ -152,7 +151,7 @@ export const showTakes = (
   shotId: string
 ): string[] => {
   const shot = clipOwnerOf(
-    useStoryboardStore.getState().getBoard(boardId)?.shots ?? [],
+    getCanvasStoryboardStore().getState().getBoard(boardId)?.shots ?? [],
     shotId
   );
   if (!shot) {
@@ -251,7 +250,7 @@ export const strokeOnTake = (
   if (!root) {
     return null;
   }
-  const shot = useStoryboardStore
+  const shot = getCanvasStoryboardStore()
     .getState()
     .getBoard(item.storyboardId)
     ?.shots.find((candidate) => candidate.id === item.shotId);
@@ -281,7 +280,7 @@ export const strokeOnTake = (
     return null;
   }
   video.pause();
-  return markTake(
+  return getCreativeCanvasHost().markTake(
     { boardId: item.storyboardId, shotId: item.shotId },
     assetId,
     video.currentTime,

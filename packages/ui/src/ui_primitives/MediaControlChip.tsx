@@ -3,7 +3,7 @@ import React, { memo } from "react";
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import ExpandLessIcon from "@mui/icons-material/ExpandLess";
+import { ExpandLessIcon } from "../icons.js";
 import {
   BORDER_RADIUS,
   FlexRow,
@@ -116,6 +116,7 @@ const createStyles = (
       color: warning
         ? theme.vars.palette.warning.main
         : theme.vars.palette.grey[300],
+      "--nt-icon-size": size === "sm" ? "16px" : "18px",
       "& svg": { fontSize: size === "sm" ? 16 : 18 }
     },
     ".media-chip-chevron": {
@@ -126,6 +127,7 @@ const createStyles = (
       // A grown chip pins its caret to the far edge, so the widened pill
       // reads as a select rather than a label with a gap after it.
       marginLeft: grow ? "auto" : 2,
+      "--nt-icon-size": "16px",
       "& svg": { fontSize: 16 }
     }
   });

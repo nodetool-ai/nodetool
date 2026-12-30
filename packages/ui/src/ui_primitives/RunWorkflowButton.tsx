@@ -18,8 +18,7 @@ import { useTranslation } from "react-i18next";
 import { Button, ButtonProps, Fab, FabProps } from "@mui/material";
 import { Tooltip } from "./Tooltip.js";
 import { LoadingSpinner } from "./LoadingSpinner.js";
-import PlayArrowIcon from "@mui/icons-material/PlayArrow";
-import StopIcon from "@mui/icons-material/Stop";
+import { PlayArrowIcon, StopIcon } from "../icons.js";
 import { useTheme } from "@mui/material/styles";
 import {
   TOOLTIP_ENTER_DELAY,
@@ -146,7 +145,8 @@ export const RunWorkflowButton = memo(
       }, [isRunning, onRun, onStop]);
 
       const tooltip = isRunning ? resolvedStopLabel : resolvedRunLabel;
-      const icon = isRunning ? <StopIcon /> : <PlayArrowIcon />;
+      const iconSize = size === "small" ? "sm" : size === "large" ? "lg" : "md";
+      const icon = isRunning ? <StopIcon size={iconSize} /> : <PlayArrowIcon size={iconSize} />;
 
       const getSizeStyles = useMemo(() => {
         switch (size) {

@@ -12,8 +12,7 @@ import { useTranslation } from "react-i18next";
 import { IconButton, Button } from "@mui/material";
 import { Tooltip } from "./Tooltip.js";
 import { LoadingSpinner } from "./LoadingSpinner.js";
-import DownloadIcon from "@mui/icons-material/Download";
-import FileDownloadIcon from "@mui/icons-material/FileDownload";
+import { DownloadIcon, FileDownloadIcon } from "../icons.js";
 import { useTheme, SxProps, Theme } from "@mui/material/styles";
 import {
   TOOLTIP_ENTER_DELAY,
@@ -125,11 +124,12 @@ export const DownloadButton = memo(
       );
 
       const Icon = iconVariant === "file" ? FileDownloadIcon : DownloadIcon;
+      const iconSize = buttonSize === "small" ? "sm" : buttonSize === "medium" ? "md" : "lg";
 
       const content = isLoading ? (
         <LoadingSpinner inline size={buttonSize === "small" ? 16 : 20} color="inherit" />
       ) : (
-        <Icon fontSize={buttonSize} />
+        <Icon size={iconSize} />
       );
 
       if (label) {

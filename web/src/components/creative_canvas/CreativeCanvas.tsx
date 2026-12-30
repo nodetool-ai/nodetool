@@ -84,13 +84,15 @@ import type {
 import { useIsDarkMode } from "../../hooks/useIsDarkMode";
 import { useGlobalCombo } from "../../stores/KeyPressedStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
-import { useStoryboardStore } from "../../editor_host/storyboard/StoryboardStore";
-import { useStoryboardGenerationSubscriptions } from "../../editor_host/storyboard/StoryboardGenerationStore";
-import { useStoryboardServerSync } from "../../editor_host/storyboard/useStoryboardServerSync";
 import {
   hasStoryboardSaver,
   subscribeStoryboardSavers
-} from "../../editor_host/storyboard/storyboardSaveRegistry";
+} from "@nodetool-ai/storyboard-editor/storyboardSaveRegistry";
+import {
+  getCanvasStoryboardStore,
+  useCanvasStoryboardStore,
+  useCreativeCanvasHost
+} from "./creativeCanvasHost";
 import { isEditableElement } from "../../utils/browser";
 import { getErrorMessage } from "../../utils/errorHandling";
 import {
@@ -281,6 +283,8 @@ const isEditableTarget = (target: EventTarget | null): boolean =>
   target instanceof Element && isEditableElement(target);
 
 const CanvasBoardWriter = ({ boardId }: { boardId: string }): null => {
+  const { useStoryboardServerSync, useStoryboardGenerationSubscriptions } =
+    useCreativeCanvasHost();
   useStoryboardServerSync(boardId);
   // Renders that were running before a reload land on the canvas too.
   useStoryboardGenerationSubscriptions(boardId);
@@ -294,7 +298,7 @@ const CanvasBoardSyncSession = ({
 }): React.ReactElement | null => {
   // Only take sync ownership once the board is known to exist on the server,
   // so a deleted board is never recreated empty.
-  const hasServerRevision = useStoryboardStore((state) =>
+  const hasServerRevision = useCanvasStoryboardStore((state) =>
     Boolean(state.serverRevisions[boardId])
   );
   const [writer, setWriter] = useState(() => !hasStoryboardSaver(boardId));
@@ -338,7 +342,7 @@ const CanvasStripShotSync = memo(({ stripId }: { stripId: string }): null => {
     const item = state.itemsById[stripId];
     return item?.type === "storyboard-strip" ? item.createdBy : undefined;
   });
-  const board = useStoryboardStore((state) =>
+  const board = useCanvasStoryboardStore((state) =>
     storyboardId ? state.boards[storyboardId] : undefined
   );
 
@@ -685,7 +689,7 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
           const strip: StoryboardStripItem | undefined =
             stripCandidate?.type === "storyboard-strip" ? stripCandidate : undefined;
           const board = strip
-            ? useStoryboardStore.getState().boards[draggedItem.storyboardId]
+            ? getCanvasStoryboardStore().getState().boards[draggedItem.storyboardId]
             : undefined;
           if (!strip || !board) {
             return "consumed";
@@ -719,7 +723,7 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
           const targetIndex = Math.min(rawIndex, maxIndex);
 
           if (!sameScene || targetIndex !== currentIndex) {
-            useStoryboardStore
+            getCanvasStoryboardStore()
               .getState()
               .moveShot(draggedItem.storyboardId, draggedItem.shotId, targetScene.sceneId, targetIndex);
             void persistStoryboard(draggedItem.storyboardId);

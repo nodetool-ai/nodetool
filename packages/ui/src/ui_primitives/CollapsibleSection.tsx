@@ -8,7 +8,7 @@
 import React, { memo, useState, useCallback } from "react";
 import { Box, BoxProps, Collapse } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import { ExpandMoreIcon } from "../icons.js";
 import { MOTION } from "./tokens.js";
 
 export interface CollapsibleSectionProps extends Omit<BoxProps, "title" | "onToggle"> {
@@ -93,11 +93,11 @@ const CollapsibleSectionInternal: React.FC<CollapsibleSectionProps> = ({
 
   const icon = (
     <ExpandMoreIcon
-      sx={{
+      tone="muted"
+      style={{
         fontSize: compact ? 18 : 22,
         transition: MOTION.transform,
-        transform: isOpen ? "rotate(0deg)" : "rotate(-90deg)",
-        color: theme.vars.palette.text.secondary
+        transform: isOpen ? "rotate(0deg)" : "rotate(-90deg)"
       }}
     />
   );

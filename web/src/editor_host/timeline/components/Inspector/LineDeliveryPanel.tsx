@@ -15,7 +15,8 @@ import { findClipById } from "@nodetool-ai/timeline-editor/stores";
 import { useTimelineStore } from "../../TimelineStore";
 import { useDirectGenPendingStore } from "../../hooks/directGenPending";
 import { useLineDeliveryRevision } from "../../hooks/useLineDeliveryRevision";
-import { useScriptStore, effectiveVoice } from "../../../script/ScriptStore";
+import { effectiveVoice } from "@nodetool-ai/script-editor/store";
+import { useTimelineCrossEditor } from "../../timelineCrossEditorContext";
 import { InspectorSectionTitle, usePersistedFold } from "@nodetool-ai/timeline-editor/inspector";
 
 interface LineDeliveryPanelProps {
@@ -27,6 +28,7 @@ const LineDeliveryPanel: React.FC<LineDeliveryPanelProps> = ({ clipId }) => {
   const { t } = useTranslation();
   const clip = useTimelineStore((state) => findClipById(state.clips, clipId));
   const sequenceId = useTimelineStore((state) => state.sequenceId);
+  const { useScriptStore } = useTimelineCrossEditor();
   const script = useScriptStore((state) =>
     clip?.scriptId ? state.scripts[clip.scriptId] : undefined
   );

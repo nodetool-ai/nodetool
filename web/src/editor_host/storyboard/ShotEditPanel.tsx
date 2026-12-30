@@ -70,7 +70,7 @@ import ShotTakesGallery from "./ShotTakesGallery";
 import ShotStillModifyPanel, {
   type StillModifyMode
 } from "./ShotStillModifyPanel";
-import ShotScriptPanel from "../ShotScriptPanel";
+import { useStoryboardCrossEditorSlots } from "./storyboardCrossEditorContext";
 import ShotPromptPreview from "./ShotPromptPreview";
 import ShotRenderDialog from "./ShotRenderDialog";
 import { TransformWithWorkflowView } from "../../components/assets/TransformWithWorkflowDialog";
@@ -279,6 +279,7 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
   onLeaveRequestComplete
 }) => {
   const { t, i18n } = useTranslation();
+  const { renderShotScriptPanel } = useStoryboardCrossEditorSlots();
   const numberFormat = useMemo(
     () => new Intl.NumberFormat(i18n.resolvedLanguage ?? i18n.language),
     [i18n.language, i18n.resolvedLanguage]
@@ -1210,12 +1211,12 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
                 boardLookIds={boardLookIds}
                 imageModelId={previewShot.still_model?.id ?? boardImageModelId}
               />
-              <ShotScriptPanel
-                boardId={boardId}
-                shot={shot}
-                readOnly={readOnly}
-                onEditInScript={linksLines ? handleEditInScript : undefined}
-              />
+              {renderShotScriptPanel?.({
+                boardId,
+                shot,
+                readOnly,
+                onEditInScript: linksLines ? handleEditInScript : undefined
+              }) ?? null}
             </FlexColumn>
           </ScrollArea>
 

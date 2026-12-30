@@ -45,6 +45,7 @@ import {
   useScriptSetupStage
 } from "../setup/script/useScriptSetupFlow";
 import { WithDocumentBar, useDocumentBarHost } from "./documentBarParts";
+import { ScriptCrossEditorBridge } from "./editor_bridges/ScriptCrossEditorBridge";
 
 interface ScriptSurfaceProps {
   refId: string;
@@ -362,12 +363,14 @@ export const ScriptWorkspaceLayout = ({
 export default function ScriptSurface(props: ScriptSurfaceProps) {
   const binding = useWebScriptBinding(props.refId, props.mode === "view");
   return (
-    <ScriptEditor
-      {...binding}
-      slots={{
-        layout: ({ loadState, retry }) =>
-          <ScriptWorkspaceLayout {...props} loadState={loadState} retry={retry} />
-      }}
-    />
+    <ScriptCrossEditorBridge>
+      <ScriptEditor
+        {...binding}
+        slots={{
+          layout: ({ loadState, retry }) =>
+            <ScriptWorkspaceLayout {...props} loadState={loadState} retry={retry} />
+        }}
+      />
+    </ScriptCrossEditorBridge>
   );
 }

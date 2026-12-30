@@ -7,6 +7,7 @@ import type { CanvasStageProps, ItemSpec, StageItem } from "@nodetool-ai/canvas-
 import type { Shot } from "@nodetool-ai/protocol";
 
 import mockTheme from "../../../__mocks__/themeMock";
+import { registerWebCreativeCanvasHost } from "../../workspace/creativeCanvasHostBridge";
 import { CreativeCanvas } from "../CreativeCanvas";
 import {
   CreativeCanvasStoreContext,
@@ -148,6 +149,7 @@ describe("CreativeCanvas drag picture to storyboard shot (F4 & F2)", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    registerWebCreativeCanvasHost();
     capturedStage = null;
     clearDocumentSyncSubscribers();
     registerStoryboardSaver(boardId, null);

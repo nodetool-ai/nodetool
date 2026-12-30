@@ -24,7 +24,7 @@ import {
 import { useScriptStoryboardLink } from "./ScriptStore";
 import { useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
 import { useDeriveStoryboard } from "../useDeriveStoryboard";
-import { useBoardScriptLinkIssues } from "../storyboard/useBoardScriptLinkIssues";
+import { useScriptCrossEditorSlots } from "./scriptCrossEditorContext";
 
 interface StoryboardLinkControlProps {
   scriptId: string;
@@ -36,6 +36,7 @@ const StoryboardLinkControlInner = ({
   const storyboardId = useScriptStoryboardLink(scriptId);
   const openTab = useWorkspaceTabsStore((state) => state.openTab);
   const { derive, deriving, error } = useDeriveStoryboard();
+  const { useBoardScriptLinkIssues } = useScriptCrossEditorSlots();
   const { messages } = useBoardScriptLinkIssues(storyboardId ?? "");
 
   const onDerive = useCallback(() => {

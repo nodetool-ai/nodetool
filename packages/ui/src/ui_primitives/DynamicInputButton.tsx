@@ -14,7 +14,7 @@ import { useTranslation } from "react-i18next";
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import AddIcon from "@mui/icons-material/AddOutlined";
+import { AddOutlinedIcon } from "../icons.js";
 import { Button } from "@mui/material";
 import { BORDER_RADIUS, MOTION } from "./tokens.js";
 import { SPACING, getSpacingPx } from "./spacing.js";
@@ -46,6 +46,7 @@ const styles = (theme: Theme) =>
       "& .MuiButton-startIcon": {
         margin: 0
       },
+      "--nt-icon-size": "16px",
       "& svg": {
         fontSize: 16
       }
@@ -90,7 +91,7 @@ const DynamicInputButtonInner: React.FC<DynamicInputButtonProps> = ({
       className={`dynamic-input-button nodrag ${className ?? ""}`}
       onClick={onAdd}
       disabled={disabled}
-      startIcon={<AddIcon />}
+      startIcon={<AddOutlinedIcon />}
       aria-label={text}
       size="small"
     >

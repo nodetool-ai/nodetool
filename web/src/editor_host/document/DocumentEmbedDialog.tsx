@@ -27,8 +27,6 @@ import {
 
 import type { Asset } from "../../stores/ApiTypes";
 import { trpc, trpcClient } from "../../trpc/client";
-import { useStoryboards } from "../storyboard/useStoryboards";
-import { useScripts } from "../script/useScripts";
 import { useTimelines } from "../../hooks/useTimelineSequence";
 import ErrorBanner from "../../components/support/ErrorBanner";
 import {
@@ -423,9 +421,11 @@ const ShotTab = ({
 }) => {
   const { t } = useTranslation();
   const { projectId } = useDocumentLocation();
-  const { data: boards, isLoading: boardsLoading } = useStoryboards(
-    projectId ?? undefined
-  );
+  const { data: boards, isLoading: boardsLoading } =
+    trpc.storyboards.list.useQuery(projectId ? { projectId } : {}, {
+      staleTime: 30_000,
+      retry: false
+    });
   const [boardId, setBoardId] = useState("");
   const selectedBoard = boardId || boards?.[0]?.id || "";
   const { data: board, isLoading: boardLoading } =
@@ -654,7 +654,10 @@ const ScriptTab = ({
 }) => {
   const { t } = useTranslation();
   const { projectId } = useDocumentLocation();
-  const { data, isLoading } = useScripts(projectId ?? undefined);
+  const { data, isLoading } = trpc.scripts.list.useQuery(
+    projectId ? { projectId } : {},
+    { staleTime: 30_000, retry: false }
+  );
   const rows = (data ?? []).map((script) => ({
     id: script.id,
     name: script.name || t("documentEditor.embed.untitledScript"),

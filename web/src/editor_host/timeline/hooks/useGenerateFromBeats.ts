@@ -37,8 +37,8 @@ import {
   type TimelineStoreApi
 } from "../TimelineStore";
 import { getRememberedModel } from "../../../stores/lastModelStore";
-import { aspectOf } from "../../storyboard/aspectOptions";
-import { deterministicFingerprint } from "../../storyboard/productionContext";
+import { aspectOf } from "@nodetool-ai/storyboard-editor/aspectOptions";
+import { deterministicFingerprint } from "@nodetool-ai/storyboard-editor/productionContext";
 import { useTimelineDirectGenJob } from "../useTimelineDirectGenJob";
 import { persistTimelineDocument } from "@nodetool-ai/timeline-editor/hooks";
 

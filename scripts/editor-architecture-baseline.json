@@ -1,66 +1,6 @@
 {
   "version": 1,
   "files": {
-    "web/src/components/creative_canvas/CanvasSelectionUi.tsx": {
-      "creativeCanvasHostRefs": 1
-    },
-    "web/src/components/creative_canvas/CreativeCanvas.tsx": {
-      "creativeCanvasHostRefs": 4
-    },
-    "web/src/components/creative_canvas/LinkedNodeView.tsx": {
-      "creativeCanvasHostRefs": 2
-    },
-    "web/src/components/creative_canvas/NewTakePanel.tsx": {
-      "creativeCanvasHostRefs": 5
-    },
-    "web/src/components/creative_canvas/StoryboardShotNode.tsx": {
-      "creativeCanvasHostRefs": 2
-    },
-    "web/src/components/creative_canvas/StoryboardStripNode.tsx": {
-      "creativeCanvasHostRefs": 6
-    },
-    "web/src/components/creative_canvas/TakeNode.tsx": {
-      "creativeCanvasHostRefs": 5
-    },
-    "web/src/components/creative_canvas/UseInShotDialog.tsx": {
-      "creativeCanvasHostRefs": 1
-    },
-    "web/src/components/creative_canvas/canvasAgentBridge.ts": {
-      "creativeCanvasHostRefs": 1
-    },
-    "web/src/components/creative_canvas/canvasCapture.ts": {
-      "creativeCanvasHostRefs": 1
-    },
-    "web/src/components/creative_canvas/canvasPicture.ts": {
-      "creativeCanvasHostRefs": 1
-    },
-    "web/src/components/creative_canvas/canvasRemarks.ts": {
-      "creativeCanvasHostRefs": 1
-    },
-    "web/src/components/creative_canvas/commands.ts": {
-      "creativeCanvasHostRefs": 1
-    },
-    "web/src/components/creative_canvas/generation.ts": {
-      "creativeCanvasHostRefs": 1
-    },
-    "web/src/components/creative_canvas/linkedEdits.ts": {
-      "creativeCanvasHostRefs": 2
-    },
-    "web/src/components/creative_canvas/openStoryboardCanvas.ts": {
-      "creativeCanvasHostRefs": 1
-    },
-    "web/src/components/creative_canvas/placeInShot.ts": {
-      "creativeCanvasHostRefs": 2
-    },
-    "web/src/components/creative_canvas/shotStory.ts": {
-      "creativeCanvasHostRefs": 1
-    },
-    "web/src/components/creative_canvas/takes.ts": {
-      "creativeCanvasHostRefs": 2
-    },
-    "web/src/components/creative_canvas/useCanvasBoard.ts": {
-      "creativeCanvasHostRefs": 1
-    },
     "web/src/editor_host/AudioSampleEditor.tsx": {
       "muiIconBindings": 1
     },
@@ -86,7 +26,6 @@
       "sxStatic": 6
     },
     "web/src/editor_host/document/DocumentEmbedDialog.tsx": {
-      "crossEditorHost": 2,
       "muiIconBindings": 2,
       "sxDynamic": 2,
       "sxStatic": 14
@@ -133,9 +72,6 @@
       "muiCoreBindings": 1,
       "sxDynamic": 4
     },
-    "web/src/editor_host/document/documentAssist.ts": {
-      "crossEditorHost": 1
-    },
     "web/src/editor_host/document/nodes/DocumentEmbed.tsx": {
       "sxDynamic": 3,
       "sxStatic": 2
@@ -144,11 +80,9 @@
       "sxStatic": 1
     },
     "web/src/editor_host/document/nodes/ScriptEmbed.tsx": {
-      "crossEditorHost": 2,
       "sxStatic": 1
     },
     "web/src/editor_host/document/nodes/TimelineEmbed.tsx": {
-      "crossEditorHost": 1,
       "sxDynamic": 1
     },
     "web/src/editor_host/jsScript/JsScriptRunConsole.tsx": {
@@ -181,7 +115,6 @@
       "sxStatic": 4
     },
     "web/src/editor_host/script/ScriptDocumentPane.tsx": {
-      "crossEditorHost": 1,
       "emotionPragmas": 1,
       "muiClassSelectors": 1,
       "muiCoreBindings": 2,
@@ -197,7 +130,6 @@
       "sxStatic": 1
     },
     "web/src/editor_host/script/StoryboardLinkControl.tsx": {
-      "crossEditorHost": 1,
       "muiIconBindings": 1
     },
     "web/src/editor_host/sketch/components/Inspector/ConnectedGeneratedLayerSection.tsx": {
@@ -381,20 +313,17 @@
       "sxStatic": 1
     },
     "web/src/editor_host/storyboard/ShotCard.tsx": {
-      "crossEditorHost": 1,
       "muiCoreBindings": 1,
       "sxDynamic": 5,
       "sxStatic": 6
     },
     "web/src/editor_host/storyboard/ShotEditPanel.tsx": {
-      "crossEditorHost": 1,
       "muiIconBindings": 6,
       "muiSlotProps": 2,
       "sxDynamic": 9,
       "sxStatic": 6
     },
     "web/src/editor_host/storyboard/ShotEditViewer.tsx": {
-      "crossEditorHost": 1,
       "muiIconBindings": 10,
       "muiSlotProps": 2,
       "sxDynamic": 3,
@@ -452,13 +381,11 @@
       "sxStatic": 11
     },
     "web/src/editor_host/storyboard/StoryboardCutTimeline.tsx": {
-      "crossEditorHost": 1,
       "muiIconBindings": 2,
       "sxDynamic": 1,
       "sxStatic": 9
     },
     "web/src/editor_host/storyboard/StoryboardPreview.tsx": {
-      "crossEditorHost": 1,
       "sxDynamic": 2
     },
     "web/src/editor_host/storyboard/StoryboardQueueOverlay.tsx": {
@@ -476,7 +403,6 @@
       "sxStatic": 7
     },
     "web/src/editor_host/storyboard/StoryboardSlideshow.tsx": {
-      "crossEditorHost": 1,
       "muiCoreBindings": 3,
       "muiIconBindings": 3,
       "sxDynamic": 8,
@@ -509,11 +435,7 @@
     "web/src/editor_host/storyboard/text/storyboardTextStyles.ts": {
       "muiCoreBindings": 1
     },
-    "web/src/editor_host/storyboard/useReprojectShots.ts": {
-      "crossEditorHost": 1
-    },
     "web/src/editor_host/timeline/TimelineScriptPanel.tsx": {
-      "crossEditorHost": 2,
       "muiClassSelectors": 3,
       "muiIconBindings": 6,
       "sxDynamic": 3,
@@ -637,7 +559,6 @@
       "sxStatic": 1
     },
     "web/src/editor_host/timeline/components/Inspector/LineDeliveryPanel.tsx": {
-      "crossEditorHost": 1,
       "muiIconBindings": 1,
       "muiSlotProps": 1,
       "sxStatic": 1
@@ -672,7 +593,6 @@
       "sxDynamic": 2
     },
     "web/src/editor_host/timeline/components/TimelineEditor.tsx": {
-      "crossEditorHost": 2,
       "emotionImports": 1,
       "emotionPragmas": 1,
       "muiClassSelectors": 6,
@@ -699,7 +619,6 @@
       "muiCoreBindings": 2
     },
     "web/src/editor_host/timeline/components/TimelineReferencesField.tsx": {
-      "crossEditorHost": 1,
       "muiIconBindings": 2,
       "sxDynamic": 2,
       "sxStatic": 1
@@ -735,7 +654,6 @@
       "sxStatic": 7
     },
     "web/src/editor_host/timeline/components/Tracks/ScriptLane.tsx": {
-      "crossEditorHost": 1,
       "muiCoreBindings": 1,
       "muiIconBindings": 1,
       "staticInlineStyles": 1
@@ -747,7 +665,6 @@
       "sxDynamic": 1
     },
     "web/src/editor_host/timeline/components/TranscriptPanel.tsx": {
-      "crossEditorHost": 1,
       "muiIconBindings": 6,
       "muiSlotProps": 1,
       "sxStatic": 6
@@ -761,44 +678,14 @@
     "web/src/editor_host/timeline/components/daw/lab/labViews.tsx": {
       "staticInlineStyles": 20
     },
-    "web/src/editor_host/timeline/components/shot/DerivedShotSection.tsx": {
-      "crossEditorHost": 1
-    },
-    "web/src/editor_host/timeline/components/shot/LinkShotDialog.tsx": {
-      "crossEditorHost": 1
-    },
-    "web/src/editor_host/timeline/components/shot/TimelineLinkedBoards.tsx": {
-      "crossEditorHost": 3
-    },
     "web/src/editor_host/timeline/components/shot/TimelineShotForm.tsx": {
-      "crossEditorHost": 4,
       "muiSlotProps": 1
     },
     "web/src/editor_host/timeline/components/storyboard/TimelineStoryboardPanel.tsx": {
-      "crossEditorHost": 3,
       "sxDynamic": 1,
       "sxStatic": 9
     },
-    "web/src/editor_host/timeline/hooks/useClipStoryboardLink.ts": {
-      "crossEditorHost": 1
-    },
-    "web/src/editor_host/timeline/hooks/useCreateFormatAdaptation.ts": {
-      "crossEditorHost": 1
-    },
-    "web/src/editor_host/timeline/hooks/useDeriveShotFromClip.ts": {
-      "crossEditorHost": 2
-    },
-    "web/src/editor_host/timeline/hooks/useGenerateFromBeats.ts": {
-      "crossEditorHost": 2
-    },
-    "web/src/editor_host/timeline/hooks/useLineDeliveryRevision.ts": {
-      "crossEditorHost": 1
-    },
-    "web/src/editor_host/timeline/hooks/usePlanBeats.ts": {
-      "crossEditorHost": 1
-    },
     "web/src/editor_host/timeline/shot/TimelineShotPanel.tsx": {
-      "crossEditorHost": 4,
       "muiIconBindings": 6,
       "sxDynamic": 3,
       "sxStatic": 4

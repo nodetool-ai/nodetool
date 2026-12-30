@@ -13,7 +13,7 @@ import {
   useWorkspaceTabsStore
 } from "../../stores/WorkspaceTabsStore";
 import { useAssetStore } from "../../stores/AssetStore";
-import { useStoryboardStore } from "../../editor_host/storyboard/StoryboardStore";
+import { getCanvasStoryboardStore } from "./creativeCanvasHost";
 import { queryClient } from "../../queryClient";
 
 export const DEFAULT_STORYBOARD_STRIP_WIDTH = 960;
@@ -66,7 +66,7 @@ export const openStoryboardOnCanvas = async (
 ): Promise<string> => {
   const { storyboardId, sceneId, shotId } = options;
   const resolvedProjectId = options.projectId ?? creationProjectId();
-  const board = useStoryboardStore.getState().getBoard(storyboardId);
+  const board = getCanvasStoryboardStore().getState().getBoard(storyboardId);
   const resolvedTitle =
     options.title?.trim() ||
     (board?.title?.trim()

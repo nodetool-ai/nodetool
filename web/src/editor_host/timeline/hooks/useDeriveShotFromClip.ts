@@ -21,11 +21,11 @@ import type {
 } from "@nodetool-ai/protocol";
 import { derivedFrameTimesMs, makeClip } from "@nodetool-ai/timeline";
 
-import { useStoryboardStore } from "../../storyboard/StoryboardStore";
+import { useTimelineCrossEditor } from "../timelineCrossEditorContext";
 import { useTimelineStoreApi } from "../TimelineStore";
 import { useTimelineHistoryBatch } from "@nodetool-ai/timeline-editor/stores";
 import { useAssetUpload } from "../../../serverState/useAssetUpload";
-import { captureFrameAt } from "../../storyboard/lastFrame";
+import { captureFrameAt } from "@nodetool-ai/storyboard-editor/lastFrame";
 import { toShotModelRef } from "@nodetool-ai/storyboard-editor/shotModelRef";
 import { resolveMediaUri } from "../../../utils/resolveMediaUri";
 
@@ -61,6 +61,7 @@ const uploadFrame = (file: File): Promise<string> =>
 const formatSeconds = (ms: number): string => `${(ms / 1000).toFixed(1)}s`;
 
 export const useDeriveShotFromClip = (): UseDeriveShotFromClipResult => {
+  const { useStoryboardStore } = useTimelineCrossEditor();
   const timeline = useTimelineStoreApi();
   const history = useTimelineHistoryBatch();
 
@@ -171,7 +172,7 @@ export const useDeriveShotFromClip = (): UseDeriveShotFromClipResult => {
       }
       return { boardId, shot, clipId: clip.id };
     },
-    [history, timeline]
+    [history, timeline, useStoryboardStore]
   );
 
   return { derive };

@@ -13,7 +13,7 @@ import { useCallback, useMemo } from "react";
 import type { Shot } from "@nodetool-ai/protocol";
 
 import { trpc } from "../../../trpc/client";
-import { useStoryboardStore } from "../../storyboard/StoryboardStore";
+import { useTimelineCrossEditor } from "../timelineCrossEditorContext";
 import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
 import { requestDocumentFocus } from "../../../stores/DocumentFocusStore";
 
@@ -31,6 +31,7 @@ export const useClipStoryboardLink = (
   boardId: string | null | undefined,
   shotId: string | null | undefined
 ): ClipStoryboardLink | null => {
+  const { useStoryboardStore } = useTimelineCrossEditor();
   const openShots = useStoryboardStore((state) =>
     boardId ? state.boards[boardId]?.shots : undefined
   );

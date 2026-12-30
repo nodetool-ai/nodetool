@@ -52,6 +52,12 @@
       "import": "./dist/scriptSubtitles.js",
       "default": "./dist/scriptSubtitles.js"
     },
+    "./ScriptSpeakerAvatar": {
+      "nodetool-dev": "./src/ScriptSpeakerAvatar.tsx",
+      "types": "./dist/ScriptSpeakerAvatar.d.ts",
+      "import": "./dist/ScriptSpeakerAvatar.js",
+      "default": "./dist/ScriptSpeakerAvatar.js"
+    },
     "./styles.css": {
       "nodetool-dev": "./src/styles.css",
       "types": "./dist/styles.css.d.ts",

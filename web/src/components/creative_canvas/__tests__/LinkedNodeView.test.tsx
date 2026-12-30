@@ -12,6 +12,7 @@ import {
   emptyDocument
 } from "../CreativeCanvasStore";
 import type { CanvasNodeProps } from "../CanvasNodes";
+import { registerWebCreativeCanvasHost } from "../../workspace/creativeCanvasHostBridge";
 import { LinkedNodeView } from "../LinkedNodeView";
 import {
   buildUpdatedScriptDocument,
@@ -117,6 +118,7 @@ describe("LinkedNodeView & linkedEdits (O-FE-1, O-FE-2, O-FE-6)", () => {
 
   beforeEach(() => {
     jest.resetAllMocks();
+    registerWebCreativeCanvasHost();
     fetchMock = jest.fn<typeof global.fetch>();
     global.fetch = fetchMock;
     useNotificationStore.setState({ notifications: [] });

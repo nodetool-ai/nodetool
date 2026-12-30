@@ -10,8 +10,7 @@
 import React, { memo, forwardRef, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { IconButton } from "@mui/material";
-import CloseIcon from "@mui/icons-material/CloseOutlined";
-import ClearIcon from "@mui/icons-material/Clear";
+import { ClearIcon, CloseOutlinedIcon } from "../icons.js";
 import { useTheme, SxProps, Theme } from "@mui/material/styles";
 import { editorClassNames, cn } from "../editor_ui/editorUtils.js";
 import { Tooltip, tooltipWithShortcut } from "./Tooltip.js";
@@ -112,7 +111,8 @@ export const CloseButton = memo(
         [onClick]
       );
 
-      const Icon = iconVariant === "clear" ? ClearIcon : CloseIcon;
+      const Icon = iconVariant === "clear" ? ClearIcon : CloseOutlinedIcon;
+      const iconSize = buttonSize === "small" ? "sm" : buttonSize === "medium" ? "md" : "lg";
 
       return (
         <Tooltip
@@ -142,7 +142,7 @@ export const CloseButton = memo(
               ...sx
             }}
           >
-            <Icon fontSize={buttonSize} />
+            <Icon size={iconSize} />
           </IconButton>
           </span>
         </Tooltip>

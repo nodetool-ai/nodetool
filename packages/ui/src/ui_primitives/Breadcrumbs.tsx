@@ -10,10 +10,12 @@ import {
   Typography
 } from "@mui/material";
 import { Tooltip } from "./Tooltip.js";
-import NavigateNextIcon from "@mui/icons-material/NavigateNext";
-import ChevronRightIcon from "@mui/icons-material/ChevronRight";
-import HomeIcon from "@mui/icons-material/Home";
-import FolderIcon from "@mui/icons-material/FolderOutlined";
+import {
+  ChevronRightIcon,
+  FolderOutlinedIcon,
+  HomeIcon,
+  NavigateNextIcon
+} from "../icons.js";
 import { TOOLTIP_ENTER_DELAY } from "../tooltipDelays.js";
 import { BORDER_RADIUS, MOTION } from "./tokens.js";
 import { SPACING, getSpacingPx } from "./spacing.js";
@@ -66,6 +68,7 @@ const styles = (theme: Theme) => css`
     
     .breadcrumb-icon {
       font-size: var(--fontSizeBig);
+      --nt-icon-size: var(--fontSizeBig);
     }
   }
   
@@ -80,12 +83,14 @@ const styles = (theme: Theme) => css`
     
     .breadcrumb-icon {
       font-size: var(--fontSizeBig);
+      --nt-icon-size: var(--fontSizeBig);
     }
   }
   
   .breadcrumb-separator {
     color: ${theme.vars.palette.text.disabled};
     font-size: var(--fontSizeBig);
+    --nt-icon-size: var(--fontSizeBig);
   }
   
   .home-button {
@@ -102,12 +107,12 @@ const styles = (theme: Theme) => css`
 const getSeparator = (type: BreadcrumbsProps["separator"]) => {
   switch (type) {
     case "chevron":
-      return <ChevronRightIcon className="breadcrumb-separator" fontSize="small" />;
+      return <ChevronRightIcon className="breadcrumb-separator" size="sm" />;
     case "slash":
       return <Typography className="breadcrumb-separator">/</Typography>;
     case "arrow":
     default:
-      return <NavigateNextIcon className="breadcrumb-separator" fontSize="small" />;
+      return <NavigateNextIcon className="breadcrumb-separator" size="sm" />;
   }
 };
 
@@ -140,7 +145,7 @@ const BreadcrumbsInternal: React.FC<BreadcrumbsProps> = ({
       return <HomeIcon className="breadcrumb-icon" />;
     }
     if (showFolderIcons && index > 0) {
-      return <FolderIcon className="breadcrumb-icon" />;
+      return <FolderOutlinedIcon className="breadcrumb-icon" />;
     }
     return null;
   };

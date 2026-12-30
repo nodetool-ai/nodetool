@@ -28,24 +28,8 @@ jest.mock("../../../editor_host/storyboardTimelineSync", () => ({
   invalidateTimelineGetQuery: jest.fn()
 }));
 
-jest.mock("../../../editor_host/timeline/components/TimelineEditor", () => ({
-  __esModule: true,
-  default: ({
-    sequenceId,
-    embedded
-  }: {
-    sequenceId?: string;
-    embedded?: boolean;
-  }) => (
-    <div
-      data-testid="mock-timeline-editor"
-      data-sequence-id={sequenceId}
-      data-embedded={String(Boolean(embedded))}
-    />
-  )
-}));
-
 import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
+import { StoryboardCrossEditorProvider } from "../../../editor_host/storyboard/storyboardCrossEditorContext";
 import { StoryboardCutTimeline } from "../../../editor_host/storyboard/StoryboardCutTimeline";
 import {
   buildInitialBoardTimeline,
@@ -57,10 +41,22 @@ const BOARD_ID = "board-cut-1";
 function renderCut(onOpenTimelineTab?: () => void) {
   return render(
     <ThemeProvider theme={mockTheme}>
-      <StoryboardCutTimeline
-        boardId={BOARD_ID}
-        onOpenTimelineTab={onOpenTimelineTab}
-      />
+      <StoryboardCrossEditorProvider
+        value={{
+          renderCutTimelineEditor: ({ sequenceId, embedded }) => (
+            <div
+              data-testid="mock-timeline-editor"
+              data-sequence-id={sequenceId}
+              data-embedded={String(Boolean(embedded))}
+            />
+          )
+        }}
+      >
+        <StoryboardCutTimeline
+          boardId={BOARD_ID}
+          onOpenTimelineTab={onOpenTimelineTab}
+        />
+      </StoryboardCrossEditorProvider>
     </ThemeProvider>
   );
 }

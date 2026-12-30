@@ -3,7 +3,7 @@ import { memo, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { css } from "@emotion/react";
 import { useTheme, type Theme } from "@mui/material/styles";
-import CheckRoundedIcon from "@mui/icons-material/CheckRounded";
+import { CheckRoundedIcon } from "../icons.js";
 
 import { CollapsibleSection } from "./CollapsibleSection.js";
 import { FlexColumn } from "./FlexColumn.js";
@@ -64,6 +64,7 @@ const iconStyles = (theme: Theme) =>
   css({
     color: theme.vars.palette.text.secondary,
     display: "inline-flex",
+    "--nt-icon-size": FONT_SIZE_SANS.label,
     "& svg": { fontSize: FONT_SIZE_SANS.label }
   });
 
@@ -121,6 +122,7 @@ const checkboxStyles = (theme: Theme, checked: boolean) =>
     "&:focus-visible::before": {
       boxShadow: `0 0 0 2px rgba(${theme.vars.palette.primary.mainChannel} / 0.35)`
     },
+    "--nt-icon-size": FONT_SIZE_SANS.caption,
     "& svg": { position: "relative", fontSize: FONT_SIZE_SANS.caption }
   });
 
@@ -144,6 +146,7 @@ const actionStyles = (theme: Theme) =>
     },
     "&:focus-visible": { outline: "none", borderColor: theme.vars.palette.primary.main },
     "&:disabled": { opacity: 0.4, cursor: "default" },
+    "--nt-icon-size": FONT_SIZE_SANS.label,
     "& svg": { fontSize: FONT_SIZE_SANS.label }
   });
 

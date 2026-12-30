@@ -11,7 +11,7 @@ import {
 } from "../TimelineStore";
 import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
 import { trpcClient } from "../../../trpc/client";
-import { invalidateTimelineGetQuery } from "../../storyboardTimelineSync";
+import { invalidateTimelineGetQuery } from "../../../hooks/useTimelineSequence";
 import { buildTimelineDocumentPayload } from "@nodetool-ai/timeline-editor/hooks";
 
 export type AdaptFormatStrategy = "center" | "smart" | "track";

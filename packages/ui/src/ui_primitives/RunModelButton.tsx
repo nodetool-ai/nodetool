@@ -16,7 +16,7 @@ import { css } from "@emotion/react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import PlayArrowIcon from "@mui/icons-material/PlayArrow";
+import { PlayArrowIcon } from "../icons.js";
 import { Button } from "@mui/material";
 import { ButtonSpinner } from "./ButtonSpinner.js";
 import { BORDER_RADIUS, MOTION, shadowColor } from "./tokens.js";
@@ -54,6 +54,7 @@ const styles = (theme: Theme) =>
       "& .MuiButton-startIcon": {
         margin: 0
       },
+      "--nt-icon-size": "16px",
       "& svg": {
         fontSize: 16
       }

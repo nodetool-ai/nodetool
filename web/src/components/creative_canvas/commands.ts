@@ -39,7 +39,7 @@ import { boardToDocument } from "@nodetool-ai/storyboard-editor/sync";
 import { newDocumentId } from "../../lib/newDocumentId";
 import { useAssetStore } from "../../stores/AssetStore";
 import { useNotificationStore } from "../../stores/NotificationStore";
-import { useStoryboardStore } from "../../editor_host/storyboard/StoryboardStore";
+import { getCanvasStoryboardStore } from "./creativeCanvasHost";
 import { creationProjectId } from "../../stores/WorkspaceTabsStore";
 import { trpcClient } from "../../trpc/client";
 import { getErrorMessage } from "../../utils/errorHandling";
@@ -547,7 +547,7 @@ export const makeStoryboardFromSelection = async (
     document: boardToDocument(board)
   });
 
-  const sbStore = useStoryboardStore.getState();
+  const sbStore = getCanvasStoryboardStore().getState();
   sbStore.loadBoard(boardId, board);
   sbStore.setServerRevision(boardId, created.updatedAt, board);
   invalidateStoryboardQueries(boardId);

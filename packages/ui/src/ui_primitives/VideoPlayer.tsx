@@ -22,12 +22,14 @@ import { useTranslation } from "react-i18next";
 import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import PlayArrowIcon from "@mui/icons-material/PlayArrow";
-import PauseIcon from "@mui/icons-material/Pause";
-import FullscreenIcon from "@mui/icons-material/Fullscreen";
-import FullscreenExitIcon from "@mui/icons-material/FullscreenExit";
-import VolumeUpIcon from "@mui/icons-material/VolumeUp";
-import VolumeOffIcon from "@mui/icons-material/VolumeOff";
+import {
+  FullscreenExitIcon,
+  FullscreenIcon,
+  PauseIcon,
+  PlayArrowIcon,
+  VolumeOffIcon,
+  VolumeUpIcon
+} from "../icons.js";
 import { IconButton } from "@mui/material";
 import { BORDER_RADIUS, MOTION, reducedMotion } from "./tokens.js";
 import { SPACING, getSpacingPx } from "./spacing.js";
@@ -94,9 +96,11 @@ const styles = (theme: Theme, controlsVisible: boolean) =>
       "@media (pointer: coarse)": {
         width: 40,
         height: 40,
+        "--nt-icon-size": "24px",
         "& svg": { fontSize: 24 }
       },
       color: theme.vars.palette.common.white,
+      "--nt-icon-size": "20px",
       "& svg": { fontSize: 20 },
       "&:hover": {
         backgroundColor: `rgb(${theme.vars.palette.common.whiteChannel} / 0.14)`,
@@ -426,6 +430,7 @@ const ResolvedVideoPlayer: React.FC<VideoPlayerProps> = ({
               color: theme.vars.palette.common.white,
               bgcolor: theme.vars.palette.common.black,
               borderRadius: BORDER_RADIUS.circle,
+              "--nt-icon-size": "2em",
               "& svg": { fontSize: "2em" }
             },
             hoverControls && {

@@ -30,7 +30,7 @@ import React, { useCallback, useMemo, memo } from "react";
 import { useTranslation } from "react-i18next";
 import { Box } from "@mui/material";
 import { Tooltip } from "./Tooltip.js";
-import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
+import { ExpandMoreIcon } from "../icons.js";
 import { useTheme, SxProps, Theme } from "@mui/material/styles";
 import type { TooltipProps } from "@mui/material/Tooltip";
 import {
@@ -170,6 +170,7 @@ const LabeledToggleInternal: React.FC<LabeledToggleProps> = ({
     width: theme.spacing(6),
     height: theme.spacing(6),
     color: "inherit",
+    "--nt-icon-size": FONT_SIZE_SANS.label,
     "& svg": {
       fontSize: FONT_SIZE_SANS.label
     }
@@ -179,6 +180,7 @@ const LabeledToggleInternal: React.FC<LabeledToggleProps> = ({
     display: "inline-flex",
     alignItems: "center",
     lineHeight: 1,
+    "--nt-icon-size": FONT_SIZE_SANS.label,
     "& svg": {
       fontSize: FONT_SIZE_SANS.label
     }
@@ -213,7 +215,7 @@ const LabeledToggleInternal: React.FC<LabeledToggleProps> = ({
       className="labeled-toggle-expand"
       sx={expandButtonSx}
     >
-      {expandIcon || <ExpandMoreIcon fontSize="inherit" />}
+      {expandIcon || <ExpandMoreIcon size="inherit" />}
     </Box>
   ) : null;
 

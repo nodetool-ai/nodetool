@@ -40,7 +40,7 @@ import {
   runningGradientBackground
 } from "../../components/ui_primitives";
 import { colorForType } from "../../config/data_types";
-import ShotDesignFrame from "../ShotDesignFrame";
+import { useStoryboardCrossEditorSlots } from "./storyboardCrossEditorContext";
 import ShotActions, { shotPreviewClip } from "./ShotActions";
 import ShotStatusPill, { CLIP_COLOR, isShotGenerating } from "./ShotStatusPill";
 import {
@@ -173,6 +173,7 @@ const ShotCardInner: React.FC<ShotCardProps> = ({
 }) => {
   const theme = useTheme();
   const { t, i18n } = useTranslation();
+  const { renderShotDesignFrame } = useStoryboardCrossEditorSlots();
   const shotRenderContext =
     typeof renderContext === "function" ? renderContext(shot) : renderContext;
   const boardAspectRatio = shotRenderContext?.aspect_ratio;
@@ -405,17 +406,15 @@ const ShotCardInner: React.FC<ShotCardProps> = ({
         }}
       >
         {shot.graphics && shot.graphics.mode !== "none" ? (
-          <ShotDesignFrame
-            hoverControls
-            boardId={boardId}
-            shot={
-              stillsOnly
-                ? { ...shot, clip: undefined }
-                : previewClip && previewClip !== shot.clip
-                  ? { ...shot, clip: previewClip }
-                  : shot
-            }
-          />
+          renderShotDesignFrame?.({
+            hoverControls: true,
+            boardId,
+            shot: stillsOnly
+              ? { ...shot, clip: undefined }
+              : previewClip && previewClip !== shot.clip
+                ? { ...shot, clip: previewClip }
+                : shot
+          }) ?? null
         ) : previewClip ? (
           <Box sx={clipWrapperSx} onClick={swallowClick}>
             <VideoPlayer

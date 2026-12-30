@@ -32,7 +32,10 @@ import {
 import ErrorBanner from "../support/ErrorBanner";
 import { trpc, trpcClient } from "../../trpc/client";
 import { responseToBoard } from "@nodetool-ai/storyboard-editor/sync";
-import { useStoryboardStore } from "../../editor_host/storyboard/StoryboardStore";
+import {
+  useCanvasStoryboardStore,
+  useCreativeCanvasHost
+} from "./creativeCanvasHost";
 import { assetLocator } from "../../utils/mediaRef";
 import { asResolvedMediaUrl } from "../../utils/resolveMediaUri";
 import { getErrorMessage } from "../../utils/errorHandling";
@@ -72,7 +75,8 @@ export const UseInShotDialog: React.FC<UseInShotDialogProps> = ({
     { enabled: open }
   );
 
-  const boards = useStoryboardStore((state) => state.boards);
+  const { storyboardStore } = useCreativeCanvasHost();
+  const boards = useCanvasStoryboardStore((state) => state.boards);
 
   const storyboardOptions = useMemo<SelectOption[]>(() => {
     const seen = new Set<string>();
@@ -137,7 +141,7 @@ export const UseInShotDialog: React.FC<UseInShotDialogProps> = ({
     if (!open || !selectedStoryboardId) {
       return;
     }
-    if (useStoryboardStore.getState().getBoard(selectedStoryboardId)) {
+    if (storyboardStore.getState().getBoard(selectedStoryboardId)) {
       return;
     }
     let cancelled = false;
@@ -149,7 +153,7 @@ export const UseInShotDialog: React.FC<UseInShotDialogProps> = ({
         if (cancelled) {
           return;
         }
-        const sbStore = useStoryboardStore.getState();
+        const sbStore = storyboardStore.getState();
         const serverBoard = responseToBoard(res);
         sbStore.loadBoard(selectedStoryboardId, serverBoard);
         sbStore.setServerRevision(selectedStoryboardId, res.updatedAt, {
@@ -171,9 +175,9 @@ export const UseInShotDialog: React.FC<UseInShotDialogProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [open, selectedStoryboardId]);
+  }, [open, selectedStoryboardId, storyboardStore]);
 
-  const selectedBoard = useStoryboardStore((state) =>
+  const selectedBoard = useCanvasStoryboardStore((state) =>
     selectedStoryboardId ? state.boards[selectedStoryboardId] : undefined
   );
 

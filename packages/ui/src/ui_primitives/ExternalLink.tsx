@@ -4,9 +4,7 @@ import { css } from "@emotion/react";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import { Tooltip } from "./Tooltip.js";
-import OpenInNewIcon from "@mui/icons-material/OpenInNew";
-import NorthEastIcon from "@mui/icons-material/NorthEast";
-import LaunchIcon from "@mui/icons-material/Launch";
+import { LaunchIcon, NorthEastIcon, OpenInNewIcon } from "../icons.js";
 import { TOOLTIP_ENTER_DELAY } from "../tooltipDelays.js";
 import { MOTION } from "./tokens.js";
 
@@ -27,6 +25,7 @@ const styles = (theme: Theme) =>
     },
     ".link-icon": {
       fontSize: "inherit",
+      "--nt-icon-size": "inherit",
       opacity: 0.8
     }
   });

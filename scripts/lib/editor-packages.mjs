@@ -20,7 +20,7 @@ export const EDITOR_SHARED_PEERS = new Set([
 ]);
 
 export const F1_ONLY_UI_PEERS = new Set([
-  "@mui/material", "@mui/system", "@mui/icons-material", "@emotion/react", "@emotion/styled"
+  "@mui/material", "@mui/system", "@emotion/react", "@emotion/styled"
 ]);
 
 export const SHARED_PEERS = new Set([

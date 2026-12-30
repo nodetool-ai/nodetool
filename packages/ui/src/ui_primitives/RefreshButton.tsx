@@ -18,8 +18,7 @@ import { useTranslation } from "react-i18next";
 import { IconButton, IconButtonProps } from "@mui/material";
 import { Tooltip } from "./Tooltip.js";
 import { LoadingSpinner } from "./LoadingSpinner.js";
-import RefreshIcon from "@mui/icons-material/Refresh";
-import RestartAltIcon from "@mui/icons-material/RestartAlt";
+import { RefreshIcon, RestartAltIcon } from "../icons.js";
 import { useTheme } from "@mui/material/styles";
 import {
   TOOLTIP_ENTER_DELAY,
@@ -131,18 +130,21 @@ export const RefreshButton = memo(
             return {
               width: 44,
               height: 44,
+              "--nt-icon-size": "26px",
               "& svg": { fontSize: 26 }
             };
           case "medium":
             return {
               width: 36,
               height: 36,
+              "--nt-icon-size": "22px",
               "& svg": { fontSize: 22 }
             };
           default:
             return {
               width: 28,
               height: 28,
+              "--nt-icon-size": "18px",
               "& svg": { fontSize: 18 }
             };
         }

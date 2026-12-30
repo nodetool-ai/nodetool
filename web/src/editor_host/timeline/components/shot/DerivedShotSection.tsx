@@ -22,7 +22,7 @@ import {
   TextArea,
   SPACING
 } from "../../../../components/ui_primitives";
-import ShotRenderDialog from "../../../storyboard/ShotRenderDialog";
+import { useTimelineCrossEditor } from "../../timelineCrossEditorContext";
 import { useTimelineUIStore } from "../../TimelineUIStore";
 import {
   useDeriveShotFromClip,
@@ -36,6 +36,7 @@ interface DerivedShotSectionProps {
 
 const DerivedShotSectionInner = ({ clipId }: DerivedShotSectionProps) => {
   const { t } = useTranslation();
+  const { ShotRenderDialog } = useTimelineCrossEditor();
   const { derive } = useDeriveShotFromClip();
   const selectClip = useTimelineUIStore((state) => state.selectClip);
   const [frameCount, setFrameCount] = useState("3");

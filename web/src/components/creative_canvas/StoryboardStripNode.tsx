@@ -32,11 +32,17 @@ import {
   boardToDocument,
   responseToBoard
 } from "@nodetool-ai/storyboard-editor/sync";
-import { useStoryboardStore } from "../../editor_host/storyboard/StoryboardStore";
 import {
   flushStoryboardSave,
   hasStoryboardSaver
-} from "../../editor_host/storyboard/storyboardSaveRegistry";
+} from "@nodetool-ai/storyboard-editor/storyboardSaveRegistry";
+import {
+  getCanvasStoryboardStore,
+  getCreativeCanvasHost,
+  useCreativeCanvasHost,
+  type CreativeCanvasSceneClipBrackets,
+  type CreativeCanvasSceneClipDraft
+} from "./creativeCanvasHost";
 import { sceneOrder, type SceneGroup } from "@nodetool-ai/storyboard-editor/sceneOrder";
 import { useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
 import { trpcClient } from "../../trpc/client";
@@ -57,24 +63,9 @@ import {
   Text,
   ToolbarIconButton
 } from "../ui_primitives";
-import {
-  SceneClipBracket,
-  SceneClipGroupHint,
-  SCENE_CLIP_BRACKET_HEIGHT
-} from "../../editor_host/storyboard/SceneClipBracket";
-import SceneClipStage from "../../editor_host/storyboard/SceneClipStage";
-import {
-  useSceneClipBrackets,
-  type SceneClipBrackets,
-  type SceneClipDraft
-} from "../../editor_host/storyboard/useSceneClipBrackets";
 import { SHOT_STILL_HEIGHT } from "./layout";
 import { useCanvasBoard } from "./useCanvasBoard";
 import { useShowTakes } from "./useShowTakes";
-
-const SceneClipDialog = React.lazy(
-  () => import("../../editor_host/storyboard/SceneClipDialog")
-);
 
 /** The strip and lane borders a child shot node does not sit inside. */
 const LANE_BORDER_OFFSET = 2;
@@ -166,7 +157,7 @@ export const computeStripLayout = (
     const laneHeight = collapsed
       ? 0
       : group.shots.length > 1
-        ? SCENE_LANE_HEIGHT + SCENE_CLIP_BRACKET_HEIGHT
+        ? SCENE_LANE_HEIGHT + getCreativeCanvasHost().sceneClipBracketHeight
         : SCENE_LANE_HEIGHT;
     const height = SCENE_HEADER_HEIGHT + laneHeight;
     const top = currentY;
@@ -246,7 +237,7 @@ export const persistStoryboard = async (boardId: string): Promise<void> => {
     await flushStoryboardSave(boardId);
     return;
   }
-  const store = useStoryboardStore.getState();
+  const store = getCanvasStoryboardStore().getState();
   const board = store.boards[boardId];
   if (!board) {
     return;
@@ -272,7 +263,7 @@ interface SceneLaneHeaderProps {
   onToggleCollapse: (sceneKey: string) => void;
   onUpdateScene: (sceneId: string, patch: { slugline?: string; lighting?: string }) => void;
   onAddShotToScene: (afterShotId: string | null) => void;
-  brackets: SceneClipBrackets;
+  brackets: CreativeCanvasSceneClipBrackets;
 }
 
 const SceneLaneHeader = memo(
@@ -284,6 +275,8 @@ const SceneLaneHeader = memo(
     brackets
   }: SceneLaneHeaderProps): React.ReactElement => {
     const theme = useTheme();
+    const { SceneClipBracket, SceneClipGroupHint, SceneClipStage } =
+      useCreativeCanvasHost();
     const [editingSlugline, setEditingSlugline] = useState(false);
     const [editingLighting, setEditingLighting] = useState(false);
     const { group, sceneKey, sceneNumber, collapsed } = scene;
@@ -433,7 +426,7 @@ const SceneLaneHeader = memo(
                       }}
                     >
                       {cell ? (
-                        <SceneClipBracket {...cell} overhang={SHOT_GAP / 2} />
+                        <SceneClipBracket cell={cell} overhang={SHOT_GAP / 2} />
                       ) : groupShot ? (
                         <SceneClipGroupHint onGroup={groupShot} />
                       ) : null}
@@ -483,6 +476,8 @@ const StoryboardStripNodeInner = ({
 }: CanvasNodeProps): React.ReactElement => {
   const item = data.item as StoryboardStripItem;
   const theme = useTheme();
+  const { storyboardStore, useSceneClipBrackets, SceneClipDialog } =
+    useCreativeCanvasHost();
   const canvasStore = useCreativeCanvasStoreApi();
   const { board, loading, loadError } = useCanvasBoard(item.storyboardId);
   const [retryingLoad, setRetryingLoad] = useState(false);
@@ -499,7 +494,7 @@ const StoryboardStripNodeInner = ({
       void trpcClient.storyboards.get
         .query({ id: item.storyboardId })
         .then((res) => {
-          const sbStore = useStoryboardStore.getState();
+          const sbStore = storyboardStore.getState();
           const serverBoard = responseToBoard(res);
           sbStore.loadBoard(item.storyboardId, serverBoard);
           sbStore.setServerRevision(item.storyboardId, res.updatedAt, {
@@ -516,7 +511,7 @@ const StoryboardStripNodeInner = ({
           setRetryingLoad(false);
         });
     },
-    [item.storyboardId, retryingLoad]
+    [item.storyboardId, retryingLoad, storyboardStore]
   );
 
   const effectiveError = board ? null : (retryError ?? loadError);
@@ -529,7 +524,7 @@ const StoryboardStripNodeInner = ({
 
   const layout = useMemo(() => computeStripLayout(item, board), [item, board]);
 
-  const [sceneClipDraft, setSceneClipDraft] = useState<SceneClipDraft | null>(
+  const [sceneClipDraft, setSceneClipDraft] = useState<CreativeCanvasSceneClipDraft | null>(
     null
   );
   const showTakes = useShowTakes();
@@ -563,15 +558,15 @@ const StoryboardStripNodeInner = ({
 
   const handleUpdateScene = useCallback(
     (sceneId: string, patch: { slugline?: string; lighting?: string }) => {
-      useStoryboardStore.getState().updateScene(item.storyboardId, sceneId, patch);
+      storyboardStore.getState().updateScene(item.storyboardId, sceneId, patch);
       void persistStoryboard(item.storyboardId);
     },
-    [item.storyboardId]
+    [item.storyboardId, storyboardStore]
   );
 
   const handleAddShot = useCallback(
     (afterShotId?: string | null) => {
-      const sb = useStoryboardStore.getState();
+      const sb = storyboardStore.getState();
       if (afterShotId) {
         sb.insertShot(item.storyboardId, afterShotId);
       } else {
@@ -579,14 +574,14 @@ const StoryboardStripNodeInner = ({
       }
       void persistStoryboard(item.storyboardId);
     },
-    [item.storyboardId]
+    [item.storyboardId, storyboardStore]
   );
 
   const handleAddScene = useCallback(() => {
     const lastSceneId = allGroups[allGroups.length - 1]?.sceneId ?? null;
-    useStoryboardStore.getState().createScene(item.storyboardId, lastSceneId);
+    storyboardStore.getState().createScene(item.storyboardId, lastSceneId);
     void persistStoryboard(item.storyboardId);
-  }, [allGroups, item.storyboardId]);
+  }, [allGroups, item.storyboardId, storyboardStore]);
 
   const handleOpenInTab = useCallback(() => {
     useWorkspaceTabsStore.getState().openTab({

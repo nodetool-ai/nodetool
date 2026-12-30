@@ -13,6 +13,7 @@ import { ThemeProvider } from "@mui/material/styles";
 import { makeClip } from "@nodetool-ai/timeline";
 
 import mockTheme from "../../../__mocks__/themeMock";
+import { WebTimelineCrossEditorProvider } from "../../workspace/timelineCrossEditorBridge";
 import { TimelineScriptPanel } from "../../../editor_host/timeline/TimelineScriptPanel";
 import {
   createTimelineInstance,
@@ -93,9 +94,11 @@ const renderPanel = () => {
   });
   render(
     <ThemeProvider theme={mockTheme}>
-      <TimelineProvider instance={instance}>
-        <TimelineScriptPanel />
-      </TimelineProvider>
+      <WebTimelineCrossEditorProvider>
+        <TimelineProvider instance={instance}>
+          <TimelineScriptPanel />
+        </TimelineProvider>
+      </WebTimelineCrossEditorProvider>
     </ThemeProvider>
   );
   return instance;

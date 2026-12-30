@@ -6,9 +6,7 @@ import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import { IconButton, Box, Typography } from "@mui/material";
 import { Tooltip } from "./Tooltip.js";
-import ZoomInIcon from "@mui/icons-material/ZoomIn";
-import ZoomOutIcon from "@mui/icons-material/ZoomOut";
-import RestartAltIcon from "@mui/icons-material/RestartAlt";
+import { RestartAltIcon, ZoomInIcon, ZoomOutIcon } from "../icons.js";
 import { TOOLTIP_ENTER_DELAY } from "../tooltipDelays.js";
 import { CONTROL, MOTION } from "./tokens.js";
 
@@ -93,6 +91,7 @@ export const ZoomControls: React.FC<ZoomControlsProps> = memo(({
   }, [defaultZoom, onZoomChange]);
 
   const zoomPercentage = Math.round(zoom * 100);
+  const iconSize = buttonSize === "small" ? "sm" : "md";
   const containerClassName = `nodrag zoom-controls${className ? ` ${className}` : ""}`;
 
   return (
@@ -106,7 +105,7 @@ export const ZoomControls: React.FC<ZoomControlsProps> = memo(({
             size={buttonSize}
             aria-label={t("batch2_18.zoom.out")}
           >
-            <ZoomOutIcon fontSize={buttonSize} />
+            <ZoomOutIcon size={iconSize} />
           </IconButton>
         </span>
       </Tooltip>
@@ -126,7 +125,7 @@ export const ZoomControls: React.FC<ZoomControlsProps> = memo(({
             size={buttonSize}
             aria-label={t("batch2_18.zoom.in")}
           >
-            <ZoomInIcon fontSize={buttonSize} />
+            <ZoomInIcon size={iconSize} />
           </IconButton>
         </span>
       </Tooltip>
@@ -139,7 +138,7 @@ export const ZoomControls: React.FC<ZoomControlsProps> = memo(({
             size={buttonSize}
             aria-label={t("batch2_18.zoom.reset")}
           >
-            <RestartAltIcon fontSize={buttonSize} />
+            <RestartAltIcon size={iconSize} />
           </IconButton>
         </Tooltip>
       )}

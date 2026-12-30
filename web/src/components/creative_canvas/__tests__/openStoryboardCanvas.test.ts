@@ -1,10 +1,17 @@
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 
+import {
+  createFallbackCreativeCanvasHost,
+  registerCreativeCanvasHost
+} from "../creativeCanvasHost";
 import { openStoryboardOnCanvas } from "../openStoryboardCanvas";
 import { createServerCanvas, saveServerCanvas } from "../canvasPersistence";
 import { emptyDocument } from "../CreativeCanvasStore";
 import { useAssetStore } from "../../../stores/AssetStore";
-import { useStoryboardStore } from "../../../editor_host/storyboard/StoryboardStore";
+import {
+  useStoryboardStore,
+  workspaceStoryboardStore
+} from "../../../editor_host/storyboard/StoryboardStore";
 import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
 import { asMock } from "../../../test-utils/doubles";
 
@@ -25,6 +32,9 @@ const saveServerCanvasMock = asMock(saveServerCanvas);
 describe("openStoryboardOnCanvas (O-FE-30)", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    registerCreativeCanvasHost(
+      createFallbackCreativeCanvasHost({ storyboardStore: workspaceStoryboardStore })
+    );
     useWorkspaceTabsStore.setState({ tabs: [], activeTabId: null });
     useStoryboardStore.setState({ boards: {}, serverRevisions: {}, history: {} });
   });

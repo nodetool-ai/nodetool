@@ -12,17 +12,15 @@ import {
   type Shot
 } from "@nodetool-ai/protocol";
 
+import { markedFrameDataUrl } from "@nodetool-ai/storyboard-editor/clipEditView";
+import { captureFrameAt } from "@nodetool-ai/storyboard-editor/lastFrame";
 import { useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
+import { useCreativeCanvasHost } from "./creativeCanvasHost";
 import { addRenderingTake } from "./takes";
 import type { TakeItem } from "./types";
 import { useRevealCards } from "./useShowTakes";
-import { useRenderTake } from "../../editor_host/storyboard/useRenderTake";
-import { useStoryboardGenerationStore } from "../../editor_host/storyboard/StoryboardGenerationStore";
-import { writeTakeDirection } from "../../editor_host/storyboard/takeActions";
 import { getErrorMessage } from "../../utils/errorHandling";
 import { EditorButton } from "../editor_ui";
-import { markedFrameDataUrl } from "../../editor_host/storyboard/clipEdit/clipEditView";
-import { captureFrameAt } from "../../editor_host/storyboard/lastFrame";
 import ErrorBanner from "../support/ErrorBanner";
 import {
   Caption,
@@ -79,10 +77,12 @@ const NewTakePanelInner = ({
 }: NewTakePanelProps): React.ReactElement => {
   const { i18n } = useTranslation();
   const store = useCreativeCanvasStoreApi();
+  const { useRenderTake, useStoryboardGenerationSelector, writeTakeDirection } =
+    useCreativeCanvasHost();
   const reveal = useRevealCards();
   // A later take starts from the same still as the clip it repairs.
   const stillAssetId = item.stillAssetId ?? take?.take?.still_asset_id;
-  const busy = useStoryboardGenerationStore((state) => {
+  const busy = useStoryboardGenerationSelector((state) => {
     const status = state.shotJobs[shot.id]?.status;
     return status === "queued" || status === "running";
   });
@@ -98,7 +98,14 @@ const NewTakePanelInner = ({
 
   // The direction is written once, from the notes as they were on opening. A
   // later change of the notes must not replace words the creator edited.
-  const opened = useRef({ shot, take, videoUrl, clipSeconds, prompt });
+  const opened = useRef({
+    shot,
+    take,
+    videoUrl,
+    clipSeconds,
+    prompt,
+    writeTakeDirection
+  });
   useEffect(() => {
     const controller = new AbortController();
     const from = opened.current;
@@ -113,7 +120,7 @@ const NewTakePanelInner = ({
           from.shot,
           watched.asset_id ?? ""
         );
-        const result = await writeTakeDirection(
+        const result = await from.writeTakeDirection(
           { boardId: item.storyboardId, shotId: item.shotId },
           watched,
           { prompt: from.prompt, clipSeconds: from.clipSeconds, pictures },

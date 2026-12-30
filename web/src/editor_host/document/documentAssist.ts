@@ -6,7 +6,7 @@
 import {
   parseAssistReply,
   type AssistReply
-} from "../storyboard/text/storyboardTextAssist";
+} from "@nodetool-ai/storyboard-editor/storyboardTextAssist";
 
 export type { AssistReply };
 

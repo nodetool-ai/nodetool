@@ -27,7 +27,13 @@ import {
   type TakeNote
 } from "@nodetool-ai/protocol";
 
+import { formatSeconds } from "@nodetool-ai/storyboard-editor/clipEditView";
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
+import {
+  useCreativeCanvasHost,
+  type CreativeCanvasMarkTool as MarkTool,
+  type CreativeCanvasShotJobState as ShotJobState
+} from "./creativeCanvasHost";
 import type { CanvasNodeProps } from "./CanvasNodes";
 import { NewTakePanel } from "./NewTakePanel";
 import { persistStoryboard } from "./StoryboardStripNode";
@@ -38,25 +44,10 @@ import {
 } from "./takes";
 import type { TakeItem } from "./types";
 import { useCanvasBoard } from "./useCanvasBoard";
-import { useGenerateShot } from "../../editor_host/storyboard/useGenerateShot";
 import { useResolvedMediaUri } from "../../hooks/useResolvedMediaUri";
 import { useNotificationStore } from "../../stores/NotificationStore";
-import {
-  cancelShotGeneration,
-  useStoryboardGenerationStore,
-  type ShotJobState
-} from "../../editor_host/storyboard/StoryboardGenerationStore";
-import {
-  changeTakeNote,
-  markTake,
-  pickTake,
-  removeTakeNote,
-  SAME_MOMENT_SECONDS
-} from "../../editor_host/storyboard/takeActions";
 import { getErrorMessage } from "../../utils/errorHandling";
 import { EditorButton } from "../editor_ui";
-import { ClipStage, type MarkTool } from "../../editor_host/storyboard/clipEdit/ClipStage";
-import { formatSeconds } from "../../editor_host/storyboard/clipEdit/clipEditView";
 import ErrorBanner from "../support/ErrorBanner";
 import {
   BORDER_RADIUS,
@@ -106,6 +97,14 @@ const TakeBody = ({
 }: TakeBodyProps): React.ReactElement => {
   const { i18n } = useTranslation();
   const store = useCreativeCanvasStoreApi();
+  const {
+    ClipStage,
+    sameMomentSeconds,
+    markTake,
+    changeTakeNote,
+    removeTakeNote,
+    useStoryboardGenerationSelector
+  } = useCreativeCanvasHost();
   const canvasTool = useCreativeCanvas((state) => state.tool);
   const editingId = useCreativeCanvas((state) => state.editingId);
   const { version } = shown;
@@ -204,7 +203,7 @@ const TakeBody = ({
   );
   const noteNow = playing
     ? undefined
-    : notes.find((note) => Math.abs(note.seconds - time) < SAME_MOMENT_SECONDS);
+    : notes.find((note) => Math.abs(note.seconds - time) < sameMomentSeconds);
 
   const addMark = useCallback(
     (mark?: ClipEditMark) => {
@@ -219,7 +218,7 @@ const TakeBody = ({
       }
       save();
     },
-    [video, time, target, assetId, store, save]
+    [video, time, markTake, target, assetId, store, save]
   );
   const addStroke = useCallback(
     (points: [number, number][]) => addMark({ kind: "stroke", points }),
@@ -230,7 +229,7 @@ const TakeBody = ({
     [addMark]
   );
 
-  const running = useStoryboardGenerationStore((state) => {
+  const running = useStoryboardGenerationSelector((state) => {
     const status = state.shotJobs[shot.id]?.status;
     return status === "queued" || status === "running";
   });
@@ -412,8 +411,9 @@ const TakeBody = ({
 
 /* --------------------------------------------- a take that is not there */
 
-const useTakeJob = (item: TakeItem): ShotJobState | null =>
-  useStoryboardGenerationStore((state) => {
+const useTakeJob = (item: TakeItem): ShotJobState | null => {
+  const { useStoryboardGenerationSelector } = useCreativeCanvasHost();
+  return useStoryboardGenerationSelector((state) => {
     if (!item.takeId) {
       return null;
     }
@@ -427,6 +427,7 @@ const useTakeJob = (item: TakeItem): ShotJobState | null =>
         .sort((a, b) => (b.startedAt ?? 0) - (a.startedAt ?? 0))[0] ?? null
     );
   });
+};
 
 const MissingTake = ({
   item,
@@ -436,6 +437,7 @@ const MissingTake = ({
   aspectRatio: string | undefined;
 }): React.ReactElement => {
   const theme = useTheme();
+  const { useGenerateShot, cancelShotGeneration } = useCreativeCanvasHost();
   const job = useTakeJob(item);
   const { retryFailedRequest } = useGenerateShot();
   const running = job?.status === "queued" || job?.status === "running";
@@ -509,6 +511,7 @@ const TakeNodeInner = ({
 }: CanvasNodeProps): React.ReactElement => {
   const item = data.item as TakeItem;
   const theme = useTheme();
+  const { pickTake } = useCreativeCanvasHost();
   const store = useCreativeCanvasStoreApi();
   const { board, loading, loadError } = useCanvasBoard(item.storyboardId);
   const picking = useRef(false);

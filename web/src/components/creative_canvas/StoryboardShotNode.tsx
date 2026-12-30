@@ -18,8 +18,10 @@ import { SHOT_STILL_HEIGHT } from "./layout";
 import { placeInShot } from "./placeInShot";
 import type { StoryboardShotItem } from "./types";
 import { deserializeDragData } from "../../lib/dragdrop/serialization";
-import { useStoryboardStore } from "../../editor_host/storyboard/StoryboardStore";
-import { useSceneClipPlaybackStore } from "../../editor_host/storyboard/SceneClipPlaybackStore";
+import {
+  useCanvasSceneClipPlaybackStore,
+  useCanvasStoryboardStore
+} from "./creativeCanvasHost";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { getErrorMessage } from "../../utils/errorHandling";
 import { assetLocator } from "../../utils/mediaRef";
@@ -61,7 +63,7 @@ const StoryboardShotNodeInner = ({
   const projectId = useCreativeCanvas((state) => state.projectId);
   const isDropTarget = dragOver || canvasDropTarget;
 
-  const board = useStoryboardStore((state) => state.boards[item.storyboardId]);
+  const board = useCanvasStoryboardStore((state) => state.boards[item.storyboardId]);
   const shot = useMemo(
     () => board?.shots.find((candidate) => candidate.id === item.shotId),
     [board?.shots, item.shotId]
@@ -81,12 +83,12 @@ const StoryboardShotNodeInner = ({
 
   // While the shot's window of a scene clip plays, the strip's player shows
   // through this node in place of the still.
-  const playing = useSceneClipPlaybackStore(
+  const playing = useCanvasSceneClipPlaybackStore(
     (state) =>
       state.playback?.surfaceId === item.stripId &&
       state.playback.currentShotId === item.shotId
   );
-  const togglePlayingClip = useSceneClipPlaybackStore((state) =>
+  const togglePlayingClip = useCanvasSceneClipPlaybackStore((state) =>
     playing ? state.playback?.toggle : undefined
   );
 
