@@ -119,6 +119,8 @@ For detailed schemas, see [Chat API](chat-api.md) and [Workflow API](workflow-ap
 | OAuth     | `/api/oauth/{provider}/*`         | see [Provider Sign-in](#provider-sign-in) | Session auth, except the two callbacks | no               | Hugging Face, GitHub, OpenAI, Claude, and Google credential flows |
 | Collections | `/api/collections/{name}/index` | `POST`            | Session auth                                   | no                          | Multipart upload of one text file into a vector collection. Other collection operations are tRPC |
 | Documents | `/api/documents/extract-text`     | `POST`            | Session auth                                   | no                          | Extract text from an uploaded PDF or DOCX (25 MB cap). Stores nothing |
+| Documents | `/api/documents/live/{kind}/{id}/snapshot` and `.../deltas` | `GET` | Session auth                  | no                          | Read a document at its current revision, or the changes since an earlier one. See [Live Document Editing](#live-document-editing) |
+| Documents | `/api/documents/live/{kind}/{id}/{action}` | `POST`   | Session auth                                   | no                          | Edit a document. `{action}` is `op`, `batch`, `patch`, `undo`, `redo`, `checkpoint`, or `ui-hint` |
 | Apps      | `/api/apps/{token}`               | `GET`             | none (the token is the credential)             | no                          | A deployed mini app's released document. Production only |
 | Apps      | `/api/apps/{token}/session`       | `POST`            | none (the token is the credential)             | no                          | Mint the short-lived `nda_` session a deployed app's visitor runs on. Production only |
 | Workflows | `/api/shared-workflows/{token}`   | `GET`             | none (the token is the credential)             | no                          | A workflow's name, description, tags, and graph behind a public share link |
@@ -214,7 +216,7 @@ Procedures by router. Nested routers appear as a dotted path.
 | `costs` | `dashboard` | — |
 | `credits` | `status` | `setPlan`, `topup` |
 | `customProviders` | `list` | `save`, `delete`, `test` |
-| `documents` | `index` | — |
+| `documents` | `index`, `live.getSnapshot`, `live.getDeltasSince` | `live.applyOp`, `live.applyBatch`, `live.commitPatch`, `live.undo`, `live.redo`, `live.checkpoint`, `live.uiHint` |
 | `extension` | `status` | `installHost` |
 | `externalMcp` | `list` | `save`, `delete`, `probe` |
 | `files` | `list` | `createFolder` |
@@ -3001,6 +3003,120 @@ PDF). Nothing is stored. The limit is 25 MB (`413`). The type comes from the
 content type, or from the file extension when the content type is
 `application/octet-stream`. Another type is a `415`. A file that cannot be parsed,
 or a PDF or DOCX with no text, is a `422`. Script and screenplay imports use it.
+
+### Live Document Editing
+
+`/api/documents/live/{kind}/{id}/{action}` edits a stored document one operation
+at a time. Editors that have it open receive each change. Use it from a client
+that shares a document with the app, such as a script or a native editor. The
+`documents.live.*` tRPC procedures take the same fields, and
+[Document synchronization](document-sync.md#live-operation-sessions) describes
+how the web editors use them.
+
+`{kind}` is `workflow`, `timeline`, `script`, `storyboard`, `image_document`
+(or its alias `sketch`), `application`, `jsscript`, `game`, `model3d`, or
+`text-document`. For `model3d` and `text-document`, `{id}` is the asset id.
+
+| Route | Query or JSON body | What it does |
+|-------|--------------------|--------------|
+| `GET .../snapshot` | optional `scope` | Returns `document`, `revision`, `updatedAt`, `projectId`, `schemaVersion`, and `history` (undo and redo state) |
+| `GET .../deltas` | `fromRevision`, optional `scope` | Returns the changes after `fromRevision` as `deltas`. When `fullReloadRequired` is `true`, read a new snapshot |
+| `POST .../op` | `op`, `expectedRevision`, `mutationId`, optional `idSeed`, `label`, `groupId`, `allowIndependent`, `requiresMutationId`, `nodeTypeContracts` | Applies one operation |
+| `POST .../batch` | `ops` (1 to 64), `expectedRevision`, `mutationId`, optional `idSeed`, `label`, `groupId`, `nodeTypeContracts` | Applies all operations as one revision. If one fails, none is saved and `failedIndex` names it |
+| `POST .../patch` | `expectedRevision`, `mutationId`, `payloadFormat`, `forwardPayload`, `inversePayload`, optional `nextDocumentJson`, `fileBytesBase64`, `delta`, `label`, `groupId` | Commits a diff the client computed |
+| `POST .../undo`, `.../redo` | `expectedRevision`, `mutationId`, optional `targetSeq`, `targetMutationId`, `allowCrossUserUndo` | Undoes or redoes the top history entry |
+| `POST .../checkpoint` | optional `name`, `saveType` (`autosave`, `manual`, `checkpoint`), `expectedRevision`, `materializedFileBytesBase64`, `materializedFileHash` | Saves the current revision without changing it |
+| `POST .../ui-hint` | `hintType` (`focus_nodes`, `timeline_seek`, `switch_tab`), `payload` | Asks open editors to move their view. Writes nothing and returns `{"ok": true}` |
+
+Every `POST` body also takes an optional `scope`, and all but `checkpoint` take
+`editingInstance`, a string that names the writer. `scope` is
+`{"projects": ["<project_id>"]}` or `{"projects": "*"}`, and a document outside
+it is a `403`. On a `GET`, pass it as URL-encoded JSON.
+
+Rename a workflow node, then undo the rename. `expectedRevision` is the
+`revision` of the snapshot, and each `mutationId` is 32 lowercase hex characters
+that you generate once per edit:
+
+```bash
+DOC="http://localhost:7777/api/documents/live/workflow/<workflow_id>"
+
+curl "$DOC/snapshot" \
+  -H "Authorization: Bearer YOUR_TOKEN"
+
+curl -X POST "$DOC/op" \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "op": {"op": "renameNode", "id": "<node_id>", "title": "Greeting"},
+    "expectedRevision": 0,
+    "mutationId": "0f8b2c4d6e8a4b1c9d3e5f7a9b1c3d5e"
+  }'
+
+curl -X POST "$DOC/undo" \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"expectedRevision": 1, "mutationId": "3f8b2c4d6e8a4b1c9d3e5f7a9b1c3d5e"}'
+```
+
+`op`, `batch`, `patch`, `undo`, and `redo` answer with the new revision:
+
+```json
+{
+  "kind": "workflow",
+  "id": "22559c9734f24110982f11a32cf6506c",
+  "baseRevision": 0,
+  "revision": 1,
+  "updatedAt": "2026-12-30T13:16:19.712Z",
+  "delta": { "kind": "workflow", "nodes": { "…": "…" } },
+  "history": { "canUndo": true, "canRedo": false, "undoDepth": 1, "…": "…" },
+  "replayed": false
+}
+```
+
+A delta over 256 KiB is left out and `deltaOmitted` is `true`. `checkpoint`
+answers with `kind`, `id`, `revision`, `updatedAt`, and `fileHash`, plus
+`versionId` for the kinds that keep draft versions: `workflow`, `timeline`,
+`image_document`, `jsscript`, and `text-document`.
+
+A stale `expectedRevision` on a new edit is a `409`. The exception is
+`allowIndependent: true` on a `timeline` `op`: it applies over a stale revision
+when the edits made since do not touch the same part of the sequence, and the
+response carries `rebasedFrom`.
+
+To retry a request whose reply was lost, send it again unchanged, with the same
+`mutationId`. An edit that was already committed is not applied twice, and the
+stored result comes back with `replayed: true`. Edits that share a `groupId` and
+arrive within 500 ms of each other can merge into one undo step.
+
+**Operations.** `op` is an object whose `op` field names the operation. Each
+kind has its own names and fields, defined in
+`packages/protocol/src/document-ops/` (`workflow.ts`, `timeline.ts`,
+`script.ts`, `storyboard.ts`, and `extras.ts` for the other six kinds).
+`idSeed`, 32 lowercase hex characters, seeds the ids an operation creates and
+defaults to `mutationId`. A workflow operation that needs a node type's
+definition, such as `addNode`, also needs `nodeTypeContracts`: an object keyed
+by node type, holding that type's `properties` and `outputs`. Without it the
+request is a `400` with `conflictCode: "missing_node_type_contract"`.
+
+**Patches.** `forwardPayload` and `inversePayload` are strings. With
+`payloadFormat: "patch"` they are RFC 6902 JSON Patch arrays for
+`image_document`, `application`, `jsscript`, `game`, and `model3d`, and unified
+diffs for `text-document`. `snapshot_ref` (`image_document`, `game`, `model3d`)
+names stored content by SHA-256 instead of carrying a diff. `workflow`,
+`timeline`, `script`, and `storyboard` do not take patches.
+
+**Errors** carry `code` and `detail`:
+
+| Status | When |
+|--------|------|
+| `400` | A field fails validation, the kind is unknown, an operation cannot apply, or there is nothing to undo or redo |
+| `403` | The document is outside `scope` |
+| `404` | The document does not exist or is not yours, or `{action}` is unknown |
+| `405` | Wrong method for the action |
+| `409` | `conflictCode` says why: `revision_conflict` (stale `expectedRevision`, with `currentRevision`), `mutation_id_reused` (same id, different request), `undo_target_changed` (the top history entry is not `targetSeq` or `targetMutationId`), `dependency_failed` (`requiresMutationId` is not committed), or `cross_user_undo_confirmation_required` (another user made the edit to undo, so resend with `allowCrossUserUndo`) |
+| `413` | The request is too large |
+| `501` | The kind does not support the action, such as `patch` on a workflow |
+| `503` | The document backend is unavailable. Retry with the same `mutationId` |
 
 ### Timeline Operations
 
