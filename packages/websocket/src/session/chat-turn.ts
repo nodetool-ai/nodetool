@@ -37,7 +37,9 @@ import {
   mediaPresetSettings,
   createGenerationRun,
   generateSpeechBytes,
-  generateMusicBytes
+  generateMusicBytes,
+  type GeneratedAudioBytes,
+  type GenerationRun
 } from "./media-generation.js";
 import {
   ExecutionSession,
@@ -58,8 +60,7 @@ import type {
   ProcessingContext,
   ProviderSession,
   ToolCall as ProviderToolCall,
-  ImageModel as ProviderImageModel,
-  VideoModel as ProviderVideoModel,
+  GenerationResult,
   TextToImageParams,
   ImageToImageParams,
   ImageToVideoParams,
@@ -921,6 +922,559 @@ async function withThreadCompactionLock<T>(
     if (threadCompactionLocks.get(threadId) === tail) {
       threadCompactionLocks.delete(threadId);
     }
+  }
+}
+
+/** Containers a speech request may ask for. */
+const SPEECH_AUDIO_FORMATS = new Set([
+  "mp3",
+  "wav",
+  "pcm",
+  "opus",
+  "flac",
+  "aac"
+]);
+
+/** What one `media_generation` mode needs from the turn it runs in. */
+interface MediaModeTurn {
+  /** The request, with preset settings applied. */
+  mediaGeneration: Record<string, unknown>;
+  /** The preset settings alone. */
+  settings: Record<string, string | number | boolean>;
+  model: { id: string; name: string; provider: string };
+  /** The prompt after presets and entity mentions are expanded. */
+  prompt: string;
+  provider: BaseProvider;
+  run: GenerationRun;
+  /** Reference images of the `@`-mentioned entities. */
+  entityImages: Uint8Array[];
+  entityReferences: NamedReferenceImage[];
+  /** The image a `video` turn animates, when the message carries one. */
+  sourceVideoImage: Uint8Array | null;
+  /** A newer request replaced this one. */
+  superseded: () => boolean;
+  /** Superseded, or the user pressed Stop. */
+  cancelled: () => boolean;
+  attachedMedia: () => Promise<{ images: Uint8Array[]; videos: Uint8Array[] }>;
+  sourceImage: () => Promise<Uint8Array | null>;
+  sendProgress: () => Promise<void>;
+  linkAsset: (generationId: string, assetId: string) => Promise<void>;
+}
+
+/** A mode's reply content or refusal. `null` means the turn was cancelled. */
+type MediaOutcome =
+  | { content: Array<Record<string, unknown>> }
+  | { refusal: string }
+  | null;
+
+function variationCount(value: unknown): number {
+  const count = Number(value ?? 1);
+  return Number.isFinite(count)
+    ? Math.max(1, Math.min(Math.trunc(count), 8))
+    : 1;
+}
+
+function presetImageParams(
+  settings: MediaModeTurn["settings"]
+): Pick<ImageToImageParams, "seed" | "aspectRatio" | "resolution"> {
+  return {
+    ...(typeof settings.seed === "number" && { seed: settings.seed }),
+    ...(typeof settings.aspect_ratio === "string" && {
+      aspectRatio: settings.aspect_ratio
+    }),
+    ...(typeof settings.resolution === "string" && {
+      resolution: settings.resolution
+    })
+  };
+}
+
+function videoOptions(mediaGeneration: Record<string, unknown>) {
+  const { aspect_ratio, resolution, duration, num_inference_steps } =
+    mediaGeneration;
+  return {
+    aspectRatio: isString(aspect_ratio) ? aspect_ratio : null,
+    resolution: isString(resolution) ? resolution : null,
+    durationSeconds: isNumber(duration) ? duration : null,
+    numInferenceSteps: isNumber(num_inference_steps)
+      ? num_inference_steps
+      : null
+  };
+}
+
+/** Store every image of a generation as the reply's content. */
+async function imageReply(
+  turn: MediaModeTurn,
+  generated: GenerationResult<Uint8Array[]>
+): Promise<MediaOutcome> {
+  if (turn.cancelled()) return null;
+  const content: Array<Record<string, unknown>> = [];
+  for (const [index, bytes] of generated.output.entries()) {
+    // Per-variation: a cancel partway through must not keep persisting.
+    if (turn.cancelled()) return null;
+    const mimeType = detectImageMime(bytes);
+    const assetId =
+      turn.run.seamAssetId(generated, index) ??
+      (await turn.run.storeAsset(
+        bytes,
+        mimeType,
+        IMAGE_MIME_TO_EXT[mimeType] ?? "png"
+      ));
+    content.push({
+      type: "image_url",
+      image: { type: "image", asset_id: assetId, mimeType }
+    });
+  }
+  return { content };
+}
+
+async function videoReply(
+  turn: MediaModeTurn,
+  generated: GenerationResult<Uint8Array>,
+  videoRef: { duration?: number | null } = {}
+): Promise<MediaOutcome> {
+  if (turn.cancelled()) return null;
+  const assetId =
+    turn.run.seamAssetId(generated) ??
+    (await turn.run.storeAsset(generated.output, "video/mp4", "mp4"));
+  return {
+    content: [
+      {
+        type: "video",
+        video: {
+          type: "video",
+          asset_id: assetId,
+          format: "mp4",
+          ...videoRef
+        }
+      }
+    ]
+  };
+}
+
+async function audioReply(
+  turn: MediaModeTurn,
+  capability: "text_to_music" | "text_to_speech",
+  params: Record<string, unknown>,
+  synthesize: () => Promise<GeneratedAudioBytes | null>
+): Promise<MediaOutcome> {
+  const generationId = randomUUID();
+  let assetId: string | undefined;
+  let mimeType: string | undefined;
+  await turn.run.generate(
+    capability,
+    params,
+    null,
+    async () => {
+      const audio = await synthesize();
+      if (!audio) return null;
+      assetId = await turn.run.storeAsset(
+        audio.bytes,
+        audio.mimeType,
+        audio.ext
+      );
+      mimeType = audio.mimeType;
+      return assetId;
+    },
+    generationId
+  );
+  if (turn.cancelled()) return null;
+  if (!assetId || !mimeType) {
+    throw new Error("Provider returned no audio data");
+  }
+  await turn.linkAsset(generationId, assetId);
+  return {
+    content: [
+      { type: "audio", audio: { type: "audio", asset_id: assetId, mimeType } }
+    ]
+  };
+}
+
+async function imageMode(turn: MediaModeTurn): Promise<MediaOutcome> {
+  const { mediaGeneration, provider, prompt } = turn;
+  const variations = variationCount(mediaGeneration.variations);
+  const width = isNumber(mediaGeneration.width)
+    ? mediaGeneration.width
+    : undefined;
+  const height = isNumber(mediaGeneration.height)
+    ? mediaGeneration.height
+    : undefined;
+
+  await turn.sendProgress();
+  if (turn.superseded()) return null;
+
+  const attached = await turn.attachedMedia();
+  const references = [
+    ...attached.images.filter((bytes) => bytes.length > 0),
+    ...turn.entityImages
+  ];
+  // Attached images or a mentioned entity's reference images route the
+  // generation through imageToImages, mirroring the generate_media RPC.
+  if (references.length > 0) {
+    const params: ImageToImageParams = {
+      model: turn.model,
+      prompt,
+      targetWidth: width ?? null,
+      targetHeight: height ?? null,
+      ...presetImageParams(turn.settings)
+    };
+    return imageReply(
+      turn,
+      await turn.run.generate(
+        "image_to_image",
+        {
+          prompt,
+          target_width: width ?? null,
+          target_height: height ?? null,
+          num_images: variations,
+          images: references
+        },
+        {},
+        (abort) =>
+          provider.imageToImages(
+            references,
+            { ...params, signal: abort },
+            variations
+          )
+      )
+    );
+  }
+  const params: TextToImageParams = {
+    model: turn.model,
+    prompt,
+    width,
+    height,
+    ...presetImageParams(turn.settings)
+  };
+  return imageReply(
+    turn,
+    await turn.run.generate(
+      "text_to_image",
+      { prompt, width, height, num_images: variations },
+      {},
+      (abort) =>
+        provider.textToImages({ ...params, signal: abort }, variations)
+    )
+  );
+}
+
+async function imageEditMode(turn: MediaModeTurn): Promise<MediaOutcome> {
+  const { mediaGeneration, provider, prompt } = turn;
+  // Every attached image reaches a multi-image model. A caller with only a
+  // single source falls back to it.
+  const attached = await turn.attachedMedia();
+  let sources = attached.images.filter((bytes) => bytes.length > 0);
+  if (sources.length === 0) {
+    const single = await turn.sourceImage();
+    // A storage read can resolve to an empty buffer, which is truthy and
+    // would reach the provider as a request with no image.
+    if (single && single.length > 0) sources = [single];
+  }
+  if (sources.length === 0) {
+    return {
+      refusal: "A source image is required — drop or attach an image first"
+    };
+  }
+  await turn.sendProgress();
+
+  const variations = variationCount(mediaGeneration.variations);
+  const { width, height, strength, num_inference_steps } = mediaGeneration;
+  const targetWidth = isNumber(width) ? width : null;
+  const targetHeight = isNumber(height) ? height : null;
+  const editStrength = isNumber(strength) ? strength : null;
+  const numInferenceSteps = isNumber(num_inference_steps)
+    ? num_inference_steps
+    : null;
+  const params: ImageToImageParams = {
+    model: turn.model,
+    prompt,
+    targetWidth,
+    targetHeight,
+    strength: editStrength,
+    numInferenceSteps,
+    ...presetImageParams(turn.settings)
+  };
+  if (turn.superseded()) return null;
+  const images = [...sources, ...turn.entityImages];
+  return imageReply(
+    turn,
+    await turn.run.generate(
+      "image_to_image",
+      {
+        prompt,
+        target_width: targetWidth,
+        target_height: targetHeight,
+        strength: editStrength,
+        num_inference_steps: numInferenceSteps,
+        num_images: variations,
+        images
+      },
+      {},
+      (abort) =>
+        provider.imageToImages(
+          images,
+          { ...params, signal: abort },
+          variations
+        )
+    )
+  );
+}
+
+/** Animate one image, for `image_to_video` and for `video` with a source. */
+function animateImage(
+  turn: MediaModeTurn,
+  image: Uint8Array,
+  options: ReturnType<typeof videoOptions>,
+  recordParams: Record<string, unknown>
+): Promise<GenerationResult<Uint8Array>> {
+  const { provider, entityReferences } = turn;
+  const params: ImageToVideoParams = {
+    model: turn.model,
+    prompt: turn.prompt,
+    references: entityReferences.length > 0 ? entityReferences : undefined,
+    ...options
+  };
+  return turn.run.generate(
+    "image_to_video",
+    { ...recordParams, images: [image] },
+    { mime: "video/mp4" },
+    (abort) => provider.imageToVideo(image, { ...params, signal: abort })
+  );
+}
+
+async function videoMode(turn: MediaModeTurn): Promise<MediaOutcome> {
+  const { provider, prompt, entityReferences, sourceVideoImage } = turn;
+  const options = videoOptions(turn.mediaGeneration);
+  const recordParams = {
+    prompt,
+    aspect_ratio: options.aspectRatio,
+    resolution: options.resolution,
+    duration_seconds: options.durationSeconds
+  };
+
+  await turn.sendProgress();
+
+  // An attached image is there to be animated. Many "video" models (such as
+  // fal-ai/stable-video) reject a text-only request with an opaque 422.
+  const generated =
+    sourceVideoImage && sourceVideoImage.length > 0
+      ? await animateImage(turn, sourceVideoImage, options, recordParams)
+      : await turn.run.generate(
+          "text_to_video",
+          recordParams,
+          { mime: "video/mp4" },
+          (abort) =>
+            provider.textToVideo({
+              model: turn.model,
+              prompt,
+              references:
+                entityReferences.length > 0 ? entityReferences : undefined,
+              ...options,
+              signal: abort
+            })
+        );
+  return videoReply(turn, generated, { duration: options.durationSeconds });
+}
+
+async function imageToVideoMode(turn: MediaModeTurn): Promise<MediaOutcome> {
+  const source = await turn.sourceImage();
+  // An empty buffer is truthy, so the length is checked as well.
+  if (!source || source.length === 0) {
+    return {
+      refusal: "A source image is required — drop or attach an image first"
+    };
+  }
+  await turn.sendProgress();
+  const options = videoOptions(turn.mediaGeneration);
+  const generated = await animateImage(turn, source, options, {
+    prompt: turn.prompt,
+    aspect_ratio: options.aspectRatio,
+    resolution: options.resolution,
+    duration_seconds: options.durationSeconds,
+    num_inference_steps: options.numInferenceSteps
+  });
+  return videoReply(turn, generated, { duration: options.durationSeconds });
+}
+
+async function referenceToVideoMode(
+  turn: MediaModeTurn
+): Promise<MediaOutcome> {
+  const { mediaGeneration, provider, prompt } = turn;
+  // Every attachment conditions one clip, and so do the reference images of
+  // any `@`-mentioned entity.
+  const attached = await turn.attachedMedia();
+  const images = [...attached.images, ...turn.entityImages];
+  const videos = attached.videos;
+  if (images.length === 0 && videos.length === 0) {
+    return {
+      refusal:
+        "Reference to video needs at least one reference — attach an image or a video first"
+    };
+  }
+
+  const options = videoOptions(mediaGeneration);
+  // Only some models take it, and a model that does not rejects the request,
+  // so the flag is forwarded only when the composer set it.
+  const useReferenceVideoAudio =
+    typeof mediaGeneration.use_reference_video_audio === "boolean"
+      ? mediaGeneration.use_reference_video_audio
+      : undefined;
+
+  await turn.sendProgress();
+  const generated = await turn.run.generate(
+    "reference_to_video",
+    {
+      prompt,
+      aspect_ratio: options.aspectRatio,
+      resolution: options.resolution,
+      duration_seconds: options.durationSeconds,
+      reference_images: images,
+      reference_videos: videos,
+      use_reference_video_audio: useReferenceVideoAudio
+    },
+    { mime: "video/mp4" },
+    (abort) =>
+      provider.referenceToVideo(
+        { images, videos },
+        {
+          model: turn.model,
+          prompt,
+          ...options,
+          useReferenceVideoAudio,
+          signal: abort
+        }
+      )
+  );
+  return videoReply(turn, generated, { duration: options.durationSeconds });
+}
+
+/** Change the first attached clip, steered by the attached and entity images. */
+async function retakeMode(turn: MediaModeTurn): Promise<MediaOutcome> {
+  const { provider, prompt } = turn;
+  const attached = await turn.attachedMedia();
+  const video = attached.videos[0];
+  if (!video || video.length === 0) {
+    return { refusal: "Retake needs a video — attach the clip to change first" };
+  }
+  await turn.sendProgress();
+  const referenceImages = [...attached.images, ...turn.entityImages];
+  const generated = await turn.run.generate(
+    "video_to_video",
+    { prompt, video, reference_images: referenceImages },
+    { mime: "video/mp4" },
+    (abort) =>
+      provider.videoToVideo(video, {
+        model: turn.model,
+        prompt,
+        referenceImages:
+          referenceImages.length > 0 ? referenceImages : undefined,
+        signal: abort
+      })
+  );
+  return videoReply(turn, generated);
+}
+
+/** Add footage before or after the first attached clip. */
+async function extendMode(turn: MediaModeTurn): Promise<MediaOutcome> {
+  const { mediaGeneration, provider, prompt } = turn;
+  const video = (await turn.attachedMedia()).videos[0];
+  if (!video || video.length === 0) {
+    return { refusal: "Extend needs a video — attach the clip to extend first" };
+  }
+  await turn.sendProgress();
+  const direction =
+    mediaGeneration.extend_direction === "start" ? "start" : "end";
+  const seconds =
+    isNumber(mediaGeneration.duration) && mediaGeneration.duration > 0
+      ? mediaGeneration.duration
+      : 3;
+  const generated = await turn.run.generate(
+    "extend_video",
+    { prompt, video, mode: direction, duration_seconds: seconds },
+    { mime: "video/mp4" },
+    (abort) =>
+      provider.extendVideo(video, {
+        model: turn.model,
+        prompt,
+        mode: direction,
+        durationSeconds: seconds,
+        signal: abort
+      })
+  );
+  return videoReply(turn, generated);
+}
+
+async function speechMode(turn: MediaModeTurn): Promise<MediaOutcome> {
+  const { mediaGeneration, provider, prompt } = turn;
+  const voice = isString(mediaGeneration.voice)
+    ? mediaGeneration.voice
+    : undefined;
+  const speed = isNumber(mediaGeneration.speed) ? mediaGeneration.speed : 1.0;
+  const requested = isString(mediaGeneration.audio_format)
+    ? mediaGeneration.audio_format.toLowerCase()
+    : null;
+  const audioFormat =
+    requested && SPEECH_AUDIO_FORMATS.has(requested) ? requested : null;
+
+  await turn.sendProgress();
+  return audioReply(
+    turn,
+    "text_to_speech",
+    { text: prompt, voice, speed, audio_format: audioFormat },
+    () =>
+      generateSpeechBytes(
+        provider,
+        { text: prompt, model: turn.model.id, voice, speed, audioFormat },
+        turn.cancelled
+      )
+  );
+}
+
+async function musicMode(turn: MediaModeTurn): Promise<MediaOutcome> {
+  const { mediaGeneration, provider, prompt } = turn;
+  await turn.sendProgress();
+  const durationSeconds = isNumber(mediaGeneration.duration)
+    ? mediaGeneration.duration
+    : undefined;
+  return audioReply(
+    turn,
+    "text_to_music",
+    { prompt, duration_seconds: durationSeconds },
+    () =>
+      generateMusicBytes(
+        provider,
+        { model: turn.model, prompt, durationSeconds },
+        turn.cancelled
+      )
+  );
+}
+
+async function runMediaMode(
+  mode: string,
+  turn: MediaModeTurn
+): Promise<MediaOutcome> {
+  switch (mode) {
+    case "image":
+      return imageMode(turn);
+    case "image_edit":
+      return imageEditMode(turn);
+    case "video":
+      return videoMode(turn);
+    case "image_to_video":
+      return imageToVideoMode(turn);
+    case "reference_to_video":
+      return referenceToVideoMode(turn);
+    case "retake":
+      return retakeMode(turn);
+    case "extend":
+      return extendMode(turn);
+    case "audio":
+      return speechMode(turn);
+    case "music":
+      return musicMode(turn);
+    default:
+      return {
+        refusal: `Media generation mode "${mode}" is not yet supported`
+      };
   }
 }
 
@@ -4444,15 +4998,15 @@ export class ChatTurnHandler {
     const modelId = String(mediaGeneration.model ?? data.model ?? "");
     const prompt = extractTextContent(data.content);
 
+    const superseded = (): boolean =>
+      requestSeq !== undefined && requestSeq !== this.chatRequestSeq;
     /**
      * Whether this turn has been cancelled. The media provider APIs take no
      * AbortSignal, so an in-flight generation runs to completion regardless —
      * but its result must not be stored as an asset or delivered to a user who
      * pressed Stop. Checked after every provider call, before any write.
      */
-    const cancelled = (): boolean =>
-      signal?.aborted === true ||
-      (requestSeq !== undefined && requestSeq !== this.chatRequestSeq);
+    const cancelled = (): boolean => signal?.aborted === true || superseded();
     let terminalDoneSent = false;
     const sendTerminalDone = async (): Promise<void> => {
       if (terminalDoneSent) return;
@@ -4491,7 +5045,18 @@ export class ChatTurnHandler {
       return;
     }
 
-    if (requestSeq !== undefined && requestSeq !== this.chatRequestSeq) return;
+    if (superseded()) return;
+
+    const replyMessage = (content: unknown): Record<string, unknown> => ({
+      type: "message",
+      role: "assistant",
+      content,
+      thread_id: threadId,
+      workflow_id: workflowId,
+      provider: providerId,
+      model: modelId,
+      media_generation: mediaGeneration
+    });
 
     let projectId: string | null = null;
     try {
@@ -4523,7 +5088,7 @@ export class ChatTurnHandler {
         userId,
         referenceImages
       );
-      const entityVideoReferences: NamedReferenceImage[] = entityImageBytes.map(
+      const entityReferences: NamedReferenceImage[] = entityImageBytes.map(
         (image, index) => ({
           name: referenceNames[index] ?? "",
           image
@@ -4535,11 +5100,7 @@ export class ChatTurnHandler {
         this.session.sendDetached(msg as Record<string, unknown>);
       });
 
-      const {
-        generate,
-        seamAssetId,
-        storeAsset: storeMediaAsset
-      } = createGenerationRun({
+      const run = createGenerationRun({
         presets,
         userId,
         providerId,
@@ -4562,836 +5123,56 @@ export class ChatTurnHandler {
         store: this.store
       });
 
-      if (mode === "image") {
-        const rawVariations = Number(mediaGeneration.variations ?? 1);
-        const variations = Number.isFinite(rawVariations)
-          ? Math.max(1, Math.min(Math.trunc(rawVariations), 8))
-          : 1;
-        const width = isNumber(mediaGeneration.width)
-          ? mediaGeneration.width
-          : undefined;
-        const height = isNumber(mediaGeneration.height)
-          ? mediaGeneration.height
-          : undefined;
-        const imageModel: ProviderImageModel = {
-          id: modelId,
-          name: modelId,
-          provider: providerId
-        };
-        const params: TextToImageParams = {
-          model: imageModel,
-          prompt: expandedPrompt,
-          width,
-          height,
-          ...(typeof settings.seed === "number" && { seed: settings.seed }),
-          ...(typeof settings.aspect_ratio === "string" && { aspectRatio: settings.aspect_ratio }),
-          ...(typeof settings.resolution === "string" && { resolution: settings.resolution }),
-          signal
-        };
-
-        // Surface a progress chunk so the UI can show the request flight
-        await this.session.send({
-          type: "chunk",
-          thread_id: threadId,
-          content: "",
-          content_type: "text",
-          content_metadata: { media_generation: mediaGeneration },
-          done: false
-        });
-
-        if (requestSeq !== undefined && requestSeq !== this.chatRequestSeq)
-          return;
-        const attachedRefs = await this.deps.resolveReferenceMediaBytes(
-          data,
-          mediaGeneration,
-          userId
-        );
-        const imageReferenceBytes = [
-          ...attachedRefs.images.filter((bytes) => bytes.length > 0),
-          ...entityImageBytes
-        ];
-        // Attached images or a mentioned entity's reference images route the
-        // generation through imageToImages, mirroring the generate_media RPC.
-        const editParams: ImageToImageParams = {
-          model: imageModel,
-          prompt: expandedPrompt,
-          targetWidth: width ?? null,
-          targetHeight: height ?? null,
-          signal
-        };
-        if (typeof settings.seed === "number") {
-          editParams.seed = settings.seed;
-        }
-        if (typeof settings.aspect_ratio === "string") {
-          editParams.aspectRatio = settings.aspect_ratio;
-        }
-        if (typeof settings.resolution === "string") {
-          editParams.resolution = settings.resolution;
-        }
-        const generated =
-          imageReferenceBytes.length > 0
-            ? await generate(
-                "image_to_image",
-                {
-                  prompt: expandedPrompt,
-                  target_width: width ?? null,
-                  target_height: height ?? null,
-                  num_images: variations,
-                  images: imageReferenceBytes
-                },
-                {},
-                (abort) =>
-                  provider.imageToImages(
-                    imageReferenceBytes,
-                    { ...editParams, signal: abort },
-                    variations
-                  )
-              )
-            : await generate(
-                "text_to_image",
-                {
-                  prompt: expandedPrompt,
-                  width,
-                  height,
-                  num_images: variations
-                },
-                {},
-                (abort) =>
-                  provider.textToImages(
-                    { ...params, signal: abort },
-                    variations
-                  )
-              );
-        if (cancelled()) return;
-        const imageContents: Array<Record<string, unknown>> = [];
-        for (const [index, bytes] of generated.output.entries()) {
-          // Per-variation: a cancel partway through must not keep persisting.
-          if (cancelled()) return;
-          const mimeType = detectImageMime(bytes);
-          const assetId =
-            seamAssetId(generated, index) ??
-            (await storeMediaAsset(
-              bytes,
-              mimeType,
-              IMAGE_MIME_TO_EXT[mimeType] ?? "png"
-            ));
-          imageContents.push({
-            type: "image_url",
-            image: { type: "image", asset_id: assetId, mimeType }
-          });
-        }
-
-        const assistantMsgData: Record<string, unknown> = {
-          type: "message",
-          role: "assistant",
-          content: imageContents,
-          thread_id: threadId,
-          workflow_id: workflowId,
-          provider: providerId,
-          model: modelId,
-          media_generation: mediaGeneration
-        };
-        // Re-check: cancellation may have landed while the asset was persisting.
-        if (cancelled()) return;
-        await this.saveMessageToDb(assistantMsgData);
-        await this.session.send(assistantMsgData);
-        await sendTerminalDone();
-        return;
-      }
-
-      if (mode === "video") {
-        const aspectRatio = isString(mediaGeneration.aspect_ratio)
-          ? (mediaGeneration.aspect_ratio as string)
-          : null;
-        const resolution = isString(mediaGeneration.resolution)
-          ? (mediaGeneration.resolution as string)
-          : null;
-        const duration = isNumber(mediaGeneration.duration)
-          ? (mediaGeneration.duration as number)
-          : null;
-        const videoModel: ProviderVideoModel = {
-          id: modelId,
-          name: modelId,
-          provider: providerId
-        };
-
-        await this.session.send({
-          type: "chunk",
-          thread_id: threadId,
-          content: "",
-          content_type: "text",
-          content_metadata: { media_generation: mediaGeneration },
-          done: false
-        });
-
-        // If the user referenced/attached an image, they want it animated:
-        // route to image-to-video so the image actually reaches the provider.
-        // Many "video" models (e.g. fal-ai/stable-video) in fact require an
-        // image and reject a text-only request with an opaque 422.
-        const sourceBytes = sourceVideoImage;
-        const videoParams = {
-          prompt: expandedPrompt,
-          aspect_ratio: aspectRatio,
-          resolution,
-          duration_seconds: duration
-        };
-        const generated =
-          sourceBytes && sourceBytes.length > 0
-            ? await generate(
-                "image_to_video",
-                { ...videoParams, images: [sourceBytes] },
-                { mime: "video/mp4" },
-                (abort) =>
-                  provider.imageToVideo(sourceBytes, {
-                    model: videoModel,
-                    prompt: expandedPrompt,
-                    references:
-                      entityVideoReferences.length > 0
-                        ? entityVideoReferences
-                        : undefined,
-                    aspectRatio,
-                    resolution,
-                    durationSeconds: duration,
-                    numInferenceSteps: isNumber(mediaGeneration.num_inference_steps) ? mediaGeneration.num_inference_steps : null,
-                    signal: abort
-                  })
-              )
-            : await generate(
-                "text_to_video",
-                videoParams,
-                { mime: "video/mp4" },
-                (abort) =>
-                  provider.textToVideo({
-                    model: videoModel,
-                    prompt: expandedPrompt,
-                    references:
-                      entityVideoReferences.length > 0
-                        ? entityVideoReferences
-                        : undefined,
-                    aspectRatio,
-                    resolution,
-                    durationSeconds: duration,
-                    numInferenceSteps: isNumber(mediaGeneration.num_inference_steps) ? mediaGeneration.num_inference_steps : null,
-                    signal: abort
-                  })
-              );
-        if (cancelled()) return;
-        const assetId =
-          seamAssetId(generated) ??
-          (await storeMediaAsset(generated.output, "video/mp4", "mp4"));
-
-        const assistantMsgData: Record<string, unknown> = {
-          type: "message",
-          role: "assistant",
-          content: [
-            {
-              type: "video",
-              video: {
-                type: "video",
-                asset_id: assetId,
-                format: "mp4",
-                duration: duration
-              }
-            }
-          ],
-          thread_id: threadId,
-          workflow_id: workflowId,
-          provider: providerId,
-          model: modelId,
-          media_generation: mediaGeneration
-        };
-        // Re-check: cancellation may have landed while the asset was persisting.
-        if (cancelled()) return;
-        await this.saveMessageToDb(assistantMsgData);
-        await this.session.send(assistantMsgData);
-        await sendTerminalDone();
-        return;
-      }
-
-      if (mode === "reference_to_video") {
-        // The whole set of attachments conditions one clip, so every image
-        // and video on the message reaches the provider — plus the reference
-        // images of any `@`-mentioned entity, which is the same kind of input
-        // arriving by a different route.
-        const references = await this.deps.resolveReferenceMediaBytes(
-          data,
-          mediaGeneration,
-          userId
-        );
-        const referenceImages = [...references.images, ...entityImageBytes];
-        const referenceVideos = references.videos;
-        if (referenceImages.length === 0 && referenceVideos.length === 0) {
+      const outcome = await runMediaMode(mode, {
+        mediaGeneration,
+        settings,
+        model: { id: modelId, name: modelId, provider: providerId },
+        prompt: expandedPrompt,
+        provider,
+        run,
+        entityImages: entityImageBytes,
+        entityReferences,
+        sourceVideoImage,
+        superseded,
+        cancelled,
+        attachedMedia: () =>
+          this.deps.resolveReferenceMediaBytes(data, mediaGeneration, userId),
+        sourceImage: () =>
+          this.deps.resolveSourceImageBytes(data, mediaGeneration, userId),
+        sendProgress: async () => {
           await this.session.send({
-            type: "error",
-            message:
-              "Reference to video needs at least one reference — attach an image or a video first",
-            thread_id: threadId
-          });
-          return;
-        }
-
-        const aspectRatio = isString(mediaGeneration.aspect_ratio)
-          ? (mediaGeneration.aspect_ratio as string)
-          : null;
-        const resolution = isString(mediaGeneration.resolution)
-          ? (mediaGeneration.resolution as string)
-          : null;
-        const duration = isNumber(mediaGeneration.duration)
-          ? (mediaGeneration.duration as number)
-          : null;
-        // Only some models take it, and a model that does not rejects the
-        // request rather than silently dropping the audio, so the flag is
-        // forwarded only when the composer set it.
-        const useReferenceVideoAudio =
-          typeof mediaGeneration.use_reference_video_audio === "boolean"
-            ? (mediaGeneration.use_reference_video_audio as boolean)
-            : undefined;
-        const r2vModel: ProviderVideoModel = {
-          id: modelId,
-          name: modelId,
-          provider: providerId
-        };
-
-        await this.session.send({
-          type: "chunk",
-          thread_id: threadId,
-          content: "",
-          content_type: "text",
-          content_metadata: { media_generation: mediaGeneration },
-          done: false
-        });
-
-        const generated = await generate(
-          "reference_to_video",
-          {
-            prompt: expandedPrompt,
-            aspect_ratio: aspectRatio,
-            resolution,
-            duration_seconds: duration,
-            reference_images: referenceImages,
-            reference_videos: referenceVideos,
-            use_reference_video_audio: useReferenceVideoAudio
-          },
-          { mime: "video/mp4" },
-          (abort) =>
-            provider.referenceToVideo(
-              { images: referenceImages, videos: referenceVideos },
-              {
-                model: r2vModel,
-                prompt: expandedPrompt,
-                aspectRatio,
-                resolution,
-                durationSeconds: duration,
-                numInferenceSteps: isNumber(mediaGeneration.num_inference_steps) ? mediaGeneration.num_inference_steps : null,
-                useReferenceVideoAudio,
-                signal: abort
-              }
-            )
-        );
-        if (cancelled()) return;
-        const assetId =
-          seamAssetId(generated) ??
-          (await storeMediaAsset(generated.output, "video/mp4", "mp4"));
-
-        const assistantMsgData: Record<string, unknown> = {
-          type: "message",
-          role: "assistant",
-          content: [
-            {
-              type: "video",
-              video: {
-                type: "video",
-                asset_id: assetId,
-                format: "mp4",
-                duration
-              }
-            }
-          ],
-          thread_id: threadId,
-          workflow_id: workflowId,
-          provider: providerId,
-          model: modelId,
-          media_generation: mediaGeneration
-        };
-        // Re-check: cancellation may have landed while the asset was persisting.
-        if (cancelled()) return;
-        await this.saveMessageToDb(assistantMsgData);
-        await this.session.send(assistantMsgData);
-        await sendTerminalDone();
-        return;
-      }
-
-      if (mode === "audio" || mode === "music") {
-        const voice = isString(mediaGeneration.voice)
-          ? (mediaGeneration.voice as string)
-          : undefined;
-        const speed = isNumber(mediaGeneration.speed)
-          ? (mediaGeneration.speed as number)
-          : 1.0;
-        const requestedFormatRaw = isString(mediaGeneration.audio_format)
-          ? (mediaGeneration.audio_format as string).toLowerCase()
-          : null;
-        const supportedFormats = new Set([
-          "mp3",
-          "wav",
-          "pcm",
-          "opus",
-          "flac",
-          "aac"
-        ]);
-        const requestedFormat =
-          requestedFormatRaw && supportedFormats.has(requestedFormatRaw)
-            ? requestedFormatRaw
-            : null;
-        await this.session.send({
-          type: "chunk",
-          thread_id: threadId,
-          content: "",
-          content_type: "text",
-          content_metadata: { media_generation: mediaGeneration },
-          done: false
-        });
-
-        const durationSeconds = isNumber(mediaGeneration.duration)
-          ? mediaGeneration.duration
-          : undefined;
-        const audioGenerationId = randomUUID();
-        let assetId: string | undefined;
-        let audioMimeType: string | undefined;
-        await generate(
-          mode === "music" ? "text_to_music" : "text_to_speech",
-          mode === "music"
-            ? { prompt: expandedPrompt, duration_seconds: durationSeconds }
-            : {
-                text: expandedPrompt,
-                voice,
-                speed,
-                audio_format: requestedFormat
-              },
-          null,
-          async () => {
-            const speech =
-              mode === "music"
-                ? await generateMusicBytes(
-                    provider,
-                    {
-                      model: {
-                        id: modelId,
-                        name: modelId,
-                        provider: providerId
-                      },
-                      prompt: expandedPrompt,
-                      durationSeconds
-                    },
-                    cancelled
-                  )
-                : await generateSpeechBytes(
-                    provider,
-                    {
-                      text: expandedPrompt,
-                      model: modelId,
-                      voice,
-                      speed,
-                      audioFormat: requestedFormat
-                    },
-                    cancelled
-                  );
-            if (!speech) return null;
-            assetId = await storeMediaAsset(
-              speech.bytes,
-              speech.mimeType,
-              speech.ext
-            );
-            audioMimeType = speech.mimeType;
-            return assetId;
-          },
-          audioGenerationId
-        );
-        if (cancelled()) return;
-        if (!assetId || !audioMimeType) {
-          throw new Error("Provider returned no audio data");
-        }
-        await linkGenerationAssets(
-          generationStoreOf(this.store),
-          userId,
-          [audioGenerationId],
-          [assetId]
-        );
-
-        const assistantMsgData: Record<string, unknown> = {
-          type: "message",
-          role: "assistant",
-          content: [
-            {
-              type: "audio",
-              audio: {
-                type: "audio",
-                asset_id: assetId,
-                mimeType: audioMimeType
-              }
-            }
-          ],
-          thread_id: threadId,
-          workflow_id: workflowId,
-          provider: providerId,
-          model: modelId,
-          media_generation: mediaGeneration
-        };
-        // Re-check: cancellation may have landed while the asset was persisting.
-        if (cancelled()) return;
-        await this.saveMessageToDb(assistantMsgData);
-        await this.session.send(assistantMsgData);
-        await sendTerminalDone();
-        return;
-      }
-
-      if (mode === "image_edit" || mode === "image_to_video") {
-        // Resolve every attached image for image_edit so multi-image models
-        // receive 2nd+ references alongside the primary image; fall back to
-        // resolveSourceImageBytes when a caller only provides a single source.
-        let sourceImages: Uint8Array[] = [];
-        if (mode === "image_edit") {
-          const resolvedRefs = await this.deps.resolveReferenceMediaBytes(
-            data,
-            mediaGeneration,
-            userId
-          );
-          sourceImages = resolvedRefs.images.filter((bytes) => bytes.length > 0);
-        }
-        if (sourceImages.length === 0) {
-          const singleSource = await this.deps.resolveSourceImageBytes(
-            data,
-            mediaGeneration,
-            userId
-          );
-          if (singleSource && singleSource.length > 0) {
-            sourceImages = [singleSource];
-          }
-        }
-        // A zero-length buffer (e.g. a storage read that resolved but came
-        // back empty) is truthy — without the length check it sails past this
-        // guard, then silently drops out of `attachAssets`'s image field
-        // downstream, so fal gets a request with no image at all and rejects
-        // it with an opaque 422 instead of the friendly error below.
-        if (sourceImages.length === 0) {
-          await this.session.send({
-            type: "error",
-            message:
-              "A source image is required — drop or attach an image first",
-            thread_id: threadId
-          });
-          return;
-        }
-        const sourceBytes = sourceImages[0];
-
-        await this.session.send({
-          type: "chunk",
-          thread_id: threadId,
-          content: "",
-          content_type: "text",
-          content_metadata: { media_generation: mediaGeneration },
-          done: false
-        });
-
-        if (mode === "image_edit") {
-          const rawVariations = Number(mediaGeneration.variations ?? 1);
-          const variations = Number.isFinite(rawVariations)
-            ? Math.max(1, Math.min(Math.trunc(rawVariations), 8))
-            : 1;
-          const targetWidth = isNumber(mediaGeneration.width)
-            ? (mediaGeneration.width as number)
-            : undefined;
-          const targetHeight = isNumber(mediaGeneration.height)
-            ? (mediaGeneration.height as number)
-            : undefined;
-          const strength = isNumber(mediaGeneration.strength)
-            ? (mediaGeneration.strength as number)
-            : undefined;
-          const numInferenceSteps = isNumber(
-            mediaGeneration.num_inference_steps
-          )
-            ? (mediaGeneration.num_inference_steps as number)
-            : undefined;
-          const editModel: ProviderImageModel = {
-            id: modelId,
-            name: modelId,
-            provider: providerId
-          };
-          const params: ImageToImageParams = {
-            model: editModel,
-            prompt: expandedPrompt,
-            targetWidth: targetWidth ?? null,
-            targetHeight: targetHeight ?? null,
-            strength: strength ?? null,
-            numInferenceSteps: numInferenceSteps ?? null,
-            signal
-          };
-          if (typeof settings.seed === "number") {
-            params.seed = settings.seed;
-          }
-          if (typeof settings.aspect_ratio === "string") {
-            params.aspectRatio = settings.aspect_ratio;
-          }
-          if (typeof settings.resolution === "string") {
-            params.resolution = settings.resolution;
-          }
-          if (requestSeq !== undefined && requestSeq !== this.chatRequestSeq)
-            return;
-          const editImages = [...sourceImages, ...entityImageBytes];
-          const generated = await generate(
-            "image_to_image",
-            {
-              prompt: expandedPrompt,
-              target_width: targetWidth ?? null,
-              target_height: targetHeight ?? null,
-              strength: strength ?? null,
-              num_inference_steps: numInferenceSteps ?? null,
-              num_images: variations,
-              images: editImages
-            },
-            {},
-            (abort) =>
-              provider.imageToImages(
-                editImages,
-                { ...params, signal: abort },
-                variations
-              )
-          );
-          if (cancelled()) return;
-          const imageContents: Array<Record<string, unknown>> = [];
-          for (const [index, bytes] of generated.output.entries()) {
-            // Per-variation: a cancel partway through must not keep persisting.
-            if (cancelled()) return;
-            const mimeType = detectImageMime(bytes);
-            const assetId =
-              seamAssetId(generated, index) ??
-              (await storeMediaAsset(
-                bytes,
-                mimeType,
-                IMAGE_MIME_TO_EXT[mimeType] ?? "png"
-              ));
-            imageContents.push({
-              type: "image_url",
-              image: {
-                type: "image",
-                asset_id: assetId,
-                mimeType
-              }
-            });
-          }
-          const assistantMsgData: Record<string, unknown> = {
-            type: "message",
-            role: "assistant",
-            content: imageContents,
+            type: "chunk",
             thread_id: threadId,
-            workflow_id: workflowId,
-            provider: providerId,
-            model: modelId,
-            media_generation: mediaGeneration
-          };
-          // Re-check: cancellation may have landed while the asset was persisting.
-          if (cancelled()) return;
-          await this.saveMessageToDb(assistantMsgData);
-          await this.session.send(assistantMsgData);
-          await sendTerminalDone();
-          return;
-        }
-
-        // image_to_video
-        const aspectRatio = isString(mediaGeneration.aspect_ratio)
-          ? (mediaGeneration.aspect_ratio as string)
-          : null;
-        const resolution = isString(mediaGeneration.resolution)
-          ? (mediaGeneration.resolution as string)
-          : null;
-        const duration = isNumber(mediaGeneration.duration)
-          ? (mediaGeneration.duration as number)
-          : null;
-        const numInferenceSteps = isNumber(mediaGeneration.num_inference_steps)
-          ? (mediaGeneration.num_inference_steps as number)
-          : null;
-        const i2vModel: ProviderVideoModel = {
-          id: modelId,
-          name: modelId,
-          provider: providerId
-        };
-        const params: ImageToVideoParams = {
-          model: i2vModel,
-          prompt: expandedPrompt,
-          references:
-            entityVideoReferences.length > 0
-              ? entityVideoReferences
-              : undefined,
-          aspectRatio,
-          resolution,
-          durationSeconds: duration,
-          numInferenceSteps,
-          signal
-        };
-        const generated = await generate(
-          "image_to_video",
-          {
-            prompt: expandedPrompt,
-            aspect_ratio: aspectRatio,
-            resolution,
-            duration_seconds: duration,
-            num_inference_steps: numInferenceSteps,
-            images: [sourceBytes]
-          },
-          { mime: "video/mp4" },
-          (abort) =>
-            provider.imageToVideo(sourceBytes, { ...params, signal: abort })
-        );
-        if (cancelled()) return;
-        const assetId =
-          seamAssetId(generated) ??
-          (await storeMediaAsset(generated.output, "video/mp4", "mp4"));
-        const assistantMsgData: Record<string, unknown> = {
-          type: "message",
-          role: "assistant",
-          content: [
-            {
-              type: "video",
-              video: {
-                type: "video",
-                asset_id: assetId,
-                format: "mp4",
-                duration
-              }
-            }
-          ],
-          thread_id: threadId,
-          workflow_id: workflowId,
-          provider: providerId,
-          model: modelId,
-          media_generation: mediaGeneration
-        };
-        // Re-check: cancellation may have landed while the asset was persisting.
-        if (cancelled()) return;
-        await this.saveMessageToDb(assistantMsgData);
-        await this.session.send(assistantMsgData);
-        await sendTerminalDone();
-        return;
-      }
-
-      if (mode === "retake" || mode === "extend") {
-        // Both work on a clip the user attached: retake changes it as the
-        // prompt asks, extend adds footage before or after it. The first
-        // attached video is the source; for retake the attached images and
-        // any `@`-mentioned entity's images steer the look.
-        const attached = await this.deps.resolveReferenceMediaBytes(
-          data,
-          mediaGeneration,
-          userId
-        );
-        const sourceVideo = attached.videos[0];
-        if (!sourceVideo || sourceVideo.length === 0) {
-          await this.session.send({
-            type: "error",
-            message:
-              mode === "retake"
-                ? "Retake needs a video — attach the clip to change first"
-                : "Extend needs a video — attach the clip to extend first",
-            thread_id: threadId
+            content: "",
+            content_type: "text",
+            content_metadata: { media_generation: mediaGeneration },
+            done: false
           });
-          return;
+        },
+        linkAsset: async (generationId, assetId) => {
+          await linkGenerationAssets(
+            generationStoreOf(this.store),
+            userId,
+            [generationId],
+            [assetId]
+          );
         }
-        const sourceModel: ProviderVideoModel = {
-          id: modelId,
-          name: modelId,
-          provider: providerId
-        };
-
+      });
+      if (!outcome) return;
+      if ("refusal" in outcome) {
         await this.session.send({
-          type: "chunk",
-          thread_id: threadId,
-          content: "",
-          content_type: "text",
-          content_metadata: { media_generation: mediaGeneration },
-          done: false
+          type: "error",
+          message: outcome.refusal,
+          thread_id: threadId
         });
-
-        let generated;
-        if (mode === "retake") {
-          const referenceImages = [...attached.images, ...entityImageBytes];
-          generated = await generate(
-            "video_to_video",
-            {
-              prompt: expandedPrompt,
-              video: sourceVideo,
-              reference_images: referenceImages
-            },
-            { mime: "video/mp4" },
-            (abort) =>
-              provider.videoToVideo(sourceVideo, {
-                model: sourceModel,
-                prompt: expandedPrompt,
-                referenceImages:
-                  referenceImages.length > 0 ? referenceImages : undefined,
-                signal: abort
-              })
-          );
-        } else {
-          const direction =
-            mediaGeneration.extend_direction === "start" ? "start" : "end";
-          const seconds =
-            isNumber(mediaGeneration.duration) && mediaGeneration.duration > 0
-              ? (mediaGeneration.duration as number)
-              : 3;
-          generated = await generate(
-            "extend_video",
-            {
-              prompt: expandedPrompt,
-              video: sourceVideo,
-              mode: direction,
-              duration_seconds: seconds
-            },
-            { mime: "video/mp4" },
-            (abort) =>
-              provider.extendVideo(sourceVideo, {
-                model: sourceModel,
-                prompt: expandedPrompt,
-                mode: direction,
-                durationSeconds: seconds,
-                signal: abort
-              })
-          );
-        }
-        if (cancelled()) return;
-        const assetId =
-          seamAssetId(generated) ??
-          (await storeMediaAsset(generated.output, "video/mp4", "mp4"));
-
-        const assistantMsgData: Record<string, unknown> = {
-          type: "message",
-          role: "assistant",
-          content: [
-            {
-              type: "video",
-              video: { type: "video", asset_id: assetId, format: "mp4" }
-            }
-          ],
-          thread_id: threadId,
-          workflow_id: workflowId,
-          provider: providerId,
-          model: modelId,
-          media_generation: mediaGeneration
-        };
-        // Re-check: cancellation may have landed while the asset was persisting.
-        if (cancelled()) return;
-        await this.saveMessageToDb(assistantMsgData);
-        await this.session.send(assistantMsgData);
-        await sendTerminalDone();
         return;
       }
-
-      // Modes not yet implemented on the backend — fall back to an informative
-      // error so the client can render the unsupported state cleanly.
-      await this.session.send({
-        type: "error",
-        message: `Media generation mode "${mode}" is not yet supported`,
-        thread_id: threadId
-      });
+      // Re-check: cancellation may have landed while the asset was persisting.
+      if (cancelled()) return;
+      const assistantMsgData = replyMessage(outcome.content);
+      await this.saveMessageToDb(assistantMsgData);
+      await this.session.send(assistantMsgData);
+      await sendTerminalDone();
     } catch (err) {
       if (cancelled()) return;
       const errMsg = err instanceof Error ? err.message : String(err);
@@ -5403,16 +5184,7 @@ export class ChatTurnHandler {
       log.error("Media generation error", { threadId, mode, error: errMsg });
       const failure = providerFailureMessage(err, providerId, modelId);
       const failureMessage = `Generation failed: ${failure.message}`;
-      const assistantMsgData: Record<string, unknown> = {
-        type: "message",
-        role: "assistant",
-        content: failureMessage,
-        thread_id: threadId,
-        workflow_id: workflowId,
-        provider: providerId,
-        model: modelId,
-        media_generation: mediaGeneration
-      };
+      const assistantMsgData = replyMessage(failureMessage);
       try {
         await this.saveMessageToDb(assistantMsgData);
       } catch (persistError) {
