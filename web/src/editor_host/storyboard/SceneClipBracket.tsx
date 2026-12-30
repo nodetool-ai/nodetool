@@ -20,7 +20,6 @@ import { useTranslation } from "react-i18next";
 import { MoreHorizIcon, PlayArrowIcon, PauseIcon, LinkOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import {
-  BORDER_RADIUS,
   Box,
   Caption,
   EditorButton,
@@ -28,13 +27,9 @@ import {
   FlexColumn,
   FlexRow,
   MenuItemPrimitive,
-  MOTION,
   SPACING,
-  SPACING_PX,
   TextInput,
-  ToolbarIconButton,
-  Z_INDEX,
-  reducedMotion
+  ToolbarIconButton
 } from "../../components/ui_primitives";
 import type { SceneClipEdge } from "./sceneClipRunEdits";
 import "./SceneClipBracket.css";
@@ -94,61 +89,6 @@ export interface SceneClipBracketProps {
 /** The height every cell of a bracketed row reserves. */
 export const SCENE_CLIP_BRACKET_HEIGHT = 80;
 
-const TRACK_HEIGHT = SPACING_PX.lg;
-const PLAYER_HEIGHT = SPACING_PX.xl;
-
-const STATUS_COLOR: Record<SceneClipBracketStatus, string> = {
-  automatic: "text.secondary",
-  planned: "text.primary",
-  rendering: "info.main",
-  rendered: "primary.main",
-  broken: "error.main"
-};
-
-const handleSx = {
-  position: "absolute",
-  top: 0,
-  width: SPACING_PX.lg,
-  height: TRACK_HEIGHT + SPACING_PX.sm,
-  p: 0,
-  border: 1,
-  borderColor: "divider",
-  borderRadius: BORDER_RADIUS.xs,
-  bgcolor: "background.paper",
-  cursor: "ew-resize",
-  touchAction: "none",
-  zIndex: Z_INDEX.raised,
-  "&:hover": { borderColor: "primary.main" },
-  "&:focus-visible": {
-    outline: "2px solid",
-    outlineColor: "primary.main"
-  }
-} as const;
-
-// Quiet until hovered, focused or filled.
-const transitionSx = {
-  '& [data-nt-part="field"]': { bgcolor: "transparent" },
-  '& [data-nt-part="field"]::after': { borderColor: "transparent" },
-  "& input": {
-    typography: "caption",
-    textAlign: "right",
-    textOverflow: "ellipsis"
-  },
-  "& input::placeholder": {
-    opacity: 0,
-    transition: MOTION.opacity,
-    ...reducedMotion({ transition: MOTION.none })
-  },
-  "&:hover input::placeholder, &:focus-within input::placeholder": {
-    opacity: 0.6
-  },
-  '& [data-nt-part="field"]:hover::after': { borderColor: "divider" },
-  '& [data-nt-part="field"]:focus-within::after': {
-    borderColor: "primary.main"
-  },
-  "@media (pointer: coarse)": { "& input::placeholder": { opacity: 0.6 } }
-} as const;
-
 const Transition = ({
   value,
   shotNumber,
@@ -185,7 +125,7 @@ const Transition = ({
         }
       }}
       appearance="quiet"
-      sx={transitionSx}
+      className="nt-scene-clip-bracket-transition"
     />
   );
 };
@@ -263,6 +203,13 @@ const SeekRail = ({
       data-seek-group={groupId}
       data-seek-start={startSeconds}
       data-seek-end={endSeconds}
+      className="nt-scene-clip-seek-rail"
+      style={
+        {
+          "--nt-seek-left": first ? "0px" : `${-overhang}px`,
+          "--nt-seek-right": last ? "0px" : `${-overhang}px`
+        } as React.CSSProperties
+      }
       {...slider}
       onPointerDown={(event: React.PointerEvent<HTMLElement>) => {
         event.stopPropagation();
@@ -274,34 +221,25 @@ const SeekRail = ({
           seek(event);
         }
       }}
-      sx={{
-        position: "absolute",
-        top: 0,
-        bottom: 0,
-        left: first ? 0 : -overhang,
-        right: last ? 0 : -overhang,
-        display: "flex",
-        alignItems: "center",
-        cursor: "pointer",
-        touchAction: "none",
-        "&:focus-visible": {
-          outline: "2px solid",
-          outlineColor: "primary.main",
-          borderRadius: BORDER_RADIUS.sm
-        }
-      }}
     >
       <Box
-        sx={{ borderLeft: first ? 0 : "2px solid", borderColor: "background.default", borderTopLeftRadius: first ? BORDER_RADIUS.sm : 0, borderBottomLeftRadius: first ? BORDER_RADIUS.sm : 0, borderTopRightRadius: last ? BORDER_RADIUS.sm : 0, borderBottomRightRadius: last ? BORDER_RADIUS.sm : 0 }} className="nt-web-scene-clip-bracket-dc857f-sx-1"
+        data-first={first || undefined}
+        data-last={last || undefined}
+        className="nt-web-scene-clip-bracket-dc857f-sx-1"
       >
         <Box
           data-testid="scene-clip-progress"
-          sx={{ width: `${played * 100}%` }} className="nt-web-scene-clip-bracket-dc857f-sx-2"
+          style={{ width: `${played * 100}%` }}
+          className="nt-web-scene-clip-bracket-dc857f-sx-2"
         />
         {player.current && (
           <Box
             data-testid="scene-clip-playhead"
-            sx={{ left: `${played * 100}%`, transform: `translate(${first && last ? -100 * played : first ? -50 * played : last ? -50 - 50 * played : -50}%, -50%)` }} className="nt-web-scene-clip-bracket-dc857f-sx-3"
+            style={{
+              left: `${played * 100}%`,
+              transform: `translate(${first && last ? -100 * played : first ? -50 * played : last ? -50 - 50 * played : -50}%, -50%)`
+            }}
+            className="nt-web-scene-clip-bracket-dc857f-sx-3"
           />
         )}
       </Box>
@@ -318,7 +256,8 @@ const PlayLabel = ({ playing }: { playing: boolean }): React.ReactElement => {
         <Box
           key={name}
           component="span"
-          sx={{ visibility: (name === "pause") === playing ? "visible" : "hidden" }} className="nt-web-scene-clip-bracket-dc857f-sx-5"
+          data-hidden={(name === "pause") !== playing || undefined}
+          className="nt-web-scene-clip-bracket-dc857f-sx-5"
         >
           {t(`sceneClipBracket.${name}`)}
         </Box>
@@ -350,7 +289,6 @@ const SceneClipBracketInner: React.FC<SceneClipBracketProps> = ({
 }) => {
   const { t } = useTranslation();
   const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
-  const color = STATUS_COLOR[status];
   const named = first || Boolean(continuedBefore);
   const label = t("sceneClipBracket.label", {
     length: lengthLabel,
@@ -361,7 +299,8 @@ const SceneClipBracketInner: React.FC<SceneClipBracketProps> = ({
     <Box
       component="button"
       type="button"
-      className="nodrag nopan"
+      className="nodrag nopan nt-scene-clip-bracket-handle"
+      data-edge={edge}
       data-bracket-handle={`${edge}:${groupId}`}
       aria-label={t(
         edge === "start"
@@ -381,25 +320,8 @@ const SceneClipBracketInner: React.FC<SceneClipBracketProps> = ({
         }
       }}
       onClick={stop}
-      sx={{ ...handleSx, [edge === "start" ? "left" : "right"]: 0 }}
     />
   );
-
-  const trackStyle = {
-    position: "absolute",
-    top: 0,
-    bottom: 0,
-    left: first ? 0 : -overhang,
-    right: last ? 0 : -overhang,
-    borderBottom: "2px solid",
-    borderBottomStyle: status === "automatic" ? "dashed" : "solid",
-    borderLeft: first ? "2px solid" : 0,
-    borderRight: last ? "2px solid" : 0,
-    borderColor: color,
-    borderBottomLeftRadius: first ? BORDER_RADIUS.sm : 0,
-    borderBottomRightRadius: last ? BORDER_RADIUS.sm : 0,
-    boxSizing: "border-box"
-  } as const;
 
   return (
     <FlexColumn
@@ -410,10 +332,10 @@ const SceneClipBracketInner: React.FC<SceneClipBracketProps> = ({
       aria-label={label}
       onClick={stop}
       onDoubleClick={stop}
-      sx={{ height: SCENE_CLIP_BRACKET_HEIGHT }}
     >
       <Box
-        sx={{ height: player ? PLAYER_HEIGHT : TRACK_HEIGHT }} className="nt-web-scene-clip-bracket-dc857f-sx-7"
+        data-player={player ? "true" : undefined}
+        className="nt-web-scene-clip-bracket-dc857f-sx-7"
       >
         {player ? (
           // No resize handles here: they read as a second playhead. The menu
@@ -427,7 +349,18 @@ const SceneClipBracketInner: React.FC<SceneClipBracketProps> = ({
           />
         ) : (
           <>
-            <Box sx={trackStyle} />
+            <Box
+              className="nt-scene-clip-track"
+              data-first={first || undefined}
+              data-last={last || undefined}
+              data-automatic={status === "automatic" || undefined}
+              style={
+                {
+                  "--nt-track-left": first ? "0px" : `${-overhang}px`,
+                  "--nt-track-right": last ? "0px" : `${-overhang}px`
+                } as React.CSSProperties
+              }
+            />
             {!readOnly && first && handle("start")}
             {!readOnly && last && handle("end")}
           </>
@@ -438,7 +371,8 @@ const SceneClipBracketInner: React.FC<SceneClipBracketProps> = ({
               length: lengthLabel,
               status: statusLabel
             })}
-            sx={{ left: -overhang, top: 0, color }} className="nt-web-scene-clip-bracket-dc857f-sx-8"
+            style={{ left: `${-overhang}px` }}
+            className="nt-web-scene-clip-bracket-dc857f-sx-8"
           >
             …
           </Caption>
@@ -446,7 +380,8 @@ const SceneClipBracketInner: React.FC<SceneClipBracketProps> = ({
         {continuedAfter && (
           <Caption
             aria-hidden
-            sx={{ right: -overhang, top: 0, color }} className="nt-web-scene-clip-bracket-dc857f-sx-8"
+            style={{ right: `${-overhang}px` }}
+            className="nt-web-scene-clip-bracket-dc857f-sx-8"
           >
             …
           </Caption>
@@ -479,7 +414,7 @@ const SceneClipBracketInner: React.FC<SceneClipBracketProps> = ({
           ) : (
             <Caption
               data-testid="scene-clip-bracket-label"
-              sx={{ color }} className="nt-web-scene-clip-bracket-dc857f-sx-12"
+              className="nt-web-scene-clip-bracket-dc857f-sx-12"
             >
               {`${lengthLabel} · ${statusLabel}`}
             </Caption>
@@ -528,7 +463,10 @@ const SceneClipBracketInner: React.FC<SceneClipBracketProps> = ({
         )}
       </FlexRow>
       {!last && !readOnly && (
-        <Box sx={{ mr: -overhang / SPACING_PX.md, minWidth: 0 }}>
+        <Box
+          className="nt-scene-clip-transition-wrap"
+          style={{ marginRight: `${-overhang}px` }}
+        >
           <Transition
             value={transition}
             shotNumber={shotNumber}
@@ -562,7 +500,6 @@ export const SceneClipGroupHint = ({
       className="scene-clip-group-hint nodrag nopan nt-web-scene-clip-bracket-dc857f-sx-14"
       justify="flex-end"
       onDoubleClick={stop}
-      sx={{ height: SCENE_CLIP_BRACKET_HEIGHT }}
     >
       <EditorButton
         size="small"

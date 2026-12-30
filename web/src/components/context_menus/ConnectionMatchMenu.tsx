@@ -4,10 +4,9 @@ import { useTranslation } from "react-i18next";
 import {
   Caption,
   ContextMenu,
+  EditorMenuItem,
   FlexColumn,
-  ListItemText,
-  ListSubheader,
-  MenuItem
+  Text
 } from "../ui_primitives";
 import { Connection } from "@xyflow/react";
 import useContextMenu from "../../stores/ContextMenuStore";
@@ -66,35 +65,31 @@ const ConnectionMatchMenu: React.FC = () => {
       onContextMenu={(event) => event.preventDefault()}
       position={menuPosition}
     >
-      <ListSubheader>{t("screen_editor.selectConnection")}</ListSubheader>
+      <li className="nt-menu-group-header" role="presentation">{t("screen_editor.selectConnection")}</li>
       {options.map((option) => (
-        <MenuItem key={option.id} onClick={createSelectOptionHandler(option)}>
-          <ListItemText
-            primary={option.label}
-            secondary={
-              <FlexColumn component="span">
-                {option.typeLabel && (
-                  <Caption
-                    color="secondary"
-                    component="span"
-                    className="nt-web-connection-match-menu-36ce51-sx-1"
-                  >
-                    {option.typeLabel.toUpperCase()}
-                  </Caption>
-                )}
-                {option.description && (
-                  <Caption
-                    color="secondary"
-                    component="span"
-                    className="nt-web-connection-match-menu-36ce51-sx-1"
-                  >
-                    {option.description}
-                  </Caption>
-                )}
-              </FlexColumn>
-            }
-          />
-        </MenuItem>
+        <EditorMenuItem key={option.id} onClick={createSelectOptionHandler(option)}>
+          <FlexColumn>
+            <Text size="small" component="span">{option.label}</Text>
+            {option.typeLabel && (
+              <Caption
+                color="secondary"
+                component="span"
+                className="nt-web-connection-match-menu-36ce51-sx-1"
+              >
+                {option.typeLabel.toUpperCase()}
+              </Caption>
+            )}
+            {option.description && (
+              <Caption
+                color="secondary"
+                component="span"
+                className="nt-web-connection-match-menu-36ce51-sx-1"
+              >
+                {option.description}
+              </Caption>
+            )}
+          </FlexColumn>
+        </EditorMenuItem>
       ))}
     </ContextMenu>
   );

@@ -5,12 +5,13 @@ import type { Theme } from "@mui/material/styles";
 import React, { useCallback, useState, useRef, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import {
+  Box,
+  EditorButton,
   Tooltip,
   MOTION,
   BORDER_RADIUS,
   SPACING,
   getSpacingPx,
-  Button,
   Popover
 } from "../ui_primitives";
 import { colorPickerColors } from "../../constants/colors";
@@ -153,7 +154,8 @@ const ColorPicker: React.FC<ColorPickerProps> = ({
         title={t("i18n-next49-color-inputs.colorPicker.setColor")}
         placement="bottom"
       >
-        <Button
+        <button
+          type="button"
           className="open-colors-button"
           aria-label={t("i18n-next49-color-inputs.colorPicker.chooseColor")}
           aria-haspopup="dialog"
@@ -162,11 +164,12 @@ const ColorPicker: React.FC<ColorPickerProps> = ({
             color: "white",
             width: buttonSize,
             height: buttonSize,
-            backgroundColor: color || "#ffffffaa"
+            backgroundColor: color || "#ffffffaa",
+            cursor: "pointer"
           }}
         >
           {label}
-        </Button>
+        </button>
       </Tooltip>
       <Popover
         id={id}
@@ -184,13 +187,15 @@ const ColorPicker: React.FC<ColorPickerProps> = ({
       >
         <div css={cssColorMatrix}>
           {colorPickerColors.map((cellColor) => (
-            <Button
+            <Box
               key={String(cellColor)}
+              component="button"
+              type="button"
               className="pick-color-button nt-web-color-picker-8037d1-sx-1"
               {...(cellColor === null
                 ? { 'data-color-null': 'true' }
                 : { 'data-color': cellColor })}
-              sx={{ width: PALETTE_BUTTON_SIZE, height: PALETTE_BUTTON_SIZE, border: cellColor === null ? "2px dashed gray" : "none", backgroundColor: cellColor || "transparent" }}
+              sx={{ width: PALETTE_BUTTON_SIZE, height: PALETTE_BUTTON_SIZE, border: cellColor === null ? "2px dashed gray" : "none", backgroundColor: cellColor || "transparent", cursor: "pointer", padding: 0 }}
               aria-label={
                 cellColor === null
                   ? t("i18n-next49-color-inputs.colorPicker.noColor")
@@ -200,14 +205,14 @@ const ColorPicker: React.FC<ColorPickerProps> = ({
             />
           ))}
           {showCustom && (
-            <Button
+            <EditorButton
               className="custom-button"
               variant="outlined"
               size="small"
               onClick={handleOpenModal}
             >
               {t("i18n-next49-color-inputs.colorPicker.customColor")}
-            </Button>
+            </EditorButton>
           )}
         </div>
       </Popover>

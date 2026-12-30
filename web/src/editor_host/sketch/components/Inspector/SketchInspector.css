@@ -3,5 +3,8 @@
     width: 100%;
     flex: 1;
     min-height: 0;
+    background-color: var(--nt-color-bg);
+    border-top: 1px solid var(--nt-color-divider);
+    border-left: 1px solid var(--nt-color-divider);
   }
 }

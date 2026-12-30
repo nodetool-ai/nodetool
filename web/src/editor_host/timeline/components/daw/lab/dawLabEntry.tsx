@@ -26,6 +26,7 @@ import {
 import { renderTimelineAudio } from "@nodetool-ai/timeline-editor/render";
 import { labDocument } from "./labDocument";
 import { LAB_VIEWS } from "./labViews";
+import "./dawLab.css";
 
 interface BounceStats {
   channels: Array<{ rms: number; peak: number }>;
@@ -86,7 +87,7 @@ function Lab(): React.JSX.Element {
       <TRPCProvider>
         <ThemeRoot theme={ThemeNodetool}>
           <TimelineProvider instance={instance}>
-            <div data-daw-lab={viewName} style={{ width: "100vw", height: "100vh" }}>
+            <div data-daw-lab={viewName} className="nt-daw-lab-root">
               {view.render()}
             </div>
           </TimelineProvider>

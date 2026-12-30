@@ -12,12 +12,10 @@ import { useTranslation } from "react-i18next";
 import StoryboardCutTimeline from "./StoryboardCutTimeline";
 import { useStoryboardCrossEditorSlots } from "./storyboardCrossEditorContext";
 import {
-  BORDER_RADIUS,
   Box,
   Caption,
   FlexColumn,
   FlexRow,
-  PADDING,
   SPACING,
   EmptyState
 } from "../../components/ui_primitives";
@@ -27,15 +25,6 @@ import "./StoryboardPreview.css";
 
 /** Grows with the window, so the player stays the board's main picture. */
 const PREVIEW_HEIGHT = "max(400px, 60vh)";
-
-const emptySx = {
-  width: "100%",
-  border: "1px dashed",
-  borderColor: "divider",
-  borderRadius: BORDER_RADIUS.sm,
-  padding: PADDING.comfortable,
-  textAlign: "center"
-} as const;
 
 /** A localized summary, dropping the zero-count parts. */
 const statusLine = (
@@ -90,7 +79,7 @@ const StoryboardPreviewInner: React.FC<StoryboardPreviewProps> = ({
 
   if (!preview) {
     return (
-      <Box sx={emptySx} className="storyboard-preview storyboard-preview--empty">
+      <Box className="storyboard-preview storyboard-preview--empty">
         <EmptyState
           size="small"
           title={t("screens4_21.storyboardPreview.emptyTitle")}
@@ -102,7 +91,7 @@ const StoryboardPreviewInner: React.FC<StoryboardPreviewProps> = ({
 
   return (
     <FlexColumn gap={SPACING.sm} className="storyboard-preview">
-      <Box sx={{ height }} className="nt-web-storyboard-preview-0023e0-sx-1">
+      <Box style={{ height }} className="nt-web-storyboard-preview-0023e0-sx-1">
         {renderStoryboardPlayer?.({
           scene: preview,
           ariaLabel: t("screens4_21.storyboardPreview.playerLabel")

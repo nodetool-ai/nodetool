@@ -7,7 +7,7 @@ import React, { useState, useMemo, useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 
-import { BORDER_RADIUS, SPACING, getSpacingPx, InputAdornment, Box, Dialog, EmptyState, FlexColumn, Text, TextInput, HighlightText } from "../ui_primitives";
+import { BORDER_RADIUS, SPACING, getSpacingPx, Box, Dialog, EmptyState, FlexColumn, Text, TextInput, HighlightText } from "../ui_primitives";
 import { SearchIcon } from "@nodetool-ai/ui/icons";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import useMetadataStore from "../../stores/MetadataStore";
@@ -108,11 +108,9 @@ export const NodePickerDialog: React.FC<NodePickerDialogProps> = ({
           slotProps={{
             input: {
               startAdornment: (
-                <InputAdornment position="start">
-                  <SearchIcon
-                    sx={{ color: theme.vars.palette.text.secondary }} className="nt-web-node-picker-dialog-b057ea-sx-2"
-                  />
-                </InputAdornment>
+                <SearchIcon
+                  sx={{ color: theme.vars.palette.text.secondary }} className="nt-web-node-picker-dialog-b057ea-sx-2"
+                />
               )
             }
           }}

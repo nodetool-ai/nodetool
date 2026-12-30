@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * ProjectSettingsDialog — sequence-level canvas, frame-rate and tempo settings.
  *

@@ -71,7 +71,8 @@ const TimelineEmbed = ({
     >
       <Box
         component="span"
-        sx={{ aspectRatio }} className="nt-web-timeline-embed-6bdbf1-sx-1"
+        style={{ aspectRatio }}
+        className="nt-web-timeline-embed-6bdbf1-sx-1"
       >
         <Suspense fallback={<LoadingSpinner size="small" />}>
           {renderTimelinePlayer?.({ sequenceId: timeline.id, active: false }) ??

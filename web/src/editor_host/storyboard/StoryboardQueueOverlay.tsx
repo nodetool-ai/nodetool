@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * StoryboardQueueOverlay
  *
@@ -10,13 +9,10 @@
  * A render is a direct `generate_media` request, so there is no server queue
  * to wait in — every tracked render is already running.
  */
-import { css, keyframes } from "@emotion/react";
-import { useTheme, type Theme } from "@mui/material/styles";
 import { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { Shot } from "@nodetool-ai/protocol";
-import { Box, Caption, EditorButton, FlexColumn, FlexRow, ProgressBar, ScrollArea, Text, ToolbarIconButton, BORDER_RADIUS, MOTION, SPACING, Z_INDEX, getSpacingPx, reducedMotion, StatusDot, shadowColor } from "../../components/ui_primitives";
-import type { SxProps } from "@mui/material/styles";
+import { Box, Caption, EditorButton, FlexColumn, FlexRow, ProgressBar, ScrollArea, Text, ToolbarIconButton, SPACING, StatusDot } from "../../components/ui_primitives";
 import { TheatersIcon, PlayArrowOutlinedIcon, RemoveIcon, KeyboardArrowUpIcon, CloseOutlinedIcon as CloseIcon } from "@nodetool-ai/ui/icons";
 import {
   sameMediaRef,
@@ -72,11 +68,6 @@ const requestAwaitsReview = (
   return Boolean(candidate && (!current || !sameMediaRef(candidate, current)));
 };
 
-const panelEnter = keyframes`
-  from { opacity: 0; transform: translateY(6px) scale(0.98); }
-  to { opacity: 1; transform: translateY(0) scale(1); }
-`;
-
 /**
  * Progress bar under a rendering job: determinate when the run reports
  * progress, an indeterminate sweep otherwise.
@@ -94,15 +85,6 @@ const RenderBar = memo(function RenderBar({ progress }: { progress?: number }) {
     />
   );
 });
-
-const cardSx: SxProps<Theme> = {
-  backgroundColor: "grey.800",
-  border: "1px solid",
-  borderColor: "c_overlay",
-  borderRadius: BORDER_RADIUS.lg,
-  px: SPACING.sm,
-  py: SPACING.xs
-};
 
 const KindTag = ({ kind }: { kind: ShotJobKind }) => {
   const { t } = useTranslation();
@@ -128,7 +110,7 @@ const RequestCard = memo(function RequestCard({
     ? t("screens4_21.storyboardQueue.status.awaitingReview")
     : t(`screens4_21.storyboardQueue.status.${row.status}`);
   return (
-    <Box sx={cardSx}>
+    <Box className="nt-storyboard-queue-card">
       <FlexRow align="center" gap={SPACING.xs} className="nt-web-storyboard-queue-overlay-a59ba8-sx-2">
         <StatusDot tone={row.status === "failed" ? "error" : "primary"} size="medium" />
         <Text size="small" truncate className="nt-web-storyboard-queue-overlay-a59ba8-sx-3">
@@ -173,38 +155,11 @@ const HeaderCount = ({
   );
 };
 
-const overlayStyles = (theme: Theme) =>
-  css({
-    position: "absolute",
-    bottom: getSpacingPx(SPACING.xl),
-    right: getSpacingPx(SPACING.xl),
-    width: getSpacingPx(76),
-    // Stay inside a narrow board column instead of spilling past its edge.
-    maxWidth: `calc(100% - ${getSpacingPx(SPACING.xl)} * 2)`,
-    maxHeight: `min(420px, calc(100% - ${getSpacingPx(SPACING.xxxl)}))`,
-    display: "flex",
-    flexDirection: "column",
-    zIndex: Z_INDEX.overlay,
-    backgroundColor: theme.vars.palette.background.default,
-    border: `1px solid ${theme.vars.palette.divider}`,
-    borderRadius: BORDER_RADIUS.xl,
-    boxShadow: `0 8px 24px ${shadowColor(theme, 0.6)}, 0 0 0 1px ${theme.vars.palette.c_overlay_subtle}`,
-    overflow: "hidden",
-    transformOrigin: "bottom right",
-    animation: `${panelEnter} ${MOTION.normal} both`,
-    ...reducedMotion({
-      animation: "none",
-      opacity: 1,
-      transform: "none"
-    })
-  });
-
 const StoryboardQueueOverlay = memo(function StoryboardQueueOverlay({
   boardId,
   readOnly = false,
   onReviewCompleted
 }: StoryboardQueueOverlayProps) {
-  const theme = useTheme();
   const { t, i18n } = useTranslation();
   const [expanded, setExpanded] = useState(false);
 
@@ -331,7 +286,7 @@ const StoryboardQueueOverlay = memo(function StoryboardQueueOverlay({
                 : ""
           });
     return (
-      <Box css={overlayStyles(theme)}>
+      <Box className="nt-storyboard-queue-overlay">
         <FlexColumn gap={SPACING.xs} padding={SPACING.sm}>
           <FlexRow align="center" gap={SPACING.xs} className="nt-web-storyboard-queue-overlay-a59ba8-sx-2">
             <StatusDot tone={counts.failed > 0 ? "error" : "primary"} size="medium" />
@@ -352,7 +307,7 @@ const StoryboardQueueOverlay = memo(function StoryboardQueueOverlay({
   }
 
   return (
-    <Box css={overlayStyles(theme)}>
+    <Box className="nt-storyboard-queue-overlay">
       <FlexRow
         align="center"
         gap={SPACING.xs}

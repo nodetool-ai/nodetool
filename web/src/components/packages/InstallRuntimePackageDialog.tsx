@@ -4,9 +4,9 @@ import { useQueryClient } from "@tanstack/react-query";
 
 import {
   AlertBanner,
-  Button,
   Caption,
   Dialog,
+  EditorButton,
   FlexColumn,
   SPACING,
   Text
@@ -112,9 +112,9 @@ const InstallRuntimePackageDialog: React.FC = () => {
         maxWidth="xs"
         fullWidth
         actions={
-          <Button variant="contained" onClick={dismiss} autoFocus>
+          <EditorButton variant="contained" onClick={dismiss} autoFocus>
             {t("i18n-next31.runtimePackage.done")}
-          </Button>
+          </EditorButton>
         }
       >
         <Text size="small">{t("i18n-next31.runtimePackage.tryAgain")}</Text>

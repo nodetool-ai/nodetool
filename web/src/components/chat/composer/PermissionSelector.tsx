@@ -5,7 +5,6 @@ import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 import {
   ContextMenu,
-  ListSubheader,
   MenuItemPrimitive,
   StatusDot
 } from "../../ui_primitives";
@@ -117,7 +116,7 @@ const PermissionSelector: React.FC<PermissionSelectorProps> = ({
         paperSx={{ maxWidth: 320 }}
         slotProps={{ list: { "aria-label": t("i18n-next22.chat.composer.permission.permissionMode") } }}
       >
-        <ListSubheader>{t("i18n-next22.chat.composer.permission.permissionMode")}</ListSubheader>
+        <li className="nt-menu-group-header" role="presentation">{t("i18n-next22.chat.composer.permission.permissionMode")}</li>
         {MODES.map((m) => {
           const selected = m.id === mode;
           return (

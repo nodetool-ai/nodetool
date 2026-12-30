@@ -10,8 +10,7 @@ import {
   NumberField,
   BORDER_RADIUS,
   SPACING,
-  getSpacingPx,
-  InputAdornment
+  getSpacingPx
 } from "../ui_primitives";
 import { Box } from "../ui_primitives";
 import { useColorConversion } from "../../hooks/useColorConversion";
@@ -90,9 +89,7 @@ const ColorInputs: React.FC<ColorInputsProps> = memo(({
               onChange={(e) => handlers.handleHexChange(e.target.value)}
               size="small"
               InputProps={{
-                startAdornment: (
-                  <InputAdornment position="start">#</InputAdornment>
-                )
+                startAdornment: "#"
               }}
               inputProps={{ "aria-label": t("i18n-next49-color-inputs.colorInputs.hexColor") }}
               placeholder="FFFFFF"

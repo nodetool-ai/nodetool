@@ -8,17 +8,9 @@
 import React, { memo } from "react";
 import type { Entity } from "@nodetool-ai/protocol";
 
-import { ENTITY_KIND_COLOR, getEntityKindDotSx } from "../../components/entities/entityKind";
-import {
-  Box,
-  BORDER_RADIUS,
-  MOTION,
-  SPACING,
-  TYPOGRAPHY,
-  Z_INDEX,
-  focusRing,
-  reducedMotion
-} from "../../components/ui_primitives";
+import { ENTITY_KIND_COLOR } from "../../components/entities/entityKind";
+import { Box } from "../../components/ui_primitives";
+import "./BeatMention.css";
 
 export interface BeatMentionProps {
   entity: Entity;
@@ -43,8 +35,6 @@ const BeatMentionInner: React.FC<BeatMentionProps> = ({
   insertLabel
 }) => {
   const tone = ENTITY_KIND_COLOR[entity.kind];
-  const tint = (alpha: number): string =>
-    `rgba(var(--palette-${tone}-mainChannel) / ${alpha})`;
 
   return (
     <Box
@@ -54,48 +44,19 @@ const BeatMentionInner: React.FC<BeatMentionProps> = ({
       data-testid={
         onInsert ? `beat-insert-${entity.id}` : `beat-mention-${entity.id}`
       }
+      data-tone={tone}
       data-highlighted={highlighted || undefined}
+      data-insert={onInsert !== undefined ? "true" : undefined}
+      className="nt-beat-mention"
       onMouseEnter={onHoverEntity && (() => onHoverEntity(entity.id))}
       onMouseLeave={onHoverEntity && (() => onHoverEntity(null))}
       onMouseDown={onInsert && keepFieldFocus}
       onClick={onInsert && (() => onInsert(entity))}
-      sx={[
-        {
-          // Above the row's edit target, so the pointer reaches the mention.
-          position: "relative",
-          zIndex: Z_INDEX.raised,
-          whiteSpace: "nowrap",
-          px: SPACING.sm,
-          py: SPACING.micro,
-          borderRadius: BORDER_RADIUS.sm,
-          border: `1px solid ${tint(highlighted ? 0.7 : 0.28)}`,
-          backgroundColor: tint(highlighted ? 0.28 : 0.12),
-          // The pure kind colour is too dark for text on a dark surface.
-          color: `color-mix(in srgb, var(--palette-${tone}-main) 55%, var(--palette-text-primary))`,
-          transition: `${MOTION.background}, ${MOTION.border}`,
-          ...reducedMotion({ transition: MOTION.none })
-        },
-        onInsert !== undefined &&
-          ((theme) => ({
-            ...TYPOGRAPHY.sans.label,
-            cursor: "pointer",
-            "&:hover": {
-              backgroundColor: tint(0.28),
-              borderColor: tint(0.7)
-            },
-            "&:focus-visible": focusRing(theme, 2)
-          }))
-      ]}
     >
       <Box
         component="span"
         aria-hidden
-        sx={{
-          ...getEntityKindDotSx(entity.kind, true),
-          display: "inline-block",
-          verticalAlign: "middle",
-          mr: SPACING.sm
-        }}
+        className="nt-beat-mention-dot"
       />
       {entity.name || `{${entity.id}}`}
     </Box>

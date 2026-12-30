@@ -117,11 +117,8 @@ const BoardActionsMenu: React.FC<BoardActionsMenuProps> = ({
         anchorEl={button}
         open={menuOpen}
         onClose={closeMenu}
-        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-        transformOrigin={{ vertical: "top", horizontal: "right" }}
-        slotProps={{
-          list: { "aria-label": t("screens4_11.storyboard.boardActions.menuLabel") }
-        }}
+        placement="bottom-right"
+        aria-label={t("screens4_11.storyboard.boardActions.menuLabel")}
       >
         {leadingItems && [
           ...leadingItems(closeMenu),

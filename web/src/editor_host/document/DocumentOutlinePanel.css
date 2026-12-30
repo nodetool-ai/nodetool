@@ -32,6 +32,11 @@
 
   .nt-web-document-outline-panel-505921-sx-6 {
     min-height: var(--nt-control-height-sm);
+    font-weight: var(--nt-font-weight-normal);
+  }
+
+  .nt-web-document-outline-panel-505921-sx-6[data-root-level="true"] {
+    font-weight: var(--nt-font-weight-medium);
   }
 
   .nt-web-document-outline-panel-505921-sx-7 {

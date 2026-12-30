@@ -262,7 +262,8 @@ const ExtendClipPanel: React.FC<{ clipId: string }> = ({ clipId }) => {
                         value={duration}
                         onChange={(event) => setDuration(event.target.value)}
                         disabled={pending}
-                        inputProps={{ min: 0, step: 1 }}
+                        min={0}
+                        step={1}
                         compact
                         fullWidth
                       />

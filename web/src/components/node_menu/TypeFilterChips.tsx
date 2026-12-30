@@ -16,8 +16,7 @@ import {
   FONT_WEIGHT,
   SPACING,
   getSpacingPx,
-  TextField,
-  MuiAutocomplete as Autocomplete,
+  Autocomplete,
   EYEBROW
 } from "../ui_primitives";
 import { useTheme } from "@mui/material/styles";
@@ -464,9 +463,12 @@ const TypeFilterChips: React.FC<TypeFilterChipsProps> = memo(
             >
               {t("typeFilters.inputType")}
             </Text>
-            <Autocomplete<TypeOption, false, false, false>
+            <Autocomplete<TypeOption, false, false>
               className="filter-select nt-web-type-filter-chips-c26763-sx-2"
-              disablePortal
+              size="small"
+              label={t("typeFilters.searchInputType")}
+              hideLabel
+              placeholder={t("typeFilters.searchInputType")}
               options={inputTypeOptions}
               value={selectedInputOption}
               isOptionEqualToValue={(option, value) =>
@@ -479,17 +481,6 @@ const TypeFilterChips: React.FC<TypeFilterChipsProps> = memo(
               onChange={(_, option) =>
                 setSelectedInputType(option?.value ?? "")
               }
-              renderInput={(params) => (
-                <TextField
-                  {...params}
-                  size="small"
-                  placeholder={t("typeFilters.searchInputType")}
-                  inputProps={{
-                    ...params.inputProps,
-                    "aria-label": t("typeFilters.searchInputType")
-                  }}
-                />
-              )}
               slotProps={{
                 popper: {
                   sx: {
@@ -497,7 +488,6 @@ const TypeFilterChips: React.FC<TypeFilterChipsProps> = memo(
                   }
                 }
               }}
-             
             />
 
             <Text
@@ -505,9 +495,12 @@ const TypeFilterChips: React.FC<TypeFilterChipsProps> = memo(
             >
               {t("typeFilters.outputType")}
             </Text>
-            <Autocomplete<TypeOption, false, false, false>
+            <Autocomplete<TypeOption, false, false>
               className="filter-select"
-              disablePortal
+              size="small"
+              label={t("typeFilters.searchOutputType")}
+              hideLabel
+              placeholder={t("typeFilters.searchOutputType")}
               options={outputTypeOptions}
               value={selectedOutputOption}
               isOptionEqualToValue={(option, value) =>
@@ -520,17 +513,6 @@ const TypeFilterChips: React.FC<TypeFilterChipsProps> = memo(
               onChange={(_, option) =>
                 setSelectedOutputType(option?.value ?? "")
               }
-              renderInput={(params) => (
-                <TextField
-                  {...params}
-                  size="small"
-                  placeholder={t("typeFilters.searchOutputType")}
-                  inputProps={{
-                    ...params.inputProps,
-                    "aria-label": t("typeFilters.searchOutputType")
-                  }}
-                />
-              )}
               slotProps={{
                 popper: {
                   sx: {

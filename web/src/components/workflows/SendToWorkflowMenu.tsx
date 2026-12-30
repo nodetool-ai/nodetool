@@ -14,7 +14,6 @@ import { AccountTreeOutlinedIcon, AddOutlinedIcon as AddIcon } from "@nodetool-a
 
 import {
   ContextMenu,
-  ListSubheader,
   MenuItemPrimitive,
   ToolbarIconButton
 } from "../ui_primitives";
@@ -51,9 +50,9 @@ export const SendToWorkflowMenu: React.FC<SendToWorkflowMenuProps> = memo(
         onClose={onClose}
         slotProps={{ list: { "aria-label": t("pass3_36.workflows.sendToWorkflow.ariaLabel") } }}
       >
-        <ListSubheader>
+        <li className="nt-menu-group-header" role="presentation">
           {t("pass3_36.workflows.sendToWorkflow.sendItemsTo", { count: items.length })}
-        </ListSubheader>
+        </li>
         <MenuItemPrimitive
           label={t("pass3_36.workflows.sendToWorkflow.newWorkflow")}
           icon={<AddIcon fontSize="small" />}

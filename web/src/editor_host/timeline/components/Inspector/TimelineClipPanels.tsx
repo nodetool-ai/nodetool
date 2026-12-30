@@ -44,14 +44,6 @@ const ClipAudioEditorDialog = lazy(
   () => import("../../../ClipAudioEditorDialog")
 );
 
-const panelSx = {
-  height: "100%",
-  maxHeight: "100%",
-  minHeight: 0,
-  overflow: "auto",
-  boxSizing: "border-box"
-};
-
 const PanelFrame: React.FC<{ children: React.ReactNode; testId: string }> = ({
   children,
   testId
@@ -60,7 +52,6 @@ const PanelFrame: React.FC<{ children: React.ReactNode; testId: string }> = ({
     background="default"
     bordered={false}
     className="nt-web-timeline-clip-panels-b24524-container-styles"
-    sx={panelSx}
     data-testid={testId}
   >
     {children}

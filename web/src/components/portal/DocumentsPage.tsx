@@ -36,7 +36,7 @@ import {
 import ErrorBanner from "../support/ErrorBanner";
 import OpenMenu from "../workspace/OpenMenu";
 import { openPageTab } from "../workspace/openPageTab";
-import { AutoGrid, BORDER_RADIUS, Box, Caption, Card, Chip, ContextMenu, CONTROL, EditorButton, EmptyState, FieldDensityContext, FlexColumn, FlexRow, ICON_SIZE, ListGroup, ListItemButton, LoadingSpinner, MenuItemPrimitive, SearchInput, SPACING, StatusPill, TextLink, ToggleGroup, ToggleOption, Tooltip, TruncatedText } from "../ui_primitives";
+import { AutoGrid, BORDER_RADIUS, Box, Caption, Card, Chip, ContextMenu, CONTROL, EditorButton, EmptyState, FieldDensityContext, FlexColumn, FlexRow, ICON_SIZE, ListGroup, LoadingSpinner, MenuItemPrimitive, SearchInput, SPACING, StatusPill, TextLink, ToggleGroup, ToggleOption, Tooltip, TruncatedText } from "../ui_primitives";
 import {
   PROJECT_PAGE_CONTAINER_SX,
   ProjectPageHeader
@@ -104,11 +104,23 @@ const DOCUMENT_LIST_SX = {
 
 /** Single compact row in list view with 44px minimum touch height. */
 const DOCUMENT_LIST_ROW_SX = {
+  display: "flex",
+  width: "100%",
+  boxSizing: "border-box",
+  border: "none",
+  background: "transparent",
+  textAlign: "left",
+  fontFamily: "inherit",
+  color: "inherit",
+  cursor: "pointer",
   minHeight: CONTROL.height.xl,
   px: SPACING.lg,
   py: SPACING.sm,
   gap: SPACING.md,
-  alignItems: "center"
+  alignItems: "center",
+  "&:hover": {
+    bgcolor: "action.hover"
+  }
 } as const;
 
 /** Soft tinted pill with no border to reduce visual noise across card grids. */
@@ -837,7 +849,9 @@ const DocumentsPageInternal = () => {
                 role="listitem"
                 className="nt-web-documents-page-d848f1-sx-10"
               >
-                <ListItemButton
+                <Box
+                  component="button"
+                  type="button"
                   onClick={() => handleOpenDocument(doc)}
                   aria-label={doc.name}
                   sx={DOCUMENT_LIST_ROW_SX}
@@ -893,7 +907,7 @@ const DocumentsPageInternal = () => {
                       {updatedLabel}
                     </Caption>
                   )}
-                </ListItemButton>
+                </Box>
               </Box>
             );
           })}

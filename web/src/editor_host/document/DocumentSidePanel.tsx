@@ -105,7 +105,8 @@ const DocumentSidePanel = ({
       >
         <FlexColumn
           fullWidth
-          sx={{ display: view === "chat" ? "flex" : "none" }} className="nt-web-document-side-panel-03d65b-sx-1"
+          data-hidden={view !== "chat" ? "true" : undefined}
+          className="nt-web-document-side-panel-03d65b-sx-1"
         >
           <DocumentAgentPanel
             assetId={assetId}

@@ -4,11 +4,8 @@ import { useTheme } from "@mui/material/styles";
 import {
   TextInput,
   Popover,
-  DialogTitle,
-  DialogContent,
   LoadingSpinner,
-  ToolbarIconButton,
-  ICON_SIZE
+  ToolbarIconButton
 } from "../ui_primitives";
 import ErrorBanner from "../support/ErrorBanner";
 import { CreateNewFolderIcon } from "@nodetool-ai/ui/icons";
@@ -187,10 +184,10 @@ const FolderProperty = (props: PropertyProps<FolderValue | null>) => {
         aria-labelledby="alert-dialog-title"
         aria-describedby="alert-dialog-description"
       >
-        <DialogTitle className="dialog-title" id="alert-dialog-title">
+        <h2 className="dialog-title" id="alert-dialog-title">
           {t("folder.create")}
-        </DialogTitle>
-        <DialogContent className="dialog-content">
+        </h2>
+        <div className="dialog-content">
           <TextInput
             className="input-field"
             inputRef={inputRef}
@@ -202,7 +199,7 @@ const FolderProperty = (props: PropertyProps<FolderValue | null>) => {
             onKeyDown={handleFolderKeyDown}
             onChange={handleFolderNameChange}
           />
-        </DialogContent>
+        </div>
         <DialogActionButtons
           onCancel={handleCloseMenu}
           onConfirm={handleCreateFolder}

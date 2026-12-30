@@ -1,11 +1,7 @@
-/** @jsxImportSource @emotion/react */
 /** Generated-layer inspector action toolbar. */
 
 import React, { memo, useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { useNavigate } from "react-router-dom";
 
 import { ContentCopyIcon, LockIcon, LockOpenIcon, RestartAltIcon, OpenInNewIcon, PlayArrowIcon, StopIcon } from "@nodetool-ai/ui/icons";
@@ -21,83 +17,11 @@ import {
   ToolbarIconButton,
   FlexRow,
   Tooltip,
-  MOTION,
-  BORDER_RADIUS,
-  SPACING,
-  getSpacingPx,
-  Fab,
-  reducedMotion
+  Fab
 } from "../../../../components/ui_primitives";
 import { cn } from "../../../../components/editor_ui/editorUtils";
 import { useAlertNotifier } from "../../../../hooks/useAlertNotifier";
 import "./LayerActions.css";
-
-/**
- * Primary run button — mirrors the FloatingToolBar's primary Fab so the
- * run/stop affordance feels consistent across the app.
- *  - Idle: primary background with a soft glow.
- *  - Hover: rounds to a circle and brightens.
- *  - Running: grey background with a spinning conic-gradient ring.
- */
-const runButtonStyles = (theme: Theme) =>
-  css({
-    width: 32,
-    height: 32,
-    minHeight: 32,
-    position: "relative",
-    overflow: "visible",
-    borderRadius: BORDER_RADIUS.xxl,
-    border: "none",
-    boxShadow: `0 3px 12px ${theme.vars.palette.success.main}40, 0 0 14px ${theme.vars.palette.success.main}25`,
-    backgroundColor: theme.vars.palette.primary.main,
-    color: theme.vars.palette.primary.contrastText,
-    transition: `all ${MOTION.slow}`,
-
-    "& svg": {
-      fontSize: 18,
-      "--nt-icon-size": "18px"
-    },
-
-    "&:hover": {
-      borderRadius: BORDER_RADIUS.circle,
-      backgroundColor: theme.vars.palette.primary.light,
-      boxShadow: `0 4px 14px ${theme.vars.palette.primary.main}60, 0 0 20px ${theme.vars.palette.success.main}40`
-    },
-
-    "&.Mui-disabled": {
-      opacity: 0.4,
-      pointerEvents: "none",
-      boxShadow: "none"
-    },
-
-    "&.running": {
-      backgroundColor: theme.vars.palette.background.paper,
-      color: theme.vars.palette.grey[100],
-      borderRadius: BORDER_RADIUS.circle,
-      boxShadow: `0 2px 8px ${theme.vars.palette.common.black}30`,
-      "&::after": {
-        content: '""',
-        position: "absolute",
-        inset: "-3px",
-        borderRadius: "inherit",
-        padding: getSpacingPx(SPACING.xs),
-        background: `conic-gradient(from 0deg, transparent 40%, ${theme.vars.palette.primary.main} 95%, ${theme.vars.palette.primary.main})`,
-        WebkitMask:
-          "linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)",
-        WebkitMaskComposite: "xor",
-        maskComposite: "exclude",
-        animation: `border-spin ${MOTION.spin} infinite`,
-        ...reducedMotion({ animation: "none" }),
-        pointerEvents: "none",
-        zIndex: -1
-      }
-    },
-
-    "@keyframes border-spin": {
-      "0%": { transform: "rotate(0deg)" },
-      "100%": { transform: "rotate(360deg)" }
-    }
-  });
 
 interface LayerActionsProps {
   layerId: string;
@@ -107,7 +31,6 @@ interface LayerActionsProps {
 export const LayerActions: React.FC<LayerActionsProps> = memo(
   ({ layerId, binding }) => {
     const { t } = useTranslation();
-    const theme = useTheme();
     const navigate = useNavigate();
 
     const documentId = useSketchSessionStore((s) => s.documentId);
@@ -258,11 +181,13 @@ export const LayerActions: React.FC<LayerActionsProps> = memo(
             }
             placement="top"
           >
-            <span style={{ display: "inline-flex" }}>
+            <span className="nt-web-layer-actions-run-wrap">
               <Fab
                 size="small"
-                css={runButtonStyles(theme)}
-                className={cn((isGenerating || generatePending) && "running")}
+                className={cn(
+                  "nt-web-layer-actions-run-button",
+                  (isGenerating || generatePending) && "running"
+                )}
                 onClick={
                   isActive
                     ? () => void handleCancelGeneration()

@@ -316,7 +316,7 @@ export const ClipTextStyleSection: React.FC<ClipTextStyleSectionProps> = memo(
               onChange={handleTextChange}
               onFocus={handleTextFocus}
               onBlur={handleTextBlur}
-              inputProps={{ "aria-label": t("pass3_26.timelineInspector.text.content") }}
+              inputAriaLabel={t("pass3_26.timelineInspector.text.content")}
             />
             <InspectorRow label={t("pass3_26.timelineInspector.text.font")}>
               <FontPicker

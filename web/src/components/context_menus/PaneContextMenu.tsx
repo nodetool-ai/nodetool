@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import React, { useCallback, useState } from "react";
 import { useReactFlow } from "@xyflow/react";
 
-import { Divider, ContextMenu, ListSubheader } from "../ui_primitives";
+import { Divider, ContextMenu } from "../ui_primitives";
 import ContextMenuItem from "./ContextMenuItem";
 //store
 import useContextMenuStore from "../../stores/ContextMenuStore";
@@ -331,7 +331,7 @@ const PaneContextMenu: React.FC = () => {
         />
         {favorites.length > 0 && [
           <Divider key="favorites-divider" />,
-          <ListSubheader key="favorites-header">{t("screen_editor.favorites")}</ListSubheader>,
+          <li key="favorites-header" className="nt-menu-group-header" role="presentation">{t("screen_editor.favorites")}</li>,
           ...favorites.map((favorite) => {
             const displayName = getNodeDisplayName(favorite.nodeType);
             return (

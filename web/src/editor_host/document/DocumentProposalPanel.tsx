@@ -6,7 +6,6 @@
  */
 import { useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { AutoAwesomeIcon, EditOutlinedIcon, VisibilityOutlinedIcon } from "@nodetool-ai/ui/icons";
 import {
   convertOutsideWrite,
@@ -314,7 +313,6 @@ export const DocumentProposalPanel = ({
   onDismissQueued
 }: DocumentProposalPanelProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const [mode, setMode] = useState<"diff" | "edit">("diff");
   const [expanded, setExpanded] = useState(true);
   const [confirmOverwriteOpen, setConfirmOverwriteOpen] = useState(false);
@@ -379,7 +377,7 @@ export const DocumentProposalPanel = ({
 
   return (
     <Box
-      sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.paper }} className="nt-web-document-proposal-panel-61c030-sx-1"
+      className="nt-web-document-proposal-panel-61c030-sx-1"
     >
       <Card variant="inline" tone="info">
         <CardHeader
@@ -387,7 +385,7 @@ export const DocumentProposalPanel = ({
           icon={
             <AutoAwesomeIcon
               fontSize="small"
-              sx={{ color: theme.vars.palette.info.main }}
+              className="nt-web-document-proposal-panel-info-icon"
             />
           }
           title={t(
@@ -498,7 +496,7 @@ export const DocumentProposalPanel = ({
                 <ScrollArea
                   thin
                   maxHeight={260}
-                  sx={{ backgroundColor: theme.vars.palette.background.default }} className="nt-web-document-proposal-panel-61c030-sx-2"
+                  className="nt-web-document-proposal-panel-61c030-sx-2"
                 >
                   {!hasChanges ? (
                     <Box className="nt-web-document-proposal-panel-61c030-sx-3">
@@ -525,30 +523,13 @@ export const DocumentProposalPanel = ({
                           <Box
                             key={`${index}-${line.kind}`}
                             data-diff-kind={line.kind}
-                            sx={{ borderLeft: isAdded
-                                ? `2px solid ${theme.vars.palette.success.main}`
-                                : isRemoved
-                                  ? `2px solid ${theme.vars.palette.error.main}`
-                                  : "2px solid transparent", backgroundColor: isAdded
-                                ? `rgba(${theme.vars.palette.success.mainChannel} / 0.12)`
-                                : isRemoved
-                                  ? `rgba(${theme.vars.palette.error.mainChannel} / 0.12)`
-                                  : "transparent", color: isRemoved
-                                ? theme.vars.palette.text.secondary
-                                : isAdded
-                                  ? theme.vars.palette.text.primary
-                                  : theme.vars.palette.text.secondary, textDecoration: isRemoved
-                                ? "line-through"
-                                : "none" }} className="nt-web-document-proposal-panel-61c030-sx-4"
+                            className="nt-web-document-proposal-panel-61c030-sx-4"
                           >
                             <Box
                               component="span"
                               aria-hidden="true"
-                              sx={{ color: isAdded
-                                  ? theme.vars.palette.success.main
-                                  : isRemoved
-                                    ? theme.vars.palette.error.main
-                                    : theme.vars.palette.text.disabled }} className="nt-web-document-proposal-panel-61c030-sx-5"
+                              data-diff-kind={line.kind}
+                              className="nt-web-document-proposal-panel-61c030-sx-5"
                             >
                               {prefix}
                             </Box>

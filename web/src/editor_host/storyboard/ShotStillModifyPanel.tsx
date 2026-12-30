@@ -42,14 +42,13 @@ import {
   TextInput,
   ToggleGroup,
   ToggleOption,
-  BORDER_RADIUS,
   SPACING,
   AlertBanner
 } from "../../components/ui_primitives";
 import ImageModelSelect from "../../components/properties/ImageModelSelect";
 import ShotMaskPainter, { maskFileFromStrokes } from "./ShotMaskPainter";
 import { ASPECT_OPTIONS } from "./aspectOptions";
-import { imageValue, modelFieldSx } from "./shotRenderModels";
+import { imageValue } from "./shotRenderModels";
 import {
   adjustedStill,
   adjustmentFilter,
@@ -104,13 +103,6 @@ const ADJUSTMENTS: (keyof StillAdjustment)[] = [
   "contrast",
   "saturation"
 ];
-
-const previewSx = {
-  width: "100%",
-  borderRadius: BORDER_RADIUS.md,
-  overflow: "hidden",
-  bgcolor: "c_overlay_subtle"
-} as const;
 
 const reportFailure = (
   error: unknown,
@@ -556,7 +548,7 @@ const ShotStillModifyPanelInner: React.FC<ShotStillModifyPanelProps> = ({
         <FlexColumn gap={SPACING.md}>
           <FormField
             label={t("screens4_19.storyboard.shotStillModify.editModel")}
-            sx={modelFieldSx}
+            className="nt-shot-still-modify-model-field"
           >
             <ImageModelSelect
               value={editModel?.id ?? ""}
@@ -635,7 +627,7 @@ const ShotStillModifyPanelInner: React.FC<ShotStillModifyPanelProps> = ({
         <FlexColumn gap={SPACING.md}>
           <FormField
             label={t("screens4_19.storyboard.shotStillModify.upscaleModel")}
-            sx={modelFieldSx}
+            className="nt-shot-still-modify-model-field"
           >
             <ImageModelSelect
               value={upscaleModel?.id ?? ""}
@@ -692,7 +684,7 @@ const ShotStillModifyPanelInner: React.FC<ShotStillModifyPanelProps> = ({
           </FormField>
           <FormField
             label={t("screens4_19.storyboard.shotStillModify.reframeModel")}
-            sx={modelFieldSx}
+            className="nt-shot-still-modify-model-field"
           >
             <ImageModelSelect
               value={reframeModel?.id ?? ""}
@@ -725,10 +717,8 @@ const ShotStillModifyPanelInner: React.FC<ShotStillModifyPanelProps> = ({
       {tab === "adjust" && (
         <FlexColumn gap={SPACING.md}>
           <Box
-            sx={{
-              ...previewSx,
-              filter: adjustmentFilter(adjustment)
-            }}
+            className="nt-shot-still-modify-preview"
+            style={{ filter: adjustmentFilter(adjustment) }}
           >
             <ResponsiveImage
               locator={still}

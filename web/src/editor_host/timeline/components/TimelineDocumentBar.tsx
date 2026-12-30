@@ -21,6 +21,7 @@ import { useTimelineStoreApi } from "../TimelineStore";
 import type { WorkspaceTab } from "../../../stores/WorkspaceTabsStore";
 import WorkspaceDocumentBar from "../../../components/workspace/WorkspaceDocumentBar";
 import type { TimelineEditorMode } from "../TimelineEditorMode";
+import "./TimelineDocumentBar.css";
 
 export interface TimelineDocumentBarProps {
   /** The workspace tab. Without one (the Studio page) the bar shows `title`. */
@@ -250,14 +251,7 @@ export const TimelineDocumentBar: React.FC<TimelineDocumentBarProps> = memo(
                 onClick={onToggleAssistant}
                 aria-pressed={assistantVisible}
                 data-testid="timeline-assistant-toggle"
-                sx={{
-                  color: assistantVisible ? "primary.main" : "text.secondary",
-                  bgcolor: assistantVisible ? "action.selected" : "transparent",
-                  "&:hover": {
-                    color: assistantVisible ? "primary.main" : "text.primary",
-                    bgcolor: assistantVisible ? "action.selected" : "action.hover"
-                  }
-                }}
+                className="nt-timeline-doc-bar-assistant"
               >
                 {t("i18n-next103.documentBar.assistant", {
                   defaultValue: "Assistant"
@@ -270,7 +264,8 @@ export const TimelineDocumentBar: React.FC<TimelineDocumentBarProps> = memo(
               onClick={onOpenPanels}
               tooltip={t("i18n-next25.timeline.panels")}
               aria-label={t("i18n-next25.timeline.openPanels")}
-              sx={{ color: panelsHasSelection ? "primary.main" : undefined }}
+              data-has-selection={panelsHasSelection ? "true" : "false"}
+              className="nt-timeline-doc-bar-panels"
             >
               <TuneOutlinedIcon fontSize="small" />
             </ToolbarIconButton>

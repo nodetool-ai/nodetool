@@ -10,7 +10,6 @@ import {
   getSpacingPx,
   ListGroup,
   ListItemRow,
-  ListSubheader,
   menuGroupHeaderStyles
 } from "../ui_primitives";
 import { css } from "@emotion/react";
@@ -38,7 +37,7 @@ const styles = (theme: Theme) =>
     ".menu-item .MuiListItemIcon-root": {
       color: theme.vars.palette.text.secondary
     },
-    "& .MuiListSubheader-root": {
+    "& .nt-menu-group-header": {
       ...menuGroupHeaderStyles(theme),
       backgroundColor: "transparent",
       paddingTop: getSpacingPx(SPACING.sm),
@@ -148,7 +147,7 @@ const MobilePaneMenu: React.FC<MobilePaneMenuProps> = ({ open, onClose }) => {
     >
       <div className="menu-content" css={styles(theme)}>
         <ListGroup compact>
-          <ListSubheader disableSticky>{t("screens4_4.mobilePane.actions")}</ListSubheader>
+          <li className="nt-menu-group-header" role="presentation">{t("screens4_4.mobilePane.actions")}</li>
           <ListItemRow
             className="menu-item"
             onClick={handlePasteAction}
@@ -167,7 +166,7 @@ const MobilePaneMenu: React.FC<MobilePaneMenuProps> = ({ open, onClose }) => {
 
           <Divider sx={dividerSx} />
 
-          <ListSubheader disableSticky>{t("screens4_4.mobilePane.aiNodes")}</ListSubheader>
+          <li className="nt-menu-group-header" role="presentation">{t("screens4_4.mobilePane.aiNodes")}</li>
           <ListItemRow
             className="menu-item"
             onClick={addAgentNode}
@@ -178,7 +177,7 @@ const MobilePaneMenu: React.FC<MobilePaneMenuProps> = ({ open, onClose }) => {
 
           <Divider sx={dividerSx} />
 
-          <ListSubheader disableSticky>{t("screens4_4.mobilePane.inputNodes")}</ListSubheader>
+          <li className="nt-menu-group-header" role="presentation">{t("screens4_4.mobilePane.inputNodes")}</li>
           <ListItemRow
             className="menu-item"
             onClick={() => addInputNode("StringInput")}
@@ -217,7 +216,7 @@ const MobilePaneMenu: React.FC<MobilePaneMenuProps> = ({ open, onClose }) => {
 
           <Divider sx={dividerSx} />
 
-          <ListSubheader disableSticky>{t("screens4_4.mobilePane.organization")}</ListSubheader>
+          <li className="nt-menu-group-header" role="presentation">{t("screens4_4.mobilePane.organization")}</li>
           <ListItemRow
             className="menu-item"
             onClick={addComment}

@@ -2,7 +2,7 @@ import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
 //mui
 
-import { Caption, Divider, ContextMenu, ListSubheader } from "../ui_primitives";
+import { Caption, Divider, ContextMenu } from "../ui_primitives";
 import { shallow } from "zustand/shallow";
 import useContextMenuStore from "../../stores/ContextMenuStore";
 import ContextMenuItem from "./ContextMenuItem";
@@ -313,7 +313,7 @@ const PropertyContextMenuComponent: React.FC = () => {
       onContextMenu={(event) => event.preventDefault()}
       position={menuPosition}
     >
-      <ListSubheader>{t("screen_editor.property")}</ListSubheader>
+      <li className="nt-menu-group-header" role="presentation">{t("screen_editor.property")}</li>
 
       {description && description.length > 0 && (
         <Caption
@@ -377,7 +377,7 @@ const PropertyContextMenuComponent: React.FC = () => {
       )}
 
       {isDynamicProperty && <Divider />}
-      {slotTypeOptions !== null && <ListSubheader>{t("screen_editor.slotType")}</ListSubheader>}
+      {slotTypeOptions !== null && <li className="nt-menu-group-header" role="presentation">{t("screen_editor.slotType")}</li>}
       {slotTypeOptions?.map((option) => (
         <ContextMenuItem
           key={slotTypeKey(option)}

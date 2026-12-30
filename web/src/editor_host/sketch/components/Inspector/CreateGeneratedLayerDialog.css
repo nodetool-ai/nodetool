@@ -22,4 +22,21 @@
     border-radius: var(--nt-radius-sm);
     background-color: var(--nt-color-bg);
   }
+
+  .nt-web-create-generated-layer-dialog-row {
+    padding: var(--nt-space-md);
+    border-radius: var(--nt-radius-sm);
+    cursor: pointer;
+    background-color: transparent;
+    border: 1px solid transparent;
+  }
+
+  .nt-web-create-generated-layer-dialog-row[data-selected="true"] {
+    background-color: var(--nt-color-action-selected);
+    border-color: var(--nt-color-primary);
+  }
+
+  .nt-web-create-generated-layer-dialog-row:hover {
+    background-color: var(--nt-color-action-hover);
+  }
 }

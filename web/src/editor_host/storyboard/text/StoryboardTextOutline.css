@@ -8,6 +8,14 @@
     padding-block: var(--nt-space-sm);
   }
 
+  .nt-storyboard-text-outline-eyebrow {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-semibold);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
   .nt-web-storyboard-text-outline-acee54-sx-3 {
     font-size: var(--nt-font-size-caption);
     font-weight: var(--nt-font-weight-normal);

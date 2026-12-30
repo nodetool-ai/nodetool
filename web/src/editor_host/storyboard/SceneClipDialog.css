@@ -15,4 +15,35 @@
     width: 28rem;
     max-width: 100%;
   }
+
+  .nt-scene-clip-setting {
+    flex: 1 1 8rem;
+    min-width: 0;
+  }
+
+  .nt-scene-clip-rendered-layout {
+    display: grid;
+    gap: var(--nt-space-xl);
+    grid-template-columns: minmax(0, 1fr);
+    align-items: start;
+  }
+
+  .nt-scene-clip-player-column {
+    min-width: 0;
+  }
+
+  @media (min-width: 900px) {
+    .nt-scene-clip-rendered-layout {
+      grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    }
+
+    .nt-scene-clip-player-column {
+      position: sticky;
+      top: 0;
+    }
+  }
+
+  .nt-scene-clip-model-field .select-model-button {
+    min-height: var(--nt-control-height-lg);
+  }
 }

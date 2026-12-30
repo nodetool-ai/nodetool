@@ -10,8 +10,7 @@ import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext
 import { RichTextPlugin } from "@lexical/react/LexicalRichTextPlugin";
 import { ContentEditable } from "@lexical/react/LexicalContentEditable";
 import { HistoryPlugin } from "@lexical/react/LexicalHistoryPlugin";
-import { useTheme } from "@mui/material/styles";
-import { useMediaQuery } from "@mui/material";
+import { useBreakpointDown } from "@nodetool-ai/ui";
 import type { Entity, StoryboardMarkdownEntities, StoryboardMarkdownResult } from "@nodetool-ai/protocol";
 
 import { useEntities } from "../../../serverState/useEntities";
@@ -20,7 +19,6 @@ import { assetToUri } from "../../../components/node_types/editing/promptCompose
 import { Box, Caption, FlexColumn, FlexRow, ScrollArea, SPACING, StatusIndicator } from "../../../components/ui_primitives";
 import { StoryboardLineNode, StoryboardTokenNode } from "./storyboardTextNodes";
 import { ActiveLinePlugin, StoryboardTextPlugin } from "./StoryboardTextPlugin";
-import { STILL_THUMB_WIDTH, textStyles } from "./storyboardTextStyles";
 import { $lines } from "./storyboardTextLines";
 import SelectionAssistPlugin from "./SelectionAssistPlugin";
 import StoryboardMediaOverlay from "./StoryboardMediaOverlay";
@@ -63,7 +61,6 @@ const JumpTarget: React.FC<{ onReady: (jump: (line: number) => void) => void }> 
 
 const StoryboardTextView: React.FC<StoryboardTextViewProps> = ({ boardId, readOnly = false }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const { data: library } = useEntities();
   const entities = useMemo<StoryboardMarkdownEntities>(() => new Map((library ?? []).map((e) => [e.id, toMarkdownEntity(e)])), [library]);
   const [result, setResult] = useState<StoryboardMarkdownResult | null>(null);
@@ -90,7 +87,7 @@ const StoryboardTextView: React.FC<StoryboardTextViewProps> = ({ boardId, readOn
   );
   const issues = result?.warnings.length ?? 0;
   // The outline sits beside the text where there is room for both.
-  const wide = useMediaQuery(theme.breakpoints.up("md"));
+  const wide = !useBreakpointDown("md");
 
   return (
     <LexicalComposer initialConfig={initialConfig}>
@@ -101,7 +98,7 @@ const StoryboardTextView: React.FC<StoryboardTextViewProps> = ({ boardId, readOn
             {issues > 0 && <StatusIndicator status="warning" size="small" label={t("storyboardText.issues", { lines: issues })} />}
           </FlexRow>
           <ScrollArea thin className="nt-web-storyboard-text-view-821ff1-sx-3">
-            <Box sx={{ ...textStyles(theme), position: "relative", maxWidth: "80ch", marginInline: "auto" }}>
+            <Box className="nt-storyboard-text-editor">
               <RichTextPlugin
                 contentEditable={<ContentEditable className="sb-text" spellCheck={false} aria-label={t("storyboardText.editorLabel")} />}
                 placeholder={null}
@@ -112,7 +109,7 @@ const StoryboardTextView: React.FC<StoryboardTextViewProps> = ({ boardId, readOn
           </ScrollArea>
         </FlexColumn>
         {wide && (
-          <FlexColumn sx={{ width: theme.spacing(STILL_THUMB_WIDTH + SPACING.xxl) }} className="nt-web-storyboard-text-view-821ff1-sx-4">
+          <FlexColumn className="nt-web-storyboard-text-view-821ff1-sx-4">
             <StoryboardTextOutline result={result} caretLine={caretLine} onJump={onJump} />
           </FlexColumn>
         )}

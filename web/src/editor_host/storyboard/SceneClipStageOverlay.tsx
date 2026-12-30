@@ -6,7 +6,8 @@
 
 import React, { useLayoutEffect, useRef, useState } from "react";
 
-import { Box, BORDER_RADIUS, Z_INDEX } from "../../components/ui_primitives";
+import { Box } from "../../components/ui_primitives";
+import "./SceneClipStageOverlay.css";
 
 interface Rect {
   left: number;
@@ -60,14 +61,9 @@ export const SceneClipStageOverlay = ({
   return (
     <Box
       ref={ref}
-      sx={{
-        position: "absolute",
-        display: rect ? "block" : "none",
-        ...rect,
-        overflow: "hidden",
-        borderRadius: BORDER_RADIUS.lg,
-        zIndex: Z_INDEX.raised
-      }}
+      className="nt-scene-clip-stage-overlay"
+      data-visible={rect ? "true" : "false"}
+      style={rect ?? undefined}
     >
       {children}
     </Box>

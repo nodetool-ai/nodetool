@@ -1,7 +1,7 @@
 import React, { useCallback, useMemo, memo } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Divider, ContextMenu, ListSubheader } from "../ui_primitives";
+import { Divider, ContextMenu } from "../ui_primitives";
 import ContextMenuItem from "./ContextMenuItem";
 //store
 import useContextMenuStore from "../../stores/ContextMenuStore";
@@ -184,7 +184,7 @@ const SelectionContextMenu: React.FC<SelectionContextMenuProps> = () => {
       onClick={(e) => e.stopPropagation()}
       position={menuPosition}
     >
-      <ListSubheader>{t("screen_editor.selection")}</ListSubheader>
+      <li className="nt-menu-group-header" role="presentation">{t("screen_editor.selection")}</li>
 
       <ContextMenuItem
         onClick={handleChatAboutSelection}
@@ -344,7 +344,7 @@ const SelectionContextMenu: React.FC<SelectionContextMenuProps> = () => {
 
       <Divider />
 
-      <ListSubheader>{t("screen_editor.connected")}</ListSubheader>
+      <li className="nt-menu-group-header" role="presentation">{t("screen_editor.connected")}</li>
 
       <ContextMenuItem
         onClick={handleSelectConnectedAll}

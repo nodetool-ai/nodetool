@@ -14,7 +14,6 @@ import {
   Box,
   EditorMenu,
   EditorMenuItem,
-  ListItemText,
   MenuItemPrimitive,
   BORDER_RADIUS,
   SPACING,
@@ -315,7 +314,7 @@ const SwatchPanel: React.FC<SwatchPanelProps> = ({
         >
           {PRESET_PALETTES.map((palette) => (
             <EditorMenuItem key={palette.id} onClick={handleLoadPresetPalette(palette)}>
-              <ListItemText primary={palette.name} />
+              <Text size="small" component="span" sx={{ flex: 1 }}>{palette.name}</Text>
               <FlexRow gap={0.5}>
                 {palette.colors.slice(0, 6).map((color, i) => (
                   <Box

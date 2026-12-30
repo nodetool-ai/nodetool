@@ -11,23 +11,10 @@
 import React, { memo } from "react";
 
 import type { TimelineClip } from "@nodetool-ai/timeline";
-import { Toolbar, Z_INDEX } from "../../../../components/ui_primitives";
+import { Toolbar } from "../../../../components/ui_primitives";
 import { GeneratedClipHeader } from "@nodetool-ai/timeline-editor/inspector";
 import { ClipActions } from "./ClipActions";
-
-// Pinned stack of two rows rather than a single-row bar: the surface, rule and
-// z-order come from Toolbar, the column layout is local.
-const topBarSx = {
-  position: "sticky",
-  top: 0,
-  zIndex: Z_INDEX.sticky,
-  flexDirection: "column",
-  alignItems: "stretch",
-  gap: 0,
-  px: 0,
-  // Match the Panel surface so scrolling content passes cleanly underneath.
-  bgcolor: "background.default"
-} as const;
+import "./GeneratedClipTopBar.css";
 
 interface GeneratedClipTopBarProps {
   clip: TimelineClip;
@@ -35,7 +22,7 @@ interface GeneratedClipTopBarProps {
 
 export const GeneratedClipTopBar: React.FC<GeneratedClipTopBarProps> = memo(
   ({ clip }) => (
-    <Toolbar sx={topBarSx}>
+    <Toolbar className="nt-generated-clip-top-bar">
       <GeneratedClipHeader clip={clip} />
       <ClipActions clipId={clip.id} />
     </Toolbar>

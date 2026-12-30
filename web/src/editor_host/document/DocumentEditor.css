@@ -35,4 +35,8 @@
     min-height: 0;
     overflow: hidden;
   }
+
+  .nt-web-document-editor-3ee83c-sx-6[data-snapshots-open="true"] {
+    border-top: 1px solid var(--nt-color-divider);
+  }
 }

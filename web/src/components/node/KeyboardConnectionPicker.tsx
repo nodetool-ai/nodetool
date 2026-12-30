@@ -14,7 +14,6 @@ import {
   isKeyboardConnectionValid
 } from "./keyboardConnection";
 import {
-  Button,
   Caption,
   CONTROL,
   Dialog,
@@ -254,7 +253,7 @@ export const KeyboardConnectionPicker = ({
       fullWidth
       actions={
         connectedEdgeIds.length > 0 ? (
-          <Button
+          <EditorButton
             variant="text"
             color="error"
             onClick={disconnect}
@@ -263,7 +262,7 @@ export const KeyboardConnectionPicker = ({
             {t("i18n-next36.nodeEditor.keyboardConnectionPicker.disconnectEdges", {
               count: connectedEdgeIds.length
             })}
-          </Button>
+          </EditorButton>
         ) : undefined
       }
     >

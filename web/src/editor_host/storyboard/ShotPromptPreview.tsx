@@ -35,9 +35,7 @@ import {
   FlexColumn,
   FlexRow,
   Label,
-  BORDER_RADIUS,
-  SPACING,
-  TYPOGRAPHY
+  SPACING
 } from "../../components/ui_primitives";
 import "./ShotPromptPreview.css";
 
@@ -54,16 +52,6 @@ interface ShotPromptPreviewProps {
   imageModelId?: string | null;
   boardLookIds?: readonly string[];
 }
-
-const promptSx = {
-  ...TYPOGRAPHY.mono.caption,
-  color: "text.secondary",
-  whiteSpace: "pre-wrap",
-  wordBreak: "break-word",
-  p: SPACING.sm,
-  borderRadius: BORDER_RADIUS.sm,
-  bgcolor: "c_overlay_subtle"
-} as const;
 
 interface PromptBlockProps {
   label: string;
@@ -83,7 +71,7 @@ const PromptBlock: React.FC<PromptBlockProps> = ({
       <Label className="nt-web-shot-prompt-preview-223f7f-sx-1">{label}</Label>
       <CopyButton value={text} tooltip={copyLabel} buttonSize="small" />
     </FlexRow>
-    <Box sx={promptSx}>{text || emptyText}</Box>
+    <Box className="nt-shot-prompt-preview-code">{text || emptyText}</Box>
   </FlexColumn>
 );
 

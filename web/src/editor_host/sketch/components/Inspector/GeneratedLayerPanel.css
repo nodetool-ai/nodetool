@@ -7,6 +7,7 @@
   .nt-web-generated-layer-panel-e09220-sx-2 {
     width: 100%;
     overflow: auto;
+    background-color: var(--nt-color-surface);
   }
 
   .nt-web-generated-layer-panel-e09220-sx-3 {
@@ -29,5 +30,39 @@
   .nt-web-generated-layer-panel-e09220-actions-section-styles {
     padding: var(--nt-space-xs) var(--nt-space-micro);
     border-top: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-web-generated-layer-panel-inputs-container .inputs-card,
+  .nt-web-generated-layer-panel-inputs-container .application-card {
+    background: transparent;
+    border: none;
+    padding: 0;
+  }
+
+  .nt-web-generated-layer-panel-inputs-container .inputs-shell {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-xxl);
+  }
+
+  .nt-web-generated-layer-panel-inputs-container .input-field {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-xs);
+    padding: 0;
+  }
+
+  .nt-web-generated-layer-panel-inputs-container .input-field-control {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-xs);
+  }
+
+  .nt-web-generated-layer-panel-inputs-container .input-field > .nt-caption,
+  .nt-web-generated-layer-panel-inputs-container .input-field > .nt-text {
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-disabled);
+    line-height: 1.35;
+    margin-top: var(--nt-space-xs);
   }
 }

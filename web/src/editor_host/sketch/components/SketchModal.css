@@ -1,4 +1,121 @@
 @layer nt.editors {
+  .nt-web-sketch-modal-root {
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 9999;
+    display: flex;
+    flex-direction: column;
+    background-color: var(--nt-color-bg);
+  }
+
+  .nt-web-sketch-modal-root .sketch-modal-header {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    row-gap: var(--nt-space-sm);
+    column-gap: var(--nt-space-md);
+    padding: var(--nt-space-xs) var(--nt-space-lg);
+    background-color: var(--nt-color-surface);
+    border-bottom: 1px solid var(--nt-color-divider);
+    min-height: 36px;
+  }
+
+  .nt-web-sketch-modal-root .sketch-modal-header .sketch-modal-pen-inline {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    gap: var(--nt-space-md);
+    flex-shrink: 0;
+  }
+
+  .nt-web-sketch-modal-root .sketch-modal-header .sketch-modal-pen-inline .setting-group {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    min-width: 0;
+    max-width: 100%;
+    gap: var(--nt-space-lg);
+    min-height: var(--nt-control-height-sm);
+  }
+
+  .nt-web-sketch-modal-root .sketch-modal-header .sketch-modal-pen-inline .setting-row {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-sm);
+    min-height: var(--nt-control-height-sm);
+  }
+
+  .nt-web-sketch-modal-root .sketch-modal-header .sketch-modal-pen-inline .setting-row .setting-value {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.4;
+    width: 36px;
+    flex-shrink: 0;
+    text-align: left;
+    color: var(--nt-color-text);
+  }
+
+  .nt-web-sketch-modal-root .sketch-modal-header .sketch-modal-pen-inline .setting-row .setting-label {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    line-height: 1.35;
+    white-space: nowrap;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-sketch-modal-root .sketch-modal-header .sketch-modal-pen-inline .setting-row .nt-slider {
+    width: 72px;
+    min-width: 56px;
+    margin-left: var(--nt-space-micro);
+    margin-right: var(--nt-space-micro);
+  }
+
+  .nt-web-sketch-modal-root .sketch-modal-header .sketch-modal-pen-inline .nt-toggle-group,
+  .nt-web-sketch-modal-root .sketch-modal-header .sketch-modal-pen-inline [data-nt-part="field"] {
+    min-height: var(--nt-control-height-sm);
+  }
+
+  .nt-web-sketch-modal-root .sketch-modal-header .sketch-modal-pen-inline [data-nt-part="input"] {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    line-height: 1.35;
+    padding-top: var(--nt-space-xs);
+    padding-bottom: var(--nt-space-xs);
+  }
+
+  .nt-web-sketch-modal-root .sketch-modal-header .sketch-modal-pen-inline .setting-row--wide .nt-slider {
+    width: 112px;
+    min-width: 80px;
+  }
+
+  .nt-web-sketch-modal-root .sketch-modal-header .sketch-modal-pen-inline .nt-toggle-group [data-nt-part="button"] {
+    padding: var(--nt-space-micro) var(--nt-space-md);
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    line-height: 1.35;
+  }
+
+  .nt-web-sketch-modal-root .sketch-modal-header .sketch-modal-pen-inline .nt-toggle-group [data-nt-part="button"][data-nt-selected="true"] {
+    background-color: var(--nt-color-action-selected);
+    color: var(--nt-color-text);
+  }
+
+  .nt-web-sketch-modal-root .sketch-modal-header .sketch-modal-pen-inline .nt-toggle-group [data-nt-part="button"][data-nt-selected="true"]:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-web-sketch-modal-root .sketch-modal-body {
+    flex: 1;
+    overflow: hidden;
+  }
+
   .nt-web-sketch-modal-9cb297-sx-1 {
     font-weight: 500;
     margin-right: auto;
@@ -19,6 +136,7 @@
     padding-left: var(--nt-space-xs);
     margin-left: var(--nt-space-micro);
     min-width: 0;
+    border-left: 1px solid var(--nt-color-divider);
   }
 
   .nt-web-sketch-modal-9cb297-sx-5 {
@@ -54,6 +172,8 @@
   .nt-web-sketch-modal-9cb297-sx-11 {
     position: absolute;
     inset: 0;
+    z-index: 10;
+    background-color: color-mix(in srgb, var(--nt-color-scrim-strong) 53%, transparent);
   }
 
   .nt-web-sketch-modal-9cb297-sx-12 {
@@ -66,12 +186,17 @@
     max-height: 80vh;
     border-radius: var(--nt-radius-xs);
     overflow: hidden;
+    z-index: 10001;
+    border: 1px solid var(--nt-color-divider);
+    background-color: var(--nt-color-surface);
+    box-shadow: var(--nt-shadow-lg);
   }
 
   .nt-web-sketch-modal-9cb297-sx-13 {
     padding-inline: var(--nt-space-sm);
     padding-block: var(--nt-space-xs);
     flex-shrink: 0;
+    border-bottom: 1px solid var(--nt-color-divider);
   }
 
   .nt-web-sketch-modal-9cb297-sx-14 {
@@ -88,6 +213,7 @@
     flex-shrink: 0;
     padding-inline: var(--nt-space-sm);
     padding-top: var(--nt-space-xs);
+    border-bottom: 1px solid var(--nt-color-divider);
   }
 
   .nt-web-sketch-modal-9cb297-sx-17 {
@@ -106,6 +232,11 @@
     flex-direction: column;
     overflow: hidden;
     padding-block: 0;
+  }
+
+  .nt-web-sketch-modal-9cb297-sx-18 > * {
+    flex: 1;
+    min-height: 0;
   }
 
   .nt-web-sketch-modal-9cb297-sx-19 {

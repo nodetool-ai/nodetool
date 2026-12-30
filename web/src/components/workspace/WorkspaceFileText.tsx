@@ -24,7 +24,7 @@ import {
 } from "../../stores/WorkspaceTabsStore";
 import ErrorBanner from "../support/ErrorBanner";
 import { useClipboard } from "../../hooks/browser/useClipboard";
-import { AlertBanner, Button, DocumentBar, FlexColumn, FlexRow, LoadingSpinner, MenuItemPrimitive, ScrollArea, SPACING, SaveStatus, UndoRedoButtons } from "../ui_primitives";
+import { AlertBanner, DocumentBar, EditorButton, FlexColumn, FlexRow, LoadingSpinner, MenuItemPrimitive, ScrollArea, SPACING, SaveStatus, UndoRedoButtons } from "../ui_primitives";
 import type { DocumentBarRender } from "../ui_primitives";
 import {
   DocumentMoreMenu,
@@ -595,22 +595,22 @@ const WorkspaceFileText = ({
           compact
           action={
             <FlexRow gap={SPACING.xs} align="center">
-              <Button
+              <EditorButton
                 size="small"
                 variant="outlined"
                 disabled={isSaving}
                 onClick={handleReloadFromDisk}
               >
                 Reload from disk
-              </Button>
-              <Button
+              </EditorButton>
+              <EditorButton
                 size="small"
                 variant="contained"
                 disabled={isSaving || truncated}
                 onClick={handleOverwriteDisk}
               >
                 Overwrite disk
-              </Button>
+              </EditorButton>
             </FlexRow>
           }
         >

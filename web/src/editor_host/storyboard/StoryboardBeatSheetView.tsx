@@ -29,7 +29,7 @@ import { useOptionalStoryboardInstance, useStoryboardStore, workspaceStoryboardS
 import { useEntities } from "../../serverState/useEntities";
 import { ENTITY_KIND_COLOR } from "../../components/entities/entityKind";
 import EntityPicker from "../../components/entities/EntityPicker";
-import { Box, Caption, Card, Chip, EditorButton, EmptyState, FlexColumn, FlexRow, Popover, Text, SPACING, getSpacingPx } from "../../components/ui_primitives";
+import { Box, Caption, Card, Chip, EditorButton, EmptyState, FlexColumn, FlexRow, Popover, Text, SPACING } from "../../components/ui_primitives";
 import { BeatReferenceCard } from "./BeatReferenceCard";
 import { BeatSheetRow, type BeatPatch } from "./BeatSheetRow";
 import {
@@ -58,27 +58,6 @@ const makeBeatId = (): string =>
   typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
     ? `beat_${crypto.randomUUID()}`
     : `beat_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
-
-/** One height for both panel headers, so their rules line up. */
-const panelHeaderSx = {
-  minHeight: getSpacingPx(14),
-  px: SPACING.xl,
-  py: SPACING.md,
-  borderBottom: "1px solid",
-  borderColor: "divider"
-} as const;
-
-const panelFooterSx = {
-  px: SPACING.md,
-  py: SPACING.md,
-  borderTop: "1px solid",
-  borderColor: "divider"
-} as const;
-
-const quietButtonSx = {
-  color: "text.secondary",
-  "&:hover": { color: "text.primary" }
-} as const;
 
 const StoryboardBeatSheetViewInner: React.FC<StoryboardBeatSheetViewProps> = ({
   boardId,
@@ -441,14 +420,7 @@ const StoryboardBeatSheetViewInner: React.FC<StoryboardBeatSheetViewProps> = ({
       <Box
         data-testid="storyboard-beat-sheet"
         onKeyDown={handleKeyDown}
-        sx={(theme) => ({
-          display: "grid",
-          gridTemplateColumns: "minmax(0, 1fr)",
-          gap: getSpacingPx(SPACING.xl),
-          [theme.containerQueries.up("md")]: {
-            gridTemplateColumns: "minmax(0, 1.62fr) minmax(0, 1fr)"
-          }
-        })}
+        className="nt-beat-sheet-columns"
       >
         {/* Left column: Beat Sheet */}
         <Card
@@ -462,7 +434,7 @@ const StoryboardBeatSheetViewInner: React.FC<StoryboardBeatSheetViewProps> = ({
             justify="space-between"
             gap={SPACING.md}
             wrap
-            sx={panelHeaderSx}
+            className="nt-beat-sheet-panel-header"
           >
             <Text size="big" component="h3">
               {t("storyboardBeatSheet.title", { defaultValue: "Beat sheet" })}
@@ -534,7 +506,7 @@ const StoryboardBeatSheetViewInner: React.FC<StoryboardBeatSheetViewProps> = ({
                   variant="text"
                   startIcon={<AutoAwesomeOutlinedIcon />}
                   onClick={handlePopulateFromShots}
-                  sx={quietButtonSx}
+                  className="nt-beat-sheet-quiet-button"
                 >
                   {t("storyboardBeatSheet.populateFromShots", {
                     defaultValue: "Populate from shots"
@@ -579,12 +551,12 @@ const StoryboardBeatSheetViewInner: React.FC<StoryboardBeatSheetViewProps> = ({
                 ))}
               </Box>
               {!readOnly && (
-                <FlexRow sx={panelFooterSx}>
+                <FlexRow className="nt-beat-sheet-panel-footer">
                   <EditorButton
                     variant="text"
                     startIcon={<AddIcon />}
                     onClick={handleAddBeat}
-                    sx={quietButtonSx}
+                    className="nt-beat-sheet-quiet-button"
                   >
                     {t("storyboardBeatSheet.addBeat", {
                       defaultValue: "Add beat"
@@ -609,7 +581,7 @@ const StoryboardBeatSheetViewInner: React.FC<StoryboardBeatSheetViewProps> = ({
               align="center"
               justify="space-between"
               gap={SPACING.md}
-              sx={panelHeaderSx}
+              className="nt-beat-sheet-panel-header"
             >
               <FlexRow align="center" gap={SPACING.md} className="nt-web-storyboard-beat-sheet-view-a1027d-sx-5">
                 <PersonOutlineIcon
@@ -689,14 +661,14 @@ const StoryboardBeatSheetViewInner: React.FC<StoryboardBeatSheetViewProps> = ({
             {/* The empty state carries its own "Add reference" button, so the
                 footer only appears once there is a reference to add to. */}
             {!readOnly && lockedEntities.length > 0 && (
-              <FlexRow sx={panelFooterSx}>
+              <FlexRow className="nt-beat-sheet-panel-footer">
                 <EditorButton
                   variant="text"
                   startIcon={<AddIcon />}
                   onClick={openPickerFromFooter}
                   aria-haspopup="dialog"
                   aria-expanded={pickerOpen}
-                  sx={quietButtonSx}
+                  className="nt-beat-sheet-quiet-button"
                 >
                   {t("storyboardBeatSheet.addReference", {
                     defaultValue: "Add reference"

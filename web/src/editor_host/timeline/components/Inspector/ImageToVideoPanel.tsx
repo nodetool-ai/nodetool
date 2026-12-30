@@ -320,8 +320,8 @@ const ImageToVideoPanel: React.FC<ImageToVideoPanelProps> = ({ clipId }) => {
               maxRows={6}
               compact
               fullWidth
-              inputProps={{
-                "aria-label": t("pass3_29.imageToVideo.motionPromptLabel"),
+              inputAriaLabel={t("pass3_29.imageToVideo.motionPromptLabel")}
+              inputDataAttributes={{
                 "data-testid": "image-to-video-prompt"
               }}
               disabled={submitting}

@@ -1,17 +1,5 @@
-/** @jsxImportSource @emotion/react */
-/**
- * CreateGeneratedLayerDialog
- *
- * Workflow picker dialog. Lists the user's workflows whose graph contains
- * at least one image-output node and creates a generated layer bound to the
- * chosen workflow. Multiple image-output nodes prompt the user to pick one.
- */
-
 import React, { memo, useCallback, useMemo, useState } from "react";
-import { css } from "@emotion/react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { useQuery } from "@tanstack/react-query";
 
 import { trpcClient } from "../../../../trpc/client";
@@ -54,22 +42,6 @@ interface PickerWorkflow {
   outputNodes: ImageOutputNode[];
 }
 
-const rowStyles = (theme: Theme, selected: boolean) =>
-  css({
-    padding: theme.spacing(1, 1),
-    borderRadius: theme.shape.borderRadius,
-    cursor: "pointer",
-    backgroundColor: selected
-      ? theme.vars.palette.action.selected
-      : "transparent",
-    border: `1px solid ${
-      selected ? theme.vars.palette.primary.main : "transparent"
-    }`,
-    "&:hover": {
-      backgroundColor: theme.vars.palette.action.hover
-    }
-  });
-
 function shortNodeLabel(node: { id: string; type?: string; data?: unknown }) {
   const data = node.data as { name?: unknown; title?: unknown } | undefined;
   const name =
@@ -109,7 +81,6 @@ const CreateGeneratedLayerDialogBody: React.FC<{
   onClose: () => void;
   onCreated?: (layerId: string) => void;
 }> = ({ onClose, onCreated }) => {
-    const theme = useTheme();
     const { t, i18n } = useTranslation();
     const numberFormat = new Intl.NumberFormat(i18n.resolvedLanguage ?? i18n.language);
     const [filter, setFilter] = useState("");
@@ -279,7 +250,8 @@ const CreateGeneratedLayerDialogBody: React.FC<{
                         handleSelect(w);
                       }
                     }}
-                    css={rowStyles(theme, selected)}
+                    className="nt-web-create-generated-layer-dialog-row"
+                    data-selected={selected ? "true" : undefined}
                     data-testid="create-generated-layer-row"
                   >
                     <FlexColumn gap={SPACING.micro}>

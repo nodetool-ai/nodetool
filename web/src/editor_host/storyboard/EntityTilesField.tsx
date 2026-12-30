@@ -22,8 +22,6 @@ import {
   Popover,
   ResponsiveImage,
   ToolbarIconButton,
-  BORDER_RADIUS,
-  MOTION,
   SPACING
 } from "../../components/ui_primitives";
 import "./EntityTilesField.css";
@@ -48,37 +46,6 @@ export interface EntityTilesFieldProps {
   "data-testid"?: string;
 }
 
-const tileSx = {
-  position: "relative",
-  width: "6.5rem",
-  flex: "0 0 auto",
-  overflow: "hidden",
-  borderRadius: BORDER_RADIUS.lg,
-  border: "1px solid",
-  borderColor: "divider",
-  bgcolor: "background.paper",
-  transition: MOTION.border,
-  "&:hover, &:focus-within": { borderColor: "primary.main" }
-} as const;
-
-const removeSx = {
-  position: "absolute",
-  top: SPACING.xs,
-  left: SPACING.xs,
-  bgcolor: "c_overlay_strong",
-  color: "common.white"
-} as const;
-
-const nameSx = {
-  px: SPACING.sm,
-  py: SPACING.xs,
-  textAlign: "center",
-  overflow: "hidden",
-  textOverflow: "ellipsis",
-  whiteSpace: "nowrap",
-  color: "text.primary"
-} as const;
-
 const EntityTile: React.FC<{
   entity: Entity;
   removeLabel: string;
@@ -90,7 +57,7 @@ const EntityTile: React.FC<{
   const reference = entity.reference_images?.[0];
   return (
     <Box
-      sx={tileSx}
+      className="nt-entity-tile"
       title={entity.descriptor || name}
       data-testid="entity-tile"
     >
@@ -111,9 +78,9 @@ const EntityTile: React.FC<{
           <Icon fontSize="large" />
         </FlexRow>
       )}
-      <Caption sx={nameSx}>{name}</Caption>
+      <Caption className="nt-entity-tile-name">{name}</Caption>
       {onRemove && (
-        <Box sx={removeSx}>
+        <Box className="nt-entity-tile-remove">
           <ToolbarIconButton
             icon={<CloseIcon fontSize="inherit" />}
             tooltip={removeLabel}

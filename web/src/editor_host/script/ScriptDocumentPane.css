@@ -28,6 +28,24 @@
   .nt-web-script-document-pane-97b27f-sx-4 {
     container-type: inline-size;
     container-name: script-lines;
+    max-width: 1180px;
+    width: 100%;
+    margin: 0 auto;
+    padding-inline: var(--nt-space-xl);
+    padding-block: var(--nt-space-xl);
+  }
+
+  .nt-web-script-document-pane-97b27f-sx-4[data-mobile="true"] {
+    padding-inline: var(--nt-space-sm);
+    padding-block: var(--nt-space-md);
+  }
+
+  .nt-web-script-document-pane-add-section {
+    margin-left: var(--nt-text-inset);
+  }
+
+  .nt-web-script-document-pane-add-section[data-mobile="true"] {
+    margin-left: 0;
   }
 
   .nt-web-script-document-pane-97b27f-sx-5 {
@@ -71,9 +89,15 @@
   .nt-web-script-document-pane-97b27f-sx-10 {
     padding-top: var(--nt-space-lg);
     padding-bottom: var(--nt-space-sm);
+    padding-inline: var(--nt-space-xl);
+  }
+
+  .nt-web-script-document-pane-97b27f-sx-10[data-mobile="true"] {
+    padding-inline: var(--nt-space-md);
   }
 
   .nt-web-script-document-pane-97b27f-sx-11 {
+    --nt-icon-size: var(--nt-icon-size-lg);
     color: var(--nt-color-warning);
     flex-shrink: 0;
   }
@@ -91,6 +115,16 @@
 
   .nt-web-script-document-pane-97b27f-sx-13 {
     padding-bottom: var(--nt-space-sm);
+    padding-inline: var(--nt-space-lg);
+  }
+
+  .nt-web-script-document-pane-97b27f-sx-13[data-mobile="true"] {
+    padding-inline: var(--nt-space-sm);
+  }
+
+  .nt-web-script-document-pane-97b27f-sx-13 button {
+    white-space: nowrap;
+    flex-shrink: 0;
   }
 
   .nt-web-script-document-pane-97b27f-sx-14 {

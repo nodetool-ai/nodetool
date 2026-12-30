@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { shallow } from "zustand/shallow";
 
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Divider, Text, ToolbarIconButton, Box, ContextMenu, BORDER_RADIUS, SPACING, getSpacingPx, InputAdornment, TextField } from "../ui_primitives";
+import { Divider, Text, ToolbarIconButton, Box, ContextMenu, BORDER_RADIUS, SPACING, getSpacingPx, TextInput } from "../ui_primitives";
 import { PREVIEW_NODE_TYPE, REROUTE_NODE_TYPE } from "../../constants/nodeTypes";
 import { useTheme } from "@mui/material/styles";
 import { VisibilityIcon, DataObjectIcon, AltRouteIcon, SaveAltIcon, SearchIcon, ClearIcon, DeleteOutlineIcon, AutoAwesomeIcon } from "@nodetool-ai/ui/icons";
@@ -492,7 +492,7 @@ const OutputContextMenu: React.FC = () => {
         transitionDuration={200}
       >
         <Box className="nt-web-output-context-menu-1966e7-sx-1">
-          <TextField
+          <TextInput
             inputRef={searchInputRef}
             size="small"
             fullWidth
@@ -526,22 +526,18 @@ const OutputContextMenu: React.FC = () => {
             slotProps={{
               input: {
                 startAdornment: (
-                  <InputAdornment position="start">
-                    <SearchIcon
-                      className="nt-web-output-context-menu-1966e7-sx-2"
-                    />
-                  </InputAdornment>
+                  <SearchIcon
+                    className="nt-web-output-context-menu-1966e7-sx-2"
+                  />
                 ),
                 endAdornment: searchTerm ? (
-                  <InputAdornment position="end">
-                    <ToolbarIconButton
-                      aria-label={t("screen_editor.clearSearch")}
-                      onClick={handleClearSearch}
-                      size="small"
-                      icon={<ClearIcon size="sm" />}
-                      nodrag={false}
-                    />
-                  </InputAdornment>
+                  <ToolbarIconButton
+                    aria-label={t("screen_editor.clearSearch")}
+                    onClick={handleClearSearch}
+                    size="small"
+                    icon={<ClearIcon size="sm" />}
+                    nodrag={false}
+                  />
                 ) : null
               }
             }}

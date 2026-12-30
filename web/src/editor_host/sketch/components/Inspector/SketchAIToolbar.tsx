@@ -1,9 +1,7 @@
-/** @jsxImportSource @emotion/react */
 /** Generate Layer + Re-generate Stale Layers toolbar. */
 
 import React, { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { RefreshIcon, AddPhotoAlternateIcon } from "@nodetool-ai/ui/icons";
 
 import {
@@ -20,7 +18,6 @@ import { useAlertNotifier } from "../../../../hooks/useAlertNotifier";
 import "./SketchAIToolbar.css";
 
 const SketchAIToolbarInner: React.FC = () => {
-  const theme = useTheme();
   const { t } = useTranslation();
   // Derive the counts directly via Zustand selectors so we don't iterate
   // every binding on every render of the toolbar.
@@ -59,7 +56,7 @@ const SketchAIToolbarInner: React.FC = () => {
       <FlexRow
         align="center"
         gap={0.5}
-        sx={{ padding: theme.spacing(0.5, 1), borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-sketch-aitoolbar-029578-sx-1"
+        className="nt-web-sketch-aitoolbar-029578-sx-1"
       >
         <Tooltip
           title={t("i18n-next52.sketch.ai.generateTitle")}

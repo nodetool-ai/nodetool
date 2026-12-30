@@ -4,4 +4,8 @@
     width: 28rem;
     max-width: 100%;
   }
+
+  .nt-shot-render-model-field .select-model-button {
+    min-height: var(--nt-control-height-lg);
+  }
 }

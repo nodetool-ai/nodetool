@@ -1,10 +1,7 @@
-/** @jsxImportSource @emotion/react */
-import { memo, useCallback, useMemo, useState } from "react";
+import { memo, useCallback, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import type { ReactNode } from "react";
-import { useTheme } from "@mui/material/styles";
 import { useShallow } from "zustand/react/shallow";
-import { useMediaQuery } from "@mui/material";
+import { useBreakpointDown } from "@nodetool-ai/ui";
 import { AddOutlinedIcon as AddIcon, GraphicEqIcon, PlayArrowIcon, StopIcon, MovieIcon, SubtitlesIcon, AudioFileIcon, MoreVertIcon, DescriptionOutlinedIcon, MicNoneIcon, AccountTreeOutlinedIcon } from "@nodetool-ai/ui/icons";
 import ErrorBanner from "../../components/support/ErrorBanner";
 import { FlexColumn, FlexRow, Box, Text, EditorButton, Toolbar, ToolbarIconButton, UndoRedoButtons, EmptyState, AlertBanner, Caption, LoadingSpinner, Tooltip, EditorMenu, MenuItemPrimitive, SPACING, TruncatedText } from "../../components/ui_primitives";
@@ -360,8 +357,7 @@ const ScriptDocumentPane = ({
   documentBar
 }: ScriptDocumentPaneProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const isMobile = useBreakpointDown("sm");
   const inStudio = useInStudio();
   const { sections, timelineId } = useScript(scriptId);
   // A linked board means the cut carries picture as well as voice, so the
@@ -678,8 +674,8 @@ const ScriptDocumentPane = ({
 
       <FlexColumn
         gap={SPACING.xxl}
-        style={{ maxWidth: 1180, width: "100%", margin: "0 auto" }}
-        sx={{ paddingX: isMobile ? SPACING.sm : SPACING.xl, paddingY: isMobile ? SPACING.md : SPACING.xl }} className="nt-web-script-document-pane-97b27f-sx-4"
+        data-mobile={isMobile ? "true" : undefined}
+        className="nt-web-script-document-pane-97b27f-sx-4"
       >
         {isEmpty && (
           <EmptyState
@@ -702,7 +698,9 @@ const ScriptDocumentPane = ({
         {!linesReadOnly && !isEmpty && (
           <FlexRow
             gap={SPACING.sm}
-            sx={{ marginLeft: isMobile ? 0 : `${TEXT_INSET}px` }}
+            data-mobile={isMobile ? "true" : undefined}
+            className="nt-web-script-document-pane-add-section"
+            style={{ "--nt-text-inset": `${TEXT_INSET}px` } as CSSProperties}
           >
             <EditorButton
               size="small"
@@ -849,10 +847,10 @@ const ScriptDocumentPane = ({
         align="center"
         gap={SPACING.md}
         wrap
-        sx={{ paddingX: isMobile ? SPACING.md : SPACING.xl }} className="nt-web-script-document-pane-97b27f-sx-10"
+        data-mobile={isMobile ? "true" : undefined}
+        className="nt-web-script-document-pane-97b27f-sx-10"
       >
         <DescriptionOutlinedIcon
-          fontSize={theme.typography.pxToRem(20)}
           className="nt-web-script-document-pane-97b27f-sx-11"
         />
         <TruncatedText
@@ -868,7 +866,8 @@ const ScriptDocumentPane = ({
         align="center"
         gap={SPACING.sm}
         wrap
-        sx={{ paddingX: isMobile ? SPACING.sm : SPACING.lg, "& .MuiButton-root": { whiteSpace: "nowrap", flexShrink: 0 } }} className="nt-web-script-document-pane-97b27f-sx-13"
+        data-mobile={isMobile ? "true" : undefined}
+        className="nt-web-script-document-pane-97b27f-sx-13"
       >
         {!readOnly && (
           <UndoRedoButtons

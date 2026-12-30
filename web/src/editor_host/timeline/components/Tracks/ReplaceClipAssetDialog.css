@@ -1,0 +1,5 @@
+@layer nt.editors {
+  .nt-replace-clip-asset-panel {
+    height: 360px;
+  }
+}

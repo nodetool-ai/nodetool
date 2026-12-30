@@ -17,7 +17,7 @@ import { useVirtualizer } from "@tanstack/react-virtual";
 import { trpcClient } from "../../trpc/client";
 import type { FileInfo } from "../../stores/ApiTypes";
 
-import { Breadcrumbs, Button, CopyButton, Dialog, EmptyState, EditorButton, FlexColumn, FlexRow, ListItemRow, LoadingSpinner, RefreshButton, Text, Caption, SearchInput, TextInput, ToolbarIconButton, BORDER_RADIUS, SPACING, getSpacingPx } from "../ui_primitives";
+import { Breadcrumbs, CopyButton, Dialog, EmptyState, EditorButton, FlexColumn, FlexRow, ListItemRow, LoadingSpinner, RefreshButton, Text, Caption, SearchInput, TextInput, ToolbarIconButton, BORDER_RADIUS, SPACING, getSpacingPx } from "../ui_primitives";
 import "./FileBrowserDialog.css";
 
 export type SelectionMode = "file" | "directory";
@@ -768,16 +768,16 @@ function FileBrowserDialog({
               />
             )}
           </FlexRow>
-          <Button variant="text" color="inherit" onClick={onClose}>
+          <EditorButton variant="text" color="inherit" onClick={onClose}>
             {t("batch2_12.common.cancel")}
-          </Button>
-          <Button
+          </EditorButton>
+          <EditorButton
             variant="contained"
             onClick={handleConfirmClick}
             disabled={!selectedPath}
           >
             {t("batch2_12.fileBrowser.select")}
-          </Button>
+          </EditorButton>
         </>
       }
     >

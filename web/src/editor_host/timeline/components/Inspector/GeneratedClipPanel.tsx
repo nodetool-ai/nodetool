@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * GeneratedClipPanel
  *
@@ -10,9 +9,6 @@
 
 import React, { memo, useCallback, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
 import { useTimelineStore } from "../../TimelineStore";
 import { useNotificationStore } from "../../../../stores/NotificationStore";
@@ -58,44 +54,9 @@ interface GeneratedClipPanelProps {
 // memoization for clips with no overrides.
 const EMPTY_PARAM_OVERRIDES: Record<string, unknown> = {};
 
-const panelSx = {
-  width: "100%",
-  height: "100%",
-  maxHeight: "100%",
-  minHeight: 0,
-  overflow: "auto"
-};
-
-const inputsContainerStyles = (theme: Theme) =>
-  css({
-    ".inputs-card, .application-card": {
-      background: "transparent",
-      border: "none",
-      padding: 0
-    },
-    ".inputs-shell": {
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(3)
-    },
-    ".input-field": {
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(0.5),
-      padding: 0
-    },
-    ".input-field > .MuiTypography-root": {
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.text.disabled,
-      lineHeight: 1.35,
-      marginTop: theme.spacing(0.5)
-    }
-  });
-
 export const GeneratedClipPanel: React.FC<GeneratedClipPanelProps> = memo(
   ({ clipId, additionalSections }) => {
     const { t } = useTranslation();
-    const theme = useTheme();
     const clip = useTimelineStore((s) => findClipById(s.clips, clipId));
     const setParamOverride = useTimelineStore((s) => s.setParamOverride);
     const [inputsOpen, setInputsOpen] = usePersistedFold(
@@ -194,7 +155,7 @@ export const GeneratedClipPanel: React.FC<GeneratedClipPanelProps> = memo(
       : t("pass3_28.timeline.inspector.generatedClipPanel.generate");
 
     return (
-      <Panel background="default" bordered={false} sx={panelSx}>
+      <Panel background="default" bordered={false} className="nt-generated-clip-panel">
         <FlexColumn gap={0}>
           <GeneratedClipTopBar clip={clip} />
 
@@ -243,7 +204,7 @@ export const GeneratedClipPanel: React.FC<GeneratedClipPanelProps> = memo(
                     />
                   ) : nodeStoreForForm ? (
                     <NodeContext.Provider value={nodeStoreForForm}>
-                      <Box css={inputsContainerStyles(theme)}>
+                      <Box className="nt-generated-clip-inputs">
                         <WorkflowInputsForm
                           workflow={workflow}
                           inputDefinitions={inputDefinitions}

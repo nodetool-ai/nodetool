@@ -10,7 +10,6 @@
 
 import React, { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import type { Theme } from "@mui/material/styles";
 import type { ImageRef, RenderInputs, Shot, VideoRef } from "@nodetool-ai/protocol";
 import { AccountTreeOutlinedIcon, CheckIcon, DeleteOutlinedIcon, FullscreenIcon, MoreVertIcon } from "@nodetool-ai/ui/icons";
 
@@ -23,9 +22,7 @@ import {
   MenuItemPrimitive,
   ResponsiveImage,
   ToolbarIconButton,
-  SPACING,
-  getSpacingPx,
-  selectableTileStyles
+  SPACING
 } from "../../components/ui_primitives";
 import { useInStudio } from "../../studio/StudioContext";
 import { useOpenRenderAsWorkflow } from "./OpenRenderAsWorkflow";
@@ -50,47 +47,6 @@ interface ShotTakesGalleryProps {
   /** Shows only the takes strip matching the active stage tab. */
   activeMedium?: "still" | "clip";
 }
-
-const takeThumbSx = (selected: boolean) => (theme: Theme) => ({
-  width: getSpacingPx(28),
-  aspectRatio: "16 / 9",
-  p: 0,
-  overflow: "hidden",
-  cursor: "pointer",
-  bgcolor: "c_overlay_subtle",
-  display: "grid",
-  placeItems: "center",
-  color: "text.secondary",
-  "& img": {
-    width: "100%",
-    height: "100%",
-    objectFit: "cover",
-    display: "block"
-  },
-  ...selectableTileStyles(theme, { selected }),
-  "&:disabled": {
-    cursor: "default"
-  }
-});
-
-const takeWrapSx = {
-  position: "relative",
-  display: "inline-flex"
-} as const;
-
-const takeMenuButtonSx = {
-  position: "absolute",
-  top: getSpacingPx(SPACING.micro),
-  right: getSpacingPx(SPACING.micro),
-  bgcolor: "c_scrim_soft",
-  opacity: 0,
-  ".take:hover &": { opacity: 1 },
-  "&:focus-visible": { opacity: 1 },
-  "&[aria-expanded='true']": { opacity: 1 },
-  "@media (pointer: coarse)": { opacity: 1 }
-} as const;
-
-const takeRowLabelSx = { width: getSpacingPx(9), flexShrink: 0 } as const;
 
 const versionKey = (ref: ImageRef | VideoRef, index: number): string =>
   ref.asset_id ?? ref.uri ?? String(index);
@@ -169,14 +125,13 @@ const TakeMenu: React.FC<TakeMenuProps> = ({
           event.stopPropagation();
           setAnchor(event.currentTarget);
         }}
-        sx={takeMenuButtonSx}
+        className="nt-shot-take-menu-button"
       />
       <EditorMenu
         open={anchor !== null}
         anchorEl={anchor}
         onClose={() => setAnchor(null)}
-        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-        transformOrigin={{ vertical: "top", horizontal: "right" }}
+        placement="bottom-right"
       >
         {!readOnly && !isCurrent && (
           <MenuItemPrimitive
@@ -362,7 +317,7 @@ const ShotTakesGalleryInner: React.FC<ShotTakesGalleryProps> = ({
           className="still-thumbs"
         >
           {!activeMedium && (
-            <Caption color="secondary" sx={takeRowLabelSx}>
+            <Caption color="secondary" className="nt-shot-take-row-label">
               {t("i18n-cont-storyboard-04.storyboard.takesGallery.stills")}
             </Caption>
           )}
@@ -376,7 +331,7 @@ const ShotTakesGalleryInner: React.FC<ShotTakesGalleryProps> = ({
                 align="center"
                 gap={SPACING.micro}
               >
-                <Box sx={takeWrapSx}>
+                <Box className="nt-shot-take-wrap">
                   <Box
                     component="button"
                     type="button"
@@ -402,7 +357,8 @@ const ShotTakesGalleryInner: React.FC<ShotTakesGalleryProps> = ({
                         ? setViewerMedia(still)
                         : handleAcceptStill(i)
                     }
-                    sx={takeThumbSx(isCurrent)}
+                    className="nt-shot-take-thumb"
+                    data-selected={isCurrent || undefined}
                   >
                     {stillThumbSrcs[i] ? (
                       <ResponsiveImage
@@ -444,7 +400,7 @@ const ShotTakesGalleryInner: React.FC<ShotTakesGalleryProps> = ({
           className="clip-thumbs"
         >
           {!activeMedium && (
-            <Caption color="secondary" sx={takeRowLabelSx}>
+            <Caption color="secondary" className="nt-shot-take-row-label">
               {t("i18n-cont-storyboard-04.storyboard.takesGallery.clips")}
             </Caption>
           )}
@@ -458,7 +414,7 @@ const ShotTakesGalleryInner: React.FC<ShotTakesGalleryProps> = ({
                 align="center"
                 gap={SPACING.micro}
               >
-                <Box sx={takeWrapSx}>
+                <Box className="nt-shot-take-wrap">
                   <Box
                     component="button"
                     type="button"
@@ -484,7 +440,8 @@ const ShotTakesGalleryInner: React.FC<ShotTakesGalleryProps> = ({
                         ? handlePreviewClip(i)
                         : handleUseClip(i)
                     }
-                    sx={takeThumbSx(isCurrent)}
+                    className="nt-shot-take-thumb"
+                    data-selected={isCurrent || undefined}
                   >
                     <ClipTakeThumb clip={clip} index={i} />
                   </Box>

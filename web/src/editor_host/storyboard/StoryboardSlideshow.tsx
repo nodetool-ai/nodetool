@@ -28,8 +28,7 @@ import { useTranslation } from "react-i18next";
 import type { Shot } from "@nodetool-ai/protocol";
 import { resolveEffectiveProductionRequirement } from "@nodetool-ai/protocol";
 import { ChevronLeftIcon, ChevronRightIcon, EditOutlinedIcon } from "@nodetool-ai/ui/icons";
-import { useMediaQuery } from "@mui/material";
-import { useTheme, type Theme } from "@mui/material/styles";
+import { useBreakpointDown } from "@nodetool-ai/ui";
 
 import {
   Box,
@@ -44,10 +43,7 @@ import {
   Text,
   ToolbarIconButton,
   VideoPlayer,
-  BORDER_RADIUS,
-  MOTION,
   SPACING,
-  Z_INDEX,
   Tooltip
 } from "../../components/ui_primitives";
 import { useBoard } from "./StoryboardStore";
@@ -93,65 +89,8 @@ export const slideHoldSeconds = (shot: Shot): number => {
     : DEFAULT_HOLD_SECONDS;
 };
 
-const stageSx = {
-  position: "relative",
-  flex: 1,
-  minHeight: 0,
-  borderRadius: BORDER_RADIUS.lg,
-  bgcolor: "c_overlay_subtle",
-  overflow: "hidden",
-  display: "grid",
-  placeItems: "center"
-} as const;
-
-const mediaSx = {
-  width: "100%",
-  height: "100%",
-  display: "grid",
-  placeItems: "center"
-} as const;
-
-// The description takes the same height on every slide, so the stage above
-// it, and the picture in it, keep their size when the text length changes.
-const descriptionSx = {
-  textAlign: "center",
-  maxWidth: "80ch",
-  alignSelf: "center",
-  flexShrink: 0,
-  height: "3lh",
-  overflowY: "auto"
-} as const;
-
 /** How far a finger has to travel sideways for a swipe to change the slide. */
 const SWIPE_MIN_PX = 40;
-
-// On a phone the arrows float over the stage's edges rather than taking two
-// columns from a picture that is already narrow.
-const arrowSx = (side: "left" | "right") => (theme: Theme) =>
-  ({
-    [theme.breakpoints.down("sm")]: {
-      position: "absolute",
-      top: 0,
-      bottom: 0,
-      [side]: 0,
-      zIndex: Z_INDEX.raised
-    }
-  }) as const;
-
-const thumbSx = {
-  flex: "0 0 auto",
-  width: "7rem",
-  p: 0,
-  border: "2px solid",
-  borderColor: "transparent",
-  borderRadius: BORDER_RADIUS.md,
-  overflow: "hidden",
-  cursor: "pointer",
-  bgcolor: "c_overlay_subtle",
-  transition: MOTION.border,
-  "&[aria-current='true']": { borderColor: "primary.main" },
-  "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" }
-} as const;
 
 const StoryboardSlideshowInner: React.FC<StoryboardSlideshowProps> = ({
   boardId,
@@ -303,8 +242,7 @@ const StoryboardSlideshowInner: React.FC<StoryboardSlideshowProps> = ({
     [step]
   );
 
-  const theme = useTheme();
-  const compact = useMediaQuery(theme.breakpoints.down("sm"));
+  const compact = useBreakpointDown("sm");
 
   const title = slide ? slide.caption : t("screens4_21.storyboardSlideshow.title");
 
@@ -348,7 +286,7 @@ const StoryboardSlideshowInner: React.FC<StoryboardSlideshowProps> = ({
           gap={SPACING.sm}
           className="nt-web-storyboard-slideshow-35d726-sx-2"
         >
-          <FlexRow align="center" sx={arrowSx("left")}>
+          <FlexRow align="center" className="nt-storyboard-slideshow-arrow nt-storyboard-slideshow-arrow--left">
             <ToolbarIconButton
               icon={<ChevronLeftIcon />}
               tooltip={t("screens4_21.storyboardSlideshow.previousShot")}
@@ -358,7 +296,7 @@ const StoryboardSlideshowInner: React.FC<StoryboardSlideshowProps> = ({
             />
           </FlexRow>
           <Box
-            sx={stageSx}
+            className="nt-storyboard-slideshow-stage"
             data-testid="slideshow-stage"
             onTouchStart={handleTouchStart}
             onTouchEnd={handleTouchEnd}
@@ -368,11 +306,11 @@ const StoryboardSlideshowInner: React.FC<StoryboardSlideshowProps> = ({
                 {t("screens4_21.storyboardSlideshow.noShots")}
               </Caption>
             ) : hasGraphics(slide.shot) ? (
-              <Box sx={mediaSx}>
+              <Box className="nt-storyboard-slideshow-media">
                 {renderShotDesignFrame?.({ boardId, shot: slide.shot }) ?? null}
               </Box>
             ) : clip ? (
-              <Box sx={mediaSx}>
+              <Box className="nt-storyboard-slideshow-media">
                 <VideoPlayer
                   key={slide.shot.id}
                   locator={clip}
@@ -382,7 +320,7 @@ const StoryboardSlideshowInner: React.FC<StoryboardSlideshowProps> = ({
                 />
               </Box>
             ) : slide.shot.keyframe ? (
-              <Box sx={mediaSx}>
+              <Box className="nt-storyboard-slideshow-media">
                 <ResponsiveImage
                   locator={slide.shot.keyframe}
                   alt={t("screens4_21.storyboardSlideshow.stillAlt", {
@@ -398,7 +336,7 @@ const StoryboardSlideshowInner: React.FC<StoryboardSlideshowProps> = ({
               </Caption>
             )}
           </Box>
-          <FlexRow align="center" sx={arrowSx("right")}>
+          <FlexRow align="center" className="nt-storyboard-slideshow-arrow nt-storyboard-slideshow-arrow--right">
             <ToolbarIconButton
               icon={<ChevronRightIcon />}
               tooltip={t("screens4_21.storyboardSlideshow.nextShot")}
@@ -410,7 +348,7 @@ const StoryboardSlideshowInner: React.FC<StoryboardSlideshowProps> = ({
         </FlexRow>
 
         {slide && (
-          <Text size="small" sx={descriptionSx} aria-live="polite">
+          <Text size="small" className="nt-storyboard-slideshow-description" aria-live="polite">
             {slide.shot.action || t("screens4_21.storyboardSlideshow.noDescription")}
           </Text>
         )}
@@ -433,7 +371,8 @@ const StoryboardSlideshowInner: React.FC<StoryboardSlideshowProps> = ({
                     aria-current={active ? "true" : undefined}
                     aria-label={entry.caption}
                     onClick={() => setShotId(entry.shot.id)}
-                    sx={{ ...thumbSx, aspectRatio: thumbAspect }}
+                    className="nt-storyboard-slideshow-thumb"
+                    style={{ aspectRatio: thumbAspect }}
                   >
                     {entry.shot.keyframe ? (
                       <ResponsiveImage

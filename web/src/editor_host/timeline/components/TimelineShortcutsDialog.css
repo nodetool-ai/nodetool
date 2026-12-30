@@ -11,9 +11,27 @@
     padding-bottom: var(--nt-space-xs);
   }
 
+  .nt-timeline-shortcuts-row {
+    padding-block: var(--nt-space-xs);
+    border-bottom: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-timeline-shortcuts-row:last-of-type {
+    border-bottom: none;
+  }
+
+  .nt-timeline-shortcuts-group-title {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    line-height: 1.4;
+    color: var(--nt-color-text-secondary);
+  }
+
   .nt-web-timeline-shortcuts-dialog-4ae47d-sx-4 {
     padding-top: var(--nt-space-md);
     margin-top: var(--nt-space-xs);
+    border-top: 1px solid var(--nt-color-divider);
   }
 }
 

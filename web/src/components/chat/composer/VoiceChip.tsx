@@ -8,7 +8,7 @@ import { useTranslation } from "react-i18next";
 import { RecordVoiceOverIcon } from "@nodetool-ai/ui/icons";
 
 import MediaControlChip from "./MediaControlChip";
-import { Box, ContextMenu, ListSubheader, MenuItemPrimitive, TextInput } from "../../ui_primitives";
+import { Box, ContextMenu, MenuItemPrimitive, TextInput } from "../../ui_primitives";
 import "./VoiceChip.css";
 
 interface VoiceChipProps {
@@ -78,7 +78,7 @@ function VoiceChipInternal({
         transformOrigin={{ vertical: "bottom", horizontal: "center" }}
         minWidth={240}
       >
-        <ListSubheader>{header}</ListSubheader>
+        <li className="nt-menu-group-header" role="presentation">{header}</li>
         {voices.map((voice) => (
           <MenuItemPrimitive
             key={voice}

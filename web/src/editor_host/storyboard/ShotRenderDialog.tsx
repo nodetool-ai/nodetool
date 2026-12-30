@@ -46,7 +46,6 @@ import {
   STILL_MODEL_TASKS,
   clipTaskForShot,
   imageValue,
-  modelFieldSx,
   videoValue,
   type ClipModelTask
 } from "./shotRenderModels";
@@ -695,7 +694,7 @@ export const ShotRenderDialog: React.FC<ShotRenderDialogProps> = ({
               label={t(
                 `i18n-cont-storyboard-04.storyboard.shotRender.clipTask.${clipTask}`
               )}
-              sx={modelFieldSx}
+              className="nt-shot-render-model-field"
             >
               <VideoModelSelect
                 value={clipSelection?.id ?? ""}
@@ -743,7 +742,7 @@ export const ShotRenderDialog: React.FC<ShotRenderDialogProps> = ({
         ) : (
           <FormField
             label={t("i18n-cont-storyboard-04.storyboard.shotRender.stillModel")}
-            sx={modelFieldSx}
+            className="nt-shot-render-model-field"
           >
             <ImageModelSelect
               value={stillSelection?.id ?? ""}

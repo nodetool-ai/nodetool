@@ -37,8 +37,7 @@ import {
   ZoomControls,
   BORDER_RADIUS,
   SPACING,
-  SPACING_PX,
-  TYPOGRAPHY
+  SPACING_PX
 } from "../../components/ui_primitives";
 import {
   sameMediaRef,
@@ -80,31 +79,8 @@ const MIN_ZOOM = 0.25;
 const MAX_ZOOM = 4;
 const PAN_STEP = SPACING_PX.xxl;
 
-/** The stage: the frame the media is panned and zoomed inside. */
-const stageSx = {
-  position: "relative",
-  flex: 1,
-  minHeight: 0,
-  overflow: "hidden",
-  borderRadius: BORDER_RADIUS.lg,
-  border: "1px solid",
-  borderColor: "divider",
-  bgcolor: "c_overlay_subtle",
-  display: "grid",
-  placeItems: "center",
-  cursor: "grab",
-  "&[data-panning='true']": { cursor: "grabbing" }
-} as const;
-
 /** How far a finger has to travel sideways for a swipe to change the take. */
 const SWIPE_MIN_PX = 40;
-
-const pagerSx = {
-  ...TYPOGRAPHY.mono.caption,
-  color: "text.secondary",
-  minWidth: "4rem",
-  textAlign: "center"
-} as const;
 
 const reportFailure = (error: unknown, what: string, retryMessage: string): void => {
   useNotificationStore.getState().addNotification({
@@ -538,7 +514,8 @@ const ShotEditViewerInner: React.FC<ShotEditViewerProps> = ({
       <Box
         // Unzoomed, a vertical swipe scrolls the editor instead of being
         // trapped by the stage.
-        sx={{ ...stageSx, touchAction: zoom > 1 ? "none" : "pan-y" }}
+        className="nt-shot-edit-stage"
+        data-zoomed={zoom > 1 ? "true" : undefined}
         role="region"
         aria-busy={generating || undefined}
         aria-label={t("screens4_16.shotEditViewer.stageAriaLabel", {
@@ -558,13 +535,13 @@ const ShotEditViewerInner: React.FC<ShotEditViewerProps> = ({
       >
         <Box
           data-testid="shot-edit-media-transform"
-          sx={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`, width:
-              shot.graphics && shot.graphics.mode !== "none"
-                ? "100%"
-                : undefined, height:
-              shot.graphics && shot.graphics.mode !== "none"
-                ? "100%"
-                : undefined }} className="nt-web-shot-edit-viewer-1c15b5-sx-2"
+          data-full-frame={
+            shot.graphics && shot.graphics.mode !== "none" ? "true" : undefined
+          }
+          style={{
+            transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`
+          }}
+          className="nt-web-shot-edit-viewer-1c15b5-sx-2"
         >
           {shot.graphics && shot.graphics.mode !== "none" ? (
             renderShotDesignFrame?.({
@@ -627,7 +604,7 @@ const ShotEditViewerInner: React.FC<ShotEditViewerProps> = ({
               onClick={handlePrevious}
               disabled={index <= 0}
             />
-            <Box sx={pagerSx} data-testid="shot-version-pager">
+            <Box className="nt-shot-edit-pager" data-testid="shot-version-pager">
               {t("screens4_16.shotEditViewer.versionPosition", {
                 current: numberFormat.format(index + 1),
                 total: numberFormat.format(versions.length)
@@ -753,8 +730,7 @@ const ShotEditViewerInner: React.FC<ShotEditViewerProps> = ({
               open={stageMenuAnchor !== null}
               anchorEl={stageMenuAnchor}
               onClose={() => setStageMenuAnchor(null)}
-              anchorOrigin={{ vertical: "top", horizontal: "right" }}
-              transformOrigin={{ vertical: "bottom", horizontal: "right" }}
+              placement="top-right"
             >
               {previewed && !isCurrent && (
                 <MenuItemPrimitive

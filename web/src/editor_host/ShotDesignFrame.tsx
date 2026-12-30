@@ -24,9 +24,7 @@ import {
   Box,
   Caption,
   LoadingSpinner,
-  ToolbarIconButton,
-  MOTION,
-  SPACING
+  ToolbarIconButton
 } from "../components/ui_primitives";
 import ReportBugButton from "../components/support/ReportBugButton";
 import "./ShotDesignFrame.css";
@@ -181,7 +179,8 @@ export default function ShotDesignFrame({
     <Box
       role="region"
       aria-label={t("screens4_16.shotDesignFrame.ariaLabel", { shot: shot.index + 1 })}
-      sx={{ aspectRatio: (board?.aspectRatio ?? "16:9").replace(":", " / ") }} className="nt-web-shot-design-frame-f1a226-sx-1"
+      style={{ aspectRatio: (board?.aspectRatio ?? "16:9").replace(":", " / ") }}
+      className="nt-web-shot-design-frame-f1a226-sx-1"
     >
       {preview && "instance" in preview ? (
         <TimelineProvider
@@ -219,16 +218,6 @@ export default function ShotDesignFrame({
     </Box>
   );
 }
-
-/** Hidden until the shot card is hovered or focused, like its toolbar. */
-const hoverRevealSx = {
-  opacity: 0,
-  transition: MOTION.opacity,
-  ".shot-card:hover &": { opacity: 1 },
-  "&:focus-within": { opacity: 1 },
-  // Touch devices cannot hover; keep the button reachable.
-  "@media (pointer: coarse)": { opacity: 1 }
-} as const;
 
 function ComposedShotPlayback({
   startMs,
@@ -271,15 +260,11 @@ function ComposedShotPlayback({
   };
   return (
     <Box
-      sx={[
-        {
-          position: "absolute",
-          bottom: SPACING.sm,
-          left: SPACING.sm,
-          pointerEvents: "auto"
-        },
-        hoverControls && hoverRevealSx
-      ]}
+      className={
+        hoverControls
+          ? "nt-web-shot-design-frame-playback nt-web-shot-design-frame-playback--hover"
+          : "nt-web-shot-design-frame-playback"
+      }
     >
       <ToolbarIconButton
         icon={playing ? <PauseIcon /> : <PlayArrowIcon />}

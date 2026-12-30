@@ -14,7 +14,7 @@
 
 import React, { memo, useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useMediaQuery } from "@mui/material";
+import { useMediaQuery } from "@nodetool-ai/ui";
 import { useShallow } from "zustand/react/shallow";
 import type { Shot, VideoRef } from "@nodetool-ai/protocol";
 import {
@@ -101,8 +101,6 @@ interface ShotActionsProps {
 const swallowEvent = (event: React.SyntheticEvent): void => {
   event.stopPropagation();
 };
-
-const hiddenInputSx = { display: "none" } as const;
 
 const ShotActionsInner: React.FC<ShotActionsProps> = ({
   renderAlone,
@@ -418,7 +416,7 @@ const ShotActionsInner: React.FC<ShotActionsProps> = ({
           aria-label={t("screens4_15.storyboard.shotCard.uploadStill")}
           onChange={handleUploadInputChange}
           onClick={swallowEvent}
-          sx={hiddenInputSx}
+          className="nt-shot-actions-hidden-input"
         />
       )}
       <ShotHoverToolbar

@@ -15,17 +15,11 @@ import {
   type StoryboardBeat
 } from "@nodetool-ai/protocol";
 
-import { Box, Caption, EditorButton, FlexColumn, FlexRow, HoverActionGroup, NumericField, TextArea, TextInput, ToolbarIconButton, MOTION, SPACING, TYPOGRAPHY, activateOnKey, focusRing, getSpacingPx, reducedMotion } from "../../components/ui_primitives";
+import { Box, Caption, EditorButton, FlexColumn, FlexRow, HoverActionGroup, NumericField, TextArea, TextInput, ToolbarIconButton, SPACING, activateOnKey } from "../../components/ui_primitives";
 import { BeatMention } from "./BeatMention";
 import { parseBeatLineMentions } from "./beatSheetMentions";
 import "./BeatSheetRow.css";
 
-/** The panel width, px, from which a beat reads on one line. */
-const ONE_LINE_FROM = 640;
-/** Room for the four row actions, so showing them never moves the text. */
-const ACTIONS_WIDTH = "7.5rem";
-/** Room for the shot number and length of a row that has no actions. */
-const META_WIDTH = "5.5rem";
 const MIN_DURATION_SECONDS = 0.5;
 const REVEAL_ON = ".beat-row:is(:hover, :focus-within)";
 
@@ -59,18 +53,6 @@ export interface BeatSheetRowProps {
   onHoverBeat: (beatId: string | null) => void;
   onHoverEntity: (entityId: string | null) => void;
 }
-
-const timecodeSx = {
-  ...TYPOGRAPHY.mono.code,
-  fontVariantNumeric: "tabular-nums",
-  color: "text.secondary"
-} as const;
-
-const labelTypeSx = {
-  ...TYPOGRAPHY.sans.label,
-  textTransform: "uppercase",
-  letterSpacing: "0.08em"
-} as const;
 
 const beatSeconds = (beat: StoryboardBeat): number =>
   beat.duration_seconds ?? DEFAULT_BEAT_DURATION_SECONDS;
@@ -167,7 +149,7 @@ const BeatEditor: React.FC<BeatEditorProps> = ({
       className="nt-web-beat-sheet-row-9e69f4-sx-1"
     >
       <FlexRow gap={SPACING.md} align="center" wrap>
-        <Box sx={{ ...timecodeSx, minWidth: "2.5rem" }}>
+        <Box className="nt-beat-sheet-timecode nt-beat-sheet-timecode--editor">
           {formatBeatTimecode(startSeconds)}
         </Box>
         <TextInput
@@ -317,7 +299,6 @@ const BeatSheetRowInner: React.FC<BeatSheetRowProps> = ({
   }, [onCloseEditor]);
   const handleEdit = useCallback(() => onEdit(beat.id), [beat.id, onEdit]);
 
-  const endWidth = readOnly ? META_WIDTH : ACTIONS_WIDTH;
   const meta = [
     shotNumber === null
       ? null
@@ -338,14 +319,11 @@ const BeatSheetRowInner: React.FC<BeatSheetRowProps> = ({
       className="beat-row nt-web-beat-sheet-row-9e69f4-sx-6"
       data-testid={`beat-row-${index}`}
       data-dimmed={dimmed || undefined}
+      data-interactive={!isEditing && !readOnly ? "true" : undefined}
       onMouseEnter={() => onHoverBeat(beat.id)}
       onMouseLeave={() => onHoverBeat(null)}
       onFocus={() => onHoverBeat(beat.id)}
       onBlur={() => onHoverBeat(null)}
-      sx={{ opacity: dimmed ? 0.35 : 1, "&:hover, &:focus-within": {
-          opacity: 1,
-          backgroundColor: isEditing || readOnly ? undefined : "action.hover"
-        } }}
     >
       {isEditing ? (
         <BeatEditor
@@ -364,32 +342,13 @@ const BeatSheetRowInner: React.FC<BeatSheetRowProps> = ({
         />
       ) : (
         <Box
-          sx={(theme) => ({
-            display: "grid",
-            gridTemplateColumns: `3rem minmax(0, 1fr) ${endWidth}`,
-            gridTemplateAreas: '"time label end" "line line line"',
-            alignItems: "baseline",
-            columnGap: getSpacingPx(SPACING.lg),
-            rowGap: getSpacingPx(SPACING.sm),
-            px: SPACING.xl,
-            py: SPACING.xl,
-            [theme.containerQueries.up(ONE_LINE_FROM)]: {
-              gridTemplateColumns: `3rem 6rem minmax(0, 1fr) ${endWidth}`,
-              gridTemplateAreas: '"time label line end"'
-            }
-          })}
+          className="nt-beat-sheet-grid"
+          data-readonly={readOnly || undefined}
         >
-          <Box sx={{ ...timecodeSx, gridArea: "time" }}>
+          <Box className="nt-beat-sheet-timecode nt-beat-sheet-timecode--row">
             {formatBeatTimecode(startSeconds)}
           </Box>
-          <Box
-            sx={{
-              ...labelTypeSx,
-              gridArea: "label",
-              color: "warning.main",
-              overflowWrap: "anywhere"
-            }}
-          >
+          <Box className="nt-beat-sheet-label">
             {beat.label}
           </Box>
           <Box
@@ -398,30 +357,8 @@ const BeatSheetRowInner: React.FC<BeatSheetRowProps> = ({
             tabIndex={readOnly ? undefined : 0}
             onClick={readOnly ? undefined : handleEdit}
             onKeyDown={readOnly ? undefined : activateOnKey(handleEdit)}
-            sx={[
-              {
-                ...TYPOGRAPHY.sans.body,
-                // Room for the mention pills when the line wraps.
-                lineHeight: 1.8,
-                gridArea: "line",
-                minWidth: 0,
-                color: "text.primary",
-                overflowWrap: "anywhere",
-                whiteSpace: "pre-line"
-              },
-              !readOnly &&
-                ((theme) => ({
-                  cursor: "text",
-                  outline: "none",
-                  // The whole row is the target, not only the words.
-                  "&::after": {
-                    content: '""',
-                    position: "absolute",
-                    inset: 0
-                  },
-                  "&:focus-visible::after": focusRing(theme)
-                }))
-            ]}
+            className="nt-beat-sheet-line"
+            data-editable={!readOnly ? "true" : undefined}
           >
             {segments.length === 0 ? (
               <Box component="span" className="nt-web-beat-sheet-row-9e69f4-sx-7">
@@ -450,19 +387,8 @@ const BeatSheetRowInner: React.FC<BeatSheetRowProps> = ({
           </Box>
           <Box
             data-testid={`beat-meta-${index}`}
-            sx={{
-              ...TYPOGRAPHY.mono.caption,
-              gridArea: "end",
-              textAlign: "right",
-              whiteSpace: "nowrap",
-              color: "text.secondary",
-              ...(!readOnly && {
-                transition: MOTION.opacity,
-                ...reducedMotion({ transition: MOTION.none }),
-                [`${REVEAL_ON} &`]: { opacity: 0 },
-                "@media (hover: none)": { opacity: 0 }
-              })
-            }}
+            className="nt-beat-sheet-meta"
+            data-revealable={!readOnly ? "true" : undefined}
           >
             {meta}
           </Box>

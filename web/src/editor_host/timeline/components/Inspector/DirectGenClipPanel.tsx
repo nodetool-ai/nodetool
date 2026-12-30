@@ -82,14 +82,6 @@ interface DirectGenClipPanelProps {
   additionalSections?: React.ReactNode;
 }
 
-const panelSx = {
-  width: "100%",
-  height: "100%",
-  maxHeight: "100%",
-  minHeight: 0,
-  overflow: "auto"
-};
-
 // Source-clip dropdown is only rendered in image-to-image and image-to-video
 // mode. Sharing one
 // empty array (rather than `[]` inline in the selector) keeps the selector's
@@ -376,7 +368,7 @@ const DirectGenClipPanelInner: React.FC<DirectGenClipPanelProps> = ({
   const generateLabel = clip.currentAssetId ? t("pass3_27.directGenClip.regenerate") : t("pass3_27.directGenClip.generate");
 
   return (
-    <Panel background="default" bordered={false} sx={panelSx}>
+    <Panel background="default" bordered={false} className="nt-direct-gen-clip-panel">
       <FlexColumn gap={0}>
         <GeneratedClipTopBar clip={clip} />
 
@@ -473,8 +465,8 @@ const DirectGenClipPanelInner: React.FC<DirectGenClipPanelProps> = ({
               maxRows={10}
               compact
               fullWidth
-              inputProps={{
-                "aria-label": t("pass3_27.directGenClip.prompt.title"),
+              inputAriaLabel={t("pass3_27.directGenClip.prompt.title")}
+              inputDataAttributes={{
                 "data-testid": "direct-gen-prompt"
               }}
             />

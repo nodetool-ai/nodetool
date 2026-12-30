@@ -18,7 +18,6 @@ import {
   selectableRowStyles,
   selectedRowStyles,
   SPACING,
-  ListItemButton,
   VirtualList
 } from "../ui_primitives";
 import { DownloadIcon, CheckIcon } from "@nodetool-ai/ui/icons";
@@ -70,6 +69,10 @@ type ListRow<TModel> =
   | { kind: "download"; model: DownloadableModel };
 
 const ROW_SX = {
+  display: "flex",
+  alignItems: "center",
+  boxSizing: "border-box",
+  textAlign: "left",
   width: "100%",
   height: CONTROL.height.md,
   gap: SPACING.md,
@@ -316,6 +319,24 @@ function ModelList<TModel extends ModelSelectorModel>({
     [models, onSelect]
   );
 
+  const handleModelKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLElement>) => {
+      if (
+        event.target === event.currentTarget &&
+        (event.key === "Enter" || event.key === " ")
+      ) {
+        event.preventDefault();
+        const target = event.currentTarget;
+        const index = Number(target.dataset.index);
+        const available = target.dataset.available === "true";
+        if (available && models[index]) {
+          onSelect(models[index]);
+        }
+      }
+    },
+    [models, onSelect]
+  );
+
   const renderRow = useCallback(
     ({ m, index }: { m: TModel; index: number }) => {
       const fav = isFavorite(m.provider || "", m.id || "");
@@ -352,8 +373,9 @@ function ModelList<TModel extends ModelSelectorModel>({
       const badge = rowBadge?.(m) ?? null;
       return (
         <Tooltip disableInteractive title={tooltipTitle}>
-          <ListItemButton
-            disableRipple
+          <Box
+            role="button"
+            tabIndex={available ? 0 : -1}
             className={`model-menu__model-item ${
               available ? "" : "is-unavailable"
             } ${fav ? "is-favorite" : ""} ${isActive ? "is-active" : ""} ${
@@ -365,6 +387,7 @@ function ModelList<TModel extends ModelSelectorModel>({
             data-index={index}
             data-available={available}
             onClick={handleModelClick}
+            onKeyDown={handleModelKeyDown}
             sx={ROW_SX}
           >
             <FlexRow
@@ -446,7 +469,7 @@ function ModelList<TModel extends ModelSelectorModel>({
                 />
               </Tooltip>
             )}
-          </ListItemButton>
+          </Box>
         </Tooltip>
       );
     },
@@ -455,6 +478,7 @@ function ModelList<TModel extends ModelSelectorModel>({
       getAvailability,
       activeIndex,
       handleModelClick,
+      handleModelKeyDown,
       searchTerm,
       theme.vars.palette.primary.main,
       modelType,

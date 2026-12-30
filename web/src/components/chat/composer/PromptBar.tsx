@@ -22,7 +22,7 @@ import useMediaQuery from "@mui/material/useMediaQuery";
 import { AddOutlinedIcon as AddIcon, AppsIcon, ArrowUpwardIcon, AttachFileOutlinedIcon, AutoAwesomeIcon } from "@nodetool-ai/ui/icons";
 import { isModelSelected, type Entity } from "@nodetool-ai/protocol";
 
-import { Caption, ContextMenu, EditorButton, FlexColumn, FlexRow, ListSubheader, LoadingSpinner, MenuItemPrimitive, SPACING, StatusDot, Text, Tooltip } from "../../ui_primitives";
+import { Caption, ContextMenu, EditorButton, FlexColumn, FlexRow, LoadingSpinner, MenuItemPrimitive, SPACING, StatusDot, Text, Tooltip } from "../../ui_primitives";
 import useGlobalChatStore from "../../../stores/GlobalChatStore";
 import useMediaGenerationStore from "../../../stores/MediaGenerationStore";
 import type { MediaGenerationRequest } from "../../../stores/MediaGenerationStore";
@@ -1930,9 +1930,9 @@ const PromptBar: React.FC<PromptBarProps> = ({
                     openAttachDialog();
                   }}
                 />
-                <ListSubheader>
+                <li className="nt-menu-group-header" role="presentation">
                   {t("i18n-next22.chat.composer.permission.permissionMode")}
-                </ListSubheader>
+                </li>
                 {PERMISSION_MODE_OPTIONS.map((option) => {
                   const dotColor =
                     option.tone === "info"

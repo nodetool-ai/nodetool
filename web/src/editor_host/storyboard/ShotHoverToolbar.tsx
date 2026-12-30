@@ -22,10 +22,10 @@ import {
   FloatingToolbar,
   MenuItemPrimitive,
   ToolbarIconButton,
-  MOTION,
   SPACING
 } from "../../components/ui_primitives";
 import type { WorkflowMediaItem } from "../../hooks/handlers/useGenerationToCanvas";
+import "./ShotHoverToolbar.css";
 
 interface ShotHoverToolbarProps {
   /**
@@ -78,28 +78,6 @@ interface ShotHoverToolbarProps {
   /** The card's inline primary actions (hidden on coarse pointers). */
   children?: React.ReactNode;
 }
-
-/** Hidden until the card is hovered or focused; always on for touch. */
-const rowSx = {
-  position: "absolute",
-  top: SPACING.xs,
-  right: SPACING.xs,
-  opacity: 0,
-  transition: MOTION.opacity,
-  ".shot-card:hover &": { opacity: 1 },
-  "&:hover": { opacity: 1 },
-  "&:focus-within": { opacity: 1 },
-  // Touch devices cannot hover; keep the menu trigger reachable.
-  "@media (pointer: coarse)": { opacity: 1 }
-} as const;
-
-/** A menu anchored to the row must not lose its anchor when the pointer leaves. */
-const pinnedRowSx = { ...rowSx, opacity: 1 } as const;
-
-/** On coarse pointers only the ⋮ menu stays visible on the card thumbnail. */
-const coarseHiddenInlineSx = {
-  "@media (pointer: coarse)": { display: "none" }
-} as const;
 
 /** Selecting or opening the shot belongs to the card. These are their own actions. */
 const swallowEvent = (event: React.SyntheticEvent): void => {
@@ -188,7 +166,7 @@ export const ShotHoverToolbar: React.FC<ShotHoverToolbarProps> = ({
           <FlexRow
             align="center"
             gap={SPACING.micro}
-            sx={coarseHiddenInlineSx}
+            className="nt-shot-hover-inline-actions"
             data-testid="shot-hover-inline-actions"
           >
             {children}
@@ -209,13 +187,8 @@ export const ShotHoverToolbar: React.FC<ShotHoverToolbarProps> = ({
         anchorEl={moreButton}
         open={menuOpen}
         onClose={closeMenu}
-        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-        transformOrigin={{ vertical: "top", horizontal: "right" }}
-        slotProps={{
-          list: {
-            "aria-label": t("screens4_17.storyboard.shotHoverToolbar.actions")
-          }
-        }}
+        placement="bottom-right"
+        aria-label={t("screens4_17.storyboard.shotHoverToolbar.actions")}
       >
         {onEditMenu && (
           <MenuItemPrimitive
@@ -371,14 +344,15 @@ export const ShotHoverToolbar: React.FC<ShotHoverToolbarProps> = ({
       aria-label={t("screens4_17.storyboard.shotHoverToolbar.actions")}
       align="center"
       gap={SPACING.xs}
-      sx={{ flexShrink: 0 }}
+      className="nt-shot-hover-inline-group"
     >
       {content}
     </FlexRow>
   ) : (
     <FloatingToolbar
       {...rowProps}
-      sx={menuOpen || sendOpen || pinned ? pinnedRowSx : rowSx}
+      className="nt-shot-hover-toolbar"
+      data-pinned={menuOpen || sendOpen || pinned ? "true" : undefined}
     >
       {content}
     </FloatingToolbar>

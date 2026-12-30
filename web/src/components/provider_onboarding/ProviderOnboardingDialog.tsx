@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import { useShallow } from "zustand/react/shallow";
 import { LockOutlinedIcon } from "@nodetool-ai/ui/icons";
-import { Button, Caption, Dialog, FlexColumn, FlexRow, Text, BORDER_RADIUS, SPACING } from "../ui_primitives";
+import { Caption, Dialog, EditorButton, FlexColumn, FlexRow, Text, BORDER_RADIUS, SPACING } from "../ui_primitives";
 import { useSecrets } from "../../hooks/useSecrets";
 import { useProviders } from "../../hooks/useProviders";
 import useProviderOnboardingStore, {
@@ -106,8 +106,8 @@ const ProviderListActions: React.FC<ProviderListActionsProps> = ({
   const { t } = useTranslation();
   return (
     <>
-      <Button variant="text" color="inherit" onClick={onOpenSettings} className="nt-web-provider-onboarding-dialog-99b84c-sx-1">{t("batch2_7.providerOnboarding.allProviders")}</Button>
-      <Button variant="contained" onClick={onDone}>{t("batch2_7.providerOnboarding.done")}</Button>
+      <EditorButton variant="text" color="inherit" onClick={onOpenSettings} className="nt-web-provider-onboarding-dialog-99b84c-sx-1">{t("batch2_7.providerOnboarding.allProviders")}</EditorButton>
+      <EditorButton variant="contained" onClick={onDone}>{t("batch2_7.providerOnboarding.done")}</EditorButton>
     </>
   );
 };
@@ -223,9 +223,9 @@ const OpenProviderOnboardingDialog: React.FC = () => {
         title={t("batch2_7.providerOnboarding.addExtensionTitle")}
         actions={
           <>
-            <Button variant="text" color="inherit" onClick={handleBack} className="nt-web-provider-onboarding-dialog-99b84c-sx-1">{t("i18n-next118.providerOnboarding.back")}</Button>
-            <Button variant="text" color="inherit" onClick={handleOpenExtensionSettings}>{t("batch2_7.providerOnboarding.setUpInSettings")}</Button>
-            <Button variant="contained" onClick={dismiss}>{t("batch2_7.providerOnboarding.done")}</Button>
+            <EditorButton variant="text" color="inherit" onClick={handleBack} className="nt-web-provider-onboarding-dialog-99b84c-sx-1">{t("i18n-next118.providerOnboarding.back")}</EditorButton>
+            <EditorButton variant="text" color="inherit" onClick={handleOpenExtensionSettings}>{t("batch2_7.providerOnboarding.setUpInSettings")}</EditorButton>
+            <EditorButton variant="contained" onClick={dismiss}>{t("batch2_7.providerOnboarding.done")}</EditorButton>
           </>
         }
       >

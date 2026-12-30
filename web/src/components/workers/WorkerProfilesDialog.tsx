@@ -1,7 +1,6 @@
 import React, { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
-  Button,
   FlexColumn,
   FlexRow,
   Card,
@@ -367,24 +366,24 @@ const WorkerProfilesDialog: React.FC<WorkerProfilesDialogProps> = ({
       fullWidth
       actions={
         <>
-          <Button variant="text" color="inherit" onClick={onClose}>
+          <EditorButton variant="text" color="inherit" onClick={onClose}>
             {t("screens4_8.workers.common.close")}
-          </Button>
-          <Button
+          </EditorButton>
+          <EditorButton
             variant={onStart ? "outlined" : "contained"}
             onClick={() => void handleCreate(false)}
             disabled={!canCreate}
           >
             {t("screens4_8.workers.profiles.create")}
-          </Button>
+          </EditorButton>
           {onStart && (
-            <Button
+            <EditorButton
               variant="contained"
               onClick={() => void handleCreate(true)}
               disabled={!canStart}
             >
               {t("screens4_8.workers.profiles.createAndStart")}
-            </Button>
+            </EditorButton>
           )}
         </>
       }

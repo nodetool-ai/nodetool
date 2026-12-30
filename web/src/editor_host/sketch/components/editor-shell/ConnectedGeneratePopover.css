@@ -6,4 +6,8 @@
   .nt-web-connected-generate-popover-8ccd4a-sx-2 {
     align-self: flex-end;
   }
+
+  .nt-web-connected-generate-popover-paper {
+    width: 340px;
+  }
 }

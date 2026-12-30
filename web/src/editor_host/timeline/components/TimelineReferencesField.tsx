@@ -22,7 +22,6 @@ import {
   ResponsiveImage,
   ToolbarIconButton,
   TruncatedText,
-  BORDER_RADIUS,
   SPACING
 } from "../../../components/ui_primitives";
 import "./TimelineReferencesField.css";
@@ -45,25 +44,6 @@ interface TimelineReferencesFieldProps {
   disabled?: boolean;
 }
 
-const thumbSx = {
-  position: "relative",
-  width: "6.5rem",
-  flex: "0 0 auto",
-  overflow: "hidden",
-  borderRadius: BORDER_RADIUS.lg,
-  border: "1px solid",
-  borderColor: "divider",
-  bgcolor: "background.paper"
-} as const;
-
-const removeSx = {
-  position: "absolute",
-  top: 0,
-  right: 0,
-  bgcolor: "background.paper",
-  borderRadius: BORDER_RADIUS.circle
-} as const;
-
 const ImageThumb: React.FC<{
   assetId: string;
   caption: string;
@@ -71,7 +51,7 @@ const ImageThumb: React.FC<{
 }> = ({ assetId, caption, onRemove }) => {
   const { t } = useTranslation();
   return (
-    <Box sx={thumbSx} data-testid="timeline-reference-image">
+    <Box className="nt-timeline-ref-thumb" data-testid="timeline-reference-image">
       <ResponsiveImage
         locator={{ asset_id: assetId }}
         preferThumbnail
@@ -83,7 +63,7 @@ const ImageThumb: React.FC<{
         {caption}
       </TruncatedText>
       {onRemove && (
-        <Box sx={removeSx}>
+        <Box className="nt-timeline-ref-remove">
           <ToolbarIconButton
             icon={<CloseIcon fontSize="inherit" />}
             tooltip={t("i18n-next65.timeline.references.remove", {

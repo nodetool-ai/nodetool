@@ -1,9 +1,7 @@
-/** @jsxImportSource @emotion/react */
 import { useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { PersonAddAltIcon as PersonAddIcon, DeleteOutlineIcon, MicNoneIcon, TuneIcon } from "@nodetool-ai/ui/icons";
-import { Box, FlexColumn, FlexRow, Caption, Chip, SelectField, TextInput, TruncatedText, EditorButton, ToolbarIconButton, EmptyState, SPACING, MOTION, TYPOGRAPHY } from "../../components/ui_primitives";
+import { Box, FlexColumn, FlexRow, Caption, Chip, SelectField, TextInput, TruncatedText, EditorButton, ToolbarIconButton, EmptyState, SPACING } from "../../components/ui_primitives";
 import TTSModelSelect from "../../components/properties/TTSModelSelect";
 import type { TTSModelValue } from "../../stores/ApiTypes";
 import { useInStudio } from "../../studio/StudioContext";
@@ -48,31 +46,14 @@ const modelValueToVoice = (value: TTSModelValue): VoiceBinding => ({
 /** Portrait size on a cast card. */
 const CARD_AVATAR_PX = 52;
 
-/** The name reads as the card's heading until it is hovered or focused. */
-const quietNameField = {
-  '& [data-nt-part="field"]': {
-    backgroundColor: "transparent",
-    transition: MOTION.background
-  },
-  '& [data-nt-part="field"]::after': {
-    borderColor: "transparent",
-    transition: MOTION.border
-  },
-  '& [data-nt-part="field"]:not(.nt-text-field--disabled):hover::after': {
-    borderColor: "divider"
-  },
-  '& [data-nt-part="field"]:not(.nt-text-field--disabled):focus-within::after': {
-    borderColor: "primary.main"
-  },
-  "& .nt-text-field-input": {
-    ...TYPOGRAPHY.sans.title,
-    paddingLeft: SPACING.xs
-  },
-  "& .nt-text-field-input:disabled": {
-    WebkitTextFillColor: "inherit",
-    color: "text.primary"
-  }
-} as const;
+const SPEAKER_COLORS = [
+  "var(--nt-color-primary)",
+  "var(--nt-color-secondary)",
+  "var(--nt-color-success)",
+  "var(--nt-color-warning)",
+  "var(--nt-color-info)",
+  "var(--nt-color-error)"
+] as const;
 
 const SpeakerCard = ({
   scriptId,
@@ -125,7 +106,8 @@ const SpeakerCard = ({
     <FlexColumn
       gap={SPACING.md}
       fullWidth
-      sx={{ borderColor: expanded ? "action.selected" : "divider" }} className="nt-web-script-cast-panel-0ac9be-sx-1"
+      data-expanded={expanded ? "true" : undefined}
+      className="nt-web-script-cast-panel-0ac9be-sx-1"
     >
       <FlexRow align="center" gap={SPACING.lg} fullWidth>
         <ScriptSpeakerAvatar speaker={speaker} size={CARD_AVATAR_PX} />
@@ -142,7 +124,7 @@ const SpeakerCard = ({
               fullWidth
               appearance="quiet"
               disabled={readOnly}
-              sx={quietNameField}
+              className="nt-web-script-cast-panel-quiet-name"
             />
             {linkedEntity && (
               <Chip
@@ -160,7 +142,8 @@ const SpeakerCard = ({
             className="nt-web-script-cast-panel-0ac9be-sx-4"
           >
             <MicNoneIcon
-              sx={{ color: speaker.voice ? "info.main" : "text.disabled" }} className="nt-web-script-cast-panel-0ac9be-sx-5"
+              data-has-voice={speaker.voice ? "true" : undefined}
+              className="nt-web-script-cast-panel-0ac9be-sx-5"
             />
             <TruncatedText
               title={speaker.voice?.model}
@@ -184,7 +167,7 @@ const SpeakerCard = ({
             )}
             onClick={() => setExpanded((open) => !open)}
             icon={<TuneIcon fontSize="small" />}
-            sx={expanded ? { color: "primary.main" } : undefined}
+            className={expanded ? "nt-web-script-cast-panel-tune-expanded" : undefined}
           />
         )}
       </FlexRow>
@@ -244,7 +227,6 @@ const ScriptCastPanel = ({
   // until it lands, as the lines do.
   const writing = useScriptWriting(scriptId);
   const readOnly = readOnlyProp || writing;
-  const theme = useTheme();
   const addSpeaker = useScriptStore((s) => s.addSpeaker);
   // Studio hands a new speaker a curated voice, so the beginner shell never
   // starts a cast on an unset picker.
@@ -256,20 +238,13 @@ const ScriptCastPanel = ({
       name: t("i18n-next62.scriptCastPanel.speakerDefaultName", {
         count: cast.length + 1
       }),
-      color: [
-        theme.vars.palette.primary.main,
-        theme.vars.palette.secondary.main,
-        theme.vars.palette.success.main,
-        theme.vars.palette.warning.main,
-        theme.vars.palette.info.main,
-        theme.vars.palette.error.main
-      ][cast.length % 6],
+      color: SPEAKER_COLORS[cast.length % SPEAKER_COLORS.length],
       voice:
         inStudio && STUDIO_VOICE
           ? modelValueToVoice(STUDIO_VOICE)
           : null
     });
-  }, [addSpeaker, scriptId, cast.length, theme, inStudio, t]);
+  }, [addSpeaker, scriptId, cast.length, inStudio, t]);
 
   return (
     <FlexColumn

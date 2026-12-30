@@ -45,8 +45,7 @@ import type {
   ShotModelRef
 } from "@nodetool-ai/protocol";
 import { AddOutlinedIcon as AddIcon, SearchOutlinedIcon, TuneIcon, AutoAwesomeIcon, SlideshowIcon, PlayCircleOutlineIcon, NotesOutlinedIcon, MovieOutlinedIcon, ArrowDropDownIcon, DeleteOutlinedIcon, DescriptionOutlinedIcon, ImageOutlinedIcon, StopOutlinedIcon, ViewModuleOutlinedIcon, ViewAgendaOutlinedIcon, ViewTimelineOutlinedIcon } from "@nodetool-ai/ui/icons";
-import { useMediaQuery } from "@mui/material";
-import { useTheme } from "@mui/material/styles";
+import { useBreakpointDown } from "@nodetool-ai/ui";
 
 import { ASPECT_OPTIONS } from "./aspectOptions";
 import {
@@ -54,7 +53,6 @@ import {
   STILL_MODEL_TASKS,
   clipTaskForShot,
   imageValue,
-  modelFieldSx,
   videoValue
 } from "./shotRenderModels";
 import RenderCostSummary from "./RenderCostSummary";
@@ -93,10 +91,8 @@ import {
   ToolbarIconButton,
   Tooltip,
   UndoRedoButtons,
-  BORDER_RADIUS,
   SPACING,
   SPACING_PX,
-  Z_INDEX,
   type DocumentBarRender,
   type DocumentBarSlots,
   type SaveStatusValue,
@@ -181,7 +177,7 @@ import StoryboardSlideshow from "./StoryboardSlideshow";
 import ShotEditPanel from "./ShotEditPanel";
 import OneTakePanel from "./OneTakePanel";
 const SceneClipDialog = React.lazy(() => import("./SceneClipDialog"));
-import { ShotInsertPoint, SHOT_INSERT_POINT_CLASS } from "@nodetool-ai/storyboard-editor";
+import { ShotInsertPoint } from "@nodetool-ai/storyboard-editor";
 import { searchSceneGroups } from "./shotSearch";
 import { useGlobalCombo } from "../../stores/KeyPressedStore";
 import StoryboardEntitiesField from "./StoryboardEntitiesField";
@@ -200,6 +196,8 @@ import {
 } from "../../stores/lastModelStore";
 import { countOwnedClips } from "../../lib/assembledSequenceMerge";
 import "./StoryboardBoard.css";
+
+const FORM_STACK_BELOW = 860;
 
 // The preview mounts the timeline compositor; keep it out of the board bundle.
 const LazyStoryboardPreview = React.lazy(() => import("./StoryboardPreview"));
@@ -259,78 +257,11 @@ const SHOT_COUNT_OPTIONS = [3, 4, 5, 6, 8, 10, 12];
 /** Auto-expand the shot search bar once a board reaches this many shots. */
 const SEARCH_AUTO_EXPAND_THRESHOLD = 12;
 
-/** Minimum responsive card width: 3–4 cards on desktop, 3 at 1280px, 1 on phones. */
-const RESPONSIVE_CARD_WIDTH = "34ch";
-
-const FORM_STACK_BELOW = 860;
-
-const settingsRailSx = {
-  [`@media (min-width: ${FORM_STACK_BELOW + 1}px)`]: {
-    paddingLeft: SPACING.xl,
-    borderLeft: "1px solid",
-    borderColor: "divider"
-  }
-} as const;
-
-/**
- * Responsive shot grid across every viewport width without a manual size slider.
- */
-const shotGridSx = {
-  display: "grid",
-  gridTemplateColumns: `repeat(auto-fill, minmax(min(100%, ${RESPONSIVE_CARD_WIDTH}), 1fr))`,
-  gap: SPACING.xl,
-  alignItems: "start"
-} as const;
-
-const addShotCardSx = {
-  width: "100%",
-  aspectRatio: "16 / 9",
-  minHeight: "10rem",
-  display: "flex",
-  flexDirection: "column",
-  alignItems: "center",
-  justifyContent: "center",
-  gap: SPACING.xs,
-  p: SPACING.lg,
-  borderRadius: BORDER_RADIUS.lg,
-  border: "1px dashed",
-  borderColor: "divider",
-  bgcolor: "transparent",
-  color: "text.secondary",
-  cursor: "pointer",
-  font: "inherit",
-  "--nt-icon-size": "var(--nt-space-xxl)",
-  "&:hover": {
-    borderColor: "primary.main",
-    color: "text.primary",
-    bgcolor: "action.hover"
-  },
-  "&:focus-visible": {
-    outline: "2px solid",
-    outlineColor: "primary.main",
-    outlineOffset: "2px"
-  }
-} as const;
-
-/** The editor's overlay: the board's whole area, above the board. */
-const editOverlaySx = {
-  position: "absolute",
-  inset: 0,
-  zIndex: Z_INDEX.overlay,
-  bgcolor: "background.default"
-} as const;
-
 /**
  * One card's cell. It hosts the trailing insert point, which is revealed by
  * hover or by a keyboard focus landing anywhere inside the cell.
  */
 const NO_SCENE_CLIPS: readonly SceneClipDirection[] = [];
-
-const shotSlotSx = {
-  position: "relative",
-  [`&:hover .${SHOT_INSERT_POINT_CLASS}`]: { opacity: 1 },
-  [`&:focus-within .${SHOT_INSERT_POINT_CLASS}`]: { opacity: 1 }
-} as const;
 
 /**
  * Display caption (`Shot N`) and search caption (`Scene N | Shot N`) for every
@@ -460,7 +391,7 @@ const RenderBatchButton: React.FC<RenderBatchButtonProps> = ({
       {/* A disabled button swallows pointer events, so the tooltip needs a host. */}
       <FlexRow
         component="span"
-        sx={fullWidth ? { flex: 1, minWidth: 0 } : undefined}
+        className={fullWidth ? "nt-storyboard-batch-button-full" : undefined}
       >
         <EditorButton
           variant={highlighted ? "contained" : "outlined"}
@@ -521,8 +452,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
   useStoryboardShotFocus(boardId);
 
   const inStudio = useInStudio();
-  const theme = useTheme();
-  const compactToolbar = useMediaQuery(theme.breakpoints.down("sm"));
+  const compactToolbar = useBreakpointDown("sm");
   const setTitle = useStoryboardStore((state) => state.setTitle);
   const setBrief = useStoryboardStore((state) => state.setBrief);
   const setStyle = useStoryboardStore((state) => state.setStyle);
@@ -1839,8 +1769,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
         anchorEl={renderCaret}
         open={renderMenuOpen}
         onClose={closeRenderMenu}
-        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-        transformOrigin={{ vertical: "top", horizontal: "right" }}
+        placement="bottom-right"
       >
         <MenuItemPrimitive
           label={t("screens4_20.storyboardBoard.renderStills")}
@@ -2084,14 +2013,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                 onClick={toggleSettings}
                 aria-expanded={settingsVisible}
                 aria-controls={settingsPanelId}
-                sx={
-                  settingsVisible
-                    ? undefined
-                    : {
-                        color: "text.secondary",
-                        "&:hover": { color: "text.primary" }
-                      }
-                }
+                className={settingsVisible ? undefined : "nt-storyboard-quiet-button"}
               >
                 {briefAndStyleLabel}
               </EditorButton>
@@ -2135,20 +2057,10 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
       >
         <FlexColumn
           gap={cutTimelineMode ? 0 : SPACING.lg}
-          sx={
+          className={
             cutTimelineMode
-              ? {
-                  height: "100%",
-                  minHeight: 0,
-                  p: 0
-                }
-              : {
-                  p: SPACING.xl,
-                  "@media (max-width: 600px)": {
-                    p: SPACING.md,
-                    gap: SPACING.md
-                  }
-                }
+              ? "nt-storyboard-content nt-storyboard-content--cut"
+              : "nt-storyboard-content"
           }
         >
           {/* The header reads top to bottom as the board, then the work on
@@ -2176,14 +2088,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                     onClick={toggleSettings}
                     aria-expanded={settingsVisible}
                     aria-controls={settingsPanelId}
-                    sx={
-                      settingsVisible
-                        ? undefined
-                        : {
-                            color: "text.secondary",
-                            "&:hover": { color: "text.primary" }
-                          }
-                    }
+                    className={settingsVisible ? undefined : "nt-storyboard-quiet-button"}
                   >
                     {briefAndStyleLabel}
                   </EditorButton>
@@ -2388,11 +2293,11 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                       </FormField>
                     </FormSection>
 
-                    <FormSection label={t("screens4_20.storyboardBoard.direction")} sx={settingsRailSx}>
+                    <FormSection label={t("screens4_20.storyboardBoard.direction")} className="nt-storyboard-settings-rail">
                       {/* The Studio shell pins the director model — a beginner
                           picks what the film looks like, not which LLM writes it. */}
                       {!inStudio && (
-                        <FormField label={t("screens4_20.storyboardBoard.screenplayModel")} sx={modelFieldSx}>
+                        <FormField label={t("screens4_20.storyboardBoard.screenplayModel")} className="nt-storyboard-model-field">
                           <LanguageModelSelect
                             value={directorModel?.id ?? ""}
                             onChange={(value) =>
@@ -2492,7 +2397,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
               <Caption color="secondary">
                 {t("screens4_20.storyboardBoard.stillBatchModelHelp")}
               </Caption>
-              <FormField label={t("screens4_20.storyboardBoard.stillModel")} sx={modelFieldSx}>
+              <FormField label={t("screens4_20.storyboardBoard.stillModel")} className="nt-storyboard-model-field">
                 <ImageModelSelect
                   value={stillSelection?.id ?? ""}
                   provider={stillSelection?.provider}
@@ -2590,7 +2495,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                 sceneClipBatch.blocked.length > 0) && (
                 <FormField
                   label={t("sceneClipBracket.sceneModel")}
-                  sx={modelFieldSx}
+                  className="nt-storyboard-model-field"
                 >
                   <VideoModelSelect
                     value={sceneModelSelection?.id ?? ""}
@@ -2604,7 +2509,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                 <FormField
                   key={task}
                   label={CLIP_TASK_LABELS[task]}
-                  sx={modelFieldSx}
+                  className="nt-storyboard-model-field"
                 >
                   <VideoModelSelect
                     value={clipSelections[task]?.id ?? ""}
@@ -2712,16 +2617,8 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
 
           {previewOpen && (
             <Box
-              sx={
-                cutTimelineMode
-                  ? {
-                      flex: 1,
-                      minHeight: 0,
-                      display: "flex",
-                      flexDirection: "column",
-                      overflow: "hidden"
-                    }
-                  : undefined
+              className={
+                cutTimelineMode ? "nt-storyboard-preview-cut-wrap" : undefined
               }
             >
               <React.Suspense
@@ -2916,7 +2813,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
               <Caption color="primary">
                 {t("screens4_20.storyboardBoard.directorWriting")}
               </Caption>
-              <Box sx={shotGridSx}>
+              <Box className="nt-storyboard-shot-grid">
                 {Array.from({ length: shotCount }).map((_, i) => (
                   <Card key={i} variant="outlined" padding="none">
                     <Skeleton
@@ -2972,12 +2869,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                         key={group.sceneId ?? "unscened"}
                         role="group"
                         aria-label={t("screens4_20.storyboardBoard.sceneGroupLabel", { number: group.number })}
-                        sx={{
-                          ...shotGridSx,
-                          position: "relative",
-                          minWidth: 0,
-                          width: "100%"
-                        }}
+                        className="nt-storyboard-shot-grid nt-storyboard-scene-grid"
                       >
                         <SceneHeader
                           number={group.number}
@@ -3019,7 +2911,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                             <Box
                               key={shot.id}
                               data-bracket-shot-id={shot.id}
-                              sx={shotSlotSx}
+                              className="nt-storyboard-shot-slot"
                             >
                               <ShotCard
                                 boardId={boardId}
@@ -3082,7 +2974,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
                             type="button"
                             data-testid="add-shot-card"
                             onClick={handleAddShot}
-                            sx={addShotCardSx}
+                            className="nt-storyboard-add-shot-card"
                           >
                             <AddIcon />
                             <Text size="small" color="inherit">
@@ -3127,7 +3019,7 @@ const StoryboardBoardInner: React.FC<StoryboardBoardProps> = ({
         </FlexColumn>
       </ScrollArea>
       {editing && (
-        <Box sx={editOverlaySx}>
+        <Box className="nt-storyboard-edit-overlay">
           <ShotEditPanel
             boardId={boardId}
             shotId={editing.shotId}

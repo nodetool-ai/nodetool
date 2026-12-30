@@ -1,7 +1,9 @@
 #!/usr/bin/env node
 /**
- * AST codemod for migrating `@emotion/react` `css({ ... })`,
- * `(theme) => css({ ... })`, and inline `css={css({ ... })}` styles in
+ * AST codemod for migrating `@emotion/react` `css({ ... })`, `css\`...\``,
+ * `keyframes(...)` / `keyframes\`...\``, `(theme) => css({ ... })`,
+ * boolean multi-arg `(theme, flag) => css({ ... })`, inline `css={css({ ... })}` /
+ * `css={{ ... }}` styles, and dead `@jsxImportSource @emotion/react` pragmas in
  * `web/src/**` (and editor packages) into co-located `@layer nt.editors` CSS
  * stylesheets using canonical `--nt-*` design tokens.
  *
@@ -29,13 +31,19 @@ import {
   slash
 } from "./lib/editor-ast.mjs";
 import {
+  LEGACY_CSS_VAR_TO_NT,
+  RAW_COLOR_TO_NT,
+  TYPOGRAPHY_SPECS,
   buildClassNameMergeEdit,
   buildCssImportEdit,
   buildDeterministicClassName,
-  extractObjectToCssTree,
+  camelToKebab,
+  emitLayeredCssRules,
+  extractNumericLiteral,
   loadCanonicalNtVars,
-  mergeCssFileContent,
+  propertyKey,
   removeUnusedImports,
+  resolveCssValueNode,
   unwrapExpr
 } from "./migrate-sx.mjs";
 
@@ -56,6 +64,175 @@ const THEME_IMPORT_MODULES = new Set([
   "@nodetool-ai/ui/legacy",
   "@nodetool-ai/ui-mui-compat"
 ]);
+
+const BREAKPOINT_VALUES = {
+  xs: 0,
+  sm: 600,
+  md: 900,
+  lg: 1200,
+  xl: 1536
+};
+const BREAKPOINT_ORDER = ["xs", "sm", "md", "lg", "xl"];
+
+/**
+ * Extended MUI / NodeTool palette paths mapped strictly to canonical `--nt-*`
+ * variables defined in `packages/ui/src/tokens.css`. Every emitted `--nt-*`
+ * variable is verified against `validNtVars` at resolution time.
+ */
+const EXTENDED_PALETTE_PATH_TO_VAR = new Map([
+  ["grey[0]", "var(--nt-color-text)"],
+  ["grey[50]", "var(--nt-color-text)"],
+  ["grey[100]", "var(--nt-color-text)"],
+  ["grey[200]", "var(--nt-color-text)"],
+  ["grey[300]", "var(--nt-color-text-secondary)"],
+  ["grey[400]", "var(--nt-color-text-secondary)"],
+  ["grey[500]", "var(--nt-color-text-disabled)"],
+  ["grey[600]", "var(--nt-color-scroll-hover)"],
+  ["grey[700]", "var(--nt-color-scroll-thumb)"],
+  ["grey[800]", "var(--nt-color-surface-overlay)"],
+  ["grey[900]", "var(--nt-color-bg)"],
+  ["grey[1000]", "var(--nt-color-bg)"],
+  ["c_node_bg", "var(--nt-color-surface)"],
+  ["c_node_header_bg", "var(--nt-color-surface)"],
+  ["c_node_bg_group", "var(--nt-color-surface-overlay)"],
+  ["c_node_header_bg_group", "var(--nt-color-surface-overlay)"],
+  ["c_gray1", "var(--nt-color-surface-overlay)"],
+  ["c_gray2", "var(--nt-color-scroll-thumb)"],
+  ["c_gray3", "var(--nt-color-scroll-hover)"],
+  ["c_gray4", "var(--nt-color-text-disabled)"],
+  ["c_gray5", "var(--nt-color-text-secondary)"],
+  ["c_gray6", "var(--nt-color-text-secondary)"],
+  ["c_white", "var(--nt-color-text)"],
+  ["c_brightest", "var(--nt-color-text)"],
+  ["c_black", "var(--nt-color-bg)"],
+  ["c_app_header", "var(--nt-color-bg)"],
+  ["primary.light", "var(--nt-color-primary)"],
+  ["primary.dark", "var(--nt-color-primary)"],
+  ["c_hl2", "var(--nt-color-primary)"],
+  ["secondary.light", "var(--nt-color-secondary)"],
+  ["secondary.dark", "var(--nt-color-secondary)"],
+  ["secondary.contrastText", "var(--nt-color-primary-contrast)"],
+  ["error.light", "var(--nt-color-error)"],
+  ["error.dark", "var(--nt-color-error)"],
+  ["error.contrastText", "var(--nt-color-primary-contrast)"],
+  ["warning.light", "var(--nt-color-warning)"],
+  ["warning.dark", "var(--nt-color-warning)"],
+  ["warning.contrastText", "var(--nt-color-primary-contrast)"],
+  ["info.light", "var(--nt-color-info)"],
+  ["info.dark", "var(--nt-color-info)"],
+  ["info.contrastText", "var(--nt-color-primary-contrast)"],
+  ["success.light", "var(--nt-color-success)"],
+  ["success.dark", "var(--nt-color-success)"],
+  ["success.contrastText", "var(--nt-color-primary-contrast)"]
+]);
+
+const EXTENDED_THEME_PROP_TO_VAR = new Map([
+  ["vars.fontFamily1", "var(--nt-font-sans)"],
+  ["vars.fontFamily2", "var(--nt-font-mono)"],
+  ["zIndex.drawer", "var(--nt-z-overlay)"],
+  ["zIndex.floatingPanel", "var(--nt-z-overlay)"],
+  ["zIndex.modal", "var(--nt-z-modal)"],
+  ["zIndex.tooltip", "var(--nt-z-tooltip)"],
+  ["zIndex.snackbar", "var(--nt-z-toast)"],
+  ["zIndex.appBar", "var(--nt-z-sticky)"],
+  ["shadows[0]", "none"],
+  ["shadows[1]", "var(--nt-shadow-sm)"],
+  ["shadows[2]", "var(--nt-shadow-sm)"],
+  ["shadows[3]", "var(--nt-shadow-md)"],
+  ["shadows[4]", "var(--nt-shadow-md)"],
+  ["shadows[5]", "var(--nt-shadow-md)"],
+  ["shadows[6]", "var(--nt-shadow-md)"],
+  ["shadows[7]", "var(--nt-shadow-lg)"],
+  ["shadows[8]", "var(--nt-shadow-lg)"],
+  ["shadows[9]", "var(--nt-shadow-lg)"],
+  ["shadows[10]", "var(--nt-shadow-lg)"],
+  ["shadows[11]", "var(--nt-shadow-lg)"],
+  ["shadows[12]", "var(--nt-shadow-lg)"],
+  ["shadows[13]", "var(--nt-shadow-xl)"],
+  ["shadows[14]", "var(--nt-shadow-xl)"],
+  ["shadows[15]", "var(--nt-shadow-xl)"],
+  ["shadows[16]", "var(--nt-shadow-xl)"],
+  ["shadows[17]", "var(--nt-shadow-xl)"],
+  ["shadows[18]", "var(--nt-shadow-xl)"],
+  ["shadows[19]", "var(--nt-shadow-xl)"],
+  ["shadows[20]", "var(--nt-shadow-xl)"],
+  ["shadows[21]", "var(--nt-shadow-xl)"],
+  ["shadows[22]", "var(--nt-shadow-xl)"],
+  ["shadows[23]", "var(--nt-shadow-xl)"],
+  ["shadows[24]", "var(--nt-shadow-xl)"],
+  ["breakpoints.values.xs", "0px"],
+  ["breakpoints.values.sm", "600px"],
+  ["breakpoints.values.md", "900px"],
+  ["breakpoints.values.lg", "1200px"],
+  ["breakpoints.values.xl", "1536px"]
+]);
+
+const EXTENDED_LEGACY_CSS_VAR_TO_NT = new Map([
+  ["--palette-grey-0", "--nt-color-text"],
+  ["--palette-grey-50", "--nt-color-text"],
+  ["--palette-grey-100", "--nt-color-text"],
+  ["--palette-grey-200", "--nt-color-text"],
+  ["--palette-grey-300", "--nt-color-text-secondary"],
+  ["--palette-grey-400", "--nt-color-text-secondary"],
+  ["--palette-grey-500", "--nt-color-text-disabled"],
+  ["--palette-grey-600", "--nt-color-scroll-hover"],
+  ["--palette-grey-700", "--nt-color-scroll-thumb"],
+  ["--palette-grey-800", "--nt-color-surface-overlay"],
+  ["--palette-grey-900", "--nt-color-bg"],
+  ["--zIndexFab", "--nt-z-overlay"]
+]);
+
+const CSS_SPACING_PROPS = new Set([
+  "padding", "padding-top", "padding-right", "padding-bottom", "padding-left",
+  "padding-inline", "padding-block", "padding-inline-start", "padding-inline-end",
+  "padding-block-start", "padding-block-end",
+  "margin", "margin-top", "margin-right", "margin-bottom", "margin-left",
+  "margin-inline", "margin-block", "margin-inline-start", "margin-inline-end",
+  "margin-block-start", "margin-block-end",
+  "gap", "row-gap", "column-gap", "grid-gap", "grid-row-gap", "grid-column-gap"
+]);
+
+const CSS_RADIUS_PROPS = new Set([
+  "border-radius",
+  "border-top-left-radius", "border-top-right-radius",
+  "border-bottom-left-radius", "border-bottom-right-radius",
+  "border-start-start-radius", "border-start-end-radius",
+  "border-end-start-radius", "border-end-end-radius"
+]);
+
+const SPACING_PX_TO_VAR = new Map([
+  [0, "0"],
+  [2, "var(--nt-space-micro)"],
+  [4, "var(--nt-space-xs)"],
+  [6, "var(--nt-space-sm)"],
+  [8, "var(--nt-space-md)"],
+  [12, "var(--nt-space-lg)"],
+  [16, "var(--nt-space-xl)"],
+  [24, "var(--nt-space-xxl)"],
+  [32, "var(--nt-space-xxxl)"]
+]);
+
+const RADIUS_PX_TO_VAR = new Map([
+  [0, "0"],
+  [2, "var(--nt-radius-xs)"],
+  [4, "var(--nt-radius-sm)"],
+  [6, "var(--nt-radius-md)"],
+  [8, "var(--nt-radius-lg)"],
+  [12, "var(--nt-radius-xl)"],
+  [16, "var(--nt-radius-xxl)"],
+  [20, "var(--nt-radius-dialog)"],
+  [9999, "var(--nt-radius-pill)"]
+]);
+
+const FONT_SIZE_PX_TO_VAR = new Map([
+  [11, "var(--nt-font-size-caption)"],
+  [13, "var(--nt-font-size-label)"],
+  [15, "var(--nt-font-size-body)"],
+  [18, "var(--nt-font-size-title)"],
+  [22, "var(--nt-font-size-display)"]
+]);
+
+const MUI_BREAKPOINT_KEYS = new Set(["xs", "sm", "md", "lg", "xl"]);
 
 function hasExportModifier(node) {
   return Boolean(node.modifiers?.some((m) => m.kind === ts.SyntaxKind.ExportKeyword));
@@ -109,44 +286,944 @@ function collectEmotionImportInfo(sf) {
   return { cssLocalName, keyframesLocalName, themeLocals, useThemeLocals, useMemoLocals };
 }
 
-function collectKeyframesVariables(sf, keyframesLocalName) {
-  const kfNames = new Set();
-  if (!keyframesLocalName) { return kfNames; }
-  function visit(node) {
-    if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
-      const init = unwrapExpr(node.initializer);
-      if (init && (
-        (ts.isTaggedTemplateExpression(init) && ts.isIdentifier(init.tag) && init.tag.text === keyframesLocalName) ||
-        (ts.isCallExpression(init) && ts.isIdentifier(init.expression) && init.expression.text === keyframesLocalName)
+function getPropertyChainRoot(node) {
+  let cur = node;
+  while (ts.isPropertyAccessExpression(cur) || ts.isElementAccessExpression(cur)) {
+    cur = cur.expression;
+  }
+  return ts.isIdentifier(cur) ? cur.text : undefined;
+}
+
+function validateNtVarsInValue(value, validNtVars) {
+  for (const match of value.matchAll(/\bvar\(\s*(--[A-Za-z0-9_-]+)/g)) {
+    const varName = match[1];
+    if (!varName.startsWith("--nt-") || varName.startsWith("--nt-canvas-") || !validNtVars.has(varName)) {
+      return { ok: false, reason: `unmapped-css-var:${varName}` };
+    }
+  }
+  return { ok: true };
+}
+
+function normalizeEmotionCssStringValue(rawText, cssProp, validNtVars) {
+  let value = rawText;
+
+  value = value.replace(/\bvar\(\s*(--[A-Za-z0-9_-]+)\s*(?:,\s*([^)]+))?\)/g, (full, varName, fallback) => {
+    const mapped = LEGACY_CSS_VAR_TO_NT.get(varName) ?? EXTENDED_LEGACY_CSS_VAR_TO_NT.get(varName);
+    if (mapped && validNtVars.has(mapped)) {
+      return `var(${mapped})`;
+    }
+    if (varName.startsWith("--nt-") && !varName.startsWith("--nt-canvas-") && validNtVars.has(varName)) {
+      return fallback ? `var(${varName}, ${fallback.trim()})` : `var(${varName})`;
+    }
+    return full;
+  });
+
+  const valid = validateNtVarsInValue(value, validNtVars);
+  if (!valid.ok) { return valid; }
+
+  value = value.replace(/#[0-9a-f]{3,8}\b/gi, (hex) => {
+    const lower = hex.toLowerCase();
+    if (RAW_COLOR_TO_NT.has(lower)) { return RAW_COLOR_TO_NT.get(lower); }
+    if (lower === "#fff" || lower === "#ffffff") { return "white"; }
+    if (lower === "#000" || lower === "#000000") { return "black"; }
+    return hex;
+  });
+
+  value = value.replace(/\brgba\(\s*([^)]+)\)/gi, (full, args) => {
+    const compact = `rgba(${args.replace(/\s+/g, "")})`;
+    if (RAW_COLOR_TO_NT.has(compact)) {
+      return RAW_COLOR_TO_NT.get(compact);
+    }
+    return full;
+  });
+
+  if (CSS_SPACING_PROPS.has(cssProp)) {
+    value = value.replace(/(^|\s)(-?\d+(?:\.\d+)?)px(?=\s|$)/g, (full, lead, nStr) => {
+      const n = Number(nStr);
+      const abs = Math.abs(n);
+      if (n === 0) { return `${lead}0`; }
+      if (SPACING_PX_TO_VAR.has(abs)) {
+        const tok = SPACING_PX_TO_VAR.get(abs);
+        return `${lead}${n < 0 ? `calc(${tok} * -1)` : tok}`;
+      }
+      return full;
+    });
+  } else if (CSS_RADIUS_PROPS.has(cssProp)) {
+    if (value.trim() === "50%") {
+      value = "var(--nt-radius-circle)";
+    } else {
+      value = value.replace(/(^|\s)(\d+(?:\.\d+)?)px(?=\s|$)/g, (full, lead, nStr) => {
+        const n = Number(nStr);
+        if (RADIUS_PX_TO_VAR.has(n)) {
+          return `${lead}${RADIUS_PX_TO_VAR.get(n)}`;
+        }
+        return full;
+      });
+    }
+  } else if (cssProp === "font-size") {
+    const pxMatch = /^(\d+(?:\.\d+)?)px$/.exec(value.trim());
+    if (pxMatch) {
+      const n = Number(pxMatch[1]);
+      if (FONT_SIZE_PX_TO_VAR.has(n)) {
+        value = FONT_SIZE_PX_TO_VAR.get(n);
+      }
+    }
+  }
+
+  return { ok: true, value };
+}
+
+function cssPropForKey(key) {
+  switch (key) {
+    case "px":
+    case "paddingX":
+      return "padding-inline";
+    case "py":
+    case "paddingY":
+      return "padding-block";
+    case "mx":
+    case "marginX":
+      return "margin-inline";
+    case "my":
+    case "marginY":
+      return "margin-block";
+    case "p":
+      return "padding";
+    case "pt":
+      return "padding-top";
+    case "pb":
+      return "padding-bottom";
+    case "pl":
+      return "padding-left";
+    case "pr":
+      return "padding-right";
+    case "m":
+      return "margin";
+    case "mt":
+      return "margin-top";
+    case "mb":
+      return "margin-bottom";
+    case "ml":
+      return "margin-left";
+    case "mr":
+      return "margin-right";
+    case "bgcolor":
+    case "bgColor":
+      return "background-color";
+    default:
+      return camelToKebab(key);
+  }
+}
+
+function evaluateStaticBooleanCondition(expr, boolBindings) {
+  const unwrapped = unwrapExpr(expr);
+  if (!unwrapped || !boolBindings || boolBindings.size === 0) { return undefined; }
+  if (unwrapped.kind === ts.SyntaxKind.TrueKeyword) { return true; }
+  if (unwrapped.kind === ts.SyntaxKind.FalseKeyword) { return false; }
+  if (ts.isIdentifier(unwrapped) && boolBindings.has(unwrapped.text)) {
+    return boolBindings.get(unwrapped.text);
+  }
+  if (ts.isPrefixUnaryExpression(unwrapped) && unwrapped.operator === ts.SyntaxKind.ExclamationToken) {
+    const inner = evaluateStaticBooleanCondition(unwrapped.operand, boolBindings);
+    return inner === undefined ? undefined : !inner;
+  }
+  if (ts.isBinaryExpression(unwrapped)) {
+    const left = evaluateStaticBooleanCondition(unwrapped.left, boolBindings);
+    const right = evaluateStaticBooleanCondition(unwrapped.right, boolBindings);
+    if (left !== undefined && right !== undefined) {
+      if (unwrapped.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) { return left && right; }
+      if (unwrapped.operatorToken.kind === ts.SyntaxKind.BarBarToken) { return left || right; }
+      if (unwrapped.operatorToken.kind === ts.SyntaxKind.EqualsEqualsEqualsToken ||
+          unwrapped.operatorToken.kind === ts.SyntaxKind.EqualsEqualsToken) { return left === right; }
+      if (unwrapped.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsEqualsToken ||
+          unwrapped.operatorToken.kind === ts.SyntaxKind.ExclamationEqualsToken) { return left !== right; }
+    }
+  }
+  return undefined;
+}
+
+function resolveBreakpointArg(argNode) {
+  const arg = unwrapExpr(argNode);
+  if (!arg) { return undefined; }
+  if (ts.isStringLiteralLike(arg) && Object.hasOwn(BREAKPOINT_VALUES, arg.text)) {
+    return BREAKPOINT_VALUES[arg.text];
+  }
+  return extractNumericLiteral(arg);
+}
+
+function resolveThemeBreakpointCall(expr, sf, themeParamNames) {
+  if (!expr || themeParamNames.size === 0 || !ts.isCallExpression(expr) || !ts.isPropertyAccessExpression(expr.expression)) {
+    return undefined;
+  }
+  const rootIdent = getPropertyChainRoot(expr.expression);
+  if (!rootIdent || !themeParamNames.has(rootIdent)) { return undefined; }
+  const suffix = expr.expression.getText(sf).replace(/\?\./g, ".").slice(rootIdent.length + 1);
+  if (suffix === "breakpoints.down" && expr.arguments.length === 1) {
+    const bp = resolveBreakpointArg(expr.arguments[0]);
+    if (bp !== undefined) {
+      return `@media (max-width: ${Math.max(0, bp - 0.05)}px)`;
+    }
+  }
+  if (suffix === "breakpoints.up" && expr.arguments.length === 1) {
+    const bp = resolveBreakpointArg(expr.arguments[0]);
+    if (bp !== undefined) {
+      return `@media (min-width: ${bp}px)`;
+    }
+  }
+  if (suffix === "breakpoints.between" && expr.arguments.length === 2) {
+    const start = resolveBreakpointArg(expr.arguments[0]);
+    const end = resolveBreakpointArg(expr.arguments[1]);
+    if (start !== undefined && end !== undefined) {
+      return `@media (min-width: ${start}px) and (max-width: ${Math.max(0, end - 0.05)}px)`;
+    }
+  }
+  if (suffix === "breakpoints.only" && expr.arguments.length === 1) {
+    const arg0 = unwrapExpr(expr.arguments[0]);
+    if (arg0 && ts.isStringLiteralLike(arg0)) {
+      const idx = BREAKPOINT_ORDER.indexOf(arg0.text);
+      if (idx !== -1) {
+        if (idx === BREAKPOINT_ORDER.length - 1) {
+          return `@media (min-width: ${BREAKPOINT_VALUES[arg0.text]}px)`;
+        }
+        const nextKey = BREAKPOINT_ORDER[idx + 1];
+        return `@media (min-width: ${BREAKPOINT_VALUES[arg0.text]}px) and (max-width: ${BREAKPOINT_VALUES[nextKey] - 0.05}px)`;
+      }
+    }
+  }
+  return undefined;
+}
+
+function resolveComputedSelectorKey(nameNode, sf, themeParamNames) {
+  if (!ts.isComputedPropertyName(nameNode)) { return undefined; }
+  const expr = unwrapExpr(nameNode.expression);
+  if (!expr) { return undefined; }
+  if (ts.isStringLiteralLike(expr)) { return expr.text; }
+  return resolveThemeBreakpointCall(expr, sf, themeParamNames);
+}
+
+function resolveExtendedThemeExpr(expr, sf, themeParamNames, validNtVars) {
+  if (!expr || themeParamNames.size === 0) { return undefined; }
+  if (!ts.isPropertyAccessExpression(expr) && !ts.isElementAccessExpression(expr)) {
+    return undefined;
+  }
+  const rootIdent = getPropertyChainRoot(expr);
+  if (!rootIdent || !themeParamNames.has(rootIdent)) {
+    return undefined;
+  }
+  const full = expr.getText(sf).replace(/\?\./g, ".");
+  const suffix = full.slice(rootIdent.length + 1);
+
+  if (EXTENDED_THEME_PROP_TO_VAR.has(suffix)) {
+    const mapped = EXTENDED_THEME_PROP_TO_VAR.get(suffix);
+    const valid = validateNtVarsInValue(mapped, validNtVars);
+    return valid.ok ? { ok: true, value: mapped } : valid;
+  }
+
+  let palettePath;
+  if (suffix.startsWith("vars.palette.")) {
+    palettePath = suffix.slice("vars.palette.".length);
+  } else if (suffix.startsWith("palette.")) {
+    palettePath = suffix.slice("palette.".length);
+  }
+  if (palettePath && EXTENDED_PALETTE_PATH_TO_VAR.has(palettePath)) {
+    const mapped = EXTENDED_PALETTE_PATH_TO_VAR.get(palettePath);
+    const valid = validateNtVarsInValue(mapped, validNtVars);
+    return valid.ok ? { ok: true, value: mapped } : valid;
+  }
+  return undefined;
+}
+
+function resolveFocusRingCall(expr, shadowed) {
+  if (!ts.isCallExpression(expr) || !ts.isIdentifier(expr.expression)) { return undefined; }
+  if (expr.expression.text !== "focusRing" || shadowed.has("focusRing")) { return undefined; }
+  if (expr.arguments.length > 2) { return undefined; }
+  let offsetVal = "-2px";
+  if (expr.arguments.length === 2) {
+    const num = extractNumericLiteral(expr.arguments[1]);
+    if (num === undefined) { return undefined; }
+    offsetVal = num === 2 ? "var(--nt-focus-ring-offset)" : `${num}px`;
+  }
+  return {
+    decls: [
+      "outline: var(--nt-focus-ring);",
+      `outline-offset: ${offsetVal};`
+    ],
+    usedTokens: ["focusRing"]
+  };
+}
+
+function resolveEmotionCssValueNode(node, sf, propKey, ctx = {}) {
+  const {
+    themeParamNames = new Set(),
+    validNtVars = loadCanonicalNtVars(defaultRepoRoot),
+    keyframesMap = new Map(),
+    keyframesVars = new Set(),
+    boolBindings = new Map()
+  } = ctx;
+
+  const expr = unwrapExpr(node);
+  if (!expr) { return { ok: false, reason: "empty-expression" }; }
+  const cssProp = cssPropForKey(propKey);
+
+  // 1. Evaluate static boolean conditional expressions when `boolBindings` is active
+  if (ts.isConditionalExpression(expr) && boolBindings.size > 0) {
+    const condVal = evaluateStaticBooleanCondition(expr.condition, boolBindings);
+    if (condVal !== undefined) {
+      const branch = condVal ? expr.whenTrue : expr.whenFalse;
+      const unwrappedBranch = unwrapExpr(branch);
+      if (unwrappedBranch && (
+        unwrappedBranch.kind === ts.SyntaxKind.UndefinedKeyword ||
+        unwrappedBranch.kind === ts.SyntaxKind.NullKeyword ||
+        unwrappedBranch.kind === ts.SyntaxKind.FalseKeyword
       )) {
-        kfNames.add(node.name.text);
+        return { ok: true, omit: true, value: "" };
+      }
+      return resolveEmotionCssValueNode(branch, sf, propKey, ctx);
+    }
+  }
+
+  // 2. Keyframe identifier reference (e.g. `animationName: pulse`)
+  if (ts.isIdentifier(expr)) {
+    if (keyframesMap.has(expr.text)) {
+      const kf = keyframesMap.get(expr.text);
+      return { ok: true, value: kf.cssName, usedKeyframes: [expr.text] };
+    }
+    if (keyframesVars.has(expr.text)) {
+      return { ok: false, reason: "keyframes-reference" };
+    }
+  }
+
+  // 3. String literal with extended legacy var normalization
+  if (ts.isStringLiteralLike(expr)) {
+    return normalizeEmotionCssStringValue(expr.text, cssProp, validNtVars);
+  }
+
+  // 4. Template expression (may contain keyframes, extended theme props, or boolean conditionals)
+  if (ts.isTemplateExpression(expr)) {
+    let combined = expr.head.text;
+    const usedTokens = [];
+    const usedKeyframes = [];
+    for (const span of expr.templateSpans) {
+      const sub = resolveEmotionCssValueNode(span.expression, sf, propKey, {
+        ...ctx,
+        isMuiSx: false
+      });
+      if (!sub.ok) { return sub; }
+      combined += sub.value + span.literal.text;
+      if (sub.usedTokens) { usedTokens.push(...sub.usedTokens); }
+      if (sub.usedKeyframes) { usedKeyframes.push(...sub.usedKeyframes); }
+    }
+    const normalized = normalizeEmotionCssStringValue(combined, cssProp, validNtVars);
+    if (!normalized.ok) { return normalized; }
+    return { ok: true, value: normalized.value, usedTokens, usedKeyframes };
+  }
+
+  // 5. `getSpacingPx(cond ? SPACING.sm : SPACING.xl)` when `boolBindings` is active
+  if (boolBindings.size > 0 && ts.isCallExpression(expr) && ts.isIdentifier(expr.expression) &&
+      expr.expression.text === "getSpacingPx" && expr.arguments.length === 1) {
+    const arg0 = unwrapExpr(expr.arguments[0]);
+    if (arg0 && ts.isConditionalExpression(arg0)) {
+      const condVal = evaluateStaticBooleanCondition(arg0.condition, boolBindings);
+      if (condVal !== undefined) {
+        const chosen = condVal ? arg0.whenTrue : arg0.whenFalse;
+        const resolved = resolveEmotionCssValueNode(chosen, sf, "padding", { ...ctx, isMuiSx: false });
+        if (resolved.ok) {
+          return {
+            ok: true,
+            value: resolved.value,
+            usedTokens: ["getSpacingPx", ...(resolved.usedTokens ?? [])],
+            usedKeyframes: resolved.usedKeyframes
+          };
+        }
+      }
+    }
+  }
+
+  // 6. Extended theme palette / zIndex / shadows / breakpoints
+  const extTheme = resolveExtendedThemeExpr(expr, sf, themeParamNames, validNtVars);
+  if (extTheme) {
+    return extTheme;
+  }
+
+  // 7. Delegate to canonical `migrate-sx.mjs` value resolver
+  return resolveCssValueNode(expr, sf, propKey, {
+    ...ctx,
+    isMuiSx: false
+  });
+}
+
+function isResponsiveBreakpointObject(objExpr) {
+  if (objExpr.properties.length === 0) { return false; }
+  for (const prop of objExpr.properties) {
+    if (!ts.isPropertyAssignment(prop)) { return false; }
+    const k = propertyKey(prop.name);
+    if (!k || !MUI_BREAKPOINT_KEYS.has(k)) { return false; }
+  }
+  return true;
+}
+
+/**
+ * Enhanced object-to-CSS-tree extractor for Emotion styles supporting:
+ * - extended `theme.palette.*`, `theme.zIndex.*`, `theme.shadows[*]`, `theme.breakpoints.*`
+ * - scoped `@emotion/react` `keyframes` references
+ * - static boolean parameter evaluation (`boolBindings`) for `(theme, flag)` style functions
+ */
+function extractEmotionObjectToCssTree(objExpr, sf, ctx = {}) {
+  const {
+    shadowed = new Set(),
+    themeParamNames = new Set(),
+    boolBindings = new Map()
+  } = ctx;
+
+  const baseDecls = [];
+  const nestedBlocks = [];
+  const dynamicProps = [];
+  const skipReasons = new Set();
+  const usedTokens = new Set();
+  const usedKeyframes = new Set();
+
+  for (const prop of objExpr.properties) {
+    if (ts.isSpreadAssignment(prop)) {
+      const spreadExpr = unwrapExpr(prop.expression);
+      if (spreadExpr) {
+        // Conditional spread: `...(flag ? { ... } : { ... })` or `...(flag ? { ... } : {})`
+        if (ts.isConditionalExpression(spreadExpr) && boolBindings.size > 0) {
+          const condVal = evaluateStaticBooleanCondition(spreadExpr.condition, boolBindings);
+          if (condVal !== undefined) {
+            const branch = unwrapExpr(condVal ? spreadExpr.whenTrue : spreadExpr.whenFalse);
+            if (branch && ts.isObjectLiteralExpression(branch)) {
+              const sub = extractEmotionObjectToCssTree(branch, sf, ctx);
+              if (sub.dynamicProps.length === 0 && sub.skipReasons.size === 0) {
+                baseDecls.push(...sub.baseDecls);
+                nestedBlocks.push(...sub.nestedBlocks);
+                for (const t of sub.usedTokens) { usedTokens.add(t); }
+                for (const k of sub.usedKeyframes) { usedKeyframes.add(k); }
+                continue;
+              }
+              for (const r of sub.skipReasons) { skipReasons.add(r); }
+              dynamicProps.push(prop);
+              continue;
+            }
+          }
+        }
+        // Logical-AND spread: `...(flag && { ... })`
+        if (ts.isBinaryExpression(spreadExpr) &&
+            spreadExpr.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken &&
+            boolBindings.size > 0) {
+          const condVal = evaluateStaticBooleanCondition(spreadExpr.left, boolBindings);
+          if (condVal === false) {
+            continue;
+          }
+          if (condVal === true) {
+            const right = unwrapExpr(spreadExpr.right);
+            if (right && ts.isObjectLiteralExpression(right)) {
+              const sub = extractEmotionObjectToCssTree(right, sf, ctx);
+              if (sub.dynamicProps.length === 0 && sub.skipReasons.size === 0) {
+                baseDecls.push(...sub.baseDecls);
+                nestedBlocks.push(...sub.nestedBlocks);
+                for (const t of sub.usedTokens) { usedTokens.add(t); }
+                for (const k of sub.usedKeyframes) { usedKeyframes.add(k); }
+                continue;
+              }
+              for (const r of sub.skipReasons) { skipReasons.add(r); }
+              dynamicProps.push(prop);
+              continue;
+            }
+          }
+        }
+        // `...EYEBROW`
+        if (ts.isIdentifier(spreadExpr) && !shadowed.has(spreadExpr.text) && TYPOGRAPHY_SPECS.has(spreadExpr.text)) {
+          baseDecls.push(...TYPOGRAPHY_SPECS.get(spreadExpr.text));
+          usedTokens.add(spreadExpr.text);
+          continue;
+        }
+        // `...TYPOGRAPHY.sans.label`
+        if (ts.isPropertyAccessExpression(spreadExpr)) {
+          const rootIdent = getPropertyChainRoot(spreadExpr);
+          const raw = spreadExpr.getText(sf);
+          if (rootIdent && !shadowed.has(rootIdent) && TYPOGRAPHY_SPECS.has(raw)) {
+            baseDecls.push(...TYPOGRAPHY_SPECS.get(raw));
+            usedTokens.add(rootIdent);
+            continue;
+          }
+        }
+        // `...reducedMotion({ ... })`
+        if (ts.isCallExpression(spreadExpr) && ts.isIdentifier(spreadExpr.expression) &&
+            spreadExpr.expression.text === "reducedMotion" && !shadowed.has("reducedMotion") &&
+            spreadExpr.arguments.length === 1) {
+          const arg0 = unwrapExpr(spreadExpr.arguments[0]);
+          if (arg0 && ts.isObjectLiteralExpression(arg0)) {
+            const sub = extractEmotionObjectToCssTree(arg0, sf, ctx);
+            if (sub.dynamicProps.length === 0 && sub.skipReasons.size === 0) {
+              nestedBlocks.push({
+                selector: "@media (prefers-reduced-motion: reduce)",
+                baseDecls: sub.baseDecls,
+                nestedBlocks: sub.nestedBlocks
+              });
+              usedTokens.add("reducedMotion");
+              for (const t of sub.usedTokens) { usedTokens.add(t); }
+              for (const k of sub.usedKeyframes) { usedKeyframes.add(k); }
+              continue;
+            }
+          }
+        }
+        // `...focusRing(theme, offset?)`
+        const focusRes = resolveFocusRingCall(spreadExpr, shadowed);
+        if (focusRes) {
+          baseDecls.push(...focusRes.decls);
+          for (const t of focusRes.usedTokens) { usedTokens.add(t); }
+          continue;
+        }
+      }
+      skipReasons.add("dynamic-spread");
+      dynamicProps.push(prop);
+      continue;
+    }
+
+    if (!ts.isPropertyAssignment(prop)) {
+      skipReasons.add("non-property-assignment");
+      dynamicProps.push(prop);
+      continue;
+    }
+
+    let key = propertyKey(prop.name);
+    if (!key && ts.isComputedPropertyName(prop.name)) {
+      key = resolveComputedSelectorKey(prop.name, sf, themeParamNames);
+      if (!key) {
+        skipReasons.add("computed-property-name");
+        dynamicProps.push(prop);
+        continue;
+      }
+    }
+    if (!key) {
+      skipReasons.add("unknown-property-name");
+      dynamicProps.push(prop);
+      continue;
+    }
+
+    if (/\.Mui[A-Za-z0-9_-]*/.test(key)) {
+      skipReasons.add("mui-selector");
+      dynamicProps.push(prop);
+      continue;
+    }
+
+    let val = unwrapExpr(prop.initializer);
+    if (!val) {
+      skipReasons.add("empty-value");
+      dynamicProps.push(prop);
+      continue;
+    }
+
+    // Resolve conditional nested object: `".sec-title h2": compact ? TYPOGRAPHY.sans.body : {}`
+    if (ts.isConditionalExpression(val) && boolBindings.size > 0) {
+      const condVal = evaluateStaticBooleanCondition(val.condition, boolBindings);
+      if (condVal !== undefined) {
+        val = unwrapExpr(condVal ? val.whenTrue : val.whenFalse);
+        if (!val || val.kind === ts.SyntaxKind.UndefinedKeyword || val.kind === ts.SyntaxKind.NullKeyword) {
+          continue;
+        }
+      }
+    }
+
+    // Nested selector / at-rule object OR `TYPOGRAPHY.*` token object on a selector key
+    if (ts.isObjectLiteralExpression(val)) {
+      if (isResponsiveBreakpointObject(val)) {
+        skipReasons.add("responsive-breakpoint-object");
+        dynamicProps.push(prop);
+        continue;
+      }
+      const sub = extractEmotionObjectToCssTree(val, sf, ctx);
+      if (sub.dynamicProps.length === 0 && sub.skipReasons.size === 0) {
+        if (sub.baseDecls.length > 0 || sub.nestedBlocks.length > 0) {
+          nestedBlocks.push({
+            selector: key,
+            baseDecls: sub.baseDecls,
+            nestedBlocks: sub.nestedBlocks
+          });
+          for (const t of sub.usedTokens) { usedTokens.add(t); }
+          for (const k of sub.usedKeyframes) { usedKeyframes.add(k); }
+        }
+        continue;
+      }
+      for (const r of sub.skipReasons) { skipReasons.add(r); }
+      if (sub.skipReasons.size === 0) { skipReasons.add("nested-dynamic-rule"); }
+      dynamicProps.push(prop);
+      continue;
+    }
+
+    if (ts.isPropertyAccessExpression(val)) {
+      const rootIdent = getPropertyChainRoot(val);
+      const raw = val.getText(sf);
+      if (rootIdent && !shadowed.has(rootIdent) && TYPOGRAPHY_SPECS.has(raw)) {
+        nestedBlocks.push({
+          selector: key,
+          baseDecls: [...TYPOGRAPHY_SPECS.get(raw)],
+          nestedBlocks: []
+        });
+        usedTokens.add(rootIdent);
+        continue;
+      }
+    }
+
+    const nestedFocus = resolveFocusRingCall(val, shadowed);
+    if (nestedFocus && (key.startsWith("&") || key.startsWith(":") || key.startsWith("."))) {
+      nestedBlocks.push({
+        selector: key,
+        baseDecls: nestedFocus.decls,
+        nestedBlocks: []
+      });
+      for (const t of nestedFocus.usedTokens) { usedTokens.add(t); }
+      continue;
+    }
+
+    const resolved = resolveEmotionCssValueNode(val, sf, key, ctx);
+    if (resolved.ok) {
+      if (!resolved.omit) {
+        if (key === "size") {
+          baseDecls.push(`width: ${resolved.value};`, `height: ${resolved.value};`);
+        } else {
+          baseDecls.push(`${cssPropForKey(key)}: ${resolved.value};`);
+        }
+      }
+      if (resolved.usedTokens) {
+        for (const t of resolved.usedTokens) { usedTokens.add(t); }
+      }
+      if (resolved.usedKeyframes) {
+        for (const k of resolved.usedKeyframes) { usedKeyframes.add(k); }
+      }
+    } else {
+      skipReasons.add(resolved.reason);
+      dynamicProps.push(prop);
+    }
+  }
+
+  return { baseDecls, nestedBlocks, dynamicProps, skipReasons, usedTokens, usedKeyframes };
+}
+
+/**
+ * Parse a CSS block body string (from `css\`...\`` or `keyframes\`...\``) into
+ * `{ declarations: Array<{ prop, value }>, blocks: Array<{ prelude, body }> }`.
+ */
+function parseRawCssBody(raw) {
+  const stripped = raw.replace(/\/\*[\s\S]*?\*\//g, "");
+  const declarations = [];
+  const blocks = [];
+  let i = 0;
+  let start = 0;
+  let parenDepth = 0;
+  const len = stripped.length;
+
+  const pushDecl = (chunk) => {
+    const trimmed = chunk.trim();
+    if (!trimmed) { return true; }
+    let pDepth = 0;
+    let colon = -1;
+    for (let j = 0; j < trimmed.length; j++) {
+      const c = trimmed[j];
+      if (c === '"' || c === "'") {
+        const q = c;
+        j++;
+        while (j < trimmed.length && trimmed[j] !== q) {
+          if (trimmed[j] === "\\") { j++; }
+          j++;
+        }
+        continue;
+      }
+      if (c === "(" || c === "[") { pDepth++; }
+      else if (c === ")" || c === "]") { pDepth = Math.max(0, pDepth - 1); }
+      else if (c === ":" && pDepth === 0) { colon = j; break; }
+    }
+    if (colon <= 0) { return false; }
+    const prop = trimmed.slice(0, colon).trim().toLowerCase();
+    const value = trimmed.slice(colon + 1).trim();
+    if (!prop || !value) { return false; }
+    declarations.push({ prop, value });
+    return true;
+  };
+
+  while (i < len) {
+    const ch = stripped[i];
+    if (ch === '"' || ch === "'") {
+      const quote = ch;
+      i++;
+      while (i < len && stripped[i] !== quote) {
+        if (stripped[i] === "\\") { i++; }
+        i++;
+      }
+      if (i >= len) { return { ok: false, reason: "malformed-css-template" }; }
+      i++;
+      continue;
+    }
+    if (ch === "(" || ch === "[") { parenDepth++; i++; continue; }
+    if (ch === ")" || ch === "]") { parenDepth = Math.max(0, parenDepth - 1); i++; continue; }
+    if (ch === ";" && parenDepth === 0) {
+      if (!pushDecl(stripped.slice(start, i))) {
+        return { ok: false, reason: "malformed-css-template" };
+      }
+      i++;
+      start = i;
+      continue;
+    }
+    if (ch === "{" && parenDepth === 0) {
+      const prelude = stripped.slice(start, i).trim();
+      if (!prelude) { return { ok: false, reason: "malformed-css-template" }; }
+      let depth = 1;
+      const bodyStart = i + 1;
+      i++;
+      while (i < len && depth > 0) {
+        const c = stripped[i];
+        if (c === '"' || c === "'") {
+          const q = c;
+          i++;
+          while (i < len && stripped[i] !== q) {
+            if (stripped[i] === "\\") { i++; }
+            i++;
+          }
+          i++;
+          continue;
+        }
+        if (c === "{") { depth++; }
+        else if (c === "}") { depth--; }
+        i++;
+      }
+      if (depth !== 0) { return { ok: false, reason: "malformed-css-template" }; }
+      blocks.push({ prelude, body: stripped.slice(bodyStart, i - 1) });
+      start = i;
+      continue;
+    }
+    if (ch === "}" && parenDepth === 0) {
+      return { ok: false, reason: "malformed-css-template" };
+    }
+    i++;
+  }
+
+  if (parenDepth !== 0) { return { ok: false, reason: "malformed-css-template" }; }
+  if (!pushDecl(stripped.slice(start))) {
+    return { ok: false, reason: "malformed-css-template" };
+  }
+  return { ok: true, declarations, blocks };
+}
+
+function buildTreeFromRawCss(rawBody, validNtVars) {
+  const parsed = parseRawCssBody(rawBody);
+  if (!parsed.ok) { return parsed; }
+
+  const baseDecls = [];
+  const nestedBlocks = [];
+
+  for (const { prop, value } of parsed.declarations) {
+    const norm = normalizeEmotionCssStringValue(value, prop, validNtVars);
+    if (!norm.ok) { return norm; }
+    baseDecls.push(`${prop}: ${norm.value};`);
+  }
+
+  for (const blk of parsed.blocks) {
+    if (/\.Mui[A-Za-z0-9_-]*/.test(blk.prelude)) {
+      return { ok: false, reason: "mui-selector" };
+    }
+    const sub = buildTreeFromRawCss(blk.body, validNtVars);
+    if (!sub.ok) { return sub; }
+    if (sub.baseDecls.length > 0 || sub.nestedBlocks.length > 0) {
+      nestedBlocks.push({
+        selector: blk.prelude,
+        baseDecls: sub.baseDecls,
+        nestedBlocks: sub.nestedBlocks
+      });
+    }
+  }
+
+  return { ok: true, baseDecls, nestedBlocks };
+}
+
+function resolveTemplateLiteralToRawCss(tplNode, sf, ctx) {
+  const usedTokens = new Set();
+  const usedKeyframes = new Set();
+
+  if (ts.isNoSubstitutionTemplateLiteral(tplNode)) {
+    return { ok: true, rawCss: tplNode.text, usedTokens, usedKeyframes };
+  }
+  if (!ts.isTemplateExpression(tplNode)) {
+    return { ok: false, reason: "tagged-template-css" };
+  }
+
+  let combined = tplNode.head.text;
+  for (const span of tplNode.templateSpans) {
+    const expr = unwrapExpr(span.expression);
+    // Support `${theme.breakpoints.down("md")} { ... }` in template literals
+    const bp = resolveThemeBreakpointCall(expr, sf, ctx.themeParamNames ?? new Set());
+    if (bp) {
+      combined += bp + span.literal.text;
+      continue;
+    }
+    const sub = resolveEmotionCssValueNode(expr, sf, "color", ctx);
+    if (!sub.ok) {
+      return sub;
+    }
+    combined += sub.value + span.literal.text;
+    if (sub.usedTokens) {
+      for (const t of sub.usedTokens) { usedTokens.add(t); }
+    }
+    if (sub.usedKeyframes) {
+      for (const k of sub.usedKeyframes) { usedKeyframes.add(k); }
+    }
+  }
+  return { ok: true, rawCss: combined, usedTokens, usedKeyframes };
+}
+
+function extractCssTaggedTemplateToTree(tplExpr, sf, ctx) {
+  const resolved = resolveTemplateLiteralToRawCss(tplExpr.template, sf, ctx);
+  if (!resolved.ok) {
+    return {
+      baseDecls: [],
+      nestedBlocks: [],
+      dynamicProps: [tplExpr],
+      skipReasons: new Set([resolved.reason]),
+      usedTokens: new Set(),
+      usedKeyframes: new Set()
+    };
+  }
+  const tree = buildTreeFromRawCss(resolved.rawCss, ctx.validNtVars);
+  if (!tree.ok) {
+    return {
+      baseDecls: [],
+      nestedBlocks: [],
+      dynamicProps: [tplExpr],
+      skipReasons: new Set([tree.reason]),
+      usedTokens: new Set(),
+      usedKeyframes: new Set()
+    };
+  }
+  return {
+    baseDecls: tree.baseDecls,
+    nestedBlocks: tree.nestedBlocks,
+    dynamicProps: [],
+    skipReasons: new Set(),
+    usedTokens: resolved.usedTokens,
+    usedKeyframes: resolved.usedKeyframes
+  };
+}
+
+/**
+ * Discover all `@emotion/react` `keyframes` declarations and parse convertible
+ * ones into deterministic `@keyframes <cssName> { ... }` blocks.
+ */
+function collectKeyframesDefinitions(sf, keyframesLocalName, {
+  relPath,
+  validNtVars,
+  exportedNames,
+  useThemeLocals
+}) {
+  const allVars = new Set();
+  const convertible = new Map(); // varName -> { name, cssName, stmt, scopeNode, stopLines, usedTokens }
+  if (!keyframesLocalName) { return { allVars, convertible }; }
+
+  function visit(node) {
+    if (ts.isVariableStatement(node) && node.declarationList.declarations.length === 1) {
+      const decl = node.declarationList.declarations[0];
+      if (ts.isIdentifier(decl.name) && decl.initializer) {
+        const init = unwrapExpr(decl.initializer);
+        const isTagged = Boolean(
+          init && ts.isTaggedTemplateExpression(init) &&
+          ts.isIdentifier(init.tag) && init.tag.text === keyframesLocalName
+        );
+        const isCall = Boolean(
+          init && ts.isCallExpression(init) &&
+          ts.isIdentifier(init.expression) && init.expression.text === keyframesLocalName
+        );
+        if (isTagged || isCall) {
+          const varName = decl.name.text;
+          allVars.add(varName);
+          const isExported = hasExportModifier(node) || exportedNames.has(varName);
+          if (!isExported) {
+            const cssName = buildDeterministicClassName(relPath, `kf-${varName}`);
+            const scope = findEnclosingFunctionOrSource(node);
+            const scopeTheme = collectScopeUseThemeVar(scope, useThemeLocals);
+            const themeParamNames = new Set(scopeTheme ? [scopeTheme.name] : []);
+
+            if (isCall && init.arguments.length === 1) {
+              const arg0 = unwrapExpr(init.arguments[0]);
+              if (arg0 && ts.isObjectLiteralExpression(arg0)) {
+                const stopLines = [];
+                const usedTokens = new Set();
+                let ok = arg0.properties.length > 0;
+                for (const prop of arg0.properties) {
+                  if (!ts.isPropertyAssignment(prop)) { ok = false; break; }
+                  const stopKey = propertyKey(prop.name);
+                  const stopVal = unwrapExpr(prop.initializer);
+                  if (!stopKey || !stopVal || !ts.isObjectLiteralExpression(stopVal)) {
+                    ok = false;
+                    break;
+                  }
+                  const sub = extractEmotionObjectToCssTree(stopVal, sf, {
+                    themeParamNames,
+                    validNtVars
+                  });
+                  if (sub.dynamicProps.length > 0 || sub.skipReasons.size > 0 ||
+                      sub.nestedBlocks.length > 0 || sub.baseDecls.length === 0) {
+                    ok = false;
+                    break;
+                  }
+                  for (const t of sub.usedTokens) { usedTokens.add(t); }
+                  stopLines.push(`    ${stopKey} {`);
+                  for (const d of sub.baseDecls) {
+                    stopLines.push(`      ${d}`);
+                  }
+                  stopLines.push("    }");
+                }
+                if (ok && stopLines.length > 0) {
+                  convertible.set(varName, {
+                    name: varName,
+                    cssName,
+                    stmt: node,
+                    scopeNode: scope,
+                    stopLines,
+                    usedTokens
+                  });
+                }
+              }
+            } else if (isTagged) {
+              const resolved = resolveTemplateLiteralToRawCss(init.template, sf, {
+                themeParamNames,
+                validNtVars
+              });
+              if (resolved.ok) {
+                const parsed = parseRawCssBody(resolved.rawCss);
+                if (parsed.ok && parsed.declarations.length === 0 && parsed.blocks.length > 0) {
+                  const stopLines = [];
+                  let ok = true;
+                  for (const blk of parsed.blocks) {
+                    const sub = buildTreeFromRawCss(blk.body, validNtVars);
+                    if (!sub.ok || sub.nestedBlocks.length > 0 || sub.baseDecls.length === 0) {
+                      ok = false;
+                      break;
+                    }
+                    stopLines.push(`    ${blk.prelude} {`);
+                    for (const d of sub.baseDecls) {
+                      stopLines.push(`      ${d}`);
+                    }
+                    stopLines.push("    }");
+                  }
+                  if (ok && stopLines.length > 0) {
+                    convertible.set(varName, {
+                      name: varName,
+                      cssName,
+                      stmt: node,
+                      scopeNode: scope,
+                      stopLines,
+                      usedTokens: resolved.usedTokens
+                    });
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     }
     ts.forEachChild(node, visit);
   }
   visit(sf);
-  return kfNames;
-}
-
-function containsKeyframesReference(node, keyframesVars) {
-  if (!keyframesVars || keyframesVars.size === 0) { return false; }
-  let found = false;
-  function scan(cur) {
-    if (found) { return; }
-    if (ts.isIdentifier(cur) && keyframesVars.has(cur.text)) {
-      const p = cur.parent;
-      const isPropName =
-        (ts.isPropertyAccessExpression(p) && p.name === cur) ||
-        (ts.isPropertyAssignment(p) && p.name === cur);
-      if (!isPropName) {
-        found = true;
-        return;
-      }
-    }
-    ts.forEachChild(cur, scan);
-  }
-  scan(node);
-  return found;
+  return { allVars, convertible };
 }
 
 function isCssCall(expr, cssLocalName) {
@@ -213,7 +1290,6 @@ function collectScopeUseThemeVar(scopeNode, useThemeLocals) {
 function removeStatementSpan(stmt, text, sf) {
   let start = stmt.getStart(sf);
   let end = stmt.getEnd();
-  // Walk back to start of line if only horizontal whitespace precedes statement
   let lineStart = start;
   while (lineStart > 0 && (text[lineStart - 1] === " " || text[lineStart - 1] === "\t")) {
     lineStart--;
@@ -221,7 +1297,6 @@ function removeStatementSpan(stmt, text, sf) {
   if (lineStart === 0 || text[lineStart - 1] === "\n") {
     start = lineStart;
   }
-  // Consume trailing newline(s) — at most one blank separator line
   if (text[end] === "\r" && text[end + 1] === "\n") { end += 2; }
   else if (text[end] === "\n") { end += 1; }
   if (text[end] === "\r" && text[end + 1] === "\n") { end += 2; }
@@ -265,13 +1340,238 @@ function collectIdentifierReferences(scopeNode, identName, excludeNode) {
   return refs;
 }
 
+function isBooleanParameter(param) {
+  if (!ts.isIdentifier(param.name)) { return false; }
+  if (param.type && param.type.kind === ts.SyntaxKind.BooleanKeyword) { return true; }
+  if (param.initializer) {
+    const init = unwrapExpr(param.initializer);
+    if (init && (init.kind === ts.SyntaxKind.TrueKeyword || init.kind === ts.SyntaxKind.FalseKeyword)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function getParamDefaultBoolean(param) {
+  if (!param.initializer) { return undefined; }
+  const init = unwrapExpr(param.initializer);
+  if (init?.kind === ts.SyntaxKind.TrueKeyword) { return true; }
+  if (init?.kind === ts.SyntaxKind.FalseKeyword) { return false; }
+  return undefined;
+}
+
+function parseDeclProp(decl) {
+  const idx = decl.indexOf(":");
+  if (idx === -1) { return undefined; }
+  return decl.slice(0, idx).trim();
+}
+
+/**
+ * Compute the CSS diff tree (`trueTree` minus identical entries in `falseTree`).
+ * Returns `{ ok: true, tree, isEmpty }` if every property removed/changed in `trueTree`
+ * can be safely represented as an override modifier class on top of `falseTree`.
+ */
+function diffCssTrees(falseTree, trueTree) {
+  const falseDeclMap = new Map();
+  for (const d of falseTree.baseDecls) {
+    const p = parseDeclProp(d);
+    if (p) { falseDeclMap.set(p, d); }
+  }
+  const trueDeclMap = new Map();
+  for (const d of trueTree.baseDecls) {
+    const p = parseDeclProp(d);
+    if (p) { trueDeclMap.set(p, d); }
+  }
+
+  // If a declaration exists in falseTree but is completely absent in trueTree,
+  // a single additive modifier class cannot unset it reliably.
+  for (const prop of falseDeclMap.keys()) {
+    if (!trueDeclMap.has(prop)) {
+      return { ok: false };
+    }
+  }
+
+  const diffDecls = [];
+  for (const d of trueTree.baseDecls) {
+    const p = parseDeclProp(d);
+    if (!p || falseDeclMap.get(p) !== d) {
+      diffDecls.push(d);
+    }
+  }
+
+  const falseBlocksBySel = new Map();
+  for (const b of falseTree.nestedBlocks) {
+    falseBlocksBySel.set(b.selector, b);
+  }
+  const trueBlocksBySel = new Map();
+  for (const b of trueTree.nestedBlocks) {
+    trueBlocksBySel.set(b.selector, b);
+  }
+
+  for (const sel of falseBlocksBySel.keys()) {
+    if (!trueBlocksBySel.has(sel)) {
+      return { ok: false };
+    }
+  }
+
+  const diffBlocks = [];
+  for (const b of trueTree.nestedBlocks) {
+    const fb = falseBlocksBySel.get(b.selector);
+    if (!fb) {
+      diffBlocks.push(b);
+    } else {
+      const sub = diffCssTrees(fb, b);
+      if (!sub.ok) { return { ok: false }; }
+      if (!sub.isEmpty) {
+        diffBlocks.push({
+          selector: b.selector,
+          baseDecls: sub.tree.baseDecls,
+          nestedBlocks: sub.tree.nestedBlocks
+        });
+      }
+    }
+  }
+
+  const isEmpty = diffDecls.length === 0 && diffBlocks.length === 0;
+  return {
+    ok: true,
+    isEmpty,
+    tree: { baseDecls: diffDecls, nestedBlocks: diffBlocks }
+  };
+}
+
+function analyzeMultiArgBooleanStyleFn(declName, fnNode, arg0, stmt, sf, baseInfo, {
+  enclosingScope,
+  scopeTheme,
+  keyframesMap,
+  keyframesVars,
+  validNtVars
+}) {
+  if (fnNode.parameters.length !== 2) {
+    return { ...baseInfo, status: "skipped", reason: "multi-arg-style-fn" };
+  }
+  const p0 = fnNode.parameters[0];
+  const p1 = fnNode.parameters[1];
+  if (!ts.isIdentifier(p0.name) || !ts.isIdentifier(p1.name)) {
+    return { ...baseInfo, status: "skipped", reason: "multi-arg-style-fn" };
+  }
+
+  const flagName = p1.name.text;
+  const flagRefs = collectIdentifierReferences(arg0, flagName, undefined);
+
+  const themeParamNames = new Set(scopeTheme ? [scopeTheme.name] : []);
+  themeParamNames.add(p0.name.text);
+
+  // Case A: Second parameter is completely unused (e.g. `(theme: Theme, _isRunning: boolean)`)
+  if (flagRefs.length === 0) {
+    const tree = extractEmotionObjectToCssTree(arg0, sf, {
+      themeParamNames,
+      validNtVars,
+      keyframesMap,
+      keyframesVars
+    });
+    if (tree.dynamicProps.length > 0 || tree.skipReasons.size > 0 ||
+        (tree.baseDecls.length === 0 && tree.nestedBlocks.length === 0)) {
+      const reason = tree.skipReasons.has("mui-selector")
+        ? "mui-selector"
+        : [...tree.skipReasons][0] ?? "empty-or-dynamic-style";
+      return { ...baseInfo, status: "skipped", reason, reasons: [...tree.skipReasons] };
+    }
+    return {
+      ...baseInfo,
+      status: "candidate",
+      kind: "theme-fn-unused-extra",
+      paramCount: 2,
+      scopeNode: enclosingScope,
+      usesScopeTheme: false,
+      tree,
+      usedTokens: tree.usedTokens,
+      usedKeyframes: tree.usedKeyframes
+    };
+  }
+
+  // Case B: Second parameter is a boolean flag -> evaluate false (base) & true (modifier)
+  if (!isBooleanParameter(p1)) {
+    return { ...baseInfo, status: "skipped", reason: "multi-arg-style-fn" };
+  }
+
+  const falseTree = extractEmotionObjectToCssTree(arg0, sf, {
+    themeParamNames,
+    validNtVars,
+    keyframesMap,
+    keyframesVars,
+    boolBindings: new Map([[flagName, false]])
+  });
+  if (falseTree.dynamicProps.length > 0 || falseTree.skipReasons.size > 0 ||
+      (falseTree.baseDecls.length === 0 && falseTree.nestedBlocks.length === 0)) {
+    const reason = falseTree.skipReasons.has("mui-selector")
+      ? "mui-selector"
+      : [...falseTree.skipReasons][0] ?? "multi-arg-style-fn";
+    return { ...baseInfo, status: "skipped", reason, reasons: [...falseTree.skipReasons] };
+  }
+
+  const trueTree = extractEmotionObjectToCssTree(arg0, sf, {
+    themeParamNames,
+    validNtVars,
+    keyframesMap,
+    keyframesVars,
+    boolBindings: new Map([[flagName, true]])
+  });
+  if (trueTree.dynamicProps.length > 0 || trueTree.skipReasons.size > 0 ||
+      (trueTree.baseDecls.length === 0 && trueTree.nestedBlocks.length === 0)) {
+    const reason = trueTree.skipReasons.has("mui-selector")
+      ? "mui-selector"
+      : [...trueTree.skipReasons][0] ?? "multi-arg-style-fn";
+    return { ...baseInfo, status: "skipped", reason, reasons: [...trueTree.skipReasons] };
+  }
+
+  const diff = diffCssTrees(falseTree, trueTree);
+  if (!diff.ok) {
+    return { ...baseInfo, status: "skipped", reason: "multi-arg-style-fn" };
+  }
+
+  const usedTokens = new Set([...falseTree.usedTokens, ...trueTree.usedTokens]);
+  const usedKeyframes = new Set([...falseTree.usedKeyframes, ...trueTree.usedKeyframes]);
+
+  if (diff.isEmpty) {
+    return {
+      ...baseInfo,
+      status: "candidate",
+      kind: "theme-fn-unused-extra",
+      paramCount: 2,
+      scopeNode: enclosingScope,
+      usesScopeTheme: false,
+      tree: falseTree,
+      usedTokens,
+      usedKeyframes
+    };
+  }
+
+  return {
+    ...baseInfo,
+    status: "candidate",
+    kind: "theme-bool-fn",
+    paramCount: 2,
+    boolParamName: flagName,
+    boolDefault: getParamDefaultBoolean(p1),
+    scopeNode: enclosingScope,
+    usesScopeTheme: false,
+    tree: falseTree,
+    modTree: diff.tree,
+    usedTokens,
+    usedKeyframes
+  };
+}
+
 function analyzeCssDefinition(declName, initExpr, stmt, sf, {
   cssLocalName,
+  keyframesMap,
   keyframesVars,
   useThemeLocals,
   validNtVars,
   exportedNames,
-  isExported
+  isExported,
+  jsxReferencedStyleNames
 }) {
   const { line } = sf.getLineAndCharacterOfPosition(stmt.getStart(sf));
   const baseInfo = { name: declName, line: line + 1, stmt };
@@ -294,15 +1594,12 @@ function analyzeCssDefinition(declName, initExpr, stmt, sf, {
     if (!arg0 || !ts.isObjectLiteralExpression(arg0)) {
       return { ...baseInfo, status: "skipped", reason: "non-object-css-arg" };
     }
-    if (containsKeyframesReference(arg0, keyframesVars)) {
-      return { ...baseInfo, status: "skipped", reason: "keyframes-reference" };
-    }
     const themeParamNames = new Set(scopeTheme ? [scopeTheme.name] : []);
-    const tree = extractObjectToCssTree(arg0, sf, {
-      isMuiSx: false,
-      allowPartial: false,
+    const tree = extractEmotionObjectToCssTree(arg0, sf, {
       themeParamNames,
-      validNtVars
+      validNtVars,
+      keyframesMap,
+      keyframesVars
     });
     if (tree.dynamicProps.length > 0 || tree.skipReasons.size > 0 ||
         (tree.baseDecls.length === 0 && tree.nestedBlocks.length === 0)) {
@@ -318,24 +1615,55 @@ function analyzeCssDefinition(declName, initExpr, stmt, sf, {
       scopeNode: enclosingScope,
       usesScopeTheme: Boolean(scopeTheme),
       tree,
-      usedTokens: tree.usedTokens
+      usedTokens: tree.usedTokens,
+      usedKeyframes: tree.usedKeyframes
     };
   }
 
+  // Case 1b: Tagged template `const foo = css\`...\``
   if (isCssTaggedTemplate(expr, cssLocalName)) {
     if (isExported || exportedNames.has(declName)) {
       return { ...baseInfo, status: "skipped", reason: "exported-style" };
     }
-    return { ...baseInfo, status: "skipped", reason: "tagged-template-css" };
+    const themeParamNames = new Set(scopeTheme ? [scopeTheme.name] : []);
+    const tree = extractCssTaggedTemplateToTree(expr, sf, {
+      themeParamNames,
+      validNtVars,
+      keyframesMap,
+      keyframesVars
+    });
+    if (tree.dynamicProps.length > 0 || tree.skipReasons.size > 0 ||
+        (tree.baseDecls.length === 0 && tree.nestedBlocks.length === 0)) {
+      const reason = tree.skipReasons.has("mui-selector")
+        ? "mui-selector"
+        : [...tree.skipReasons][0] ?? "tagged-template-css";
+      return { ...baseInfo, status: "skipped", reason };
+    }
+    return {
+      ...baseInfo,
+      status: "candidate",
+      kind: "static",
+      scopeNode: enclosingScope,
+      usesScopeTheme: Boolean(scopeTheme),
+      tree,
+      usedTokens: tree.usedTokens,
+      usedKeyframes: tree.usedKeyframes
+    };
   }
 
   // Case 2: Theme arrow function `const foo = (theme: Theme) => css({ ... })`
+  // or plain object style function `const foo = (theme: Theme) => ({ ... })` when referenced by JSX `css={...}`
   if (ts.isArrowFunction(expr) || ts.isFunctionExpression(expr)) {
     const bodyExpr = unwrapSingleReturnBlock(expr.body);
     const bodyIsCss = bodyExpr && (isCssCall(bodyExpr, cssLocalName) || isCssTaggedTemplate(bodyExpr, cssLocalName));
-    if (!bodyIsCss) {
-      // Only treat as a style function if it directly returns `css(...)` (not React components
-      // that happen to contain a nested `const linkStyles = css(...)` inside their body).
+    const bodyIsPlainStyleObj = Boolean(
+      !bodyIsCss &&
+      bodyExpr &&
+      ts.isObjectLiteralExpression(bodyExpr) &&
+      jsxReferencedStyleNames.has(declName)
+    );
+
+    if (!bodyIsCss && !bodyIsPlainStyleObj) {
       let returnsCss = false;
       if (ts.isBlock(expr.body)) {
         const scanReturns = (n) => {
@@ -369,21 +1697,60 @@ function analyzeCssDefinition(declName, initExpr, stmt, sf, {
       return { ...baseInfo, status: "skipped", reason: "exported-style" };
     }
 
-    if (expr.parameters.length > 1) {
-      return { ...baseInfo, status: "skipped", reason: "multi-arg-style-fn" };
-    }
     if (isCssTaggedTemplate(bodyExpr, cssLocalName)) {
-      return { ...baseInfo, status: "skipped", reason: "tagged-template-css" };
+      if (expr.parameters.length > 1) {
+        return { ...baseInfo, status: "skipped", reason: "multi-arg-style-fn" };
+      }
+      const themeParamNames = new Set(scopeTheme ? [scopeTheme.name] : []);
+      if (expr.parameters.length === 1) {
+        if (!ts.isIdentifier(expr.parameters[0].name)) {
+          return { ...baseInfo, status: "skipped", reason: "destructured-param-style-fn" };
+        }
+        themeParamNames.add(expr.parameters[0].name.text);
+      }
+      const tree = extractCssTaggedTemplateToTree(bodyExpr, sf, {
+        themeParamNames,
+        validNtVars,
+        keyframesMap,
+        keyframesVars
+      });
+      if (tree.dynamicProps.length > 0 || tree.skipReasons.size > 0 ||
+          (tree.baseDecls.length === 0 && tree.nestedBlocks.length === 0)) {
+        const reason = tree.skipReasons.has("mui-selector")
+          ? "mui-selector"
+          : [...tree.skipReasons][0] ?? "tagged-template-css";
+        return { ...baseInfo, status: "skipped", reason };
+      }
+      return {
+        ...baseInfo,
+        status: "candidate",
+        kind: expr.parameters.length === 1 ? "theme-fn" : "zero-arg-fn",
+        scopeNode: enclosingScope,
+        usesScopeTheme: false,
+        tree,
+        usedTokens: tree.usedTokens,
+        usedKeyframes: tree.usedKeyframes
+      };
     }
-    if (bodyExpr.arguments.length !== 1) {
+
+    const arg0 = bodyIsPlainStyleObj
+      ? bodyExpr
+      : (bodyExpr.arguments.length === 1 ? unwrapExpr(bodyExpr.arguments[0]) : undefined);
+    if (!bodyIsPlainStyleObj && bodyExpr.arguments.length !== 1) {
       return { ...baseInfo, status: "skipped", reason: "multi-arg-css-call" };
     }
-    const arg0 = unwrapExpr(bodyExpr.arguments[0]);
     if (!arg0 || !ts.isObjectLiteralExpression(arg0)) {
       return { ...baseInfo, status: "skipped", reason: "non-object-css-arg" };
     }
-    if (containsKeyframesReference(arg0, keyframesVars)) {
-      return { ...baseInfo, status: "skipped", reason: "keyframes-reference" };
+
+    if (expr.parameters.length > 1) {
+      return analyzeMultiArgBooleanStyleFn(declName, expr, arg0, stmt, sf, baseInfo, {
+        enclosingScope,
+        scopeTheme,
+        keyframesMap,
+        keyframesVars,
+        validNtVars
+      });
     }
 
     const themeParamNames = new Set(scopeTheme ? [scopeTheme.name] : []);
@@ -395,11 +1762,11 @@ function analyzeCssDefinition(declName, initExpr, stmt, sf, {
       themeParamNames.add(param.name.text);
     }
 
-    const tree = extractObjectToCssTree(arg0, sf, {
-      isMuiSx: false,
-      allowPartial: false,
+    const tree = extractEmotionObjectToCssTree(arg0, sf, {
       themeParamNames,
-      validNtVars
+      validNtVars,
+      keyframesMap,
+      keyframesVars
     });
     if (tree.dynamicProps.length > 0 || tree.skipReasons.size > 0 ||
         (tree.baseDecls.length === 0 && tree.nestedBlocks.length === 0)) {
@@ -416,7 +1783,36 @@ function analyzeCssDefinition(declName, initExpr, stmt, sf, {
       scopeNode: enclosingScope,
       usesScopeTheme: false,
       tree,
-      usedTokens: tree.usedTokens
+      usedTokens: tree.usedTokens,
+      usedKeyframes: tree.usedKeyframes
+    };
+  }
+
+  // Case 3: Plain object `const foo = { ... }` ONLY when referenced by JSX `css={foo}`
+  if (ts.isObjectLiteralExpression(expr) && jsxReferencedStyleNames.has(declName)) {
+    if (isExported || exportedNames.has(declName)) {
+      return { ...baseInfo, status: "skipped", reason: "exported-style" };
+    }
+    const themeParamNames = new Set(scopeTheme ? [scopeTheme.name] : []);
+    const tree = extractEmotionObjectToCssTree(expr, sf, {
+      themeParamNames,
+      validNtVars,
+      keyframesMap,
+      keyframesVars
+    });
+    if (tree.dynamicProps.length > 0 || tree.skipReasons.size > 0 ||
+        (tree.baseDecls.length === 0 && tree.nestedBlocks.length === 0)) {
+      return undefined;
+    }
+    return {
+      ...baseInfo,
+      status: "candidate",
+      kind: "static",
+      scopeNode: enclosingScope,
+      usesScopeTheme: Boolean(scopeTheme),
+      tree,
+      usedTokens: tree.usedTokens,
+      usedKeyframes: tree.usedKeyframes
     };
   }
 
@@ -426,39 +1822,62 @@ function analyzeCssDefinition(declName, initExpr, stmt, sf, {
 /**
  * Analyze a local alias wrapping a style function call:
  * - `const buttonCss = useMemo(() => fooStyles(theme), [theme])`
+ * - `const buttonCss = useMemo(() => fooStyles(theme, isActive), [theme, isActive])`
  * - `const viewerStyles = fooStyles(theme)`
+ * - `const viewerStyles = fooStyles(theme, isActive)`
  * - `const localCss = useMemo(() => css({ ... }), [theme])`
  */
 function analyzeStyleCallAlias(declName, initExpr, stmt, sf, {
   cssLocalName,
+  keyframesMap,
   keyframesVars,
   useMemoLocals,
   useThemeLocals,
   validNtVars,
   exportedNames,
   isExported,
-  definitionsByName
+  definitionsByName,
+  jsxReferencedStyleNames
 }) {
   const expr = unwrapExpr(initExpr);
   if (!expr || !ts.isCallExpression(expr)) { return undefined; }
 
-  // Pattern 0: Direct call alias `const viewerStyles = fooStyles(theme)`
-  if (ts.isIdentifier(expr.expression) && expr.arguments.length <= 1) {
-    const targetDef = definitionsByName.get(expr.expression.text);
-    if (targetDef && targetDef.status === "candidate" &&
-        (targetDef.kind === "theme-fn" || targetDef.kind === "zero-arg-fn")) {
-      const enclosingScope = findEnclosingFunctionOrSource(stmt);
+  const matchTargetCall = (callExpr, isUseMemo) => {
+    if (!ts.isCallExpression(callExpr) || !ts.isIdentifier(callExpr.expression)) { return undefined; }
+    const targetDef = definitionsByName.get(callExpr.expression.text);
+    if (!targetDef || targetDef.status !== "candidate") { return undefined; }
+
+    if ((targetDef.kind === "theme-fn" || targetDef.kind === "zero-arg-fn") && callExpr.arguments.length <= 1) {
       return {
         name: declName,
         stmt,
-        scopeNode: enclosingScope,
+        scopeNode: findEnclosingFunctionOrSource(stmt),
         wrapsDefName: targetDef.name,
-        callIdentNode: expr.expression,
+        callIdentNode: callExpr.expression,
         isMemoWrapper: true,
-        isUseMemo: false
+        isUseMemo
       };
     }
-  }
+    if ((targetDef.kind === "theme-bool-fn" || targetDef.kind === "theme-fn-unused-extra") &&
+        (callExpr.arguments.length === 1 || callExpr.arguments.length === 2)) {
+      const boolArgText = callExpr.arguments.length === 2 ? callExpr.arguments[1].getText(sf) : undefined;
+      return {
+        name: declName,
+        stmt,
+        scopeNode: findEnclosingFunctionOrSource(stmt),
+        wrapsDefName: targetDef.name,
+        callIdentNode: callExpr.expression,
+        boolArgText,
+        isMemoWrapper: true,
+        isUseMemo
+      };
+    }
+    return undefined;
+  };
+
+  // Pattern 0: Direct call alias `const viewerStyles = fooStyles(theme, ...)`
+  const direct = matchTargetCall(expr, false);
+  if (direct) { return direct; }
 
   const isUseMemo =
     (ts.isIdentifier(expr.expression) && useMemoLocals.has(expr.expression.text)) ||
@@ -472,33 +1891,21 @@ function analyzeStyleCallAlias(declName, initExpr, stmt, sf, {
   const returned = unwrapSingleReturnBlock(factory.body);
   if (!returned) { return undefined; }
 
-  // Pattern A: `useMemo(() => fooStyles(theme), [theme])`
-  if (ts.isCallExpression(returned) && ts.isIdentifier(returned.expression) && returned.arguments.length <= 1) {
-    const targetDef = definitionsByName.get(returned.expression.text);
-    if (targetDef && targetDef.status === "candidate" &&
-        (targetDef.kind === "theme-fn" || targetDef.kind === "zero-arg-fn")) {
-      const enclosingScope = findEnclosingFunctionOrSource(stmt);
-      return {
-        name: declName,
-        stmt,
-        scopeNode: enclosingScope,
-        wrapsDefName: targetDef.name,
-        callIdentNode: returned.expression,
-        isMemoWrapper: true,
-        isUseMemo: true
-      };
-    }
-  }
+  // Pattern A: `useMemo(() => fooStyles(theme, ...), [theme, ...])`
+  const memoWrap = matchTargetCall(returned, true);
+  if (memoWrap) { return memoWrap; }
 
   // Pattern B: `useMemo(() => css({ ... }), [theme])`
-  if (isCssCall(returned, cssLocalName)) {
+  if (isCssCall(returned, cssLocalName) || isCssTaggedTemplate(returned, cssLocalName)) {
     const res = analyzeCssDefinition(declName, returned, stmt, sf, {
       cssLocalName,
+      keyframesMap,
       keyframesVars,
       useThemeLocals,
       validNtVars,
       exportedNames,
-      isExported
+      isExported,
+      jsxReferencedStyleNames
     });
     if (res && res.status === "candidate") {
       return { ...res, isUseMemoDirect: true };
@@ -520,14 +1927,39 @@ function getJsxElementOfAttribute(attr) {
   return undefined;
 }
 
+function buildBoolFnClassParts(def, boolArgText) {
+  const parts = [{ kind: "static", value: def.className }];
+  if (def.kind !== "theme-bool-fn" || !def.modClassName) {
+    return parts;
+  }
+  const trimmed = boolArgText?.trim();
+  if (!trimmed) {
+    if (def.boolDefault === true) {
+      parts.push({ kind: "static", value: def.modClassName });
+    }
+    return parts;
+  }
+  if (trimmed === "false") {
+    return parts;
+  }
+  if (trimmed === "true") {
+    parts.push({ kind: "static", value: def.modClassName });
+    return parts;
+  }
+  parts.push({ kind: "expr", code: `(${trimmed} && ${JSON.stringify(def.modClassName)})` });
+  return parts;
+}
+
 /**
  * Evaluate a JSX `css={expr}` expression into className parts when EVERY
- * referenced style is in `convertibleMap` (or is an inline `css({...})` we can convert).
+ * referenced style is in `convertibleMap` (or is an inline `css({...})` / `{...}` we can convert).
  */
 function resolveJsxCssAttributeExpr(expr, sf, {
   convertibleMap,
   memoAliasMap,
+  memoInfoMap,
   cssLocalName,
+  keyframesMap,
   keyframesVars,
   validNtVars,
   scopeThemeName,
@@ -543,9 +1975,13 @@ function resolveJsxCssAttributeExpr(expr, sf, {
     const targetName = memoAliasMap.get(name) ?? name;
     const def = convertibleMap.get(targetName);
     if (def && (def.kind === "static" || memoAliasMap.has(name))) {
+      const memoInfo = memoInfoMap?.get(name);
+      const parts = def.kind === "theme-bool-fn"
+        ? buildBoolFnClassParts(def, memoInfo?.boolArgText)
+        : [{ kind: "static", value: def.className }];
       return {
         ok: true,
-        parts: [{ kind: "static", value: def.className }],
+        parts,
         usedDefs: [targetName],
         usedMemos: memoAliasMap.has(name) ? [name] : [],
         inlineRules: []
@@ -554,7 +1990,61 @@ function resolveJsxCssAttributeExpr(expr, sf, {
     return { ok: false, reason: "unconvertible-style-ref" };
   }
 
-  // 2. Call expression: `css={panelStyles(theme)}` OR inline `css={css({ ... })}`
+  // 1b. Inline plain object literal: `css={{ display: "flex", ... }}`
+  if (ts.isObjectLiteralExpression(unwrapped)) {
+    const themeParamNames = new Set(scopeThemeName ? [scopeThemeName] : []);
+    const tree = extractEmotionObjectToCssTree(unwrapped, sf, {
+      themeParamNames,
+      validNtVars,
+      keyframesMap,
+      keyframesVars
+    });
+    if (tree.dynamicProps.length > 0 || tree.skipReasons.size > 0 ||
+        (tree.baseDecls.length === 0 && tree.nestedBlocks.length === 0)) {
+      const reason = tree.skipReasons.has("mui-selector")
+        ? "mui-selector"
+        : [...tree.skipReasons][0] ?? "dynamic-inline-css";
+      return { ok: false, reason };
+    }
+    inlineCounterRef.count++;
+    const className = buildDeterministicClassName(relPath, `inline-${inlineCounterRef.count}`);
+    return {
+      ok: true,
+      parts: [{ kind: "static", value: className }],
+      usedDefs: [],
+      usedMemos: [],
+      inlineRules: [{ className, tree, usedTokens: tree.usedTokens, usedKeyframes: tree.usedKeyframes }]
+    };
+  }
+
+  // 1c. Inline tagged template: `css={css\`...\`}`
+  if (isCssTaggedTemplate(unwrapped, cssLocalName)) {
+    const themeParamNames = new Set(scopeThemeName ? [scopeThemeName] : []);
+    const tree = extractCssTaggedTemplateToTree(unwrapped, sf, {
+      themeParamNames,
+      validNtVars,
+      keyframesMap,
+      keyframesVars
+    });
+    if (tree.dynamicProps.length > 0 || tree.skipReasons.size > 0 ||
+        (tree.baseDecls.length === 0 && tree.nestedBlocks.length === 0)) {
+      const reason = tree.skipReasons.has("mui-selector")
+        ? "mui-selector"
+        : [...tree.skipReasons][0] ?? "tagged-template-css";
+      return { ok: false, reason };
+    }
+    inlineCounterRef.count++;
+    const className = buildDeterministicClassName(relPath, `inline-${inlineCounterRef.count}`);
+    return {
+      ok: true,
+      parts: [{ kind: "static", value: className }],
+      usedDefs: [],
+      usedMemos: [],
+      inlineRules: [{ className, tree, usedTokens: tree.usedTokens, usedKeyframes: tree.usedKeyframes }]
+    };
+  }
+
+  // 2. Call expression: `css={panelStyles(theme)}` OR `css={panelStyles(theme, flag)}` OR inline `css={css({ ... })}`
   if (ts.isCallExpression(unwrapped)) {
     if (ts.isIdentifier(unwrapped.expression)) {
       const callee = unwrapped.expression.text;
@@ -564,15 +2054,12 @@ function resolveJsxCssAttributeExpr(expr, sf, {
         if (!arg0 || !ts.isObjectLiteralExpression(arg0)) {
           return { ok: false, reason: "non-object-inline-css" };
         }
-        if (containsKeyframesReference(arg0, keyframesVars)) {
-          return { ok: false, reason: "keyframes-reference" };
-        }
         const themeParamNames = new Set(scopeThemeName ? [scopeThemeName] : []);
-        const tree = extractObjectToCssTree(arg0, sf, {
-          isMuiSx: false,
-          allowPartial: false,
+        const tree = extractEmotionObjectToCssTree(arg0, sf, {
           themeParamNames,
-          validNtVars
+          validNtVars,
+          keyframesMap,
+          keyframesVars
         });
         if (tree.dynamicProps.length > 0 || tree.skipReasons.size > 0 ||
             (tree.baseDecls.length === 0 && tree.nestedBlocks.length === 0)) {
@@ -588,13 +2075,13 @@ function resolveJsxCssAttributeExpr(expr, sf, {
           parts: [{ kind: "static", value: className }],
           usedDefs: [],
           usedMemos: [],
-          inlineRules: [{ className, tree, usedTokens: tree.usedTokens }]
+          inlineRules: [{ className, tree, usedTokens: tree.usedTokens, usedKeyframes: tree.usedKeyframes }]
         };
       }
 
-      // Style function call `css={fooStyles(theme)}`
+      // Style function call `css={fooStyles(theme)}` or `css={fooStyles(theme, isActive)}`
       const def = convertibleMap.get(callee);
-      if (def && (def.kind === "theme-fn" || def.kind === "zero-arg-fn")) {
+      if (def) {
         if ((def.kind === "theme-fn" && unwrapped.arguments.length === 1) ||
             (def.kind === "zero-arg-fn" && unwrapped.arguments.length === 0)) {
           return {
@@ -605,42 +2092,56 @@ function resolveJsxCssAttributeExpr(expr, sf, {
             inlineRules: []
           };
         }
+        if ((def.kind === "theme-bool-fn" || def.kind === "theme-fn-unused-extra") &&
+            (unwrapped.arguments.length === 1 || unwrapped.arguments.length === 2)) {
+          const boolArgText = unwrapped.arguments.length === 2 ? unwrapped.arguments[1].getText(sf) : undefined;
+          return {
+            ok: true,
+            parts: buildBoolFnClassParts(def, boolArgText),
+            usedDefs: [callee],
+            usedMemos: [],
+            inlineRules: []
+          };
+        }
       }
     }
     return { ok: false, reason: "unconvertible-css-call" };
   }
 
-  // 3. Inline theme callback: `css={(theme) => css({ ... })}`
+  // 3. Inline theme callback: `css={(theme) => css({ ... })}` OR `css={(theme) => ({ ... })}`
   if (ts.isArrowFunction(unwrapped) && unwrapped.parameters.length === 1 && ts.isIdentifier(unwrapped.parameters[0].name)) {
     const ret = unwrapSingleReturnBlock(unwrapped.body);
+    let arg0;
     if (ret && isCssCall(ret, cssLocalName) && ret.arguments.length === 1) {
-      const arg0 = unwrapExpr(ret.arguments[0]);
-      if (arg0 && ts.isObjectLiteralExpression(arg0) && !containsKeyframesReference(arg0, keyframesVars)) {
-        const tree = extractObjectToCssTree(arg0, sf, {
-          isMuiSx: false,
-          allowPartial: false,
-          themeParamNames: new Set([unwrapped.parameters[0].name.text]),
-          validNtVars
-        });
-        if (tree.dynamicProps.length === 0 && tree.skipReasons.size === 0 &&
-            (tree.baseDecls.length > 0 || tree.nestedBlocks.length > 0)) {
-          inlineCounterRef.count++;
-          const className = buildDeterministicClassName(relPath, `inline-${inlineCounterRef.count}`);
-          return {
-            ok: true,
-            parts: [{ kind: "static", value: className }],
-            usedDefs: [],
-            usedMemos: [],
-            inlineRules: [{ className, tree, usedTokens: tree.usedTokens }]
-          };
-        }
+      arg0 = unwrapExpr(ret.arguments[0]);
+    } else if (ret && ts.isObjectLiteralExpression(ret)) {
+      arg0 = ret;
+    }
+    if (arg0 && ts.isObjectLiteralExpression(arg0)) {
+      const tree = extractEmotionObjectToCssTree(arg0, sf, {
+        themeParamNames: new Set([unwrapped.parameters[0].name.text]),
+        validNtVars,
+        keyframesMap,
+        keyframesVars
+      });
+      if (tree.dynamicProps.length === 0 && tree.skipReasons.size === 0 &&
+          (tree.baseDecls.length > 0 || tree.nestedBlocks.length > 0)) {
+        inlineCounterRef.count++;
+        const className = buildDeterministicClassName(relPath, `inline-${inlineCounterRef.count}`);
         return {
-          ok: false,
-          reason: tree.skipReasons.has("mui-selector")
-            ? "mui-selector"
-            : [...tree.skipReasons][0] ?? "dynamic-inline-css"
+          ok: true,
+          parts: [{ kind: "static", value: className }],
+          usedDefs: [],
+          usedMemos: [],
+          inlineRules: [{ className, tree, usedTokens: tree.usedTokens, usedKeyframes: tree.usedKeyframes }]
         };
       }
+      return {
+        ok: false,
+        reason: tree.skipReasons.has("mui-selector")
+          ? "mui-selector"
+          : [...tree.skipReasons][0] ?? "dynamic-inline-css"
+      };
     }
     return { ok: false, reason: "dynamic-inline-css-callback" };
   }
@@ -648,10 +2149,10 @@ function resolveJsxCssAttributeExpr(expr, sf, {
   // 4. Conditional `css={cond ? styleA : styleB}`
   if (ts.isConditionalExpression(unwrapped)) {
     const left = resolveJsxCssAttributeExpr(unwrapped.whenTrue, sf, {
-      convertibleMap, memoAliasMap, cssLocalName, keyframesVars, validNtVars, scopeThemeName, inlineCounterRef, relPath
+      convertibleMap, memoAliasMap, memoInfoMap, cssLocalName, keyframesMap, keyframesVars, validNtVars, scopeThemeName, inlineCounterRef, relPath
     });
     const right = resolveJsxCssAttributeExpr(unwrapped.whenFalse, sf, {
-      convertibleMap, memoAliasMap, cssLocalName, keyframesVars, validNtVars, scopeThemeName, inlineCounterRef, relPath
+      convertibleMap, memoAliasMap, memoInfoMap, cssLocalName, keyframesMap, keyframesVars, validNtVars, scopeThemeName, inlineCounterRef, relPath
     });
     const leftExpr = left.ok && left.parts.length === 1 && left.parts[0].kind === "static"
       ? JSON.stringify(left.parts[0].value)
@@ -683,7 +2184,7 @@ function resolveJsxCssAttributeExpr(expr, sf, {
   // 5. Binary `cond && styleA`
   if (ts.isBinaryExpression(unwrapped) && unwrapped.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) {
     const right = resolveJsxCssAttributeExpr(unwrapped.right, sf, {
-      convertibleMap, memoAliasMap, cssLocalName, keyframesVars, validNtVars, scopeThemeName, inlineCounterRef, relPath
+      convertibleMap, memoAliasMap, memoInfoMap, cssLocalName, keyframesMap, keyframesVars, validNtVars, scopeThemeName, inlineCounterRef, relPath
     });
     if (right.ok && right.parts.length === 1 && right.parts[0].kind === "static") {
       return {
@@ -705,7 +2206,7 @@ function resolveJsxCssAttributeExpr(expr, sf, {
     const allInline = [];
     for (const el of unwrapped.elements) {
       const sub = resolveJsxCssAttributeExpr(el, sf, {
-        convertibleMap, memoAliasMap, cssLocalName, keyframesVars, validNtVars, scopeThemeName, inlineCounterRef, relPath
+        convertibleMap, memoAliasMap, memoInfoMap, cssLocalName, keyframesMap, keyframesVars, validNtVars, scopeThemeName, inlineCounterRef, relPath
       });
       if (!sub.ok) {
         return { ok: false, reason: "partial-array-css" };
@@ -745,13 +2246,11 @@ function removeDeadUseThemeDeclarations(sf, text, useThemeLocals) {
 }
 
 function stripEmotionPragmaIfUnused(sf, text) {
-  // Verify zero `@emotion/*` imports remain
   for (const dep of collectModuleDependencies(sf, { includeMocks: false })) {
     if (isEmotionModule(dep.specifier)) {
       return { text, stripped: false };
     }
   }
-  // Verify zero JSX `css=` attributes remain
   let hasJsxCssAttr = false;
   function scan(node) {
     if (hasJsxCssAttr) { return; }
@@ -776,9 +2275,92 @@ function stripEmotionPragmaIfUnused(sf, text) {
   return { text: applyTextEdits(text, edits), stripped: true };
 }
 
+function mergeEmotionCssFileContent(existingCss, rules, keyframesDefs, { layer = "nt.editors" } = {}) {
+  const existing = existingCss ?? "";
+  const freshRules = rules.filter((r) => {
+    const cls = r.className.startsWith(".") ? r.className : `.${r.className}`;
+    const escaped = cls.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return !new RegExp(`${escaped}(?![A-Za-z0-9_-])`).test(existing);
+  });
+  const freshKeyframes = (keyframesDefs ?? []).filter((kf) => {
+    const escaped = kf.cssName.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    return !new RegExp(`@keyframes\\s+${escaped}(?![A-Za-z0-9_-])`).test(existing);
+  });
+
+  if (freshRules.length === 0 && freshKeyframes.length === 0) {
+    return { cssText: existing, addedRules: 0 };
+  }
+
+  const kfLines = [];
+  for (const kf of freshKeyframes) {
+    if (kfLines.length > 0) { kfLines.push(""); }
+    kfLines.push(`  @keyframes ${kf.cssName} {`);
+    kfLines.push(...kf.stopLines);
+    kfLines.push("  }");
+  }
+
+  const rulesBlock = freshRules.length > 0 ? emitLayeredCssRules(freshRules, { layer }) : "";
+  let block = "";
+  if (rulesBlock && kfLines.length > 0) {
+    // Inject `@keyframes` blocks at the top of `@layer nt.editors { ... }`
+    const header = `@layer ${layer} {\n`;
+    if (rulesBlock.startsWith(header)) {
+      block = `${header}${kfLines.join("\n")}\n\n${rulesBlock.slice(header.length)}`;
+    } else {
+      block = `@layer ${layer} {\n${kfLines.join("\n")}\n}\n\n${rulesBlock}`;
+    }
+  } else if (rulesBlock) {
+    block = rulesBlock;
+  } else if (kfLines.length > 0) {
+    block = `@layer ${layer} {\n${kfLines.join("\n")}\n}`;
+  }
+
+  if (!block) {
+    return { cssText: existing, addedRules: 0 };
+  }
+  const trimmed = existing.trimEnd();
+  const next = trimmed ? `${trimmed}\n\n${block}\n` : `${block}\n`;
+  return { cssText: next, addedRules: freshRules.length + freshKeyframes.length };
+}
+
+function collectJsxCssReferencedStyleNames(jsxCssAttrs) {
+  const names = new Set();
+  function collect(node) {
+    const expr = unwrapExpr(node);
+    if (!expr) { return; }
+    if (ts.isIdentifier(expr)) {
+      names.add(expr.text);
+      return;
+    }
+    if (ts.isCallExpression(expr) && ts.isIdentifier(expr.expression)) {
+      names.add(expr.expression.text);
+      return;
+    }
+    if (ts.isConditionalExpression(expr)) {
+      collect(expr.whenTrue);
+      collect(expr.whenFalse);
+      return;
+    }
+    if (ts.isBinaryExpression(expr) && expr.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken) {
+      collect(expr.right);
+      return;
+    }
+    if (ts.isArrayLiteralExpression(expr)) {
+      for (const el of expr.elements) { collect(el); }
+    }
+  }
+  for (const attr of jsxCssAttrs) {
+    if (attr.initializer && ts.isJsxExpression(attr.initializer) && attr.initializer.expression) {
+      collect(attr.initializer.expression);
+    }
+  }
+  return names;
+}
+
 /**
- * Transform `@emotion/react` `css({ ... })` definitions and inline JSX `css={...}`
- * usages in a single source string into co-located `@layer nt.editors` CSS.
+ * Transform `@emotion/react` `css({ ... })`, `css\`...\``, `keyframes`, inline
+ * `css={{ ... }}`, and dead `@jsxImportSource @emotion/react` pragmas in a
+ * single source string into co-located `@layer nt.editors` CSS.
  */
 export function transformEmotionCssSource(
   filePath,
@@ -792,8 +2374,18 @@ export function transformEmotionCssSource(
   const sf = parseSourceFile(filePath, text);
   const { cssLocalName, keyframesLocalName, themeLocals, useThemeLocals, useMemoLocals } =
     collectEmotionImportInfo(sf);
+  const pragmas = detectEmotionPragmas(sf, text);
 
-  if (!cssLocalName) {
+  const jsxCssAttrs = [];
+  function scanJsxCss(node) {
+    if (ts.isJsxAttribute(node) && node.name.getText(sf) === "css") {
+      jsxCssAttrs.push(node);
+    }
+    ts.forEachChild(node, scanJsxCss);
+  }
+  scanJsxCss(sf);
+
+  if (!cssLocalName && !keyframesLocalName && pragmas.length === 0 && jsxCssAttrs.length === 0) {
     return {
       filePath,
       changed: false,
@@ -812,9 +2404,14 @@ export function transformEmotionCssSource(
 
   const validNtVars = loadCanonicalNtVars(root);
   const exportedNames = collectExportedNames(sf);
-  const keyframesVars = collectKeyframesVariables(sf, keyframesLocalName);
+  const { allVars: keyframesVars, convertible: keyframesMap } = collectKeyframesDefinitions(
+    sf,
+    keyframesLocalName,
+    { relPath, validNtVars, exportedNames, useThemeLocals }
+  );
+  const jsxReferencedStyleNames = collectJsxCssReferencedStyleNames(jsxCssAttrs);
 
-  // Step 1: Discover all `const foo = css(...)` / `const foo = (theme) => css(...)` / `function foo(theme) { return css(...); }`
+  // Step 1: Discover all `const foo = css(...)` / `css\`...\`` / `(theme) => css(...)` / `(theme, flag) => css(...)`
   const definitions = [];
   const definitionsByName = new Map();
   const skipped = [];
@@ -827,11 +2424,13 @@ export function transformEmotionCssSource(
         if (ts.isIdentifier(decl.name) && decl.initializer) {
           const res = analyzeCssDefinition(decl.name.text, decl.initializer, node, sf, {
             cssLocalName,
+            keyframesMap,
             keyframesVars,
             useThemeLocals,
             validNtVars,
             exportedNames,
-            isExported
+            isExported,
+            jsxReferencedStyleNames
           });
           if (res) {
             definitions.push(res);
@@ -846,39 +2445,83 @@ export function transformEmotionCssSource(
       if (bodyExpr && (isCssCall(bodyExpr, cssLocalName) || isCssTaggedTemplate(bodyExpr, cssLocalName))) {
         const isExported = hasExportModifier(node);
         const { line } = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+        const baseInfo = { name: node.name.text, line: line + 1, stmt: node };
+        const enclosingScope = findEnclosingFunctionOrSource(node);
+        const scopeTheme = collectScopeUseThemeVar(enclosingScope, useThemeLocals);
+
         if (isExported || exportedNames.has(node.name.text)) {
-          definitions.push({ name: node.name.text, line: line + 1, stmt: node, status: "skipped", reason: "exported-style" });
-        } else if (node.parameters.length > 1) {
-          definitions.push({ name: node.name.text, line: line + 1, stmt: node, status: "skipped", reason: "multi-arg-style-fn" });
+          definitions.push({ ...baseInfo, status: "skipped", reason: "exported-style" });
         } else if (isCssTaggedTemplate(bodyExpr, cssLocalName)) {
-          definitions.push({ name: node.name.text, line: line + 1, stmt: node, status: "skipped", reason: "tagged-template-css" });
-        } else if (bodyExpr.arguments.length === 1 && ts.isObjectLiteralExpression(unwrapExpr(bodyExpr.arguments[0]))) {
-          const arg0 = unwrapExpr(bodyExpr.arguments[0]);
-          if (containsKeyframesReference(arg0, keyframesVars)) {
-            definitions.push({ name: node.name.text, line: line + 1, stmt: node, status: "skipped", reason: "keyframes-reference" });
+          if (node.parameters.length > 1) {
+            definitions.push({ ...baseInfo, status: "skipped", reason: "multi-arg-style-fn" });
           } else {
             const themeParamNames = new Set();
             if (node.parameters.length === 1 && ts.isIdentifier(node.parameters[0].name)) {
               themeParamNames.add(node.parameters[0].name.text);
             }
-            const tree = extractObjectToCssTree(arg0, sf, {
-              isMuiSx: false,
-              allowPartial: false,
+            const tree = extractCssTaggedTemplateToTree(bodyExpr, sf, {
               themeParamNames,
-              validNtVars
+              validNtVars,
+              keyframesMap,
+              keyframesVars
             });
             if (tree.dynamicProps.length === 0 && tree.skipReasons.size === 0 &&
                 (tree.baseDecls.length > 0 || tree.nestedBlocks.length > 0)) {
               const def = {
-                name: node.name.text,
-                line: line + 1,
-                stmt: node,
+                ...baseInfo,
                 status: "candidate",
                 kind: node.parameters.length === 1 ? "theme-fn" : "zero-arg-fn",
-                scopeNode: findEnclosingFunctionOrSource(node),
+                scopeNode: enclosingScope,
                 usesScopeTheme: false,
                 tree,
-                usedTokens: tree.usedTokens
+                usedTokens: tree.usedTokens,
+                usedKeyframes: tree.usedKeyframes
+              };
+              definitions.push(def);
+              definitionsByName.set(def.name, def);
+            } else {
+              const reason = tree.skipReasons.has("mui-selector")
+                ? "mui-selector"
+                : [...tree.skipReasons][0] ?? "tagged-template-css";
+              definitions.push({ ...baseInfo, status: "skipped", reason });
+            }
+          }
+        } else if (bodyExpr.arguments.length === 1 && ts.isObjectLiteralExpression(unwrapExpr(bodyExpr.arguments[0]))) {
+          const arg0 = unwrapExpr(bodyExpr.arguments[0]);
+          if (node.parameters.length > 1) {
+            const res = analyzeMultiArgBooleanStyleFn(node.name.text, node, arg0, node, sf, baseInfo, {
+              enclosingScope,
+              scopeTheme,
+              keyframesMap,
+              keyframesVars,
+              validNtVars
+            });
+            definitions.push(res);
+            if (res.status === "candidate") {
+              definitionsByName.set(res.name, res);
+            }
+          } else {
+            const themeParamNames = new Set();
+            if (node.parameters.length === 1 && ts.isIdentifier(node.parameters[0].name)) {
+              themeParamNames.add(node.parameters[0].name.text);
+            }
+            const tree = extractEmotionObjectToCssTree(arg0, sf, {
+              themeParamNames,
+              validNtVars,
+              keyframesMap,
+              keyframesVars
+            });
+            if (tree.dynamicProps.length === 0 && tree.skipReasons.size === 0 &&
+                (tree.baseDecls.length > 0 || tree.nestedBlocks.length > 0)) {
+              const def = {
+                ...baseInfo,
+                status: "candidate",
+                kind: node.parameters.length === 1 ? "theme-fn" : "zero-arg-fn",
+                scopeNode: enclosingScope,
+                usesScopeTheme: false,
+                tree,
+                usedTokens: tree.usedTokens,
+                usedKeyframes: tree.usedKeyframes
               };
               definitions.push(def);
               definitionsByName.set(def.name, def);
@@ -886,7 +2529,7 @@ export function transformEmotionCssSource(
               const reason = tree.skipReasons.has("mui-selector")
                 ? "mui-selector"
                 : [...tree.skipReasons][0] ?? "empty-or-dynamic-style";
-              definitions.push({ name: node.name.text, line: line + 1, stmt: node, status: "skipped", reason });
+              definitions.push({ ...baseInfo, status: "skipped", reason });
             }
           }
         }
@@ -896,21 +2539,23 @@ export function transformEmotionCssSource(
   }
   scanDefinitions(sf);
 
-  // Step 1b: Discover `useMemo` wrappers around candidate style functions or `css({...})`
-  const memoWrappers = new Map(); // memoVarName -> { name, stmt, scopeNode, wrapsDefName, callIdentNode }
+  // Step 1b: Discover `useMemo` / direct call wrappers around candidate style functions or `css({...})`
+  const memoWrappers = new Map();
   function scanMemos(node) {
     if (ts.isVariableStatement(node) && node.declarationList.declarations.length === 1) {
       const decl = node.declarationList.declarations[0];
       if (ts.isIdentifier(decl.name) && decl.initializer && !definitionsByName.has(decl.name.text)) {
         const res = analyzeStyleCallAlias(decl.name.text, decl.initializer, node, sf, {
           cssLocalName,
+          keyframesMap,
           keyframesVars,
           useMemoLocals,
           useThemeLocals,
           validNtVars,
           exportedNames,
           isExported: hasExportModifier(node),
-          definitionsByName
+          definitionsByName,
+          jsxReferencedStyleNames
         });
         if (res) {
           if (res.isMemoWrapper) {
@@ -931,25 +2576,17 @@ export function transformEmotionCssSource(
   for (const def of definitions) {
     if (def.status === "candidate") {
       def.className = buildDeterministicClassName(relPath, def.name);
+      if (def.kind === "theme-bool-fn" && def.boolParamName) {
+        const flagSlug = camelToKebab(def.boolParamName).replace(/[^a-z0-9-]+/gi, "-").replace(/^-+|-+$/g, "").toLowerCase() || "active";
+        def.modClassName = `${def.className}--${flagSlug}`;
+      }
       candidateDefs.set(def.name, def);
     } else if (def.status === "skipped") {
       skipped.push({ file: relPath, line: def.line, name: def.name, reason: def.reason });
     }
   }
 
-  // Step 2: Inspect all JSX `css={...}` attributes and verify reference safety
-  const jsxCssAttrs = [];
-  function scanJsxCss(node) {
-    if (ts.isJsxAttribute(node) && node.name.getText(sf) === "css") {
-      jsxCssAttrs.push(node);
-    }
-    ts.forEachChild(node, scanJsxCss);
-  }
-  scanJsxCss(sf);
-
-  // Fixed-point pruning: a candidate definition can only be converted if EVERY
-  // reference to it (and to any memo wrapper pointing at it) is inside a
-  // convertible JSX `css={...}` attribute whose JSX element can safely receive `className`.
+  // Step 2: Fixed-point pruning of candidate definitions and memo wrappers
   const activeDefs = new Map(candidateDefs);
   const activeMemos = new Map(memoWrappers);
 
@@ -958,7 +2595,6 @@ export function transformEmotionCssSource(
     changedPrune = false;
     const memoAliasMap = new Map([...activeMemos.values()].map((m) => [m.name, m.wrapsDefName]));
 
-    // Collect nodes covered by valid JSX `css={...}` attributes
     const coveredNodes = new Set();
     const usedDefsInJsx = new Set();
     const usedMemosInJsx = new Set();
@@ -979,7 +2615,9 @@ export function transformEmotionCssSource(
       const res = resolveJsxCssAttributeExpr(attr.initializer.expression, sf, {
         convertibleMap: activeDefs,
         memoAliasMap,
+        memoInfoMap: activeMemos,
         cssLocalName,
+        keyframesMap,
         keyframesVars,
         validNtVars,
         scopeThemeName: scopeTheme?.name,
@@ -997,7 +2635,6 @@ export function transformEmotionCssSource(
       }
     }
 
-    // Check memo wrappers first
     for (const [memoName, memo] of [...activeMemos]) {
       if (!activeDefs.has(memo.wrapsDefName) || !usedMemosInJsx.has(memoName)) {
         activeMemos.delete(memoName);
@@ -1011,12 +2648,10 @@ export function transformEmotionCssSource(
       }
     }
 
-    // Mark callIdentNodes inside surviving memo wrappers as covered
     for (const memo of activeMemos.values()) {
       coveredNodes.add(memo.callIdentNode);
     }
 
-    // Check each active candidate definition
     for (const [defName, def] of [...activeDefs]) {
       const refs = collectIdentifierReferences(def.scopeNode ?? sf, defName, def.stmt);
       if (refs.length === 0) {
@@ -1040,20 +2675,32 @@ export function transformEmotionCssSource(
     }
   }
 
-  // Step 3: Build edits for surviving JSX `css={...}` attributes, deleted definitions, and CSS rules
+  // Step 3: Build edits for surviving JSX `css={...}` attributes, deleted definitions, keyframes, and CSS rules
   const edits = [];
   const emittedRules = [];
   const convertedDefinitions = [];
   const convertedInline = [];
   const touchedTokens = new Set();
+  const emittedKeyframeNames = new Set();
+  const coveredKeyframeNodes = new Set();
   const memoAliasMap = new Map([...activeMemos.values()].map((m) => [m.name, m.wrapsDefName]));
   const inlineCounterRef = { count: 0 };
   let rewrittenCssAttrs = 0;
   let removedAnyUseMemo = false;
 
-  // Add rules for converted definitions
+  const markNodeSubtree = (node, set) => {
+    set.add(node);
+    ts.forEachChild(node, (child) => markNodeSubtree(child, set));
+  };
+
   for (const def of activeDefs.values()) {
     emittedRules.push({ className: def.className, tree: def.tree });
+    if (def.kind === "theme-bool-fn" && def.modClassName && def.modTree) {
+      emittedRules.push({
+        className: `.${def.className}.${def.modClassName}`,
+        tree: def.modTree
+      });
+    }
     convertedDefinitions.push({
       file: relPath,
       line: def.line,
@@ -1062,19 +2709,21 @@ export function transformEmotionCssSource(
       className: def.className
     });
     for (const t of def.usedTokens) { touchedTokens.add(t); }
+    if (def.usedKeyframes) {
+      for (const k of def.usedKeyframes) { emittedKeyframeNames.add(k); }
+    }
     if (def.isUseMemoDirect) { removedAnyUseMemo = true; }
+    markNodeSubtree(def.stmt, coveredKeyframeNodes);
     const span = removeStatementSpan(def.stmt, text, sf);
     edits.push({ start: span.start, end: span.end, replacement: "" });
   }
 
-  // Delete surviving memo / local call wrappers
   for (const memo of activeMemos.values()) {
     if (memo.isUseMemo) { removedAnyUseMemo = true; }
     const span = removeStatementSpan(memo.stmt, text, sf);
     edits.push({ start: span.start, end: span.end, replacement: "" });
   }
 
-  // Rewrite JSX `css={...}` attributes
   for (const attr of jsxCssAttrs) {
     const { line } = sf.getLineAndCharacterOfPosition(attr.getStart(sf));
     if (!attr.initializer || !ts.isJsxExpression(attr.initializer) || !attr.initializer.expression) {
@@ -1095,7 +2744,9 @@ export function transformEmotionCssSource(
     const res = resolveJsxCssAttributeExpr(attr.initializer.expression, sf, {
       convertibleMap: activeDefs,
       memoAliasMap,
+      memoInfoMap: activeMemos,
       cssLocalName,
+      keyframesMap,
       keyframesVars,
       validNtVars,
       scopeThemeName: scopeTheme?.name,
@@ -1104,9 +2755,13 @@ export function transformEmotionCssSource(
     });
 
     if (!res.ok) {
-      // Only record inline `css={css(...)}` skips here (named defs already recorded above)
       const exprUnwrapped = unwrapExpr(attr.initializer.expression);
-      if (exprUnwrapped && (isCssCall(exprUnwrapped, cssLocalName) || ts.isArrowFunction(exprUnwrapped))) {
+      if (exprUnwrapped && (
+        isCssCall(exprUnwrapped, cssLocalName) ||
+        isCssTaggedTemplate(exprUnwrapped, cssLocalName) ||
+        ts.isObjectLiteralExpression(exprUnwrapped) ||
+        ts.isArrowFunction(exprUnwrapped)
+      )) {
         skipped.push({ file: relPath, line: line + 1, name: "inline-css", reason: res.reason });
       }
       continue;
@@ -1115,10 +2770,14 @@ export function transformEmotionCssSource(
     const mergeEdit = buildClassNameMergeEdit(el, classAttr, res.parts, sf);
     if (!mergeEdit) { continue; }
 
+    markNodeSubtree(attr.initializer.expression, coveredKeyframeNodes);
     for (const inlineRule of res.inlineRules) {
       emittedRules.push({ className: inlineRule.className, tree: inlineRule.tree });
       convertedInline.push({ file: relPath, line: line + 1, className: inlineRule.className });
       for (const t of inlineRule.usedTokens) { touchedTokens.add(t); }
+      if (inlineRule.usedKeyframes) {
+        for (const k of inlineRule.usedKeyframes) { emittedKeyframeNames.add(k); }
+      }
     }
 
     if (mergeEdit.kind === "insert") {
@@ -1139,27 +2798,63 @@ export function transformEmotionCssSource(
     rewrittenCssAttrs++;
   }
 
-  // If nothing was converted, return unchanged
+  // Delete convertible `keyframes` declarations whose every reference was converted
+  const emittedKeyframes = [];
+  for (const kfName of emittedKeyframeNames) {
+    const kf = keyframesMap.get(kfName);
+    if (!kf) { continue; }
+    emittedKeyframes.push(kf);
+    for (const t of kf.usedTokens) { touchedTokens.add(t); }
+    const refs = collectIdentifierReferences(kf.scopeNode ?? sf, kfName, kf.stmt);
+    if (refs.every((r) => coveredKeyframeNodes.has(r))) {
+      const span = removeStatementSpan(kf.stmt, text, sf);
+      edits.push({ start: span.start, end: span.end, replacement: "" });
+    }
+  }
+
+  // If no rules were emitted, still strip dead `@jsxImportSource @emotion/react` pragmas
   if (emittedRules.length === 0 || edits.length === 0) {
+    const pragmaRes = stripEmotionPragmaIfUnused(sf, text);
+    if (!pragmaRes.stripped) {
+      return {
+        filePath,
+        changed: false,
+        originalText: text,
+        nextText: text,
+        addedCssRules: 0,
+        editsCount: 0,
+        convertedDefinitions: [],
+        convertedInline: [],
+        rewrittenCssAttrs: 0,
+        strippedPragma: false,
+        skipped,
+        syntaxErrors: []
+      };
+    }
+    const syntaxErrors = [];
+    const parsedNext = parseSourceFile(filePath, pragmaRes.text);
+    for (const diag of parsedNext.parseDiagnostics ?? []) {
+      syntaxErrors.push(ts.flattenDiagnosticMessageText(diag.messageText, "\n"));
+    }
     return {
       filePath,
-      changed: false,
+      changed: true,
       originalText: text,
-      nextText: text,
+      nextText: pragmaRes.text,
       addedCssRules: 0,
-      editsCount: 0,
+      editsCount: 1,
       convertedDefinitions: [],
       convertedInline: [],
       rewrittenCssAttrs: 0,
-      strippedPragma: false,
+      strippedPragma: true,
       skipped,
-      syntaxErrors: []
+      syntaxErrors
     };
   }
 
   const cssBasename = `${basename(filePath).replace(/\.[^.]+$/, "")}.css`;
   const cssFilePath = join(dirname(filePath), cssBasename);
-  const merged = mergeCssFileContent(existingCss, emittedRules, { layer: "nt.editors" });
+  const merged = mergeEmotionCssFileContent(existingCss, emittedRules, emittedKeyframes, { layer: "nt.editors" });
   const importEdit = buildCssImportEdit(sf, text, cssBasename);
   if (importEdit) {
     edits.push(importEdit);
@@ -1175,10 +2870,12 @@ export function transformEmotionCssSource(
     nextText = removeDeadUseThemeDeclarations(sfA, nextText, useThemeLocals);
   }
 
-  // 2. Remove unused `css`, `useTheme`, `Theme`, `useMemo` (if we deleted one), and touched design tokens
+  // 2. Remove unused `css`, `keyframes`, `useTheme`, `Theme`, `useMemo` (if removed), and touched design tokens
   {
     const sfB = parseSourceFile(filePath, nextText);
-    const candidates = new Set([cssLocalName, ...useThemeLocals, ...themeLocals]);
+    const candidates = new Set([...useThemeLocals, ...themeLocals]);
+    if (cssLocalName) { candidates.add(cssLocalName); }
+    if (keyframesLocalName) { candidates.add(keyframesLocalName); }
     if (removedAnyUseMemo) {
       for (const m of useMemoLocals) { candidates.add(m); }
     }

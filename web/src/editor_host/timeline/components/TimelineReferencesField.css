@@ -1,4 +1,22 @@
 @layer nt.editors {
+  .nt-timeline-ref-thumb {
+    position: relative;
+    width: 6.5rem;
+    flex: 0 0 auto;
+    overflow: hidden;
+    border-radius: var(--nt-radius-lg);
+    border: 1px solid var(--nt-color-divider);
+    background-color: var(--nt-color-surface);
+  }
+
+  .nt-timeline-ref-remove {
+    position: absolute;
+    top: 0;
+    right: 0;
+    background-color: var(--nt-color-surface);
+    border-radius: var(--nt-radius-circle);
+  }
+
   .nt-web-timeline-references-field-d17179-sx-1 {
     padding-inline: var(--nt-space-xs);
   }

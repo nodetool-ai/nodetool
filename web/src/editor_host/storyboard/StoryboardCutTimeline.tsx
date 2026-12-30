@@ -35,8 +35,6 @@ export interface StoryboardCutTimelineProps {
 }
 
 const LIVE_SYNC_DEBOUNCE_MS = 500;
-/** The create-failure banner reads as a message, not a page-wide strip. */
-const CREATE_ERROR_MAX_WIDTH = 480;
 
 const StoryboardCutTimelineInner: React.FC<StoryboardCutTimelineProps> = ({
   boardId,
@@ -96,7 +94,7 @@ const StoryboardCutTimelineInner: React.FC<StoryboardCutTimelineProps> = ({
           justify="center"
           className="nt-web-storyboard-cut-timeline-3ec53d-sx-1"
         >
-          <Box sx={{ maxWidth: CREATE_ERROR_MAX_WIDTH }} className="nt-web-storyboard-cut-timeline-3ec53d-sx-2">
+          <Box className="nt-web-storyboard-cut-timeline-3ec53d-sx-2">
             <ErrorBanner
               title={t("storyboardCut.createFailedTitle", {
                 defaultValue: "Could not create timeline"

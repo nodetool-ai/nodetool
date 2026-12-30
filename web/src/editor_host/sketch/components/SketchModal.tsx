@@ -5,14 +5,10 @@
  * Rendered as a portal for proper z-index stacking.
  */
 
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useGlobalCombo } from "../../../stores/KeyPressedStore";
-import ReactDOM from "react-dom";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
+import { Portal } from "@nodetool-ai/ui";
 
 import { DrawOutlinedIcon, CloseOutlinedIcon as CloseIcon, UndoIcon, RedoIcon, FlipIcon, SaveAltIcon, LayersOutlinedIcon, FileUploadOutlinedIcon, CheckIcon, KeyboardOutlinedIcon } from "@nodetool-ai/ui/icons";
 import SketchEditor, { SketchEditorHandle } from "./SketchEditor";
@@ -29,50 +25,13 @@ import {
   DEFAULT_PEN_PRESSURE
 } from "@nodetool-ai/sketch-editor/model";
 import type { SketchTool } from "@nodetool-ai/sketch-editor/model";
-import { SKETCH_Z_INDEX, settingRowChildrenSx } from "@nodetool-ai/sketch-editor/controls";
 import { displayCombo } from "@nodetool-ai/sketch-editor/controls";
-import { Caption, FlexColumn, FlexRow, TabGroup, TabPanel, Text, Box, SPACING, getSpacingPx, ContextMenu, MenuItemPrimitive, Slider, DeleteButton, ICON_SIZE, ToolbarDivider, ToolbarIconButton, CloseButton } from "../../../components/ui_primitives";
+import { Caption, FlexColumn, FlexRow, TabGroup, TabPanel, Text, Box, ContextMenu, MenuItemPrimitive, Slider, DeleteButton, ToolbarDivider, ToolbarIconButton, CloseButton } from "../../../components/ui_primitives";
 import "./SketchModal.css";
 
 function isPressureSketchTool(tool: SketchTool): boolean {
   return tool === "brush" || tool === "pencil" || tool === "eraser";
 }
-
-const styles = (theme: Theme) =>
-  css({
-    position: "fixed",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    zIndex: SKETCH_Z_INDEX.modal,
-    display: "flex",
-    flexDirection: "column",
-    backgroundColor: theme.vars.palette.background.default,
-    "& .sketch-modal-header": {
-      display: "flex",
-      alignItems: "center",
-      flexWrap: "wrap",
-      rowGap: getSpacingPx(SPACING.sm),
-      columnGap: getSpacingPx(SPACING.md),
-      padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.lg)}`,
-      backgroundColor: theme.vars.palette.background.paper,
-      borderBottom: `1px solid ${theme.vars.palette.divider}`,
-      minHeight: "36px",
-      "& .sketch-modal-pen-inline": {
-        display: "flex",
-        flexDirection: "row",
-        alignItems: "center",
-        gap: getSpacingPx(SPACING.md),
-        flexShrink: 0,
-        ...settingRowChildrenSx(theme),
-      },
-    },
-    "& .sketch-modal-body": {
-      flex: 1,
-      overflow: "hidden",
-    },
-  });
 
 interface SketchModalProps {
   open: boolean;
@@ -94,8 +53,6 @@ const SketchModal: React.FC<SketchModalProps> = ({
   onExportMask
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const modalStyles = useMemo(() => styles(theme), [theme]);
   const editorRef = useRef<SketchEditorHandle>(null);
   const exportMenuItems = useCallback(
     (close: () => void) => [
@@ -215,13 +172,13 @@ const SketchModal: React.FC<SketchModalProps> = ({
     return null;
   }
 
-  return ReactDOM.createPortal(
-    <Box
-      className="sketch-modal"
-      css={modalStyles}
-      onKeyDown={handleKeyDown}
-      tabIndex={-1}
-    >
+  return (
+    <Portal>
+      <Box
+        className="sketch-modal nt-web-sketch-modal-root"
+        onKeyDown={handleKeyDown}
+        tabIndex={-1}
+      >
       <Box className="sketch-modal-header">
         <Text className="nt-web-sketch-modal-9cb297-sx-1">
           {title ?? t("i18n-next4.sketch.imageEditor")}
@@ -257,7 +214,7 @@ const SketchModal: React.FC<SketchModalProps> = ({
                 id="sketch-modal-pen-pressure-panel"
                 align="center"
                 wrap
-                sx={{ borderLeft: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-sketch-modal-9cb297-sx-4"
+                className="nt-web-sketch-modal-9cb297-sx-4"
               >
                 <PenPressureSettingsPanel
                   settings={penPressure}
@@ -314,8 +271,7 @@ const SketchModal: React.FC<SketchModalProps> = ({
             anchorEl={symmetryAnchorEl}
             open={Boolean(symmetryAnchorEl)}
             onClose={() => setSymmetryAnchorEl(null)}
-            anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
-            transformOrigin={{ vertical: "top", horizontal: "left" }}
+            placement="bottom-left"
           >
             {(["off", "horizontal", "vertical", "dual", "radial", "mandala"] as SymmetryMode[]).map((mode) => (
               <MenuItemPrimitive
@@ -356,7 +312,7 @@ const SketchModal: React.FC<SketchModalProps> = ({
                 tooltip={t("i18n-next4.sketch.discardChanges")}
                 ariaLabel={t("i18n-next4.sketch.confirmDiscard")}
                 onClick={() => { editorRef.current?.discardToInitial(); onClose(); }}
-                sx={{ "& .MuiSvgIcon-root, & .nt-icon": { fontSize: ICON_SIZE.sm } }} className="nt-web-sketch-modal-9cb297-sx-9"
+                className="nt-web-sketch-modal-9cb297-sx-9"
               />
               <ToolbarIconButton
                 icon={<CloseIcon />}
@@ -413,7 +369,7 @@ const SketchModal: React.FC<SketchModalProps> = ({
             <Box
               aria-hidden
               onClick={() => setShortcutsPaneOpen(false)}
-              sx={{ zIndex: SKETCH_Z_INDEX.overlay, backgroundColor: `rgb(${theme.vars.palette.common.blackChannel} / 0.45)` }} className="nt-web-sketch-modal-9cb297-sx-11"
+              className="nt-web-sketch-modal-9cb297-sx-11"
             />
             <FlexColumn
               component="section"
@@ -421,13 +377,13 @@ const SketchModal: React.FC<SketchModalProps> = ({
               aria-modal="true"
               aria-labelledby="sketch-shortcuts-heading"
               onClick={(e) => e.stopPropagation()}
-              sx={{ zIndex: SKETCH_Z_INDEX.popover, border: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.paper, boxShadow: theme.shadows[12] }} className="nt-web-sketch-modal-9cb297-sx-12"
+              className="nt-web-sketch-modal-9cb297-sx-12"
             >
               <FlexRow
                 align="center"
                 justify="space-between"
                 gap={1}
-                sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-sketch-modal-9cb297-sx-13"
+                className="nt-web-sketch-modal-9cb297-sx-13"
               >
                 <Text id="sketch-shortcuts-heading" className="nt-web-sketch-modal-9cb297-sx-14">
                   {t("i18n-next4.sketch.keyboardShortcuts")}
@@ -453,7 +409,7 @@ const SketchModal: React.FC<SketchModalProps> = ({
                   }
                   size="small"
                   fullWidth
-                  sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-sketch-modal-9cb297-sx-16"
+                  className="nt-web-sketch-modal-9cb297-sx-16"
                 />
                 <FlexColumn
                   className="nt-web-sketch-modal-9cb297-sx-17"
@@ -466,8 +422,6 @@ const SketchModal: React.FC<SketchModalProps> = ({
                     <ShortcutsSearchableList
                       shortcuts={SKETCH_KEYBOARD_SHORTCUTS}
                       searchPlaceholder={t("i18n-next4.sketch.searchShortcuts")}
-                      rootSx={{ flex: 1, minHeight: 0 }}
-                      scrollSx={{ flex: 1, minHeight: 0 }}
                     />
                   </TabPanel>
                   <TabPanel
@@ -487,8 +441,8 @@ const SketchModal: React.FC<SketchModalProps> = ({
           </>
         ) : null}
       </FlexColumn>
-    </Box>,
-    window.document.body
+    </Box>
+    </Portal>
   );
 };
 

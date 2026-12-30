@@ -99,16 +99,6 @@ export const useSelectedShotClip = (): TimelineClip | null => {
   return clip && isShotClip(clip) ? clip : null;
 };
 
-const panelSx = {
-  height: "100%",
-  minHeight: 0
-} as const;
-
-const bodySx = {
-  px: SPACING.lg,
-  py: SPACING.md
-} as const;
-
 interface ShotContentProps {
   clip: TimelineClip;
   boardId: string;
@@ -199,8 +189,8 @@ const ShotContent = memo(({ clip, boardId, shot }: ShotContentProps) => {
   const closeRender = useCallback(() => setRenderStep(null), []);
 
   return (
-    <ScrollArea sx={panelSx}>
-      <FlexColumn gap={SPACING.none} sx={bodySx}>
+    <ScrollArea className="nt-timeline-shot-panel">
+      <FlexColumn gap={SPACING.none} className="nt-timeline-shot-panel-body">
         <InspectorCard>
           <FlexRow align="center" gap={SPACING.sm}>
             <Caption color="secondary">{shotNumber}</Caption>
@@ -389,7 +379,7 @@ const TimelineShotPanelInner = () => {
   }
   if (!boardLoaded) {
     return (
-      <FlexColumn align="center" gap={SPACING.sm} sx={bodySx}>
+      <FlexColumn align="center" gap={SPACING.sm} className="nt-timeline-shot-panel-body">
         <LoadingSpinner size="small" />
         <Caption color="secondary">
           {t("batch2_28.panel.openingStoryboard")}

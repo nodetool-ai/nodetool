@@ -6,20 +6,12 @@
  */
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 
 import {
-  BORDER_RADIUS,
   Box,
   Caption,
-  FONT_SIZE_SANS,
-  FONT_WEIGHT,
   InlineEditableText,
-  MOTION,
-  SPACING,
-  Tooltip,
-  getSpacingPx,
-  reducedMotion
+  Tooltip
 } from "../../components/ui_primitives";
 import "./DocumentTitleHeader.css";
 
@@ -114,7 +106,6 @@ export const DocumentTitleHeader = ({
   disabled = false
 }: DocumentTitleHeaderProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const [editing, setEditing] = useState(false);
   const [validationError, setValidationError] = useState<string | null>(null);
 
@@ -175,19 +166,8 @@ export const DocumentTitleHeader = ({
     }
   }, [disabled]);
 
-  const titleTypographySx = {
-    fontFamily: "var(--fontFamily1)",
-    fontSize: `calc(${FONT_SIZE_SANS.title} * 2)`,
-    fontWeight: FONT_WEIGHT.semibold,
-    lineHeight: 1.2,
-    letterSpacing: "-0.02em"
-  } as const;
-
   return (
-    <Box
-      className="doc-title-header nt-web-document-title-header-d2e653-sx-1"
-      sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.paper }}
-    >
+    <Box className="doc-title-header nt-web-document-title-header-d2e653-sx-1">
       <InlineEditableText
         value={stem}
         editing={editing}
@@ -197,16 +177,7 @@ export const DocumentTitleHeader = ({
         onDraftChange={clearValidationError}
         ariaLabel={t("documentEditor.title.ariaLabel", "Document title")}
         placeholder={untitledLabel}
-        className="doc-title-input"
-        sx={{
-          ...titleTypographySx,
-          width: "100%",
-          boxSizing: "border-box",
-          color: theme.vars.palette.text.primary,
-          backgroundColor: theme.vars.palette.action.hover,
-          padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.sm)}`,
-          borderRadius: BORDER_RADIUS.sm
-        }}
+        className="doc-title-input nt-web-document-title-header-input"
       >
         <Tooltip
           title={t("documentEditor.title.clickToRename", "Click to rename")}
@@ -216,7 +187,8 @@ export const DocumentTitleHeader = ({
           <Box
             component="button"
             type="button"
-            className="doc-title-text"
+            className="doc-title-text nt-web-document-title-header-text"
+            data-empty={!stem ? "true" : undefined}
             disabled={disabled}
             onClick={startEditing}
             aria-label={
@@ -227,34 +199,6 @@ export const DocumentTitleHeader = ({
                   })
                 : t("documentEditor.title.renameUntitled", "Rename document")
             }
-            sx={{
-              ...titleTypographySx,
-              display: "block",
-              width: "100%",
-              boxSizing: "border-box",
-              textAlign: "left",
-              background: "transparent",
-              border: "none",
-              margin: 0,
-              padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.sm)}`,
-              borderRadius: BORDER_RADIUS.sm,
-              color: stem
-                ? theme.vars.palette.text.primary
-                : theme.vars.palette.text.disabled,
-              cursor: disabled ? "default" : "text",
-              overflowWrap: "anywhere",
-              transition: MOTION.background,
-              ...reducedMotion({ transition: MOTION.none }),
-              ...(!disabled && {
-                "&:hover": {
-                  backgroundColor: theme.vars.palette.action.hover
-                }
-              }),
-              "&:focus-visible": {
-                outline: `2px solid ${theme.vars.palette.primary.main}`,
-                outlineOffset: 1
-              }
-            }}
           >
             {stem || untitledLabel}
           </Box>

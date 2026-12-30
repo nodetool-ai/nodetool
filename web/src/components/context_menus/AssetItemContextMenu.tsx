@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { useCallback, useMemo, useState, memo } from "react";
 import { useNavigate } from "react-router-dom";
 
-import { Divider, ContextMenu, ListSubheader } from "../ui_primitives";
+import { Divider, ContextMenu } from "../ui_primitives";
 import ContextMenuItem from "./ContextMenuItem";
 import { RemoveCircleIcon, DriveFileRenameOutlineIcon, FileDownloadIcon, ContentCopyIcon, CompareIcon, TabIcon, MovieIcon as MovieEditIcon, AccountTreeOutlinedIcon, StarIcon, StarBorderIcon, PersonAddAltOutlinedIcon, AutoFixHighOutlinedIcon, DescriptionOutlinedIcon } from "@nodetool-ai/ui/icons";
 import useContextMenuStore from "../../stores/ContextMenuStore";
@@ -277,9 +277,9 @@ const AssetItemContextMenu = () => {
         position={menuPosition}
         paperSx={singleAsset ? { display: "flex", overflow: "visible" } : undefined}
       >
-        <ListSubheader className="title">
+        <li className="nt-menu-group-header title" role="presentation">
           {t("screen_editor.selectedItems", { count: selectedAssetIds.length })}
-        </ListSubheader>
+        </li>
         {hasSelectedAssets && (
           <ContextMenuItem
             onClick={toggleFavorite}

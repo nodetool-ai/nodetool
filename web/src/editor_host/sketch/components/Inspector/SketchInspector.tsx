@@ -1,21 +1,5 @@
-/** @jsxImportSource @emotion/react */
-/**
- * SketchInspector
- *
- * Top-level inspector for the sketch editor. Looks up the active layer and
- * dispatches to the panel that matches its kind:
- *
- *   - generated layer (has a `LayerWorkflowBinding`) → GeneratedLayerPanel
- *   - imported layer  (`imageReference` set)         → ImportedLayerPanel
- *   - painted / mask / group                         → PaintedLayerPanel
- *
- * Mirrors `TimelineInspector`'s dispatcher pattern. Multi-select and empty
- * selection states are handled here so the panel components stay focused.
- */
-
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { useSketchStore } from "../../stores/SketchInstance";
 import { useLayerBinding } from "../../stores/SketchSessionStore";
 import { EmptyState, ScrollArea } from "../../../../components/ui_primitives";
@@ -27,7 +11,6 @@ import { DirectGenLayerPanel } from "./DirectGenLayerPanel";
 import "./SketchInspector.css";
 
 const SketchInspectorInner: React.FC = () => {
-  const theme = useTheme();
   const { t } = useTranslation();
   const panelsHidden = useSketchStore((s) => s.panelsHidden);
   const activeLayerId = useSketchStore((s) => s.document.activeLayerId);
@@ -76,10 +59,7 @@ const SketchInspectorInner: React.FC = () => {
   }
 
   return (
-    <ScrollArea
-      className="sketch-inspector nt-web-sketch-inspector-47699e-sx-1"
-      sx={{ backgroundColor: theme.vars.palette.background.default, borderTop: `1px solid ${theme.vars.palette.divider}`, borderLeft: `1px solid ${theme.vars.palette.divider}` }}
-    >
+    <ScrollArea className="sketch-inspector nt-web-sketch-inspector-47699e-sx-1">
       {body}
     </ScrollArea>
   );

@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * ConnectedGeneratedLayerSection
  *
@@ -9,7 +8,6 @@
 
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 
 import { CollapsibleSection, InspectorSectionTitle } from "../../../../components/ui_primitives";
 import { useSketchStore } from "../../stores/SketchInstance";
@@ -17,7 +15,7 @@ import { useLayerBinding } from "../../stores/SketchSessionStore";
 import { SketchAIToolbar } from "./SketchAIToolbar";
 import { VectorLayerPanel } from "./VectorLayerPanel";
 import { SketchInspector } from "./SketchInspector";
-import { sketchSectionSx } from "@nodetool-ai/sketch-editor/controls";
+import "./ConnectedGeneratedLayerSection.css";
 
 interface ConnectedGeneratedLayerSectionProps {
   /** Shown instead of nothing when the active layer has no vector or generation settings. */
@@ -26,19 +24,17 @@ interface ConnectedGeneratedLayerSectionProps {
 
 const ConnectedGeneratedLayerSectionInner: React.FC<ConnectedGeneratedLayerSectionProps> = ({ emptyState = null }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const activeLayerId = useSketchStore((s) => s.document.activeLayerId);
   const binding = useLayerBinding(activeLayerId);
 
   const layer = useSketchStore((s) => s.document.layers.find((entry) => entry.id === activeLayerId));
-  const sectionSx = { ...sketchSectionSx(theme), minHeight: 0, flex: "1 0 auto", borderBottom: 0 };
   if (layer?.type === "vector") {
     return (
       <CollapsibleSection
         title={<InspectorSectionTitle title={t("screens4_25.sketch.generatedLayerSection.vectorLayer")} />}
         defaultOpen
         compact
-        sx={sectionSx}
+        className="nt-web-connected-generated-layer-section"
       >
         <VectorLayerPanel key={layer.id} layer={layer} />
       </CollapsibleSection>
@@ -61,7 +57,7 @@ const ConnectedGeneratedLayerSectionInner: React.FC<ConnectedGeneratedLayerSecti
       title={<InspectorSectionTitle title={titleText} />}
       defaultOpen
       compact
-      sx={sectionSx}
+      className="nt-web-connected-generated-layer-section"
     >
       {/* SketchAIToolbar (inpaint/regen) is workflow-binding only. */}
       {isWorkflowBound && <SketchAIToolbar />}

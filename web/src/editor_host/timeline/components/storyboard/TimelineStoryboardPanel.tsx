@@ -114,7 +114,7 @@ const ShotTile = memo(({ boardId, shot, placement, untitled }: ShotTileProps) =>
           : t("batch2_29.storyboardPanel.shotUnrendered", { shot: label })
       }
       data-testid={`storyboard-panel-shot-${shot.id}`}
-      sx={{ cursor: payload ? "grab" : "default", opacity: payload ? 1 : 0.5, "&:hover": payload ? { borderColor: "primary.main" } : undefined }} className="nt-web-timeline-storyboard-panel-e577b1-sx-1"
+      className="nt-web-timeline-storyboard-panel-e577b1-sx-1"
     >
       <Box className="nt-web-timeline-storyboard-panel-e577b1-sx-2">
         {shot.keyframe ? (

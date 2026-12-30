@@ -148,8 +148,7 @@ const SceneClipControlsInner: React.FC<SceneClipControlsProps> = ({
         open={menuAnchor !== null}
         anchorEl={menuAnchor}
         onClose={() => setMenuAnchor(null)}
-        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-        transformOrigin={{ vertical: "top", horizontal: "right" }}
+        placement="bottom-right"
       >
         {describedClips.map((entry) => (
           <MenuItemPrimitive

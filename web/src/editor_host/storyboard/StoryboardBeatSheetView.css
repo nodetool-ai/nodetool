@@ -44,4 +44,35 @@
     width: 28rem;
     max-width: 100%;
   }
+
+  .nt-beat-sheet-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--nt-space-xl);
+  }
+
+  @container (min-width: 900px) {
+    .nt-beat-sheet-columns {
+      grid-template-columns: minmax(0, 1.62fr) minmax(0, 1fr);
+    }
+  }
+
+  .nt-beat-sheet-panel-header {
+    min-height: 56px;
+    padding: var(--nt-space-md) var(--nt-space-xl);
+    border-bottom: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-beat-sheet-panel-footer {
+    padding: var(--nt-space-md);
+    border-top: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-beat-sheet-quiet-button {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-beat-sheet-quiet-button:hover {
+    color: var(--nt-color-text);
+  }
 }

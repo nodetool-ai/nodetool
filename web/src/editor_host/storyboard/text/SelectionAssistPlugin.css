@@ -1,4 +1,9 @@
 @layer nt.editors {
+  .nt-selection-assist-paper {
+    width: 420px;
+    margin-top: var(--nt-space-md);
+  }
+
   .nt-web-selection-assist-plugin-601279-sx-1 {
     padding: var(--nt-space-md);
     position: relative;

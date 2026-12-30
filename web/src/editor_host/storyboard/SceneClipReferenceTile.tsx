@@ -11,10 +11,7 @@ import {
   Box,
   Caption,
   FlexRow,
-  ResponsiveImage,
-  BORDER_RADIUS,
-  MOTION,
-  SPACING
+  ResponsiveImage
 } from "../../components/ui_primitives";
 import "./SceneClipReferenceTile.css";
 
@@ -31,35 +28,6 @@ export interface SceneClipReferenceTileProps {
   onToggle: () => void;
   testId?: string;
 }
-
-const tileSx = {
-  position: "relative",
-  width: "5.5rem",
-  flex: "0 0 auto",
-  p: 0,
-  overflow: "hidden",
-  textAlign: "left",
-  font: "inherit",
-  color: "text.primary",
-  cursor: "pointer",
-  borderRadius: BORDER_RADIUS.sm,
-  border: "1px solid",
-  bgcolor: "c_overlay_subtle",
-  transition: MOTION.border,
-  "&:hover:not(:disabled)": { borderColor: "primary.main" },
-  "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" },
-  "&:disabled": { cursor: "not-allowed" }
-} as const;
-
-const checkSx = {
-  position: "absolute",
-  top: SPACING.xs,
-  right: SPACING.xs,
-  display: "inline-flex",
-  color: "primary.main",
-  bgcolor: "common.white",
-  borderRadius: BORDER_RADIUS.circle
-} as const;
 
 const SceneClipReferenceTile: React.FC<SceneClipReferenceTileProps> = ({
   assetId,
@@ -79,9 +47,13 @@ const SceneClipReferenceTile: React.FC<SceneClipReferenceTileProps> = ({
     disabled={Boolean(unavailableText)}
     onClick={onToggle}
     data-testid={testId}
-    sx={{ ...tileSx, borderColor: selected ? "primary.main" : "divider" }}
+    data-selected={selected || undefined}
+    className="nt-scene-clip-ref-tile"
   >
-    <Box sx={{ opacity: selected ? 1 : 0.45 }} className="nt-web-scene-clip-reference-tile-24ab1a-sx-1">
+    <Box
+      data-selected={selected || undefined}
+      className="nt-web-scene-clip-reference-tile-24ab1a-sx-1"
+    >
       {assetId ? (
         <ResponsiveImage
           locator={{ asset_id: assetId }}
@@ -102,7 +74,7 @@ const SceneClipReferenceTile: React.FC<SceneClipReferenceTileProps> = ({
       )}
     </Box>
     {selected && (
-      <Box component="span" sx={checkSx}>
+      <Box component="span" className="nt-scene-clip-ref-check">
         <CheckCircleIcon fontSize="small" />
       </Box>
     )}

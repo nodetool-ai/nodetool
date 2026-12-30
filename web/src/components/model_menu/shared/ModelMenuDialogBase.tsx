@@ -18,7 +18,6 @@ import {
   Text,
   EditorButton,
   EmptyState,
-  ListItemButton,
   SPACING
 } from "../../ui_primitives";
 import { openProviderOnboarding } from "../../../stores/ProviderOnboardingStore";
@@ -948,10 +947,26 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
       </Collapse>
 
       {showAddKeyRow && (
-        <ListItemButton
+        <Box
+          component="button"
+          type="button"
           className="model-menu__add-key nt-web-model-menu-dialog-base-496d4a-sx-11"
           onClick={() => handleConnectProvider(null)}
-          sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }}
+          sx={{
+            display: "flex",
+            alignItems: "center",
+            width: "100%",
+            border: "none",
+            background: "transparent",
+            textAlign: "left",
+            fontFamily: "inherit",
+            color: "inherit",
+            cursor: "pointer",
+            borderBottom: `1px solid ${theme.vars.palette.divider}`,
+            "&:hover": {
+              backgroundColor: theme.vars.palette.action.hover
+            }
+          }}
         >
           <KeyIcon fontSize="small" className="nt-web-model-menu-dialog-base-496d4a-sx-12" />
           <FlexColumn className="nt-web-model-menu-dialog-base-496d4a-sx-13">
@@ -960,7 +975,7 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
               {t("screen_modelMenu.addApiKeyDescription")}
             </Caption>
           </FlexColumn>
-        </ListItemButton>
+        </Box>
       )}
 
       {body}

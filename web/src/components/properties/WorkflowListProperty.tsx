@@ -11,9 +11,6 @@ import { workflowListQueryKey } from "../../serverState/workflowQueryKeys";
 import { NodeSelect, NodeMenuItem } from "../editor_ui";
 import type { WorkflowValue } from "./WorkflowProperty";
 
-import {
-  OutlinedInput
-} from "../ui_primitives";
 const WorkflowListProperty = (props: PropertyProps<WorkflowValue[] | null>) => {
   const { t } = useTranslation();
   const id = `workflow-list-${props.property.name}-${props.propertyIndex}`;
@@ -59,7 +56,6 @@ const WorkflowListProperty = (props: PropertyProps<WorkflowValue[] | null>) => {
         multiple
         value={workflowIds}
         onChange={handleChange}
-        input={<OutlinedInput id="select-multiple-chip" label={t("i18n-next104.properties.chip")} />}
         renderValue={renderSelectedValue}
       >
         {isLoading && <NodeMenuItem disabled>{t("i18n-next104.properties.loading")}</NodeMenuItem>}

@@ -17,7 +17,6 @@
 
 import { memo } from "react";
 import { useTranslation } from "react-i18next";
-import type { SxProps, Theme } from "@mui/material/styles";
 import type { BoardRenderContext, Shot } from "@nodetool-ai/protocol";
 import { shotStaleness } from "@nodetool-ai/protocol";
 
@@ -27,6 +26,7 @@ import {
   useStoryboardGenerationStore,
   type ShotGenerationStatus
 } from "./StoryboardGenerationStore";
+import "./ShotStatusPill.css";
 
 /** Video violet — the app's colour for anything clip-shaped. */
 export const CLIP_COLOR = colorForType("video");
@@ -105,7 +105,6 @@ interface ShotStatusPillProps {
    */
   renderContext?: BoardRenderContext | null;
   className?: string;
-  sx?: SxProps<Theme>;
   /** A scene clip bracket under the card already says the shot is covered. */
   hideCovered?: boolean;
 }
@@ -114,7 +113,6 @@ const ShotStatusPillInner = ({
   shot,
   renderContext,
   className,
-  sx,
   hideCovered
 }: ShotStatusPillProps) => {
   const { t } = useTranslation();
@@ -154,8 +152,7 @@ const ShotStatusPillInner = ({
       tone={pill.tone}
       accent={CLIP_COLOR}
       data-testid="shot-status-pill"
-      className={className}
-      sx={{ ...sx, border: "none" }}
+      className={className ? `nt-shot-status-pill ${className}` : "nt-shot-status-pill"}
     >
       {label}
     </StatusPill>

@@ -21,11 +21,11 @@ import {
 } from "../../hooks/useApplications";
 import {
   AlertBanner,
-  Button,
   Caption,
   Chip,
   CopyButton,
   Divider,
+  EditorButton,
   EmptyState,
   FlexColumn,
   FlexRow,
@@ -132,7 +132,7 @@ const VersionRow = memo(function VersionRow({
         <Caption>{formatDate(version.createdAt, i18n.language)}</Caption>
       </FlexColumn>
       {!version.released && (
-        <Button
+        <EditorButton
           size="small"
           variant="outlined"
           disabled={releasing}
@@ -141,7 +141,7 @@ const VersionRow = memo(function VersionRow({
           {t("i18n-cont-appbuilder-10.governance.rollback", {
             version: version.version
           })}
-        </Button>
+        </EditorButton>
       )}
     </FlexRow>
   );
@@ -259,7 +259,7 @@ const BudgetSection = memo(function BudgetSection({
         onChange={(event) => setMaxInvocations(event.target.value)}
       />
       <FlexRow gap={SPACING.md} align="center">
-        <Button
+        <EditorButton
           variant="contained"
           size="small"
           disabled={!canSave}
@@ -267,7 +267,7 @@ const BudgetSection = memo(function BudgetSection({
           onClick={handleSave}
         >
           {t("i18n-cont-appbuilder-10.governance.saveBudget")}
-        </Button>
+        </EditorButton>
       </FlexRow>
       {setBudget.isError && (
         <AlertBanner severity="error">
@@ -397,23 +397,23 @@ const DeploySection = memo(function DeploySection({
           )}
           <FlexRow gap={SPACING.md} align="center">
             {deployment ? (
-              <Button
+              <EditorButton
                 variant="outlined"
                 size="small"
                 loading={undeploy.isPending}
                 onClick={handleUndeploy}
               >
                 {t("i18n-cont-appbuilder-10.governance.withdrawLink")}
-              </Button>
+              </EditorButton>
             ) : (
-              <Button
+              <EditorButton
                 variant="contained"
                 size="small"
                 loading={deploy.isPending}
                 onClick={handleDeploy}
               >
                 {t("i18n-cont-appbuilder-10.governance.createPublicLink")}
-              </Button>
+              </EditorButton>
             )}
           </FlexRow>
           {deploy.isError && (
@@ -635,14 +635,14 @@ const ApplicationGovernancePanel = ({
               : t("i18n-cont-appbuilder-10.governance.nothingReleased")}
           </Caption>
         </FlexColumn>
-        <Button
+        <EditorButton
           variant="contained"
           size="small"
           loading={publish.isPending || savingBeforePublish}
           onClick={handlePublish}
         >
           {t("i18n-cont-appbuilder-10.governance.publishVersion")}
-        </Button>
+        </EditorButton>
       </FlexRow>
       {saveError && (
         <AlertBanner

@@ -1,14 +1,14 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { SettingsIcon } from "@nodetool-ai/ui/icons";
-import { IconButton } from "../components/ui_primitives/muiReexports";
+import { ToolbarIconButton } from "../components/ui_primitives";
 
 const meta = {
   title: "Primitives/IconButton",
-  component: IconButton,
+  component: ToolbarIconButton,
   args: {
-    children: <SettingsIcon fontSize="small" />,
+    icon: <SettingsIcon fontSize="small" />,
     color: "default",
-    "aria-label": "Settings"
+    ariaLabel: "Settings"
   },
   argTypes: {
     color: {
@@ -18,7 +18,7 @@ const meta = {
     size: { control: "select", options: ["small", "medium", "large"] },
     disabled: { control: "boolean" }
   }
-} satisfies Meta<typeof IconButton>;
+} satisfies Meta<typeof ToolbarIconButton>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
@@ -36,9 +36,9 @@ export const Disabled: Story = {
 export const Sizes: Story = {
   render: (args) => (
     <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-      <IconButton {...args} size="small" />
-      <IconButton {...args} size="medium" />
-      <IconButton {...args} size="large" />
+      <ToolbarIconButton {...args} size="small" />
+      <ToolbarIconButton {...args} size="medium" />
+      <ToolbarIconButton {...args} size="large" />
     </div>
   )
 };

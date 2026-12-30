@@ -9,7 +9,7 @@
 
 import React, { memo, useCallback } from "react";
 
-import { FlexRow, SPACING, StatusPill, UploadButton, Z_INDEX } from "../../../../components/ui_primitives";
+import { FlexRow, SPACING, StatusPill, UploadButton } from "../../../../components/ui_primitives";
 import { useNotificationStore } from "../../../../stores/NotificationStore";
 import { useRelinkAsset } from "../../../../serverState/useRelinkAsset";
 import {
@@ -63,7 +63,7 @@ const OfflineBadge: React.FC<{ assetId: string }> = ({ assetId }) => {
       onPointerDown={stopPropagation}
       onClick={stopPropagation}
       onDoubleClick={stopPropagation}
-      sx={{ zIndex: Z_INDEX.base + 4 }} className="nt-web-clip-media-offline-5c6aba-sx-1"
+      className="nt-web-clip-media-offline-5c6aba-sx-1"
     >
       <StatusPill tone="failed">{tt("Media offline")}</StatusPill>
       {canResolveLocalFilePaths() && (

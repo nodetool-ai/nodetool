@@ -11,7 +11,6 @@
  */
 import React, { memo, useCallback, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { PhotoCameraOutlinedIcon, ImageIcon, PaletteOutlinedIcon, CloseOutlinedIcon as CloseIcon, BookmarkAddOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import type { Asset, ImageModel } from "../../stores/ApiTypes";
@@ -145,7 +144,6 @@ const AiRenderPanel = ({
   camera
 }: AiRenderPanelProps) => {
   const { t, i18n } = useTranslation();
-  const theme = useTheme();
   const { render } = useSceneAiRender();
 
   const [settings, setSettings] = useState<StoredSettings>(readSettings);
@@ -436,9 +434,7 @@ const AiRenderPanel = ({
         onDrop={handleDrop}
       >
         <FlexColumn gap={SPACING.md} className="nt-web-ai-render-panel-6faefe-sx-1">
-          <Box
-            sx={{ border: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.default }} className="nt-web-ai-render-panel-6faefe-sx-2"
-          >
+          <Box className="nt-web-ai-render-panel-6faefe-sx-2">
             {!shown ? (
               <EmptyState
                 size="small"
@@ -509,9 +505,8 @@ const AiRenderPanel = ({
             minRows={2}
             maxRows={6}
             fullWidth
-            inputProps={{
-              "aria-label": t("i18n-cont-model-editor-11.aiRender.promptLabel")
-            }}
+            label={t("i18n-cont-model-editor-11.aiRender.promptLabel")}
+            hideLabel
             onKeyDown={(e) => {
               if (
                 e.key === "Enter" &&
@@ -706,9 +701,7 @@ const AiRenderPanel = ({
               />
             </FlexRow>
             {references.length === 0 ? (
-              <Box
-                sx={{ border: `1px dashed ${theme.vars.palette.divider}` }} className="nt-web-ai-render-panel-6faefe-sx-5"
-              >
+              <Box className="nt-web-ai-render-panel-6faefe-sx-5">
                 <Caption>
                   {t("i18n-cont-model-editor-11.aiRender.referenceHint")}
                 </Caption>
@@ -745,7 +738,7 @@ const AiRenderPanel = ({
                           prev.filter((r) => r.assetId !== reference.assetId)
                         )
                       }
-                      sx={{ backgroundColor: theme.vars.palette.c_scrim }} className="nt-web-ai-render-panel-6faefe-sx-7"
+                      className="nt-web-ai-render-panel-6faefe-sx-7"
                     />
                   </Box>
                 ))}
@@ -799,11 +792,8 @@ const AiRenderPanel = ({
                       )}
                       aria-pressed={entry.id === shown?.id}
                       onClick={() => setShownId(entry.id)}
-                      sx={{ backgroundColor: theme.vars.palette.background.default, border: `1px solid ${
-                          entry.id === shown?.id
-                            ? theme.vars.palette.primary.main
-                            : theme.vars.palette.divider
-                        }` }} className="nt-web-ai-render-panel-6faefe-sx-9"
+                      data-selected={entry.id === shown?.id ? "true" : undefined}
+                      className="nt-web-ai-render-panel-6faefe-sx-9"
                     >
                       {entry.status === "done" ? (
                         <ResponsiveImage

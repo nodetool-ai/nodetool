@@ -7,7 +7,6 @@
 
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { FlexRow, Caption, StatusBar, ZoomControls, StatusIndicator, StatusDot } from "../../../components/ui_primitives";
 import type { StatusType } from "../../../components/ui_primitives";
 import CostEstimateLine, {
@@ -59,7 +58,6 @@ export const BottomStatusBar: React.FC<BottomStatusBarProps> = memo(
     readoutSlot
   }) => {
     const { t } = useTranslation();
-    const theme = useTheme();
 
     const modeStatus: StatusType = mode === "cloud" ? "success" : "info";
     const modeLabel = t(mode === "cloud" ? "timeline.status.cloud" : "timeline.status.local");
@@ -73,7 +71,7 @@ export const BottomStatusBar: React.FC<BottomStatusBarProps> = memo(
 
           <FlexRow gap={1} align="center">
             <ModeIcon
-              sx={{ color: theme.vars.palette.text.secondary }} className="nt-web-bottom-status-bar-999894-sx-3"
+              className="nt-web-bottom-status-bar-999894-sx-3"
               aria-hidden={true}
             />
             <StatusIndicator status={modeStatus} label={modeLabel} size="small" />

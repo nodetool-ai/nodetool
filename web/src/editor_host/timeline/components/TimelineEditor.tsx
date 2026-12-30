@@ -41,7 +41,6 @@ import { useTranslation } from "react-i18next";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useStore } from "zustand";
 import { useShallow } from "zustand/react/shallow";
-import type { Theme } from "@mui/material/styles";
 
 import {
   AlertBanner,
@@ -53,7 +52,6 @@ import {
   FlexColumn,
   FlexRow,
   LoadingSpinner,
-  MOTION,
   MobileBottomSheet,
   ProgressBar,
   SPACING,
@@ -61,8 +59,7 @@ import {
   Text,
   type TabItem,
   ToolbarIconButton,
-  ResizeHandle,
-  Z_INDEX
+  ResizeHandle
 } from "../../../components/ui_primitives";
 import ReportBugButton from "../../../components/support/ReportBugButton";
 import ErrorBanner from "../../../components/support/ErrorBanner";
@@ -217,57 +214,6 @@ const clampLeftPaneWidth = (width: number): number =>
 const clampRightPaneWidth = (width: number): number =>
   Math.min(MAX_RIGHT_PANE_WIDTH_PX, Math.max(MIN_RIGHT_PANE_WIDTH_PX, Math.round(width)));
 
-const hairlineVerticalHandleSx = (theme: Theme) => ({
-  mx: -SPACING.xs,
-  zIndex: Z_INDEX.dropdown,
-  "&::before": {
-    content: '""',
-    position: "absolute",
-    top: 0,
-    bottom: 0,
-    left: "50%",
-    width: "1px",
-    transform: "translateX(-50%)",
-    backgroundColor: theme.vars.palette.divider,
-    transition: MOTION.background,
-    pointerEvents: "none"
-  },
-  "&:hover::before, &[data-dragging='true']::before": {
-    width: "2px",
-    backgroundColor: theme.vars.palette.primary.main
-  }
-});
-
-const hairlineHorizontalHandleSx = (theme: Theme) => ({
-  my: -SPACING.xs,
-  zIndex: Z_INDEX.dropdown,
-  "&::before": {
-    content: '""',
-    position: "absolute",
-    left: 0,
-    right: 0,
-    top: "50%",
-    height: "1px",
-    transform: "translateY(-50%)",
-    backgroundColor: theme.vars.palette.divider,
-    transition: MOTION.background,
-    pointerEvents: "none"
-  },
-  "&:hover::before, &[data-dragging='true']::before": {
-    height: "2px",
-    backgroundColor: theme.vars.palette.primary.main
-  }
-});
-
-const fixedPaneHeaderSx = {
-  height: 36,
-  flexShrink: 0,
-  px: SPACING.md,
-  borderBottom: 1,
-  borderColor: "divider",
-  bgcolor: "background.paper"
-};
-
 /** Human-readable label for the current export phase. */
 function exportPhaseLabel(
   progress: { phase: string; frame: number; totalFrames: number } | null,
@@ -313,13 +259,12 @@ const PreviewRegion: React.FC<{
   );
   return (
     <FlexColumn
-      className="nt-web-timeline-editor-2f8b01-preview-region-styles"
-      fullHeight
-      sx={
+      className={`nt-web-timeline-editor-2f8b01-preview-region-styles ${
         fullWidth
-          ? { flex: "1 1 auto", minWidth: 0, minHeight: 0, borderRight: "none" }
-          : { flex: "1 1 55%", minWidth: 0, minHeight: 0, width: 0 }
-      }
+          ? "nt-timeline-editor-preview-full"
+          : "nt-timeline-editor-preview-split"
+      }`}
+      fullHeight
     >
       {isLoading ? (
         <LoadingSpinner text={t("i18n-next25.timeline.loadingSequence")} />
@@ -1620,13 +1565,14 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
           {showFixedLeftPane && (
             <>
               <FlexColumn
-                sx={{ width: fixedPaneSizes.leftWidthPx }} className="nt-web-timeline-editor-2f8b01-sx-5"
+                style={{ width: fixedPaneSizes.leftWidthPx }}
+                className="nt-web-timeline-editor-2f8b01-sx-5"
                 data-testid="timeline-left-pane"
               >
                 <FlexRow
                   align="center"
                   justify="space-between"
-                  sx={fixedPaneHeaderSx}
+                  className="nt-timeline-editor-pane-header"
                 >
                   {leftPaneTabs.length > 1 ? (
                     <TabGroup
@@ -1674,7 +1620,7 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
                   defaultValue: "Resize left panel"
                 })}
                 onResize={handleLeftPaneResize}
-                sx={hairlineVerticalHandleSx}
+                className="nt-timeline-editor-hairline-v"
               />
             </>
           )}
@@ -1733,7 +1679,7 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
                     onResizeStart={handleTracksResizeStart}
                     onResizeEnd={handleTracksResizeEnd}
                     onDoubleClick={handleResetTracksHeight}
-                    sx={isMobile ? undefined : hairlineHorizontalHandleSx}
+                    className={isMobile ? undefined : "nt-timeline-editor-hairline-h"}
                   />
                 )}
 
@@ -1765,16 +1711,17 @@ const TimelineEditorBody: React.FC<TimelineEditorProps> = memo(({
                   defaultValue: "Resize right panel"
                 })}
                 onResize={handleRightPaneResize}
-                sx={hairlineVerticalHandleSx}
+                className="nt-timeline-editor-hairline-v"
               />
               <FlexColumn
-                sx={{ width: fixedPaneSizes.rightWidthPx }} className="nt-web-timeline-editor-2f8b01-sx-5"
+                style={{ width: fixedPaneSizes.rightWidthPx }}
+                className="nt-web-timeline-editor-2f8b01-sx-5"
                 data-testid="timeline-right-pane"
               >
                 <FlexRow
                   align="center"
                   justify="space-between"
-                  sx={fixedPaneHeaderSx}
+                  className="nt-timeline-editor-pane-header"
                 >
                   <TabGroup
                     tabs={rightPaneTabs}

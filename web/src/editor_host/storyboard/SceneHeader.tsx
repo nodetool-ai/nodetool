@@ -20,12 +20,9 @@ import {
   Box,
   Caption,
   FlexRow,
-  MOTION,
   SPACING,
   Text,
-  ToolbarIconButton,
-  TYPOGRAPHY,
-  reducedMotion
+  ToolbarIconButton
 } from "../../components/ui_primitives";
 import { openStoryboardOnCanvas } from "../../components/creative_canvas/openStoryboardCanvas";
 import { sceneOrder } from "@nodetool-ai/storyboard-editor/sceneOrder";
@@ -51,34 +48,6 @@ export interface SceneHeaderProps {
   /** Controls at the end of the row: the scene's clips. */
   actions?: ReactNode;
 }
-
-const headerSx = {
-  gridColumn: "1 / -1",
-  pt: SPACING.md,
-  pb: SPACING.xs,
-  borderBottom: "1px solid",
-  borderColor: "divider",
-  "& .scene-header-hover-action": {
-    opacity: 0,
-    transition: MOTION.opacity,
-    ...reducedMotion({ transition: MOTION.none })
-  },
-  "&:hover .scene-header-hover-action, &:focus-within .scene-header-hover-action":
-    {
-      opacity: 1
-    },
-  "@media (pointer: coarse)": {
-    "& .scene-header-hover-action": {
-      opacity: 1
-    }
-  }
-} as const;
-
-const numberSx = {
-  ...TYPOGRAPHY.mono.caption,
-  color: "text.secondary",
-  whiteSpace: "nowrap"
-} as const;
 
 const SceneHeaderInner: React.FC<SceneHeaderProps> = ({
   number,
@@ -136,9 +105,9 @@ const SceneHeaderInner: React.FC<SceneHeaderProps> = ({
   ]);
 
   return (
-    <Box className="scene-header" sx={headerSx}>
+    <Box className="scene-header nt-scene-header">
       <FlexRow align="baseline" gap={SPACING.md} wrap>
-        <Text component="h3" size="small" sx={numberSx}>
+        <Text component="h3" size="small" className="nt-scene-header-number">
           {t("screens4_14.storyboard.sceneHeader.title", {
             number: new Intl.NumberFormat(i18n.language).format(number)
           })}

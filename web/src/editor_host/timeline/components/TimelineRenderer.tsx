@@ -1,51 +1,20 @@
-/** @jsxImportSource @emotion/react */
 import { timelineColorSpaceError } from "@nodetool-ai/timeline";
 import { UnsupportedTimeline } from "./UnsupportedTimeline";
-import { css } from "@emotion/react";
 import React, { memo, useEffect, useLayoutEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import type { TimelineSequence } from "@nodetool-ai/timeline";
 
 import {
-  BORDER_RADIUS,
   Caption,
   FlexColumn,
-  PADDING,
-  SPACING,
-  Z_INDEX
+  PADDING
 } from "../../../components/ui_primitives";
 import {
   createTimelineInstance,
   TimelineProvider
 } from "../TimelineInstance";
 import { PreviewArea } from "@nodetool-ai/timeline-editor/preview";
-
-const rendererStyles = (theme: Theme) =>
-  css({
-    "&.timeline-renderer": {
-      position: "relative",
-      width: "100%",
-      height: "100%",
-      minHeight: 0,
-      overflow: "hidden",
-      borderRadius: BORDER_RADIUS.sm,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      backgroundColor: theme.vars.palette.background.default
-    },
-    ".timeline-renderer__meta": {
-      position: "absolute",
-      right: theme.spacing(SPACING.xs),
-      top: theme.spacing(SPACING.xs),
-      pointerEvents: "none",
-      backgroundColor: `rgba(${theme.vars.palette.background.defaultChannel} / 0.72)`,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      borderRadius: BORDER_RADIUS.sm,
-      color: theme.vars.palette.text.secondary,
-      zIndex: Z_INDEX.raised
-    }
-  });
+import "./TimelineRenderer.css";
 
 interface TimelineRendererProps {
   sequence: TimelineSequence;
@@ -68,8 +37,6 @@ const TimelineRendererContent: React.FC<TimelineRendererProps> = ({
   showMetadata = false
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const styles = useMemo(() => rendererStyles(theme), [theme]);
 
   const rootClassName = className
     ? `timeline-renderer ${className}`
@@ -77,7 +44,6 @@ const TimelineRendererContent: React.FC<TimelineRendererProps> = ({
 
   return (
     <div
-      css={styles}
       className={rootClassName}
       role="img"
       aria-label={ariaLabel ?? t("timeline.renderer.preview")}

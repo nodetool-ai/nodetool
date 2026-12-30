@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * ClipVersionHistory
  *
@@ -18,9 +17,6 @@
 
 import React, { memo, useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { CheckIcon, GraphicEqIcon, HistoryOutlinedIcon, EditOutlinedIcon, DeleteOutlineIcon, PlayArrowIcon } from "@nodetool-ai/ui/icons";
 
 import { activeTakeIdOf } from "@nodetool-ai/timeline";
@@ -32,7 +28,7 @@ import { findClipById } from "@nodetool-ai/timeline-editor/stores";
 import { useAssetStore } from "../../../../stores/AssetStore";
 import { getAssetUrl } from "../../../../utils/assetHelpers";
 import { relativeTime } from "../../../../utils/formatDateAndTime";
-import { Caption, CollapsibleSection, Tooltip, ToolbarIconButton, TextInput, BORDER_RADIUS, MOTION, ICON_SIZE } from "../../../../components/ui_primitives";
+import { Caption, CollapsibleSection, Tooltip, ToolbarIconButton, TextInput } from "../../../../components/ui_primitives";
 import { InspectorSectionTitle, usePersistedFold } from "@nodetool-ai/timeline-editor/inspector";
 import "./ClipVersionHistory.css";
 
@@ -56,56 +52,6 @@ function translateTakeError(error: string, t: ReturnType<typeof useTranslation>[
   if (error.startsWith("Cannot delete the active take")) return t("pass3_27.clipVersionHistory.activeTakeDelete");
   return error;
 }
-
-const TILE_PX = 56;
-
-const tileWrapperStyles = css({
-  position: "relative",
-  flex: "0 0 auto",
-  width: TILE_PX,
-  height: TILE_PX,
-  "&:hover .take-actions, &:focus-within .take-actions": {
-    opacity: 1,
-    pointerEvents: "auto"
-  }
-});
-
-const tileStyles = (theme: Theme, active: boolean, interactive: boolean) =>
-  css({
-    position: "relative",
-    width: "100%",
-    height: "100%",
-    padding: 0,
-    borderRadius: BORDER_RADIUS.sm,
-    overflow: "hidden",
-    backgroundColor: theme.vars.palette.background.default,
-    backgroundSize: "cover",
-    backgroundPosition: "center",
-    border: `1px solid ${
-      active ? theme.vars.palette.primary.main : theme.vars.palette.divider
-    }`,
-    boxShadow: active
-      ? `0 0 0 1px ${theme.vars.palette.primary.main}`
-      : "none",
-    cursor: interactive ? "pointer" : "default",
-    transition: `${MOTION.border}, ${MOTION.shadow}`,
-    outline: "none",
-    "&:hover": interactive
-      ? { borderColor: theme.vars.palette.primary.main }
-      : undefined,
-    "&:focus-visible": {
-      borderColor: theme.vars.palette.primary.main,
-      boxShadow: `0 0 0 2px ${theme.vars.palette.primary.main}`
-    }
-  });
-
-const actionIconSx = {
-  width: 18,
-  height: 18,
-  padding: 0,
-  "--nt-icon-size": `${ICON_SIZE.xs}px`,
-  "& .MuiSvgIcon-root, & .nt-icon": { fontSize: ICON_SIZE.xs }
-} as const;
 
 interface VersionTileProps {
   version: ClipVersion;
@@ -136,7 +82,6 @@ const VersionTile: React.FC<VersionTileProps> = memo(
     onDelete
   }) => {
     const { t } = useTranslation();
-    const theme = useTheme();
     const getAsset = useAssetStore((s) => s.get);
     const [url, setUrl] = useState<string | undefined>(undefined);
 
@@ -190,11 +135,12 @@ const VersionTile: React.FC<VersionTileProps> = memo(
     );
 
     return (
-      <div css={tileWrapperStyles}>
+      <div className="nt-clip-version-tile-wrapper">
         <Tooltip title={tooltip}>
           <button
             type="button"
-            css={tileStyles(theme, active || auditioned, true)}
+            className="nt-clip-version-tile"
+            data-active={active || auditioned ? "true" : "false"}
             style={
               isImage && url ? { backgroundImage: `url(${url})` } : undefined
             }
@@ -236,7 +182,7 @@ const VersionTile: React.FC<VersionTileProps> = memo(
                 onPreview(active ? null : version.id);
               }}
               aria-label={previewLabel}
-              sx={actionIconSx}
+              className="nt-clip-version-action-icon"
             />
             {!active && (
               <ToolbarIconButton
@@ -247,7 +193,7 @@ const VersionTile: React.FC<VersionTileProps> = memo(
                   onUseTake(version.id);
                 }}
                 aria-label={t("pass3_27.clipVersionHistory.useTake", { name: displayName })}
-                sx={actionIconSx}
+                className="nt-clip-version-action-icon"
               />
             )}
             <ToolbarIconButton
@@ -255,7 +201,7 @@ const VersionTile: React.FC<VersionTileProps> = memo(
               tooltip={t("pass3_27.clipVersionHistory.rename", { name: displayName })}
               aria-label={t("pass3_27.clipVersionHistory.rename", { name: displayName })}
               onClick={handleRenameClick}
-              sx={actionIconSx}
+              className="nt-clip-version-action-icon"
             />
             <ToolbarIconButton
               icon={<DeleteOutlineIcon />}
@@ -267,7 +213,7 @@ const VersionTile: React.FC<VersionTileProps> = memo(
               aria-label={t("pass3_27.clipVersionHistory.delete", { name: displayName })}
               disabled={active}
               onClick={handleDeleteClick}
-              sx={actionIconSx}
+              className="nt-clip-version-action-icon"
             />
           </div>
         )}

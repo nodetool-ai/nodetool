@@ -9,7 +9,6 @@ import useGlobalChatStore from "../../../stores/GlobalChatStore";
 import MediaControlChip from "./MediaControlChip";
 import {
   ContextMenu,
-  ListSubheader,
   MenuItemPrimitive
 } from "../../ui_primitives";
 
@@ -120,7 +119,7 @@ const ReasoningSelector: React.FC<ReasoningSelectorProps> = ({
         paperSx={{ maxWidth: 320 }}
         slotProps={{ list: { "aria-label": t("i18n-next54.composer.reasoning.level") } }}
       >
-        <ListSubheader>{t("i18n-next54.composer.reasoning.title")}</ListSubheader>
+        <li className="nt-menu-group-header" role="presentation">{t("i18n-next54.composer.reasoning.title")}</li>
         {levels.map((level) => (
           <MenuItemPrimitive
             key={level.label}

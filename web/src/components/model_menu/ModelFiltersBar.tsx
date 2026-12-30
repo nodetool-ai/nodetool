@@ -4,8 +4,7 @@ import {
   ToolbarIconButton,
   Box,
   EditorMenu,
-  EditorMenuItem,
-  ListItemText
+  MenuItemPrimitive
 } from "../ui_primitives";
 import { StraightenIcon } from "@nodetool-ai/ui/icons";
 import useModelFiltersStore, { SizeBucket } from "../../stores/ModelFiltersStore";
@@ -50,25 +49,23 @@ const ModelFiltersBar: React.FC = () => {
             onClose={() => setSizeAnchor(null)}
             keepMounted
           >
-            <EditorMenuItem
+            <MenuItemPrimitive
+              label="Any size"
               onClick={(e) => {
                 e.stopPropagation();
                 setSizeBucket(null);
               }}
-            >
-              <ListItemText primary="Any size" />
-            </EditorMenuItem>
+            />
             {sizeOptions.map((s) => (
-              <EditorMenuItem
+              <MenuItemPrimitive
                 key={s}
+                label={s}
+                selected={sizeBucket === s}
                 onClick={(e) => {
                   e.stopPropagation();
                   setSizeBucket(s);
                 }}
-                selected={sizeBucket === s}
-              >
-                <ListItemText primary={s} />
-              </EditorMenuItem>
+              />
             ))}
           </EditorMenu>
         </>

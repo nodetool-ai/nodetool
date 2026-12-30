@@ -1,4 +1,49 @@
 @layer nt.editors {
+  @keyframes nt-storyboard-queue-enter {
+    from {
+      opacity: 0;
+      transform: translateY(6px) scale(0.98);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0) scale(1);
+    }
+  }
+
+  .nt-storyboard-queue-overlay {
+    position: absolute;
+    bottom: var(--nt-space-xl);
+    right: var(--nt-space-xl);
+    width: 304px;
+    max-width: calc(100% - var(--nt-space-xl) * 2);
+    max-height: min(420px, calc(100% - var(--nt-space-xxxl)));
+    display: flex;
+    flex-direction: column;
+    z-index: var(--nt-z-overlay);
+    background-color: var(--nt-color-bg);
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-xl);
+    box-shadow: var(--nt-shadow-lg), 0 0 0 1px var(--nt-color-overlay-subtle);
+    overflow: hidden;
+    transform-origin: bottom right;
+    animation: nt-storyboard-queue-enter var(--nt-motion-normal) ease both;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-storyboard-queue-overlay {
+      animation: none;
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  .nt-storyboard-queue-card {
+    background-color: var(--nt-color-surface-overlay);
+    border: 1px solid var(--nt-color-overlay);
+    border-radius: var(--nt-radius-lg);
+    padding: var(--nt-space-xs) var(--nt-space-sm);
+  }
+
   .nt-web-storyboard-queue-overlay-a59ba8-sx-1 {
     flex: 0 0 auto;
     font-size: var(--nt-font-size-caption);

@@ -42,7 +42,6 @@ import { priceRenderStep } from "./shotCostPricing";
 import { toShotModelRef } from "@nodetool-ai/storyboard-editor/shotModelRef";
 import type { VideoModelValue } from "../../stores/ApiTypes";
 import { useResolvedMediaUri } from "../../hooks/useResolvedMediaUri";
-import { modelFieldSx } from "./shotRenderModels";
 import { downloadResolvedMedia, sceneClipDownloadName } from "./shotMediaDownload";
 import { sceneClipBlockerText } from "./sceneClipBlockerText";
 import "./SceneClipDialog.css";
@@ -57,22 +56,6 @@ export interface SceneClipDialogProps {
   saved: boolean;
   onClose: () => void;
 }
-
-const settingSx = { flex: "1 1 8rem", minWidth: 0 } as const;
-
-// Stacks on a narrow window. From md up the player stays in view beside the
-// form while the form scrolls.
-const renderedLayoutSx = {
-  display: "grid",
-  gap: SPACING.xl,
-  gridTemplateColumns: { xs: "minmax(0, 1fr)", md: "minmax(0, 1.2fr) minmax(0, 1fr)" },
-  alignItems: "start"
-} as const;
-const playerColumnSx = {
-  minWidth: 0,
-  position: { md: "sticky" },
-  top: { md: 0 }
-} as const;
 
 const SceneClipDialog: React.FC<SceneClipDialogProps> = ({
   boardId,
@@ -387,13 +370,14 @@ const SceneClipDialog: React.FC<SceneClipDialogProps> = ({
         </>
       }
     >
-      <Box sx={renderedClip ? renderedLayoutSx : undefined}>
+      <Box className={renderedClip ? "nt-scene-clip-rendered-layout" : undefined}>
         {renderedClip && (
-          <Box sx={playerColumnSx}>
+          <Box className="nt-scene-clip-player-column">
             <FormSection label={t("screens4_14.storyboard.sceneClip.playTitle")}>
               <Box
                 data-testid="scene-clip-player"
-                sx={{ aspectRatio: settings.aspect_ratio.replace(":", " / ") }} className="nt-web-scene-clip-dialog-89af83-sx-2"
+                style={{ aspectRatio: settings.aspect_ratio.replace(":", " / ") }}
+                className="nt-web-scene-clip-dialog-89af83-sx-2"
               >
                 <VideoPlayer
                   locator={renderedClip}
@@ -417,7 +401,7 @@ const SceneClipDialog: React.FC<SceneClipDialogProps> = ({
           </Caption>
 
           <FlexRow gap={SPACING.lg} wrap>
-            <Box sx={settingSx}>
+            <Box className="nt-scene-clip-setting">
               <SelectField
                 label={t("screens4_14.storyboard.sceneClip.from")}
                 size="small"
@@ -426,7 +410,7 @@ const SceneClipDialog: React.FC<SceneClipDialogProps> = ({
                 options={startOptions}
               />
             </Box>
-            <Box sx={settingSx}>
+            <Box className="nt-scene-clip-setting">
               <SelectField
                 label={t("screens4_14.storyboard.sceneClip.length")}
                 size="small"
@@ -538,7 +522,10 @@ const SceneClipDialog: React.FC<SceneClipDialogProps> = ({
           </FormSection>
 
           <FormSection label={t("screens4_14.storyboard.sceneClip.renderSettings")}>
-            <FormField label={t("screens4_14.storyboard.sceneClip.videoModel")} sx={modelFieldSx}>
+            <FormField
+              label={t("screens4_14.storyboard.sceneClip.videoModel")}
+              className="nt-scene-clip-model-field"
+            >
               <VideoModelSelect
                 value={model?.id ?? ""}
                 provider={model?.provider}
@@ -547,7 +534,7 @@ const SceneClipDialog: React.FC<SceneClipDialogProps> = ({
               />
             </FormField>
             <FlexRow gap={SPACING.lg} wrap>
-              <Box sx={settingSx}>
+              <Box className="nt-scene-clip-setting">
                 <SelectField
                   label={t("screens4_14.storyboard.sceneClip.duration")}
                   size="small"
@@ -558,7 +545,7 @@ const SceneClipDialog: React.FC<SceneClipDialogProps> = ({
                   options={durationOptions}
                 />
               </Box>
-              <Box sx={settingSx}>
+              <Box className="nt-scene-clip-setting">
                 <SelectField
                   label={t("screens4_14.storyboard.sceneClip.resolution")}
                   size="small"

@@ -240,7 +240,7 @@ const ConnectedGeneratePopoverInner: React.FC<ConnectedGeneratePopoverProps> = (
         anchorEl={anchorEl}
         onClose={onClose}
         placement="bottom-right"
-        paperSx={{ width: 340 }}
+        paperClassName="nt-web-connected-generate-popover-paper"
       >
         <FlexColumn
           className="sketch-generate-form nt-web-connected-generate-popover-8ccd4a-sx-1"
@@ -256,8 +256,8 @@ const ConnectedGeneratePopoverInner: React.FC<ConnectedGeneratePopoverProps> = (
             minRows={2}
             maxRows={6}
             fullWidth
-            inputProps={{
-              "aria-label": t("i18n-next52.sketch.generate.promptLabel"),
+            inputAriaLabel={t("i18n-next52.sketch.generate.promptLabel")}
+            inputDataAttributes={{
               "data-testid": "sketch-gen-prompt"
             }}
             onKeyDown={(e) => {

@@ -3,8 +3,8 @@ import React, { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 
-import { Box, EditorMenu, EditorMenuItem, ListItemIcon, ListItemText, activateOnKey } from "../ui_primitives";
-import { AccountTreeOutlinedIcon, CheckIcon, ExpandMoreIcon } from "@nodetool-ai/ui/icons";
+import { Box, EditorMenu, MenuItemPrimitive, activateOnKey } from "../ui_primitives";
+import { AccountTreeOutlinedIcon, ExpandMoreIcon } from "@nodetool-ai/ui/icons";
 import { Text } from "../ui_primitives";
 import type { OutputSlot } from "../../stores/ApiTypes";
 import "./OutputSelector.css";
@@ -57,21 +57,14 @@ export const OutputSelector: React.FC<OutputSelectorProps> = React.memo(function
         paperSx={{ minWidth: 220 }}
       >
         {outputs.map((o) => (
-          <EditorMenuItem
+          <MenuItemPrimitive
             key={o.name}
-            selected={o.name === selectedOutput}
+            label={o.name}
+            secondary={formatType(o.type)}
+            checkable="radio"
+            checked={o.name === selectedOutput}
             onClick={() => { onSelect(o.name); setAnchorEl(null); }}
-          >
-            <ListItemText
-              primary={o.name}
-              secondary={formatType(o.type)}
-            />
-            {o.name === selectedOutput && (
-              <ListItemIcon>
-                <CheckIcon />
-              </ListItemIcon>
-            )}
-          </EditorMenuItem>
+          />
         ))}
       </EditorMenu>
     </>

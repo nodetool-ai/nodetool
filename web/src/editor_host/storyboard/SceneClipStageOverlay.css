@@ -1,0 +1,12 @@
+@layer nt.editors {
+  .nt-scene-clip-stage-overlay {
+    position: absolute;
+    overflow: hidden;
+    border-radius: var(--nt-radius-lg);
+    z-index: var(--nt-z-raised);
+  }
+
+  .nt-scene-clip-stage-overlay[data-visible="false"] {
+    display: none;
+  }
+}

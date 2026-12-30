@@ -109,7 +109,7 @@ export const TrackInstrumentPanel: React.FC<TrackInstrumentPanelProps> = memo(
             />
           )}
           <Button size="small" variant="text" aria-pressed={showKeyboard}
-            sx={{ color: showKeyboard ? "primary.main" : "text.secondary", backgroundColor: showKeyboard ? "action.selected" : "transparent" }} className="nt-web-track-instrument-panel-59f9e5-sx-1"
+            className="nt-web-track-instrument-panel-59f9e5-sx-1"
             onClick={() => toggleKeyboard(trackId)}>{t("i18n-next59.instrument.keyboard")}</Button>
           {showKeyboard && <div className={`fs-editor fs-${instrument.type}`}>
             <InstrumentKeyboard start={instrument.type === "sampler" ? Math.min(103, auditionPitch(instrument)) : instrument.type === "drum" ? instrument.baseNote : instrument.type === "bass" ? 36 : 48}

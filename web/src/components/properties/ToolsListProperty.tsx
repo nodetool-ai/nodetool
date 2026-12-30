@@ -1,7 +1,7 @@
 import React, { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ToolbarIconButton, FlexRow, Checkbox, EditorMenu, EditorMenuItem, ListItemIcon, ListItemText } from "../ui_primitives";
+import { ToolbarIconButton, FlexRow, Checkbox, EditorMenu, EditorMenuItem, Text } from "../ui_primitives";
 import PropertyLabel from "../node/PropertyLabel";
 import { PropertyProps } from "../node/PropertyInput";
 import isEqual from "../../utils/isEqual";
@@ -200,8 +200,10 @@ const ToolsListProperty = (props: PropertyProps<Tool[]>) => {
               onClick={handleToolClick}
               data-tool={entry.id}
             >
-              <ListItemIcon>{entry.icon}</ListItemIcon>
-              <ListItemText>{entry.description}</ListItemText>
+              <span className="nt-menu-item__icon">{entry.icon}</span>
+              <Text size="small" component="span" sx={{ flex: 1 }}>
+                {entry.description}
+              </Text>
               <Checkbox
                 checked={selected}
                 size="small"

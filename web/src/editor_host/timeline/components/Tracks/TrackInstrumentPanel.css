@@ -1,6 +1,13 @@
 @layer nt.editors {
   .nt-web-track-instrument-panel-59f9e5-sx-1 {
     align-self: flex-start;
+    color: var(--nt-color-text-secondary);
+    background-color: transparent;
+  }
+
+  .nt-web-track-instrument-panel-59f9e5-sx-1[aria-pressed="true"] {
+    color: var(--nt-color-primary);
+    background-color: var(--nt-color-action-selected);
   }
 }
 

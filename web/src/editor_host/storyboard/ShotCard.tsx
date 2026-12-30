@@ -16,12 +16,11 @@
 
 import React, { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import type { BoardRenderContext, Shot } from "@nodetool-ai/protocol";
 import { isAspectRatio } from "@nodetool-ai/protocol";
 
 import ErrorBanner from "../../components/support/ErrorBanner";
-import { Box, Card, Caption, FlexColumn, FlexRow, MagicGenerationFill, ProgressBar, ResponsiveImage, Text, VideoPlayer, SPACING, MOTION, runningGradientAnimation, runningGradientBackground } from "../../components/ui_primitives";
+import { Box, Card, Caption, FlexColumn, FlexRow, MagicGenerationFill, ProgressBar, ResponsiveImage, Text, VideoPlayer, SPACING, runningGradientBackground } from "../../components/ui_primitives";
 import { colorForType } from "../../config/data_types";
 import { useStoryboardCrossEditorSlots } from "./storyboardCrossEditorContext";
 import ShotActions, { shotPreviewClip } from "./ShotActions";
@@ -88,31 +87,6 @@ interface ShotCardProps {
   onPlay?: (shotId: string) => void;
 }
 
-/** The thumbnail: a fixed 16:9 media area every card in the grid shares. */
-const mediaSx = {
-  position: "relative",
-  width: "100%",
-  aspectRatio: "16 / 9",
-  overflow: "hidden",
-  bgcolor: "c_overlay_subtle",
-  "& img": {
-    width: "100%",
-    height: "100%",
-    objectFit: "cover"
-  }
-} as const;
-
-const clipWrapperSx = {
-  width: "100%",
-  height: "100%",
-  "& .video-player": {
-    borderRadius: 0
-  },
-  "& .video-player video": {
-    objectFit: "cover"
-  }
-} as const;
-
 /**
  * The card selects on click; every control in the footer and the dialogs is
  * its own action, so their clicks stop before they reach it.
@@ -155,7 +129,6 @@ const ShotCardInner: React.FC<ShotCardProps> = ({
   onEdit,
   onPlay
 }) => {
-  const theme = useTheme();
   const { t, i18n } = useTranslation();
   const { renderShotDesignFrame } = useStoryboardCrossEditorSlots();
   const shotRenderContext =
@@ -350,37 +323,24 @@ const ShotCardInner: React.FC<ShotCardProps> = ({
       data-generating={isGenerating ? "true" : undefined}
       data-selected={selected ? "true" : undefined}
       data-drop-target={dropTarget ? "true" : undefined}
+      data-draggable={draggable ? "true" : undefined}
       draggable={draggable || undefined}
       onDragStart={draggable ? handleDragStart : undefined}
       onDragEnter={draggable ? handleDragEnter : undefined}
       onDragOver={draggable ? handleDragOver : undefined}
       onDragEnd={draggable ? onDragEnd : undefined}
       onDrop={draggable ? handleDrop : undefined}
-      sx={{ borderColor:
-          dropTarget || selected
-            ? "primary.main"
-            : isGenerating
-              ? CLIP_COLOR
-              : "divider", boxShadow: dropTarget
-          ? `0 0 0 2px ${theme.vars.palette.primary.main}`
-          : isGenerating
-            ? `0 0 0 1px ${CLIP_COLOR}`
-            : selected
-              ? `0 0 0 1px ${theme.vars.palette.primary.main}`
-              : undefined, cursor: draggable ? "grab" : undefined }}
+      style={{ "--nt-clip-color": CLIP_COLOR } as React.CSSProperties}
     >
       <FlexColumn
-        className="shot-card-media"
+        className="shot-card-media nt-shot-card-media"
         align="center"
         justify="center"
-        sx={{
-          ...mediaSx,
-          // A stored ratio that is not "W:H" is invalid CSS, which would
-          // leave the box with no height and the still invisible.
-          aspectRatio: isAspectRatio(boardAspectRatio)
-            ? boardAspectRatio.trim().replace(":", " / ")
-            : mediaSx.aspectRatio
-        }}
+        style={
+          isAspectRatio(boardAspectRatio)
+            ? { aspectRatio: boardAspectRatio.trim().replace(":", " / ") }
+            : undefined
+        }
       >
         {shot.graphics && shot.graphics.mode !== "none" ? (
           renderShotDesignFrame?.({
@@ -393,7 +353,7 @@ const ShotCardInner: React.FC<ShotCardProps> = ({
                 : shot
           }) ?? null
         ) : previewClip ? (
-          <Box sx={clipWrapperSx} onClick={swallowClick}>
+          <Box className="nt-shot-card-clip-wrapper" onClick={swallowClick}>
             <VideoPlayer
               locator={previewClip}
               poster={keyframeThumbUri ?? undefined}
@@ -434,7 +394,12 @@ const ShotCardInner: React.FC<ShotCardProps> = ({
           <Box
             data-testid="still-render-gradient"
             aria-hidden
-            sx={{ background: runningGradientBackground(STILL_RENDER_COLORS), animation: `${runningGradientAnimation} ${MOTION.pulse} infinite` }} className="nt-web-shot-card-a823b7-sx-4"
+            style={
+              {
+                "--nt-still-gradient": runningGradientBackground(STILL_RENDER_COLORS)
+              } as React.CSSProperties
+            }
+            className="nt-web-shot-card-a823b7-sx-4"
           />
         )}
         <ShotActions
@@ -449,7 +414,11 @@ const ShotCardInner: React.FC<ShotCardProps> = ({
           shot={shot}
           renderContext={shotRenderContext}
           hideCovered={inRenderedSceneClip}
-          sx={{ bottom: previewClip ? SPACING.xxxl : SPACING.md }} className="nt-web-shot-card-a823b7-sx-5"
+          className={
+            previewClip
+              ? "nt-web-shot-card-a823b7-sx-5 nt-web-shot-card-a823b7-sx-5--with-clip"
+              : "nt-web-shot-card-a823b7-sx-5"
+          }
         />
         {isGenerating && (
           <Box className="nt-web-shot-card-a823b7-sx-6">

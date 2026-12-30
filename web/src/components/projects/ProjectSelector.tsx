@@ -23,10 +23,8 @@ import {
   FlexRow,
   focusRing,
   InlineEditableText,
-  ListSubheader,
   MENU_ICON_SIZE,
   MenuItemPrimitive,
-  MenuList,
   menuListStyles,
   MOTION,
   Popover,
@@ -427,7 +425,7 @@ const ProjectSelector = ({
     if (!open) return;
     const frame = requestAnimationFrame(() => {
       projectsListRef.current
-        ?.querySelector(".Mui-selected")
+        ?.querySelector(".nt-menu-item--selected, [data-selected], .Mui-selected")
         ?.scrollIntoView({ block: "nearest" });
     });
     return () => cancelAnimationFrame(frame);
@@ -447,8 +445,11 @@ const ProjectSelector = ({
   );
 
   const projectsColumn = (
-    <MenuList
+    <Box
+      component="ul"
+      role="menu"
       ref={projectsListRef}
+      className="nt-menu-list"
       aria-label={t("pass3_34.projects.selector.projects")}
       sx={{
         ...menuListStyles(theme),
@@ -457,7 +458,7 @@ const ProjectSelector = ({
       }}
     >
       {!inline && (
-        <ListSubheader>{t("pass3_34.projects.selector.projects")}</ListSubheader>
+        <li className="nt-menu-group-header" role="presentation">{t("pass3_34.projects.selector.projects")}</li>
       )}
       {mobile && projectHomeItem}
       {!inline && (
@@ -530,7 +531,7 @@ const ProjectSelector = ({
           onClick={openAllProjects}
         />
       )}
-    </MenuList>
+    </Box>
   );
 
   return (

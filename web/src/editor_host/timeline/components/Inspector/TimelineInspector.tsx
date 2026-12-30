@@ -1,6 +1,5 @@
 import React, { memo, useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { DeleteOutlineOutlinedIcon, PermMediaOutlinedIcon, ScheduleOutlinedIcon, FolderOutlinedIcon, LayersOutlinedIcon, AnimationOutlinedIcon, PaletteOutlinedIcon, AutoFixHighOutlinedIcon, MovieCreationOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import { DEFAULT_MODEL3D_STYLE, hasTimeRemap, type TimelineClip } from "@nodetool-ai/timeline";
@@ -53,16 +52,6 @@ import {
 } from "./TimelineClipPanels";
 import TimelineShotPanel, { isShotClip } from "../../shot/TimelineShotPanel";
 import "./TimelineInspector.css";
-
-// ── Styles ─────────────────────────────────────────────────────────────────
-
-const inspectorPanelSx = {
-  height: "100%",
-  maxHeight: "100%",
-  minHeight: 0,
-  overflow: "auto",
-  boxSizing: "border-box"
-};
 
 // Hoisted so InspectorPillInput's memo holds — see ClipAdjustments.
 const SCRUB_DURATION = { step: 0.02, min: 0.01 };
@@ -209,7 +198,6 @@ ConsolidatedClipSections.displayName = "ConsolidatedClipSections";
 const TimelineInspectorContent: React.FC<{ consolidated?: boolean }> = memo(
   ({ consolidated = false }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
 
   const selectedClipIds = useTimelineUIStore((s) => s.selectedClipIds);
   const clipId = selectedClipIds.size === 1 ? [...selectedClipIds][0] : null;
@@ -383,8 +371,8 @@ const TimelineInspectorContent: React.FC<{ consolidated?: boolean }> = memo(
   // ── Identity metadata ───────────────────────────────────────────────────
 
   const accentColor = useMemo(
-    () => (track ? trackTypeAccent(theme, track.type) : undefined),
-    [track, theme]
+    () => (track ? trackTypeAccent(track.type) : undefined),
+    [track]
   );
 
   const identityMeta = useMemo<string[]>(() => {
@@ -408,7 +396,6 @@ const TimelineInspectorContent: React.FC<{ consolidated?: boolean }> = memo(
         background="default"
         bordered={false}
         className="nt-web-timeline-inspector-040b69-container-styles"
-        sx={inspectorPanelSx}
       >
         <InspectorHeader eyebrow={t("pass3_30.timelineInspector.title")} />
         <EmptyState
@@ -427,7 +414,6 @@ const TimelineInspectorContent: React.FC<{ consolidated?: boolean }> = memo(
         background="default"
         bordered={false}
         className="nt-web-timeline-inspector-040b69-container-styles"
-        sx={inspectorPanelSx}
       >
         <InspectorHeader
           eyebrow={t("pass3_30.timelineInspector.selectedClips", {
@@ -470,7 +456,6 @@ const TimelineInspectorContent: React.FC<{ consolidated?: boolean }> = memo(
         background="default"
         bordered={false}
         className="nt-web-timeline-inspector-040b69-container-styles"
-        sx={inspectorPanelSx}
       >
         <ClipIdentityCard
           name={clip.name}
@@ -493,7 +478,6 @@ const TimelineInspectorContent: React.FC<{ consolidated?: boolean }> = memo(
         background="default"
         bordered={false}
         className="nt-web-timeline-inspector-040b69-container-styles"
-        sx={inspectorPanelSx}
       >
         <ClipIdentityCard
           name={clip.name}
@@ -557,7 +541,6 @@ const TimelineInspectorContent: React.FC<{ consolidated?: boolean }> = memo(
       background="default"
       bordered={false}
       className="nt-web-timeline-inspector-040b69-container-styles"
-      sx={inspectorPanelSx}
     >
       <ClipIdentityCard
         name={clip.name}

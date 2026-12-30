@@ -10,7 +10,7 @@ import { useTranslation } from "react-i18next";
 import { shallow } from "zustand/shallow";
 
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { Divider, Text, ToolbarIconButton, Box, ContextMenu, BORDER_RADIUS, SPACING, getSpacingPx, InputAdornment, TextField } from "../ui_primitives";
+import { Divider, Text, ToolbarIconButton, Box, ContextMenu, BORDER_RADIUS, SPACING, getSpacingPx, TextInput } from "../ui_primitives";
 import { useTheme } from "@mui/material/styles";
 import { PushPinIcon, InputIcon, EditNoteIcon, AutoAwesomeIcon, SearchIcon, ClearIcon } from "@nodetool-ai/ui/icons";
 import useContextMenuStore from "../../stores/ContextMenuStore";
@@ -871,7 +871,7 @@ const InputContextMenu: React.FC = () => {
       transitionDuration={200}
     >
       <Box className="nt-web-input-context-menu-0d1495-sx-1">
-        <TextField
+        <TextInput
           inputRef={searchInputRef}
           size="small"
           fullWidth
@@ -905,22 +905,18 @@ const InputContextMenu: React.FC = () => {
           slotProps={{
             input: {
               startAdornment: (
-                <InputAdornment position="start">
-                  <SearchIcon
-                    className="nt-web-input-context-menu-0d1495-sx-2"
-                  />
-                </InputAdornment>
+                <SearchIcon
+                  className="nt-web-input-context-menu-0d1495-sx-2"
+                />
               ),
               endAdornment: searchTerm ? (
-                <InputAdornment position="end">
-                  <ToolbarIconButton
-                    aria-label={t("screen_editor.clearSearch")}
-                    onClick={handleClearSearch}
-                    size="small"
-                    icon={<ClearIcon size="sm" />}
-                    nodrag={false}
-                  />
-                </InputAdornment>
+                <ToolbarIconButton
+                  aria-label={t("screen_editor.clearSearch")}
+                  onClick={handleClearSearch}
+                  size="small"
+                  icon={<ClearIcon size="sm" />}
+                  nodrag={false}
+                />
               ) : null
             }
           }}

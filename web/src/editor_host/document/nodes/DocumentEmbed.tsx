@@ -42,14 +42,6 @@ const documentFileKey = (projectId: string, path: string) =>
   ["documentImage", projectId, path] as const;
 
 /** Video, audio, 3D and shot embeds take the page width. Images keep their own size. */
-const BLOCK_SX = {
-  display: "block",
-  width: "100%",
-  maxWidth: "100%"
-} as const;
-
-const MODEL_3D_HEIGHT = "20rem";
-
 const Fallback = ({ text }: { text: string }) => (
   <Caption size="small" color="muted" component="span">
     {text}
@@ -79,7 +71,11 @@ const MediaView = ({ kind, locator, alt, url }: MediaViewProps) => {
       );
     case "video":
       return (
-        <FlexColumn component="span" gap={GAP.tight} sx={BLOCK_SX}>
+        <FlexColumn
+          component="span"
+          gap={GAP.tight}
+          className="nt-web-document-embed-block"
+        >
           <VideoPlayer locator={locator} label={alt || undefined} />
           {alt && (
             <Caption size="small" color="muted" component="span">
@@ -90,7 +86,11 @@ const MediaView = ({ kind, locator, alt, url }: MediaViewProps) => {
       );
     case "audio":
       return (
-        <FlexColumn component="span" gap={GAP.tight} sx={BLOCK_SX}>
+        <FlexColumn
+          component="span"
+          gap={GAP.tight}
+          className="nt-web-document-embed-block"
+        >
           <AudioPlayback locator={locator} label={alt || undefined} />
           {alt && (
             <Caption size="small" color="muted" component="span">
@@ -104,7 +104,7 @@ const MediaView = ({ kind, locator, alt, url }: MediaViewProps) => {
         <FlexColumn
           component="span"
           gap={GAP.tight}
-          sx={{ ...BLOCK_SX, height: MODEL_3D_HEIGHT }}
+          className="nt-web-document-embed-block nt-web-document-embed-model3d"
         >
           <LazyModel3DViewer url={url} compact />
         </FlexColumn>

@@ -41,6 +41,7 @@ import {
   useTimelineEditorModeStore
 } from "../../../TimelineEditorMode";
 import { labDocument } from "./labDocument";
+import "./dawLab.css";
 
 export interface LabView {
   title: string;
@@ -50,11 +51,11 @@ export interface LabView {
 function InstrumentLabView({ type, trackId }: { type: "drum" | "bass" | "wavetable"; trackId: string }): React.JSX.Element {
   const View = instrumentView(type);
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-      <div style={{ flex: 1, minHeight: 0, overflow: "auto" }}>
+    <div className="nt-daw-lab-col">
+      <div className="nt-daw-lab-scroll">
         <Suspense fallback={null}>{View ? <View trackId={trackId} /> : null}</Suspense>
       </div>
-      <div style={{ height: 96, flex: "none" }}>
+      <div className="nt-daw-lab-preview">
         <PreviewArea fps={30} sequenceWidth={1920} sequenceHeight={1080} />
       </div>
     </div>
@@ -69,9 +70,9 @@ function HarmonyLabView(): React.JSX.Element {
     uiApi.getState().selectClip(clip);
   }, [uiApi]);
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+    <div className="nt-daw-lab-col">
       <TracksRegion heightPx={420} />
-      <div style={{ flex: 1, minHeight: 0 }}>
+      <div className="nt-daw-lab-fill">
         <HarmonyPanel />
       </div>
     </div>
@@ -123,14 +124,14 @@ function KeyframesLabView(): React.JSX.Element {
     return null;
   });
   return (
-    <div style={{ display: "flex", height: "100%" }}>
-      <div style={{ flex: 1, minWidth: 0, display: "flex", flexDirection: "column" }}>
-        <div style={{ flex: 1, minHeight: 0 }}>
+    <div className="nt-daw-lab-row">
+      <div className="nt-daw-lab-flex-col">
+        <div className="nt-daw-lab-fill">
           <PreviewArea fps={30} sequenceWidth={1920} sequenceHeight={1080} />
         </div>
         <TracksRegion heightPx={300} />
       </div>
-      <div style={{ width: 340, flex: "none", overflow: "auto" }}>
+      <div className="nt-daw-lab-sidebar">
         <TimelineEffectControlsPanel />
       </div>
     </div>
@@ -161,7 +162,7 @@ function DawLabView(): React.JSX.Element {
     if (clip) uiApi.getState().openPianoRoll(clip.id);
   }, [docApi, uiApi]);
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+    <div className="nt-daw-lab-col">
       <DawWorkspace renderFallbackInstrument={renderFallbackInstrument} />
     </div>
   );
@@ -180,11 +181,11 @@ function FxLabView({ kind }: { kind: FableEffectKind }): React.JSX.Element {
   });
   const View = FABLE_FX_VIEWS[kind];
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100%" }} className="fablesynth">
-      <div style={{ flex: 1, minHeight: 0, overflow: "auto", padding: 16 }}>
+    <div className="nt-daw-lab-col fablesynth">
+      <div className="nt-daw-lab-scroll-padded">
         <View trackId="lab-keys" effectId={effectId} />
       </div>
-      <div style={{ height: 96, flex: "none" }}>
+      <div className="nt-daw-lab-preview">
         <PreviewArea fps={30} sequenceWidth={1920} sequenceHeight={1080} />
       </div>
     </div>
@@ -201,12 +202,12 @@ const FX_LAB_VIEWS: Record<string, LabView> = Object.fromEntries(
 /** Compact tracks, the mixer, and a transport so the meters have a graph to read. */
 function MixerLabView(): React.JSX.Element {
   return (
-    <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
+    <div className="nt-daw-lab-col">
       <TracksRegion heightPx={180} />
-      <div style={{ flex: 1, minHeight: 0 }}>
+      <div className="nt-daw-lab-fill">
         <MixerView />
       </div>
-      <div style={{ height: 96, flex: "none" }}>
+      <div className="nt-daw-lab-preview">
         <PreviewArea fps={30} sequenceWidth={1920} sequenceHeight={1080} />
       </div>
     </div>
@@ -351,12 +352,12 @@ export const LAB_VIEWS: Record<string, LabView> = {
     render: () => {
       const View = instrumentView("wavetable");
       return (
-        <div style={{ height: "100%", overflow: "auto" }}>
+        <div className="nt-daw-lab-scroll-full">
           <Suspense fallback={null}>
             {View ? <View trackId="lab-keys" /> : null}
             {View ? <View trackId="lab-keys-2" /> : null}
           </Suspense>
-          <div style={{ height: 96 }}>
+          <div className="nt-daw-lab-preview-block">
             <PreviewArea fps={30} sequenceWidth={1920} sequenceHeight={1080} />
           </div>
         </div>
@@ -370,8 +371,8 @@ export const LAB_VIEWS: Record<string, LabView> = {
   tracks: {
     title: "Preview and tracks",
     render: () => (
-      <div style={{ display: "flex", flexDirection: "column", height: "100%" }}>
-        <div style={{ flex: 1, minHeight: 0 }}>
+      <div className="nt-daw-lab-col">
+        <div className="nt-daw-lab-fill">
           <PreviewArea fps={30} sequenceWidth={1920} sequenceHeight={1080} />
         </div>
         <TracksRegion heightPx={360} />

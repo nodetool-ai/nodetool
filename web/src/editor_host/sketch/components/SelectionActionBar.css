@@ -18,10 +18,51 @@
 
   .nt-web-selection-action-bar-48c005-sx-4 {
     margin-right: var(--nt-space-micro);
+    color: var(--nt-color-primary);
   }
 
   .nt-web-selection-action-bar-48c005-sx-5 {
     width: 120px;
     flex-shrink: 0;
+  }
+
+  .nt-web-selection-action-bar-toolbar {
+    position: absolute;
+    transform: translate(-50%, 0);
+    pointer-events: auto;
+    white-space: nowrap;
+  }
+
+  .nt-web-selection-action-bar-toolbar[data-place-above="true"] {
+    transform: translate(-50%, -100%);
+  }
+
+  .nt-web-selection-action-bar-toolbar[data-busy="true"]::after {
+    content: "";
+    position: absolute;
+    inset: -2px;
+    border-radius: inherit;
+    border: 1.5px solid color-mix(in srgb, var(--nt-color-primary) 90%, transparent);
+    box-shadow: 0 0 12px color-mix(in srgb, var(--nt-color-primary) 50%, transparent);
+    animation: nt-web-selection-action-bar-pulse var(--nt-motion-pulse) ease-in-out infinite;
+    pointer-events: none;
+    z-index: -1;
+  }
+
+  @keyframes nt-web-selection-action-bar-pulse {
+    0%,
+    100% {
+      opacity: 0.35;
+    }
+    50% {
+      opacity: 1;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-selection-action-bar-toolbar[data-busy="true"]::after {
+      animation: none;
+      opacity: 0.7;
+    }
   }
 }

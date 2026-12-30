@@ -31,7 +31,6 @@ import {
   MagicGenerationFill,
   Caption,
   SectionHeader,
-  FormGroup,
   Radio,
   RadioSet,
   BORDER_RADIUS,
@@ -1573,7 +1572,13 @@ export const CheckboxGroupWidget: React.FC<
   return (
     <FlexColumn gap={SPACING.micro} fullWidth>
       {props.label ? <Label>{props.label}</Label> : null}
-      <FormGroup row={Boolean(props.row)}>
+      <Box
+        sx={{
+          display: "flex",
+          flexDirection: props.row ? "row" : "column",
+          flexWrap: "wrap"
+        }}
+      >
         {options.map((option) => (
           <Checkbox
             key={option}
@@ -1584,7 +1589,7 @@ export const CheckboxGroupWidget: React.FC<
             onChange={(_event, checked) => toggle(option, checked)}
           />
         ))}
-      </FormGroup>
+      </Box>
     </FlexColumn>
   );
 };

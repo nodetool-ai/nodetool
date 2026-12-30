@@ -26,7 +26,6 @@ import {
   Slider,
   ToggleGroup,
   ToggleOption,
-  BORDER_RADIUS,
   SPACING
 } from "../../components/ui_primitives";
 import type { ResolvedMediaUrl } from "../../utils/resolveMediaUri";
@@ -51,26 +50,6 @@ const DEFAULT_BRUSH = 48;
 
 /** The strokes are painted white and shown through a tinted, see-through layer. */
 const STROKE_COLOR = "white";
-
-const frameSx = {
-  position: "relative",
-  maxWidth: "100%",
-  maxHeight: "65vh",
-  lineHeight: 0,
-  borderRadius: BORDER_RADIUS.md,
-  overflow: "hidden",
-  touchAction: "none",
-  cursor: "crosshair"
-} as const;
-
-const layerSx = {
-  position: "absolute",
-  inset: 0,
-  width: "100%",
-  height: "100%",
-  opacity: 0.55,
-  mixBlendMode: "screen"
-} as const;
 
 /** True when any pixel of the canvas has paint on it. */
 export const hasPaint = (canvas: HTMLCanvasElement): boolean => {
@@ -286,7 +265,7 @@ const ShotMaskPainterInner: React.FC<ShotMaskPainterProps> = ({
             {t("screens4_18.storyboard.shotMaskPainter.clear")}
           </EditorButton>
         </FlexRow>
-        <Box sx={frameSx}>
+        <Box className="nt-shot-mask-frame">
           {/* The still is the backdrop the strokes are judged against. */}
           <Box
             component="img"
@@ -308,7 +287,7 @@ const ShotMaskPainterInner: React.FC<ShotMaskPainterProps> = ({
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
             onPointerCancel={handlePointerUp}
-            sx={layerSx}
+            className="nt-shot-mask-layer"
           />
         </Box>
         <Caption color="secondary">

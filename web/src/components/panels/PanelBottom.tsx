@@ -5,6 +5,7 @@ import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
 
 import {
+  Box,
   EditorButton,
   EmptyState,
   ButtonSpinner,
@@ -16,8 +17,6 @@ import {
   MOTION,
   SPACING,
   getSpacingPx,
-  Drawer,
-  PanelHeader,
   StatusDot,
   ResizeHandle
 } from "../ui_primitives";
@@ -459,13 +458,21 @@ const PanelBottom: React.FC = () => {
         height: `${openHeight}px`
       }}
     >
-      <Drawer
-        className="panel-bottom-drawer"
-        PaperProps={{
-          ref: panelRef,
-          className: `panel panel-bottom ${isDragging ? "dragging" : ""}`,
-          sx: { ...reducedMotion({ transition: MOTION.none }), transition: `height ${MOTION.normal}` },
-          style: {
+      <Box className="panel-bottom-drawer" sx={{ flex: "0 0 auto" }}>
+        <Box
+          ref={panelRef}
+          className={`panel panel-bottom ${isDragging ? "dragging" : ""}`}
+          sx={{
+            position: "fixed",
+            bottom: 0,
+            zIndex: Z_INDEX.sticky,
+            display: "flex",
+            flexDirection: "column",
+            outline: 0,
+            ...reducedMotion({ transition: MOTION.none }),
+            transition: `height ${MOTION.normal}`
+          }}
+          style={{
             height: `${openHeight}px`,
             // The workspace shell publishes the rail and drawer width. The
             // canvas lets the drawer float over it, but the bar starts beside
@@ -480,12 +487,8 @@ const PanelBottom: React.FC = () => {
               ? SHADOW(theme).panelLeft
               : "none",
             overflow: "hidden"
-          }
-        }}
-        variant="persistent"
-        anchor="bottom"
-        open={true}
-      >
+          }}
+        >
         {isVisible && (
           <ResizeHandle
             orientation="horizontal"
@@ -574,7 +577,8 @@ const PanelBottom: React.FC = () => {
             )}
           </div>
         </div>
-      </Drawer>
+        </Box>
+      </Box>
     </div>
   );
 };

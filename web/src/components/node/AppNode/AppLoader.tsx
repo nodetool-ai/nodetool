@@ -9,7 +9,7 @@ import { useNodes } from "../../../contexts/NodeContext";
 import { useWorkflowManager } from "../../../contexts/WorkflowManagerContext";
 import useMetadataStore from "../../../stores/MetadataStore";
 import { useApplication, useApplications } from "../../../hooks/useApplications";
-import { FlexColumn, GAP, LoadingSpinner, MuiAutocomplete as Autocomplete, TextField } from "../../ui_primitives";
+import { Autocomplete, FlexColumn, GAP } from "../../ui_primitives";
 import isEqual from "../../../utils/isEqual";
 import { isObjectLike, isString } from "../../../utils/typePredicates";
 import type { NodeData } from "../../../stores/NodeData";
@@ -283,49 +283,24 @@ export const AppLoader: React.FC<AppLoaderProps> = memo(({ nodeId, data }) => {
     <FlexColumn gap={GAP.tight} className="nt-web-app-loader-2eb5f8-sx-1">
       <Autocomplete
         size="small"
+        label={t("i18n-next37.appLoader.selectApp")}
         options={appOptions}
         getOptionLabel={(option) => option.name}
         value={selectedApp}
         onChange={handleSelectApp}
         loading={loading}
         isOptionEqualToValue={(a, b) => a.id === b.id}
-        renderInput={(params) => (
-          <TextField
-            {...params}
-            label={t("i18n-next37.appLoader.selectApp")}
-            variant="outlined"
-            size="small"
-            slotProps={{
-              input: {
-                ...params.InputProps,
-                endAdornment: (
-                  <>
-                    {loading && <LoadingSpinner size="small" />}
-                    {params.InputProps.endAdornment}
-                  </>
-                )
-              }
-            }}
-          />
-        )}
       />
       {operationOptions.length > 1 && (
         <Autocomplete
           size="small"
+          label={t("i18n-next37.appLoader.operation")}
           options={operationOptions}
           getOptionLabel={(option) => option.name}
-          value={selectedOperation ?? undefined}
+          value={selectedOperation}
           onChange={handleSelectOperation}
           disableClearable
           isOptionEqualToValue={(a, b) => a.id === b.id}
-          renderInput={(params) => (
-            <TextField
-              {...params}
-              label={t("i18n-next37.appLoader.operation")}
-              variant="outlined"
-              size="small"
-            />
-          )}
         />
       )}
       {message && (

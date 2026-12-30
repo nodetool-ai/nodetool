@@ -15,7 +15,7 @@ import { useTranslation } from "react-i18next";
 
 import { LinkIcon, LinkOffIcon, OpenInNewIcon, MicNoneIcon, AddOutlinedIcon as AddIcon, NoteAddOutlinedIcon } from "@nodetool-ai/ui/icons";
 
-import { Panel, FlexColumn, FlexRow, Text, Caption, EditorButton, EditorMenu, MenuItemPrimitive, ToolbarIconButton, TextArea, LoadingSpinner, SPACING, TYPOGRAPHY } from "../../components/ui_primitives";
+import { Panel, FlexColumn, FlexRow, Text, Caption, EditorButton, EditorMenu, MenuItemPrimitive, ToolbarIconButton, TextArea, LoadingSpinner, SPACING } from "../../components/ui_primitives";
 
 import { trpc } from "../../trpc/client";
 import {
@@ -346,11 +346,18 @@ const ScriptLineItem: React.FC<ScriptLineItemProps> = memo(
         onFocus={onFocus}
         data-testid="timeline-script-line"
         data-status={status}
-        sx={{ pt: showSpeaker ? SPACING.xs : SPACING.none, backgroundColor: selected ? "action.selected" : "transparent" }} className="nt-web-timeline-script-panel-5af65d-sx-9"
+        data-show-speaker={showSpeaker ? "true" : "false"}
+        data-selected={selected ? "true" : "false"}
+        className="nt-web-timeline-script-panel-5af65d-sx-9"
       >
         {showSpeaker && speaker ? (
           <Caption
-            sx={{ color: speaker.color ?? "text.secondary" }} className="nt-web-timeline-script-panel-5af65d-sx-10"
+            style={
+              speaker.color
+                ? ({ "--nt-speaker-color": speaker.color } as React.CSSProperties)
+                : undefined
+            }
+            className="nt-web-timeline-script-panel-5af65d-sx-10"
           >
             {speaker.name}
           </Caption>
@@ -367,11 +374,7 @@ const ScriptLineItem: React.FC<ScriptLineItemProps> = memo(
             compact
             fullWidth
             appearance="borderless"
-            sx={{ "& .nt-text-field-input": {
-                ...TYPOGRAPHY.sans.body,
-                color: status === "draft" ? "text.secondary" : "text.primary",
-                fontStyle: status === "draft" ? "italic" : "normal"
-              } }} className="nt-web-timeline-script-panel-5af65d-sx-11"
+            className="nt-web-timeline-script-panel-5af65d-sx-11"
           />
           {status !== "voiced" ? (
             <ToolbarIconButton

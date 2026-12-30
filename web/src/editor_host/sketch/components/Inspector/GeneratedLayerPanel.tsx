@@ -1,11 +1,7 @@
-/** @jsxImportSource @emotion/react */
 /** Inspector panel for generated sketch layers — header, inputs form, actions, and version history. */
 
 import React, { memo, useCallback, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
 import type { Layer } from "@nodetool-ai/sketch-editor/model";
 import { useLayerBinding, useSketchSessionStore } from "../../stores/SketchSessionStore";
@@ -41,46 +37,9 @@ interface GeneratedLayerPanelProps {
   layer: Layer;
 }
 
-const inputsContainerStyles = (theme: Theme) =>
-  css({
-    ".inputs-card, .application-card": {
-      background: "transparent",
-      border: "none",
-      padding: 0
-    },
-    ".inputs-card": {
-      padding: 0
-    },
-    ".inputs-shell": {
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(3)
-    },
-    ".input-field": {
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(0.5),
-      padding: 0
-    },
-    ".input-field-control": {
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(0.5)
-    },
-    // Description Caption rendered below each control by WorkflowInputsForm.
-    // Make it smaller and more muted so it reads as helper text, not a label.
-    ".input-field > .MuiTypography-root": {
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.text.disabled,
-      lineHeight: 1.35,
-      marginTop: theme.spacing(0.5)
-    }
-  });
-
 export const GeneratedLayerPanel: React.FC<GeneratedLayerPanelProps> = memo(
   ({ layer }) => {
     const { t } = useTranslation();
-    const theme = useTheme();
     const binding = useLayerBinding(layer.id);
     const documentId = useSketchSessionStore((s) => s.documentId);
     const setParamOverride = useSketchSessionStore(
@@ -181,7 +140,7 @@ export const GeneratedLayerPanel: React.FC<GeneratedLayerPanelProps> = memo(
     return (
       <Panel
         bordered={false}
-        sx={{ backgroundColor: theme.vars.palette.background.paper }} className="nt-web-generated-layer-panel-e09220-sx-2"
+        className="nt-web-generated-layer-panel-e09220-sx-2"
       >
         <FlexColumn gap={0}>
           <GeneratedLayerHeader layer={layer} binding={binding} />
@@ -222,7 +181,7 @@ export const GeneratedLayerPanel: React.FC<GeneratedLayerPanelProps> = memo(
                   />
                 ) : nodeStoreForForm ? (
                   <NodeContext.Provider value={nodeStoreForForm}>
-                    <Box css={inputsContainerStyles(theme)}>
+                    <Box className="nt-web-generated-layer-panel-inputs-container">
                       <WorkflowInputsForm
                         workflow={workflow}
                         inputDefinitions={inputDefinitions}

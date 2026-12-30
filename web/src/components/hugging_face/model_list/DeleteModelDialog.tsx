@@ -1,6 +1,6 @@
 import React, { useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, Dialog, Text } from "../../ui_primitives";
+import { Dialog, EditorButton, Text } from "../../ui_primitives";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import {
   isFileExplorerAvailable,
@@ -167,7 +167,7 @@ const DeleteModelDialog: React.FC<DeleteModelDialogProps> = ({
       title={t("i18n-next29.delete.title")}
       actions={
         <>
-          <Button
+          <EditorButton
             variant="text"
             color="inherit"
             onClick={handleShowInExplorerClick}
@@ -175,16 +175,16 @@ const DeleteModelDialog: React.FC<DeleteModelDialogProps> = ({
             className="nt-web-delete-model-dialog-ad3a27-sx-1"
           >
             {t("i18n-next29.actions.showInExplorer")}
-          </Button>
-          <Button
+          </EditorButton>
+          <EditorButton
             variant="text"
             color="inherit"
             onClick={onClose}
             disabled={isDeleting}
           >
             {t("i18n-next29.delete.cancel")}
-          </Button>
-          <Button
+          </EditorButton>
+          <EditorButton
             variant="contained"
             color="error"
             onClick={handleConfirmDelete}
@@ -192,7 +192,7 @@ const DeleteModelDialog: React.FC<DeleteModelDialogProps> = ({
             aria-label={t("i18n-next29.delete.confirm")}
           >
             {t("i18n-next29.delete.confirm")}
-          </Button>
+          </EditorButton>
         </>
       }
     >

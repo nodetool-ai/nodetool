@@ -187,10 +187,10 @@ const SelectionAssistPlugin: React.FC<SelectionAssistPluginProps> = ({ boardId, 
       onClose={() => close(true)}
       anchorReference="anchorPosition"
       anchorPosition={session?.anchor}
-      transformOrigin={{ vertical: "top", horizontal: "left" }}
+      placement="bottom-left"
       disableRestoreFocus
       maxWidth={PANEL_WIDTH}
-      paperSx={{ width: PANEL_WIDTH, marginTop: GAP.normal }}
+      paperClassName="nt-selection-assist-paper"
     >
       {session && (
         <FlexColumn ref={voiceHost} gap={GAP.normal} className="nt-web-selection-assist-plugin-601279-sx-1">

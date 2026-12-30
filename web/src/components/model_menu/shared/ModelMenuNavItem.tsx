@@ -2,11 +2,11 @@ import React, { memo } from "react";
 import { useTheme } from "@mui/material/styles";
 
 import {
+  Box,
   Caption,
   Chip,
   CONTROL,
   FlexRow,
-  ListItemButton,
   SPACING,
   Text,
   Tooltip,
@@ -79,16 +79,25 @@ const ModelMenuNavItem: React.FC<ModelMenuNavItemProps> = ({
   }
 
   const row = (
-    <ListItemButton
-      disableRipple
-      className={className}
-      selected={selected}
+    <Box
+      component="button"
+      type="button"
+      className={[className, selected ? "Mui-selected" : ""].filter(Boolean).join(" ") || undefined}
+      aria-current={selected ? "true" : undefined}
       onClick={onClick}
       onContextMenu={onContextMenu}
       data-provider={dataProvider}
       sx={{
         ...selectableRowStyles(theme, { selected }),
-        "&.Mui-selected": selectedRowStyles(theme),
+        ...(selected ? selectedRowStyles(theme) : undefined),
+        display: "flex",
+        alignItems: "center",
+        boxSizing: "border-box",
+        width: "100%",
+        border: "none",
+        textAlign: "left",
+        fontFamily: "inherit",
+        color: "inherit",
         minHeight: CONTROL.height.md,
         px: SPACING.md,
         py: 0,
@@ -117,7 +126,7 @@ const ModelMenuNavItem: React.FC<ModelMenuNavItemProps> = ({
             {count}
           </Caption>
         ))}
-    </ListItemButton>
+    </Box>
   );
 
   return tooltip ? (

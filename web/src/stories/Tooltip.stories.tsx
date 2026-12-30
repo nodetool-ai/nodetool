@@ -1,6 +1,6 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { Tooltip } from "../components/ui_primitives/Tooltip";
-import { Button } from "../components/ui_primitives/muiReexports";
+import { EditorButton } from "../components/ui_primitives";
 
 const meta = {
   title: "Feedback/Tooltip",
@@ -8,7 +8,7 @@ const meta = {
   args: {
     title: "Helpful hint",
     arrow: true,
-    children: <Button variant="outlined">Hover me</Button>
+    children: <EditorButton variant="outlined">Hover me</EditorButton>
   },
   argTypes: {
     arrow: { control: "boolean" },

@@ -19,11 +19,10 @@ import React, {
   useEffect,
   useRef,
   useState,
+  type CSSProperties,
   type RefObject
 } from "react";
 import { useTranslation } from "react-i18next";
-import { keyframes } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
 import { AutoAwesomeIcon, DeleteOutlineIcon, TuneIcon } from "@nodetool-ai/ui/icons";
 
 import {
@@ -33,8 +32,6 @@ import {
   FlexRow,
   FloatingToolbar,
   MagicGenerationFill,
-  MOTION,
-  reducedMotion,
   TextInput,
   Tooltip,
   Box
@@ -61,16 +58,6 @@ import "./SelectionActionBar.css";
 const BAR_GAP = 12;
 /** Keep the bar this far inside the container edges. */
 const EDGE_MARGIN = 8;
-
-/**
- * Calm breathing pulse for the in-progress "generating" treatment, shared by
- * the action bar and the selection region so both read with the same motion
- * while a generation is in flight.
- */
-const generatingPulse = keyframes`
-  0%, 100% { opacity: 0.35; }
-  50% { opacity: 1; }
-`;
 
 interface SelectionActionBarProps {
   containerRef: RefObject<HTMLDivElement | null>;
@@ -115,7 +102,6 @@ function docToCss(
 const SelectionActionBarInner: React.FC<SelectionActionBarProps> = ({
   containerRef
 }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
 
   const selection = useSketchStore((s) => s.selection);
@@ -342,21 +328,6 @@ const SelectionActionBarInner: React.FC<SelectionActionBarProps> = ({
     };
   }
 
-  // Gently pulsing glow ring around the action bar while a generation is in
-  // flight. The selection region itself draws the shared generation fill. Reduced motion holds it at a steady glow.
-  const ch = theme.vars.palette.primary.mainChannel;
-  const generatingRing = {
-    content: '""',
-    position: "absolute" as const,
-    inset: "-2px",
-    borderRadius: "inherit",
-    border: `1.5px solid rgba(${ch} / 0.9)`,
-    boxShadow: `0 0 12px rgba(${ch} / 0.5)`,
-    animation: `${generatingPulse} ${MOTION.pulse} infinite`,
-    pointerEvents: "none",
-    ...reducedMotion({ animation: "none", opacity: 0.7 })
-  };
-
   return (
     <>
       {/* Generation fill over the region being generated. Sits above the
@@ -367,28 +338,29 @@ const SelectionActionBarInner: React.FC<SelectionActionBarProps> = ({
           aria-hidden
           className="sketch-selection-processing nt-web-selection-action-bar-48c005-sx-1"
           data-testid="sketch-selection-processing"
-          sx={{ left: regionStyle.left, top: regionStyle.top, width: regionStyle.width, height: regionStyle.height, zIndex: SKETCH_Z_INDEX.overlay + 4 }}
+          style={{
+            left: regionStyle.left,
+            top: regionStyle.top,
+            width: regionStyle.width,
+            height: regionStyle.height,
+            zIndex: SKETCH_Z_INDEX.overlay + 4
+          }}
         >
           <MagicGenerationFill framed borderRadius={BORDER_RADIUS.sm} />
         </Box>
       )}
       <FloatingToolbar
-        className="sketch-selection-action-bar"
+        className="sketch-selection-action-bar nt-web-selection-action-bar-toolbar"
+        data-busy={isBusy ? "true" : undefined}
+        data-place-above={placeAbove ? "true" : undefined}
         data-testid="sketch-selection-action-bar"
-        sx={{
-          position: "absolute",
-          left: leftCss,
-          top: topCss,
-          transform: `translate(-50%, ${placeAbove ? "-100%" : "0"})`,
-          zIndex: SKETCH_Z_INDEX.overlay + 5,
-          pointerEvents: "auto",
-          whiteSpace: "nowrap",
-          // Glowing rotating border while a generation is running. zIndex -1
-          // keeps it behind the opaque bar so only the outset frame shows.
-          ...(isBusy && {
-            "&::after": { ...generatingRing, zIndex: -1 }
-          })
-        }}
+        style={
+          {
+            left: leftCss,
+            top: topCss,
+            zIndex: SKETCH_Z_INDEX.overlay + 5
+          } as CSSProperties
+        }
         // Stop pointer-down from reaching the canvas so clicking the bar never
         // starts a stroke / new selection on the tool underneath.
         onPointerDown={(e: React.PointerEvent) => e.stopPropagation()}
@@ -447,7 +419,7 @@ const SelectionActionBarInner: React.FC<SelectionActionBarProps> = ({
               startAdornment: (
                 <AutoAwesomeIcon
                   fontSize="small"
-                  sx={{ color: theme.vars.palette.primary.main }} className="nt-web-selection-action-bar-48c005-sx-4"
+                  className="nt-web-selection-action-bar-48c005-sx-4"
                 />
               )
             }

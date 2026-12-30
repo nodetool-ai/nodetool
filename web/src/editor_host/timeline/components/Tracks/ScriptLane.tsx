@@ -12,10 +12,8 @@
 
 import React, { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { styled } from "@mui/material/styles";
 import { GraphicEqIcon } from "@nodetool-ai/ui/icons";
 import { useShallow } from "zustand/react/shallow";
-import { MOTION, BORDER_RADIUS, FONT_SIZE_SANS, FONT_SIZE_MONO, FONT_WEIGHT, SPACING, getSpacingPx } from "../../../../components/ui_primitives";
 
 import { useTimelineStore } from "../../TimelineStore";
 import { useTimelineUIStore } from "../../TimelineUIStore";
@@ -28,107 +26,25 @@ import {
 import { useTimelineCrossEditor } from "../../timelineCrossEditorContext";
 import type { TimelineClip } from "@nodetool-ai/timeline";
 import { trackHeaderWidthCss } from "@nodetool-ai/timeline-editor/tracks";
+import "./ScriptLane.css";
 
 export const SCRIPT_LANE_HEIGHT_PX = 46;
 
 /** Minimum silence (ms) between phrases that earns a visible pause chip. */
 const PAUSE_MIN_MS = 350;
 
-const LaneRoot = styled("div")(({ theme }) => ({
-  position: "relative",
-  height: SCRIPT_LANE_HEIGHT_PX,
-  flexShrink: 0,
-  borderBottom: `1px solid ${theme.vars.palette.divider}`,
-  background: theme.vars.palette.background.default,
-  overflow: "hidden"
-}));
-
-const PhraseChipRoot = styled("button")(({ theme }) => ({
-  position: "absolute",
-  top: 7,
-  height: SCRIPT_LANE_HEIGHT_PX - 16,
-  margin: 0,
-  padding: `0 ${getSpacingPx(SPACING.md)}`,
-  display: "inline-flex",
-  alignItems: "center",
-  border: `1px solid ${theme.vars.palette.divider}`,
-  borderRadius: BORDER_RADIUS.md,
-  background: theme.vars.palette.action.hover,
-  color: theme.vars.palette.text.secondary,
-  fontSize: FONT_SIZE_SANS.label,
-  lineHeight: 1,
-  overflow: "hidden",
-  cursor: "pointer",
-  textAlign: "left",
-  transition: `background-color ${MOTION.fast}, border-color ${MOTION.fast}`,
-  // The word spans live inside one inline text box so inter-word spaces are
-  // preserved (a flex container would otherwise strip whitespace between the
-  // per-word flex items, running the text together).
-  "& .phrase-text": {
-    flex: 1,
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap"
-  },
-  "&:hover": { borderColor: theme.vars.palette.text.disabled },
-  "&.is-selected": {
-    borderColor: theme.vars.palette.primary.main,
-    background: `rgba(${theme.vars.palette.primary.mainChannel} / 0.22)`,
-    color: theme.vars.palette.text.primary
-  },
-  "&.is-active": { color: theme.vars.palette.text.primary },
-  "&.is-draft": { fontStyle: "italic" },
-  // The script line was edited after this take: the chip shows the new text
-  // until the line is voiced again.
-  "&.is-stale": {
-    borderStyle: "dashed",
-    color: theme.vars.palette.text.disabled
-  },
-  "& .w-active": {
-    borderRadius: BORDER_RADIUS.xs,
-    padding: `0 ${getSpacingPx(SPACING.micro)}`, // was 0 1px
-    background: theme.vars.palette.primary.main,
-    color: theme.vars.palette.primary.contrastText
-  }
-}));
-
-const PauseChip = styled("div")(({ theme }) => ({
-  position: "absolute",
-  top: 7,
-  height: SCRIPT_LANE_HEIGHT_PX - 16,
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  fontSize: FONT_SIZE_MONO.caption,
-  color: theme.vars.palette.text.disabled,
-  fontVariantNumeric: "tabular-nums",
-  pointerEvents: "none"
-}));
-
-const HeaderCell = styled("div")(({ theme }) => ({
-  width: trackHeaderWidthCss,
-  height: SCRIPT_LANE_HEIGHT_PX,
-  flexShrink: 0,
-  display: "flex",
-  alignItems: "center",
-  gap: getSpacingPx(SPACING.sm),
-  padding: `0 ${getSpacingPx(SPACING.lg)}`,
-  borderBottom: `1px solid ${theme.vars.palette.divider}`,
-  background: theme.vars.palette.background.paper,
-  color: theme.vars.palette.text.secondary,
-  fontSize: FONT_SIZE_SANS.caption,
-  fontWeight: FONT_WEIGHT.semibold,
-  letterSpacing: "0.06em",
-  "& svg": { fontSize: 15, "--nt-icon-size": "15px", color: theme.vars.palette.primary.main }
-}));
-
 export const ScriptLaneHeader: React.FC = () => {
   const { t } = useTranslation();
-  return <HeaderCell aria-label={t("i18n-next73.scriptLane.label")}>
-    <GraphicEqIcon />
-    {t("i18n-next73.scriptLane.title")}
-  </HeaderCell>
+  return (
+    <div
+      className="nt-script-lane-header"
+      style={{ "--nt-script-lane-header-width": trackHeaderWidthCss } as React.CSSProperties}
+      aria-label={t("i18n-next73.scriptLane.label")}
+    >
+      <GraphicEqIcon />
+      {t("i18n-next73.scriptLane.title")}
+    </div>
+  );
 };
 
 /** A time span with a stable identity, sorted ascending and non-overlapping. */
@@ -193,20 +109,22 @@ const PhraseChip: React.FC<PhraseChipProps> = memo(function PhraseChip({
   return (
     <React.Fragment>
       {gapMs >= PAUSE_MIN_MS && prevEndMs !== undefined && (
-        <PauseChip
+        <div
+          className="nt-script-lane-pause-chip"
           style={{
             left: prevEndMs / msPerPx,
             width: gapMs / msPerPx
           }}
         >
           {(gapMs / 1000).toFixed(1)}s
-        </PauseChip>
+        </div>
       )}
-      <PhraseChipRoot
+      <button
         ref={(el) => registerChipEl(seg.id, el)}
         type="button"
         style={{ left, width }}
         className={[
+          "nt-script-lane-phrase-chip",
           isSelected ? "is-selected" : "",
           seg.isDraft ? "is-draft" : "",
           view.staleText !== undefined ? "is-stale" : ""
@@ -236,7 +154,7 @@ const PhraseChip: React.FC<PhraseChipProps> = memo(function PhraseChip({
                 </React.Fragment>
               ))}
         </span>
-      </PhraseChipRoot>
+      </button>
     </React.Fragment>
   );
 });
@@ -376,7 +294,7 @@ export const ScriptLane: React.FC = () => {
   }, [playbackApi, segmentRanges, wordRanges]);
 
   return (
-    <LaneRoot style={{ width: "100%" }} data-testid="script-lane">
+    <div className="nt-script-lane" data-testid="script-lane">
       {chipViews.map((view) => (
         <PhraseChip
           key={view.segment.id}
@@ -388,6 +306,6 @@ export const ScriptLane: React.FC = () => {
           registerWordEl={registerWordEl}
         />
       ))}
-    </LaneRoot>
+    </div>
   );
 };

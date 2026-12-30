@@ -6,6 +6,17 @@
     overflow: hidden;
     transition: border-color var(--nt-motion-normal) ease;
   }
+  .nt-web-timeline-storyboard-panel-e577b1-sx-1[aria-disabled="false"] {
+    cursor: grab;
+    opacity: 1;
+  }
+  .nt-web-timeline-storyboard-panel-e577b1-sx-1[aria-disabled="false"]:hover {
+    border-color: var(--nt-color-primary);
+  }
+  .nt-web-timeline-storyboard-panel-e577b1-sx-1[aria-disabled="true"] {
+    cursor: default;
+    opacity: 0.5;
+  }
   .nt-web-timeline-storyboard-panel-e577b1-sx-1:focus-visible {
     outline: 2px;
     outline-color: var(--nt-color-primary);

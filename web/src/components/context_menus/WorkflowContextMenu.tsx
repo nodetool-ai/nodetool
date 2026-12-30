@@ -1,7 +1,7 @@
 import React, { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 
-import { ContextMenu, Divider, ListSubheader } from "../ui_primitives";
+import { ContextMenu, Divider } from "../ui_primitives";
 import ContextMenuItem from "./ContextMenuItem";
 import useContextMenuStore from "../../stores/ContextMenuStore";
 import { Workflow } from "../../stores/ApiTypes";
@@ -74,7 +74,7 @@ const WorkflowContextMenu: React.FC = () => {
       onContextMenu={(event) => event.preventDefault()}
       position={menuPosition}
     >
-      <ListSubheader>{payload.name}</ListSubheader>
+      <li className="nt-menu-group-header" role="presentation">{payload.name}</li>
       <ContextMenuItem
         onClick={handleToggleFavorite}
         label={isFavorite ? t("screen_editor.removeFromFavorites") : t("screen_editor.addToFavorites")}

@@ -40,7 +40,7 @@ import {
   AlertBanner,
   BORDER_RADIUS,
   Box,
-  Button,
+  EditorButton,
   FlexColumn,
   FlexRow,
   LoadingSpinner,
@@ -155,17 +155,17 @@ const CanvasConflictBanner = ({
         compact
         action={
           <FlexRow gap={SPACING.xs} align="center">
-            <Button
+            <EditorButton
               size="small"
               variant="outlined"
               disabled={copying}
               onClick={() => void handleSaveCopy()}
             >
               {copying ? "Saving copy…" : "Save as copy"}
-            </Button>
-            <Button size="small" variant="contained" onClick={onReload}>
+            </EditorButton>
+            <EditorButton size="small" variant="contained" onClick={onReload}>
               Reload latest
-            </Button>
+            </EditorButton>
           </FlexRow>
         }
       >

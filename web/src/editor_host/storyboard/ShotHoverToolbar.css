@@ -1,0 +1,36 @@
+@layer nt.editors {
+  .nt-shot-hover-toolbar {
+    position: absolute;
+    top: var(--nt-space-xs);
+    right: var(--nt-space-xs);
+    opacity: 0;
+    transition: opacity var(--nt-motion-medium) ease;
+  }
+
+  .shot-card:hover .nt-shot-hover-toolbar,
+  .nt-shot-hover-toolbar:hover,
+  .nt-shot-hover-toolbar:focus-within,
+  .nt-shot-hover-toolbar[data-pinned="true"] {
+    opacity: 1;
+  }
+
+  @media (pointer: coarse) {
+    .nt-shot-hover-toolbar {
+      opacity: 1;
+    }
+
+    .nt-shot-hover-inline-actions {
+      display: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-shot-hover-toolbar {
+      transition: none;
+    }
+  }
+
+  .nt-shot-hover-inline-group {
+    flex-shrink: 0;
+  }
+}

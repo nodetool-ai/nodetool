@@ -5,8 +5,8 @@
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Caption, Chip, Divider, FlexRow, Surface, Text, Box, ListGroup, ListItemRow, Accordion, AccordionSummary, AccordionDetails, EmptyState } from "../ui_primitives";
-import { AddOutlinedIcon as AddIcon, RemoveIcon, EditOutlinedIcon as EditIcon, ExpandMoreIcon, TimelineIcon, LinkOffIcon } from "@nodetool-ai/ui/icons";
+import { Caption, Chip, CollapsibleSection, Divider, FlexRow, Surface, Text, Box, ListGroup, ListItemRow, EmptyState } from "../ui_primitives";
+import { AddOutlinedIcon as AddIcon, RemoveIcon, EditOutlinedIcon as EditIcon, TimelineIcon, LinkOffIcon } from "@nodetool-ai/ui/icons";
 import { GraphDiff, NodeChange, PropertyChange } from "../../utils/graphDiff";
 import "./VersionDiff.css";
 
@@ -87,14 +87,12 @@ const ModifiedNodeItem: React.FC<{ nodeChange: NodeChange }> = memo(({
 }) => {
   const { t } = useTranslation("translation", { keyPrefix: "batch2_9" });
   return (
-  <Accordion
+  <CollapsibleSection
+    compact
+    iconPosition="end"
+    defaultOpen={false}
     className="nt-web-version-diff-f099f4-sx-7"
-    disableGutters
-  >
-    <AccordionSummary
-      expandIcon={<ExpandMoreIcon />}
-      className="nt-web-version-diff-f099f4-sx-8"
-    >
+    title={
       <FlexRow
         gap={1}
         align="center"
@@ -111,13 +109,14 @@ const ModifiedNodeItem: React.FC<{ nodeChange: NodeChange }> = memo(({
           className="nt-web-version-diff-f099f4-sx-9"
         />
       </FlexRow>
-    </AccordionSummary>
-    <AccordionDetails className="nt-web-version-diff-f099f4-sx-10">
+    }
+  >
+    <Box className="nt-web-version-diff-f099f4-sx-10">
       {nodeChange.changes.map((change) =>
         renderPropertyChange(change)
       )}
-    </AccordionDetails>
-  </Accordion>
+    </Box>
+  </CollapsibleSection>
   );
 });
 

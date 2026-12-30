@@ -350,8 +350,8 @@ export const TimelineGeneratePanel: React.FC<TimelineGeneratePanelProps> = memo(
     fullWidth: true,
     autoFocus: true,
     disabled: busy,
-    inputProps: {
-      "aria-label": t("timeline.generate.promptAria", { kind: bindingKind }),
+    inputAriaLabel: t("timeline.generate.promptAria", { kind: bindingKind }),
+    inputDataAttributes: {
       "data-testid": "topbar-prompt-input"
     }
   };

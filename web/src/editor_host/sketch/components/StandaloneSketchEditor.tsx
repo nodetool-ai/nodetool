@@ -25,8 +25,6 @@ import { useSaveSketchDocument } from "../hooks/useSaveSketchDocument";
 import { useSaveSketchAsAsset } from "../hooks/useSaveSketchAsAsset";
 import "./StandaloneSketchEditor.css";
 
-const centered = { flex: 1, width: "100%", height: "100%" } as const;
-
 interface StandaloneSketchEditorProps {
   documentId: string;
   /**
@@ -256,7 +254,11 @@ const StandaloneSketchEditorBody: React.FC<StandaloneSketchEditorProps> = memo(
         return (
           <>
             {bar}
-            <FlexColumn align="center" justify="center" sx={centered}>
+            <FlexColumn
+              align="center"
+              justify="center"
+              className="nt-web-standalone-sketch-editor-centered"
+            >
               <EmptyState
                 variant="error"
                 title={t("i18n-next52.sketch.document.notFound")}
@@ -269,7 +271,11 @@ const StandaloneSketchEditorBody: React.FC<StandaloneSketchEditorProps> = memo(
       return (
         <>
           {bar}
-          <FlexColumn align="center" justify="center" sx={centered}>
+          <FlexColumn
+            align="center"
+            justify="center"
+            className="nt-web-standalone-sketch-editor-centered"
+          >
             <LoadingSpinner />
           </FlexColumn>
         </>

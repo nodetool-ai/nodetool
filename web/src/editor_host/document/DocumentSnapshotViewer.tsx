@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Read-only formatted snapshot viewer for Snapshots Mode (document editor PRD
  * R11, R31). Mounts an isolated non-editable LexicalComposer with the same
@@ -8,7 +7,6 @@
  */
 import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { LexicalComposer } from "@lexical/react/LexicalComposer";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { RichTextPlugin } from "@lexical/react/LexicalRichTextPlugin";
@@ -24,10 +22,7 @@ import {
   documentPaperThemeClass,
   type DocumentPaperTheme
 } from "./DocumentDisplayControls";
-import {
-  DOCUMENT_THEME,
-  documentEditorStyles
-} from "@nodetool-ai/document-editor/lexical";
+import { DOCUMENT_THEME } from "@nodetool-ai/document-editor/lexical";
 import {
   DOCUMENT_NODES,
   MarkdownDocumentBinding
@@ -88,8 +83,6 @@ export const DocumentSnapshotViewer = ({
   onOutlineChange
 }: DocumentSnapshotViewerProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const styles = useMemo(() => documentEditorStyles(theme), [theme]);
   const initialConfig = useMemo(
     () => ({
       namespace: "document-snapshot-viewer",
@@ -131,7 +124,7 @@ export const DocumentSnapshotViewer = ({
       defaultValue: "Version {{version}}"
     });
 
-  const zoomStyle = { "--doc-zoom": String(zoom) } as CSSProperties;
+  const zoomStyle = { "--nt-doc-zoom": String(zoom), "--doc-zoom": String(zoom) } as CSSProperties;
 
   return (
     <FlexColumn
@@ -200,9 +193,8 @@ export const DocumentSnapshotViewer = ({
         </FlexColumn>
       ) : (
         <div
-          css={styles}
-          className="doc-snapshot-viewer"
-          style={{ ...zoomStyle, flex: 1, minHeight: 0 }}
+          className="nt-document-root doc-snapshot-viewer"
+          style={zoomStyle}
         >
           <div
             key={version.version}

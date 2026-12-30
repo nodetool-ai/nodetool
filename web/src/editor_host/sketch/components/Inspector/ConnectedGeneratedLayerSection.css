@@ -1,0 +1,13 @@
+@layer nt.editors {
+  .nt-web-connected-generated-layer-section {
+    flex-shrink: 0;
+    font-size: var(--nt-font-size-label);
+    border-bottom: 0;
+    min-height: 0;
+    flex: 1 0 auto;
+  }
+
+  .nt-web-connected-generated-layer-section > [role="button"] {
+    padding: var(--nt-space-md) var(--nt-space-lg);
+  }
+}

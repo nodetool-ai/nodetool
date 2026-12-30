@@ -3,6 +3,58 @@
     overflow: hidden;
     position: relative;
     border-radius: var(--nt-radius-lg);
+    border-color: var(--nt-color-divider);
+  }
+
+  .nt-web-shot-card-a823b7-sx-1[data-draggable="true"] {
+    cursor: grab;
+  }
+
+  .nt-web-shot-card-a823b7-sx-1[data-selected="true"] {
+    border-color: var(--nt-color-primary);
+    box-shadow: 0 0 0 1px var(--nt-color-primary);
+  }
+
+  .nt-web-shot-card-a823b7-sx-1[data-generating="true"] {
+    border-color: var(--nt-clip-color);
+    box-shadow: 0 0 0 1px var(--nt-clip-color);
+  }
+
+  .nt-web-shot-card-a823b7-sx-1[data-generating="true"][data-selected="true"] {
+    border-color: var(--nt-color-primary);
+    box-shadow: 0 0 0 1px var(--nt-clip-color);
+  }
+
+  .nt-web-shot-card-a823b7-sx-1[data-drop-target="true"] {
+    border-color: var(--nt-color-primary);
+    box-shadow: 0 0 0 2px var(--nt-color-primary);
+  }
+
+  .nt-shot-card-media {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    overflow: hidden;
+    background-color: var(--nt-color-overlay-subtle);
+  }
+
+  .nt-shot-card-media img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .nt-shot-card-clip-wrapper {
+    width: 100%;
+    height: 100%;
+  }
+
+  .nt-shot-card-clip-wrapper .video-player {
+    border-radius: 0;
+  }
+
+  .nt-shot-card-clip-wrapper .video-player video {
+    object-fit: cover;
   }
 
   .nt-web-shot-card-a823b7-sx-2 {
@@ -20,6 +72,8 @@
     padding: var(--nt-space-xs);
     border-radius: var(--nt-radius-lg);
     pointer-events: none;
+    background: var(--nt-still-gradient);
+    animation: nt-running-gradient var(--nt-motion-pulse) infinite;
     -webkit-mask: linear-gradient(black 0 0) content-box, linear-gradient(black 0 0);
     -webkit-mask-composite: xor;
     mask-composite: exclude;
@@ -33,6 +87,11 @@
   .nt-web-shot-card-a823b7-sx-5 {
     position: absolute;
     right: var(--nt-space-md);
+    bottom: var(--nt-space-md);
+  }
+
+  .nt-web-shot-card-a823b7-sx-5--with-clip {
+    bottom: var(--nt-space-xxxl);
   }
 
   .nt-web-shot-card-a823b7-sx-6 {

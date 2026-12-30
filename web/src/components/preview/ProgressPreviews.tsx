@@ -8,7 +8,6 @@ import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import { AutoAwesomeIcon, RefreshIcon, SaveIcon, StopIcon } from "@nodetool-ai/ui/icons";
 import {
-  Button,
   Caption,
   DeleteButton,
   EditorButton,
@@ -201,9 +200,9 @@ const PreviewProgressStates: React.FC = () => {
           <EditorButton size="small" loading>
             {t("loadMore")}
           </EditorButton>
-          <Button variant="contained" color="error" loading>
+          <EditorButton variant="contained" color="error" loading>
             {t("delete")}
-          </Button>
+          </EditorButton>
           <ToolbarIconButton loading icon={<RefreshIcon />} tooltip={t("reload")} />
           <ToolbarIconButton loading icon={<StopIcon fontSize="small" />} tooltip={t("stopJob")} />
           <DeleteButton loading onClick={() => undefined} />

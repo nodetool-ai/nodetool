@@ -7,7 +7,6 @@
  */
 import { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { CameraEnhanceOutlinedIcon, AspectRatioIcon } from "@nodetool-ai/ui/icons";
 
 import ColorPicker from "../../components/inputs/ColorPicker";
@@ -81,7 +80,6 @@ const BlenderRenderPanel = ({
   name
 }: BlenderRenderPanelProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const { render, cancel } = useSceneBlenderRender();
 
   const [settings, setSettings] = useState<BlenderRenderSettings>(readSettings);
@@ -172,9 +170,7 @@ const BlenderRenderPanel = ({
   return (
     <ScrollArea>
       <FlexColumn gap={SPACING.md} className="nt-web-blender-render-panel-106147-sx-1">
-        <Box
-          sx={{ border: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.default }} className="nt-web-blender-render-panel-106147-sx-2"
-        >
+        <Box className="nt-web-blender-render-panel-106147-sx-2">
           {!shown ? (
             <EmptyState
               size="small"
@@ -367,11 +363,8 @@ const BlenderRenderPanel = ({
                   aria-label={t(`${K}.showRender`, { caption: entry.caption })}
                   aria-pressed={entry.id === shown?.id}
                   onClick={() => setShownId(entry.id)}
-                  sx={{ backgroundColor: theme.vars.palette.background.default, border: `1px solid ${
-                      entry.id === shown?.id
-                        ? theme.vars.palette.primary.main
-                        : theme.vars.palette.divider
-                    }` }} className="nt-web-blender-render-panel-106147-sx-5"
+                  data-selected={entry.id === shown?.id ? "true" : undefined}
+                  className="nt-web-blender-render-panel-106147-sx-5"
                 >
                   {entry.status === "done" ? (
                     <ResponsiveImage

@@ -6,6 +6,8 @@
   .nt-web-ai-render-panel-6faefe-sx-2 {
     border-radius: var(--nt-radius-md);
     overflow: hidden;
+    border: 1px solid var(--nt-color-divider);
+    background-color: var(--nt-color-bg);
   }
 
   .nt-web-ai-render-panel-6faefe-sx-3 {
@@ -19,6 +21,7 @@
   .nt-web-ai-render-panel-6faefe-sx-5 {
     padding: var(--nt-space-sm);
     border-radius: var(--nt-radius-sm);
+    border: 1px dashed var(--nt-color-divider);
   }
 
   .nt-web-ai-render-panel-6faefe-sx-6 {
@@ -32,6 +35,7 @@
     position: absolute;
     top: 0;
     right: 0;
+    background-color: var(--nt-color-scrim);
   }
 
   .nt-web-ai-render-panel-6faefe-sx-8 {
@@ -43,5 +47,11 @@
     cursor: pointer;
     border-radius: var(--nt-radius-sm);
     overflow: hidden;
+    background-color: var(--nt-color-bg);
+    border: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-web-ai-render-panel-6faefe-sx-9[data-selected="true"] {
+    border-color: var(--nt-color-primary);
   }
 }

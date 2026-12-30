@@ -11,10 +11,9 @@ import type { Entity } from "@nodetool-ai/protocol";
 
 import {
   ENTITY_KIND_COLOR,
-  ENTITY_KIND_ICON,
-  getEntityKindDotSx
+  ENTITY_KIND_ICON
 } from "../../components/entities/entityKind";
-import { Box, FlexColumn, FlexRow, HoverActionGroup, MediaLabel, ResponsiveImage, ToolbarIconButton, TruncatedText, BORDER_RADIUS, SPACING, TYPOGRAPHY, selectableTileStyles } from "../../components/ui_primitives";
+import { Box, FlexColumn, FlexRow, HoverActionGroup, MediaLabel, ResponsiveImage, ToolbarIconButton, TruncatedText, SPACING } from "../../components/ui_primitives";
 import { keepFieldFocus } from "./BeatMention";
 import "./BeatReferenceCard.css";
 
@@ -69,38 +68,23 @@ const BeatReferenceCardInner: React.FC<BeatReferenceCardProps> = ({
     <Box
       className="beat-ref-card nt-web-beat-reference-card-fb91e0-sx-1"
       data-testid={`beat-ref-card-${entity.id}`}
+      data-tone={tone}
       data-highlighted={highlighted || undefined}
       onMouseEnter={() => onHoverEntity(entity.id)}
       onMouseLeave={() => onHoverEntity(null)}
-     
     >
       <Box
         component="button"
         type="button"
         aria-label={pressLabel}
         aria-pressed={inserting ? undefined : pinned}
+        data-pinned={pinned || undefined}
+        data-highlighted={highlighted || undefined}
+        className="nt-beat-ref-card-button"
         onMouseDown={inserting ? keepFieldFocus : undefined}
         onClick={() => onPress(entity)}
         onFocus={() => onHoverEntity(entity.id)}
         onBlur={() => onHoverEntity(null)}
-        sx={[
-          (theme) => selectableTileStyles(theme, { selected: pinned }),
-          {
-            display: "block",
-            width: "100%",
-            p: SPACING.none,
-            overflow: "hidden",
-            textAlign: "left",
-            color: "text.primary",
-            backgroundColor: "background.default",
-            borderRadius: BORDER_RADIUS.lg,
-            cursor: "pointer"
-          },
-          (highlighted || pinned) && {
-            borderColor: `var(--palette-${tone}-main)`,
-            boxShadow: `0 0 0 1px var(--palette-${tone}-main)`
-          }
-        ]}
       >
         <Box
           className="nt-web-beat-reference-card-fb91e0-sx-2"
@@ -120,7 +104,7 @@ const BeatReferenceCardInner: React.FC<BeatReferenceCardProps> = ({
               align="center"
               justify="center"
               data-testid={`beat-ref-placeholder-${entity.id}`}
-              sx={{ color: `rgba(var(--palette-${tone}-mainChannel) / 0.6)`, backgroundColor: `rgba(var(--palette-${tone}-mainChannel) / 0.06)` }} className="nt-web-beat-reference-card-fb91e0-sx-4"
+              className="nt-web-beat-reference-card-fb91e0-sx-4"
             >
               <Icon fontSize="large" aria-hidden />
             </FlexRow>
@@ -128,7 +112,7 @@ const BeatReferenceCardInner: React.FC<BeatReferenceCardProps> = ({
           <MediaLabel
             aria-hidden
             corner="bottom-left"
-            sx={{ [`${REVEAL_ON} &`]: { opacity: 1 } }} className="nt-web-beat-reference-card-fb91e0-sx-5"
+            className="nt-web-beat-reference-card-fb91e0-sx-5"
           >
             {inserting
               ? t("storyboardBeatSheet.insert", { defaultValue: "Insert" })
@@ -143,9 +127,9 @@ const BeatReferenceCardInner: React.FC<BeatReferenceCardProps> = ({
           gap={SPACING.micro}
           className="nt-web-beat-reference-card-fb91e0-sx-6"
         >
-          <TruncatedText sx={TYPOGRAPHY.sans.label}>{name}</TruncatedText>
+          <TruncatedText className="nt-beat-ref-card-name">{name}</TruncatedText>
           <FlexRow align="center" gap={SPACING.sm} className="nt-web-beat-reference-card-fb91e0-sx-7">
-            <Box aria-hidden sx={getEntityKindDotSx(entity.kind, true)} />
+            <Box aria-hidden className="nt-beat-ref-card-dot" />
             <TruncatedText
               className="nt-web-beat-reference-card-fb91e0-sx-8"
             >

@@ -123,7 +123,7 @@ const LineDeliveryPanel: React.FC<LineDeliveryPanelProps> = ({ clipId }) => {
           maxRows={5}
           compact
           fullWidth
-          inputProps={{ "aria-label": t("pass3_30.lineDelivery.directionLabel") }}
+          inputAriaLabel={t("pass3_30.lineDelivery.directionLabel")}
           disabled={pending || !voice}
         />
         <EditorButton

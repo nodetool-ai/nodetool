@@ -30,4 +30,65 @@
     padding-bottom: var(--nt-space-xs);
     justify-content: safe center;
   }
+
+  .nt-storyboard-review-page {
+    height: 100dvh;
+    padding: var(--nt-space-lg);
+    box-sizing: border-box;
+    min-height: 0;
+  }
+
+  .nt-storyboard-review-stage {
+    position: relative;
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    border-radius: var(--nt-radius-lg);
+    background-color: var(--nt-color-overlay-subtle);
+    overflow: hidden;
+    display: grid;
+    place-items: center;
+  }
+
+  .nt-storyboard-review-media {
+    width: 100%;
+    height: 100%;
+    display: grid;
+    place-items: center;
+  }
+
+  .nt-storyboard-review-description {
+    text-align: center;
+    max-width: 80ch;
+    align-self: center;
+    flex-shrink: 0;
+    height: 3lh;
+    overflow-y: auto;
+  }
+
+  .nt-storyboard-review-thumb {
+    flex: 0 0 auto;
+    width: 7rem;
+    padding: 0;
+    border: 2px solid transparent;
+    border-radius: var(--nt-radius-md);
+    overflow: hidden;
+    cursor: pointer;
+    background-color: var(--nt-color-overlay-subtle);
+    transition: border-color var(--nt-motion-medium) ease;
+  }
+
+  .nt-storyboard-review-thumb[aria-current="true"] {
+    border-color: var(--nt-color-primary);
+  }
+
+  .nt-storyboard-review-thumb:focus-visible {
+    outline: var(--nt-focus-ring);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-storyboard-review-thumb {
+      transition: none;
+    }
+  }
 }

@@ -36,8 +36,6 @@ import {
   ToolbarIconButton,
   Tooltip,
   VideoPlayer,
-  BORDER_RADIUS,
-  MOTION,
   SPACING
 } from "../../components/ui_primitives";
 import {
@@ -52,58 +50,6 @@ const DEFAULT_HOLD_SECONDS = 3;
 
 /** How far a finger has to travel sideways for a swipe to change the slide. */
 const SWIPE_MIN_PX = 40;
-
-const pageSx = {
-  height: "100dvh",
-  p: SPACING.lg,
-  boxSizing: "border-box",
-  minHeight: 0
-} as const;
-
-const stageSx = {
-  position: "relative",
-  flex: 1,
-  minWidth: 0,
-  minHeight: 0,
-  borderRadius: BORDER_RADIUS.lg,
-  bgcolor: "c_overlay_subtle",
-  overflow: "hidden",
-  display: "grid",
-  placeItems: "center"
-} as const;
-
-const mediaSx = {
-  width: "100%",
-  height: "100%",
-  display: "grid",
-  placeItems: "center"
-} as const;
-
-// The description takes the same height on every slide, so the stage above
-// it keeps its size when the text length changes.
-const descriptionSx = {
-  textAlign: "center",
-  maxWidth: "80ch",
-  alignSelf: "center",
-  flexShrink: 0,
-  height: "3lh",
-  overflowY: "auto"
-} as const;
-
-const thumbSx = {
-  flex: "0 0 auto",
-  width: "7rem",
-  p: 0,
-  border: "2px solid",
-  borderColor: "transparent",
-  borderRadius: BORDER_RADIUS.md,
-  overflow: "hidden",
-  cursor: "pointer",
-  bgcolor: "c_overlay_subtle",
-  transition: MOTION.border,
-  "&[aria-current='true']": { borderColor: "primary.main" },
-  "&:focus-visible": { outline: "2px solid", outlineColor: "primary.main" }
-} as const;
 
 const holdSeconds = (shot: PublicSharedStoryboardShot): number =>
   typeof shot.duration_seconds === "number" && shot.duration_seconds > 0
@@ -264,9 +210,8 @@ const StoryboardReviewPageInner: React.FC = () => {
 
   return (
     <FlexColumn
-      className="storyboard-review-page"
+      className="storyboard-review-page nt-storyboard-review-page"
       gap={SPACING.md}
-      sx={pageSx}
       onKeyDown={handleKeyDown}
     >
       <PageHeader
@@ -297,7 +242,7 @@ const StoryboardReviewPageInner: React.FC = () => {
           />
         </FlexRow>
         <Box
-          sx={stageSx}
+          className="nt-storyboard-review-stage"
           data-testid="review-stage"
           onTouchStart={handleTouchStart}
           onTouchEnd={handleTouchEnd}
@@ -307,7 +252,7 @@ const StoryboardReviewPageInner: React.FC = () => {
               {t("screens4_21.storyboardSlideshow.noShots")}
             </Caption>
           ) : slide.has_clip ? (
-            <Box sx={mediaSx}>
+            <Box className="nt-storyboard-review-media">
               <VideoPlayer
                 key={slide.id}
                 src={publicShotMediaUrl(token, slide.id, "clip")}
@@ -322,7 +267,7 @@ const StoryboardReviewPageInner: React.FC = () => {
               />
             </Box>
           ) : slide.has_still ? (
-            <Box sx={mediaSx}>
+            <Box className="nt-storyboard-review-media">
               <ResponsiveImage
                 key={slide.id}
                 src={publicShotMediaUrl(token, slide.id, "still")}
@@ -349,7 +294,7 @@ const StoryboardReviewPageInner: React.FC = () => {
       </FlexRow>
 
       {slide && (
-        <Text size="small" sx={descriptionSx} aria-live="polite">
+        <Text size="small" className="nt-storyboard-review-description" aria-live="polite">
           {slide.action || t("screens4_21.storyboardSlideshow.noDescription")}
         </Text>
       )}
@@ -373,7 +318,8 @@ const StoryboardReviewPageInner: React.FC = () => {
                   aria-current={active ? "true" : undefined}
                   aria-label={label}
                   onClick={() => setIndex(shotIndex)}
-                  sx={{ ...thumbSx, aspectRatio: thumbAspect }}
+                  className="nt-storyboard-review-thumb"
+                  style={{ aspectRatio: thumbAspect }}
                 >
                   {shot.has_still ? (
                     <ResponsiveImage

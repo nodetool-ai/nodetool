@@ -146,7 +146,8 @@ const DocumentOutlinePanel = ({
                       depth={depth}
                       aria-current={active ? "location" : undefined}
                       onClick={() => reveal(item.key)}
-                      sx={{ fontWeight: item.level === minLevel ? 500 : 400 }} className="nt-web-document-outline-panel-505921-sx-6"
+                      data-root-level={item.level === minLevel ? "true" : undefined}
+                      className="nt-web-document-outline-panel-505921-sx-6"
                     >
                       <TruncatedText
                         component="span"

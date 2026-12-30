@@ -4,7 +4,7 @@ import type { Meta, StoryObj } from "@storybook/react-vite";
 import { AddOutlinedIcon as AddIcon, AutoAwesomeOutlinedIcon, HistoryIcon, MovieOutlinedIcon, TuneIcon, ImageOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { Box } from "../components/ui_primitives/Box";
 import { BORDER_RADIUS } from "../components/ui_primitives/tokens";
-import { Button } from "../components/ui_primitives/muiReexports";
+import { EditorButton } from "../components/ui_primitives";
 import { Caption } from "../components/ui_primitives/Caption";
 import { Chip } from "../components/ui_primitives/Chip";
 import { CollapsibleSection } from "../components/ui_primitives/CollapsibleSection";
@@ -98,7 +98,7 @@ const GenerateAction = ({
   hint: string;
 }) => (
   <FlexColumn gap={1}>
-    <Button
+    <EditorButton
       fullWidth
       size="small"
       variant="contained"
@@ -107,7 +107,7 @@ const GenerateAction = ({
       startIcon={<AutoAwesomeOutlinedIcon />}
     >
       {label}
-    </Button>
+    </EditorButton>
     <FlexRow justify="space-between">
       <Caption color="secondary">{ready ? "" : hint}</Caption>
       <Caption color="secondary">≈ {cost}</Caption>
@@ -414,7 +414,7 @@ const SettingsPanel = () => {
                 <Caption color="secondary">1.4 GB on disk</Caption>
               </FlexColumn>
             </FlexRow>
-            <Button size="small" variant="outlined">Clear</Button>
+            <EditorButton size="small" variant="outlined">Clear</EditorButton>
           </FlexRow>
         </SettingsGroup>
       </PanelBody>

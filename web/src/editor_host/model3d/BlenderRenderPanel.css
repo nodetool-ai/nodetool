@@ -6,6 +6,8 @@
   .nt-web-blender-render-panel-106147-sx-2 {
     border-radius: var(--nt-radius-md);
     overflow: hidden;
+    border: 1px solid var(--nt-color-divider);
+    background-color: var(--nt-color-bg);
   }
 
   .nt-web-blender-render-panel-106147-sx-3 {
@@ -22,5 +24,11 @@
     cursor: pointer;
     border-radius: var(--nt-radius-sm);
     overflow: hidden;
+    background-color: var(--nt-color-bg);
+    border: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-web-blender-render-panel-106147-sx-5[data-selected="true"] {
+    border-color: var(--nt-color-primary);
   }
 }

@@ -1,5 +1,3 @@
-/** @jsxImportSource @emotion/react */
-
 import React, { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { AutoAwesomeOutlinedIcon, StopRoundedIcon } from "@nodetool-ai/ui/icons";
@@ -392,10 +390,10 @@ const AIEditClipPanel: React.FC<AIEditClipPanelProps> = ({ clipId }) => {
               maxRows={8}
               compact
               fullWidth
-              inputProps={{
-                "aria-label": t(
-                  "pass3_22.timeline.inspector.aiEdit.instructionAriaLabel"
-                ),
+              inputAriaLabel={t(
+                "pass3_22.timeline.inspector.aiEdit.instructionAriaLabel"
+              )}
+              inputDataAttributes={{
                 "data-testid": "ai-edit-instruction"
               }}
               disabled={active}
@@ -562,11 +560,9 @@ const AIEditClipPanel: React.FC<AIEditClipPanelProps> = ({ clipId }) => {
                   maxRows={4}
                   compact
                   fullWidth
-                  inputProps={{
-                    "aria-label": t(
-                      "pass3_22.timeline.inspector.aiEdit.newTakeAriaLabel"
-                    )
-                  }}
+                  inputAriaLabel={t(
+                    "pass3_22.timeline.inspector.aiEdit.newTakeAriaLabel"
+                  )}
                   disabled={active || newTakeActive}
                 />
                 <EditorButton

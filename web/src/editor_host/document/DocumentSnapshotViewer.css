@@ -19,4 +19,9 @@
     justify-content: center;
     padding: var(--nt-space-md);
   }
+
+  .doc-snapshot-viewer {
+    flex: 1;
+    min-height: 0;
+  }
 }

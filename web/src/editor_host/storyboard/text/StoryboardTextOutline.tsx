@@ -7,7 +7,7 @@ import React, { useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import type { StoryboardMarkdownResult } from "@nodetool-ai/protocol";
 
-import { Caption, FlexColumn, ScrollArea, Text, TreeRow, EYEBROW, SPACING } from "../../../components/ui_primitives";
+import { Caption, FlexColumn, ScrollArea, Text, TreeRow, SPACING } from "../../../components/ui_primitives";
 import "./StoryboardTextOutline.css";
 
 interface StoryboardTextOutlineProps {
@@ -76,7 +76,7 @@ const StoryboardTextOutline: React.FC<StoryboardTextOutlineProps> = ({ result, c
   return (
     <ScrollArea thin className="nt-web-storyboard-text-outline-acee54-sx-1">
       <FlexColumn gap={SPACING.xs} className="nt-web-storyboard-text-outline-acee54-sx-2">
-        <Caption sx={EYEBROW}>{t("storyboardText.outline")}</Caption>
+        <Caption className="nt-storyboard-text-outline-eyebrow">{t("storyboardText.outline")}</Caption>
         {entries.length === 0 && <Caption color="secondary">{t("storyboardText.outlineEmpty")}</Caption>}
         {entries.map((entry, i) => (
           <TreeRow

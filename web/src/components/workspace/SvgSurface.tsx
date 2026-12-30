@@ -19,7 +19,7 @@ import {
 import ErrorBanner from "../support/ErrorBanner";
 import {
   AlertBanner,
-  Button,
+  EditorButton,
   FlexColumn,
   FlexRow,
   LoadingSpinner,
@@ -452,21 +452,21 @@ const SvgSurface = ({ refId, mode, tab }: SvgSurfaceProps) => {
             compact
             action={
               <FlexRow gap={SPACING.xs} align="center">
-                <Button
+                <EditorButton
                   size="small"
                   variant="outlined"
                   disabled={copying}
                   onClick={() => void handleSaveCopy()}
                 >
                   {copying ? "Saving copy…" : "Save as copy"}
-                </Button>
-                <Button
+                </EditorButton>
+                <EditorButton
                   size="small"
                   variant="contained"
                   onClick={handleReloadLatest}
                 >
                   Reload latest
-                </Button>
+                </EditorButton>
               </FlexRow>
             }
           >

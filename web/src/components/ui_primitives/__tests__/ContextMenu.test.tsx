@@ -4,7 +4,7 @@ import { ContextMenu } from "../ContextMenu";
 import { MENU_MIN_WIDTH } from "../menuStyles";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
-import { MenuItem } from "@mui/material";
+import { MenuItemPrimitive } from "../index";
 import { asElement } from "../../../test-utils/doubles";
 
 describe("ContextMenu", () => {
@@ -23,8 +23,8 @@ describe("ContextMenu", () => {
   it("renders menu items when open", () => {
     renderWithTheme(
       <ContextMenu open={true} anchorEl={document.body}>
-        <MenuItem>Edit</MenuItem>
-        <MenuItem>Delete</MenuItem>
+        <MenuItemPrimitive label="Edit" />
+        <MenuItemPrimitive label="Delete" />
       </ContextMenu>
     );
     expect(screen.getByText("Edit")).toBeInTheDocument();
@@ -34,7 +34,7 @@ describe("ContextMenu", () => {
   it("does not render when closed", () => {
     renderWithTheme(
       <ContextMenu open={false} anchorEl={null}>
-        <MenuItem>Hidden</MenuItem>
+        <MenuItemPrimitive label="Hidden" />
       </ContextMenu>
     );
     expect(screen.queryByText("Hidden")).not.toBeInTheDocument();
@@ -43,7 +43,7 @@ describe("ContextMenu", () => {
   it("renders at position for right-click menus", () => {
     renderWithTheme(
       <ContextMenu open={true} position={{ x: 100, y: 200 }}>
-        <MenuItem>Context item</MenuItem>
+        <MenuItemPrimitive label="Context item" />
       </ContextMenu>
     );
     expect(screen.getByText("Context item")).toBeInTheDocument();
@@ -53,7 +53,7 @@ describe("ContextMenu", () => {
     const handleClose = jest.fn();
     renderWithTheme(
       <ContextMenu open={true} anchorEl={document.body} onClose={handleClose}>
-        <MenuItem>Item</MenuItem>
+        <MenuItemPrimitive label="Item" />
       </ContextMenu>
     );
     const backdrop = document.querySelector(".nt-menu-backdrop");
@@ -65,7 +65,7 @@ describe("ContextMenu", () => {
   it("gives the menu the default minimum width", () => {
     renderWithTheme(
       <ContextMenu open={true} anchorEl={document.body}>
-        <MenuItem>Item</MenuItem>
+        <MenuItemPrimitive label="Item" />
       </ContextMenu>
     );
     const paper = document.querySelector(".nt-menu-popup");

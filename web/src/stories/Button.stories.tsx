@@ -1,9 +1,9 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { Button } from "../components/ui_primitives/muiReexports";
+import { EditorButton } from "../components/ui_primitives";
 
 const meta = {
   title: "Primitives/Button",
-  component: Button,
+  component: EditorButton,
   args: {
     children: "Button",
     variant: "contained",
@@ -18,7 +18,7 @@ const meta = {
     size: { control: "select", options: ["small", "medium", "large"] },
     disabled: { control: "boolean" }
   }
-} satisfies Meta<typeof Button>;
+} satisfies Meta<typeof EditorButton>;
 
 export default meta;
 type Story = StoryObj<typeof meta>;
@@ -44,15 +44,15 @@ export const Disabled: Story = {
 export const Sizes: Story = {
   render: (args) => (
     <div style={{ display: "flex", gap: 12, alignItems: "center" }}>
-      <Button {...args} size="small">
+      <EditorButton {...args} size="small">
         Small
-      </Button>
-      <Button {...args} size="medium">
+      </EditorButton>
+      <EditorButton {...args} size="medium">
         Medium
-      </Button>
-      <Button {...args} size="large">
+      </EditorButton>
+      <EditorButton {...args} size="large">
         Large
-      </Button>
+      </EditorButton>
     </div>
   )
 };

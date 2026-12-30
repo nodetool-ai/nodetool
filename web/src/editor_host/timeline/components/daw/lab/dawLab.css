@@ -1,0 +1,62 @@
+@layer nt.editors {
+  .nt-daw-lab-root {
+    width: 100vw;
+    height: 100vh;
+  }
+
+  .nt-daw-lab-col {
+    display: flex;
+    flex-direction: column;
+    height: 100%;
+  }
+
+  .nt-daw-lab-row {
+    display: flex;
+    height: 100%;
+  }
+
+  .nt-daw-lab-flex-col {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .nt-daw-lab-scroll {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+  }
+
+  .nt-daw-lab-scroll-padded {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    padding: var(--nt-space-xl);
+  }
+
+  .nt-daw-lab-fill {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .nt-daw-lab-preview {
+    height: 96px;
+    flex: none;
+  }
+
+  .nt-daw-lab-preview-block {
+    height: 96px;
+  }
+
+  .nt-daw-lab-sidebar {
+    width: 340px;
+    flex: none;
+    overflow: auto;
+  }
+
+  .nt-daw-lab-scroll-full {
+    height: 100%;
+    overflow: auto;
+  }
+}

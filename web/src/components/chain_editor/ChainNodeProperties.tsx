@@ -11,8 +11,8 @@ import React, { createElement, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useTheme } from "@mui/material/styles";
 import type { Theme } from "@mui/material/styles";
-import { Box, FlexColumn, FlexRow, Text, EditorMenu, EditorMenuItem, ListItemText, ListItemIcon, ListSubheader, MenuItemPrimitive, ToolbarIconButton, activateOnKey } from "../ui_primitives";
-import { AddLinkIcon, LinkIcon, LinkOffIcon, CheckIcon, WarningAmberIcon } from "@nodetool-ai/ui/icons";
+import { Box, FlexColumn, FlexRow, Text, EditorMenu, MenuItemPrimitive, ToolbarIconButton, activateOnKey } from "../ui_primitives";
+import { AddLinkIcon, LinkIcon, LinkOffIcon, WarningAmberIcon } from "@nodetool-ai/ui/icons";
 import { NodeContext } from "../../contexts/NodeContext";
 import { createNodeStore } from "../../stores/NodeStore";
 import { EditorUiProvider } from "../editor_ui";
@@ -313,7 +313,9 @@ export const ChainNodeProperties: React.FC<ChainNodePropertiesProps> = ({
           onClose={handleClosePicker}
           paperSx={{ minWidth: 300, maxHeight: 420 }}
         >
-          <ListSubheader
+          <li
+            className="nt-menu-group-header"
+            role="presentation"
             title={
               activeProp
                 ? t("pass3_1.chainNodeProperties.pickOutputDescription", { type: formatType(activeProp.type) })
@@ -321,7 +323,7 @@ export const ChainNodeProperties: React.FC<ChainNodePropertiesProps> = ({
             }
           >
             {activeProp?.title ?? activeInput ?? ""}
-          </ListSubheader>
+          </li>
 
           {activeMapping && (
             <MenuItemPrimitive
@@ -333,16 +335,15 @@ export const ChainNodeProperties: React.FC<ChainNodePropertiesProps> = ({
           )}
 
           {compatibleOptions.length === 0 && (
-            <EditorMenuItem disabled>
-              <ListItemText
-                primary={t("pass3_1.chainNodeProperties.noCompatibleOutputs")}
-                secondary={
-                  activeProp
-                    ? t("pass3_1.chainNodeProperties.fieldAcceptsType", { type: formatType(activeProp.type) })
-                    : undefined
-                }
-              />
-            </EditorMenuItem>
+            <MenuItemPrimitive
+              disabled
+              label={t("pass3_1.chainNodeProperties.noCompatibleOutputs")}
+              secondary={
+                activeProp
+                  ? t("pass3_1.chainNodeProperties.fieldAcceptsType", { type: formatType(activeProp.type) })
+                  : undefined
+              }
+            />
           )}
 
           {compatibleOptions.map(({ node, step, output }) => {
@@ -350,48 +351,41 @@ export const ChainNodeProperties: React.FC<ChainNodePropertiesProps> = ({
               activeMapping?.sourceNodeId === node.id &&
               activeMapping?.sourceOutput === output.name;
             return (
-              <EditorMenuItem
+              <MenuItemPrimitive
                 key={`${node.id}-${output.name}`}
-                selected={isSelected}
-                onClick={() =>
-                  handleSelect({ sourceNodeId: node.id, sourceOutput: output.name })
-                }
-              >
-                <ListItemText
-                  primary={`${step} · ${node.metadata.title}`}
-                  secondary={
-                    node.metadata.outputs.length > 1
-                      ? `${output.name} — ${formatType(output.type)}`
-                      : formatType(output.type)
-                  }
-                />
-                {isSelected && (
-                  <ListItemIcon>
-                    <CheckIcon />
-                  </ListItemIcon>
-                )}
-              </EditorMenuItem>
-            );
-          })}
-
-          {incompatibleOptions.length > 0 && (
-            <ListSubheader>
-              {t("pass3_1.chainNodeProperties.notCompatibleWith", {
-                type: activeProp ? formatType(activeProp.type) : t("pass3_1.chainNodeProperties.thisField")
-              })}
-            </ListSubheader>
-          )}
-          {incompatibleOptions.map(({ node, step, output }) => (
-            <EditorMenuItem key={`${node.id}-${output.name}`} disabled>
-              <ListItemText
-                primary={`${step} · ${node.metadata.title}`}
+                label={`${step} · ${node.metadata.title}`}
                 secondary={
                   node.metadata.outputs.length > 1
                     ? `${output.name} — ${formatType(output.type)}`
                     : formatType(output.type)
                 }
+                checkable="radio"
+                checked={isSelected}
+                onClick={() =>
+                  handleSelect({ sourceNodeId: node.id, sourceOutput: output.name })
+                }
               />
-            </EditorMenuItem>
+            );
+          })}
+
+          {incompatibleOptions.length > 0 && (
+            <li className="nt-menu-group-header" role="presentation">
+              {t("pass3_1.chainNodeProperties.notCompatibleWith", {
+                type: activeProp ? formatType(activeProp.type) : t("pass3_1.chainNodeProperties.thisField")
+              })}
+            </li>
+          )}
+          {incompatibleOptions.map(({ node, step, output }) => (
+            <MenuItemPrimitive
+              key={`${node.id}-${output.name}`}
+              disabled
+              label={`${step} · ${node.metadata.title}`}
+              secondary={
+                node.metadata.outputs.length > 1
+                  ? `${output.name} — ${formatType(output.type)}`
+                  : formatType(output.type)
+              }
+            />
           ))}
         </EditorMenu>
       </EditorUiProvider>

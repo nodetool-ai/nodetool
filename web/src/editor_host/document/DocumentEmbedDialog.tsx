@@ -47,8 +47,7 @@ import {
   SPACING,
   TabGroup,
   Text,
-  TextInput,
-  selectableTileStyles
+  TextInput
 } from "../../components/ui_primitives";
 import { useDocumentLocation } from "./documentEditorContext";
 import {
@@ -116,12 +115,7 @@ const PickTile = ({ label, ariaLabel, onPick, children }: PickTileProps) => {
       onClick={onPick}
       onKeyDown={onKeyDown}
       gap={SPACING.xs}
-      sx={(theme) => ({
-        ...selectableTileStyles(theme),
-        p: SPACING.xs,
-        minWidth: 0,
-        cursor: "pointer"
-      })}
+      className="nt-web-document-embed-dialog-pick-tile"
     >
       {children}
       <Text size="small" truncate>
@@ -595,11 +589,7 @@ const DocumentList = ({
               gap={GAP.normal}
               align="center"
               justify="space-between"
-              sx={(theme) => ({
-                ...selectableTileStyles(theme),
-                p: SPACING.sm,
-                cursor: "pointer"
-              })}
+              className="nt-web-document-embed-dialog-pick-row"
             >
               <Text size="small" truncate>
                 {row.name}

@@ -37,8 +37,6 @@ import { BrushIcon, UndoIcon, RedoIcon, RestartAltIcon } from "@nodetool-ai/ui/i
 import { SPACING,
   FlexColumn,
   FlexRow,
-  SvgIcon,
-  type SvgIconProps,
   ToggleGroup,
   ToggleOption,
   ToolbarIconButton,
@@ -67,11 +65,19 @@ import { PAINTER_NODE_TYPE } from "../../../constants/nodeTypes";
 import { isFunction, isNumber, isString } from "../../../utils/typePredicates";
 
 // Inline SVG so we don't depend on an icon-set that ships an eraser glyph.
-// Stylized rubber/wedge eraser at the standard 24px MUI viewBox.
-const EraserIcon = (props: SvgIconProps) => (
-  <SvgIcon {...props}>
+// Stylized rubber/wedge eraser at the standard 24px viewBox.
+const EraserIcon = ({ className, ...props }: React.SVGProps<SVGSVGElement>) => (
+  <svg
+    viewBox="0 0 24 24"
+    width="1em"
+    height="1em"
+    fill="currentColor"
+    aria-hidden="true"
+    className={className ? `nt-icon ${className}` : "nt-icon"}
+    {...props}
+  >
     <path d="M16.24 3.56l4.24 4.24a2 2 0 0 1 0 2.83l-9.9 9.9a2 2 0 0 1-2.83 0l-4.24-4.24a2 2 0 0 1 0-2.83l9.9-9.9a2 2 0 0 1 2.83 0zM6.71 14.12l3.18 3.18 3.18-3.18-3.18-3.18-3.18 3.18zM3 21h18v-2H3v2z" />
-  </SvgIcon>
+  </svg>
 );
 
 // Max number of undo states retained. Keeps memory bounded; older

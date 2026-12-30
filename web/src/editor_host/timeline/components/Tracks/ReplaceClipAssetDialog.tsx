@@ -34,9 +34,7 @@ import {
   useProjectAssetPick,
   type AssetPickSource
 } from "../../../../hooks/assets/useProjectAssetPick";
-
-/** Fixed so the dialog does not resize while results load. */
-const PANEL_HEIGHT = 360;
+import "./ReplaceClipAssetDialog.css";
 
 /**
  * The content-type prefix a replacement must share with the clip, so a video
@@ -175,7 +173,7 @@ export const ReplaceClipAssetDialog: React.FC<ReplaceClipAssetDialogProps> =
             fullWidth
           />
           {copying ? (
-            <FlexRow align="center" justify="center" sx={{ height: PANEL_HEIGHT }}>
+            <FlexRow align="center" justify="center" className="nt-replace-clip-asset-panel">
               <LoadingSpinner text={t("assetPicker.copying")} />
             </FlexRow>
           ) : displayedAssets.length === 0 ? (
@@ -190,7 +188,7 @@ export const ReplaceClipAssetDialog: React.FC<ReplaceClipAssetDialogProps> =
               size="small"
             />
           ) : (
-            <ScrollArea sx={{ height: PANEL_HEIGHT }} onScroll={handleScroll}>
+            <ScrollArea className="nt-replace-clip-asset-panel" onScroll={handleScroll}>
               <FlexRow
                 wrap
                 gap={SPACING.xs}

@@ -718,8 +718,8 @@ export const AddClipMenu: React.FC<AddClipMenuProps> = memo(
                       compact
                       autoFocus={autoFocusEnabled}
                       fullWidth
-                      inputProps={{
-                        "aria-label": t("i18n-next6.addClip.prompt"),
+                      inputAriaLabel={t("i18n-next6.addClip.prompt")}
+                      inputDataAttributes={{
                         "data-testid": "add-clip-prompt-input"
                       }}
                     />

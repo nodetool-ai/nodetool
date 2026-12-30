@@ -53,8 +53,7 @@ import {
   TextArea,
   ToolbarIconButton,
   Tooltip,
-  SPACING,
-  EYEBROW
+  SPACING
 } from "../../components/ui_primitives";
 import { colorForType } from "../../config/data_types";
 import ShotGraphicsEditor from "./ShotGraphicsEditor";
@@ -152,9 +151,6 @@ const PLACEHOLDER_SHOT: Shot = {
   status: "planned"
 };
 
-/** Below this width the two columns stack and the body scrolls as one. */
-const STACKED = "@container (max-width: 56rem)";
-
 /** Autosave debounce after the last field edit in the shot editor. */
 const AUTOSAVE_DELAY_MS = 400;
 
@@ -168,70 +164,6 @@ const defaultStageMedium = (shot: Shot | undefined): ShotEditMedium =>
   shot && (shot.clip || (!shot.keyframe && (shot.clip_versions?.length ?? 0) > 0))
     ? "clip"
     : "still";
-
-/** Compact close on the left, shot stepper + active links centred, actions right. */
-const headerSx = {
-  display: "grid",
-  gridTemplateColumns: "minmax(0, 1fr) auto minmax(0, 1fr)",
-  alignItems: "center",
-  gap: SPACING.md,
-  px: SPACING.xl,
-  py: SPACING.sm,
-  borderBottom: "1px solid",
-  borderColor: "divider",
-  [STACKED]: {
-    gridTemplateColumns: "minmax(0, 1fr)",
-    justifyItems: "start"
-  }
-} as const;
-
-/** The form column takes a fixed width, the viewer the rest. */
-const columnsSx = {
-  display: "grid",
-  gridTemplateColumns: "minmax(20rem, 28rem) minmax(0, 1fr)",
-  height: "100%",
-  minHeight: 0,
-  [STACKED]: {
-    gridTemplateColumns: "minmax(0, 1fr)",
-    height: "auto"
-  }
-} as const;
-
-const formColumnSx = {
-  height: "100%",
-  p: SPACING.xl,
-  borderRight: "1px solid",
-  borderColor: "divider",
-  [STACKED]: { height: "auto", borderRight: "none" }
-} as const;
-
-/** A fixed-height column: the stage gives way to the tools under it. */
-const viewerColumnSx = {
-  height: "100%",
-  minHeight: 0,
-  p: SPACING.xl,
-  [STACKED]: { height: "auto" }
-} as const;
-
-/** Matches the form's `Shot details` heading. */
-const sectionTitleSx = {
-  ...EYEBROW,
-  color: "text.disabled"
-} as const;
-
-/** The stage takes what the tools leave, down to a usable floor. */
-const viewerSx = {
-  flex: "1 1 0",
-  minHeight: "14rem",
-  [STACKED]: { flex: "none", height: "24rem" }
-} as const;
-
-/** The takes and the change tools scroll on their own, under the stage. */
-const toolsSx = {
-  flex: "0 1 auto",
-  minHeight: 0,
-  [STACKED]: { overflow: "visible" }
-} as const;
 
 /** A render that could not start: the hook records the ones it knows about. */
 const reportRenderFailure = (error: unknown, message: string, retryMessage: string): void => {
@@ -998,7 +930,7 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
       data-shot-id={shot.id}
      
     >
-      <Box sx={headerSx}>
+      <Box className="nt-shot-edit-header">
         <Box className="nt-web-shot-edit-panel-5a667d-sx-2">
           <CloseButton
             tooltip={t("screens4_16.shotEditPanel.closeEditor", {
@@ -1146,8 +1078,8 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
       </Box>
 
       <ScrollArea thin className="nt-web-shot-edit-panel-5a667d-sx-5">
-        <Box sx={columnsSx}>
-          <ScrollArea thin sx={formColumnSx}>
+        <Box className="nt-shot-edit-columns">
+          <ScrollArea thin className="nt-shot-edit-form-column">
             <FlexColumn gap={SPACING.lg}>
               <ShotEditTable
                 shotId={shot.id}
@@ -1163,7 +1095,7 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
               />
               <Card variant="outlined" padding="normal">
                 <CollapsibleSection
-                  title={<Caption sx={sectionTitleSx}>{t("screens4_16.shotEditPanel.advanced")}</Caption>}
+                  title={<Caption className="nt-shot-edit-section-title">{t("screens4_16.shotEditPanel.advanced")}</Caption>}
                   compact
                   defaultOpen={false}
                 >
@@ -1212,8 +1144,8 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
             </FlexColumn>
           </ScrollArea>
 
-          <FlexColumn gap={SPACING.lg} sx={viewerColumnSx}>
-            <Box sx={viewerSx}>
+          <FlexColumn gap={SPACING.lg} className="nt-shot-edit-viewer-column">
+            <Box className="nt-shot-edit-viewer">
               <ShotEditViewer
                 boardId={boardId}
                 shot={previewShot}
@@ -1225,7 +1157,7 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
               />
             </Box>
             {stillModifyMode && canEditStill ? (
-              <ScrollArea thin sx={toolsSx}>
+              <ScrollArea thin className="nt-shot-edit-tools">
                 <ShotStillModifyPanel
                   boardId={boardId}
                   shot={shot}
@@ -1235,7 +1167,7 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
                 />
               </ScrollArea>
             ) : (activeTakeCount > 0 || canEditStill) ? (
-              <FlexColumn gap={SPACING.sm} sx={toolsSx}>
+              <FlexColumn gap={SPACING.sm} className="nt-shot-edit-tools">
                 <FlexRow
                   align="center"
                   justify="space-between"
@@ -1268,8 +1200,7 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
                         open={editStillAnchor !== null}
                         anchorEl={editStillAnchor}
                         onClose={() => setEditStillAnchor(null)}
-                        anchorOrigin={{ vertical: "bottom", horizontal: "right" }}
-                        transformOrigin={{ vertical: "top", horizontal: "right" }}
+                        placement="bottom-right"
                       >
                         {editStillOptions.map((option) => (
                           <MenuItemPrimitive
@@ -1285,7 +1216,7 @@ const ShotEditPanelInner: React.FC<ShotEditPanelProps> = ({
                     </>
                   )}
                 </FlexRow>
-                <ScrollArea thin sx={toolsSx}>
+                <ScrollArea thin className="nt-shot-edit-tools">
                   <ShotTakesGallery
                     boardId={boardId}
                     shot={shot}

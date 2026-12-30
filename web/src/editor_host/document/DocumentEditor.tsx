@@ -28,7 +28,6 @@ import {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useQueryClient } from "@tanstack/react-query";
-import { useTheme } from "@mui/material/styles";
 import { $getRoot, $getSelection, $isRangeSelection } from "lexical";
 import {
   DocumentEditor as PackagedDocumentEditor,
@@ -40,7 +39,7 @@ import {
 import { useWebEditorHost } from "../webEditorHost";
 import DocumentEmbed from "./nodes/DocumentEmbed";
 import { ArticleOutlinedIcon, CodeOutlinedIcon, HistoryIcon } from "@nodetool-ai/ui/icons";
-import { useMediaQuery } from "@mui/material";
+import { useBreakpointDown } from "@nodetool-ai/ui";
 
 import type { Asset } from "../../stores/ApiTypes";
 import { useDocumentProposalStore } from "../../stores/DocumentProposalStore";
@@ -232,8 +231,7 @@ const DocumentEditorBody = ({
   const workspaceRef = useRef<HTMLDivElement | null>(null);
   const pageRef = useRef<HTMLDivElement | null>(null);
   const savingSnapshotRef = useRef(false);
-  const theme = useTheme();
-  const narrow = useMediaQuery(theme.breakpoints.down("sm"));
+  const narrow = useBreakpointDown("sm");
 
   const [snapshotsMode, setSnapshotsMode] = useState(false);
   const [selectedSnapshot, setSelectedSnapshot] = useState<number | null>(null);
@@ -787,7 +785,8 @@ const DocumentEditorBody = ({
               <>
                 <FlexColumn
                   fullWidth
-                  sx={{ height: snapshotSplitHeight }} className="nt-web-document-editor-3ee83c-sx-5"
+                  style={{ height: snapshotSplitHeight }}
+                  className="nt-web-document-editor-3ee83c-sx-5"
                 >
                   <DocumentSnapshotsList
                     versions={sortedVersions}
@@ -824,7 +823,8 @@ const DocumentEditorBody = ({
             )}
             <FlexColumn
               fullWidth
-              sx={{ borderTop: snapshotsMode ? 1 : 0, borderColor: "divider" }} className="nt-web-document-editor-3ee83c-sx-6"
+              data-snapshots-open={snapshotsMode ? "true" : undefined}
+              className="nt-web-document-editor-3ee83c-sx-6"
             >
               <DocumentSidePanel
                 assetId={asset.id}

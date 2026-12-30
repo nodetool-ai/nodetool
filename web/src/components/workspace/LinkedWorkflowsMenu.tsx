@@ -12,15 +12,16 @@ import { useTranslation } from "react-i18next";
 import { useLinkedWorkflows, type LinkedWorkflow } from "../../hooks/useApplications";
 import { useWorkspaceTabsStore } from "../../stores/WorkspaceTabsStore";
 import {
-  Button,
   Caption,
   Chip,
   ContextMenu,
+  EditorButton,
+  EditorMenuItem,
   FlexColumn,
   FlexRow,
-  ListItemText,
-  MenuItem,
-  SPACING
+  MenuItemPrimitive,
+  SPACING,
+  TruncatedText
 } from "../ui_primitives";
 import "./LinkedWorkflowsMenu.css";
 
@@ -74,24 +75,21 @@ export const LinkedWorkflowsList = ({
       slotProps={{ list: { "aria-label": t("batch2_0.linkedWorkflowsLabel") } }}
     >
       {links.length === 0 && (
-        <MenuItem disabled>
-          <ListItemText primary={t("batch2_0.noWorkflowsBound")} />
-        </MenuItem>
+        <MenuItemPrimitive disabled label={t("batch2_0.noWorkflowsBound")} />
       )}
       {links.map((link) => {
         const broken = link.error !== null;
         return (
-          <MenuItem
+          <EditorMenuItem
             key={link.workflowId}
             disabled={broken}
             onClick={() => openWorkflow(link)}
           >
             <FlexColumn gap={SPACING.micro} className="nt-web-linked-workflows-menu-32c46f-sx-1">
               <FlexRow align="center" gap={SPACING.xs}>
-                <ListItemText
-                  primary={broken ? t("batch2_0.workflowUnavailable") : link.name}
-                  slotProps={{ primary: { noWrap: true } }}
-                />
+                <TruncatedText component="span">
+                  {broken ? t("batch2_0.workflowUnavailable") : link.name}
+                </TruncatedText>
                 {link.isPinned && (
                   <Chip
                     compact
@@ -112,7 +110,7 @@ export const LinkedWorkflowsList = ({
                     : t("batch2_0.boundToNoOperation")}
               </Caption>
             </FlexColumn>
-          </MenuItem>
+          </EditorMenuItem>
         );
       })}
     </ContextMenu>
@@ -135,7 +133,7 @@ const LinkedWorkflowsMenu = ({
 
   return (
     <>
-      <Button
+      <EditorButton
         size="small"
         variant="text"
         onClick={open}
@@ -143,7 +141,7 @@ const LinkedWorkflowsMenu = ({
         aria-expanded={anchorEl !== null}
       >
         {t("batch2_0.linkedWorkflows", { count: links.length })}
-      </Button>
+      </EditorButton>
       <LinkedWorkflowsList
         applicationId={applicationId}
         active={active}

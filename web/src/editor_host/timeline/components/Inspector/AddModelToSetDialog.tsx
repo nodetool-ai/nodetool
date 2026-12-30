@@ -33,9 +33,6 @@ import {
 } from "../../../../components/ui_primitives";
 import "./AddModelToSetDialog.css";
 
-/** Fixed so the dialog does not resize while results load. */
-const PANEL_HEIGHT = 320;
-
 interface AddModelToSetDialogProps {
   setAssetId: string;
   /** Where the model's bottom center stands. */
@@ -189,7 +186,7 @@ export const AddModelToSetDialog: React.FC<AddModelToSetDialogProps> = memo(
             fullWidth
           />
           {busy ? (
-            <FlexRow align="center" justify="center" sx={{ height: PANEL_HEIGHT }}>
+            <FlexRow align="center" justify="center" className="nt-add-model-to-set-panel">
               <LoadingSpinner text={t("pass3_25.timeline.inspector.model3d.addingModel")} />
             </FlexRow>
           ) : models.length === 0 ? (
@@ -204,7 +201,7 @@ export const AddModelToSetDialog: React.FC<AddModelToSetDialogProps> = memo(
               size="small"
             />
           ) : (
-            <ScrollArea sx={{ height: PANEL_HEIGHT }} onScroll={handleScroll}>
+            <ScrollArea className="nt-add-model-to-set-panel" onScroll={handleScroll}>
               <FlexRow
                 wrap
                 gap={SPACING.xs}

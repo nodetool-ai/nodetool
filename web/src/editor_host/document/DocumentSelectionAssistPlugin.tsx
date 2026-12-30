@@ -6,9 +6,8 @@
  * no version. Any other answer is shown as a note.
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
+import { Portal } from "@nodetool-ai/ui";
 import {
   $addUpdateTag,
   $getSelection,
@@ -153,7 +152,6 @@ export function DocumentSelectionAssistPlugin({
   getMarkdown
 }: DocumentSelectionAssistPluginProps) {
   const { t } = useTranslation();
-  const theme = useTheme();
   const [editor] = useLexicalComposerContext();
   const assist = useDocumentTextAssist();
   const [trigger, setTrigger] = useState<SelectionTarget | null>(null);
@@ -544,17 +542,19 @@ export function DocumentSelectionAssistPlugin({
 
   return (
     <>
-      {trigger &&
-        !session &&
-        typeof document !== "undefined" &&
-        createPortal(
+      {trigger && !session && (
+        <Portal>
           <Box
             ref={triggerContainerRef}
             onMouseDown={(event) => {
               event.preventDefault();
               event.stopPropagation();
             }}
-            sx={{ top: trigger.triggerAnchor.top, left: trigger.triggerAnchor.left, backgroundColor: theme.vars.palette.Paper.overlay, border: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-document-selection-assist-plugin-3762c0-sx-1"
+            style={{
+              top: trigger.triggerAnchor.top,
+              left: trigger.triggerAnchor.left
+            }}
+            className="nt-web-document-selection-assist-plugin-3762c0-sx-1"
           >
             <ToolbarIconButton
               icon={<AutoAwesomeOutlinedIcon fontSize="small" />}
@@ -572,20 +572,20 @@ export function DocumentSelectionAssistPlugin({
               size="small"
               onClick={openFromTrigger}
             />
-          </Box>,
-          document.body
-        )}
+          </Box>
+        </Portal>
+      )}
       <Popover
         open={session !== null}
         onClose={() => close(true)}
         anchorReference="anchorPosition"
         anchorPosition={session?.popoverAnchor}
-        transformOrigin={{ vertical: "top", horizontal: "left" }}
+        placement="bottom-left"
         disableRestoreFocus
         transitionDuration={0}
         maxWidth={PANEL_WIDTH}
         maxHeight="calc(100vh - 32px)"
-        paperSx={{ width: PANEL_WIDTH, marginTop: GAP.normal }}
+        paperClassName="nt-web-document-selection-assist-plugin-paper"
       >
         {session && (
           <FlexColumn gap={GAP.normal} padding={PADDING.normal}>

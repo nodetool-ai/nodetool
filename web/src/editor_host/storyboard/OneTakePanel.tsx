@@ -47,9 +47,7 @@ import {
   SelectField,
   Text,
   TextArea,
-  BORDER_RADIUS,
-  SPACING,
-  TYPOGRAPHY
+  SPACING
 } from "../../components/ui_primitives";
 import {
   ONE_TAKE_FALLBACK_DURATIONS,
@@ -65,30 +63,9 @@ import { useVideoModelsByProvider } from "../../hooks/useModelsByProvider";
 import { toShotModelRef } from "@nodetool-ai/storyboard-editor/shotModelRef";
 import type { VideoModelValue } from "../../stores/ApiTypes";
 import { ASPECT_OPTIONS } from "./aspectOptions";
-import { modelFieldSx } from "./shotRenderModels";
 import "./OneTakePanel.css";
 
 const OneTakeRenderDialog = React.lazy(() => import("./OneTakeRenderDialog"));
-
-const compiledSx = {
-  ...TYPOGRAPHY.mono.caption,
-  color: "text.secondary",
-  whiteSpace: "pre-wrap",
-  wordBreak: "break-word",
-  p: SPACING.sm,
-  borderRadius: BORDER_RADIUS.sm,
-  bgcolor: "c_overlay_subtle"
-} as const;
-
-const thumbSx = {
-  width: "2.5rem",
-  flex: "0 0 auto",
-  overflow: "hidden",
-  borderRadius: BORDER_RADIUS.sm,
-  bgcolor: "c_overlay_subtle"
-} as const;
-
-const settingSx = { flex: "1 1 8rem", minWidth: 0 } as const;
 
 const seconds = (value: number, locale: string, t: TFunction): string =>
   t("screens4_13.storyboard.oneTake.seconds", {
@@ -336,7 +313,7 @@ const OneTakePanelInner: React.FC<OneTakePanelProps> = ({
           >
             <FormField
               label={t("screens4_13.storyboard.oneTake.videoModel")}
-              sx={modelFieldSx}
+              className="nt-one-take-model-field"
             >
               <VideoModelSelect
                 value={model?.id ?? ""}
@@ -346,7 +323,7 @@ const OneTakePanelInner: React.FC<OneTakePanelProps> = ({
               />
             </FormField>
             <FlexRow gap={SPACING.lg} wrap>
-              <Box sx={settingSx}>
+              <Box className="nt-one-take-setting">
                 <SelectField
                   label={t("screens4_13.storyboard.oneTake.duration")}
                   size="small"
@@ -363,7 +340,7 @@ const OneTakePanelInner: React.FC<OneTakePanelProps> = ({
                   }
                 />
               </Box>
-              <Box sx={settingSx}>
+              <Box className="nt-one-take-setting">
                 <SelectField
                   label={t("screens4_13.storyboard.oneTake.aspectRatio")}
                   size="small"
@@ -372,7 +349,7 @@ const OneTakePanelInner: React.FC<OneTakePanelProps> = ({
                   options={aspectOptions}
                 />
               </Box>
-              <Box sx={settingSx}>
+              <Box className="nt-one-take-setting">
                 <SelectField
                   label={t("screens4_13.storyboard.oneTake.resolution")}
                   size="small"
@@ -411,7 +388,7 @@ const OneTakePanelInner: React.FC<OneTakePanelProps> = ({
               />
             }
           />
-          <Box sx={compiledSx} data-testid="one-take-compiled">
+          <Box className="nt-one-take-compiled" data-testid="one-take-compiled">
             {compiled.compiled ||
               t("screens4_13.storyboard.oneTake.emptyCompiled")}
           </Box>
@@ -462,7 +439,7 @@ const OneTakePanelInner: React.FC<OneTakePanelProps> = ({
                       number: index + 1
                     })}
                   </Label>
-                  <Box sx={thumbSx}>
+                  <Box className="nt-one-take-thumb">
                     <ResponsiveImage
                       locator={{ asset_id: reference.asset_id }}
                       preferThumbnail

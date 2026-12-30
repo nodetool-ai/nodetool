@@ -8,6 +8,7 @@
   }
 
   .nt-web-bottom-status-bar-999894-sx-3 {
-    font-size: var(--nt-icon-size-xs);
+    --nt-icon-size: var(--nt-icon-size-xs);
+    color: var(--nt-color-text-secondary);
   }
 }

@@ -14,7 +14,6 @@ import {
   SPACING,
   Z_INDEX,
   getSpacingPx,
-  InputAdornment,
   ResizeHandle,
   shadowColor
 } from "../ui_primitives";
@@ -589,20 +588,14 @@ const DataframeEditorModal = ({
                     value={searchFilter}
                     onChange={handleSearchChange}
                     InputProps={{
-                      startAdornment: (
-                        <InputAdornment position="start">
-                          <SearchIcon />
-                        </InputAdornment>
-                      ),
-                      endAdornment: searchFilter && (
-                        <InputAdornment position="end">
-                          <CloseButtonPrimitive
-                            buttonSize="small"
-                            onClick={handleClearSearch}
-                            tooltip={t("dataframe.clearSearch")}
-                          />
-                        </InputAdornment>
-                      )
+                      startAdornment: <SearchIcon />,
+                      endAdornment: searchFilter ? (
+                        <CloseButtonPrimitive
+                          buttonSize="small"
+                          onClick={handleClearSearch}
+                          tooltip={t("dataframe.clearSearch")}
+                        />
+                      ) : null
                     }}
                   />
                 </div>

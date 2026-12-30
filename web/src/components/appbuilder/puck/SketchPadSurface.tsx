@@ -19,7 +19,7 @@ import React, { useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { DeleteOutlineIcon, RedoIcon, UndoIcon } from "@nodetool-ai/ui/icons";
 
-import { Box, Caption, FlexColumn, FlexRow, Slider, ToggleButton, ToggleButtonGroup, Tooltip, SPACING, ColorSwatch, ToolbarIconButton } from "../../ui_primitives";
+import { Box, Caption, FlexColumn, FlexRow, Slider, ToggleGroup, ToggleOption, Tooltip, SPACING, ColorSwatch, ToolbarIconButton } from "../../ui_primitives";
 import {
   SketchCanvasPane,
   SKETCH_PRESET_SWATCHES,
@@ -113,7 +113,7 @@ const PadToolbar: React.FC<PadToolbarProps> = ({ onUndo, onRedo, onClear }) => {
       gap={SPACING.sm}
       className="nt-web-sketch-pad-surface-b14e29-sx-1"
     >
-      <ToggleButtonGroup
+      <ToggleGroup
         exclusive
         size="small"
         value={activeTool}
@@ -124,14 +124,14 @@ const PadToolbar: React.FC<PadToolbarProps> = ({ onUndo, onRedo, onClear }) => {
         {PAD_TOOLS.map((tool) => {
           const { label, Icon } = getToolDefinition(tool);
           return (
-            <ToggleButton key={tool} value={tool} aria-label={label}>
+            <ToggleOption key={tool} value={tool} aria-label={label}>
               <Tooltip title={label}>
                 <Icon fontSize="small" />
               </Tooltip>
-            </ToggleButton>
+            </ToggleOption>
           );
         })}
-      </ToggleButtonGroup>
+      </ToggleGroup>
 
       <FlexRow align="center" gap={SPACING.xs} wrap>
         {SKETCH_PRESET_SWATCHES.map((color) => (

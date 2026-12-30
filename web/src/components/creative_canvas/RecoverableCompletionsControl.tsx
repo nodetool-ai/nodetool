@@ -14,7 +14,7 @@ import { useMediaUrl } from "./mediaStore";
 import type { RecoverableCompletion } from "./types";
 import { assetLocator } from "../../utils/mediaRef";
 import { asResolvedMediaUrl } from "../../utils/resolveMediaUri";
-import { Box, Button, Caption, Divider, FlexColumn, FlexRow, Popover, ResponsiveImage, SPACING, ScrollArea, Text } from "../ui_primitives";
+import { Box, Caption, Divider, EditorButton, FlexColumn, FlexRow, Popover, ResponsiveImage, SPACING, ScrollArea, Text } from "../ui_primitives";
 import "./RecoverableCompletionsControl.css";
 
 const THUMB_SIZE = 56;
@@ -62,20 +62,20 @@ const RecoverableCompletionRow = ({
         </Text>
         <Caption color="secondary">Finished after undo</Caption>
         <FlexRow className="nt-web-recoverable-completions-control-9e2ca8-sx-4">
-          <Button
+          <EditorButton
             size="small"
             variant="contained"
             onClick={() => onPlace(entry.slotId)}
           >
             Place on canvas
-          </Button>
-          <Button
+          </EditorButton>
+          <EditorButton
             size="small"
             variant="outlined"
             onClick={() => onDismiss(entry.slotId)}
           >
             Dismiss
-          </Button>
+          </EditorButton>
         </FlexRow>
       </FlexColumn>
     </FlexRow>
@@ -106,7 +106,7 @@ export const RecoverableCompletionsControl = (): React.ReactElement | null => {
 
   return (
     <>
-      <Button
+      <EditorButton
         ref={anchorRef}
         size="small"
         variant="outlined"
@@ -116,7 +116,7 @@ export const RecoverableCompletionsControl = (): React.ReactElement | null => {
         onClick={() => setOpen((prev) => !prev)}
       >
         {triggerLabel}
-      </Button>
+      </EditorButton>
       <Popover
         open={open}
         anchorEl={anchorRef.current}

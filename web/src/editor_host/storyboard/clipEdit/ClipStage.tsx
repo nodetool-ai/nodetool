@@ -8,7 +8,7 @@ import React, { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import type { ClipEditMark, VideoRef } from "@nodetool-ai/protocol";
 
-import { Box, Caption, ResponsiveImage, TextInput, VideoPlayer, BORDER_RADIUS, Z_INDEX } from "../../../components/ui_primitives";
+import { Box, Caption, ResponsiveImage, TextInput, VideoPlayer } from "../../../components/ui_primitives";
 import "./ClipStage.css";
 
 export type MarkTool = "pen" | "note";
@@ -31,19 +31,6 @@ export interface ClipStageProps {
 
 /** A stroke shorter than this is a click. */
 const MIN_POINTS = 2;
-
-const frameSx = {
-  position: "relative",
-  width: "100%",
-  marginInline: "auto",
-  borderRadius: BORDER_RADIUS.md,
-  overflow: "hidden",
-  bgcolor: "c_overlay_subtle",
-  "& .video-player, & video": { width: "100%", height: "100%", margin: 0 },
-  "& video": { objectFit: "contain", display: "block" }
-} as const;
-
-const fillSx = { position: "absolute", inset: 0 } as const;
 
 const pointIn = (
   event: React.PointerEvent<Element>
@@ -90,8 +77,8 @@ const ClipStageInner: React.FC<ClipStageProps> = ({
   return (
     <Box
       data-testid="clip-stage"
-      sx={{
-        ...frameSx,
+      className="nt-clip-stage-frame"
+      style={{
         aspectRatio: String(aspect),
         // Tall pictures are bounded by height, so the controls stay in view.
         maxWidth: `calc(56vh * ${aspect})`
@@ -104,7 +91,7 @@ const ClipStageInner: React.FC<ClipStageProps> = ({
         label={t("storyboardClipEdit.playerLabel")}
       />
       {overlayAssetId && (
-        <Box sx={fillSx} data-testid="clip-compare-overlay">
+        <Box className="nt-clip-stage-fill" data-testid="clip-compare-overlay">
           <VideoPlayer
             locator={`asset://${overlayAssetId}`}
             bare
@@ -115,7 +102,7 @@ const ClipStageInner: React.FC<ClipStageProps> = ({
         </Box>
       )}
       {stillAssetId && (
-        <Box sx={{ ...fillSx, bgcolor: "background.default" }}>
+        <Box className="nt-clip-stage-fill nt-clip-stage-still">
           <ResponsiveImage
             locator={`asset://${stillAssetId}`}
             alt={t("storyboardClipEdit.frameProposed")}
@@ -126,14 +113,8 @@ const ClipStageInner: React.FC<ClipStageProps> = ({
       )}
       <Box
         data-testid="clip-mark-layer"
-        sx={{
-          ...fillSx,
-          zIndex: Z_INDEX.raised,
-          cursor: tool ? "crosshair" : "default",
-          pointerEvents: tool ? "auto" : "none",
-          touchAction: "none",
-          color: "warning.main"
-        }}
+        className="nt-clip-stage-fill nt-clip-stage-mark-layer"
+        data-tool={tool ? "true" : undefined}
         onPointerDown={(event: React.PointerEvent) => {
           if (tool === "pen") {
             event.currentTarget.setPointerCapture?.(event.pointerId);
@@ -186,7 +167,8 @@ const ClipStageInner: React.FC<ClipStageProps> = ({
           mark.kind === "note" ? (
             <Box
               key={index}
-              sx={{ left: `${mark.x * 100}%`, top: `${mark.y * 100}%` }} className="nt-web-clip-stage-78e26d-sx-2"
+              style={{ left: `${mark.x * 100}%`, top: `${mark.y * 100}%` }}
+              className="nt-web-clip-stage-78e26d-sx-2"
             >
               <Caption color="inherit">{mark.text}</Caption>
             </Box>
@@ -194,7 +176,11 @@ const ClipStageInner: React.FC<ClipStageProps> = ({
         )}
         {note && (
           <Box
-            sx={{ left: `${Math.min(note.x, 0.6) * 100}%`, top: `${Math.min(note.y, 0.85) * 100}%` }} className="nt-web-clip-stage-78e26d-sx-3"
+            style={{
+              left: `${Math.min(note.x, 0.6) * 100}%`,
+              top: `${Math.min(note.y, 0.85) * 100}%`
+            }}
+            className="nt-web-clip-stage-78e26d-sx-3"
             onPointerDown={(event: React.PointerEvent) =>
               event.stopPropagation()
             }
@@ -205,9 +191,8 @@ const ClipStageInner: React.FC<ClipStageProps> = ({
               fullWidth
               value={note.text}
               placeholder={t("storyboardClipEdit.notePlaceholder")}
-              inputProps={{
-                "aria-label": t("storyboardClipEdit.notePlaceholder")
-              }}
+              label={t("storyboardClipEdit.notePlaceholder")}
+              hideLabel
               onChange={(event) =>
                 setNote({ ...note, text: event.target.value })
               }

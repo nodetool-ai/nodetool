@@ -5,11 +5,8 @@ import {
   FlexRow,
   NodeTextField,
   EditorMenu,
-  ListSubheader,
   MenuItemPrimitive,
-  InputAdornment,
-  Z_INDEX,
-  ICON_SIZE
+  Z_INDEX
 } from "../ui_primitives";
 import { SearchIcon as Search } from "@nodetool-ai/ui/icons";
 import { IMAGE_SIZE_PRESETS, PresetOption } from "../../config/constants";
@@ -119,7 +116,7 @@ export const ImageSizePresetsMenu: React.FC<ImageSizePresetsMenuProps> = ({
         maxHeight: 450,
         width: "300px",
         // Keep each group title under the sticky search row.
-        "& .MuiListSubheader-root": {
+        "& .nt-menu-group-header": {
           position: "sticky",
           top: "48px",
           zIndex: Z_INDEX.dropdown
@@ -136,11 +133,7 @@ export const ImageSizePresetsMenu: React.FC<ImageSizePresetsMenuProps> = ({
           onKeyDown={handleSearchKeyDown}
           autoFocus={autoFocusEnabled}
           InputProps={{
-            startAdornment: (
-              <InputAdornment position="start">
-                <Search size="sm" />
-              </InputAdornment>
-            ),
+            startAdornment: <Search size="sm" />,
             sx: { 
                 fontSize: 'var(--fontSizeSmall)',
                 height: '32px',
@@ -156,9 +149,9 @@ export const ImageSizePresetsMenu: React.FC<ImageSizePresetsMenuProps> = ({
         <MenuItemPrimitive label={t("presets.noneFound")} disabled />
       ) : (
         Object.entries(filteredGroupedPresets).map(([category, items]) => [
-          <ListSubheader key={category} className="presets-category-header">
+          <li key={category} className="nt-menu-group-header presets-category-header" role="presentation">
             {t(`presets.categories.${presetCategoryKeys[category] ?? "other"}`)}
-          </ListSubheader>,
+          </li>,
           ...items.map((preset) => (
             <MenuItemPrimitive
               className="preset-menu-item"

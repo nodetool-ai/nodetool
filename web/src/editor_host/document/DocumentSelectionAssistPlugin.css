@@ -7,6 +7,13 @@
     padding: var(--nt-space-micro);
     border-radius: var(--nt-radius-md);
     box-shadow: var(--nt-shadow-md);
+    background-color: var(--nt-color-surface-overlay);
+    border: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-web-document-selection-assist-plugin-paper {
+    width: 400px;
+    margin-top: var(--nt-space-md);
   }
 
   .nt-web-document-selection-assist-plugin-3762c0-sx-2 {

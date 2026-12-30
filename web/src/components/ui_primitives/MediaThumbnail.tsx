@@ -13,7 +13,7 @@
 
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Box, IconButton, type BoxProps } from "@mui/material";
+import { Box, type BoxProps } from "@nodetool-ai/ui-mui-compat";
 import type { Theme } from "@mui/material/styles";
 import { AudiotrackOutlinedIcon, ImageOutlinedIcon, InsertDriveFileOutlinedIcon, MovieOutlinedIcon, PauseIcon, PlayArrowIcon } from "@nodetool-ai/ui/icons";
 import { useResolvedMedia, type MediaLocator } from "../../hooks/useResolvedMediaUri";
@@ -586,7 +586,8 @@ const InteractiveAudioTile: React.FC<{
         </>
       )}
       {src && (
-        <IconButton
+        <Box
+          component="button"
           type="button"
           className="audio-waveform-play-btn"
           aria-label={playLabel}
@@ -598,6 +599,11 @@ const InteractiveAudioTile: React.FC<{
             left: "50%",
             transform: "translate(-50%, -50%)",
             zIndex: Z_INDEX.raised,
+            display: "inline-flex",
+            alignItems: "center",
+            justifyContent: "center",
+            padding: 0,
+            cursor: "pointer",
             width: CONTROL.height.xl,
             height: CONTROL.height.xl,
             borderRadius: BORDER_RADIUS.circle,
@@ -618,7 +624,7 @@ const InteractiveAudioTile: React.FC<{
           })}
         >
           {playing ? <PauseIcon /> : <PlayArrowIcon />}
-        </IconButton>
+        </Box>
       )}
     </Box>
   );

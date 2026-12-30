@@ -10,4 +10,14 @@
     max-width: 100%;
     width: auto;
   }
+
+  .nt-web-document-embed-block {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .nt-web-document-embed-model3d {
+    height: 20rem;
+  }
 }
