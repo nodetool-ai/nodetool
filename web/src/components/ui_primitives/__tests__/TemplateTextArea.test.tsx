@@ -1,14 +1,13 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { TemplateTextArea } from "../TemplateTextArea";
 
 it("highlights placeholders while preserving the original editable text", () => {
   const value = "Animate {{title}} in {{color}}.\nKeep {ordinary braces}.";
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TemplateTextArea label="Prompt" value={value} onChange={jest.fn()} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   expect(screen.getByRole("textbox", { name: "Prompt" })).toHaveValue(value);
   expect(
@@ -27,9 +26,9 @@ it("highlights placeholders while preserving the original editable text", () => 
 
 it("updates the highlights as the template changes", () => {
   const view = (value: string) => (
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TemplateTextArea label="Prompt" value={value} onChange={jest.fn()} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   const { rerender } = render(view("Animate {{title}}"));
   rerender(view("Animate {{sku}}"));

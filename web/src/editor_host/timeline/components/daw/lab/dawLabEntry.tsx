@@ -14,7 +14,6 @@ import { MemoryRouter } from "react-router-dom";
 import "../../../../../styles/bootstrap.css";
 import "../../../../../styles/base.css";
 
-import ThemeNodetool from "../../../../../components/themes/ThemeNodetool";
 import { ThemeRoot } from "../../../../../components/ui_primitives";
 import { TRPCProvider } from "../../../../../trpc/Provider";
 import TranslationProvider from "../../../../../contexts/TranslationProvider";
@@ -85,7 +84,7 @@ function Lab(): React.JSX.Element {
     <MemoryRouter>
       <TranslationProvider>
       <TRPCProvider>
-        <ThemeRoot theme={ThemeNodetool}>
+        <ThemeRoot>
           <TimelineProvider instance={instance}>
             <div data-daw-lab={viewName} className="nt-daw-lab-root">
               {view.render()}

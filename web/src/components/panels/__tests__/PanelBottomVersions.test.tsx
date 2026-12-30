@@ -1,6 +1,5 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { PanelBodyContent } from "../PanelBottom";
 import { createNodeStore } from "../../../stores/NodeStore";
 let mockTabType: string | null = "chat";
@@ -38,19 +37,19 @@ jest.mock("../../../hooks/useRunningJobs", () => ({ useRunningJobs: () => ({ dat
 jest.mock("../../../lib/websocket/GlobalWebSocketManager", () => ({ globalWebSocketManager: {} }));
 it("explains versions when a non-workflow tab is visible", () => {
   mockTabType = "chat";
-  render(<ThemeProvider theme={mockTheme}><PanelBodyContent activeView="versions" /></ThemeProvider>);
+  render(<ThemeRoot><PanelBodyContent activeView="versions" /></ThemeRoot>);
   expect(screen.getByText("Select a workflow to view its versions")).toBeInTheDocument();
   expect(screen.queryByText("Versions for previous-workflow")).not.toBeInTheDocument();
 });
 it("uses the visible workflow rather than the previously current workflow", () => {
   mockTabType = "workflow";
-  render(<ThemeProvider theme={mockTheme}><PanelBodyContent activeView="versions" /></ThemeProvider>);
+  render(<ThemeRoot><PanelBodyContent activeView="versions" /></ThemeRoot>);
   expect(screen.getByText("Versions for visible-workflow")).toBeInTheDocument();
 });
 
 it("explains versions when no document is open", () => {
   mockTabType = null;
-  render(<ThemeProvider theme={mockTheme}><PanelBodyContent activeView="versions" /></ThemeProvider>);
+  render(<ThemeRoot><PanelBodyContent activeView="versions" /></ThemeRoot>);
   expect(screen.getByText("Select a workflow to view its versions")).toBeInTheDocument();
 });
 
@@ -67,7 +66,7 @@ it("adopts the restored row's concurrency tokens", async () => {
     etag: "old-etag"
   });
   mockNodeStores = { "visible-workflow": store };
-  render(<ThemeProvider theme={mockTheme}><PanelBodyContent activeView="versions" /></ThemeProvider>);
+  render(<ThemeRoot><PanelBodyContent activeView="versions" /></ThemeRoot>);
 
   await act(async () => {
     fireEvent.click(screen.getByText("Restore"));

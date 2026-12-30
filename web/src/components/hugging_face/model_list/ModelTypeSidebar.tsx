@@ -67,15 +67,7 @@ const ModelTypeSidebar: React.FC = () => {
               onClick={createModelTypeChangeHandler(type)}
               selected={isSelected}
               className="model-type-item nt-web-model-type-sidebar-dee718-sx-2"
-             
-              buttonSx={{
-                padding: `${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.lg)}`,
-                minWidth: 0,
-                gap: 1,
-                // Provider logos (HF, Ollama) sit inline in the label; keep
-                // them monochrome so the rail reads as one list.
-                "& img": { filter: "saturate(0)" }
-              }}
+              buttonClassName="nt-model-type-row-btn"
               // "All" has no inline icon from prettifyModelType, so give it
               // one here. Every other category already renders a meaningful
               // leading icon (HF logo / Ollama / model) via the label.
@@ -108,7 +100,7 @@ const ModelTypeSidebar: React.FC = () => {
                   {prettifyModelType(type)}
                 </Box>
               }
-              textSx={{ minWidth: 0, my: 0 }}
+              textClassName="nt-model-type-row-text"
               secondaryAction={
                 href ? (
                   <ToolbarIconButton

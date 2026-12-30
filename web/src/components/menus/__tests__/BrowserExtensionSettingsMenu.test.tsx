@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 import BrowserExtensionSettingsMenu from "../BrowserExtensionSettingsMenu";
 import {
@@ -49,9 +48,9 @@ const SAMPLE_PAIR_INFO: ExtensionPairInfo = {
 
 const renderMenu = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <BrowserExtensionSettingsMenu />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("BrowserExtensionSettingsMenu", () => {

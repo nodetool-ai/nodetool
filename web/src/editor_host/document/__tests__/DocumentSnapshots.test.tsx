@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import DocumentSnapshotViewer from "../DocumentSnapshotViewer";
 import DocumentSnapshotsList, {
   type SnapshotVersionSummary
@@ -26,20 +25,20 @@ const VERSIONS: SnapshotVersionSummary[] = [
 describe("DocumentSnapshotViewer (R11, R31)", () => {
   it("shows EmptyState when no snapshot is selected", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DocumentSnapshotViewer
           version={null}
           content={null}
           isLoading={false}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByText("No snapshot selected")).toBeInTheDocument();
   });
 
   it("renders formatted read-only Markdown content with paper theme and zoom", async () => {
     const { container, rerender } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DocumentSnapshotViewer
           version={VERSIONS[0]}
           content={"# Scene One\n\nCopyable passage here."}
@@ -47,7 +46,7 @@ describe("DocumentSnapshotViewer (R11, R31)", () => {
           paperTheme="white"
           zoom={1.25}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByText("Initial draft")).toBeInTheDocument();
@@ -67,7 +66,7 @@ describe("DocumentSnapshotViewer (R11, R31)", () => {
     ).toBe("1.25");
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DocumentSnapshotViewer
           version={VERSIONS[1]}
           content={"## Updated heading"}
@@ -75,7 +74,7 @@ describe("DocumentSnapshotViewer (R11, R31)", () => {
           paperTheme="gray"
           zoom={1}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(
@@ -86,13 +85,13 @@ describe("DocumentSnapshotViewer (R11, R31)", () => {
 
   it("explains when a selected snapshot had no text and shows an error banner on load failure", () => {
     const { rerender } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DocumentSnapshotViewer
           version={VERSIONS[0]}
           content=""
           isLoading={false}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByText("Empty snapshot")).toBeInTheDocument();
@@ -101,14 +100,14 @@ describe("DocumentSnapshotViewer (R11, R31)", () => {
     ).toBeInTheDocument();
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DocumentSnapshotViewer
           version={VERSIONS[1]}
           content={null}
           isLoading={false}
           error={new Error("Version 2 not found")}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(
@@ -126,7 +125,7 @@ describe("DocumentSnapshotsList (R11, R31)", () => {
     const onDelete = jest.fn(async () => {});
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DocumentSnapshotsList
           versions={VERSIONS}
           selectedVersion={2}
@@ -137,7 +136,7 @@ describe("DocumentSnapshotsList (R11, R31)", () => {
           onRestore={onRestore}
           onDelete={onDelete}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const rows = screen.getAllByRole("button");

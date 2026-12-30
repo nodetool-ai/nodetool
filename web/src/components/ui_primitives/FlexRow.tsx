@@ -1,2 +1,2 @@
-export { FlexRow } from "@nodetool-ai/ui-mui-compat";
-export type { FlexRowProps } from "@nodetool-ai/ui-mui-compat";
+export { FlexRow } from "@nodetool-ai/ui";
+export type { FlexRowProps } from "@nodetool-ai/ui";

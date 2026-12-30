@@ -2,6 +2,7 @@
  * The sketch and timeline widgets: resolving a bound value into a document,
  * fetching one that arrives as a bare ref, and the states in between.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { MemoryRouter } from "react-router-dom";
 import { render, screen, fireEvent } from "@testing-library/react";
@@ -9,10 +10,8 @@ import {
   isTabInScope,
   useWorkspaceTabsStore
 } from "../../../../stores/WorkspaceTabsStore";
-import { ThemeProvider } from "@mui/material/styles";
 import type { AppInstanceState } from "@nodetool-ai/app-runtime";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { makeTestRuntime } from "../../__tests__/testRuntime";
 
 interface QueryResult {
@@ -87,9 +86,9 @@ const renderWidget = (
   const { wrapper: Wrapper } = makeTestRuntime(initial);
   return render(
     <MemoryRouter>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Wrapper>{element}</Wrapper>
-      </ThemeProvider>
+      </ThemeRoot>
     </MemoryRouter>
   );
 };

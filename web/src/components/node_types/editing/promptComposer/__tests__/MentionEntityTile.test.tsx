@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Entity } from "@nodetool-ai/protocol";
-import mockTheme from "../../../../../__mocks__/themeMock";
 import { MentionEntityTile } from "../MentionEntityTile";
 
 const entity = {
@@ -19,14 +18,14 @@ const entity = {
 const renderTile = (value: Entity) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <MentionEntityTile
           entity={value}
           selected={false}
           onSelect={jest.fn()}
           onMouseEnter={jest.fn()}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 

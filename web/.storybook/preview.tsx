@@ -1,7 +1,5 @@
-import React, { useEffect, useMemo } from "react";
+import React, { useEffect } from "react";
 import type { Decorator, Preview } from "@storybook/react-vite";
-import { useColorScheme } from "@mui/material/styles";
-import { GlobalStyles } from "@mui/material";
 import "../src/styles/bootstrap.css";
 import {
   DEFAULT_TEXT_SIZE,
@@ -11,8 +9,7 @@ import {
   type TextSize,
   type ThemeContrast
 } from "@nodetool-ai/ui/themes";
-import { ThemeRoot } from "../src/components/ui_primitives";
-import { nodetoolThemeFor } from "../src/components/themes/AppThemeRoot";
+import { ThemeRoot, useColorScheme } from "../src/components/ui_primitives";
 
 /**
  * Keeps the active MUI color scheme in sync with the Storybook `theme` global.
@@ -31,17 +28,17 @@ const ModeSync = ({ mode }: { mode: "light" | "dark" }) => {
  * mid-transition, with the self-hosted fonts only. Enabled by default; toggle
  * off with the `motion` toolbar to preview real animations.
  */
-const freezeMotionStyles = {
-  "*, *::before, *::after": {
-    transitionDuration: "0ms !important",
-    transitionDelay: "0ms !important",
-    animationDuration: "0ms !important",
-    animationDelay: "0ms !important",
-    animationIterationCount: "1 !important",
-    scrollBehavior: "auto !important",
-    caretColor: "transparent !important"
-  }
-} as const;
+const FREEZE_MOTION_CSS = `
+*, *::before, *::after {
+  transition-duration: 0ms !important;
+  transition-delay: 0ms !important;
+  animation-duration: 0ms !important;
+  animation-delay: 0ms !important;
+  animation-iteration-count: 1 !important;
+  scroll-behavior: auto !important;
+  caret-color: transparent !important;
+}
+`;
 
 const StorybookThemeDecorator = ({
   mode,
@@ -56,13 +53,9 @@ const StorybookThemeDecorator = ({
   freezeMotion: boolean;
   children: React.ReactNode;
 }) => {
-  const theme = useMemo(
-    () => nodetoolThemeFor(textSize, contrast),
-    [textSize, contrast]
-  );
   return (
-    <ThemeRoot theme={theme} contrast={contrast} textSize={textSize}>
-      {freezeMotion && <GlobalStyles styles={freezeMotionStyles} />}
+    <ThemeRoot contrast={contrast} textSize={textSize}>
+      {freezeMotion && <style>{FREEZE_MOTION_CSS}</style>}
       <ModeSync mode={mode} />
       <div style={{ padding: 16 }}>{children}</div>
     </ThemeRoot>

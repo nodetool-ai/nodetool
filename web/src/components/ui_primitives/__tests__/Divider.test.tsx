@@ -1,11 +1,10 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { Divider } from "../Divider";
 
 const renderWithTheme = (ui: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
+  render(<ThemeRoot>{ui}</ThemeRoot>);
 
 describe("Divider", () => {
   describe("rendering", () => {
@@ -94,15 +93,14 @@ describe("Divider", () => {
     });
   });
 
-  describe("sx prop forwarding", () => {
-    it("merges custom sx styles", () => {
-      const { container: withSx } = renderWithTheme(
-        <Divider sx={{ opacity: 0.5 }} />
+  describe("className and style forwarding", () => {
+    it("forwards custom className and inline style", () => {
+      const { container } = renderWithTheme(
+        <Divider className="custom-divider" style={{ opacity: 0.5 }} />
       );
-      const { container: withoutSx } = renderWithTheme(<Divider />);
-      const withSxHr = withSx.querySelector("hr");
-      const withoutSxHr = withoutSx.querySelector("hr");
-      expect(withSxHr?.className).not.toEqual(withoutSxHr?.className);
+      const hr = container.querySelector("hr");
+      expect(hr).toHaveClass("custom-divider");
+      expect(hr).toHaveStyle({ opacity: "0.5" });
     });
   });
 

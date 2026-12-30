@@ -3,37 +3,13 @@ import { useTranslation } from "react-i18next";
 
 import { useAppMenuActions } from "./useAppMenuActions";
 import {
-  BORDER_RADIUS,
   Caption,
-  CONTROL,
   FlexColumn,
-  ICON_SIZE,
   ListGroup,
   ListItemRow,
-  SectionHeader,
-  SPACING
+  SectionHeader
 } from "../ui_primitives";
 import "./AppPagesList.css";
-
-const PAGE_ROW_SX = {
-  minHeight: CONTROL.height.lg,
-  borderRadius: BORDER_RADIUS.sm,
-  gap: SPACING.md,
-  px: SPACING.md,
-  py: SPACING.xs,
-  color: "text.primary",
-  "& .MuiListItemIcon-root": {
-    minWidth: ICON_SIZE.lg,
-    color: "text.secondary",
-    "& svg": { fontSize: ICON_SIZE.md, "--nt-icon-size": `${ICON_SIZE.md}px` }
-  }
-} as const;
-
-const PAGE_ROW_TEXT_SX = {
-  "& .MuiListItemText-primary": {
-    color: "text.primary"
-  }
-} as const;
 
 interface AppPagesListProps {
   /** Dismisses the sheet so the opened destination isn't hidden behind it. */
@@ -70,8 +46,8 @@ const AppPagesList: React.FC<AppPagesListProps> = ({
           <ListItemRow
             key={action.key}
             onClick={action.onClick}
-            buttonSx={PAGE_ROW_SX}
-            textSx={PAGE_ROW_TEXT_SX}
+            buttonClassName="nt-app-page-row-btn"
+            textClassName="nt-app-page-row-text"
             icon={action.icon}
             primary={action.label}
           >

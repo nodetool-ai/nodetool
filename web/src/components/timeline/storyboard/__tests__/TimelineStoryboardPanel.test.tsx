@@ -1,6 +1,5 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { createEvent, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../__mocks__/themeMock";
 import type { Shot } from "@nodetool-ai/protocol";
 
 const shots: Shot[] = [
@@ -76,11 +75,11 @@ beforeEach(() => {
     ]
   });
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <WebTimelineCrossEditorProvider>
         <TimelineStoryboardPanel />
       </WebTimelineCrossEditorProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 });
 

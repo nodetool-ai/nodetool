@@ -202,7 +202,7 @@ const NodeToolButtons: React.FC<NodeToolbarProps> = ({ nodeId }) => {
           vertical: "top",
           horizontal: "right",
         }}
-        paperSx={{ minWidth: 200 }}
+        slotProps={{ paper: { style: { minWidth: 200 } } }}
       >
         {isInGroup && (
           <MenuItemPrimitive

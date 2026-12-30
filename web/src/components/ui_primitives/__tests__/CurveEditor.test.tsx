@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React, { useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { gameParticleCurve } from "@nodetool-ai/protocol";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { installGlobal } from "../../../test-utils/doubles";
 import { CurveEditor } from "../CurveEditor";
 import type { CurveKey } from "../keyframeEditing";
@@ -28,12 +27,12 @@ beforeAll(() => {
 
 function Harness({ initial, onChange, maxKeys }: { initial: CurveKey[]; onChange: (keys: CurveKey[]) => void; maxKeys?: number }) {
   const [keys, setKeys] = useState(initial);
-  return <ThemeProvider theme={mockTheme}>
+  return <ThemeRoot>
     <CurveEditor label="Size over lifetime" value={keys} maxKeys={maxKeys} onChange={(next) => {
       onChange(next);
       setKeys(next);
     }} />
-  </ThemeProvider>;
+  </ThemeRoot>;
 }
 
 const twoKeys: CurveKey[] = [{ t: 0, value: 1 }, { t: 1, value: 0 }];
@@ -45,7 +44,7 @@ function keyHandle(index: number): HTMLElement {
 describe("CurveEditor", () => {
   it("renders one labelled slider per key and forwards its ref", () => {
     const ref = React.createRef<HTMLDivElement>();
-    render(<ThemeProvider theme={mockTheme}><CurveEditor ref={ref} label="Size over lifetime" value={twoKeys} onChange={jest.fn()} /></ThemeProvider>);
+    render(<ThemeRoot><CurveEditor ref={ref} label="Size over lifetime" value={twoKeys} onChange={jest.fn()} /></ThemeRoot>);
     expect(ref.current).toBeInstanceOf(HTMLDivElement);
     expect(screen.getByRole("group", { name: "Size over lifetime" })).toBeInTheDocument();
     expect(keyHandle(1)).toHaveAttribute("aria-valuetext", "Time 0, value 1");
@@ -166,7 +165,7 @@ describe("CurveEditor", () => {
 
   it("ignores keys, pointer and buttons when disabled", () => {
     const onChange = jest.fn();
-    render(<ThemeProvider theme={mockTheme}><CurveEditor label="Size over lifetime" value={twoKeys} onChange={onChange} disabled /></ThemeProvider>);
+    render(<ThemeRoot><CurveEditor label="Size over lifetime" value={twoKeys} onChange={onChange} disabled /></ThemeRoot>);
     const plot = screen.getByTestId("curve-editor-plot");
     plot.getBoundingClientRect = () => ({ left: 0, top: 0, width: 200, height: 100, right: 200, bottom: 100, x: 0, y: 0, toJSON: () => ({}) });
     const handle = keyHandle(2);

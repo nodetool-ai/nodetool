@@ -6,15 +6,14 @@
  * model and the console output survive a switch; only one is displayed.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { EditorHostProvider } from "@nodetool-ai/editor-kit/host";
 import { createMemoryHost } from "@nodetool-ai/editor-host-memory";
 import { useJsScriptBindings } from "../../../editor_host/jsScript/useJsScriptBindings";
 
 import JsScriptSurface from "../JsScriptSurface";
-import mockTheme from "../../../__mocks__/themeMock";
 
 jest.mock("../../../hooks/useMediaQuery", () => ({
   __esModule: true,
@@ -92,9 +91,9 @@ jest.mock("../../../stores/WorkspaceTabsStore", () => ({
 
 const renderSurface = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <JsScriptSurface refId="script-1" mode="edit" active tab={tab} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 /** The pane wrapper is the displayed ancestor of the mocked child. */
@@ -107,9 +106,9 @@ describe("JsScriptSurface on mobile", () => {
     const second = createMemoryHost({ projectId: "second" });
     const page = (host: typeof first) => (
       <EditorHostProvider host={host}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <JsScriptSurface refId={tab.ref} mode="edit" active tab={tab} />
-        </ThemeProvider>
+        </ThemeRoot>
       </EditorHostProvider>
     );
     const view = render(page(first));

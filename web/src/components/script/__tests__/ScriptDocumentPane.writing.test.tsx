@@ -3,9 +3,8 @@
  * every line with what the writer returns, so anything typed meanwhile used
  * to be thrown away when it landed.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 jest.mock("../../../trpc/client", () => ({
   trpc: {
@@ -56,9 +55,9 @@ const startWrite = (): void => {
 
 const renderPane = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ScriptDocumentPane scriptId={SCRIPT_ID} readOnly={false} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const lineField = (): HTMLTextAreaElement =>

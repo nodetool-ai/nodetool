@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { Dialog } from "../Dialog";
-import mockTheme from "../../../__mocks__/themeMock";
 
 describe("Dialog", () => {
   const mockOnClose = jest.fn();
@@ -14,11 +13,11 @@ describe("Dialog", () => {
 
   it("renders when open is true", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Dialog open={true} onClose={mockOnClose} title="Test Dialog">
           <div>Test content</div>
         </Dialog>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("dialog")).toBeInTheDocument();
@@ -26,11 +25,11 @@ describe("Dialog", () => {
 
   it("does not render when open is false", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Dialog open={false} onClose={mockOnClose} title="Test Dialog">
           <div>Test content</div>
         </Dialog>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -38,11 +37,11 @@ describe("Dialog", () => {
 
   it("renders title when provided", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Dialog open={true} onClose={mockOnClose} title="My Dialog Title">
           <div>Test content</div>
         </Dialog>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(document.querySelector(".nt-dialog__title")).toBeInTheDocument();
@@ -51,11 +50,11 @@ describe("Dialog", () => {
 
   it("does not render title when not provided", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Dialog open={true} onClose={mockOnClose}>
           <div>Test content</div>
         </Dialog>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(document.querySelector(".nt-dialog__title")).not.toBeInTheDocument();
@@ -64,14 +63,14 @@ describe("Dialog", () => {
 
   it("renders content from content prop", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Dialog
           open={true}
           onClose={mockOnClose}
           title="Test"
           content={<div>Content from prop</div>}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByText("Content from prop")).toBeInTheDocument();
@@ -79,11 +78,11 @@ describe("Dialog", () => {
 
   it("renders content from children", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Dialog open={true} onClose={mockOnClose} title="Test">
           <div>Content from children</div>
         </Dialog>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByText("Content from children")).toBeInTheDocument();
@@ -91,7 +90,7 @@ describe("Dialog", () => {
 
   it("prefers content prop over children", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Dialog
           open={true}
           onClose={mockOnClose}
@@ -100,7 +99,7 @@ describe("Dialog", () => {
         >
           <div>Children content</div>
         </Dialog>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByText("Content prop")).toBeInTheDocument();
@@ -109,7 +108,7 @@ describe("Dialog", () => {
 
   it("shows action buttons when onConfirm is provided", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Dialog
           open={true}
           onClose={mockOnClose}
@@ -118,7 +117,7 @@ describe("Dialog", () => {
         >
           <div>Test content</div>
         </Dialog>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("button", { name: "Confirm" })).toBeInTheDocument();
@@ -126,7 +125,7 @@ describe("Dialog", () => {
 
   it("shows action buttons when showActions is true", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Dialog
           open={true}
           onClose={mockOnClose}
@@ -136,7 +135,7 @@ describe("Dialog", () => {
         >
           <div>Test content</div>
         </Dialog>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("button", { name: "Confirm" })).toBeInTheDocument();
@@ -144,11 +143,11 @@ describe("Dialog", () => {
 
   it("does not show action buttons by default", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Dialog open={true} onClose={mockOnClose} title="Test">
           <div>Test content</div>
         </Dialog>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(
@@ -158,7 +157,7 @@ describe("Dialog", () => {
 
   it("calls onConfirm when confirm button is clicked", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Dialog
           open={true}
           onClose={mockOnClose}
@@ -167,7 +166,7 @@ describe("Dialog", () => {
         >
           <div>Test content</div>
         </Dialog>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     fireEvent.click(screen.getByText("Confirm"));
@@ -176,7 +175,7 @@ describe("Dialog", () => {
 
   it("calls onCancel when cancel button is clicked", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Dialog
           open={true}
           onClose={mockOnClose}
@@ -186,7 +185,7 @@ describe("Dialog", () => {
         >
           <div>Test content</div>
         </Dialog>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     fireEvent.click(screen.getByText("Cancel"));
@@ -195,7 +194,7 @@ describe("Dialog", () => {
 
   it("calls onClose when cancel is clicked and onCancel is not provided", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Dialog
           open={true}
           onClose={mockOnClose}
@@ -204,7 +203,7 @@ describe("Dialog", () => {
         >
           <div>Test content</div>
         </Dialog>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     fireEvent.click(screen.getByText("Cancel"));
@@ -213,7 +212,7 @@ describe("Dialog", () => {
 
   it("passes custom confirm and cancel text to action buttons", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Dialog
           open={true}
           onClose={mockOnClose}
@@ -224,7 +223,7 @@ describe("Dialog", () => {
         >
           <div>Test content</div>
         </Dialog>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByText("Save Changes")).toBeInTheDocument();
@@ -233,11 +232,11 @@ describe("Dialog", () => {
 
   it("applies dialog class name", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Dialog open={true} onClose={mockOnClose} title="Test">
           <div>Test content</div>
         </Dialog>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(document.querySelector(".nt-dialog")).toHaveClass("dialog");
@@ -245,7 +244,7 @@ describe("Dialog", () => {
 
   it("applies custom className", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Dialog
           open={true}
           onClose={mockOnClose}
@@ -254,7 +253,7 @@ describe("Dialog", () => {
         >
           <div>Test content</div>
         </Dialog>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(document.querySelector(".nt-dialog")).toHaveClass(
@@ -265,7 +264,7 @@ describe("Dialog", () => {
 
   it("applies fullWidth and maxWidth sizing classes", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Dialog
           open={true}
           onClose={mockOnClose}
@@ -275,7 +274,7 @@ describe("Dialog", () => {
         >
           <div>Test content</div>
         </Dialog>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const dialog = screen.getByRole("dialog");

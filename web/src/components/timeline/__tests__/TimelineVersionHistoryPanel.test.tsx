@@ -6,12 +6,11 @@
  * pre-restore document back), and the destructive delete confirm.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { EditorLocaleProvider } from "@nodetool-ai/editor-kit/locale";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import TimelineVersionHistoryPanel from "../../../editor_host/timeline/components/TimelineVersionHistoryPanel";
 import { createTimelineInstance, TimelineProvider } from "../../../editor_host/timeline/TimelineInstance";
 import {
@@ -71,11 +70,11 @@ const restoredSequence = {
 
 const renderPanel = (instance = createTimelineInstance()) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider instance={instance}>
         <TimelineVersionHistoryPanel sequenceId="t-1" />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {
@@ -114,13 +113,13 @@ describe("TimelineVersionHistoryPanel", () => {
       }
     });
     const panel = (language: string) => (
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <EditorLocaleProvider language={language} english={english} loadLocale={loadLocale}>
           <TimelineProvider instance={instance}>
             <TimelineVersionHistoryPanel sequenceId="t-1" />
           </TimelineProvider>
         </EditorLocaleProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const { rerender } = render(panel("en"));
     expect(screen.getByRole("button", { name: "Save version" })).toBeVisible();

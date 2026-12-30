@@ -9,10 +9,9 @@
  * - a new image reference replaces the layer's painted pixels.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, fireEvent, render } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import SketchEditor from "../SketchEditor";
 import { SketchProvider } from "../../stores/SketchInstance";
 import { useSketchSessionStore } from "../../stores/SketchSessionStore";
@@ -30,11 +29,11 @@ type Rgba = [number, number, number, number];
 
 function mountEditor(documentId: string) {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <SketchProvider>
         <SketchEditor documentId={documentId} />
       </SketchProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   act(() => {
     useSketchSessionStore.setState({ documentId });

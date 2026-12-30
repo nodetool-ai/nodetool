@@ -1,14 +1,13 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import fs from "node:fs";
 import path from "node:path";
 import React from "react";
 import { act, render, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ThemeProvider } from "@mui/material/styles";
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 import type { CanvasStageProps, ItemSpec, StageItem } from "@nodetool-ai/canvas-stage";
 import type { Shot } from "@nodetool-ai/protocol";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { registerWebCreativeCanvasHost } from "../../workspace/creativeCanvasHostBridge";
 import { CreativeCanvas } from "../CreativeCanvas";
 import {
@@ -135,11 +134,11 @@ const renderCanvas = (store: ReturnType<typeof createCreativeCanvasStore>) => {
   });
   return render(
     <QueryClientProvider client={testQueryClient}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CreativeCanvasStoreContext.Provider value={store}>
           <CreativeCanvas active />
         </CreativeCanvasStoreContext.Provider>
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 };

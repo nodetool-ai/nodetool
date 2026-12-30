@@ -1,6 +1,5 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import OpenRenderAsWorkflow from "../../../editor_host/storyboard/OpenRenderAsWorkflow";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 const mockCreate = jest
@@ -14,9 +13,9 @@ jest.mock("../../../contexts/WorkflowManagerContext", () => ({
 it("explains why a legacy take cannot be reproduced", () => {
   const notify = jest.spyOn(useNotificationStore.getState(), "addNotification");
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <OpenRenderAsWorkflow record={undefined} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   fireEvent.click(screen.getByRole("button"));
   expect(notify).toHaveBeenCalledWith(
@@ -27,7 +26,7 @@ it("explains why a legacy take cannot be reproduced", () => {
 
 it("creates a normal workflow from the recorded prompt", async () => {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <OpenRenderAsWorkflow
         record={{
           kind: "clip",
@@ -44,7 +43,7 @@ it("creates a normal workflow from the recorded prompt", async () => {
           }
         }}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   fireEvent.click(screen.getByRole("button"));
   await waitFor(() => expect(mockCreate).toHaveBeenCalled());

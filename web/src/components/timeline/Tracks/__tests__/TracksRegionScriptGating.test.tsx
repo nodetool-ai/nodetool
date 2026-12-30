@@ -4,22 +4,21 @@
  * flag off hides both without touching tracks/clips.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 import { WebTimelineTestProvider } from "../../../../test-utils/WebTimelineTestProvider";
-import mockTheme from "../../../../__mocks__/themeMock";
 import { TracksRegion } from "@nodetool-ai/timeline-editor/tracks";
 import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 
 const renderRegion = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <WebTimelineTestProvider>
         <TracksRegion heightPx={400} />
       </WebTimelineTestProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("TracksRegion script gating", () => {

@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import type { Asset } from "../../../stores/ApiTypes";
 import {
   AssetGridStoreProvider,
@@ -110,11 +109,11 @@ describe("revealClipMedia and SourceViewerPanel integration", () => {
     });
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <TimelineProvider instance={instance}>
           <SourceViewerPanel />
         </TimelineProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByText("Ocean Sunrise.mp4")).toBeInTheDocument();

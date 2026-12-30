@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import "@testing-library/jest-dom";
 import { render } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../__mocks__/themeMock";
 
 const mockUseQuery = jest.fn();
 
@@ -56,9 +55,9 @@ const ASSET_ID = "3b9f0c2e7d4a41c6a8e5f1d2c3b4a596";
 
 const renderMarkdown = (content: string) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ChatMarkdown content={content} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("ChatMarkdown document and file assets", () => {

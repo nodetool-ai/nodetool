@@ -1,12 +1,11 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { useState } from "react";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useStore } from "zustand";
-import { ThemeProvider } from "@mui/material/styles";
 import { applyAnyGameOps, applyGameOps3D, createNative3DGame, validateGame3D, type GameDocumentOp3D } from "@nodetool-ai/game-runtime";
 import { gameAuthoring, type GameDocument3D } from "@nodetool-ai/protocol";
 import { getGameDraftStore } from "../../../stores/game/GameDraftStore";
-import mockTheme from "../../../__mocks__/themeMock";
 import GameInspector3D from "../panels/inspector/GameInspector3D";
 
 it("registers named environment presets for the selected scene and applies the public operation", async () => {
@@ -16,11 +15,11 @@ it("registers named environment presets for the selected scene and applies the p
   initial.scenes.push(other);
   const received: GameDocumentOp3D[][] = [];
   let updated = initial;
-  render(<ThemeProvider theme={mockTheme}><GameInspector3D document={initial} sceneId={other.id}
+  render(<ThemeRoot><GameInspector3D document={initial} sceneId={other.id}
     onScript={() => undefined} onOperationError={(message) => { throw new Error(message); }} onOps={(ops) => {
       received.push(ops);
       updated = applyGameOps3D(initial, ops);
-    }} /></ThemeProvider>);
+    }} /></ThemeRoot>);
   const user = userEvent.setup();
   await user.click(screen.getByRole("combobox", { name: "Environment preset" }));
   await user.click(screen.getByRole("option", { name: "Night" }));
@@ -72,8 +71,8 @@ function Fixture({ onDocument, onOperations, entityId = "player-visual", music =
     setDocument(next);
     onDocument(next);
   };
-  return <ThemeProvider theme={mockTheme}><GameInspector3D document={document}
-    sceneId={document.entrySceneId} entityId={entityId ?? undefined} onOps={apply} onOperationError={(message) => { throw new Error(message); }} onScript={() => undefined} /></ThemeProvider>;
+  return <ThemeRoot><GameInspector3D document={document}
+    sceneId={document.entrySceneId} entityId={entityId ?? undefined} onOps={apply} onOperationError={(message) => { throw new Error(message); }} onScript={() => undefined} /></ThemeRoot>;
 }
 
 function CommandFixture({ entityId, nearLimit = false }: { entityId: string; nearLimit?: boolean }) {
@@ -94,13 +93,13 @@ function CommandFixture({ entityId, nearLimit = false }: { entityId: string; nea
   });
   const document = useStore(store, (state) => state.document);
   if (!document || document.schemaVersion !== 3) { throw new Error("Expected 3D inspector document"); }
-  return <ThemeProvider theme={mockTheme}>
+  return <ThemeRoot>
     <GameInspector3D document={document} sceneId={document.entrySceneId} entityId={entityId}
       onOps={(ops, label) => store.getState().apply(ops, label === undefined ? undefined : { label })}
       onOperationError={(message) => store.getState().reportOperationError(message)} onScript={() => undefined} />
     <button onClick={() => store.getState().undo()}>Undo command</button>
     <button onClick={() => store.getState().redo()}>Redo command</button>
-  </ThemeProvider>;
+  </ThemeRoot>;
 }
 
 it.each([{ entityId: "player", field: "Position x", value: "4", label: "Move Player" },

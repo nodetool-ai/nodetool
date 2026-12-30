@@ -2,10 +2,9 @@
  * Given a document bar, the run console hands it the save status, Run and
  * Test, and keeps only the "Running…" state and the output.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import JsScriptRunConsole from "../JsScriptRunConsole";
 import { createJsScriptInstance, JsScriptProvider } from "@nodetool-ai/jsscript-editor/store";
 import type { DocumentBarRender } from "../../../components/ui_primitives";
@@ -29,7 +28,7 @@ const bar: DocumentBarRender = ({ status, actions }) => (
 const renderConsole = (readOnly = false) =>
   render(
     <JsScriptProvider instance={instance}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
       <JsScriptRunConsole
         scriptId={SCRIPT_ID}
         readOnly={readOnly}
@@ -37,7 +36,7 @@ const renderConsole = (readOnly = false) =>
         onTest={jest.fn()}
         documentBar={bar}
       />
-    </ThemeProvider>
+    </ThemeRoot>
       </JsScriptProvider>
   );
 

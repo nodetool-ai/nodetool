@@ -1,11 +1,10 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { render } from "../../../../test-utils/renderTimeline";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { makeClip, makeTrack, type TimelineClip } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 import { DirectGenClipPanel } from "../../../../editor_host/timeline/components/Inspector/DirectGenClipPanel";
 
@@ -93,7 +92,7 @@ const clipById = (id: string) =>
 
 const renderPanel = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <QueryClientProvider
         client={
           new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -101,7 +100,7 @@ const renderPanel = () =>
       >
         <DirectGenClipPanel clipId="clip_gen" />
       </QueryClientProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

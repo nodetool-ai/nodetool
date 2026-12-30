@@ -7,6 +7,7 @@
  * force/detach procedures.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import {
   act,
   fireEvent,
@@ -15,11 +16,9 @@ import {
   waitFor
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { useDocumentDraftStore } from "../../../stores/DocumentDraftStore";
 import { CodePanel } from "../../../editor_host/timeline/components/CodePanel";
 import { TimelineProvider } from "../../../editor_host/timeline/TimelineInstance";
@@ -73,12 +72,12 @@ function renderPanel() {
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <TimelineProvider>
           <CodePanel />
           <SelectionProbe />
         </TimelineProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
   const track = makeTrack({ type: "video", name: "V1" });

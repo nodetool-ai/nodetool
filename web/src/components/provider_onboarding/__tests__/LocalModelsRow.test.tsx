@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { stub } from "../../../test-utils/doubles";
 import { useOllamaStatus } from "../../../serverState/useOllamaStatus";
 import LocalModelsRow from "../LocalModelsRow";
@@ -13,7 +12,7 @@ const show = (data: "connected" | "unreachable" | "unavailable") => {
   jest.mocked(useOllamaStatus).mockReturnValue(stub<ReturnType<typeof useOllamaStatus>>({
     data, isPending: false, isError: false, isFetching: false, refetch
   }));
-  return render(<ThemeProvider theme={mockTheme}><LocalModelsRow /></ThemeProvider>);
+  return render(<ThemeRoot><LocalModelsRow /></ThemeRoot>);
 };
 
 it("does not suggest installing Ollama when it is connected", () => {

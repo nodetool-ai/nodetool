@@ -32,7 +32,6 @@ import { TRPCProvider } from "../../trpc/Provider";
 import "../../styles/vars.css";
 import "../../styles/base.css";
 
-import ThemeNodetool from "../../components/themes/ThemeNodetool";
 import { TimelineProvider } from "../../editor_host/timeline/TimelineInstance";
 import { PreviewArea } from "@nodetool-ai/timeline-editor/preview";
 import { TracksRegion } from "@nodetool-ai/timeline-editor/tracks";
@@ -173,7 +172,7 @@ export function TimelineDemoPlayer({
   return (
     <MemoryRouter>
       <TRPCProvider>
-        <ThemeRoot theme={ThemeNodetool}>
+        <ThemeRoot>
           <div
             ref={rootRef}
             data-demo-player

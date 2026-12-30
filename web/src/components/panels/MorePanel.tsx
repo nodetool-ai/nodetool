@@ -48,26 +48,6 @@ const CATEGORY_KEY_BY_ID: Partial<Record<LeftPanelView, string>> = {
   skills: "skills"
 };
 
-const MORE_ROW_SX = {
-  minHeight: CONTROL.height.lg,
-  borderRadius: BORDER_RADIUS.sm,
-  gap: SPACING.md,
-  px: SPACING.md,
-  py: SPACING.xs,
-  color: "text.primary",
-  "& .MuiListItemIcon-root": {
-    minWidth: ICON_SIZE.lg,
-    color: "text.secondary",
-    "& svg": { fontSize: ICON_SIZE.md, "--nt-icon-size": `${ICON_SIZE.md}px` }
-  }
-} as const;
-
-const MORE_ROW_TEXT_SX = {
-  "& .MuiListItemText-primary": {
-    color: "text.primary"
-  }
-} as const;
-
 const MorePanelCategoryRow = ({
   category,
   onSelectView
@@ -82,8 +62,8 @@ const MorePanelCategoryRow = ({
       icon={category.icon}
       primary={category.label}
       secondary={category.description}
-      buttonSx={MORE_ROW_SX}
-      textSx={MORE_ROW_TEXT_SX}
+      buttonClassName="nt-more-row-btn"
+      textClassName="nt-more-row-text"
       onClick={handleClick}
     >
       <ChevronRightOutlinedIcon

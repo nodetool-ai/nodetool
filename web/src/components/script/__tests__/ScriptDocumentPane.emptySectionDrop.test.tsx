@@ -2,9 +2,8 @@
  * A line can be dragged into a section that has no lines yet. Drop targets
  * used to render only between existing rows, so an empty section took none.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 jest.mock("../../../trpc/client", () => ({
   trpc: {
@@ -36,9 +35,9 @@ describe("ScriptDocumentPane empty-section drop", () => {
       storyboardId: null
     });
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ScriptDocumentPane scriptId={SCRIPT_ID} readOnly={false} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     // No drop zone until a drag starts.

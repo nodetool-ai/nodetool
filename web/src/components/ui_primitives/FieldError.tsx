@@ -1,2 +1,2 @@
-export { FieldError } from "@nodetool-ai/ui-mui-compat";
-export type { FieldErrorProps } from "@nodetool-ai/ui-mui-compat";
+export { FieldError } from "@nodetool-ai/ui";
+export type { FieldErrorProps } from "@nodetool-ai/ui";

@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import ResourceChip from "../ResourceChip";
-import mockTheme from "../../../../__mocks__/themeMock";
 
 const openResource = jest.fn();
 
@@ -21,9 +20,9 @@ jest.mock("../../../../lib/chat/openResource", () => ({
 
 const renderChip = (uri: string, label: string) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ResourceChip uri={uri} label={label} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("ResourceChip", () => {

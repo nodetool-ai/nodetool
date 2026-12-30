@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, screen } from "@testing-library/react";
 import { render } from "../../../../test-utils/renderTimeline";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 import { ClipGroupPanel } from "@nodetool-ai/timeline-editor/inspector";
 
@@ -45,9 +44,9 @@ const clipById = (id: string) =>
 
 const renderPanel = (group: ReturnType<typeof seed>) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ClipGroupPanel clip={group} onUngroup={() => undefined} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

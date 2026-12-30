@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import type { CloudTransferResult } from "../../../window";
 import { TransferController } from "../../../lib/cloud/TransferController";
 import CloudTransferSheet from "../CloudTransferSheet";
@@ -88,9 +87,9 @@ const finished = {
 
 const renderSheet = (controller: TransferController, onClose = jest.fn()) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <CloudTransferSheet controller={controller} onClose={onClose} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("CloudTransferSheet", () => {

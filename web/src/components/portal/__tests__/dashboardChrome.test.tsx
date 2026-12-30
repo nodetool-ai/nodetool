@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React, { useRef } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { DashboardSearchBox, DashboardSectionHeader } from "../dashboardChrome";
 
 const renderBox = (
@@ -10,7 +9,7 @@ const renderBox = (
 ) => {
   const onChange = props.onChange ?? jest.fn();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <DashboardSearchBox
         value={props.value ?? ""}
         onChange={onChange}
@@ -18,7 +17,7 @@ const renderBox = (
         aria-label={props["aria-label"] ?? "Search"}
         kbd={props.kbd}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return { onChange };
 };
@@ -73,9 +72,9 @@ describe("DashboardSearchBox", () => {
       );
     };
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Harness />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     screen.getByText("focus").click();
     expect(screen.getByLabelText("Search")).toHaveFocus();
@@ -85,11 +84,11 @@ describe("DashboardSearchBox", () => {
 describe("DashboardSectionHeader", () => {
   it("renders the shared SectionHeader with a heading, count and actions", () => {
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DashboardSectionHeader title="Recipes" count="12">
           <button type="button">Browse all</button>
         </DashboardSectionHeader>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(
       screen.getByRole("heading", { level: 2, name: "Recipes" })

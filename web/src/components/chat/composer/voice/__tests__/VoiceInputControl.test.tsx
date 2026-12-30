@@ -1,12 +1,11 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { useRef } from "react";
 import "@testing-library/jest-dom";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 import { VoiceInputControl } from "../VoiceInputControl";
 import type { UseVoiceInputReturn, VoiceInputPhase } from "../useVoiceInput";
-import mockTheme from "../../../../../__mocks__/themeMock";
 
 const startRecording = jest.fn();
 const toggleRecording = jest.fn();
@@ -72,9 +71,9 @@ function Host({
 
 const renderControl = (props?: { disabled?: boolean; controlled?: boolean }) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <Host {...props} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("VoiceInputControl", () => {
@@ -141,9 +140,9 @@ describe("VoiceInputControl", () => {
 
     phase = "recording";
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Host />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     fireEvent.keyDown(window, {

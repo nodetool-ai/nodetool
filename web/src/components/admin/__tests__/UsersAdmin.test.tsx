@@ -1,10 +1,9 @@
 /**
  * @jest-environment jsdom
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import type { AdminUser } from "../../../serverState/useAdminUsers";
 
 const mockUseAdminUsers = jest.fn();
@@ -115,9 +114,9 @@ const loaded = (users: AdminUser[], total = users.length) => ({
 
 const renderUsers = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <UsersAdmin />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const rowFor = (name: string): HTMLElement => {

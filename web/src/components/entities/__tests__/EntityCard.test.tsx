@@ -1,10 +1,9 @@
 /**
  * @jest-environment jsdom
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import type { Entity } from "@nodetool-ai/protocol";
 
 // The image ladder eventually mounts AssetViewer (react-router `useNavigate`),
@@ -16,7 +15,7 @@ jest.mock("../../node/ImageRefPreview", () =>
 import EntityCard from "../EntityCard";
 
 const renderWithTheme = (ui: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
+  render(<ThemeRoot>{ui}</ThemeRoot>);
 
 const entity: Entity = {
   type: "entity",

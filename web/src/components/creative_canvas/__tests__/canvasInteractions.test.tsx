@@ -1,17 +1,16 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ThemeProvider } from "@mui/material/styles";
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import type { CanvasStageProps, StageSlotContext } from "@nodetool-ai/canvas-stage";
 import { absoluteRects } from "@nodetool-ai/canvas-core/layout";
 import type { Shot } from "@nodetool-ai/protocol";
 import { shortResourceId } from "@nodetool-ai/protocol";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { createCanvasAgentHandler } from "../canvasAgentBridge";
 import { boardRegion, captureBoard, tagAnchors } from "../canvasCapture";
 import { canvasNodeTypes, type CanvasNodeProps } from "../CanvasNodes";
@@ -185,11 +184,11 @@ const wrap = (
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CreativeCanvasStoreContext.Provider value={store}>
           {ui}
         </CreativeCanvasStoreContext.Provider>
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 };

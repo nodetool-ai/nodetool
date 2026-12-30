@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import mockTheme from "../../../__mocks__/themeMock";
 
 import { useOAuthConnection } from "../../../hooks/useOAuthConnection";
 
@@ -108,9 +107,9 @@ describe("APIKeysTabContent on a hosted deployment", () => {
     });
     render(
       <QueryClientProvider client={queryClient}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <APIKeysTabContent />
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     );
 
@@ -138,9 +137,9 @@ describe("APIKeysTabContent on a hosted deployment", () => {
     });
     render(
       <QueryClientProvider client={queryClient}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <APIKeysTabContent />
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     );
 
@@ -156,9 +155,9 @@ describe("APIKeysTabContent on a hosted deployment", () => {
     });
     render(
       <QueryClientProvider client={queryClient}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <APIKeysTabContent />
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     );
 
@@ -177,9 +176,9 @@ describe("APIKeysTabContent on a hosted deployment", () => {
     });
     render(
       <QueryClientProvider client={queryClient}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <APIKeysTabContent />
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     );
 
@@ -225,9 +224,9 @@ describe("APIKeysTabContent on a hosted deployment", () => {
     });
     const { container, rerender } = render(
       <QueryClientProvider client={queryClient}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <APIKeysTabContent />
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     );
 
@@ -248,9 +247,9 @@ describe("APIKeysTabContent on a hosted deployment", () => {
 
     rerender(
       <QueryClientProvider client={queryClient}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <APIKeysTabContent activeAnchor="default-models" />
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     );
     expect(defaultModelsButton).toHaveAttribute("aria-expanded", "true");
@@ -263,9 +262,9 @@ describe("APIKeysTabContent on a hosted deployment", () => {
     });
     const { rerender } = render(
       <QueryClientProvider client={queryClient}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <APIKeysTabContent searchTerm="default models" />
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     );
 
@@ -274,9 +273,9 @@ describe("APIKeysTabContent on a hosted deployment", () => {
 
     rerender(
       <QueryClientProvider client={queryClient}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <APIKeysTabContent searchTerm="custom" />
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     );
     expect(screen.queryByText("No providers found")).not.toBeInTheDocument();
@@ -297,9 +296,9 @@ describe("APIKeysTabContent on a hosted deployment", () => {
       });
       render(
         <QueryClientProvider client={queryClient}>
-          <ThemeProvider theme={mockTheme}>
+          <ThemeRoot>
             <APIKeysTabContent />
-          </ThemeProvider>
+          </ThemeRoot>
         </QueryClientProvider>
       );
 

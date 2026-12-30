@@ -6,12 +6,11 @@
  * brief keeps the creator here with what landed named (F10, F30).
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 import type { Asset } from "../../../../stores/ApiTypes";
 import { IdeaStep } from "../IdeaStep";
@@ -38,12 +37,12 @@ const asset = (id: string, name: string): Asset =>
 
 const renderStep = (onStartFromScript?: () => void) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <IdeaStep
         onStartBlank={jest.fn()}
         onStartFromScript={onStartFromScript}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {
@@ -230,9 +229,9 @@ describe("video IdeaStep", () => {
 
   it("takes no drop while the step is locked, as during Change flow (V10)", async () => {
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <IdeaStep onStartBlank={jest.fn()} readOnly />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const surface = container.firstElementChild as HTMLElement;
     drop(surface, [new File(["x"], "hull.mp4", { type: "video/mp4" })]);

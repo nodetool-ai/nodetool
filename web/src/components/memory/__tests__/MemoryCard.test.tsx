@@ -1,10 +1,9 @@
 /**
  * @jest-environment jsdom
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import MemoryCard, { type Memory } from "../MemoryCard";
 
 const memory = {
@@ -31,14 +30,14 @@ const escapeRegExp = (value: string) =>
 describe("MemoryCard actions", () => {
   const renderCard = () =>
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <MemoryCard
           memory={memory}
           onDelete={jest.fn()}
           deleteDisabled={false}
           onOpenThread={jest.fn()}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
   it("starts hidden and reveals on keyboard focus and on touch", () => {

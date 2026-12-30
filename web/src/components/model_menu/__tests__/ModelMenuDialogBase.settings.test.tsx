@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import mockTheme from "../../../__mocks__/themeMock";
 import ModelMenuDialogBase from "../shared/ModelMenuDialogBase";
 import { useLanguageModelMenuStore } from "../../../stores/ModelMenuStore";
 import { useProviders } from "../../../hooks/useProviders";
@@ -34,7 +33,7 @@ it("closes the picker when its Open Settings opens the Settings tab", () => {
   render(
     <QueryClientProvider client={new QueryClient()}>
       <MemoryRouter>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <ModelMenuDialogBase<LanguageModel>
             open
             onClose={onClose}
@@ -42,7 +41,7 @@ it("closes the picker when its Open Settings opens the Settings tab", () => {
             modelData={{ models: [], isLoading: false, error: null }}
             storeHook={useLanguageModelMenuStore}
           />
-        </ThemeProvider>
+        </ThemeRoot>
       </MemoryRouter>
     </QueryClientProvider>
   );

@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import "@testing-library/jest-dom";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import ChatThreadView from "./ChatThreadView";
-import mockTheme from "../../../__mocks__/themeMock";
 import { Message } from "../../../stores/ApiTypes";
 import useGlobalChatStore from "../../../stores/GlobalChatStore";
 import { mockMatchMedia } from "../../../test-utils/matchMedia";
@@ -120,7 +119,7 @@ global.IntersectionObserver = IntersectionObserver as any;
 mockMatchMedia(() => false);
 
 const renderWithTheme = (component: React.ReactElement) => {
-  return render(<ThemeProvider theme={mockTheme}>{component}</ThemeProvider>);
+  return render(<ThemeRoot>{component}</ThemeRoot>);
 };
 
 describe("ChatThreadView", () => {
@@ -215,13 +214,13 @@ describe("ChatThreadView", () => {
     );
 
     view.rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ChatThreadView
           {...defaultProps}
           messages={messages}
           status="streaming"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByTestId("message-3")).toHaveAttribute(
       "data-hide-actions",
@@ -243,9 +242,9 @@ describe("ChatThreadView", () => {
     );
     expect(mockScrollToIndex).not.toHaveBeenCalled();
     view.rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ChatThreadView {...defaultProps} focusMessage={focusMessage} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(mockScrollToIndex).toHaveBeenCalledWith(1, { align: "center" });
   });
@@ -318,7 +317,7 @@ describe("ChatThreadView", () => {
     expect(loadMessages).toHaveBeenCalledWith("history", "1");
     mockScrollToIndex.mockClear();
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ChatThreadView
           {...defaultProps}
           threadId="history"
@@ -327,7 +326,7 @@ describe("ChatThreadView", () => {
             ...mockMessages
           ]}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(host).toHaveAttribute("data-scroll-mode", "free-scrolling");
     expect(mockScrollToIndex).not.toHaveBeenCalled();
@@ -386,7 +385,7 @@ describe("ChatThreadView", () => {
     scrollHost.scrollTo = scrollTo;
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ChatThreadView
           {...defaultProps}
           status="streaming"
@@ -395,7 +394,7 @@ describe("ChatThreadView", () => {
             { ...mockMessages[1], content: "Hi there, streaming now" }
           ]}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(scrollTo).not.toHaveBeenCalled();
@@ -426,9 +425,9 @@ describe("ChatThreadView", () => {
     mockTotalSize = 500;
     realContent.getBoundingClientRect = () => ({ bottom: 500 }) as DOMRect;
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ChatThreadView {...defaultProps} status="streaming" progress={1} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(scrollHost.scrollTop).toBe(300);
@@ -463,13 +462,13 @@ describe("ChatThreadView", () => {
       }
     ];
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ChatThreadView
           {...defaultProps}
           messages={nextMessages}
           status="loading"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(scrollHost).toHaveAttribute(
@@ -526,13 +525,13 @@ describe("ChatThreadView", () => {
     ];
     // New user turn arrives while the request is in flight → anchoring mode.
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ChatThreadView
           {...defaultProps}
           messages={nextMessages}
           status="loading"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(scrollHost).toHaveAttribute(
       "data-scroll-mode",
@@ -544,7 +543,7 @@ describe("ChatThreadView", () => {
 
     // Response settles: stay anchored, do NOT snap the view to the bottom.
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ChatThreadView
           {...defaultProps}
           messages={[
@@ -559,7 +558,7 @@ describe("ChatThreadView", () => {
           ]}
           status="connected"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     // Regression: previously this switched to "following-end" and bottom-aligned
@@ -639,9 +638,9 @@ describe("ChatThreadView", () => {
     );
     expect(screen.getByTestId("progress")).toBeInTheDocument();
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ChatThreadView {...defaultProps} status="loading" progress={100} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.queryByTestId("progress")).toBeNull();
   });

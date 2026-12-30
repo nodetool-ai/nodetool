@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 jest.mock("../../../lib/websocket/GlobalWebSocketManager", () => ({
   globalWebSocketManager: {
@@ -46,13 +45,13 @@ const renderOverlay = (
   readOnly = false
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <StoryboardQueueOverlay
         boardId={BOARD}
         onReviewCompleted={onReviewCompleted}
         readOnly={readOnly}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("StoryboardQueueOverlay", () => {

@@ -1,3 +1,4 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { makeNodeStore, nodeStoreRenderers } from "../../../../test-utils/nodeStore";
 /**
  * Frontend tests for PainterBody.
@@ -7,8 +8,6 @@ import { makeNodeStore, nodeStoreRenderers } from "../../../../test-utils/nodeSt
  */
 import React from "react";
 import { screen, fireEvent, waitFor } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../__mocks__/themeMock";
 import PainterBody, { PAINTER_NODE_TYPE } from "../PainterBody";
 import { useUpstreamValue } from "../../../../hooks/nodes/useNodeIO";
 
@@ -76,7 +75,7 @@ HTMLCanvasElement.prototype.toDataURL = jest.fn(
 );
 
 const renderWithTheme = (component: React.ReactNode) =>
-  render(<ThemeProvider theme={mockTheme}>{component}</ThemeProvider>);
+  render(<ThemeRoot>{component}</ThemeRoot>);
 
 const makeTypeMeta = (type: string) =>
   ({ type, optional: false, type_args: [] });

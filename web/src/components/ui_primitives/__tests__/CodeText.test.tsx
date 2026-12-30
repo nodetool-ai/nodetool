@@ -1,13 +1,13 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
 import { Code } from "../Code";
 import { CodeBlock } from "../CodeBlock";
 import { LogView, logLevelColor } from "../LogView";
 
 const renderWithTheme = (ui: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
+  render(<ThemeRoot>{ui}</ThemeRoot>);
 
 describe("Code", () => {
   it("renders a code element", () => {
@@ -53,9 +53,9 @@ describe("LogView", () => {
     const { rerender } = renderWithTheme(<LogView lines={["a"]} />);
     expect(screen.queryByRole("button")).toBeNull();
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LogView lines={["a"]} copyable />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button")).toBeInTheDocument();
   });

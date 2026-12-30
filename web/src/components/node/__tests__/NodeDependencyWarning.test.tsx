@@ -1,6 +1,5 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import NodeDependencyWarning from "../NodeDependencyWarning";
 import useRuntimeStatusStore from "../../../stores/RuntimeStatusStore";
 import { installGlobal } from "../../../test-utils/doubles";
@@ -29,10 +28,10 @@ it("clears the warning on every node after installing from one", async () => {
   useRuntimeStatusStore.setState({ statuses: null, loaded: false });
 
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <NodeDependencyWarning requiredRuntimes={["yt-dlp"]} />
       <NodeDependencyWarning requiredRuntimes={["yt-dlp"]} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
   const buttons = await screen.findAllByRole("button", { name: /Install/ });

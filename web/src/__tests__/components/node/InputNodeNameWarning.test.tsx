@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import type { Node } from "@xyflow/react";
-import mockTheme from "../../../__mocks__/themeMock";
 import InputNodeNameWarning from "../../../components/node/InputNodeNameWarning";
 import { NodeProvider } from "../../../contexts/NodeContext";
 import type { NodeData } from "../../../stores/NodeData";
@@ -14,9 +13,9 @@ const renderWithTheme = (
 ) => {
   const store = createNodeStore(undefined, { nodes });
   return render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <NodeProvider createStore={() => store}>{component}</NodeProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 };
 

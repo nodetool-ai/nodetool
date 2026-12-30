@@ -3,13 +3,12 @@
  * values the renderer cannot use (gamma ≤ 0, gain < 0) and keep lift free.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { fireEvent, screen } from "@testing-library/react";
 import { render } from "../../../../test-utils/renderTimeline";
-import { ThemeProvider } from "@mui/material/styles";
 import type { ClipEffect, TimelineClip } from "@nodetool-ai/timeline";
 import { makeClip } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { ClipEffectsList, openPersistedFold } from "@nodetool-ai/timeline-editor/inspector";
 import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 
@@ -36,7 +35,7 @@ function renderList(): void {
     ...makeClip({ trackId: "t1", mediaType: "video", startMs: 0, durationMs: 1000 }),
     effects: [lgg]
   };
-  render(<ThemeProvider theme={mockTheme}><ClipEffectsList clip={clip} /></ThemeProvider>);
+  render(<ThemeRoot><ClipEffectsList clip={clip} /></ThemeRoot>);
   fireEvent.click(screen.getByRole("button", { name: "Lift / gamma / gain" }));
 }
 
@@ -82,7 +81,7 @@ describe("ClipEffectsList grain", () => {
       ...makeClip({ trackId: "t1", mediaType: "video", startMs: 0, durationMs: 1000 }),
       effects: [grain]
     };
-    render(<ThemeProvider theme={mockTheme}><ClipEffectsList clip={clip} /></ThemeProvider>);
+    render(<ThemeRoot><ClipEffectsList clip={clip} /></ThemeRoot>);
     fireEvent.click(screen.getByRole("button", { name: "Film grain" }));
 
     const roughness = screen.getByRole("slider", { name: "Roughness" });

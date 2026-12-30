@@ -6,15 +6,14 @@
  * (240 ticks, 24 px).
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 import { DEFAULT_MIDI_INSTRUMENT, lineSteps, makeTrack } from "@nodetool-ai/timeline";
 import type { MidiControllerLane, MidiNote, TimelineClip } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import {
   TimelineProvider,
   createTimelineInstance,
@@ -86,11 +85,11 @@ function seed(instance: TimelineInstance, tab: "pianoRoll" | "stepEditor" = "ste
 function setup(tab: "pianoRoll" | "stepEditor" = "stepEditor"): TimelineInstance {
   const instance = createTimelineInstance();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider instance={instance}>
         <PianoRollPanel />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   seed(instance, tab);
   return instance;

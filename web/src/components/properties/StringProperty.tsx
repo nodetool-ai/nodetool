@@ -180,10 +180,12 @@ const StringProperty = ({
               onMouseDown={(e) => {
                 e.stopPropagation();
               }}
-              onPointerDown={(e) => {
-                e.stopPropagation();
+              inputProps={{
+                tabIndex,
+                onPointerDown: (e) => {
+                  e.stopPropagation();
+                }
               }}
-              tabIndex={tabIndex}
               multiline
               minRows={compactRows ? 1 : 3}
               maxRows={compactRows ? 4 : 3}

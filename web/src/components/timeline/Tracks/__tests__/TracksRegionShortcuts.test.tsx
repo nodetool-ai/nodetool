@@ -8,14 +8,13 @@
  * `window` rather than a specific element. Store state is seeded AFTER render
  * so `getState()` routes to the mounted provider's instance (not the default).
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { describe, it, expect, jest, afterEach } from "@jest/globals";
 import { act, fireEvent, render } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 
 import { createTimelineInstance as createPortableInstance } from "@nodetool-ai/timeline-editor/instance";
 import { WebTimelineTestProvider } from "../../../../test-utils/WebTimelineTestProvider";
-import mockTheme from "../../../../__mocks__/themeMock";
 import { TracksRegion } from "@nodetool-ai/timeline-editor/tracks";
 import {
   createTimelineInstance,
@@ -43,11 +42,11 @@ jest.mock("../../../../lib/rest-fetch", () => ({
  *  mounted instance's stores. */
 const setup = () => {
   const result = render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <WebTimelineTestProvider>
         <TracksRegion heightPx={400} />
       </WebTimelineTestProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   act(() => {
     useTimelineStore.getState().reset();
@@ -368,14 +367,14 @@ it.each([
   destination.doc.setState({ tracks: [track], clips: [] });
 
   const tree = (firstActive: boolean) => (
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <WebTimelineTestProvider instance={source} active={firstActive}>
         <TracksRegion heightPx={400} />
       </WebTimelineTestProvider>
       <WebTimelineTestProvider instance={destination} active={!firstActive}>
         <TracksRegion heightPx={400} />
       </WebTimelineTestProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
   const { rerender } = render(tree(true));
@@ -396,14 +395,14 @@ it("routes editing shortcuts only to the active timeline", () => {
     instance.ui.getState().setSelection([clip.id]);
   }
   const tree = (firstActive: boolean) => (
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <WebTimelineTestProvider instance={hidden} active={firstActive}>
         <TracksRegion heightPx={400} />
       </WebTimelineTestProvider>
       <WebTimelineTestProvider instance={visible} active={!firstActive}>
         <TracksRegion heightPx={400} />
       </WebTimelineTestProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   const { rerender } = render(tree(false));
   act(() => fireEvent.keyDown(window, { key: "Delete" }));
@@ -428,7 +427,7 @@ it("Ctrl+Z undoes this editor's history when another instance is on top (F30)", 
     instance.doc.getState().patchClip(id, { opacity: 0.5 });
   }
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <WebTimelineTestProvider instance={editor}>
         <TracksRegion heightPx={400} />
       </WebTimelineTestProvider>
@@ -436,7 +435,7 @@ it("Ctrl+Z undoes this editor's history when another instance is on top (F30)", 
       <WebTimelineTestProvider instance={other}>
         <div />
       </WebTimelineTestProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   act(() => fireEvent.keyDown(window, { key: "z", ctrlKey: true }));
   expect(editor.doc.getState().clips[0].opacity).not.toBe(0.5);

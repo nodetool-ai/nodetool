@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const mcpStatus = jest.fn();
 const mcpConnection = jest.fn();
@@ -71,9 +70,9 @@ function renderMenu() {
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <MCPSettingsMenu />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 }

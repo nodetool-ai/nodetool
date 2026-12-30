@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import { ContextMenu } from "../ContextMenu";
 import { MENU_MIN_WIDTH } from "../menuStyles";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { MenuItemPrimitive } from "../index";
 import { asElement } from "../../../test-utils/doubles";
 
@@ -16,7 +15,7 @@ describe("ContextMenu", () => {
   });
   const renderWithTheme = (component: React.ReactElement) => {
     return render(
-      <ThemeProvider theme={mockTheme}>{component}</ThemeProvider>
+      <ThemeRoot>{component}</ThemeRoot>
     );
   };
 

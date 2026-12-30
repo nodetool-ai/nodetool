@@ -932,29 +932,23 @@ export const EntitiesStep = ({
                                     }
                                   }}
                                   className="nt-web-entities-step-c2ca19-sx-12"
-                                  slotProps={{
-                                    input: {
-                                      "aria-label": t(
-                                        "pass3_10.storyboard.entities.selectEntity",
-                                        {
-                                          name: entity.name,
-                                          kind: t(
-                                            `pass3_10.storyboard.entities.kinds.${entity.kind}`
-                                          )
-                                        }
-                                      )
-                                    }
+                                  inputProps={{
+                                    "aria-label": t(
+                                      "pass3_10.storyboard.entities.selectEntity",
+                                      {
+                                        name: entity.name,
+                                        kind: t(
+                                          `pass3_10.storyboard.entities.kinds.${entity.kind}`
+                                        )
+                                      }
+                                    )
                                   }}
                                   labelProps={{
-                                    sx: {
-                                      m: SPACING.none,
-                                      gap: SPACING.sm,
+                                    style: {
+                                      margin: 0,
+                                      gap: 6,
                                       alignItems: "flex-start",
-                                      minWidth: 0,
-                                      "& .MuiFormControlLabel-label": {
-                                        flex: 1,
-                                        minWidth: 0
-                                      }
+                                      minWidth: 0
                                     }
                                   }}
                                   label={

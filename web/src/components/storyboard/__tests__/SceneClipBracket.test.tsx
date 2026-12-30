@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { SceneClipBracket } from "../../../editor_host/storyboard/SceneClipBracket";
 import type { SceneClipBracketProps } from "../../../editor_host/storyboard/SceneClipBracket";
 
@@ -15,7 +14,7 @@ const renderBracket = (props: Partial<SceneClipBracketProps> = {}) => {
     onCellClick: jest.fn()
   };
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <div onClick={callbacks.onCellClick}>
         <SceneClipBracket
           groupId="c1"
@@ -36,7 +35,7 @@ const renderBracket = (props: Partial<SceneClipBracketProps> = {}) => {
           {...props}
         />
       </div>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return callbacks;
 };

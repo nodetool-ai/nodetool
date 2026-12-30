@@ -8,16 +8,15 @@
  * enqueues stills only.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type {
   ClipVersion,
   KeyframeVersion,
   RenderInputs,
   Shot
 } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const mockGenerateKeyframe = jest.fn().mockResolvedValue(undefined);
 const mockGenerateClip = jest.fn().mockResolvedValue(undefined);
@@ -96,9 +95,9 @@ const addShot = (id: string, index: number): void => {
 
 const renderBanner = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <BoardStaleBanner boardId={BOARD} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

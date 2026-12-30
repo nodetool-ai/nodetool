@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import FindInWorkflowDialog from "../FindInWorkflowDialog";
 
 jest.mock("../../../hooks/useFindInWorkflow", () => ({
@@ -24,9 +23,9 @@ jest.mock("../../../hooks/useFindInWorkflow", () => ({
 describe("FindInWorkflowDialog", () => {
   it("shows translated labels, not raw translation keys", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <FindInWorkflowDialog workflowId="wf" />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("textbox", { name: "Find nodes" })).toBeInTheDocument();
     expect(screen.getByText("Type to search nodes")).toBeInTheDocument();

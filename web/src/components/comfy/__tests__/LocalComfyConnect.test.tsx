@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ThemeProvider } from "@mui/material/styles";
 import "@testing-library/jest-dom";
-import mockTheme from "../../../__mocks__/themeMock";
 import useRemoteSettingsStore, { type SettingWithValue } from "../../../stores/RemoteSettingStore";
 import LocalComfyConnect from "../LocalComfyConnect";
 
@@ -40,9 +39,9 @@ function setup() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={client}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LocalComfyConnect />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
   return { saved };

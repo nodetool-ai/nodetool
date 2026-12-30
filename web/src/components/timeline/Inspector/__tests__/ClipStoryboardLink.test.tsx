@@ -2,11 +2,10 @@
  * The cut's half of the board ↔ cut link: a clip that came from a shot names
  * it and jumps back with that shot selected.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { TimelineClip } from "@nodetool-ai/timeline";
-import mockTheme from "../../../../__mocks__/themeMock";
 
 /** Board served over trpc, i.e. one that is not open in a tab. */
 jest.mock("../../../../trpc/client", () => ({
@@ -63,11 +62,11 @@ const clip = (overrides: Partial<TimelineClip> = {}): TimelineClip =>
 
 const renderLink = (c: TimelineClip) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <WebTimelineCrossEditorProvider>
         <ClipStoryboardLink clip={c} />
       </WebTimelineCrossEditorProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("ClipStoryboardLink", () => {

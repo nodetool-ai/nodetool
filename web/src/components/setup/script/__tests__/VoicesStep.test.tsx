@@ -3,10 +3,9 @@
  * the speaker's own first line, each speaker selects independently, and
  * samples stay explicit calls.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../__mocks__/themeMock";
 
 const rpcRequest = jest.fn();
 jest.mock("../../../../lib/websocket/rpcRequest", () => ({
@@ -145,9 +144,9 @@ const seed = (): void => {
 
 const renderStep = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <VoicesStep scriptId={SCRIPT_ID} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {
@@ -373,9 +372,9 @@ describe("VoicesStep", () => {
       voice: { provider: "elevenlabs", model: "eleven_v3", voice: "rachel" }
     });
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <VoicesStep scriptId={SCRIPT_ID} readOnly />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(
@@ -394,9 +393,9 @@ describe("VoicesStep", () => {
   it("still plays a sample already made in a view-mode tab (F14)", async () => {
     const user = userEvent.setup();
     const { unmount } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <VoicesStep scriptId={SCRIPT_ID} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     await user.click(
       screen.getByRole("button", { name: "Eleven v3 for Voice for Host" })
@@ -406,9 +405,9 @@ describe("VoicesStep", () => {
     unmount();
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <VoicesStep scriptId={SCRIPT_ID} readOnly />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const hear = screen.getByRole("button", { name: "Hear Rachel for Host" });
     expect(hear).toBeEnabled();

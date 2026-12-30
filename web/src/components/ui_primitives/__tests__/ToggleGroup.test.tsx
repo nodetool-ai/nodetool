@@ -1,14 +1,13 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import { ToggleGroup, ToggleOption } from "../ToggleGroup";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import userEvent from "@testing-library/user-event";
 
 describe("ToggleGroup", () => {
   const renderWithTheme = (component: React.ReactElement) => {
     return render(
-      <ThemeProvider theme={mockTheme}>{component}</ThemeProvider>
+      <ThemeRoot>{component}</ThemeRoot>
     );
   };
 
@@ -58,14 +57,14 @@ describe("ToggleGroup", () => {
     expect(screen.getByText("Compact")).toBeInTheDocument();
   });
 
-  it("applies callback sx props without dropping theme-dependent styles", () => {
+  it("applies custom style props without dropping group classes", () => {
     renderWithTheme(
       <ToggleGroup
         segmented
         exclusive
         value="all"
         aria-label="Kind filter"
-        sx={() => ({ width: "100%" })}
+        style={{ width: "100%" }}
       >
         <ToggleOption value="all">All</ToggleOption>
         <ToggleOption value="image">Images</ToggleOption>

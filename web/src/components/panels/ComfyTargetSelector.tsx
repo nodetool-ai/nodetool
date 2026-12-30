@@ -168,7 +168,7 @@ const TargetMenu: React.FC = () => {
         onClose={() => setAnchor(null)}
         anchorOrigin={{ vertical: "top", horizontal: "left" }}
         transformOrigin={{ vertical: "bottom", horizontal: "left" }}
-        paperSx={{ minWidth: 300 }}
+        slotProps={{ paper: { style: { minWidth: 300 } } }}
       >
         <MenuItemPrimitive
           label="Comfy Cloud"

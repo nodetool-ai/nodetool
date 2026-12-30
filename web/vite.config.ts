@@ -256,28 +256,6 @@ function suppressBenignDevProxyErrorsPlugin(): Plugin {
   };
 }
 
-// Scope Emotion's automatic JSX import source off F2/F3 editor packages so
-// dev Vite builds (which resolve `nodetool-dev` directly to `src/*.tsx`) use
-// standard `react/jsx-runtime` just like packed `tsc` builds.
-const F2_F3_EDITOR_JSX_RE =
-  /[\\/]packages[\\/](?:editor-kit|[^\\/]+-editor)[\\/]src[\\/].*\.[jt]sx(?:$|\?)/;
-
-function scopeEmotionJsxOffEditorsPlugin(): Plugin {
-  return {
-    name: "scope-emotion-jsx-off-editors",
-    enforce: "pre",
-    transform(code, id) {
-      if (!F2_F3_EDITOR_JSX_RE.test(id)) {
-        return null;
-      }
-      return {
-        code: `/** @jsxImportSource react */ ${code}`,
-        map: null
-      };
-    }
-  };
-}
-
 function perfPageIsolationPlugin(): Plugin {
   return {
     name: "perf-page-isolation",
@@ -362,16 +340,8 @@ export default defineConfig(async ({ mode }) => {
         "@trpc/react-query",
         "@trpc/server",
         "@tanstack/react-query",
-        // Pre-bundle React JSX runtimes (injected by scopeEmotionJsxOffEditorsPlugin
-        // on F1/F2/F3 packages) and ui-mui-compat's Emotion/MUI deps up front so
-        // Vite 8 never triggers a mid-session re-optimization that invalidates
-        // shared chunk hashes under dynamic imports (e.g. BaseNode.tsx).
         "react/jsx-runtime",
         "react/jsx-dev-runtime",
-        "@emotion/cache",
-        "@emotion/serialize",
-        "@emotion/utils",
-        "@mui/system",
       ],
       exclude: [
         "monaco-editor",
@@ -437,13 +407,7 @@ export default defineConfig(async ({ mode }) => {
       stubRuntimeMediaPlugin(),
       stubNodeProtocolPlugin(),
       stripExternalCssImportsPlugin(),
-      scopeEmotionJsxOffEditorsPlugin(),
-      react({
-        jsxImportSource: "@emotion/react",
-        babel: {
-          plugins: ["@emotion/babel-plugin"]
-        }
-      }),
+      react(),
       svgr()
     ],
     build: {
@@ -493,12 +457,6 @@ export default defineConfig(async ({ mode }) => {
                     )
                   )
                     return "vendor-react";
-                  if (
-                    /[\\/]node_modules[\\/](@mui[\\/]material|@mui[\\/]icons-material|@mui[\\/]system|@mui[\\/]base|@emotion[\\/]react|@emotion[\\/]styled|@emotion[\\/]cache|@emotion[\\/]serialize|@emotion[\\/]utils|@emotion[\\/]hash)[\\/]/.test(
-                      id
-                    )
-                  )
-                    return "vendor-mui";
                   // Workflow graph engine. Keep elkjs out: it is reached only
                   // through `autoLayout`'s dynamic import, and naming it into
                   // this boot-path bucket puts all 1.4 MB back on the entry.

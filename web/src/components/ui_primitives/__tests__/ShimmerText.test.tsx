@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { ShimmerText } from "../ShimmerText";
 import { queryElement } from "../../../test-utils/doubles";
 
@@ -19,7 +18,7 @@ const cssRuleBody = (css: string, selector: string): string => {
 };
 
 const renderWithTheme = (ui: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
+  render(<ThemeRoot>{ui}</ThemeRoot>);
 
 describe("ShimmerText", () => {
   it("renders its children as text", () => {

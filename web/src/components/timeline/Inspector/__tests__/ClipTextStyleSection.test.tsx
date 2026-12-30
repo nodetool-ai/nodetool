@@ -1,11 +1,10 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, screen } from "@testing-library/react";
 import { render } from "../../../../test-utils/renderTimeline";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import {
   getTimelineTemporal,
   useTimelineStore
@@ -51,7 +50,7 @@ describe("ClipTextStyleSection text content", () => {
   it("records one undo entry for a typing session", async () => {
     const user = userEvent.setup();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <QueryClientProvider
           client={
             new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -59,7 +58,7 @@ describe("ClipTextStyleSection text content", () => {
         >
           <StoreBoundSection />
         </QueryClientProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await user.type(screen.getByLabelText("Text content"), " there");

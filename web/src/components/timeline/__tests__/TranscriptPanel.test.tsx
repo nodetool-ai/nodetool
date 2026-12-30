@@ -9,13 +9,12 @@
  * Lexical-internal and verified live.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip } from "@nodetool-ai/timeline";
 import type { CaptionWord, TimelineClip } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { TimelineTranscriptProvider } from "../../../editor_host/timeline/TimelineTranscriptStore";
 import { TranscriptPanel } from "../../../editor_host/timeline/components/TranscriptPanel";
 import { TimelineProvider } from "../../../editor_host/timeline/TimelineInstance";
@@ -55,11 +54,11 @@ const pressKey = (target: Element | Document, key: string) => {
 
 const renderPanel = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider>
         <TimelineTranscriptProvider><TranscriptPanel /></TimelineTranscriptProvider>
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const seed = (clips: TimelineClip[], durationMs: number) =>

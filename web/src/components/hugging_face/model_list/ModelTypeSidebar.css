@@ -46,3 +46,22 @@
     margin-left: var(--nt-space-xs);
   }
 }
+
+@layer nt.editors {
+  .nt-model-type-row-btn {
+    padding: var(--nt-space-sm) var(--nt-space-lg);
+    min-width: 0;
+    gap: var(--nt-space-xs);
+  }
+
+  .nt-model-type-row-btn img {
+    filter: saturate(0);
+  }
+}
+
+@layer nt.editors {
+  .nt-model-type-row-text {
+    min-width: 0;
+    margin-block: 0;
+  }
+}

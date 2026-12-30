@@ -2,10 +2,9 @@
  * The delete confirmation states what happens to the project folder, which
  * depends on who made it, and shows the folder's path.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 interface DeleteResult {
   ok: true;
@@ -55,7 +54,7 @@ const MISSING_TEXT =
 async function openDeleteDialog(folder: Folder | null): Promise<HTMLElement> {
   const user = userEvent.setup();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ProjectLifecycleActions
         project={{
           id: "p1",
@@ -65,7 +64,7 @@ async function openDeleteDialog(folder: Folder | null): Promise<HTMLElement> {
           folder
         }}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   await user.click(screen.getByRole("button", { name: "Delete" }));
   return screen.findByRole("dialog");

@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import { DataTable } from "../DataTable";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import userEvent from "@testing-library/user-event";
 
 const columns = [
@@ -18,7 +17,7 @@ const rows = [
 describe("DataTable", () => {
   const renderWithTheme = (component: React.ReactElement) => {
     return render(
-      <ThemeProvider theme={mockTheme}>{component}</ThemeProvider>
+      <ThemeRoot>{component}</ThemeRoot>
     );
   };
 

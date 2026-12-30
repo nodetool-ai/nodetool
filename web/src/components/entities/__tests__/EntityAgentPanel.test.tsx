@@ -1,11 +1,10 @@
 /**
  * @jest-environment jsdom
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import type { ChatSource, UiDocumentRef } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 import type { AssistantStarterPrompt } from "../../chat/assistant/AssistantChatPanel";
 
 interface CapturedAssistantProps {
@@ -57,14 +56,14 @@ describe("EntityAgentPanel", () => {
     const beforeSend = jest.fn().mockResolvedValue(undefined);
     const host = document.createElement("div");
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <EntityAgentPanel
           entityId="entity-42"
           name="Marta"
           onBeforeSend={beforeSend}
           compactHeaderHost={host}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(capturedProps).not.toBeNull();

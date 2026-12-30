@@ -1,11 +1,10 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { CanvasToolbar } from "../CanvasToolbar";
 import {
   CreativeCanvasStoreContext,
@@ -91,11 +90,11 @@ describe("RecoverableCompletionsControl in CanvasToolbar (F17)", () => {
 
     render(
       <QueryClientProvider client={testQueryClient}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <CreativeCanvasStoreContext.Provider value={store}>
             <CanvasToolbar onAddImages={jest.fn()} onGenerateImage={jest.fn()} />
           </CreativeCanvasStoreContext.Provider>
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     );
 

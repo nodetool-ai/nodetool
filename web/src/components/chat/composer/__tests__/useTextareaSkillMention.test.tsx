@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React, { useRef, useState } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../__mocks__/themeMock";
 import { asTextArea } from "../../../../test-utils/doubles";
 
 import {
@@ -83,9 +82,9 @@ const Harness: React.FC = () => {
 
 const renderHarness = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <Harness />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("useTextareaSkillMention", () => {

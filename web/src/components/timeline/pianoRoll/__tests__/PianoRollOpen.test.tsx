@@ -6,15 +6,14 @@
  * through the real `TracksRegion` rather than by poking the UI store.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 import { DEFAULT_MIDI_INSTRUMENT, makeTrack } from "@nodetool-ai/timeline";
 import type { TimelineClip } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import {
   TimelineProvider,
   createTimelineInstance,
@@ -65,12 +64,12 @@ describe("opening the clip editor", () => {
     const user = userEvent.setup();
     const instance = createTimelineInstance();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <TimelineProvider instance={instance}>
           <TracksRegion heightPx={400} />
           <PianoRollPanel />
         </TimelineProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     seed(instance);
 

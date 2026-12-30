@@ -421,7 +421,7 @@ const UsersAdmin: React.FC = () => {
           rows={rows}
           rowKey="id"
           compact
-          containerSx={{ overflowX: "auto" }}
+          containerStyle={{ overflowX: "auto" }}
         />
         <FlexRow justify="space-between" align="center">
           <Caption>

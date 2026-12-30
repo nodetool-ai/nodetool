@@ -7,9 +7,9 @@
  * full-frame generation.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../../__mocks__/themeMock";
 
 import { ConnectedGeneratePopover } from "../editor-shell/ConnectedGeneratePopover";
@@ -70,13 +70,13 @@ function renderForm(open = true) {
   // the primitives style against; a bare createTheme lacks it.
   const theme = mockTheme;
   return render(
-    <ThemeProvider theme={theme}>
+    <ThemeRoot>
       <ConnectedGeneratePopover
         open={open}
         anchorEl={null}
         onClose={jest.fn()}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 }
 

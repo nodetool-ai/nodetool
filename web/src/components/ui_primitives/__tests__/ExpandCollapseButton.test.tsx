@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { ExpandCollapseButton } from "../ExpandCollapseButton";
-import mockTheme from "../../../__mocks__/themeMock";
 
 describe("ExpandCollapseButton", () => {
   const mockOnClick = jest.fn();
@@ -12,12 +11,12 @@ describe("ExpandCollapseButton", () => {
 
   it("renders with expand-more icon by default", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ExpandCollapseButton
           expanded={false}
           onClick={mockOnClick}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByTestId("ExpandMoreIcon")).toBeInTheDocument();
@@ -25,12 +24,12 @@ describe("ExpandCollapseButton", () => {
 
   it("calls onClick when clicked", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ExpandCollapseButton
           expanded={false}
           onClick={mockOnClick}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     fireEvent.click(screen.getByRole("button"));
@@ -39,12 +38,12 @@ describe("ExpandCollapseButton", () => {
 
   it("applies expanded class when expanded is true", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ExpandCollapseButton
           expanded={true}
           onClick={mockOnClick}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("button")).toHaveClass("expanded");
@@ -52,13 +51,13 @@ describe("ExpandCollapseButton", () => {
 
   it("renders chevron-right icon when collapsed and iconVariant is chevron", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ExpandCollapseButton
           expanded={false}
           iconVariant="chevron"
           onClick={mockOnClick}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByTestId("ChevronRightIcon")).toBeInTheDocument();
@@ -66,13 +65,13 @@ describe("ExpandCollapseButton", () => {
 
   it("renders expand-more icon when expanded and iconVariant is chevron", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ExpandCollapseButton
           expanded={true}
           iconVariant="chevron"
           onClick={mockOnClick}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByTestId("ExpandMoreIcon")).toBeInTheDocument();
@@ -80,12 +79,12 @@ describe("ExpandCollapseButton", () => {
 
   it("applies nodrag class by default", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ExpandCollapseButton
           expanded={false}
           onClick={mockOnClick}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("button")).toHaveClass("nodrag");
@@ -93,13 +92,13 @@ describe("ExpandCollapseButton", () => {
 
   it("is disabled when disabled prop is true", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ExpandCollapseButton
           expanded={false}
           onClick={mockOnClick}
           disabled={true}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("button")).toBeDisabled();

@@ -18,6 +18,7 @@ import {
 import { openPageTab } from "./openPageTab";
 import { useGuidedFlowStarters } from "./useGuidedFlowStarters";
 import useOnboardingStore from "../../stores/OnboardingStore";
+import "./OpenMenu.css";
 
 interface RootStarterCopy {
   labelKey: string;
@@ -364,28 +365,7 @@ const OpenMenu = ({ anchorEl, open, onClose }: OpenMenuProps) => {
       anchorOrigin={{ vertical: "bottom", horizontal: "left" }}
       transformOrigin={{ vertical: "top", horizontal: "left" }}
       maxHeight={menuMaxHeight(anchorEl)}
-      paperSx={{
-        width: SUBMENU_WIDTH,
-        maxWidth: SUBMENU_MAX_WIDTH,
-        borderRadius: BORDER_RADIUS.xl,
-        "& .MuiList-root": {
-          p: SPACING.sm
-        },
-        "& .menu-item-primitive": {
-          py: SPACING.sm,
-          px: SPACING.md,
-          mx: SPACING.none,
-          borderRadius: BORDER_RADIUS.md,
-          gap: SPACING.md
-        },
-        "& .open-menu-example-row": {
-          minHeight: CONTROL.height.xl
-        },
-        "& .MuiDivider-root": {
-          my: SPACING.sm,
-          mx: SPACING.xs
-        }
-      }}
+      paperClassName="nt-open-menu-paper"
       slotProps={{
         list: {
           ref: listRef

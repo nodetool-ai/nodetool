@@ -114,7 +114,7 @@ const IdeaStepInternal: React.FC<IdeaStepProps> = ({
   const importingRef = useRef(false);
   const [dragging, setDragging] = useState(false);
   const mediaInput = useRef<HTMLInputElement>(null);
-  const briefField = useRef<HTMLElement | null>(null);
+  const briefField = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const { data: examples } = useExampleStoryboards();
   // What the project composer was holding when the Video card was clicked
   // (F4). Shown so the creator can see it arrived rather than guessing.

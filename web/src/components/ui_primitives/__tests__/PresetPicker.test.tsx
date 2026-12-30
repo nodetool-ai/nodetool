@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React, { useState } from "react";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { PresetPicker } from "../PresetPicker";
 import { makePreset } from "../../../test-utils/presetFixtures";
 
@@ -22,7 +21,7 @@ const Harness: React.FC<{
 }> = ({ initial = [], spy, filter }) => {
   const [value, setValue] = useState<string[]>(initial);
   return (
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <PresetPicker
         presets={PRESETS}
         value={value}
@@ -32,7 +31,7 @@ const Harness: React.FC<{
           setValue(ids);
         }}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 };
 

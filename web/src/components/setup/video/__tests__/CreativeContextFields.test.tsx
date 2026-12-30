@@ -2,11 +2,10 @@
  * @jest-environment jsdom
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import CreativeContextFields from "../CreativeContextFields";
 
 jest.mock("../../../../hooks/useResolvedMediaUri");
@@ -19,9 +18,9 @@ describe("CreativeContextFields", () => {
     const user = userEvent.setup();
     const onChange = jest.fn();
     const { unmount } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CreativeContextFields value={undefined} onChange={onChange} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await user.click(screen.getByText("Creative context (optional)"));
@@ -42,9 +41,9 @@ describe("CreativeContextFields", () => {
     const user = userEvent.setup();
     const onChange = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CreativeContextFields value={undefined} onChange={onChange} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await user.click(screen.getByText("Creative context (optional)"));
@@ -60,13 +59,13 @@ describe("CreativeContextFields", () => {
     const user = userEvent.setup();
     const onValidationChange = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CreativeContextFields
           value={undefined}
           onChange={jest.fn()}
           onValidationChange={onValidationChange}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     await user.click(screen.getByText("Creative context (optional)"));
     fireEvent.change(screen.getByRole("textbox", { name: "Approved claims" }), {
@@ -84,13 +83,13 @@ describe("CreativeContextFields", () => {
     const user = userEvent.setup();
     const onValidationChange = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CreativeContextFields
           value={undefined}
           onChange={jest.fn()}
           onValidationChange={onValidationChange}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const title = screen.getByText("Creative context (optional)");
     await user.click(title);
@@ -116,7 +115,7 @@ describe("CreativeContextFields", () => {
     const user = userEvent.setup();
     const onChange = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CreativeContextFields
           readOnly
           value={{
@@ -126,7 +125,7 @@ describe("CreativeContextFields", () => {
           }}
           onChange={onChange}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const title = screen.getByText("Creative context (optional)");
     await user.click(title);

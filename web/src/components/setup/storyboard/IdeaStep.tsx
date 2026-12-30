@@ -100,7 +100,7 @@ const IdeaStepInternal: React.FC<IdeaStepProps> = ({
   const shotlist = useShotlistImport(boardId);
   const scriptInput = useRef<HTMLInputElement>(null);
   const shotlistInput = useRef<HTMLInputElement>(null);
-  const briefField = useRef<HTMLElement | null>(null);
+  const briefField = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const importing = script.importing || shotlist.importing;
   useEffect(() => {
     onImportingChange?.(importing);

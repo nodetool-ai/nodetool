@@ -2,11 +2,10 @@
  * The app bar holds only app-scope controls. Document controls (View/Edit and
  * the rest) live in each document's own bar.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import {
   useWorkspaceTabsStore,
   type WorkspaceTabType
@@ -99,9 +98,9 @@ describe("WorkspaceTabBar", () => {
     });
 
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <WorkspaceTabBar />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.queryByRole("button", { name: "View" })).toBeNull();
@@ -131,9 +130,9 @@ describe("WorkspaceTabBar", () => {
     });
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <WorkspaceTabBar />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const newTab = screen.getByRole("button", { name: "Open or create a tab" });
@@ -168,9 +167,9 @@ describe("WorkspaceTabBar", () => {
         activeProjectId: null
       });
       render(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <WorkspaceTabBar />
-        </ThemeProvider>
+        </ThemeRoot>
       );
       scrollIntoView.mockClear();
 
@@ -212,9 +211,9 @@ describe("WorkspaceTabBar", () => {
     });
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <WorkspaceTabBar />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByText("Vary Image")).toBeInTheDocument();
@@ -241,9 +240,9 @@ describe("WorkspaceTabBar", () => {
       });
 
       const { container } = render(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <WorkspaceTabBar />
-        </ThemeProvider>
+        </ThemeRoot>
       );
 
       expect(container.querySelectorAll(".mobile-row")).toHaveLength(1);
@@ -277,9 +276,9 @@ describe("WorkspaceTabBar", () => {
       });
 
       const { container } = render(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <WorkspaceTabBar />
-        </ThemeProvider>
+        </ThemeRoot>
       );
 
       expect(screen.getByText("Marta")).toBeInTheDocument();
@@ -295,9 +294,9 @@ describe("WorkspaceTabBar", () => {
       });
 
       render(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <WorkspaceTabBar />
-        </ThemeProvider>
+        </ThemeRoot>
       );
 
       expect(screen.getByText("Home")).toBeInTheDocument();

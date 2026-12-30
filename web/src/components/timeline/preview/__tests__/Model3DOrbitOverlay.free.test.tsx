@@ -8,10 +8,10 @@
  * pose.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { render } from "../../../../test-utils/renderTimeline";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import {
   DEFAULT_MODEL3D_STYLE,
   fovDegToFocalLengthMm,
@@ -27,7 +27,6 @@ import {
   type TimelineClip
 } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 import { useTimelinePlaybackStore } from "../../../../editor_host/timeline/TimelinePlaybackStore";
 import { keyFreeCameraPatch } from "@nodetool-ai/timeline-editor/inspector";
@@ -67,7 +66,7 @@ let previewed: (ClipModel3DCamera | null)[];
 
 const renderOverlay = (clip: TimelineClip) => {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <div data-testid="frame">
         <Model3DOrbitOverlay
           clip={clip}
@@ -75,7 +74,7 @@ const renderOverlay = (clip: TimelineClip) => {
           onPreviewCamera={(camera) => previewed.push(camera)}
         />
       </div>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return screen.getByTestId("frame");
 };

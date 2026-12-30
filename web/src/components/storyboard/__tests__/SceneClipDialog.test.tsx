@@ -3,13 +3,12 @@
  * render on its confirm button, and on confirm saves the scene clip on the
  * board and starts it on the run's first shot.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Entity, SceneClipDirection, Shot } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 
 let mockScript: unknown = undefined;
 jest.mock("../../../trpc/client", () => ({
@@ -125,7 +124,7 @@ const renderDialog = (
 ) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <SceneClipDialog
           boardId={BOARD}
           sceneShots={shots}
@@ -134,7 +133,7 @@ const renderDialog = (
           onClose={onClose}
           {...props}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 

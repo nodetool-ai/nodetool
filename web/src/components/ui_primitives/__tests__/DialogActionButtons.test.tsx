@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { DialogActionButtons } from "../DialogActionButtons";
-import mockTheme from "../../../__mocks__/themeMock";
 
 describe("DialogActionButtons", () => {
   const mockOnConfirm = jest.fn();
@@ -13,12 +12,12 @@ describe("DialogActionButtons", () => {
 
   it("renders confirm and cancel buttons with default text", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DialogActionButtons
           onConfirm={mockOnConfirm}
           onCancel={mockOnCancel}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByText("Confirm")).toBeInTheDocument();
@@ -27,14 +26,14 @@ describe("DialogActionButtons", () => {
 
   it("renders with custom button text", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DialogActionButtons
           onConfirm={mockOnConfirm}
           onCancel={mockOnCancel}
           confirmText="Save"
           cancelText="Discard"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByText("Save")).toBeInTheDocument();
@@ -43,12 +42,12 @@ describe("DialogActionButtons", () => {
 
   it("calls onConfirm when confirm button is clicked", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DialogActionButtons
           onConfirm={mockOnConfirm}
           onCancel={mockOnCancel}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     fireEvent.click(screen.getByText("Confirm"));
@@ -57,12 +56,12 @@ describe("DialogActionButtons", () => {
 
   it("calls onCancel when cancel button is clicked", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DialogActionButtons
           onConfirm={mockOnConfirm}
           onCancel={mockOnCancel}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     fireEvent.click(screen.getByText("Cancel"));
@@ -71,13 +70,13 @@ describe("DialogActionButtons", () => {
 
   it("shows the button spinner beside the confirm label when isLoading is true", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DialogActionButtons
           onConfirm={mockOnConfirm}
           onCancel={mockOnCancel}
           isLoading={true}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const confirm = screen.getByRole("button", { name: "Confirm" });
@@ -88,13 +87,13 @@ describe("DialogActionButtons", () => {
 
   it("disables buttons when isLoading is true", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DialogActionButtons
           onConfirm={mockOnConfirm}
           onCancel={mockOnCancel}
           isLoading={true}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const cancelButton = screen.getByText("Cancel");
@@ -103,13 +102,13 @@ describe("DialogActionButtons", () => {
 
   it("disables confirm button when confirmDisabled is true", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DialogActionButtons
           onConfirm={mockOnConfirm}
           onCancel={mockOnCancel}
           confirmDisabled={true}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const confirmButton = screen.getByText("Confirm");
@@ -118,14 +117,14 @@ describe("DialogActionButtons", () => {
 
   it("applies destructive styling when destructive prop is true", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DialogActionButtons
           onConfirm={mockOnConfirm}
           onCancel={mockOnCancel}
           destructive={true}
           confirmText="Delete"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const confirmButton = screen.getByText("Delete");

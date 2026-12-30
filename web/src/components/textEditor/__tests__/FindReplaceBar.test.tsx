@@ -1,10 +1,7 @@
-/** @jsxImportSource @emotion/react */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
-import type { Interpolation, Theme } from "@emotion/react";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import FindReplaceBar from "../FindReplaceBar";
-import mockTheme from "../../../__mocks__/themeMock";
 
 // Mock icons
 jest.mock("@nodetool-ai/ui/icons", () => ({
@@ -12,42 +9,6 @@ jest.mock("@nodetool-ai/ui/icons", () => ({
   KeyboardArrowUpIcon: () => <span data-testid="arrow-up-icon" />,
   KeyboardArrowDownIcon: () => <span data-testid="arrow-down-icon" />,
   FindReplaceIcon: () => <span data-testid="replace-icon" />
-}));
-
-// Mock MUI components to simplify testing
-jest.mock("@mui/material/Tooltip", () => ({
-  __esModule: true,
-  default: ({ children, title }: { children: React.ReactNode; title?: string }) => (
-    <div data-tooltip={title}>{children}</div>
-  )
-}));
-
-jest.mock("@mui/material/IconButton", () => ({
-  __esModule: true,
-  default: ({ children, disabled, onClick, className, ...rest }: React.ComponentProps<"button">) => (
-    <button
-      disabled={disabled}
-      onClick={onClick}
-      className={className}
-      data-testid="icon-button"
-      {...rest}
-    >
-      {children}
-    </button>
-  )
-}));
-
-jest.mock("@mui/material/Box", () => ({
-  __esModule: true,
-  default: ({
-    children,
-    className,
-    css
-  }: React.ComponentProps<"div"> & { css?: Interpolation<Theme> }) => (
-    <div className={className} css={css}>
-      {children}
-    </div>
-  )
 }));
 
 // Mock the button primitives and TextInput
@@ -167,9 +128,9 @@ describe("FindReplaceBar", () => {
     props: Partial<React.ComponentProps<typeof FindReplaceBar>> = {}
   ) => {
     return render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <FindReplaceBar {...defaultProps} {...props} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
   };
 
@@ -309,9 +270,9 @@ describe("FindReplaceBar", () => {
 
   it("handles missing optional callbacks gracefully", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <FindReplaceBar isVisible={true} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const searchInput = screen.getByPlaceholderText("Find");

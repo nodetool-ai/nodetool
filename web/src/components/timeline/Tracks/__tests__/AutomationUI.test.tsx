@@ -2,13 +2,12 @@
  * Show Automation: the toolbar toggle, the header row (disclosure, mode,
  * parameter), the curve on the main lane and the sub-lane headers.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { describe, it, expect, jest, beforeEach } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip, makeTrack, type AutomationLane } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import {
   TimelineProvider,
   createTimelineInstance,
@@ -64,9 +63,9 @@ const track = (instance: TimelineInstance) => instance.doc.getState().tracks[0];
 
 function wrap(instance: TimelineInstance, node: React.ReactNode) {
   return (
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider instance={instance}>{node}</TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 }
 

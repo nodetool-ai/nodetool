@@ -1,6 +1,5 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 jest.mock("../../../config/data_types", () => ({}));
 
@@ -21,9 +20,9 @@ const defaultProps = {
 describe("BoolProperty", () => {
   it("renders a switch and label", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <BoolProperty {...defaultProps} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("switch", { name: "Enabled" })).toBeInTheDocument();
     expect(screen.getByText("Enabled")).toBeInTheDocument();
@@ -32,9 +31,9 @@ describe("BoolProperty", () => {
   it("calls onChange when toggled", () => {
     const onChange = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <BoolProperty {...defaultProps} onChange={onChange} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     fireEvent.click(screen.getByRole("switch", { name: "Enabled" }));
     expect(onChange).toHaveBeenCalledWith(true);

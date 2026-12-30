@@ -3,11 +3,10 @@
  * failed, and retries exactly those shots.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { Shot } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const mockRetryFailedRequest = jest.fn().mockResolvedValue(undefined);
 
@@ -65,9 +64,9 @@ const setJobs = (jobs: ShotJobState[]): void => {
 
 const renderRetry = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <BoardRetryFailed boardId={BOARD} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {
@@ -142,9 +141,9 @@ describe("BoardRetryFailed", () => {
       }
     }));
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <BoardRetryFailed boardId={BOARD} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.queryByRole("button")).toBeNull();

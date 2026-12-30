@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import type { Edge, NodeProps } from "@xyflow/react";
-import mockTheme from "../../../../__mocks__/themeMock";
 import { makeNodeStore, nodeStoreRenderers } from "../../../../test-utils/nodeStore";
 import type { NodeStoreState } from "../../../../stores/NodeStore";
 import type { NodeData } from "../../../../stores/NodeData";
@@ -84,9 +83,9 @@ describe("PreviewNode", () => {
     const { render } = nodeStoreRenderers(store);
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <PreviewNode {...previewProps} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByText("Run to preview connected data")).toBeInTheDocument();
 

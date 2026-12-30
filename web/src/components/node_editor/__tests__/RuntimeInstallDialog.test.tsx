@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { installGlobal, removeGlobal } from "../../../test-utils/doubles";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import RuntimeInstallDialog from "../RuntimeInstallDialog";
-import mockTheme from "../../../__mocks__/themeMock";
 import type { MissingRuntime } from "../../../hooks/useWorkflowRuntimeCheck";
 
 const installRuntime = jest.fn();
@@ -45,14 +44,14 @@ const missing: MissingRuntime[] = [
 
 function renderDialog(overrides?: Partial<React.ComponentProps<typeof RuntimeInstallDialog>>) {
   return render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <RuntimeInstallDialog
         missing={missing}
         open
         onClose={jest.fn()}
         {...overrides}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 }
 

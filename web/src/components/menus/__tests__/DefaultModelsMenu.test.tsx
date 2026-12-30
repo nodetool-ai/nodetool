@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import DefaultModelsMenu from "../DefaultModelsMenu";
 import { useModelPreferencesStore } from "../../../stores/ModelPreferencesStore";
 
@@ -45,9 +44,9 @@ jest.mock("../../properties/VideoModelSelect", () =>
 
 const renderMenu = (props: React.ComponentProps<typeof DefaultModelsMenu> = {}) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <DefaultModelsMenu {...props} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("DefaultModelsMenu", () => {
@@ -122,9 +121,9 @@ describe("DefaultModelsMenu", () => {
     expect(useModelPreferencesStore.getState().defaults.language_model).toBeUndefined();
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DefaultModelsMenu showHeading={false} showDescription={false} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(
       screen.queryByText(/clear a default anytime to return to the app fallback/i)

@@ -16,7 +16,6 @@ const mockAsset = {
 };
 
 let mockActiveView = "library";
-jest.mock("@mui/material/styles", () => ({ useTheme: () => ({ vars: { palette: { text: { primary: "#fff" }, background: { default: "#000" } } }, shape: { borderRadius: 4 } }) }));
 jest.mock("../../stores/PanelStore", () => ({ usePanelStore: (selector: (state: unknown) => unknown) => selector({ panel: { activeView: mockActiveView } }) }));
 jest.mock("../../stores/AssetGridStore", () => ({
   useLibrarySelectedAsset: () => mockAsset

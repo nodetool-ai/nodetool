@@ -105,8 +105,10 @@ const PermissionSelector: React.FC<PermissionSelectorProps> = ({
         anchorOrigin={{ vertical: "top", horizontal: "left" }}
         transformOrigin={{ vertical: "bottom", horizontal: "left" }}
         minWidth={260}
-        paperSx={{ maxWidth: 320 }}
-        slotProps={{ list: { "aria-label": t("i18n-next22.chat.composer.permission.permissionMode") } }}
+        slotProps={{
+          paper: { style: { maxWidth: 320 } },
+          list: { "aria-label": t("i18n-next22.chat.composer.permission.permissionMode") }
+        }}
       >
         <li className="nt-menu-group-header" role="presentation">{t("i18n-next22.chat.composer.permission.permissionMode")}</li>
         {MODES.map((m) => {

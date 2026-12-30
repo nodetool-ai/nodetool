@@ -1,6 +1,5 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { MAX_X_LABELS, SpendOverTimeChart } from "../SpendOverTimeChart";
 import type { DayPoint } from "../costsData";
 
@@ -13,14 +12,14 @@ const daysEndingOct13 = (count: number): DayPoint[] =>
 
 const renderChart = (days: DayPoint[]) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <SpendOverTimeChart
         days={days}
         providers={[]}
         stackOrder={[]}
         rangeLabel="daily"
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("SpendOverTimeChart x axis", () => {

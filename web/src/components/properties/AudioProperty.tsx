@@ -57,7 +57,8 @@ const AudioProperty = (props: PropertyProps) => {
           <div className="controls-row">
             <NodeTextField
               className="sample-rate-input"
-              label="Hz"
+              aria-label="Hz"
+              placeholder="Hz"
               type="number"
               value={sampleRate}
               onChange={(e) => setSampleRate(Number(e.target.value))}

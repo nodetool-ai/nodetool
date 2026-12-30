@@ -1,1 +1,1 @@
-export { HighlightText } from "@nodetool-ai/ui-mui-compat";
+export { HighlightText } from "@nodetool-ai/ui";

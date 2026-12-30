@@ -5,10 +5,9 @@
  * stages mounts its step, `done` mounts the board, and a board saved before
  * the field existed has no stage at all and mounts the board too.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 let mockMobile = false;
 jest.mock("../WorkspaceDocumentBar", () => ({
@@ -207,9 +206,9 @@ const seedLegacyBoard = () => {
 
 const renderSurface = (mode: "edit" | "view" = "edit") =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <StoryboardWorkspaceLayout loadState="ready" retry={jest.fn()} refId={BOARD_ID} mode={mode} active tab={boardTab} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {
@@ -323,9 +322,9 @@ describe("StoryboardSurface setup stages", () => {
     expect(mockBoardMounts).toBe(1);
 
     const surface = (
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <StoryboardWorkspaceLayout loadState="ready" retry={jest.fn()} refId={BOARD_ID} mode="edit" active tab={boardTab} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     mockMobile = true;
     rerender(surface);

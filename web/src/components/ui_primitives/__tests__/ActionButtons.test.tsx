@@ -1,6 +1,6 @@
 import React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { CssVarsProvider, extendTheme } from "@mui/material/styles";
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { CopyButton } from "../CopyButton";
 import { CloseButton } from "../CloseButton";
 import { DeleteButton } from "../DeleteButton";
@@ -13,10 +13,8 @@ jest.mock("../../../hooks/browser/useClipboard", () => ({
   })
 }));
 
-const theme = extendTheme();
-
 const TestWrapper: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <CssVarsProvider theme={theme}>{children}</CssVarsProvider>
+  <ThemeRoot>{children}</ThemeRoot>
 );
 
 describe("CopyButton", () => {

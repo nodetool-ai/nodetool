@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import {
   FloatingToolbar,
   SaveState,
@@ -14,7 +13,7 @@ import {
 } from "../index";
 
 const renderWithTheme = (ui: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
+  render(<ThemeRoot>{ui}</ThemeRoot>);
 
 describe("Toolbar", () => {
   it("renders its children", () => {
@@ -79,21 +78,21 @@ describe("SaveState", () => {
     const { rerender } = renderWithTheme(<SaveState state="dirty" />);
     expect(screen.getByText("Unsaved changes")).toBeInTheDocument();
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <SaveState state="saving" />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByText("Saving…")).toBeInTheDocument();
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <SaveState state="saved" />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByText("Saved")).toBeInTheDocument();
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <SaveState state="error" />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByText("Save failed")).toBeInTheDocument();
   });

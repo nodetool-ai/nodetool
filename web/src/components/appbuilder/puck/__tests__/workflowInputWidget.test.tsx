@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { makeTestRuntime } from "../../__tests__/testRuntime";
 import { WorkflowInputWidget } from "../WorkflowInputWidget";
 import type { WorkflowInputIO } from "../../workflowIO";
@@ -34,11 +33,11 @@ const renderWidget = (binding: string, label?: string) => {
     }
   );
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <Wrapper>
         <WorkflowInputWidget id="in-prompt" binding={binding} label={label} />
       </Wrapper>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 };
 

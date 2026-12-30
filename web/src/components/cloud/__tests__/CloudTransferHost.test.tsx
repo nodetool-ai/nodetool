@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { MenuProvider } from "../../../providers/MenuProvider";
 import type { CloudAccountState, MenuEventData } from "../../../window";
 import CloudTransferHost from "../CloudTransferHost";
@@ -54,11 +53,11 @@ function installApi() {
 
 const renderHost = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <MenuProvider>
         <CloudTransferHost />
       </MenuProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 afterEach(() => {

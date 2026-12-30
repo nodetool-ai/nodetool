@@ -7,6 +7,7 @@
  * Regression: the empty-area path used to call addImportedClip directly, so
  * dropping a video to create a new track skipped audio extraction.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { stub } from "../../../../test-utils/doubles";
 import { describe, it, expect, beforeEach, jest } from "@jest/globals";
 import {
@@ -16,10 +17,8 @@ import {
   render,
   screen
 } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
 import { WebTimelineTestProvider } from "../../../../test-utils/WebTimelineTestProvider";
-import mockTheme from "../../../../__mocks__/themeMock";
 import { TracksRegion } from "@nodetool-ai/timeline-editor/tracks";
 import { TRACK_HEADER_WIDTH_VAR } from "@nodetool-ai/timeline-editor/tracks";
 import {
@@ -79,11 +78,11 @@ function dataTransferFor(asset: Asset): DataTransfer {
 
 const renderRegion = (instance?: TimelineInstance) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <WebTimelineTestProvider instance={instance}>
         <TracksRegion heightPx={400} />
       </WebTimelineTestProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("TracksRegion empty-area drop", () => {

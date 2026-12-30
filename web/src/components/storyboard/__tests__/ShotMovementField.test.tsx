@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React, { useState } from "react";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { ShotMovementField } from "../../../editor_host/storyboard/ShotMovementField";
 import { draftFromShot, type ShotDraft } from "@nodetool-ai/storyboard-editor/shotDraft";
 
@@ -28,7 +27,7 @@ const Harness: React.FC<{
 }> = ({ initial, videoModelId }) => {
   const [draft, setDraft] = useState(initial);
   return (
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ShotMovementField
         label="Camera movement"
         draft={draft}
@@ -39,7 +38,7 @@ const Harness: React.FC<{
         videoModelId={videoModelId}
         renderMode="keyframe"
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 };
 

@@ -21,3 +21,23 @@
     padding-inline: var(--nt-space-xl);
   }
 }
+
+@layer nt.editors {
+  .nt-more-row-btn {
+    min-height: var(--nt-control-height-lg);
+    border-radius: var(--nt-radius-sm);
+    gap: var(--nt-space-md);
+    padding: var(--nt-space-xs) var(--nt-space-md);
+    color: var(--nt-color-text);
+  }
+
+  .nt-more-row-btn .nt-list-item-icon {
+    min-width: var(--nt-icon-size-lg);
+    color: var(--nt-color-text-secondary);
+    --nt-icon-size: var(--nt-icon-size-md);
+  }
+
+  .nt-more-row-text {
+    color: var(--nt-color-text);
+  }
+}

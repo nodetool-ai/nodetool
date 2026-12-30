@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import type { Asset } from "../../../stores/ApiTypes";
 import { useAssetGridStore } from "../../../stores/AssetGridStore";
 import { useSettingsStore } from "../../../stores/SettingsStore";
@@ -215,9 +214,9 @@ describe("AssetGrid project initialization", () => {
 
     const view = render(
       <QueryClientProvider client={queryClient}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <AssetGrid />
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     );
 
@@ -252,9 +251,9 @@ describe("AssetGrid project initialization", () => {
     });
     view.rerender(
       <QueryClientProvider client={queryClient}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <AssetGrid />
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     );
 

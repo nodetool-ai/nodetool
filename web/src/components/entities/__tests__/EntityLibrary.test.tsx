@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 import type { Entity } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 import EntityLibrary from "../EntityLibrary";
 import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
 import { useAuth } from "../../../stores/useAuth";
@@ -62,9 +61,9 @@ jest.mock("../../setup/entity/EntitySetupHost", () => ({
 
 const renderLibrary = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <EntityLibrary />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const draft = {
@@ -98,9 +97,9 @@ describe("EntityLibrary", () => {
   it("opens the guided flow from its primary create action", async () => {
     const user = userEvent.setup();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <EntityLibrary />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await user.click(screen.getAllByRole("button", { name: "Add reference" })[0]);

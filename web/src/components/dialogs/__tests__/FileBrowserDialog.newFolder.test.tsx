@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { asMock } from "../../../test-utils/doubles";
 import { trpcClient } from "../../../trpc/client";
 import FileBrowserDialog from "../FileBrowserDialog";
@@ -12,7 +11,7 @@ const createFolderMutate = asMock(trpcClient.files.createFolder.mutate);
 
 function renderDialog(onConfirm = jest.fn()) {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <FileBrowserDialog
         open
         onClose={jest.fn()}
@@ -21,7 +20,7 @@ function renderDialog(onConfirm = jest.fn()) {
         initialPath="/home/me"
         selectionMode="directory"
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return onConfirm;
 }

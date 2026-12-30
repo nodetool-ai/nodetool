@@ -1,6 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 const mockUseMediaQuery = jest.fn(() => false);
 jest.mock("../../../hooks/useMediaQuery", () => ({
@@ -9,7 +9,6 @@ jest.mock("../../../hooks/useMediaQuery", () => ({
   useMediaQuery: () => mockUseMediaQuery()
 }));
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
 import { useAuth } from "../../../stores/useAuth";
 import DocumentsPage from "../DocumentsPage";
@@ -245,9 +244,9 @@ const CANVAS_ASSETS: MockAsset[] = [
 
 const renderPage = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <DocumentsPage />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("DocumentsPage", () => {

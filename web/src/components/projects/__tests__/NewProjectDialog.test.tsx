@@ -3,11 +3,10 @@
  * talking to a server that allows host folders, and opens the folder the
  * picker returns as a project.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 
 let electron = true;
 let canManage = true;
@@ -44,9 +43,9 @@ const onClose = jest.fn();
 
 const renderDialog = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <NewProjectDialog open onClose={onClose} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

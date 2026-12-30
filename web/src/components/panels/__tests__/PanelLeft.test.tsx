@@ -1,11 +1,10 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 import PanelLeft from "../PanelLeft";
-import mockTheme from "../../../__mocks__/themeMock";
 import type { Asset } from "../../../stores/ApiTypes";
 import { usePanelStore } from "../../../stores/PanelStore";
 import {
@@ -234,9 +233,9 @@ const renderPanel = (queryClient?: QueryClient) => {
     });
   return render(
     <QueryClientProvider client={client}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <PanelLeft />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 };
@@ -430,9 +429,9 @@ describe("PanelLeft desktop rail", () => {
     mockActiveTabId = "workflow:wf-2";
     view.rerender(
       <QueryClientProvider client={queryClient}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <PanelLeft />
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     );
     expect(screen.getByText("project-a-photo.png")).toBeInTheDocument();

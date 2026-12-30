@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import "@testing-library/jest-dom/jest-globals";
 import { describe, expect, it } from "@jest/globals";
 import { render } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { DockDropOverlay, dockZoneAt, type DockZone } from "../DockDropOverlay";
 
 const RECT = { left: 100, top: 50, width: 200, height: 100 };
@@ -32,15 +31,15 @@ describe("dockZoneAt", () => {
 
 describe("DockDropOverlay", () => {
   it("renders the preview for a zone and nothing without one", () => {
-    const { container, rerender } = render(<ThemeProvider theme={mockTheme}><DockDropOverlay zone="left" /></ThemeProvider>);
+    const { container, rerender } = render(<ThemeRoot><DockDropOverlay zone="left" /></ThemeRoot>);
     expect(container.querySelector("[data-dock-drop-zone='left']")).toBeInTheDocument();
-    rerender(<ThemeProvider theme={mockTheme}><DockDropOverlay zone={null} /></ThemeProvider>);
+    rerender(<ThemeRoot><DockDropOverlay zone={null} /></ThemeRoot>);
     expect(container.querySelector("[data-dock-drop-zone]")).not.toBeInTheDocument();
   });
 
   it("forwards its ref", () => {
     const ref = React.createRef<HTMLDivElement>();
-    render(<ThemeProvider theme={mockTheme}><DockDropOverlay ref={ref} zone="center" /></ThemeProvider>);
+    render(<ThemeRoot><DockDropOverlay ref={ref} zone="center" /></ThemeRoot>);
     expect(ref.current).toBeInstanceOf(HTMLDivElement);
   });
 });

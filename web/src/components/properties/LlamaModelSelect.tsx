@@ -96,9 +96,13 @@ const LlamaModelSelect = ({ onChange, value }: LlamaModelSelectProps) => {
         anchorEl={anchorEl}
         open={open}
         onClose={handleClose}
-        paperSx={{
-          minWidth: 280,
-          maxHeight: 400
+        slotProps={{
+          paper: {
+            style: {
+              minWidth: 280,
+              maxHeight: 400
+            }
+          }
         }}
         anchorOrigin={{
           vertical: "top",

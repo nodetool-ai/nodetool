@@ -1,11 +1,10 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
 import { NumberField } from "../NumberField";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const renderField = (ui: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
+  render(<ThemeRoot>{ui}</ThemeRoot>);
 
 // jsdom has no PointerEvent: fireEvent would drop pointerId.
 if (!window.PointerEvent) {

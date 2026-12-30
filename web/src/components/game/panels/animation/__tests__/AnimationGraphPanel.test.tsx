@@ -1,12 +1,11 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import type { ComponentType, MouseEvent, ReactNode } from "react";
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { GameAnimationGraph3D, GameDocument3D, GameEntityState3D, GameInspection3D } from "@nodetool-ai/protocol";
 import { applyGameOps3D, createNative3DGame, validateGame3D, type GameDocumentOp3D } from "@nodetool-ai/game-runtime";
 
 import { getGameDraftStore } from "../../../../../stores/game/GameDraftStore";
-import mockTheme from "../../../../../__mocks__/themeMock";
 import AnimationGraphPanel from "../AnimationGraphPanel";
 
 interface MockFlowNode { id: string; type: string; data: Record<string, unknown>; selected?: boolean }
@@ -71,14 +70,14 @@ function inspection(tick: number, state: string, previousState?: string): Pick<G
 }
 
 function renderPanel(document: GameDocument3D, live: Pick<GameInspection3D, "tick" | "entities"> | null, onOps = jest.fn()) {
-  const view = render(<ThemeProvider theme={mockTheme}>
+  const view = render(<ThemeRoot>
     <AnimationGraphPanel document={document} diagnostics={validateGame3D(document).diagnostics} sceneId={document.entrySceneId}
       selectedEntityId="player-visual" inspection={live} onOps={onOps} />
-  </ThemeProvider>);
-  const rerender = (next: GameDocument3D, nextLive: Pick<GameInspection3D, "tick" | "entities"> | null): void => view.rerender(<ThemeProvider theme={mockTheme}>
+  </ThemeRoot>);
+  const rerender = (next: GameDocument3D, nextLive: Pick<GameInspection3D, "tick" | "entities"> | null): void => view.rerender(<ThemeRoot>
     <AnimationGraphPanel document={next} diagnostics={validateGame3D(next).diagnostics} sceneId={next.entrySceneId}
       selectedEntityId="player-visual" inspection={nextLive} onOps={onOps} />
-  </ThemeProvider>);
+  </ThemeRoot>);
   return { onOps, rerender };
 }
 

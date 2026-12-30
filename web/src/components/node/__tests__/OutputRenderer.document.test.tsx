@@ -1,12 +1,10 @@
-/** @jsxImportSource @emotion/react */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import type { Asset } from "../../../stores/ApiTypes";
 import { stub } from "../../../test-utils/doubles";
 
@@ -64,9 +62,9 @@ const renderOutput = (
     });
   const body = (
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <OutputRenderer value={value} showTextActions={false} />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
   return render(

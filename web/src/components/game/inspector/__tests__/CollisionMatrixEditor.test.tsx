@@ -1,11 +1,10 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { useState } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { gameDocument3D, type GameDocument3D } from "@nodetool-ai/protocol";
 import { applyGameOps3D, collisionLayerBits3D, type GameDocumentOp3D } from "@nodetool-ai/game-runtime";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import GameInspector3D from "../../panels/inspector/GameInspector3D";
 import { removeCollisionLayer3D, setCollisionPair } from "../editors/CollisionMatrixEditor";
 
@@ -21,8 +20,8 @@ const initial = gameDocument3D.parse({ schemaVersion: 3, engineVersion: "2", dim
 
 function Fixture({ entityId, received }: { entityId?: string; received: GameDocumentOp3D[][] }) {
   const [document, setDocument] = useState<GameDocument3D>(initial);
-  return <ThemeProvider theme={mockTheme}><GameInspector3D document={document} sceneId="scene" entityId={entityId} onOperationError={(message) => { throw new Error(message); }}
-    onScript={() => undefined} onOps={(ops) => { received.push(ops); setDocument(applyGameOps3D(document, ops)); }} /></ThemeProvider>;
+  return <ThemeRoot><GameInspector3D document={document} sceneId="scene" entityId={entityId} onOperationError={(message) => { throw new Error(message); }}
+    onScript={() => undefined} onOps={(ops) => { received.push(ops); setDocument(applyGameOps3D(document, ops)); }} /></ThemeRoot>;
 }
 
 function latest(received: GameDocumentOp3D[][]): GameDocument3D {

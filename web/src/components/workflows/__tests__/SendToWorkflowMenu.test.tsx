@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import type { WorkflowMediaItem } from "../../../hooks/handlers/useGenerationToCanvas";
 
 interface FakeNode {
@@ -95,9 +94,9 @@ const take: WorkflowMediaItem = { type: "audio", asset_id: "take-1" };
 
 const renderButton = (items: WorkflowMediaItem[]) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <SendToWorkflowButton items={items} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const openMenu = async (): Promise<void> => {
@@ -216,11 +215,11 @@ describe("SendToWorkflowButton", () => {
 
   it("renders nothing in the Studio shell", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <StudioProvider>
           <SendToWorkflowButton items={[still]} />
         </StudioProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.queryByRole("button", { name: "Send to workflow" })).toBeNull();
   });

@@ -11,10 +11,9 @@
  * read the pixels back.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import SketchEditor from "../SketchEditor";
 import { SketchProvider } from "../../stores/SketchInstance";
 import { useSketchSessionStore } from "../../stores/SketchSessionStore";
@@ -31,11 +30,11 @@ const DOC_ID = "sketch-agent-layer-ops-doc";
 
 function mountEditor() {
   const view = render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <SketchProvider>
         <SketchEditor documentId={DOC_ID} />
       </SketchProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   act(() => {
     useSketchSessionStore.setState({ documentId: DOC_ID });

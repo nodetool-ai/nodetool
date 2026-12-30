@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import FavoriteStar from "../FavoriteStar";
 import DefaultModelPin from "../DefaultModelPin";
 
@@ -44,9 +43,9 @@ const wrapperClass = (container: HTMLElement, selector: string): string => {
 describe("model picker row actions on touch", () => {
   it("keeps the favorite star visible unless the device can hover", () => {
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <FavoriteStar provider="openai" id="gpt-4o" />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const cls = wrapperClass(container, ".favorite-star");
     expect(cls).toBeTruthy();
@@ -55,9 +54,9 @@ describe("model picker row actions on touch", () => {
 
   it("keeps the default pin visible unless the device can hover", () => {
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DefaultModelPin modelType="language_model" provider="openai" id="gpt-4o" />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const cls = wrapperClass(container, ".default-pin");
     expect(cls).toBeTruthy();

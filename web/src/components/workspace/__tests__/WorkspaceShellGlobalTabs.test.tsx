@@ -51,22 +51,6 @@ jest.mock("../../../hooks/useMediaQuery", () => ({
   default: () => false,
   useMediaQuery: () => false
 }));
-jest.mock("@mui/material/styles", () => ({
-  ...jest.requireActual("@mui/material/styles"),
-  useTheme: () => ({
-    breakpoints: { down: () => "@media(max-width: 600px)" },
-    shape: { borderRadius: 8 },
-    spacing: (factor: number) => `${factor * 8}px`,
-    vars: {
-      palette: {
-        action: { hover: "#f5f5f5" },
-        c_app_header: "#ffffff",
-        divider: "#dddddd",
-        text: { primary: "#111111" }
-      }
-    }
-  })
-}));
 
 // The real spinner styles itself from theme fields the mocked theme lacks.
 jest.mock("../../ui_primitives", () => ({

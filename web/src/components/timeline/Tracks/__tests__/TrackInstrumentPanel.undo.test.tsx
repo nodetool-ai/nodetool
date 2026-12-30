@@ -2,13 +2,12 @@
  * A knob drag in the instrument panel is one gesture, so it must be one undo
  * entry — not one per pointermove.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { describe, it, expect, jest, beforeEach } from "@jest/globals";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { render } from "../../../../test-utils/renderTimeline";
-import { ThemeProvider } from "@mui/material/styles";
 import { findInstrumentPreset } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import {
   getTimelineTemporal,
   useTimelineStore
@@ -64,9 +63,9 @@ describe("TrackInstrumentPanel knob undo", () => {
     });
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <TrackInstrumentPanel trackId={trackId} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const drive = screen.getByRole("slider", { name: "Drive" });

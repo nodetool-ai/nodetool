@@ -1,1 +1,1 @@
-export { OverlayLayerProvider, useOverlayLayer } from "@nodetool-ai/ui-mui-compat";
+export { OverlayLayerProvider, useOverlayLayer } from "@nodetool-ai/ui";

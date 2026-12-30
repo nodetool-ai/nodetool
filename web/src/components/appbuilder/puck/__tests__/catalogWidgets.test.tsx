@@ -3,13 +3,12 @@
  * bound value (Alert, List, Key/Value, Stat, Download), the multi-option
  * inputs, and the layout widgets that hold slots.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { AppInstanceState } from "@nodetool-ai/app-runtime";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { makeTestRuntime, INPUT_KEY, OUTPUT_KEY } from "../../__tests__/testRuntime";
 import {
   AccordionWidget,
@@ -39,9 +38,9 @@ const renderWidget = (
   return {
     ...runtime,
     ...render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Wrapper>{element}</Wrapper>
-      </ThemeProvider>
+      </ThemeRoot>
     )
   };
 };

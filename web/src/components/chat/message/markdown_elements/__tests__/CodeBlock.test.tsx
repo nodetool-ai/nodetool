@@ -1,11 +1,10 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render as rtlRender, RenderResult } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../../__mocks__/themeMock";
 import { CodeBlock } from "../CodeBlock";
 
 const render = (ui: React.ReactElement): RenderResult =>
-  rtlRender(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
+  rtlRender(<ThemeRoot>{ui}</ThemeRoot>);
 
 describe("CodeBlock", () => {
   it("renders Prism token spans for a known language", () => {

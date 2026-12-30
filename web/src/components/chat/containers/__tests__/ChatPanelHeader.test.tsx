@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { MemoryRouter } from "react-router-dom";
-import mockTheme from "../../../../__mocks__/themeMock";
 import ChatPanelHeader from "../ChatPanelHeader";
 import useGlobalChatStore from "../../../../stores/GlobalChatStore";
 import { useNotificationStore } from "../../../../stores/NotificationStore";
@@ -24,14 +23,14 @@ const renderHeader = (props: Partial<React.ComponentProps<typeof ChatPanelHeader
   const onSelectThread = jest.fn();
   render(
     <MemoryRouter initialEntries={["/workspace"]}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ChatPanelHeader
           onNewChat={onNewChat}
           onSelectThread={onSelectThread}
           threadId="thread-1"
           {...props}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     </MemoryRouter>
   );
   return { onNewChat, onSelectThread };

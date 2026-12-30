@@ -249,7 +249,7 @@ const IdeaStepInternal: React.FC<IdeaStepProps> = ({
   useEffect(() => () => onImportingChange?.(false), [onImportingChange]);
   const textInput = useRef<HTMLInputElement>(null);
   const subtitleInput = useRef<HTMLInputElement>(null);
-  const briefField = useRef<HTMLElement | null>(null);
+  const briefField = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const [pasting, setPasting] = useState(false);
   const [pasted, setPasted] = useState("");
 

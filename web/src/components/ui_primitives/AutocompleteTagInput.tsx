@@ -1,2 +1,2 @@
-export { AutocompleteTagInput } from "@nodetool-ai/ui-mui-compat";
-export type { AutocompleteTagInputProps } from "@nodetool-ai/ui-mui-compat";
+export { AutocompleteTagInput } from "@nodetool-ai/ui";
+export type { AutocompleteTagInputProps } from "@nodetool-ai/ui";

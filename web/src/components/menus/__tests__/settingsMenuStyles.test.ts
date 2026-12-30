@@ -1,4 +1,4 @@
-import type { CSSObject } from "@emotion/react";
+type CSSObject = Record<string, unknown>;
 import mockTheme from "../../../__mocks__/themeMock";
 import { getSharedSettingsStyles, settingsStyles } from "../settingsMenuStyles";
 import { EYEBROW } from "../../ui_primitives";

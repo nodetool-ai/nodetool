@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { mockCoarsePointer } from "../../../test-utils/matchMedia";
 import { render, screen, fireEvent, act } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import SearchInput from "../SearchInput";
-import mockTheme from "../../../__mocks__/themeMock";
 import { initKeyListeners } from "../../../stores/KeyPressedStore";
 
 // Tooltip pulls in heavy theme overrides we don't need for these unit tests.
@@ -21,7 +20,7 @@ jest.mock("../../ui_primitives", () => ({
 // real store: initKeyListeners attaches the one window listener it owns.
 
 const renderWithTheme = (ui: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
+  render(<ThemeRoot>{ui}</ThemeRoot>);
 
 
 // `useAutoFocusEnabled` reads `(pointer: coarse)`; jsdom has no matchMedia.
@@ -79,13 +78,13 @@ describe("SearchInput", () => {
     expect(input.value).toBe("initial");
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <SearchInput
           onSearchChange={jest.fn()}
           searchTerm="external-reset"
           focusSearchInput={false}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(input.value).toBe("external-reset");
   });
@@ -171,9 +170,9 @@ describe("SearchInput", () => {
       host.setAttribute("inert", "");
       document.body.appendChild(host);
       render(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <SearchInput onSearchChange={jest.fn()} focusSearchInput={false} focusOnTyping />
-        </ThemeProvider>,
+        </ThemeRoot>,
         { container: host }
       );
 

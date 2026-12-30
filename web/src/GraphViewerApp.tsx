@@ -1,7 +1,6 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Workflow graph viewer app — the React tree for the standalone graph viewer.
- * Reuses the real nodetool BaseNode component with proper MUI theme and CSS.
+ * Reuses the real nodetool BaseNode component with canonical theme and CSS.
  * No backend needed — workflow data comes via ?data=<base64 JSON> param.
  * Mounted by graph-entry.tsx.
  */
@@ -19,7 +18,6 @@ import {
 } from "@xyflow/react";
 
 import { ThemeRoot } from "./components/ui_primitives";
-import ThemeNodetool from "./components/themes/ThemeNodetool";
 
 // Nodetool stores — seed metadata only (no NodeStore)
 import useMetadataStore from "./stores/MetadataStore";
@@ -406,7 +404,7 @@ export default function App() {
 
   return (
     <QueryClientProvider client={queryClient}>
-      <ThemeRoot theme={ThemeNodetool}>
+      <ThemeRoot>
         <MenuProvider>
           <WorkflowManagerProvider queryClient={queryClient}>
             <ContextMenuProvider active={false}>

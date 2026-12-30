@@ -21,14 +21,6 @@ jest.mock("../measureNodeMedia", () => ({
   measureNodeMedia: jest.fn()
 }));
 
-jest.mock("@mui/material/styles", () => {
-  const original = jest.requireActual("@mui/material/styles");
-  return {
-    ...original,
-    useTheme: () => ({ vars: { palette: { grey: { 100: "#eee" } } } })
-  };
-});
-
 const measureMock = jest.mocked(measureNodeMedia);
 
 /** Render the control inside a fake React Flow node of the given size. */

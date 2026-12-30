@@ -1,6 +1,11 @@
-export * from "@nodetool-ai/ui-mui-compat";
+export * from "@nodetool-ai/ui";
+
+export type SelectChangeEvent<T = string> = {
+  target: { value: T; name?: string };
+};
 
 // Keep web-specific host behavior at the compatibility entry.
+export { ThemeRoot, type ThemeRootProps } from "./ThemeRoot";
 export { ConfirmDialog, type ConfirmDialogProps } from "./ConfirmDialog";
 export { SearchInput, type SearchInputProps } from "./SearchInput";
 export { TextArea, type TextAreaProps } from "./TextArea";

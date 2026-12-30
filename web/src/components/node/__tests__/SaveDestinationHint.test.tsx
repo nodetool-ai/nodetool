@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import SaveDestinationHint from "../SaveDestinationHint";
 import { NodeData } from "../../../stores/NodeData";
 import { useWorkspaceTabsStore } from "../../../stores/WorkspaceTabsStore";
@@ -31,9 +30,9 @@ jest.mock("../../../hooks/useProjectFolder", () => ({
 const renderHint = (properties: Record<string, unknown>) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <SaveDestinationHint data={{ properties } as unknown as NodeData} />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 

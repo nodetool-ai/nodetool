@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import type { ImageRef, Scene, Shot } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 
 // Media sources resolve through TanStack Query; this suite renders no
 // QueryClientProvider, so use the manual mock.
@@ -43,9 +42,9 @@ const renderSlideshow = (
   props: Partial<React.ComponentProps<typeof StoryboardSlideshow>> = {}
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <StoryboardSlideshow boardId="board-1" onClose={jest.fn()} {...props} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const describeLinkCode = jest.fn();
 const confirmLink = jest.fn();
@@ -28,14 +27,14 @@ function renderPage(search: string) {
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <MemoryRouter initialEntries={[`/integrations/link${search}`]}>
           <Routes>
             <Route path="/integrations/link" element={<IntegrationLinkPage />} />
             <Route path="/workspace" element={<div>workspace</div>} />
           </Routes>
         </MemoryRouter>
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 }

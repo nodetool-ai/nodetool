@@ -4,10 +4,9 @@
  * a post-paint loadSequence leaves an empty black frame that shouldPresentFrame
  * then holds until a video loadeddata that may never fire.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip, makeSequence, makeTrack } from "@nodetool-ai/timeline";
-import mockTheme from "../../../__mocks__/themeMock";
 
 type Paint = { clipCount: number; playheadMs: number };
 
@@ -68,9 +67,9 @@ describe("TimelineRenderer", () => {
 
   it("seeds clips and the playhead before the compositor's first paint", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <TimelineRenderer sequence={sequence} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(mockPaints()[0]).toEqual({
@@ -84,7 +83,7 @@ it.each([2, 3])("shows metadata instead of embedded version %s pixels", (working
   mockPaints().length = 0;
   const document = { ...sequence, workingColorSpaceVersion };
   const saved = JSON.stringify(document);
-  const view = render(<ThemeProvider theme={mockTheme}><TimelineRenderer sequence={document} /></ThemeProvider>);
+  const view = render(<ThemeRoot><TimelineRenderer sequence={document} /></ThemeRoot>);
   expect(view.queryByTestId("preview-area-stub")).toBeNull();
   expect(view.getByText(`This timeline uses color version ${workingColorSpaceVersion}. This version of NodeTool supports up to version 1. Update NodeTool to edit or export it.`)).toBeInTheDocument();
   expect(mockPaints()).toHaveLength(0);

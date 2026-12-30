@@ -2,15 +2,14 @@
  * The harmony panel with no midi clip selected offers to select one.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 import { DEFAULT_MIDI_INSTRUMENT, makeTrack } from "@nodetool-ai/timeline";
 import type { TimelineClip } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../../__mocks__/themeMock";
 import {
   TimelineProvider,
   createTimelineInstance
@@ -20,11 +19,11 @@ import { HarmonyPanel } from "@nodetool-ai/timeline-editor/daw";
 function renderPanel() {
   const instance = createTimelineInstance();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider instance={instance}>
         <HarmonyPanel />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return instance;
 }

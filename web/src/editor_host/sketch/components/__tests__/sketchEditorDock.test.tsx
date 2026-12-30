@@ -7,11 +7,10 @@
  * hides the dock panel.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { mockMatchMedia } from "../../../../test-utils/matchMedia";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import SketchEditor from "../SketchEditor";
 import { SketchProvider } from "../../stores/SketchInstance";
 import { useSketchSessionStore } from "../../stores/SketchSessionStore";
@@ -59,11 +58,11 @@ describe("SketchEditor dock", () => {
 
   function renderDesktopEditor(width = 1400) {
     const view = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <SketchProvider>
           <SketchEditor documentId="sketch-dock-doc" />
         </SketchProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const editor = document.querySelector(".sketch-editor");
     if (!editor) throw new Error("editor not mounted");

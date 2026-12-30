@@ -4,11 +4,10 @@
  * duration **only** where one was measured.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 import { useDirectGenPendingStore } from "../../../../editor_host/timeline/hooks/directGenPending";
 import {
@@ -40,9 +39,9 @@ const clip = (over: Record<string, unknown>) => ({
 
 const renderStrip = (onExport = jest.fn()) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <VideoLandingStrip onExport={onExport} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

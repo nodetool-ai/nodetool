@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import ScriptLineRow from "../../../editor_host/script/ScriptLineRow";
 import {
   useScriptStore,
@@ -18,7 +17,7 @@ const line = (): ScriptLine => ({
 
 const renderRow = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ScriptLineRow
         scriptId={SCRIPT_ID}
         line={line()}
@@ -26,7 +25,7 @@ const renderRow = () =>
         highlighted={false}
         readOnly={false}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("ScriptLineRow pause after", () => {

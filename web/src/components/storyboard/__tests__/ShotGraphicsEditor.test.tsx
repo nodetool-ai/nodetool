@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React, { useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import type { Shot } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 import ShotGraphicsEditor from "../../../editor_host/storyboard/ShotGraphicsEditor";
 import { draftFromShot, shotPatchFromChangedDraft } from "@nodetool-ai/storyboard-editor/shotDraft";
 
@@ -38,7 +37,7 @@ function Editor({ readOnly = false }: { readOnly?: boolean }) {
   const original = draftFromShot(shot, null);
   const [draft, setDraft] = useState(original);
   return (
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ShotGraphicsEditor
         shot={shot}
         draft={draft}
@@ -50,7 +49,7 @@ function Editor({ readOnly = false }: { readOnly?: boolean }) {
       >
         Save
       </button>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 }
 

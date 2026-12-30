@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { HoverActionGroup } from "../HoverActionGroup";
-import mockTheme from "../../../__mocks__/themeMock";
 import { firstElement } from "../../../test-utils/doubles";
 
 const actionButtonsCss = readFileSync(
@@ -30,13 +29,13 @@ type RenderGroupProps = Partial<
 
 const renderGroup = (props: RenderGroupProps = {}) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <HoverActionGroup {...props}>
         <button type="button" data-testid="action">
           Action
         </button>
       </HoverActionGroup>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("HoverActionGroup", () => {

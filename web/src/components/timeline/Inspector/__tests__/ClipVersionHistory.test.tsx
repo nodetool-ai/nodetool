@@ -4,13 +4,12 @@
  * renameTake/deleteTake actions.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach } from "@jest/globals";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { ClipVersionHistory } from "../../../../editor_host/timeline/components/Inspector/ClipVersionHistory";
 import {
   getTimelineTemporal,
@@ -25,9 +24,9 @@ jest.mock("../../../../stores/AssetStore", () => ({
 
 const renderHistory = (clipId: string) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ClipVersionHistory clipId={clipId} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 function seedClipWithTwoTakes(): string {

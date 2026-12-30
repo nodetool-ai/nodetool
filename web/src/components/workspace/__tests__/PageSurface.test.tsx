@@ -1,6 +1,5 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import PageSurface from "../PageSurface";
 
 const mockIsCloudProfile = jest.fn(() => false);
@@ -86,9 +85,9 @@ describe("PageSurface", () => {
   it("replaces the Model Manager with a notice in the cloud", async () => {
     mockIsCloudProfile.mockReturnValue(true);
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <PageSurface pageKey="models" />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(
       screen.getByText("Model manager is not available on this server")

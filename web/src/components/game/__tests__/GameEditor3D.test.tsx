@@ -1,11 +1,10 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import type { ComponentProps } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { createNative3DGame, applyAnyGameOps, anyGameDocumentOp, validateAnyGame } from "@nodetool-ai/game-runtime";
 import { gameDocument3D, gameAuthoring } from "@nodetool-ai/protocol";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { getGameDraftStore } from "../../../stores/game/GameDraftStore";
 import { getGamePanelLayoutStore } from "../../../stores/game/useGamePanelLayoutStore";
 import { useDocumentDraftStore } from "../../../stores/DocumentDraftStore";
@@ -134,7 +133,7 @@ beforeEach(() => {
 
 it("keeps the draft warning hidden after an accepted source reload changes only the runtime revision", () => {
   mockPlayDocument = { ...mockDocument, revision: "accepted-runtime-revision" };
-  render(<ThemeProvider theme={mockTheme}><GameEditor3D refId={mockDocument.id} active /></ThemeProvider>);
+  render(<ThemeRoot><GameEditor3D refId={mockDocument.id} active /></ThemeRoot>);
   expect(screen.queryByText("The draft changed. Stop and play again to apply it.")).not.toBeInTheDocument();
 });
 
@@ -148,7 +147,7 @@ it.each(["source", "name"])("warns when a %s draft change has not reached the pl
   } else {
     player.name = "Previous player name";
   }
-  render(<ThemeProvider theme={mockTheme}><GameEditor3D refId={mockDocument.id} active /></ThemeProvider>);
+  render(<ThemeRoot><GameEditor3D refId={mockDocument.id} active /></ThemeRoot>);
   expect(screen.getByText("The draft changed. Stop and play again to apply it.")).toBeInTheDocument();
 });
 
@@ -159,7 +158,7 @@ it.each(["host", "diagnostic"])("offers 3D host replay only for host failures: %
   if (provenance === "diagnostic") {
     mockDiagnosticFailure = { message: "Game script diagnostic failed", entityId: "player", tick: 500 };
   }
-  render(<ThemeProvider theme={mockTheme}><GameEditor3D refId={mockDocument.id} active /></ThemeProvider>);
+  render(<ThemeRoot><GameEditor3D refId={mockDocument.id} active /></ThemeRoot>);
   await user.click(screen.getByRole("button", { name: "Select player" }));
   await user.click(screen.getByRole("button", { name: "Edit selected script" }));
   if (provenance === "diagnostic") {
@@ -175,7 +174,7 @@ it("writes a host script failure to the console, links its entity and drafts it 
   const user = userEvent.setup();
   mockPlayDocument = mockDocument;
   mockHostError = `Game script ${JSON.stringify([mockDocument.entrySceneId, "player", 0])} threw: boom`;
-  render(<ThemeProvider theme={mockTheme}><GameEditor3D refId={mockDocument.id} active /></ThemeProvider>);
+  render(<ThemeRoot><GameEditor3D refId={mockDocument.id} active /></ThemeRoot>);
   act(() => { getGamePanelLayoutStore(useAuth.getState().user?.id ?? null).getState().dispatch({ type: "reveal", panelId: "console" }); });
   const line = within(await screen.findByRole("list", { name: "Console lines" })).getByText(mockHostError).closest("li");
   if (!line) { throw new Error("Console line missing"); }
@@ -202,7 +201,7 @@ function rejected(code: string): Error {
 
 it("saves a 3D batch above the op limit as one whole-document save (F2)", async () => {
   jest.useFakeTimers();
-  const view = render(<ThemeProvider theme={mockTheme}><GameEditor3D refId={mockDocument.id} active /></ThemeProvider>);
+  const view = render(<ThemeRoot><GameEditor3D refId={mockDocument.id} active /></ThemeRoot>);
   const store = getGameDraftStore(mockDocument.id);
   try {
     act(() => store.getState().apply(largeEdit(), { label: "Large Command" }));
@@ -221,7 +220,7 @@ it("saves a 3D batch above the op limit as one whole-document save (F2)", async 
 it("retries a rejected 3D op batch once as the whole document, then saves later edits as ops (F2)", async () => {
   jest.useFakeTimers();
   mockSave.mockRejectedValueOnce(rejected("BAD_REQUEST"));
-  const view = render(<ThemeProvider theme={mockTheme}><GameEditor3D refId={mockDocument.id} active /></ThemeProvider>);
+  const view = render(<ThemeRoot><GameEditor3D refId={mockDocument.id} active /></ThemeRoot>);
   const store = getGameDraftStore(mockDocument.id);
   try {
     act(() => store.getState().apply(rename("Rejected op"), { label: "Rename Player" }));
@@ -246,7 +245,7 @@ it.each(["BAD_REQUEST", "INTERNAL_SERVER_ERROR", "transport"])("preserves a fail
   jest.useFakeTimers();
   let rejectSave: ((error: Error) => void) | undefined;
   mockSaveDocument.mockImplementationOnce(() => new Promise((_, reject) => { rejectSave = reject; }));
-  const view = render(<ThemeProvider theme={mockTheme}><GameEditor3D refId={mockDocument.id} active /></ThemeProvider>);
+  const view = render(<ThemeRoot><GameEditor3D refId={mockDocument.id} active /></ThemeRoot>);
   const store = getGameDraftStore(mockDocument.id);
   try {
     act(() => store.getState().apply(largeEdit(), { label: "Large Command" }));
@@ -283,7 +282,7 @@ it("F6 restores a missing 3D draft only after selecting and confirming a publish
   mockDraftUnavailable = true;
   getGameDraftStore(mockDocument.id).setState({ document: null });
   const user = userEvent.setup();
-  render(<ThemeProvider theme={mockTheme}><GameEditor3D refId={mockDocument.id} active /></ThemeProvider>);
+  render(<ThemeRoot><GameEditor3D refId={mockDocument.id} active /></ThemeRoot>);
   expect(mockRestore).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "Restore to draft" }));
   expect(mockRestore).not.toHaveBeenCalled();
@@ -296,7 +295,7 @@ it("opens recovery after a missing-source save without clearing local edits", as
   jest.useFakeTimers();
   try {
     mockSave.mockRejectedValueOnce({ data: { code: "PRECONDITION_FAILED" } });
-    render(<ThemeProvider theme={mockTheme}><GameEditor3D refId={mockDocument.id} active /></ThemeProvider>);
+    render(<ThemeRoot><GameEditor3D refId={mockDocument.id} active /></ThemeRoot>);
     const store = getGameDraftStore(mockDocument.id);
     act(() => store.getState().apply([
       { op: "update_scene", scene_id: mockDocument.entrySceneId, set: { name: "Only local copy" } }
@@ -314,7 +313,7 @@ it("opens recovery after a missing-source save without clearing local edits", as
 
 it("keeps an opened script anchored after another entity is selected", async () => {
   const user = userEvent.setup();
-  render(<ThemeProvider theme={mockTheme}><GameEditor3D refId={mockDocument.id} active /></ThemeProvider>);
+  render(<ThemeRoot><GameEditor3D refId={mockDocument.id} active /></ThemeRoot>);
   await user.click(screen.getByRole("button", { name: "Select player" }));
   await user.click(screen.getByRole("button", { name: "Edit selected script" }));
   await user.click(screen.getByRole("button", { name: "Select visual" }));
@@ -335,7 +334,7 @@ it.each(["confirmation", "autosave"])("confirms restore and uses the acknowledge
   let view: ReturnType<typeof render> | undefined;
   try {
     const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
-    view = render(<ThemeProvider theme={mockTheme}><GameEditor3D refId={mockDocument.id} active /></ThemeProvider>);
+    view = render(<ThemeRoot><GameEditor3D refId={mockDocument.id} active /></ThemeRoot>);
     await user.click(screen.getByRole("button", { name: "Select player" }));
     await user.click(screen.getByRole("button", { name: "Edit selected script" }));
     await user.type(screen.getByRole("textbox", { name: "Anchored script" }), " changed");
@@ -387,7 +386,7 @@ it("keeps inspector-button undo outside the 3D editor keyboard scope", async () 
   }));
   try {
     const user = userEvent.setup();
-    render(<ThemeProvider theme={mockTheme}><GameEditor3D refId={mockDocument.id} active /></ThemeProvider>);
+    render(<ThemeRoot><GameEditor3D refId={mockDocument.id} active /></ThemeRoot>);
     await user.click(screen.getByRole("button", { name: "Select player" }));
     await user.click(screen.getByRole("button", { name: "Edit selected script" }));
     await user.type(screen.getByRole("textbox", { name: "Anchored script" }), " changed");
@@ -414,7 +413,7 @@ function controllerDocument3D(store: ReturnType<typeof getGameDraftStore>) {
 
 it.each(["Rotate", "Scale"])("labels sequential %s and Move gestures from the current transform and supports undo/redo", async (action) => {
   const user = userEvent.setup();
-  render(<ThemeProvider theme={mockTheme}><GameEditor3D refId={mockDocument.id} active /></ThemeProvider>);
+  render(<ThemeRoot><GameEditor3D refId={mockDocument.id} active /></ThemeRoot>);
   await user.click(screen.getByRole("button", { name: action === "Scale" ? "Select visual" : "Select player" }));
   const store = getGameDraftStore(mockDocument.id);
   const before = structuredClone(controllerDocument3D(store));
@@ -481,7 +480,7 @@ it("uses the selected entity ID in a viewport command label when its stored name
     const store = getGameDraftStore(mockDocument.id);
     store.getState().load(mockDocument, mockToken);
     const user = userEvent.setup();
-    render(<ThemeProvider theme={mockTheme}><GameEditor3D refId={mockDocument.id} active /></ThemeProvider>);
+    render(<ThemeRoot><GameEditor3D refId={mockDocument.id} active /></ThemeRoot>);
     await user.click(screen.getByRole("button", { name: "Select player" }));
     const viewport = mockViewportProps;
     if (!viewport?.onGestureStart || !viewport.onGestureEnd || !viewport.onOps) { throw new Error("Gesture callbacks missing"); }
@@ -500,7 +499,7 @@ it("uses the selected entity ID in a viewport command label when its stored name
 it("labels a viewport edit of several entities and Align to ground by count", async () => {
   const store = getGameDraftStore(mockDocument.id);
   store.getState().load(mockDocument, mockToken);
-  render(<ThemeProvider theme={mockTheme}><GameEditor3D refId={mockDocument.id} active /></ThemeProvider>);
+  render(<ThemeRoot><GameEditor3D refId={mockDocument.id} active /></ThemeRoot>);
   const viewport = mockViewportProps;
   if (!viewport?.onOps) { throw new Error("Viewport callbacks missing"); }
   const [first, second] = mockDocument.scenes[0].entities;
@@ -537,7 +536,7 @@ it("retries only the submitted movement after undo during a rejected save and th
     .mockImplementationOnce(() => new Promise((resolve) => { resolveRetry = resolve; }))
     .mockImplementationOnce(async () => ({ document: authored, game: { draftUpdatedAt: mockRestoredToken } }));
   mockGetDraftQuery.mockResolvedValue(mockServer);
-  const view = render(<ThemeProvider theme={mockTheme}><GameEditor3D refId={authored.id} active /></ThemeProvider>);
+  const view = render(<ThemeRoot><GameEditor3D refId={authored.id} active /></ThemeRoot>);
   try {
     const moves = authored.scenes[0].entities.filter((entity) => entity.id.startsWith("retry-root-")).map((entity) => ({ op: "update_entity" as const,
       scene_id: authored.entrySceneId, entity_id: entity.id,
@@ -590,7 +589,7 @@ it("retries only the submitted movement after undo during a rejected save and th
 
 it("routes undo and redo from a focused animation canvas node through the editor shell", async () => {
   const user = userEvent.setup();
-  render(<ThemeProvider theme={mockTheme}><GameEditor3D refId={mockDocument.id} active /></ThemeProvider>);
+  render(<ThemeRoot><GameEditor3D refId={mockDocument.id} active /></ThemeRoot>);
   act(() => { getGamePanelLayoutStore(useAuth.getState().user?.id ?? null).getState().dispatch({ type: "reveal", panelId: "animation-graph" }); });
   await user.click(screen.getByRole("button", { name: "Animation canvas node" }));
   const store = getGameDraftStore(mockDocument.id);
@@ -620,7 +619,7 @@ it("ASTRA-R2-WEB-11: flushes pending 3D game edits on unmount during debounce (E
       })
   );
 
-  const view = render(<ThemeProvider theme={mockTheme}><GameEditor3D refId={mockDocument.id} active /></ThemeProvider>);
+  const view = render(<ThemeRoot><GameEditor3D refId={mockDocument.id} active /></ThemeRoot>);
   const store = getGameDraftStore(mockDocument.id);
   try {
     act(() => {
@@ -671,7 +670,7 @@ it("ASTRA-R2-WEB-12: updates games.getDraft cache on 3D save and prevents stale 
   };
   mockSave.mockResolvedValueOnce(savedResponse);
 
-  const view = render(<ThemeProvider theme={mockTheme}><GameEditor3D refId={mockDocument.id} active /></ThemeProvider>);
+  const view = render(<ThemeRoot><GameEditor3D refId={mockDocument.id} active /></ThemeRoot>);
   const store = getGameDraftStore(mockDocument.id);
   try {
     act(() => {
@@ -689,7 +688,7 @@ it("ASTRA-R2-WEB-12: updates games.getDraft cache on 3D save and prevents stale 
 
     // Remount while query hook still yields the older cached mockServer (draftUpdatedAt: mockToken).
     view.unmount();
-    const remounted = render(<ThemeProvider theme={mockTheme}><GameEditor3D refId={mockDocument.id} active /></ThemeProvider>);
+    const remounted = render(<ThemeRoot><GameEditor3D refId={mockDocument.id} active /></ThemeRoot>);
     try {
       expect(store.getState().baseUpdatedAt).toBe("2026-01-01T00:05:00.000Z");
       expect(store.getState().document?.scenes[0].entities.find((entity) => entity.id === "player")?.name).toBe("Saved 3D Hero");

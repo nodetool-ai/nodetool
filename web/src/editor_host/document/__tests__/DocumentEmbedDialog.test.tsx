@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import DocumentEmbedDialog from "../DocumentEmbedDialog";
 import { DocumentLocationProvider } from "../documentEditorContext";
 
@@ -63,7 +62,7 @@ const ASSETS = [
 
 const renderDialog = (onInsert: jest.Mock, onClose = jest.fn()) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <QueryClientProvider client={new QueryClient()}>
         <DocumentLocationProvider
           value={{ projectId: "p1", path: "notes/plan.md" }}
@@ -71,7 +70,7 @@ const renderDialog = (onInsert: jest.Mock, onClose = jest.fn()) =>
           <DocumentEmbedDialog open onClose={onClose} onInsert={onInsert} />
         </DocumentLocationProvider>
       </QueryClientProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

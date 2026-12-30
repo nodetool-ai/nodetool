@@ -7,10 +7,9 @@
  * `onFinish` (V1). While the clips are being sent the document reads `done`,
  * which no step answers for, so the host covers that wait (V9).
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import type { VideoSetupFlowOptions } from "../useVideoSetupFlow";
 import type { TimelineStoreApi } from "../../../../editor_host/timeline/TimelineStore";
 
@@ -83,9 +82,9 @@ const sequence = (setup: Record<string, unknown>) => ({
 
 const renderHost = (onFinish: () => void | Promise<void>) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <VideoSetupHost sequenceId={SEQUENCE_ID} onFinish={onFinish} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

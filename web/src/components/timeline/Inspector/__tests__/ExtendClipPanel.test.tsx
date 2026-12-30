@@ -1,3 +1,4 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import {
   act,
   fireEvent,
@@ -6,13 +7,11 @@ import {
   waitFor
 } from "@testing-library/react";
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { ThemeProvider } from "@mui/material/styles";
 import {
   makeClip,
   createExtensionRequest,
   landExtensionCandidate
 } from "@nodetool-ai/timeline";
-import mockTheme from "../../../../__mocks__/themeMock";
 import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 import ExtendClipPanel from "../../../../editor_host/timeline/components/Inspector/ExtendClipPanel";
 import { useExtensionJobsStore } from "../../../../editor_host/timeline/useTimelineExtension";
@@ -61,9 +60,9 @@ const clip = makeClip({
 
 function show(): void {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ExtendClipPanel clipId="video" />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 }
 

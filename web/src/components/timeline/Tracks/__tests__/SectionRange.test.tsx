@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, createEvent, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { TimeRuler } from "@nodetool-ai/timeline-editor/tracks";
 import { createTimelineInstance, TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
 import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
@@ -29,11 +28,11 @@ const { copyRange, hasSectionClipboard, pasteAtPlayhead, splitAtRangeEdges } =
 describe("range selection (CE4, D48)", () => {
   it("Shift+drag in the ruler picks a range and a plain drag does not", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <TimelineProvider instance={instance}>
           <TimeRuler totalWidthPx={1000} />
         </TimelineProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const canvas = document.querySelector("canvas")!;
     canvas.setPointerCapture = jest.fn();
@@ -117,11 +116,11 @@ describe("range selection (CE4, D48)", () => {
     act(() => instance.ui.getState().setSectionRange(null));
     expect(hasSectionClipboard()).toBe(true);
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <TimelineProvider instance={instance}>
           <TimeRuler totalWidthPx={1000} />
         </TimelineProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const canvas = document.querySelector("canvas")!;
     fireEvent.contextMenu(canvas);

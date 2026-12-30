@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import mockTheme from "../../../__mocks__/themeMock";
 import ASRModelMenuDialog from "../ASRModelMenuDialog";
 import { useProviders } from "../../../hooks/useProviders";
 import { useASRModelsByProvider } from "../../../hooks/useModelsByProvider";
@@ -90,9 +89,9 @@ it("leaves other providers' downloads out of a provider filter", async () => {
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
       <MemoryRouter>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <ASRModelMenuDialog open onClose={jest.fn()} recommendedModels={[whisperBase]} />
-        </ThemeProvider>
+        </ThemeRoot>
       </MemoryRouter>
     </QueryClientProvider>
   );

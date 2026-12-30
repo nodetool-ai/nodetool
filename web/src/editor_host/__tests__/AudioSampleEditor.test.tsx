@@ -1,3 +1,4 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import {
   fireEvent,
   render,
@@ -5,9 +6,7 @@ import {
   waitFor,
   within
 } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
-import mockTheme from "../../__mocks__/themeMock";
 import { installGlobal, removeGlobal } from "../../test-utils/doubles";
 import {
   createTimelineStore,
@@ -80,14 +79,14 @@ afterEach(() => removeGlobal("AudioContext"));
 
 it("retries saving the workspace asset in place and retains bar history and agent access", async () => {
   const view = render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <AudioSampleEditor
         asset={mockAsset}
         active
         serveAgentTools
         documentBar={(slots) => <DocumentBar title="take.wav" {...slots} />}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   const reverse = await screen.findByRole("button", { name: "Reverse" });
   const bar = screen.getByRole("toolbar", { name: "take.wav document" });
@@ -146,7 +145,7 @@ it("saves a copy for a single clip and undoes the change in one step", async () 
     timeline.getState().clips.map((clip) => clip.currentAssetId);
   const before = historySize();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ClipAudioEditorDialog
         clipId={clips[0].id}
         clipName="Take"
@@ -154,7 +153,7 @@ it("saves a copy for a single clip and undoes the change in one step", async () 
         replaceClipOutput={timeline.getState().replaceClipOutput}
         onClose={jest.fn()}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   fireEvent.click(await screen.findByRole("button", { name: "Reverse" }));
   expect(hasAudioAgentHandler(mockAsset.id)).toBe(false);

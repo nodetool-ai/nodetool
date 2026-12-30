@@ -159,9 +159,13 @@ const Model3DModelSelect: React.FC<Model3DModelSelectProps> = ({
           vertical: "top",
           horizontal: "left"
         }}
-        paperSx={{
-          maxHeight: 400,
-          minWidth: 250
+        slotProps={{
+          paper: {
+            style: {
+              maxHeight: 400,
+              minWidth: 250
+            }
+          }
         }}
       >
         {isLoading && <MenuItemPrimitive label={t("modelSelect.loadingModels")} disabled />}

@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 
 let boundValue: unknown = null;
 const syncCalls: unknown[][] = [];
@@ -28,13 +27,13 @@ import { StoryboardPreviewWidget } from "../StoryboardPreviewWidget";
 
 const renderWidget = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <StoryboardPreviewWidget
         id="output-storyboardId"
         binding="var:storyboardId"
         height={320}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

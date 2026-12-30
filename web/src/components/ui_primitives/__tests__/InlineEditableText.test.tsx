@@ -1,12 +1,11 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React, { useState } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { InlineEditableText } from "../InlineEditableText";
 
 const renderWithTheme = (component: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{component}</ThemeProvider>);
+  render(<ThemeRoot>{component}</ThemeRoot>);
 
 interface HarnessProps {
   value?: string;
@@ -159,7 +158,7 @@ describe("InlineEditableText", () => {
     const user = userEvent.setup();
     const onCommit = jest.fn();
     renderWithTheme(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <InlineEditableText
           value="x"
           editing
@@ -168,7 +167,7 @@ describe("InlineEditableText", () => {
           onCommit={onCommit}
           ariaLabel="Value"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await user.clear(screen.getByRole("textbox", { name: "Value" }));

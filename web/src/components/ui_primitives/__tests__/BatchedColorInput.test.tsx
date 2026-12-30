@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import {
   TimelineProvider,
   createTimelineInstance
@@ -17,7 +16,7 @@ describe("BatchedColorInput (F46)", () => {
     const onGestureEnd = jest.fn();
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <BatchedColorInput
           value="#000000"
           onChange={onChange}
@@ -25,7 +24,7 @@ describe("BatchedColorInput (F46)", () => {
           onGestureEnd={onGestureEnd}
           ariaLabel="Pick"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const input = screen.getByLabelText("Pick");
 
@@ -51,11 +50,11 @@ describe("BatchedColorInput (F46)", () => {
       });
     });
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <TimelineProvider instance={instance}>
           <TimelineBatchedColorInput value="#000000" onChange={onChange} ariaLabel="Pick" />
         </TimelineProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const input = screen.getByLabelText("Pick");
     const depth = () => timelineTemporalOf(instance.doc).pastStates.length;

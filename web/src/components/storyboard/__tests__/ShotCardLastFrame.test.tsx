@@ -3,12 +3,11 @@
  * the previous shot's selected clip, decodes its last frame, uploads it, and
  * makes it this shot's current still. Earlier stills stay as takes.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { Shot } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 
 jest.mock("../../../hooks/useResolvedMediaUri");
 jest.mock("../../../hooks/assets/useAssetsForLocators");
@@ -83,9 +82,9 @@ const storedShot = (id: string): Shot | undefined =>
 
 const renderCard = (shot: Shot) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ShotCard boardId={BOARD} shot={shot} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const openMenu = async (): Promise<void> => {

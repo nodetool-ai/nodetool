@@ -1,14 +1,13 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import ErrorBanner from "../ErrorBanner";
 import { useBugReportStore } from "../../../stores/BugReportStore";
 
 const renderBanner = (props: Partial<React.ComponentProps<typeof ErrorBanner>> = {}) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ErrorBanner
         report={{
           source: "operation-failure",
@@ -19,7 +18,7 @@ const renderBanner = (props: Partial<React.ComponentProps<typeof ErrorBanner>> =
       >
         Could not load this spreadsheet.
       </ErrorBanner>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

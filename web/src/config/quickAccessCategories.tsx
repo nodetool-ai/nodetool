@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import { GridViewOutlinedIcon, AppsIcon, HistoryIcon, GridViewIcon, SettingsIcon, StarIcon, ImageIcon, MovieIcon, BrushOutlinedIcon, DashboardOutlinedIcon, DashboardCustomizeOutlinedIcon, DataObjectOutlinedIcon, RecordVoiceOverOutlinedIcon, AudiotrackIcon, ViewInArIcon, AutoAwesomeIcon, SmartToyIcon, LoginIcon, CallSplitIcon, HubIcon, PermMediaOutlinedIcon, CollectionsOutlinedIcon, ForumOutlinedIcon, PersonOutlineOutlinedIcon, FolderOutlinedIcon, MoreHorizIcon, ExploreOutlinedIcon } from "@nodetool-ai/ui/icons";
 /**
  * Left-panel sidebar (top-level) and node-browser sub-tabs.

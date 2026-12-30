@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { render } from "../../../../test-utils/renderTimeline";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../__mocks__/themeMock";
 import { PreviewRecovery } from "@nodetool-ai/timeline-editor/preview";
 import { useBugReportStore } from "../../../../stores/BugReportStore";
 
@@ -19,7 +18,7 @@ describe("preview recovery", () => {
   function setup(): { pause: jest.Mock; unmount: () => void } {
     const pause = jest.fn();
     const view = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <PreviewRecovery onPause={pause} timelineId="timeline-one">
           {(fail, ready) => (
             <>
@@ -38,7 +37,7 @@ describe("preview recovery", () => {
             </>
           )}
         </PreviewRecovery>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     return { pause, unmount: view.unmount };
   }
@@ -98,11 +97,11 @@ describe("preview recovery", () => {
       throw new Error("Invalid preview scene");
     }
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <PreviewRecovery onPause={jest.fn()}>
           {() => <BrokenPreview />}
         </PreviewRecovery>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("alert")).toHaveTextContent("Restarting preview");
     act(() => jest.advanceTimersByTime(500));

@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { SectionHeader } from "../SectionHeader";
 import { InspectorSectionTitle } from "../InspectorSection";
 import { EYEBROW } from "../tokens";
@@ -34,7 +33,7 @@ const cssDeclaration = (body: string, prop: string): string => {
 };
 
 const renderWithTheme = (ui: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
+  render(<ThemeRoot>{ui}</ThemeRoot>);
 
 describe("SectionHeader", () => {
   it("draws the small size in the shared EYEBROW style", () => {
@@ -117,9 +116,9 @@ describe("SectionHeader", () => {
       "nt-section-header__title--uppercase"
     );
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <SectionHeader title="Settings" uppercase />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByText("Settings")).toHaveClass(
       "nt-section-header__title--uppercase"

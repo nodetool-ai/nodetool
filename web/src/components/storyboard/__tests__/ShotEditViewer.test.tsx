@@ -7,6 +7,7 @@
  * The canvas work itself is `shotImageEdits`, mocked here: what matters is
  * which store write the result lands through.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import {
   act,
@@ -16,9 +17,7 @@ import {
   waitFor
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { ImageRef, Shot } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 
 jest.mock("../../../hooks/useResolvedMediaUri");
 
@@ -91,9 +90,9 @@ const storedShot = (): Shot => {
 /** Re-render with whatever the store now holds, as the dialog does. */
 const renderViewer = (shot: Shot) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ShotEditViewer boardId={BOARD} shot={shot} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {
@@ -160,7 +159,7 @@ describe("ShotEditViewer keyboard", () => {
 
   it("leaves the arrows alone on a read-only board", async () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ShotEditViewer
           boardId={BOARD}
           shot={seedShot({
@@ -169,7 +168,7 @@ describe("ShotEditViewer keyboard", () => {
           })}
           readOnly
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await userEvent.keyboard("{ArrowRight}");
@@ -261,9 +260,9 @@ describe("ShotEditViewer versions (criterion 15)", () => {
       useStoryboardStore.getState().acceptKeyframeVersion(BOARD, "shot-1", 2);
     });
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ShotEditViewer boardId={BOARD} shot={storedShot()} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByTestId("shot-version-pager")).toHaveTextContent("Version 3 of 3");
     expect(screen.getByText("Current Still · Take 3")).toBeInTheDocument();
@@ -277,9 +276,9 @@ describe("ShotEditViewer versions (criterion 15)", () => {
         .appendShotKeyframeVersion(BOARD, "shot-1", image("still-edit"));
     });
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ShotEditViewer boardId={BOARD} shot={storedShot()} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByTestId("shot-version-pager")).toHaveTextContent("Version 2 of 2");
     expect(
@@ -356,9 +355,9 @@ describe("ShotEditViewer versions (criterion 15)", () => {
 
   it("offers no edits on a read-only board", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ShotEditViewer boardId={BOARD} shot={seedShot()} readOnly />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(
       screen.queryByRole("button", { name: "Stage actions" })
@@ -393,13 +392,13 @@ describe("ShotEditViewer versions (criterion 15)", () => {
   it("does not open the image editor when its leave guard refuses", async () => {
     const onBeforeImageEditor = jest.fn(async () => false);
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ShotEditViewer
           boardId={BOARD}
           shot={seedShot()}
           onBeforeImageEditor={onBeforeImageEditor}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await userEvent.click(

@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import mockTheme from "../../__mocks__/themeMock";
 
 const navigate = jest.fn();
 const createStoryboard = jest.fn(async () => ({ id: "b9" }));
@@ -111,9 +110,9 @@ const renderHome = () => {
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <StudioHome />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 };
@@ -172,9 +171,9 @@ describe("StudioHome", () => {
       <QueryClientProvider
         client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
       >
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <StudioHome />
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     );
 

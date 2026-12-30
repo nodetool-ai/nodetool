@@ -1,13 +1,12 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import ImageComparer from "../ImageComparer";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const renderComparer = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ImageComparer imageA="a.png" imageB="b.png" labelA="A" labelB="B" />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const container = () =>

@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { GetRunLogsResult, ListRunsResult, RunLog } from "@nodetool-ai/protocol";
-import mockTheme from "../../../../__mocks__/themeMock";
 import { stub } from "../../../../test-utils/doubles";
 import { makeTestRuntime } from "../../__tests__/testRuntime";
 import { AgentActivityWidget } from "../AgentActivityWidget";
@@ -38,7 +37,7 @@ beforeEach(() => {
 });
 
 function renderWidget(runtime = makeTestRuntime({}, { instanceId: "instance-a" })) {
-  return render(<ThemeProvider theme={mockTheme}><runtime.wrapper><AgentActivityWidget id="activity" binding="op:main/exec#transcript" /></runtime.wrapper></ThemeProvider>);
+  return render(<ThemeRoot><runtime.wrapper><AgentActivityWidget id="activity" binding="op:main/exec#transcript" /></runtime.wrapper></ThemeRoot>);
 }
 
 it("restores completed activity by instance and operation after reload and links the stored tool span", async () => {

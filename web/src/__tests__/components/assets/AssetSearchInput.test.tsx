@@ -1,17 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import AssetSearchInput from "../../../components/assets/AssetSearchInput";
-import mockTheme from "../../../__mocks__/themeMock";
-
-// Simplify Tooltip to avoid theme.styleOverrides access during unit tests
-jest.mock("@mui/material", () => {
-  const actual = jest.requireActual("@mui/material");
-  return {
-    ...actual,
-    Tooltip: ({ children }: React.PropsWithChildren) => <>{children}</>
-  };
-});
 
 // Mock the stores and hooks
 jest.mock("../../../stores/AssetGridStore", () => ({
@@ -44,7 +34,7 @@ jest.mock("../../../serverState/useAssetSearch", () => ({
 }));
 
 const renderWithTheme = (component: React.ReactElement) => {
-  return render(<ThemeProvider theme={mockTheme}>{component}</ThemeProvider>);
+  return render(<ThemeRoot>{component}</ThemeRoot>);
 };
 
 describe("AssetSearchInput - Basic Functionality", () => {

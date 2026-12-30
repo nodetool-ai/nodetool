@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import type { LeftPanelView } from "../../../stores/PanelStore";
 import QuickAccessSidebar from "../QuickAccessSidebar";
 
@@ -12,13 +11,13 @@ const renderSidebar = (
   hiddenViews: readonly LeftPanelView[] = []
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <QuickAccessSidebar
         activeCategory={activeCategory}
         onCategoryClick={onCategoryClick}
         hiddenViews={hiddenViews}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("QuickAccessSidebar", () => {
@@ -107,13 +106,13 @@ describe("QuickAccessSidebar", () => {
     );
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <QuickAccessSidebar
           activeCategory="skills"
           onCategoryClick={jest.fn()}
           hiddenViews={[]}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("button", { name: "More" })).toHaveAttribute(
@@ -122,13 +121,13 @@ describe("QuickAccessSidebar", () => {
     );
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <QuickAccessSidebar
           activeCategory="chats"
           onCategoryClick={jest.fn()}
           hiddenViews={[]}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("button", { name: "Chats" })).toHaveAttribute(

@@ -268,3 +268,32 @@
     }
   }
 }
+
+@layer nt.editors {
+  .nt-mobile-browse-row-btn {
+    min-height: var(--nt-control-height-xl);
+    border-radius: var(--nt-radius-sm);
+    gap: var(--nt-space-md);
+    padding: var(--nt-space-xs) var(--nt-space-sm);
+    color: var(--nt-color-text);
+  }
+
+  .nt-mobile-browse-row-btn--indented {
+    padding-left: var(--nt-space-xl);
+  }
+
+  .nt-mobile-browse-row-btn .nt-list-item-icon {
+    min-width: var(--nt-icon-size-lg);
+    justify-content: center;
+    color: var(--nt-color-text-secondary);
+    --nt-icon-size: var(--nt-icon-size-md);
+  }
+
+  .nt-mobile-browse-row-text {
+    color: var(--nt-color-text);
+  }
+
+  .nt-mobile-browse-row-text--active {
+    font-weight: var(--nt-font-weight-semibold);
+  }
+}

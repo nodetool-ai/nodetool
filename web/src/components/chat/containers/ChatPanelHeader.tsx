@@ -197,7 +197,7 @@ const ChatPanelHeader: React.FC<ChatPanelHeaderProps> = ({
         open={threadsOpen}
         onClose={() => setThreadsOpen(false)}
         placement="bottom-right"
-        paperSx={{ width: 320, maxHeight: 420 }}
+        paperStyle={{ width: 320, maxHeight: 420 }}
       >
         <ScrollArea style={{ maxHeight: 420 }}>
           <ThreadList

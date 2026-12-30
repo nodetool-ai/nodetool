@@ -1,15 +1,14 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { fireEvent, screen } from "@testing-library/react";
 import { render } from "../../../../../test-utils/renderTimeline";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../../__mocks__/themeMock";
 import { DeviceCard, type DeviceCardProps } from "@nodetool-ai/timeline-editor/daw";
 
 function renderCard(props: Partial<DeviceCardProps> = {}) {
   const onToggleCollapsed = jest.fn();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <DeviceCard
         title="WT-1 Wavetable"
         kind="Instrument"
@@ -20,7 +19,7 @@ function renderCard(props: Partial<DeviceCardProps> = {}) {
       >
         <div>device body</div>
       </DeviceCard>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return { onToggleCollapsed };
 }

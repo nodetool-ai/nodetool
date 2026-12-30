@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { makeNodeStore, nodeStoreRenderers } from "../../../test-utils/nodeStore";
 import React from "react";
 import { stub } from "../../../test-utils/doubles";
 import { screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import CodeBody from "../CodeBody";
-import mockTheme from "../../../__mocks__/themeMock";
 import "@testing-library/jest-dom";
 import { installGlobal } from "../../../test-utils/doubles";
 
@@ -155,7 +154,7 @@ jest.mock("../../properties/TextEditorModal", () => ({
 }));
 
 const renderWithTheme = (ui: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
+  render(<ThemeRoot>{ui}</ThemeRoot>);
 
 const makeProps = (overrides: Record<string, unknown> = {}) => ({
   id: "node-1",

@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import {
   useScriptStore,
   type ScriptSaveStatus
@@ -11,7 +10,7 @@ import ScriptSaveIndicator from "../../../editor_host/script/ScriptSaveIndicator
 const SCRIPT_ID = "script-1";
 
 const WithTheme: React.FC<{ children: React.ReactNode }> = ({ children }) => (
-  <ThemeProvider theme={mockTheme}>{children}</ThemeProvider>
+  <ThemeRoot>{children}</ThemeRoot>
 );
 
 const setStatus = (status: ScriptSaveStatus): void => {

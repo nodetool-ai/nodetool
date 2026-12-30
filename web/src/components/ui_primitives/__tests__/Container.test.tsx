@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { Container } from "../Container";
-import mockTheme from "../../../__mocks__/themeMock";
 import { firstElement } from "../../../test-utils/doubles";
 
 const compositeSurfacesCss = readFileSync(
@@ -24,11 +23,11 @@ const cssRuleBody = (css: string, selector: string): string => {
 describe("Container", () => {
   const renderContainer = (props = {}) => {
     return render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Container {...props}>
           <div data-testid="test-content">Test Content</div>
         </Container>
-      </ThemeProvider>
+      </ThemeRoot>
     );
   };
 
@@ -165,26 +164,24 @@ describe("Container", () => {
   });
 
   describe("Custom Styles", () => {
-    it("applies custom sx styles", () => {
+    it("applies custom style overrides", () => {
       const { container } = renderContainer({
-        sx: { backgroundColor: "red" }
+        style: { backgroundColor: "red" }
       });
       const box = firstElement(container);
       expect(box).toBeInTheDocument();
       expect(box).toHaveClass("nt-container", "nt-container--pad-normal");
-      expect(box.className).toMatch(/\bnt-sx-/);
       expect(box).toHaveStyle({ backgroundColor: "rgb(255, 0, 0)" });
     });
 
-    it("merges custom sx with default styles", () => {
+    it("merges custom style with default classes", () => {
       const { container } = renderContainer({
         padding: "spacious",
-        sx: { backgroundColor: "red" }
+        style: { backgroundColor: "red" }
       });
       const box = firstElement(container);
       expect(box).toBeInTheDocument();
       expect(box).toHaveClass("nt-container", "nt-container--pad-spacious");
-      expect(box.className).toMatch(/\bnt-sx-/);
       expect(box).toHaveStyle({ backgroundColor: "rgb(255, 0, 0)" });
     });
 
@@ -252,13 +249,13 @@ describe("Container", () => {
 
     it("renders with multiple children", () => {
       render(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <Container>
             <div data-testid="child1">Child 1</div>
             <div data-testid="child2">Child 2</div>
             <div data-testid="child3">Child 3</div>
           </Container>
-        </ThemeProvider>
+        </ThemeRoot>
       );
       expect(screen.getByTestId("child1")).toBeInTheDocument();
       expect(screen.getByTestId("child2")).toBeInTheDocument();
@@ -267,13 +264,13 @@ describe("Container", () => {
 
     it("renders with nested containers", () => {
       render(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <Container padding="compact" data-testid="outer">
             <Container padding="spacious" data-testid="inner">
               <div data-testid="nested-content">Nested Content</div>
             </Container>
           </Container>
-        </ThemeProvider>
+        </ThemeRoot>
       );
       expect(screen.getByTestId("nested-content")).toBeInTheDocument();
       expect(screen.getByTestId("outer")).toBeInTheDocument();

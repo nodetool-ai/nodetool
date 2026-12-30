@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { DEFAULT_OPERATION_ID } from "@nodetool-ai/app-runtime";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { makeTestRuntime, OUTPUT_KEY } from "../../__tests__/testRuntime";
 import { ChatComposerWidget, ChatThreadWidget } from "../ChatWidgets";
 
@@ -34,9 +33,9 @@ const renderWith = (
   runtime: ReturnType<typeof makeTestRuntime>
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <runtime.wrapper>{ui}</runtime.wrapper>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("ChatThreadWidget", () => {

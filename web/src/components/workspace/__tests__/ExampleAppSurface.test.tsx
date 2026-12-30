@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import ExampleAppSurface from "../ExampleAppSurface";
 
 const installExampleApp = jest.fn();
@@ -55,7 +54,7 @@ jest.mock("../../../stores/NotificationStore", () => ({
 const renderSurface = () =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ExampleAppSurface
           slug="sku-factory"
           title="SKU Factory"
@@ -67,7 +66,7 @@ const renderSurface = () =>
             title: "SKU Factory"
           }}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 

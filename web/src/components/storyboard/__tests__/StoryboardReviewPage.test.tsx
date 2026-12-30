@@ -1,12 +1,11 @@
 /**
  * @jest-environment jsdom
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const mockQuery: { data: unknown; isLoading: boolean; isError: boolean } = {
   data: undefined,
@@ -63,13 +62,13 @@ const board = {
 
 const renderPage = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <MemoryRouter initialEntries={["/review/tok"]}>
         <Routes>
           <Route path="/review/:token" element={<StoryboardReviewPage />} />
         </Routes>
       </MemoryRouter>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const stage = () => screen.getByTestId("review-stage");

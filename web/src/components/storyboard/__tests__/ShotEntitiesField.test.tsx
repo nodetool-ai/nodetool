@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { Entity, Shot } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 
 jest.mock("../../../hooks/useResolvedMediaUri");
 
@@ -101,7 +100,7 @@ const renderField = (
   readOnly = false
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ShotEntitiesField
         boardId={BOARD}
         shotId="shot-1"
@@ -110,7 +109,7 @@ const renderField = (
         boardEntityIds={boardEntities.map((e) => e.id)}
         readOnly={readOnly}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

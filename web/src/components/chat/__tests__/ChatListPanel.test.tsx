@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { MemoryRouter } from "react-router-dom";
 
 import ChatListPanel, { CreateChatButton } from "../ChatListPanel";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const openTab = jest.fn();
 const createNewThread = jest.fn().mockResolvedValue("thread-new");
@@ -59,7 +58,7 @@ jest.mock("../../../stores/PanelStore", () => ({
 const renderPanel = (ui: React.ReactElement) =>
   render(
     <MemoryRouter initialEntries={["/workspace"]}>
-      <ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>
+      <ThemeRoot>{ui}</ThemeRoot>
     </MemoryRouter>
   );
 

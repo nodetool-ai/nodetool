@@ -10,10 +10,10 @@
  * the docToCss math mirrors the TransformGizmo, which has its own coverage.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { installGlobal } from "../../../../test-utils/doubles";
 import { render, fireEvent, waitFor } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../../__mocks__/themeMock";
 
 import { SelectionActionBar } from "../SelectionActionBar";
@@ -57,11 +57,11 @@ function renderBar(ref: React.RefObject<HTMLDivElement | null>) {
   // the primitives style against; a bare createTheme lacks it.
   const theme = mockTheme;
   return render(
-    <ThemeProvider theme={theme}>
+    <ThemeRoot>
       <SketchProvider instance={getActiveSketchInstance()}>
         <SelectionActionBar containerRef={ref} />
       </SketchProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 }
 

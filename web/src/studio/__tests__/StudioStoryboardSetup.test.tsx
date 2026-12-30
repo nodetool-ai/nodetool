@@ -2,10 +2,9 @@
  * Resume by stage on the Studio board page (PRD § 6.4, D3) — the same rule the
  * workspace tab follows: the stage on the document decides, and nothing else.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../__mocks__/themeMock";
 
 jest.mock("react-router-dom", () => ({
   __esModule: true,
@@ -124,9 +123,9 @@ const BOARD_ID = "b1";
 
 const renderPage = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <StudioStoryboardPage />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

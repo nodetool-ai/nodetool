@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import DocumentTitleHeader, {
   commitDocumentFilename,
   isValidDocumentTitle,
@@ -15,9 +14,9 @@ const renderHeader = (props: {
   disabled?: boolean;
 }) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <DocumentTitleHeader {...props} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("DocumentTitleHeader", () => {
@@ -95,9 +94,9 @@ describe("DocumentTitleHeader", () => {
     expect(onRename).not.toHaveBeenCalled();
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DocumentTitleHeader title="Notes.md" onRename={onRename} disabled />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const disabledButton = screen.getByRole("button", { name: /Notes/i });
     expect(disabledButton).toBeDisabled();

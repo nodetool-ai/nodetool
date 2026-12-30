@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { useAssetGridStore } from "../../../stores/AssetGridStore";
 import { useSettingsStore } from "../../../stores/SettingsStore";
 import type { Asset } from "../../../stores/ApiTypes";
@@ -99,9 +98,9 @@ const layout = (width: number): void => {
 };
 
 const grid = (assets: Asset[]): React.ReactElement => (
-  <ThemeProvider theme={mockTheme}>
+  <ThemeRoot>
     <AssetGridContent assets={assets} hideSingleGroupHeader />
-  </ThemeProvider>
+  </ThemeRoot>
 );
 
 const rowHeights = (container: HTMLElement): number[] =>

@@ -1,6 +1,5 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 jest.mock("../../../trpc/client", () => ({
   trpc: {
@@ -24,9 +23,9 @@ const SCRIPT = "link-script";
 
 const renderControl = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <StoryboardLinkControl scriptId={SCRIPT} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("StoryboardLinkControl", () => {

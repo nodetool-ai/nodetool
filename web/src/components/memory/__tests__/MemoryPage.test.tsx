@@ -1,11 +1,10 @@
 /**
  * @jest-environment jsdom
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const mockList = jest.fn();
 const mockSearch = jest.fn();
@@ -58,9 +57,9 @@ const memory = (overrides: Record<string, unknown> = {}) => ({
 
 const renderPage = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <MemoryPage />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("MemoryPage", () => {

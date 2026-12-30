@@ -1,5 +1,5 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { createTheme, ThemeProvider } from "@mui/material/styles";
 import GameScriptPane from "../panels/scripts/GameScriptPane";
 
 jest.mock("@nodetool-ai/game-runtime", () => ({ GAME_SCRIPT_TYPES: "", GAME_SCRIPT_TYPES_3D: "", GAME_SCRIPT_WORLD_TYPES: "", GAME_SCRIPT_WORLD_TYPES_3D: "", GAME_SCRIPT_LIFECYCLE_TYPES: "", GAME_SCRIPT_LIFECYCLE_TYPES_3D: "" }));
@@ -14,10 +14,10 @@ const mockLoadMonaco = jest.fn();
 
 it("makes unsaved conflict edits explicit and lets the author keep their latest text", () => {
   const onChange = jest.fn();
-  const pane = (source: string) => <ThemeProvider theme={createTheme({ cssVariables: true })}><GameScriptPane
+  const pane = (source: string) => <ThemeRoot><GameScriptPane
     entityId="ship" entityName="Ship" behaviorIndex={0}
     behavior={{ kind: "script", source, maxCommands: 16, maxTickMs: 8 }}
-    onChange={onChange} onClose={jest.fn()} /></ThemeProvider>;
+    onChange={onChange} onClose={jest.fn()} /></ThemeRoot>;
   const view = render(pane("original"));
   fireEvent.change(screen.getByLabelText("Script source"), { target: { value: "local" } });
   view.rerender(pane("remote"));
@@ -34,10 +34,10 @@ it("makes unsaved conflict edits explicit and lets the author keep their latest 
 
 it("can discard local text for the latest draft without writing it back", () => {
   const onChange = jest.fn();
-  const pane = (source: string) => <ThemeProvider theme={createTheme({ cssVariables: true })}><GameScriptPane
+  const pane = (source: string) => <ThemeRoot><GameScriptPane
     entityId="ship" entityName="Ship" behaviorIndex={0}
     behavior={{ kind: "script", source, maxCommands: 16, maxTickMs: 8 }}
-    onChange={onChange} onClose={jest.fn()} /></ThemeProvider>;
+    onChange={onChange} onClose={jest.fn()} /></ThemeRoot>;
   const view = render(pane("original"));
   fireEvent.change(screen.getByLabelText("Script source"), { target: { value: "local" } });
   view.rerender(pane("remote"));

@@ -1,13 +1,12 @@
 /**
  * @jest-environment jsdom
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { useSettingsPageStore } from "../../../stores/SettingsPageStore";
 
 jest.mock("../../../lib/env", () => ({
@@ -95,9 +94,9 @@ import { APIKeysTabContent } from "../APIKeysTab";
 const renderTab = (searchTerm = "") =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <APIKeysTabContent searchTerm={searchTerm} />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 

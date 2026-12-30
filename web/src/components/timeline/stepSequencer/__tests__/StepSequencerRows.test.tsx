@@ -4,15 +4,14 @@
  * the clip-editor panel against a real timeline store.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 import { DEFAULT_MIDI_INSTRUMENT, makeTrack, normalizePattern } from "@nodetool-ai/timeline";
 import type { MidiInstrument, StepPattern, StepRow, TimelineClip, TrackEffect } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { TimelineProvider, createTimelineInstance, type TimelineInstance } from "../../../../editor_host/timeline/TimelineInstance";
 import { timelineTemporalOf } from "../../../../editor_host/timeline/TimelineStore";
 import { PianoRollPanel, midiAudition, stepStripPainter } from "@nodetool-ai/timeline-editor/midi";
@@ -33,11 +32,11 @@ function setup(
 ): TimelineInstance {
   const instance = createTimelineInstance();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider instance={instance}>
         <PianoRollPanel />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   const track = { ...makeTrack({ type: "midi", name: "Drums", instrument: opts.instrument ?? DEFAULT_MIDI_INSTRUMENT }), effects: opts.effects };
   const clip: TimelineClip = {

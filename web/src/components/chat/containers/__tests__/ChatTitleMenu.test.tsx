@@ -1,16 +1,15 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../__mocks__/themeMock";
 import ChatTitleMenu from "../ChatTitleMenu";
 import useGlobalChatStore from "../../../../stores/GlobalChatStore";
 import type { Thread } from "../../../../stores/ApiTypes";
 
 const renderMenu = (onCopyConversation = jest.fn()) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ChatTitleMenu threadId="t1" onCopyConversation={onCopyConversation} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("ChatTitleMenu", () => {

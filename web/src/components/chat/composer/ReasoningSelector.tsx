@@ -116,8 +116,10 @@ const ReasoningSelector: React.FC<ReasoningSelectorProps> = ({
         anchorOrigin={{ vertical: "top", horizontal: "left" }}
         transformOrigin={{ vertical: "bottom", horizontal: "left" }}
         minWidth={240}
-        paperSx={{ maxWidth: 320 }}
-        slotProps={{ list: { "aria-label": t("i18n-next54.composer.reasoning.level") } }}
+        slotProps={{
+          paper: { style: { maxWidth: 320 } },
+          list: { "aria-label": t("i18n-next54.composer.reasoning.level") }
+        }}
       >
         <li className="nt-menu-group-header" role="presentation">{t("i18n-next54.composer.reasoning.title")}</li>
         {levels.map((level) => (

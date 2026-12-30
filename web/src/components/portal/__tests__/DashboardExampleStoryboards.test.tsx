@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { MemoryRouter } from "react-router-dom";
-import mockTheme from "../../../__mocks__/themeMock";
 import DashboardExampleStoryboards from "../DashboardExampleStoryboards";
 
 // The needs pill reads connected keys. These tests have no query client.
@@ -66,9 +65,9 @@ it("opens an installed storyboard as a foreground tab in its own project", async
   );
   render(
     <MemoryRouter>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DashboardExampleStoryboards />
-      </ThemeProvider>
+      </ThemeRoot>
     </MemoryRouter>
   );
   await userEvent.click(screen.getByRole("button", { name: /Bowl Time/ }));

@@ -2,14 +2,13 @@
  * The media display widgets: each resolves a ref (or an array of them) to a
  * source and shows its placeholder while the binding is empty.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { AppInstanceState } from "@nodetool-ai/app-runtime";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { makeTestRuntime } from "../../__tests__/testRuntime";
 import { GalleryWidget, Model3DWidget, PDFWidget } from "../MediaWidgets";
 
@@ -48,11 +47,11 @@ const renderWidget = (
   const { wrapper: Wrapper } = runtime;
   return {
     ...render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <QueryClientProvider client={new QueryClient()}>
           <Wrapper>{element}</Wrapper>
         </QueryClientProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     ),
     runtime
   };
@@ -266,7 +265,7 @@ describe("GalleryWidget selection", () => {
     });
     const { wrapper: Wrapper } = runtime;
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <QueryClientProvider client={new QueryClient()}>
           <Wrapper>
             <GalleryWidget
@@ -277,7 +276,7 @@ describe("GalleryWidget selection", () => {
             />
           </Wrapper>
         </QueryClientProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const tiles = container.querySelectorAll("img");

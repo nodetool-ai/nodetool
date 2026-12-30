@@ -1,11 +1,10 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
 import { MIDI_PPQ, makeTrack } from "@nodetool-ai/timeline";
 import type { ClipHarmony } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import {
   TimelineProvider,
   createTimelineInstance
@@ -36,11 +35,11 @@ function renderStrip(harmony: ClipHarmony | undefined, dawMode: boolean) {
     instance.ui.setState({ msPerPx: 10 });
   });
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider instance={instance}>
         <ChordClipStrip clip={{ mediaType: "midi", startMs: 0, durationMs: 4000, harmony }} />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 }
 

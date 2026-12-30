@@ -1,9 +1,8 @@
 /** @jest-environment jsdom */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 import type {
   Asset,
@@ -146,11 +145,11 @@ let instance: TimelineInstance;
 
 function renderPrompt(onGenerated?: () => void) {
   return render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider instance={instance}>
         <TimelineGeneratePanel onGenerated={onGenerated} />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 }
 

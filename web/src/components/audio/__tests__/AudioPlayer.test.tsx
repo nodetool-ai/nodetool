@@ -2,10 +2,9 @@
  * Tests for AudioPlayer component
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import AudioPlayer from "../AudioPlayer";
 
 // Mock URL.createObjectURL/revokeObjectURL without replacing the entire URL object
@@ -115,7 +114,7 @@ global.fetch = jest.fn(() => Promise.resolve(fetchedAudio as Response));
 global.requestAnimationFrame = jest.fn(cb => setTimeout(cb, 0));
 
 const themeWrapper = ({ children }: { children: React.ReactNode }) => (
-  <ThemeProvider theme={mockTheme}>{children}</ThemeProvider>
+  <ThemeRoot>{children}</ThemeRoot>
 );
 
 describe("AudioPlayer", () => {

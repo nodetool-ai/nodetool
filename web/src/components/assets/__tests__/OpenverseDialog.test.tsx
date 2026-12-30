@@ -1,11 +1,10 @@
 /**
  * @jest-environment jsdom
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const mockUseQuery = jest.fn();
 const mockMutate = jest.fn();
@@ -64,9 +63,9 @@ const result = (id: string, title: string) => ({
 const renderDialog = () =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <OpenverseDialog open onClose={jest.fn()} />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 

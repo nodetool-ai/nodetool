@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { I18nextProvider } from "react-i18next";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ThemeProvider } from "@mui/material/styles";
 import "@testing-library/jest-dom";
-import mockTheme from "../../../__mocks__/themeMock";
 import { createAppI18n } from "../../../i18n/i18n";
 import type { Locale } from "../../../i18n/locales";
 import DreaminaCard from "../DreaminaCard";
@@ -66,9 +65,9 @@ function setup(locale?: Locale) {
   const invalidate = jest.spyOn(client, "invalidateQueries");
   const tree = (
     <QueryClientProvider client={client}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DreaminaCard />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
   render(

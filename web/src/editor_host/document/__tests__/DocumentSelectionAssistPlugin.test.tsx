@@ -1,3 +1,4 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import {
   act,
   fireEvent,
@@ -6,7 +7,6 @@ import {
   waitFor
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { LexicalComposer } from "@lexical/react/LexicalComposer";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { RichTextPlugin } from "@lexical/react/LexicalRichTextPlugin";
@@ -21,7 +21,6 @@ import {
 } from "lexical";
 import { useEffect } from "react";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { useDocumentTextAssist } from "../useDocumentTextAssist";
 import { DOCUMENT_NODES } from "@nodetool-ai/document-editor/lexical";
 import { DOCUMENT_THEME } from "@nodetool-ai/document-editor/lexical";
@@ -73,7 +72,7 @@ function renderPlugin({
   onReady?: (editor: LexicalEditor) => void;
 } = {}) {
   return render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <LexicalComposer
         initialConfig={{
           namespace: "assist-test",
@@ -95,7 +94,7 @@ function renderPlugin({
         />
         <DocumentSelectionAssistPlugin getMarkdown={() => text} />
       </LexicalComposer>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 }
 

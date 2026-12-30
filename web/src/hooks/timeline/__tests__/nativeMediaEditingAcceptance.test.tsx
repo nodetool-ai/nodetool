@@ -8,13 +8,12 @@
  *
  * @jest-environment jsdom
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, waitFor } from "@testing-library/react";
 import userEvent, { PointerEventsCheckLevel } from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import type { TimelineInstance } from "../../../editor_host/timeline/TimelineInstance";
 
 type FakeGeneration = {
@@ -281,13 +280,13 @@ describe("native media editing P0 acceptance journey", () => {
     );
 
     const firstView = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
           <TimelineProvider instance={initial}>
           <TimelineInspector />
           <TimelineAiPanel />
           <AcceptanceDriver />
         </TimelineProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     // Submission goes through the AI panel's production hook. The mocked
@@ -404,13 +403,13 @@ describe("native media editing P0 acceptance journey", () => {
     reloaded.ui.getState().selectClip(CLIP_ID);
 
     const recoveredView = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
           <TimelineProvider instance={reloaded}>
           <TimelineInspector />
           <TimelineAiPanel />
           <AcceptanceDriver />
         </TimelineProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     await waitFor(() =>
       expect(

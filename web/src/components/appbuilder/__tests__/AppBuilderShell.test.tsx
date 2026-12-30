@@ -1,12 +1,11 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { stub } from "../../../test-utils/doubles";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { Data, DefaultComponents } from "@puckeditor/core";
 import type { AppDocMeta } from "@nodetool-ai/app-runtime";
 import { applicationUpdateInput } from "@nodetool-ai/protocol/api-schemas/applications.js";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import type { Workflow } from "../../../stores/ApiTypes";
 import type { AppDocument } from "../appData";
 
@@ -166,7 +165,7 @@ const document: AppDocument = {
 
 const renderShell = (onSave = jest.fn()) => {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <AppBuilderShell
         applicationId="app-1"
         document={document}
@@ -174,7 +173,7 @@ const renderShell = (onSave = jest.fn()) => {
         agentWorkflowId="wf-1"
         onSave={onSave}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return onSave;
 };
@@ -192,9 +191,9 @@ describe("AppBuilderShell", () => {
     };
     const onSave = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AppBuilderShell applicationId="recipe-1" document={{ ...document, schemaVersion: 5, recipe }} workflow={workflow} agentWorkflowId="wf-1" onSave={onSave} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     await user.click(screen.getByRole("button", { name: "Save with theme" }));
     expect(onSave).toHaveBeenCalledWith(expect.objectContaining({ recipe, schemaVersion: 5 }));
@@ -221,7 +220,7 @@ describe("AppBuilderShell", () => {
     const user = userEvent.setup();
     const onOperationsChange = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AppBuilderShell
           applicationId="app-1"
           document={document}
@@ -230,7 +229,7 @@ describe("AppBuilderShell", () => {
           onSave={jest.fn()}
           onOperationsChange={onOperationsChange}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     // The seed first, so the parent starts from what the canvas actually holds.
@@ -271,14 +270,14 @@ describe("AppBuilderShell", () => {
       variables: []
     };
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AppBuilderShell
           applicationId="app-imported"
           document={importedDoc}
           workflow={workflow}
           onSave={onSave}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await user.click(
@@ -297,14 +296,14 @@ describe("AppBuilderShell", () => {
 
   it("does not point graph tools at a placeholder when no workflow is bound", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AppBuilderShell
           applicationId="app-1"
           document={document}
           workflow={workflow}
           onSave={jest.fn()}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(setCurrentWorkflowId).not.toHaveBeenCalled();

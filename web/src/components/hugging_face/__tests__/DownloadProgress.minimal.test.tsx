@@ -7,12 +7,11 @@
  * action so it returns to its pre-download state.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 import { DownloadProgress } from "../DownloadProgress";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const cancelAndRemoveDownload = jest.fn().mockResolvedValue(true);
 
@@ -44,9 +43,9 @@ import { useModelDownloadStore } from "../../../stores/ModelDownloadStore";
 
 const renderRow = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <DownloadProgress name="org/model" minimal />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

@@ -1,13 +1,12 @@
 /**
  * @jest-environment jsdom
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import type { ComponentProps } from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import type { Asset, Workflow } from "../../../stores/ApiTypes";
 import { useAssetGridStore } from "../../../stores/AssetGridStore";
 import { useAssetStore } from "../../../stores/AssetStore";
@@ -65,9 +64,9 @@ const renderDialog = () => {
   useAssetGridStore.setState({ transformAsset: image });
   return render(
     <QueryClientProvider client={client}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <TransformWithWorkflowDialog />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 };
@@ -78,13 +77,13 @@ const renderView = (
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
     <QueryClientProvider client={client}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <TransformWithWorkflowView
           source={{ kind: "image", name: "Sketch", uri: "data:image/png;base64,AAAA" }}
           onClose={jest.fn()}
           {...props}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 };

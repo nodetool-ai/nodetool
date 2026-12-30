@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { DEFAULT_OPERATION_ID } from "@nodetool-ai/app-runtime";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { makeTestRuntime } from "../../__tests__/testRuntime";
 import { ModelSelectWidget } from "../WorkflowInputWidget";
 import useModelPreferencesStore from "../../../../stores/ModelPreferencesStore";
@@ -77,11 +76,11 @@ const renderWidget = (props: {
 }) => {
   const runtime = makeTestRuntime();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <runtime.wrapper>
         <ModelSelectWidget id="m1" {...props} />
       </runtime.wrapper>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return runtime;
 };
@@ -121,11 +120,11 @@ describe("ModelSelectWidget", () => {
       }
     });
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <runtime.wrapper>
           <ModelSelectWidget id="m1" binding={MODEL_PROPERTY_BINDING} />
         </runtime.wrapper>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(
@@ -159,7 +158,7 @@ describe("ModelSelectWidget", () => {
         nodeId === "n5" ? "nodetool.video.LipSync" : undefined
     });
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <runtime.wrapper>
           <ModelSelectWidget
             id="m1"
@@ -167,7 +166,7 @@ describe("ModelSelectWidget", () => {
             modelKind="video_model"
           />
         </runtime.wrapper>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(
       screen.getByRole("button", { name: "video_model:lip_sync" })

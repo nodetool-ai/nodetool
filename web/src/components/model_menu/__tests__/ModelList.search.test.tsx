@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 import ModelList from "../ModelList";
 import type { ModelSelectorModel } from "../../../utils/modelNormalization";
@@ -35,9 +34,9 @@ const bark = {
 
 const renderList = (searchTerm: string) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ModelList models={[bark]} onSelect={jest.fn()} searchTerm={searchTerm} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 stubElementSize();

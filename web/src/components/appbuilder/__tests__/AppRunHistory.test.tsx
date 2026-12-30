@@ -1,12 +1,11 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import {
   getRunResultSchema,
   getRunLogsResultSchema,
   type GetRunResult
 } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 import useChatDraftStore from "../../../stores/ChatDraftStore";
 import { restFetch } from "../../../lib/rest-fetch";
 import AppRunHistory from "../AppRunHistory";
@@ -171,13 +170,13 @@ beforeEach(() => {
 
 function mount(selectedRunId: string | null, onSelect = jest.fn()) {
   return render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <AppRunHistory
         instanceId={instanceId}
         selectedRunId={selectedRunId}
         onSelect={onSelect}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 }
 

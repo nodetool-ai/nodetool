@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef, createRef, memo, useCallback, useMemo } from "react";
+import React, { useEffect, useState, useRef, memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AlertBanner,
@@ -8,7 +8,6 @@ import {
   FlexRow,
   SPACING
 } from "../ui_primitives";
-import { TransitionGroup, CSSTransition } from "react-transition-group";
 
 import {
   useNotificationStore,
@@ -54,18 +53,12 @@ export const getAlertListStyle = (
 
 interface NotificationItemProps {
   notification: Notification;
-  nodeRef: React.RefObject<HTMLLIElement | null>;
   onClose: (id: string) => void;
-  in?: boolean;
-  onExited?: () => void;
 }
 
 const NotificationItem = memo(function NotificationItem({
   notification,
-  nodeRef,
-  onClose,
-  in: inProp,
-  onExited
+  onClose
 }: NotificationItemProps) {
   const { t } = useTranslation();
   const handleClose = useCallback(() => {
@@ -78,47 +71,38 @@ const NotificationItem = memo(function NotificationItem({
   }, [notification.action, notification.id, onClose]);
 
   return (
-    <CSSTransition
-      key={notification.id}
-      in={inProp}
-      nodeRef={nodeRef}
-      timeout={300}
-      classNames="alert"
-      onExited={onExited}
-    >
-      <li ref={nodeRef}>
-        <AlertBanner
-          severity={mapTypeToSeverity(notification.type)}
-          action={
-            // At most one control besides dismiss: the notification's own
-            // action, or copy when it has none.
-            <FlexRow align="center" gap={SPACING.micro}>
-              {notification.action ? (
-                <EditorButton
-                  color="inherit"
-                  size="small"
-                  onClick={handleActionClick}
-                >
-                  {notification.action.label}
-                </EditorButton>
-              ) : (
-                (notification.dismissable ||
-                  notification.type === "error") && (
-                  <CopyButton
-                    value={notification.content}
-                    className="copy-button"
-                    tooltip={t("i18n-next104-node.alert.copyMessage")}
-                  />
-                )
-              )}
-              <CloseButton onClick={handleClose} />
-            </FlexRow>
-          }
-        >
-          {notification.content}
-        </AlertBanner>
-      </li>
-    </CSSTransition>
+    <li>
+      <AlertBanner
+        severity={mapTypeToSeverity(notification.type)}
+        action={
+          // At most one control besides dismiss: the notification's own
+          // action, or copy when it has none.
+          <FlexRow align="center" gap={SPACING.micro}>
+            {notification.action ? (
+              <EditorButton
+                color="inherit"
+                size="small"
+                onClick={handleActionClick}
+              >
+                {notification.action.label}
+              </EditorButton>
+            ) : (
+              (notification.dismissable ||
+                notification.type === "error") && (
+                <CopyButton
+                  value={notification.content}
+                  className="copy-button"
+                  tooltip={t("i18n-next104-node.alert.copyMessage")}
+                />
+              )
+            )}
+            <CloseButton onClick={handleClose} />
+          </FlexRow>
+        }
+      >
+        {notification.content}
+      </AlertBanner>
+    </li>
   );
 });
 
@@ -140,7 +124,6 @@ const Alert: React.FC<AlertProps> = memo(({ inspectorShown = false }) => {
     Notification[]
   >([]);
 
-  const nodeRefs = useRef<Record<string, React.RefObject<HTMLLIElement>>>({});
   const [_show, setShow] = useState<Record<string, boolean>>({});
   // Store timeout IDs in a ref so they persist across effect re-runs
   const timeoutsRef = useRef<Map<string, ReturnType<typeof setTimeout>[]>>(new Map());
@@ -269,23 +252,15 @@ const Alert: React.FC<AlertProps> = memo(({ inspectorShown = false }) => {
   );
 
   return (
-    <TransitionGroup component="ul" style={listStyle} className="alert-list">
-      {visibleNotifications.map((notification: Notification) => {
-        if (!nodeRefs.current[notification.id]) {
-          nodeRefs.current[notification.id] = createRef<HTMLLIElement>() as React.RefObject<HTMLLIElement>;
-        }
-        const nodeRef = nodeRefs.current[notification.id];
-
-        return (
-          <NotificationItem
-            key={notification.id}
-            notification={notification}
-            nodeRef={nodeRef}
-            onClose={handleClose}
-          />
-        );
-      })}
-    </TransitionGroup>
+    <ul style={listStyle} className="alert-list">
+      {visibleNotifications.map((notification: Notification) => (
+        <NotificationItem
+          key={notification.id}
+          notification={notification}
+          onClose={handleClose}
+        />
+      ))}
+    </ul>
   );
 });
 

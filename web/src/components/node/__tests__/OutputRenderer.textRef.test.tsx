@@ -1,10 +1,8 @@
-/** @jsxImportSource @emotion/react */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import OutputRenderer from "../OutputRenderer";
 
 jest.mock("../../../trpc/client", () => {
@@ -21,9 +19,9 @@ jest.mock("../../../trpc/client", () => {
 const renderOutput = (value: unknown) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <OutputRenderer value={value} showTextActions={false} />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 

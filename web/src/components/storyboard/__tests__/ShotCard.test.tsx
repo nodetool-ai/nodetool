@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { Shot, ShotStatus } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 
 // Media sources resolve through TanStack Query; these suites render no
 // QueryClientProvider, so use the manual mock (resolution itself is covered
@@ -100,9 +99,9 @@ const renderCard = (
   props: Partial<React.ComponentProps<typeof ShotCard>> = {}
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ShotCard boardId="board-1" shot={shot} {...props} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("ShotCard retry", () => {

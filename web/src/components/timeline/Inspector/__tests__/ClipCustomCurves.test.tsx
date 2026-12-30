@@ -1,14 +1,13 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { fireEvent, screen } from "@testing-library/react";
 import { render } from "../../../../test-utils/renderTimeline";
 import { jest } from "@jest/globals";
-import { ThemeProvider } from "@mui/material/styles";
 import {
   ANIMATED_PROPERTIES,
   normalizeCustomCurves,
   type CustomClipAnimation
 } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { ClipCustomCurves } from "@nodetool-ai/timeline-editor/inspector";
 
 const renderCurves = (
@@ -16,14 +15,14 @@ const renderCurves = (
   onChange: (next: CustomClipAnimation) => void = jest.fn()
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ClipCustomCurves
         custom={custom}
         labelPrefix="Animation 1"
         sourceAnchored={false}
         onChange={onChange}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const ramp = [

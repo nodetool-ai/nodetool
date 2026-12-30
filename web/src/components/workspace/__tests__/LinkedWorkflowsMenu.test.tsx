@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 import type { LinkedWorkflow } from "../../../hooks/useApplications";
 
@@ -39,9 +38,9 @@ const link = (overrides: Partial<LinkedWorkflow>): LinkedWorkflow => ({
 
 const renderMenu = (active = true) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <LinkedWorkflowsMenu applicationId="app-1" active={active} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const openMenu = async () => {

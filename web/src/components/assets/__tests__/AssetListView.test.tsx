@@ -2,11 +2,10 @@
  * The list view shows the state of an asset's file in its row: Missing with
  * Relink and Remove, and Linked (project folders PRD US7, T8).
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import type { Asset } from "../../../stores/ApiTypes";
 
 // jsdom has no layout, so the virtualizer would measure zero rows.
@@ -64,11 +63,11 @@ const asset = (id: string, overrides: Partial<Asset> = {}): Asset =>
 const renderList = (assets: Asset[]) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ContextMenuProvider>
           <AssetListView assets={assets} />
         </ContextMenuProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 

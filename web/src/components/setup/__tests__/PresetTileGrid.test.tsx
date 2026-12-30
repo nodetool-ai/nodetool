@@ -1,13 +1,12 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 // Preset samples resolve through TanStack Query; this suite stands up no
 // QueryClientProvider, so use the manual mock.
 jest.mock("../../../hooks/useResolvedMediaUri");
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { PresetTileGrid } from "../PresetTileGrid";
 import type { PresetTile } from "../PresetTileGrid";
 
@@ -23,7 +22,7 @@ const renderGrid = (
   const onSelect = jest.fn();
   const onAddOwn = jest.fn();
   const view = render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <PresetTileGrid
         label="Art style"
         presets={presets}
@@ -31,7 +30,7 @@ const renderGrid = (
         onAddOwn={onAddOwn}
         {...props}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return { onSelect, onAddOwn, view };
 };
@@ -75,7 +74,7 @@ describe("PresetTileGrid", () => {
     const before = screen.getByRole("radio", { name: "Veo" });
 
     view.rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <PresetTileGrid
           label="Art style"
           presets={[
@@ -86,7 +85,7 @@ describe("PresetTileGrid", () => {
           onAddOwn={jest.fn()}
           reservePreview
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     // The untouched tile keeps its very element, so focus on it survives.
@@ -203,7 +202,7 @@ describe("PresetTileGrid", () => {
   it("ignores a click on the sample while the step body is locked", () => {
     const onSelect = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <fieldset disabled>
           <PresetTileGrid
             label="Art style"
@@ -212,7 +211,7 @@ describe("PresetTileGrid", () => {
             onAddOwn={jest.fn()}
           />
         </fieldset>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const sample = cardOf(
@@ -276,7 +275,7 @@ describe("PresetTileGrid", () => {
     expect(screen.getByRole("button", { name: "Hear Aria" })).toBeEnabled();
 
     view.rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <PresetTileGrid
           label="Art style"
           presets={[
@@ -291,7 +290,7 @@ describe("PresetTileGrid", () => {
           onAddOwn={jest.fn()}
           aspectRatio="4/1"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(
@@ -342,7 +341,7 @@ describe("PresetTileGrid", () => {
     // The sample the caller made for the requested tile plays; the tile that
     // was already cached stays quiet.
     view.rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <PresetTileGrid
           label="Art style"
           presets={[
@@ -358,7 +357,7 @@ describe("PresetTileGrid", () => {
           onAddOwn={jest.fn()}
           aspectRatio="4/1"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const autoplaying = [...view.container.querySelectorAll("audio")].filter(

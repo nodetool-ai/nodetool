@@ -1,12 +1,11 @@
 /**
  * @jest-environment jsdom
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import useOnboardingStore from "../../../stores/OnboardingStore";
 import { useBugReportStore } from "../../../stores/BugReportStore";
 import type { GuidedFlowTarget } from "../../../stores/WorkspaceTabsStore";
@@ -283,11 +282,11 @@ const renderSurface = (props?: {
   active?: boolean;
 }) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <QueryClientProvider client={new QueryClient()}>
         <NewProjectSurface {...props} />
       </QueryClientProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("NewProjectSurface", () => {
@@ -478,11 +477,11 @@ describe("NewProjectSurface", () => {
 
     mockActiveTabId = "guided-flow:flow-wf";
     view.rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <QueryClientProvider client={new QueryClient()}>
           <NewProjectSurface flowRef="flow-wf" initialSetupTarget={target} />
         </QueryClientProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await waitFor(() =>

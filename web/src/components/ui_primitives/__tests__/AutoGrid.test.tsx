@@ -1,11 +1,10 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { AutoGrid } from "../AutoGrid";
 import { SPACING } from "../spacing";
-import mockTheme from "../../../__mocks__/themeMock";
 import { firstElement } from "../../../test-utils/doubles";
 
 const compositeSurfacesCss = readFileSync(
@@ -25,7 +24,7 @@ const cssRuleBody = (css: string, selector: string): string => {
 
 describe("AutoGrid", () => {
   const renderWithTheme = (component: React.ReactElement) =>
-    render(<ThemeProvider theme={mockTheme}>{component}</ThemeProvider>);
+    render(<ThemeRoot>{component}</ThemeRoot>);
 
   it("renders children correctly", () => {
     renderWithTheme(

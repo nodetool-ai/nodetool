@@ -1,13 +1,12 @@
 jest.mock("../../../serverState/useOllamaStatus", () => ({
   useOllamaStatus: () => ({ data: "unreachable", isPending: false, isError: false, isFetching: false, refetch: jest.fn() })
 }));
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { asMock, stub } from "../../../test-utils/doubles";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 import ProviderOnboardingDialog from "../ProviderOnboardingDialog";
 import useProviderOnboardingStore, {
@@ -108,9 +107,9 @@ beforeEach(() => {
 const renderDialog = () =>
   render(
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ProviderOnboardingDialog />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 const isOpen = () => useProviderOnboardingStore.getState().open;

@@ -3,12 +3,11 @@
  * the direction as the creator left it.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React, { useEffect, useRef } from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { Shot } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const mockVideo: { current: HTMLVideoElement | null } = { current: null };
 jest.mock("../../ui_primitives/VideoPlayer", () => ({
@@ -113,11 +112,11 @@ const setup = (item: TakeItem) => {
     items: [item]
   });
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <CreativeCanvasStoreContext.Provider value={store}>
         <TakeNode id={item.id} data={{ item }} selected={false} />
       </CreativeCanvasStoreContext.Provider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return store;
 };

@@ -1,11 +1,10 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { useStore } from "zustand";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { applyAnyGameOps, createNative3DGame } from "@nodetool-ai/game-runtime";
 import { gameDocument, gameParticles, getGameParticlePreset, type AnyGameDocument } from "@nodetool-ai/protocol";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { getGameDraftStore } from "../../../../stores/game/GameDraftStore";
 import { gameSchemaFields } from "../schemaForm";
 import ParticleEditor from "../editors/ParticleEditor";
@@ -50,7 +49,7 @@ function mountEditor(initial: AnyGameDocument, registered = false) {
     return <ParticleEditor value={entity.particles} schema={PARTICLE_FIELDS} assets={document.assets}
       dimension={document.schemaVersion === 3 ? "3d" : "2d"} path="entity.particles" issuePath={["particles"]} issues={[]} onChange={onChange} />;
   }
-  render(<ThemeProvider theme={mockTheme}><Fixture /></ThemeProvider>);
+  render(<ThemeRoot><Fixture /></ThemeRoot>);
   return store;
 }
 

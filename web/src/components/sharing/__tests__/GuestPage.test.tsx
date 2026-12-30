@@ -1,13 +1,12 @@
 /**
  * @jest-environment jsdom
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import mockTheme from "../../../__mocks__/themeMock";
 
 class MockGuestAccessError extends Error {
   constructor(readonly code: string) {
@@ -73,7 +72,7 @@ const session = { token: "ntg_ana", user: { id: "g1", name: "Ana" } };
 
 const renderPage = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <QueryClientProvider client={new QueryClient()}>
         <MemoryRouter initialEntries={["/guest/tok~sig"]}>
           <Routes>
@@ -81,7 +80,7 @@ const renderPage = () =>
           </Routes>
         </MemoryRouter>
       </QueryClientProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("GuestPage", () => {

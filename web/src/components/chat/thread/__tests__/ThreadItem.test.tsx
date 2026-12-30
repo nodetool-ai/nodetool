@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../__mocks__/themeMock";
 import { ThreadItem } from "../ThreadItem";
 import type { ThreadInfo } from "../../types/thread.types";
 
@@ -17,7 +16,7 @@ const renderItem = (props: Partial<React.ComponentProps<typeof ThreadItem>> = {}
   const onSelect = jest.fn();
   const onRequestDelete = jest.fn();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ul>
         <ThreadItem
           threadId="thread-1"
@@ -30,7 +29,7 @@ const renderItem = (props: Partial<React.ComponentProps<typeof ThreadItem>> = {}
           {...props}
         />
       </ul>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return { onSelect, onRequestDelete };
 };

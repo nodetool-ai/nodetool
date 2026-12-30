@@ -125,3 +125,12 @@
     }
   }
 }
+
+@layer nt.editors {
+  .nt-find-result-button {
+    padding-inline: var(--nt-space-xl);
+    padding-block: var(--nt-space-lg);
+    min-height: var(--nt-control-height-xl);
+    border-bottom: 1px solid var(--nt-color-divider);
+  }
+}

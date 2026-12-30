@@ -7,9 +7,9 @@
  * already carries an audio bake pre-fills from it and offers a re-bake.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
@@ -24,7 +24,6 @@ jest.mock("../../../../utils/timelineAudioBake", () => ({
   bakeAudioAnimation: jest.fn()
 }));
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { ClipAudioDrive } from "../../../../editor_host/timeline/components/Inspector/ClipAudioDrive";
 import { TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
 import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
@@ -96,13 +95,13 @@ function renderPanel(fixture: Fixture) {
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <MemoryRouter>
           <TimelineProvider>
             <ClipAudioDrive clip={fixture.target} />
           </TimelineProvider>
         </MemoryRouter>
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
   act(() => {

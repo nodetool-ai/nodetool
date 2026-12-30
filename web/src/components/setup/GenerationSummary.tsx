@@ -82,8 +82,6 @@ export function GenerationEstimateLine({
     <Tooltip
       title={`${result}.${assumptions}`}
       describeChild
-      enterTouchDelay={0}
-      leaveTouchDelay={6000}
     >
       <Text
         size="small"

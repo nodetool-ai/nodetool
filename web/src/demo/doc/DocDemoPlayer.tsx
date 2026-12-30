@@ -32,7 +32,6 @@ import "../../styles/base.css";
 import "../../styles/markdown/nodetool-markdown.css";
 import "../../styles/markdown/github-markdown.css";
 
-import ThemeNodetool from "../../components/themes/ThemeNodetool";
 import AppRuntimeView from "../../components/appbuilder/AppRuntimeView";
 import { createScriptInstance, ScriptProvider } from "@nodetool-ai/script-editor/store";
 import { createStoryboardInstance, StoryboardProvider } from "@nodetool-ai/storyboard-editor/store";
@@ -172,7 +171,7 @@ export function DocDemoPlayer({
     // timeline, or asset); a MemoryRouter supplies the Router context.
     <MemoryRouter>
       <TRPCProvider>
-        <ThemeRoot theme={ThemeNodetool}>
+        <ThemeRoot>
           <WorkflowManagerProvider queryClient={queryClient}>
             <div
               ref={rootRef}

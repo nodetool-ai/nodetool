@@ -1,7 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import fs from "node:fs";
 import path from "node:path";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
 import mockTheme from "../../../../__mocks__/themeMock";
 import {
@@ -18,11 +18,11 @@ const theme = {
 
 const renderControls = (compact: boolean) =>
   render(
-    <ThemeProvider theme={theme}>
+    <ThemeRoot>
       <TimelineProvider>
         <TimelineZoomControls compact={compact} onZoomToFit={() => undefined} />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 it("keeps the zoom slider and step buttons aligned at the production theme size", () => {

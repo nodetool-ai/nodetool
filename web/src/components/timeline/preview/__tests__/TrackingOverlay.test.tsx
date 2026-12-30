@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip, type MediaTrack } from "@nodetool-ai/timeline";
-import mockTheme from "../../../../__mocks__/themeMock";
 import {
   createTimelineInstance,
   TimelineProvider,
@@ -101,11 +100,11 @@ function setup(mediaTracks: MediaTrack[] = []) {
   instance.playback.getState().seek(10_000);
   timelineTemporalOf(instance.doc).clear();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider instance={instance}>
         <Harness />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return instance;
 }

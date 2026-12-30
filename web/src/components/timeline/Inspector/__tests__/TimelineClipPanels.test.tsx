@@ -4,14 +4,13 @@
  * reframe and tracking, and the Inspector no longer does.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 import type { TimelineClip } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { TimelineInspector } from "../../../../editor_host/timeline/components/Inspector/TimelineInspector";
 import {
   TimelineAiPanel,
@@ -25,7 +24,7 @@ import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIS
 
 const renderPanel = (panel: React.ReactNode) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <QueryClientProvider
         client={
           new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -35,7 +34,7 @@ const renderPanel = (panel: React.ReactNode) =>
           <TimelineProvider>{panel}</TimelineProvider>
         </MemoryRouter>
       </QueryClientProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 function seed(clips: Partial<TimelineClip>[], selected: number[]): string[] {

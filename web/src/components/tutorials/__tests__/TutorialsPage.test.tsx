@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { mockMatchMedia } from "../../../test-utils/matchMedia";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import mockTheme from "../../../__mocks__/themeMock";
 import TutorialsPage from "../TutorialsPage";
 import { TUTORIALS } from "../tutorialsData";
 import { useNotificationStore } from "../../../stores/NotificationStore";
@@ -46,9 +45,9 @@ const setViewport = (narrow: boolean) => {
 const renderPage = () =>
   render(
     <MemoryRouter>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <TutorialsPage />
-      </ThemeProvider>
+      </ThemeRoot>
     </MemoryRouter>
   );
 
@@ -107,12 +106,12 @@ describe("TutorialsPage video loading", () => {
     mockStartGuidedFlow.mockResolvedValueOnce(false);
     render(
       <MemoryRouter initialEntries={["/tutorials"]}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <Routes>
             <Route path="/tutorials" element={<TutorialsPage />} />
             <Route path="/workspace" element={<p>workspace</p>} />
           </Routes>
-        </ThemeProvider>
+        </ThemeRoot>
       </MemoryRouter>
     );
 
@@ -140,12 +139,12 @@ describe("TutorialsPage task failures", () => {
     mockCreateNewThread.mockRejectedValueOnce(new Error("offline"));
     render(
       <MemoryRouter initialEntries={["/tutorials?id=chat-agent-qa"]}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <Routes>
             <Route path="/tutorials" element={<TutorialsPage />} />
             <Route path="/workspace" element={<p>workspace</p>} />
           </Routes>
-        </ThemeProvider>
+        </ThemeRoot>
       </MemoryRouter>
     );
 

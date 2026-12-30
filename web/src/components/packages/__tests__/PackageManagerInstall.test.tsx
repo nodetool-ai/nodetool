@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 
 import PackageManager from "../PackageManager";
 import usePacksStore from "../../../stores/PacksStore";
@@ -61,9 +60,9 @@ beforeEach(() => {
 it("installs a runtime from the Software list", async () => {
   localStorage.setItem("nodetool.packageManager.location", JSON.stringify({ cat: "runtimes" }));
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <PackageManager />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   const button = await screen.findByRole("button", { name: "Install" });
   await userEvent.click(button);
@@ -73,9 +72,9 @@ it("installs a runtime from the Software list", async () => {
 it("installs a Python pack", async () => {
   localStorage.setItem("nodetool.packageManager.location", JSON.stringify({ cat: "python" }));
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <PackageManager />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   const button = await screen.findByRole("button", { name: "Install" });
   await userEvent.click(button);

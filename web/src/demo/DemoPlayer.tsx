@@ -42,7 +42,6 @@ import "../styles/interactions.css";
 import "../styles/special_nodes.css";
 import "../styles/handle_edge_tooltip.css";
 
-import ThemeNodetool from "../components/themes/ThemeNodetool";
 import { DATA_TYPES } from "../config/data_types";
 import useMetadataStore from "../stores/MetadataStore";
 
@@ -250,7 +249,7 @@ export function DemoPlayer({
     // useNavigate; a MemoryRouter supplies the required Router context.
     <MemoryRouter>
       <TRPCProvider>
-        <ThemeRoot theme={ThemeNodetool}>
+        <ThemeRoot>
           <MenuProvider>
             <WorkflowManagerProvider queryClient={queryClient}>
               <ContextMenuProvider active={false}>

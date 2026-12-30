@@ -3,12 +3,11 @@
  * `window.confirm`, and lets a clean switch through untouched.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { TimelineProvider } from "../../../editor_host/timeline/TimelineInstance";
 import { useTimelineUIStore } from "../../../editor_host/timeline/TimelineUIStore";
 import { useGuardedPanelTab } from "../../../editor_host/timeline/hooks/useGuardedPanelTab";
@@ -33,11 +32,11 @@ function Harness() {
 
 function renderHarness() {
   return render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider>
         <Harness />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 }
 

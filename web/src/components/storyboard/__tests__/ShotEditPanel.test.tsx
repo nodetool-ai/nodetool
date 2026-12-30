@@ -7,6 +7,7 @@
  * The store is real because the undo assertion is the point: one `undo()` has
  * to put every edited field back, which a mocked `updateShot` cannot show.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import {
   act,
@@ -16,9 +17,7 @@ import {
   within
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { Scene, Shot } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 import { initKeyListeners, useKeyPressedStore } from "../../../stores/KeyPressedStore";
 
 const generateKeyframeMock = jest.fn(async () => undefined);
@@ -217,7 +216,7 @@ const renderPanel = (
   props: Partial<React.ComponentProps<typeof ShotEditPanel>> = {}
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ShotEditPanel
         boardId={BOARD}
         shotId="shot-1"
@@ -225,7 +224,7 @@ const renderPanel = (
         onShotChange={onShotChange}
         {...props}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 /** Pick `option` out of the select whose accessible name is `label`. */

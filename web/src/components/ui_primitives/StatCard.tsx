@@ -1,2 +1,2 @@
-export { StatCard } from "@nodetool-ai/ui-mui-compat";
-export type { StatCardProps } from "@nodetool-ai/ui-mui-compat";
+export { StatCard } from "@nodetool-ai/ui";
+export type { StatCardProps } from "@nodetool-ai/ui";

@@ -6,14 +6,13 @@
  * Store state is seeded AFTER render so `getState()` routes to the mounted
  * provider's instance.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import fs from "node:fs";
 import path from "node:path";
 import { describe, it, expect, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { TracksRegion } from "@nodetool-ai/timeline-editor/tracks";
 import {
   TimelineProvider,
@@ -27,11 +26,11 @@ jest.mock("../../../../lib/rest-fetch", () => ({
 
 const renderRegion = (onGenerate?: () => void) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider>
         <TracksRegion heightPx={400} onGenerate={onGenerate} />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const resetDoc = () => {

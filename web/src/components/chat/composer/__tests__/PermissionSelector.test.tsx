@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import PermissionSelector from "../PermissionSelector";
 import useGlobalChatStore from "../../../../stores/GlobalChatStore";
 import { globalWebSocketManager } from "../../../../lib/websocket/GlobalWebSocketManager";
@@ -12,9 +11,9 @@ const THREAD_ID = "thread-1";
 
 const renderSelector = (props: { compact?: boolean } = {}) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <PermissionSelector threadId={THREAD_ID} {...props} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("PermissionSelector", () => {

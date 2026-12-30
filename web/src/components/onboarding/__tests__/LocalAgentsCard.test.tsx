@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const mockStatus = jest.fn();
 const mockInstall = jest.fn();
@@ -78,9 +77,9 @@ const renderCard = () =>
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LocalAgentsCard />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 

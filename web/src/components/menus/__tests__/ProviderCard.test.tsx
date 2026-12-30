@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { stub } from "../../../test-utils/doubles";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 import { ProviderCard } from "../APIKeysTab";
 import type { ProviderMeta } from "../providerCatalog";
@@ -84,7 +83,7 @@ const plainMeta = {
 
 const renderCard = (meta: ProviderMeta, isConfigured = false) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ProviderCard
         secret={secret(isConfigured)}
         meta={meta}
@@ -92,7 +91,7 @@ const renderCard = (meta: ProviderMeta, isConfigured = false) =>
         onManage={jest.fn()}
         onDelete={jest.fn()}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("ProviderCard OAuth variant", () => {
@@ -324,7 +323,7 @@ describe("ProviderCard registry availability", () => {
     );
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ProviderCard
           secret={stub<SecretResponse>({
             key: "OPENAI_API_KEY",
@@ -339,7 +338,7 @@ describe("ProviderCard registry availability", () => {
           onManage={jest.fn()}
           onDelete={jest.fn()}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByText("API key connected")).toBeInTheDocument();

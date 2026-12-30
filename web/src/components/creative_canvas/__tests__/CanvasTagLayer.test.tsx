@@ -1,6 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { describe, expect, it, jest } from "@jest/globals";
 import { cleanup, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import type { StageSlotContext } from "@nodetool-ai/canvas-stage";
 
 import { CanvasTagLayer } from "../CanvasTagLayer";
@@ -12,7 +12,6 @@ import {
 } from "../CreativeCanvasStore";
 import { layoutTags, tagAnchors } from "../tagLayout";
 import type { CanvasItem, NoteItem } from "../types";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const makeNote = (id: string, x: number, y: number): NoteItem => ({
   id,
@@ -57,11 +56,11 @@ describe("CanvasTagLayer", () => {
     } as unknown as StageSlotContext;
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CreativeCanvasStoreContext.Provider value={store}>
           <CanvasTagLayer slot={slot} />
         </CreativeCanvasStoreContext.Provider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const state = store.getState();
@@ -109,11 +108,11 @@ describe("CanvasTagLayer", () => {
       } as unknown as StageSlotContext;
 
       render(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <CreativeCanvasStoreContext.Provider value={store}>
             <CanvasTagLayer slot={slot} />
           </CreativeCanvasStoreContext.Provider>
-        </ThemeProvider>
+        </ThemeRoot>
       );
 
       const state = store.getState();
@@ -208,11 +207,11 @@ describe("CanvasTagLayer", () => {
     } as unknown as StageSlotContext;
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CreativeCanvasStoreContext.Provider value={store}>
           <CanvasTagLayer slot={slot} />
         </CreativeCanvasStoreContext.Provider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     // Only n2's tag (tag 2) renders in hover mode, but at its shifted x=122 coordinate.

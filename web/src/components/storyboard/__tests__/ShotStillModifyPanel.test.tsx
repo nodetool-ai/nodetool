@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { Shot } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 
 // Media sources resolve through TanStack Query; these suites render no
 // QueryClientProvider, so use the manual mock.
@@ -76,9 +75,9 @@ const stillShot: Shot = {
 
 const renderPanel = (shot: Shot = stillShot) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ShotStillModifyPanel boardId={BOARD} shot={shot} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

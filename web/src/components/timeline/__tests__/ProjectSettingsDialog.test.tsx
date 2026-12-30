@@ -8,9 +8,8 @@
  * straight to the store's `setTempo`. Apply is gated on valid + changed values.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { ProjectSettingsDialog } from "../../../editor_host/timeline/components/ProjectSettingsDialog";
 
 // ── Store + persistence hook mocks ───────────────────────────────────────────
@@ -56,9 +55,9 @@ jest.mock("../../../editor_host/timeline/hooks/useTimelineProjectSettings", () =
 
 const renderDialog = (onClose = jest.fn()) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ProjectSettingsDialog open onClose={onClose} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const widthInput = () =>
@@ -140,9 +139,9 @@ describe("ProjectSettingsDialog", () => {
     await waitFor(() => expect(mockSave).toHaveBeenCalled());
     const rerender = () =>
       view.rerender(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <ProjectSettingsDialog open onClose={jest.fn()} />
-        </ThemeProvider>
+        </ThemeRoot>
       );
     rerender();
     storeState = { ...storeState, fps: 30 };
@@ -156,9 +155,9 @@ describe("ProjectSettingsDialog", () => {
     fireEvent.change(fpsInput(), { target: { value: "60" } });
     const rerender = (open: boolean) =>
       view.rerender(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <ProjectSettingsDialog open={open} onClose={jest.fn()} />
-        </ThemeProvider>
+        </ThemeRoot>
       );
     rerender(false);
     storeState = { ...storeState, fps: 25 };

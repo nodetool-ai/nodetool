@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { installGlobal, stub } from "../../../test-utils/doubles";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import type { Asset, DataframeRef } from "../../../stores/ApiTypes";
 
 // Heavy editor deps that are not exercised by the CSV branch.
@@ -103,9 +102,9 @@ const renderEditor = (asset: Asset) => {
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <TextDocumentEditor asset={asset} />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 };
@@ -140,9 +139,9 @@ describe("TextDocumentEditor — markdown edit", () => {
     queryClient.setQueryData(["textAsset", "md-1"], "# Hello");
     render(
       <QueryClientProvider client={queryClient}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <TextDocumentEditor asset={markdownAsset()} />
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     );
 
@@ -167,9 +166,9 @@ describe("TextDocumentEditor — leaving with an unsaved draft", () => {
     });
     const { unmount } = render(
       <QueryClientProvider client={queryClient}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <TextDocumentEditor asset={markdownAsset()} />
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     );
 

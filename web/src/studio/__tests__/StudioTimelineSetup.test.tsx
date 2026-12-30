@@ -3,9 +3,8 @@
  * card creates a sequence at stage `idea` and navigates here, so the page owes
  * the creator the flow — not the editor over an empty timeline.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../__mocks__/themeMock";
 
 jest.mock("react-router-dom", () => ({
   __esModule: true,
@@ -45,9 +44,9 @@ import StudioTimelinePage from "../StudioTimelinePage";
 
 const renderPage = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <StudioTimelinePage />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("StudioTimelinePage", () => {

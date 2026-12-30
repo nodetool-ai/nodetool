@@ -13,8 +13,7 @@
 
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Box, type BoxProps } from "@nodetool-ai/ui-mui-compat";
-import type { Theme } from "@mui/material/styles";
+import { Box, type BoxProps } from "@nodetool-ai/ui";
 import { AudiotrackOutlinedIcon, ImageOutlinedIcon, InsertDriveFileOutlinedIcon, MovieOutlinedIcon, PauseIcon, PlayArrowIcon } from "@nodetool-ai/ui/icons";
 import { useResolvedMedia, type MediaLocator } from "../../hooks/useResolvedMediaUri";
 import { useImageThumbnail } from "../../hooks/useImageThumbnail";
@@ -29,17 +28,8 @@ import { asResolvedMediaUrl, type ResolvedMediaUrl } from "../../utils/resolveMe
 import { HoverVideoPreview } from "./HoverVideoPreview";
 import { ResponsiveImage } from "./ResponsiveImage";
 import { VideoPlayer } from "./VideoPlayer";
-import { focusRing } from "./selectionStyles";
-import {
-  BORDER_RADIUS,
-  CONTROL,
-  ICON_SIZE,
-  MOTION,
-  SHADOW,
-  Z_INDEX,
-  reducedMotion
-} from "./tokens";
-import { SPACING, getSpacingPx } from "./spacing";
+import { BORDER_RADIUS } from "./tokens";
+import "./MediaThumbnail.css";
 
 export type MediaThumbnailKind = "image" | "video" | "audio" | "other";
 
@@ -122,11 +112,6 @@ const KIND_ICON: Record<MediaThumbnailKind, React.ReactElement> = {
   other: <InsertDriveFileOutlinedIcon />
 };
 
-const frameSx = {
-  width: "100%",
-  height: "100%"
-} as const;
-
 /** Keep at most one inline waveform tile playing at a time. */
 let activeAudioElement: HTMLAudioElement | null = null;
 
@@ -152,42 +137,14 @@ const IconTile: React.FC<{ kind: MediaThumbnailKind; alt: string; icon?: React.R
   <Box
     role="img"
     aria-label={alt}
-    sx={(theme) => ({
-      ...frameSx,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor:
-        kind === "video"
-          ? (theme.vars.palette.Paper?.overlay ?? theme.vars.palette.background.paper)
-          : theme.vars.palette.action.hover,
-      backgroundImage:
-        kind === "video"
-          ? `linear-gradient(155deg, ${theme.vars.palette.action.hover} 0%, ${theme.vars.palette.action.selected} 100%)`
-          : undefined,
-      border:
-        kind === "video"
-          ? `1px solid ${theme.vars.palette.c_overlay_strong ?? theme.vars.palette.divider}`
-          : undefined,
-      boxSizing: "border-box",
-      color: theme.vars.palette.text.secondary
-    })}
+    className={
+      kind === "video"
+        ? "nt-media-thumbnail-icon-tile nt-media-thumbnail-icon-tile--video"
+        : "nt-media-thumbnail-icon-tile"
+    }
   >
     {kind === "video" ? (
-      <Box
-        aria-hidden="true"
-        sx={(theme) => ({
-          display: "inline-flex",
-          alignItems: "center",
-          justifyContent: "center",
-          width: CONTROL.height.xl,
-          height: CONTROL.height.xl,
-          borderRadius: BORDER_RADIUS.circle,
-          backgroundColor: theme.vars.palette.action.selected,
-          border: `1px solid ${theme.vars.palette.divider}`,
-          color: theme.vars.palette.text.secondary
-        })}
-      >
+      <Box aria-hidden="true" className="nt-media-thumbnail-video-badge">
         {icon ?? KIND_ICON[kind]}
       </Box>
     ) : (
@@ -248,15 +205,7 @@ const AudioWaveformTile: React.FC<{
     return <IconTile kind="audio" alt={alt} icon={icon} />;
   }
   return (
-    <Box
-      sx={(theme) => ({
-        ...frameSx,
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        backgroundColor: theme.vars.palette.common.black
-      })}
-    >
+    <Box className="nt-media-thumbnail-audio-tile">
       {thumb ? (
         <ResponsiveImage
           src={thumb}
@@ -265,22 +214,16 @@ const AudioWaveformTile: React.FC<{
           loading={loading}
           showErrorFallback={false}
           onError={() => markThumbnailProbeFailed(thumb)}
-          sx={frameSx}
+          className="nt-media-thumbnail-frame"
         />
       ) : (
-        <Box
-          component="svg"
+        <svg
           role="img"
           aria-label={alt}
           data-testid="audio-waveform-fallback"
           viewBox={`0 0 ${FALLBACK_WAVEFORM_BARS * 4} 100`}
           preserveAspectRatio="none"
-          sx={(theme) => ({
-            width: "100%",
-            height: "100%",
-            display: "block",
-            color: theme.vars.palette.primary.light
-          })}
+          className="nt-media-thumbnail-waveform-svg"
         >
           {(fallbackBars ?? []).map((amplitude, idx) => {
             const barHeight = Math.round(amplitude * 84);
@@ -298,7 +241,7 @@ const AudioWaveformTile: React.FC<{
               />
             );
           })}
-        </Box>
+        </svg>
       )}
     </Box>
   );
@@ -481,61 +424,24 @@ const InteractiveAudioTile: React.FC<{
       data-testid="audio-waveform-player"
       data-playing={playing ? "true" : "false"}
       onClick={handleSeek}
-      sx={(theme) => ({
-        ...frameSx,
-        position: "relative",
-        overflow: "hidden",
-        cursor: src ? "pointer" : "default",
-        boxShadow: `inset 0 0 0 1px ${theme.vars.palette.divider}`,
-        "& .audio-waveform-play-btn": {
-          opacity: playing ? 1 : 0,
-          transition: `${MOTION.opacity}, ${MOTION.transform}, ${MOTION.background}`,
-          ...reducedMotion({ transition: MOTION.none })
-        },
-        "&:hover .audio-waveform-play-btn, &:focus-within .audio-waveform-play-btn": {
-          opacity: 1
-        },
-        "@media (pointer: coarse)": {
-          "& .audio-waveform-play-btn": {
-            opacity: 1
-          }
-        }
-      })}
+      className={
+        src
+          ? "nt-media-thumbnail-audio-player nt-media-thumbnail-audio-player--interactive"
+          : "nt-media-thumbnail-audio-player"
+      }
     >
       <AudioWaveformTile thumb={thumb} seed={seed} alt={alt} loading={loading} icon={icon} />
       {(thumb || !icon) && (
         <Box
           data-testid="audio-waveform-baseline"
           aria-hidden="true"
-          sx={(theme) => ({
-            position: "absolute",
-            top: "50%",
-            left: getSpacingPx(SPACING.md),
-            right: getSpacingPx(SPACING.md),
-            height: "1px",
-            transform: "translateY(-50%)",
-            backgroundColor: `rgb(${theme.vars.palette.primary.mainChannel} / 0.55)`,
-            pointerEvents: "none"
-          })}
+          className="nt-media-thumbnail-audio-baseline"
         />
       )}
       <Box
         data-testid="audio-waveform-badge"
         aria-hidden="true"
-        sx={(theme) => ({
-          position: "absolute",
-          top: getSpacingPx(SPACING.xs),
-          left: getSpacingPx(SPACING.xs),
-          display: "inline-flex",
-          alignItems: "center",
-          justifyContent: "center",
-          p: SPACING.xs,
-          borderRadius: BORDER_RADIUS.sm,
-          backgroundColor: theme.vars.palette.c_scrim ?? theme.vars.palette.common.black,
-          border: `1px solid ${theme.vars.palette.c_scrim_soft ?? theme.vars.palette.divider}`,
-          color: theme.vars.palette.common.white,
-          pointerEvents: "none"
-        })}
+        className="nt-media-thumbnail-audio-badge"
       >
         <AudiotrackOutlinedIcon size="xs" />
       </Box>
@@ -558,30 +464,14 @@ const InteractiveAudioTile: React.FC<{
           <Box
             data-testid="audio-waveform-progress"
             aria-hidden="true"
-            sx={(theme) => ({
-              position: "absolute",
-              top: 0,
-              left: 0,
-              bottom: 0,
-              width: `${progress * 100}%`,
-              backgroundColor: `rgb(${theme.vars.palette.primary.mainChannel} / 0.24)`,
-              pointerEvents: "none"
-            })}
+            className="nt-media-thumbnail-audio-progress"
+            style={{ width: `${progress * 100}%` }}
           />
           <Box
             data-testid="audio-waveform-playhead"
             aria-hidden="true"
-            sx={(theme) => ({
-              position: "absolute",
-              top: 0,
-              bottom: 0,
-              left: `${progress * 100}%`,
-              width: "2px",
-              transform: "translateX(-50%)",
-              backgroundColor: theme.vars.palette.primary.light,
-              boxShadow: SHADOW(theme).sm,
-              pointerEvents: "none"
-            })}
+            className="nt-media-thumbnail-audio-playhead"
+            style={{ left: `${progress * 100}%` }}
           />
         </>
       )}
@@ -593,35 +483,6 @@ const InteractiveAudioTile: React.FC<{
           aria-label={playLabel}
           aria-pressed={playing}
           onClick={handleTogglePlay}
-          sx={(theme) => ({
-            position: "absolute",
-            top: "50%",
-            left: "50%",
-            transform: "translate(-50%, -50%)",
-            zIndex: Z_INDEX.raised,
-            display: "inline-flex",
-            alignItems: "center",
-            justifyContent: "center",
-            padding: 0,
-            cursor: "pointer",
-            width: CONTROL.height.xl,
-            height: CONTROL.height.xl,
-            borderRadius: BORDER_RADIUS.circle,
-            backgroundColor: theme.vars.palette.c_scrim ?? theme.vars.palette.common.black,
-            color: theme.vars.palette.common.white,
-            border: `1px solid ${theme.vars.palette.c_scrim_soft ?? theme.vars.palette.divider}`,
-            boxShadow: SHADOW(theme).md,
-            backdropFilter: "blur(6px)",
-            "&:hover": {
-              backgroundColor: theme.vars.palette.c_scrim_strong ?? theme.vars.palette.common.black,
-              transform: "translate(-50%, -50%) scale(1.06)",
-              ...reducedMotion({ transform: "translate(-50%, -50%)" })
-            },
-            "&:focus-visible": {
-              opacity: 1,
-              ...focusRing(theme, 2)
-            }
-          })}
         >
           {playing ? <PauseIcon /> : <PlayArrowIcon />}
         </Box>
@@ -638,7 +499,7 @@ const VideoPosterWithHover: React.FC<{
   loading: "eager" | "lazy";
   icon?: React.ReactNode;
 }> = ({ poster, hoverSrc, alt, fit, loading, icon }) => (
-  <Box sx={{ ...frameSx, position: "relative" }}>
+  <Box className="nt-media-thumbnail-video-poster">
     {poster ? (
       <ResponsiveImage
         src={poster}
@@ -647,7 +508,7 @@ const VideoPosterWithHover: React.FC<{
         loading={loading}
         showErrorFallback={false}
         onError={() => markThumbnailProbeFailed(poster)}
-        sx={frameSx}
+        className="nt-media-thumbnail-frame"
       />
     ) : (
       <IconTile kind="video" alt={alt} icon={icon} />
@@ -738,7 +599,13 @@ const AssetMedia: React.FC<RenderProps & { asset: MediaThumbnailAsset }> = ({
   }
   if (kind === "image" && imageStill) {
     return (
-      <ResponsiveImage src={imageStill} alt={alt} fit={fit} loading={loading} sx={frameSx} />
+      <ResponsiveImage
+        src={imageStill}
+        alt={alt}
+        fit={fit}
+        loading={loading}
+        className="nt-media-thumbnail-frame"
+      />
     );
   }
   return <IconTile kind={kind} alt={alt} icon={icon} />;
@@ -824,7 +691,7 @@ const LocatorMedia: React.FC<
         alt={alt}
         fit={fit}
         loading={loading}
-        sx={frameSx}
+        className="nt-media-thumbnail-frame"
       />
     );
   }
@@ -844,12 +711,6 @@ const LocatorMedia: React.FC<
   return <IconTile kind={kind} alt={alt} icon={icon} />;
 };
 
-const overlaySx = (theme: Theme) => ({
-  position: "absolute" as const,
-  zIndex: Z_INDEX.raised,
-  color: theme.vars.palette.common.white
-});
-
 export const MediaThumbnail: React.FC<MediaThumbnailProps> = memo(
   function MediaThumbnail({
     asset,
@@ -868,7 +729,8 @@ export const MediaThumbnail: React.FC<MediaThumbnailProps> = memo(
     loading = "lazy",
     onMouseEnter,
     onMouseLeave,
-    sx,
+    className,
+    style,
     ...rest
   }) {
     const [hovered, setHovered] = useState(false);
@@ -899,29 +761,8 @@ export const MediaThumbnail: React.FC<MediaThumbnailProps> = memo(
         {...rest}
         onMouseEnter={handleMouseEnter}
         onMouseLeave={handleMouseLeave}
-        sx={[
-          {
-            position: "relative",
-            overflow: "hidden",
-            width: "100%",
-            aspectRatio,
-            borderRadius,
-            "& .media-thumbnail-actions": {
-              opacity: 0,
-              transition: MOTION.opacity,
-              ...reducedMotion({ transition: MOTION.none })
-            },
-            "&:hover .media-thumbnail-actions, &:focus-within .media-thumbnail-actions":
-              { opacity: 1 },
-            // A touch screen has no hover, so the actions stay in view. A
-            // caller's own touch rule loses to the rule above, because this
-            // style is inserted after the caller's.
-            "@media (hover: none)": {
-              "& .media-thumbnail-actions": { opacity: 1 }
-            }
-          },
-          ...(Array.isArray(sx) ? sx : [sx])
-        ]}
+        className={className ? `nt-media-thumbnail ${className}` : "nt-media-thumbnail"}
+        style={{ aspectRatio, borderRadius, ...style }}
       >
         {asset ? (
           <AssetMedia
@@ -938,32 +779,12 @@ export const MediaThumbnail: React.FC<MediaThumbnailProps> = memo(
           />
         )}
         {label ? (
-          <Box
-            className="media-thumbnail-label"
-            sx={(theme) => ({
-              ...overlaySx(theme),
-              left: 0,
-              right: 0,
-              bottom: 0,
-              padding: getSpacingPx(SPACING.xs),
-              background: `linear-gradient(to top, ${theme.vars.palette.c_scrim ?? theme.vars.palette.common.black}, transparent)`,
-              pointerEvents: "none"
-            })}
-          >
+          <Box className="media-thumbnail-label">
             {label}
           </Box>
         ) : null}
         {actions ? (
-          <Box
-            className="media-thumbnail-actions"
-            sx={(theme) => ({
-              ...overlaySx(theme),
-              top: getSpacingPx(SPACING.xs),
-              right: getSpacingPx(SPACING.xs),
-              display: "flex",
-              gap: getSpacingPx(SPACING.xs)
-            })}
-          >
+          <Box className="media-thumbnail-actions">
             {actions}
           </Box>
         ) : null}

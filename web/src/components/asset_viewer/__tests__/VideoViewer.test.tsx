@@ -1,16 +1,15 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import mockTheme from "../../../__mocks__/themeMock";
 import type { Asset } from "../../../stores/ApiTypes";
 import VideoViewer from "../VideoViewer";
 
 const renderViewer = (asset?: Asset) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <VideoViewer asset={asset} url="https://example.com/clip.mp4" />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 

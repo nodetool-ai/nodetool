@@ -1,12 +1,11 @@
 jest.mock("../../../serverState/useOllamaStatus", () => ({
   useOllamaStatus: () => ({ data: "unreachable", isPending: false, isError: false, isFetching: false, refetch: jest.fn() })
 }));
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { asMock, stub } from "../../../test-utils/doubles";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { I18nextProvider } from "react-i18next";
 import { createAppI18n } from "../../../i18n/i18n";
 
@@ -97,18 +96,18 @@ const renderDialog = () =>
   render(
     // Intentionally NOT wrapped in a Router — this dialog is mounted as a
     // sibling of <RouterProvider>, so it must not depend on router context.
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ProviderOnboardingDialog />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("ProviderOnboardingDialog in Chinese", () => {
   it("lists providers that work in mainland China before the blocked ones", () => {
     render(
       <I18nextProvider i18n={createAppI18n("zh-CN")}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <ProviderOnboardingDialog />
-        </ThemeProvider>
+        </ThemeRoot>
       </I18nextProvider>
     );
     const cards = screen

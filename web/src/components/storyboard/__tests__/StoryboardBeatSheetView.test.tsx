@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { Entity } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const mockEntities: Entity[] = [
   {
@@ -78,9 +77,9 @@ const BOARD_ID = "board-beats-1";
 
 const renderView = (props?: { readOnly?: boolean; onOpenBoard?: () => void }) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <StoryboardBeatSheetView boardId={BOARD_ID} {...props} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("parseBeatLineMentions", () => {

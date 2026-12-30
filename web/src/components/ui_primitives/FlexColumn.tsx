@@ -1,2 +1,2 @@
-export { FlexColumn } from "@nodetool-ai/ui-mui-compat";
-export type { FlexColumnProps } from "@nodetool-ai/ui-mui-compat";
+export { FlexColumn } from "@nodetool-ai/ui";
+export type { FlexColumnProps } from "@nodetool-ai/ui";

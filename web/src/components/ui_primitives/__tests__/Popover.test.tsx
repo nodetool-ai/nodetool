@@ -1,8 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { act, cleanup, render } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
 import { Popover } from "../Popover";
 import { BORDER_RADIUS } from "../tokens";
@@ -42,11 +42,11 @@ describe("Popover surface", () => {
 
   it("draws the menu surface by default", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Popover open anchorEl={document.body}>
           content
         </Popover>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const popup = paper();
     expect(popup).toHaveClass("nt-popover-popup");
@@ -58,17 +58,16 @@ describe("Popover surface", () => {
     expect(uiTokensCss).toContain(`--nt-radius-lg: ${mockTheme.rounded.lg};`);
   });
 
-  it("lets a caller's paperSx override the default surface", () => {
+  it("lets a caller's paperStyle override the default surface", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
-        <Popover open anchorEl={document.body} paperSx={{ borderRadius: 0 }}>
+      <ThemeRoot>
+        <Popover open anchorEl={document.body} paperStyle={{ borderRadius: 0 }}>
           content
         </Popover>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const popup = paper();
     expect(popup).toHaveClass("nt-popover-popup");
-    expect(popup.className).toMatch(/\bnt-sx-/);
     expect(getComputedStyle(popup).borderRadius).toBe("0");
   });
 });

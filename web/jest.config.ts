@@ -82,10 +82,6 @@ export default {
       "<rootDir>/../packages/editor-kit/src/$1",
     "^@nodetool-ai/ui$":
       "<rootDir>/../packages/ui/src/index.ts",
-    "^@nodetool-ai/ui-mui-compat$":
-      "<rootDir>/../packages/ui-mui-compat/src/index.ts",
-    "^@nodetool-ai/ui-mui-compat/themes$":
-      "<rootDir>/../packages/ui-mui-compat/src/themes/index.ts",
     // The app opts into the theme's browser-only font stylesheet and layered token sheets.
     "^@nodetool-ai/ui/fonts$": "<rootDir>/src/__mocks__/styleMock.ts",
     "^@nodetool-ai/ui/(?:styles|tokens|layers)\\.css$":

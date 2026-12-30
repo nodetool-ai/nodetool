@@ -2,10 +2,9 @@
  * The projects list: what a card says, and that a loose document dropped on
  * one is moved into that project.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const auroraSummary = {
   project: {
@@ -102,9 +101,9 @@ import { ProjectLinkedFilesError } from "../../../utils/projectArchive";
 
 const renderSurface = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ProjectListSurface />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

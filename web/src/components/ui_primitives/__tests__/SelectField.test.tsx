@@ -1,3 +1,4 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -5,8 +6,6 @@ import { act, cleanup, render, screen } from "@testing-library/react";
 import { SelectField } from "../SelectField";
 import { FormField } from "../FormField";
 import { FieldDensityContext } from "../fieldDensity";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import userEvent from "@testing-library/user-event";
 
 const selectControlsCss = readFileSync(
@@ -32,7 +31,7 @@ describe("SelectField", () => {
     });
   });
   const renderWithTheme = (component: React.ReactElement) => {
-    return render(<ThemeProvider theme={mockTheme}>{component}</ThemeProvider>);
+    return render(<ThemeRoot>{component}</ThemeRoot>);
   };
 
   const options = [

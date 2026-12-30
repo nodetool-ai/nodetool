@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React, { useRef, useState } from "react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { ExampleBriefs } from "../ExampleBriefs";
 
 const exampleBriefsCss = readFileSync(
@@ -22,13 +21,13 @@ it("wraps full examples, excludes the current brief, and selects the full text",
     "A very long opening sentence, followed by the distinguishing detail that must stay readable.";
   const onSelect = jest.fn();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ExampleBriefs
         examples={["Same brief", text, text]}
         brief=" Same brief "
         onSelect={onSelect}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   expect(
     screen.queryByRole("button", { name: "Same brief" })
@@ -62,9 +61,9 @@ it("returns focus to the brief field after an example is applied", () => {
     );
   };
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <Host />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
   fireEvent.click(screen.getByRole("button", { name: "A lighthouse at dusk" }));
@@ -91,9 +90,9 @@ it("offers Undo when an example replaces typed text", () => {
     );
   };
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <Host />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
   fireEvent.click(screen.getByRole("button", { name: "A lighthouse at dusk" }));
@@ -121,9 +120,9 @@ it("offers no Undo when the brief was empty", () => {
     );
   };
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <Host />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
   fireEvent.click(screen.getByRole("button", { name: "A lighthouse at dusk" }));
@@ -145,9 +144,9 @@ it("offers no Undo when an example replaces an earlier example", () => {
     );
   };
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <Host />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
   fireEvent.click(screen.getByRole("button", { name: "Example A" }));
@@ -175,9 +174,9 @@ it("keeps the creator's own brief for Undo across a second example", () => {
     );
   };
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <Host />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
   fireEvent.click(screen.getByRole("button", { name: "Example A" }));

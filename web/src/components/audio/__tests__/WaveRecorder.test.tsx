@@ -2,13 +2,12 @@
  * Tests for WaveRecorder component
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import WaveRecorder from "../WaveRecorder";
 
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 // Mock the useWaveRecorder hook
 const mockHandleRecord = jest.fn();
@@ -68,7 +67,7 @@ jest.mock("../../../components/inputs/Select", () => {
 
 describe("WaveRecorder", () => {
   const wrapper = ({ children }: { children: React.ReactNode }) => (
-    <ThemeProvider theme={mockTheme}>{children}</ThemeProvider>
+    <ThemeRoot>{children}</ThemeRoot>
   );
   const mockOnChange = jest.fn();
 

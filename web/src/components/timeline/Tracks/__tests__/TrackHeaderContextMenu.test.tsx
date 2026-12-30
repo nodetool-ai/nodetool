@@ -7,24 +7,23 @@
  * mount and pushes it active, so static getState() only reaches that instance
  * once the provider is rendered.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { describe, it, expect, jest, afterEach } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { TracksRegion } from "@nodetool-ai/timeline-editor/tracks";
 import { TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
 import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 
 const renderRegion = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider>
         <TracksRegion heightPx={400} />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 /** Two video tracks and one audio track; returns their ids in order. */

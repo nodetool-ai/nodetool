@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const mockReadiness = jest.fn();
 jest.mock("../../../hooks/useWorkflowRunReadiness", () => ({
@@ -24,9 +23,9 @@ const estimate = (total: number, unknown_count = 0) => ({
 
 const renderHint = (compact = false) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <RunReadinessHint workflowId="wf-1" compact={compact} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("RunReadinessHint", () => {

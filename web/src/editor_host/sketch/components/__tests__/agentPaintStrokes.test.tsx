@@ -17,10 +17,9 @@
  * brush stamp included), so no headless canvas shim is needed.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import SketchEditor from "../SketchEditor";
 import { SketchProvider } from "../../stores/SketchInstance";
 import { useSketchSessionStore } from "../../stores/SketchSessionStore";
@@ -324,11 +323,11 @@ describe("paintAgentStroke", () => {
 /** Mount a real editor and register its agent handler under {@link DOC_ID}. */
 function mountEditor() {
   const view = render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <SketchProvider>
         <SketchEditor documentId={DOC_ID} />
       </SketchProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   act(() => {
     useSketchSessionStore.setState({ documentId: DOC_ID });

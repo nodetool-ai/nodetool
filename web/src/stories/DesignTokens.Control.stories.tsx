@@ -11,12 +11,12 @@ const HEIGHT_ROLES = {
 } satisfies Record<keyof typeof CONTROL.height, string>;
 
 const ControlScale = () => (
-  <FlexColumn gap={4} sx={{ maxWidth: 720 }}>
+  <FlexColumn gap={4} style={{ maxWidth: 720 }}>
     <FlexRow gap={3} align="flex-end" wrap>
       {Object.entries(CONTROL.height).map(([token, height]) => (
         <FlexColumn key={token} gap={1} align="center">
           <Box
-            sx={{
+            style={{
               width: 120,
               height,
               borderRadius: CONTROL.radius,
@@ -31,11 +31,11 @@ const ControlScale = () => (
           >
             {height}px
           </Box>
-          <Box sx={{ fontFamily: "var(--fontFamily2)", fontSize: "var(--fontSizeSmall)" }}>
+          <Box style={{ fontFamily: "var(--fontFamily2)", fontSize: "var(--fontSizeSmall)" }}>
             {token}
           </Box>
           <Box
-            sx={{
+            style={{
               fontFamily: "var(--fontFamily2)",
               fontSize: "var(--fontSizeSmaller)",
               opacity: 0.6,
@@ -51,7 +51,7 @@ const ControlScale = () => (
       {Object.entries(CONTROL.paddingX).map(([token, padding]) => (
         <FlexColumn key={token} gap={1} align="center">
           <Box
-            sx={{
+            style={{
               height: CONTROL.height.lg,
               borderRadius: CONTROL.radius,
               border: "1px solid var(--palette-divider)",
@@ -63,11 +63,11 @@ const ControlScale = () => (
               fontSize: "var(--fontSizeSmall)"
             }}
           >
-            <Box sx={{ backgroundColor: "var(--palette-primary-main)", opacity: 0.3 }}>
+            <Box style={{ backgroundColor: "var(--palette-primary-main)", opacity: 0.3 }}>
               paddingX {padding}px
             </Box>
           </Box>
-          <Box sx={{ fontFamily: "var(--fontFamily2)", fontSize: "var(--fontSizeSmall)" }}>
+          <Box style={{ fontFamily: "var(--fontFamily2)", fontSize: "var(--fontSizeSmall)" }}>
             {token}
           </Box>
         </FlexColumn>

@@ -3,9 +3,8 @@
  * in setup would undo the flow itself. The document shortcuts bind only once
  * the editor shows.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { useDocumentUndoShortcuts } from "../../../hooks/useDocumentUndoShortcuts";
 import { ScriptWorkspaceLayout } from "../ScriptSurface";
 
@@ -58,9 +57,9 @@ const lastEnabled = (): boolean | undefined =>
 
 const renderSurface = (mode: "edit" | "view" = "edit") =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ScriptWorkspaceLayout loadState="ready" retry={jest.fn()} refId="script-undo" mode={mode} active tab={scriptTab} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("ScriptSurface undo shortcuts", () => {

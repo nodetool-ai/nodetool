@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { PresetCard, presetFamilies } from "../PresetCard";
 import { makePreset, PREVIEW } from "../../../test-utils/presetFixtures";
 
@@ -20,9 +19,9 @@ const mockReducedMotion = (reduce: boolean) => {
 
 const renderCard = (props: Partial<React.ComponentProps<typeof PresetCard>> = {}) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <PresetCard preset={makePreset("camera.dolly", { preview: PREVIEW })} {...props} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("PresetCard", () => {
@@ -117,9 +116,9 @@ describe("PresetCard", () => {
   it("forwards its ref to the button", () => {
     const ref = React.createRef<HTMLButtonElement>();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <PresetCard ref={ref} preset={makePreset("camera.dolly")} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(ref.current).toBeInstanceOf(HTMLButtonElement);
   });

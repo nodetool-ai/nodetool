@@ -2,14 +2,13 @@
  * The VST device view: plug-in choice, the plug-in window, and the state the
  * window sends back, against a stand-in for the desktop bridge.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import userEvent from "@testing-library/user-event";
 import { makeTrack, type VstMidiInstrument } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../../__mocks__/themeMock";
 import {
   getTimelineTemporal,
   useTimelineStore
@@ -62,9 +61,9 @@ function hostedView(vst: VstBridge, client: QueryClient, instance = createTimeli
   return (
     <TimelineProvider instance={instance}>
       <QueryClientProvider client={client}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <VstDeviceView trackId="keys" />
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     </TimelineProvider>
   );
@@ -89,9 +88,9 @@ function renderView(instrument: Partial<VstMidiInstrument> = {}) {
   const view = render(
     <TimelineProvider instance={instance}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <VstDeviceView trackId={trackId} />
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     </TimelineProvider>
   );

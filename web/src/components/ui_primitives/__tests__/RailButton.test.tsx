@@ -1,11 +1,10 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { ForumOutlinedIcon } from "@nodetool-ai/ui/icons";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { RailButton } from "../RailButton";
 
 const actionButtonsCss = readFileSync(
@@ -21,9 +20,9 @@ const cssRuleBody = (css: string, selector: string): string => {
 
 const renderButton = (props: Partial<React.ComponentProps<typeof RailButton>> = {}) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <RailButton icon={<ForumOutlinedIcon />} label="Chats" {...props} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("RailButton", () => {
@@ -42,9 +41,9 @@ describe("RailButton", () => {
     expect(button).toHaveClass("active");
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <RailButton icon={<ForumOutlinedIcon />} label="Chats" />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(button).toHaveAttribute("aria-pressed", "false");
     expect(button).not.toHaveClass("active");

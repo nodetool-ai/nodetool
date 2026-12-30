@@ -8,12 +8,11 @@
  * live time pushes, and that those pushes don't trigger a component render.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import fs from "node:fs";
 import path from "node:path";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { Playhead } from "@nodetool-ai/timeline-editor/tracks";
 import { TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
 import { useTimelinePlaybackStore } from "../../../../editor_host/timeline/TimelinePlaybackStore";
@@ -24,11 +23,11 @@ installPointerEvent();
 
 const renderPlayhead = (endMs?: number) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider>
         <Playhead heightPx={300} trackAreaOffsetPx={0} endMs={endMs} />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("Playhead", () => {
@@ -78,11 +77,11 @@ describe("Playhead", () => {
   describe("over the ruler", () => {
     const renderWithRuler = () =>
       render(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <TimelineProvider>
             <Playhead heightPx={300} trackAreaOffsetPx={0} grabTopPx={28} />
           </TimelineProvider>
-        </ThemeProvider>
+        </ThemeRoot>
       );
 
     it("lets clicks in the ruler band through to the markers under it", () => {

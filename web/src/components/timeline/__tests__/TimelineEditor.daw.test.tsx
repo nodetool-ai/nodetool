@@ -4,12 +4,11 @@
  * and open the bottom dock; Video mode stays as it was.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip, makeSequence } from "@nodetool-ai/timeline";
-import mockTheme from "../../../__mocks__/themeMock";
 import { TimelineEditor } from "../../../editor_host/timeline/components/TimelineEditor";
 import { useTimelineStore } from "../../../editor_host/timeline/TimelineStore";
 import { useTimelineUIStore } from "../../../editor_host/timeline/TimelineUIStore";
@@ -156,11 +155,11 @@ import { useTimelineAutosave } from "@nodetool-ai/timeline-editor/hooks";
 
 const renderEditor = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <AssetGridStoreProvider persistKey={LIBRARY_ASSET_GRID_STORE_KEY}>
         <TimelineEditor />
       </AssetGridStoreProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

@@ -1,14 +1,13 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import React, { useEffect, useRef } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ThemeProvider } from "@mui/material/styles";
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import type { Shot } from "@nodetool-ai/protocol";
 import type { StageItem } from "@nodetool-ai/canvas-stage";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { createCreativeCanvasSpecs } from "../CanvasNodes";
 import { registerWebCreativeCanvasHost } from "../../workspace/creativeCanvasHostBridge";
 import { CreativeCanvas } from "../CreativeCanvas";
@@ -191,11 +190,11 @@ const wrap = (
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CreativeCanvasStoreContext.Provider value={store}>
           {ui}
         </CreativeCanvasStoreContext.Provider>
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 };
@@ -753,7 +752,7 @@ describe("Creative canvas Astra regressions (real CanvasStage)", () => {
     });
     const view = render(
       <QueryClientProvider client={queryClient}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <div data-testid="inactive-tab" inert>
             <CreativeCanvasStoreContext.Provider value={inactiveStore}>
               <CreativeCanvas active={false} />
@@ -764,7 +763,7 @@ describe("Creative canvas Astra regressions (real CanvasStage)", () => {
               <CreativeCanvas active />
             </CreativeCanvasStoreContext.Provider>
           </div>
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     );
 

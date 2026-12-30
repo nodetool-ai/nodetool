@@ -2,12 +2,11 @@
  * Dropping a Library asset on a lane that already holds a clip.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { installPointerEvent } from "../../../test-utils/pointerEvent";
 import { createEvent, screen, fireEvent } from "@testing-library/react";
 import { render } from "../../../test-utils/renderTimeline";
 import { WebTimelineTestBindings } from "../../../test-utils/WebTimelineTestProvider";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 // ── Stores that pull in network/api dependencies → light mocks ─────────────
 
@@ -107,11 +106,11 @@ beforeEach(() => {
     dropMode: "overwrite"
   });
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <WebTimelineTestBindings>
         <TrackLane track={track} />
       </WebTimelineTestBindings>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 });
 

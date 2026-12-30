@@ -493,22 +493,11 @@ const ProjectSelector = ({
         open={open}
         anchorEl={anchorRef.current}
         onClose={close}
-        paperSx={{
+        paperClassName="nt-project-selector-paper"
+        paperStyle={{
           width: getSpacingPx(80),
           maxWidth: `calc(100vw - ${getSpacingPx(SPACING.xxxl)})`,
-          maxHeight: open ? menuMaxHeight(anchorRef.current) : undefined,
-          display: "flex",
-          flexDirection: "column",
-          overflow: "hidden",
-          "& .project-menu-item .MuiListItemText-primary": {
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            whiteSpace: "nowrap"
-          },
-          // Finger-sized rows on touch screens.
-          "@media (pointer: coarse)": {
-            "& .MuiMenuItem-root": { minHeight: CONTROL.height.xl }
-          }
+          maxHeight: open ? menuMaxHeight(anchorRef.current) : undefined
         }}
       >
         <Box className="nt-web-project-selector-ff8766-sx-5">

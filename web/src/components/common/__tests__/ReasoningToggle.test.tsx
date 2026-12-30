@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { ReasoningToggle, ReasoningToggleProps } from "../ReasoningToggle";
-import mockTheme from "../../../__mocks__/themeMock";
 import { TOOLTIP_ENTER_DELAY } from "../../../config/constants";
 
 // Mock LabeledToggle component
@@ -54,9 +53,9 @@ describe("ReasoningToggle", () => {
       onToggle: mockOnToggle
     };
     return render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ReasoningToggle {...defaultProps} {...props} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
   };
 
@@ -218,9 +217,9 @@ describe("ReasoningToggle", () => {
 
       // Rerender with same props
       rerender(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <ReasoningToggle isOpen={false} onToggle={mockOnToggle} />
-        </ThemeProvider>
+        </ThemeRoot>
       );
 
       // Component should still be mounted (not recreated)
@@ -232,9 +231,9 @@ describe("ReasoningToggle", () => {
       expect(screen.getByText("Show reasoning")).toBeInTheDocument();
 
       rerender(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <ReasoningToggle isOpen={true} onToggle={mockOnToggle} />
-        </ThemeProvider>
+        </ThemeRoot>
       );
 
       expect(screen.getByText("Hide reasoning")).toBeInTheDocument();
@@ -245,9 +244,9 @@ describe("ReasoningToggle", () => {
       const { rerender } = renderWithTheme();
 
       rerender(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <ReasoningToggle isOpen={false} onToggle={newMockOnToggle} />
-        </ThemeProvider>
+        </ThemeRoot>
       );
 
       const toggle = screen.getByTestId("labeled-toggle");

@@ -147,20 +147,20 @@ describe("AlertBanner", () => {
     });
   });
 
-  describe("custom styling via sx prop", () => {
-    it("applies custom styles from sx prop", () => {
-      const { container: withSxContainer } = render(
-        <AlertBanner severity="info" sx={{ marginTop: "16px" }}>
+  describe("custom styling via className and style props", () => {
+    it("applies custom className and inline styles", () => {
+      const { container } = render(
+        <AlertBanner
+          severity="info"
+          className="custom-alert"
+          style={{ marginTop: "16px" }}
+        >
           Message
         </AlertBanner>
       );
-      const { container: withoutSxContainer } = render(
-        <AlertBanner severity="info">Message</AlertBanner>
-      );
-      const withSxAlert = withSxContainer.querySelector('[role="alert"]');
-      const withoutSxAlert = withoutSxContainer.querySelector('[role="alert"]');
-      // sx prop is merged into the Alert's sx, generating different emotion CSS classes
-      expect(withSxAlert?.className).not.toEqual(withoutSxAlert?.className);
+      const alert = container.querySelector('[role="alert"]');
+      expect(alert).toHaveClass("custom-alert");
+      expect(alert).toHaveStyle({ marginTop: "16px" });
     });
   });
 

@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { trpcClient } from "../../../trpc/client";
 import DocumentSaveAsDialog from "../DocumentSaveAsDialog";
 
@@ -44,7 +43,7 @@ describe("DocumentSaveAsDialog", () => {
     const onSaveAs = jest.fn(async () => {});
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DocumentSaveAsDialog
           open
           onClose={onClose}
@@ -54,7 +53,7 @@ describe("DocumentSaveAsDialog", () => {
           saving={false}
           onSaveAs={onSaveAs}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     // Stripped default name and root folders loaded (excluding .nodetool and files).
@@ -93,7 +92,7 @@ describe("DocumentSaveAsDialog", () => {
     const onSaveAs = jest.fn(async () => {});
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DocumentSaveAsDialog
           open
           onClose={onClose}
@@ -103,7 +102,7 @@ describe("DocumentSaveAsDialog", () => {
           saving={false}
           onSaveAs={onSaveAs}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByLabelText("Destination folder")).toHaveValue("docs");

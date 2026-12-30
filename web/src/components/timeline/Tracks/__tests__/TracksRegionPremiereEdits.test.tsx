@@ -4,12 +4,11 @@
  * Store state is seeded after render so `getState()` routes to the mounted
  * provider's instance.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { describe, it, expect, jest, afterEach } from "@jest/globals";
 import { act, fireEvent, render } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { TracksRegion } from "@nodetool-ai/timeline-editor/tracks";
 import { TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
 import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
@@ -28,11 +27,11 @@ afterEach(() => {
 
 const setup = (): void => {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider>
         <TracksRegion heightPx={400} />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   act(() => {
     useSettingsStore.getState().updateSettings({ timelineKeyboardPreset: "premiere" });

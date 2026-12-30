@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import MorePanel from "../MorePanel";
 
 const mockOpenPageTab = jest.fn();
@@ -19,12 +18,12 @@ const renderPanel = (
   onAppPageAction = jest.fn()
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <MorePanel
         onSelectView={onSelectView}
         onAppPageAction={onAppPageAction}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("MorePanel", () => {

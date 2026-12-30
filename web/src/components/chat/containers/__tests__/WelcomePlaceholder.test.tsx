@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../__mocks__/themeMock";
 import WelcomePlaceholder from "../WelcomePlaceholder";
 import { useLanguageModelProviders } from "../../../../hooks/useProviders";
 import { openProviderOnboarding } from "../../../../stores/ProviderOnboardingStore";
@@ -25,9 +24,9 @@ const mockUseLanguageModelProviders =
 
 const renderWelcome = (onSuggestionClick = jest.fn()) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <WelcomePlaceholder onSuggestionClick={onSuggestionClick} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("WelcomePlaceholder", () => {

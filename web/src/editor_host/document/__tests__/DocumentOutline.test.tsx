@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { useState } from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import DocumentSnapshotViewer from "../DocumentSnapshotViewer";
 import DocumentOutlinePanel, {
   type DocumentOutlineSource
@@ -45,7 +44,7 @@ function Harness({
   const [snapshot, setSnapshot] = useState<DocumentOutline | null>(null);
   const [source, setSource] = useState<DocumentOutlineSource>("current");
   return (
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <DocumentSnapshotViewer
         version={SNAPSHOT}
         content={CONTENT}
@@ -61,7 +60,7 @@ function Harness({
         onSourceChange={setSource}
         onRevealCurrent={onRevealCurrent}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 }
 
@@ -114,7 +113,7 @@ describe("DocumentOutlinePanel", () => {
 
   it("explains how to add headings when there are none", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DocumentOutlinePanel
           current={{ items: [], activeKey: null, reveal: jest.fn() }}
           snapshot={null}
@@ -124,7 +123,7 @@ describe("DocumentOutlinePanel", () => {
           onSourceChange={jest.fn()}
           onRevealCurrent={jest.fn()}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByText("No headings")).toBeInTheDocument();
     expect(

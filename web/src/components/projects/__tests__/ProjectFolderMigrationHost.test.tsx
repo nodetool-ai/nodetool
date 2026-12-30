@@ -4,11 +4,10 @@
  * The server decides every transition. These tests check what each state
  * shows and which request each control sends.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import type {
   ProjectFolderMigrationPlan,
   ProjectFolderMigrationStatus
@@ -86,9 +85,9 @@ const basePlan = (
 
 const renderHost = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ProjectFolderMigrationHost />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {
@@ -160,9 +159,9 @@ describe("ProjectFolderMigrationHost", () => {
       }
     });
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ProjectFolderMigrationHost />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByText(/macOS will ask whether NodeTool may use this folder/)).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "Move files" }));
@@ -177,9 +176,9 @@ describe("ProjectFolderMigrationHost", () => {
       }
     });
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ProjectFolderMigrationHost />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(
       screen.getByText("This location cannot be used: The projects folder is not writable")

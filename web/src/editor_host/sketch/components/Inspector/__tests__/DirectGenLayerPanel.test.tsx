@@ -1,9 +1,8 @@
 /**
  * @jest-environment jsdom
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../../__mocks__/themeMock";
 
 import { DirectGenLayerPanel } from "../DirectGenLayerPanel";
 import type { Layer } from "@nodetool-ai/sketch-editor/model";
@@ -50,7 +49,7 @@ const layer = {
 describe("DirectGenLayerPanel", () => {
   it("allows an uploaded source image without a source layer", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DirectGenLayerPanel
           layer={layer}
           binding={{
@@ -65,7 +64,7 @@ describe("DirectGenLayerPanel", () => {
             versions: []
           }}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button", { name: "Generate" })).toBeEnabled();
   });
@@ -77,7 +76,7 @@ describe("DirectGenLayerPanel", () => {
     const scrollIntoView = jest.fn();
     Element.prototype.scrollIntoView = scrollIntoView;
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DirectGenLayerPanel
           layer={layer}
           binding={{
@@ -90,7 +89,7 @@ describe("DirectGenLayerPanel", () => {
             versions: []
           }}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     act(() => {
       screen.getByPlaceholderText("Describe the image…").focus();
@@ -107,7 +106,7 @@ describe("DirectGenLayerPanel", () => {
     const scrollIntoView = jest.fn();
     Element.prototype.scrollIntoView = scrollIntoView;
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DirectGenLayerPanel
           layer={layer}
           binding={{
@@ -120,7 +119,7 @@ describe("DirectGenLayerPanel", () => {
             versions: []
           }}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(scrollIntoView).toHaveBeenCalledWith({ block: "nearest" });
     expect(scrollIntoView.mock.contexts[0]).toBe(
@@ -132,7 +131,7 @@ describe("DirectGenLayerPanel", () => {
     const scrollIntoView = jest.fn();
     Element.prototype.scrollIntoView = scrollIntoView;
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DirectGenLayerPanel
           layer={layer}
           binding={{
@@ -146,7 +145,7 @@ describe("DirectGenLayerPanel", () => {
             versions: []
           }}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(scrollIntoView).not.toHaveBeenCalled();
   });

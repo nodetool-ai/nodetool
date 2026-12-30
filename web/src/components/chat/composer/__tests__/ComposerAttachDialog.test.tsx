@@ -1,14 +1,13 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import {
   ComposerAttachDialog,
   documentResourceUri
 } from "../ComposerAttachDialog";
-import mockTheme from "../../../../__mocks__/themeMock";
 import { trpc } from "../../../../trpc/client";
 import { useWorkspaceTabsStore } from "../../../../stores/WorkspaceTabsStore";
 import { asMock, queryInput, stub } from "../../../../test-utils/doubles";
@@ -76,9 +75,9 @@ const renderDialog = (
   };
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ComposerAttachDialog {...props} />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
   return props;

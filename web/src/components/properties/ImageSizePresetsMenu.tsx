@@ -111,17 +111,8 @@ export const ImageSizePresetsMenu: React.FC<ImageSizePresetsMenuProps> = ({
       open={open}
       onClose={handleClose}
       disableAutoFocusItem
-      listSx={{ padding: 0 }}
-      paperSx={{
-        maxHeight: 450,
-        width: "300px",
-        // Keep each group title under the sticky search row.
-        "& .nt-menu-group-header": {
-          position: "sticky",
-          top: "48px",
-          zIndex: Z_INDEX.dropdown
-        }
-      }}
+      listClassName="nt-image-size-presets-list"
+      paperClassName="nt-image-size-presets-paper"
     >
       <FlexRow className="presets-search-container nt-web-image-size-presets-menu-94b519-sx-1" align="center">
         <NodeTextField

@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import mockTheme from "../../../__mocks__/themeMock";
 import { useSettingsPageStore } from "../../../stores/SettingsPageStore";
 import { useSettingsStore } from "../../../stores/SettingsStore";
 import { useBugReportStore } from "../../../stores/BugReportStore";
@@ -190,8 +189,8 @@ jest.mock("../../../stores/NotificationStore", () => ({
 }));
 
 const mockSetMode = jest.fn();
-jest.mock("@mui/material/styles", () => ({
-  ...jest.requireActual("@mui/material/styles"),
+jest.mock("@nodetool-ai/ui", () => ({
+  ...jest.requireActual("@nodetool-ai/ui"),
   useColorScheme: () => ({
     mode: "dark",
     systemMode: "dark",
@@ -206,9 +205,9 @@ const renderSettings = () =>
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <SettingsPage />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 

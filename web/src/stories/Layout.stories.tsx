@@ -46,7 +46,7 @@ type Story = StoryObj<typeof meta>;
 export const Row: Story = {
   args: { gap: 2, align: "center" },
   render: (args) => (
-    <FlexRow {...args} sx={{ width: 420, border: "1px dashed var(--palette-divider)", p: 2 }}>
+    <FlexRow {...args} style={{ width: 420, border: "1px dashed var(--palette-divider)", padding: 8 }}>
       <Tile>One</Tile>
       <Tile>Two</Tile>
       <Tile>Three</Tile>
@@ -57,7 +57,7 @@ export const Row: Story = {
 export const RowSpaceBetween: Story = {
   args: { gap: 2, justify: "space-between" },
   render: (args) => (
-    <FlexRow {...args} sx={{ width: 420, border: "1px dashed var(--palette-divider)", p: 2 }}>
+    <FlexRow {...args} style={{ width: 420, border: "1px dashed var(--palette-divider)", padding: 8 }}>
       <Tile>Left</Tile>
       <Tile>Right</Tile>
     </FlexRow>
@@ -66,7 +66,7 @@ export const RowSpaceBetween: Story = {
 
 export const Column: Story = {
   render: () => (
-    <FlexColumn gap={2} sx={{ width: 200, border: "1px dashed var(--palette-divider)", p: 2 }}>
+    <FlexColumn gap={2} style={{ width: 200, border: "1px dashed var(--palette-divider)", padding: 8 }}>
       <Tile>First</Tile>
       <Tile>Second</Tile>
       <Tile>Third</Tile>

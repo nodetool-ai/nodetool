@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const publishMutate = jest.fn();
 const releaseMutate = jest.fn();
@@ -200,9 +199,9 @@ import ApplicationGovernancePanel from "../ApplicationGovernancePanel";
 
 const renderPanel = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ApplicationGovernancePanel applicationId="app-1" />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {
@@ -220,12 +219,12 @@ describe("ApplicationGovernancePanel", () => {
         })
     );
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ApplicationGovernancePanel
           applicationId="app-1"
           beforePublish={beforePublish}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     await userEvent.click(
       screen.getByRole("button", { name: "Publish new version" })
@@ -240,12 +239,12 @@ describe("ApplicationGovernancePanel", () => {
 
   it("publishes the revision returned by saving the visible draft", async () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ApplicationGovernancePanel
           applicationId="app-1"
           beforePublish={async () => "saved-revision"}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     await userEvent.click(
       screen.getByRole("button", { name: "Publish new version" })
@@ -258,14 +257,14 @@ describe("ApplicationGovernancePanel", () => {
 
   it("does not publish when saving visible edits fails", async () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ApplicationGovernancePanel
           applicationId="app-1"
           beforePublish={async () => {
             throw new Error("Save failed");
           }}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     await userEvent.click(
       screen.getByRole("button", { name: "Publish new version" })

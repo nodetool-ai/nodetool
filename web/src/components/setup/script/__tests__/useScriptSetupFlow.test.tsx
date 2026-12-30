@@ -3,12 +3,11 @@
  * stage the document carries, and a last step that writes `done` before it
  * asks for a single take (PRD § 9.1–9.3, criteria 1 and 2).
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { createAppI18n } from "../../../../i18n/i18n";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import mockTheme from "../../../../__mocks__/themeMock";
 
 jest.mock("../../../../hooks/useResolvedMediaUri");
 
@@ -122,9 +121,9 @@ const renderFlow = (onFinish?: () => void) =>
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Harness onFinish={onFinish} />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 

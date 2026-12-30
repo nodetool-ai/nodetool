@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import SecretRequestCard from "../SecretRequestCard";
-import mockTheme from "../../../../__mocks__/themeMock";
 import type { PendingSecretRequest } from "../../../../stores/GlobalChatStore";
 
 const updateSecret = jest.fn<Promise<void>, [string, string, string?]>();
@@ -26,13 +25,13 @@ const onResolve = jest.fn();
 
 const renderCard = (overrides: Partial<PendingSecretRequest> = {}) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <SecretRequestCard
         approvalId="secret_1"
         request={{ ...request, ...overrides }}
         onResolve={onResolve}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

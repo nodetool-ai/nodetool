@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import useMetadataStore from "../../../../stores/MetadataStore";
 import { makeTestRuntime } from "../../__tests__/testRuntime";
 import { configuredSteps, generativeSteps, WorkflowStepsWidget } from "../WorkflowStepsWidget";
@@ -40,11 +39,11 @@ it("updates each step from the run's node messages", () => {
   });
   jest.mocked(runtime.value.getOperationGraph).mockReturnValue(graph as never);
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <runtime.wrapper>
         <WorkflowStepsWidget id="steps" operationId="main" />
       </runtime.wrapper>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   expect(screen.getAllByText("Waiting")).toHaveLength(2);
   const dispatch = runtime.store.getState().dispatchEvent;
@@ -82,11 +81,11 @@ it("shows configured steps instead of the automatic ones", () => {
   });
   jest.mocked(runtime.value.getOperationGraph).mockReturnValue(graph as never);
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <runtime.wrapper>
         <WorkflowStepsWidget id="steps" operationId="main" steps={[{ nodeId: "concat", title: "Cut" }]} />
       </runtime.wrapper>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   expect(screen.getByText("Cut")).toBeInTheDocument();
   expect(screen.queryByText("Make image")).toBeNull();

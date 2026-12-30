@@ -9,12 +9,11 @@
  * destination drills in with a Back to Browse button.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 import PanelLeft from "../PanelLeft";
-import mockTheme from "../../../__mocks__/themeMock";
 import { usePanelStore } from "../../../stores/PanelStore";
 
 jest.mock("../../../serverState/useAdminUsers", () => ({
@@ -143,9 +142,9 @@ jest.mock("../../projects/NewProjectDialog", () => ({
 
 const renderPanel = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <PanelLeft />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

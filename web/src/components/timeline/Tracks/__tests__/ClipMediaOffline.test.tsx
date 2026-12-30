@@ -3,12 +3,11 @@
  * Relink action that points the asset at a file the creator picks.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { render } from "../../../../test-utils/renderTimeline";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 
 const mockGetAsset = jest.fn();
 jest.mock("../../../../stores/AssetStore", () => {
@@ -53,9 +52,9 @@ function renderBadge() {
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ClipMediaOffline assetId="a1" />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 }

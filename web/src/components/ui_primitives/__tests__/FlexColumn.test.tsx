@@ -1,16 +1,15 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import { FlexColumn } from "../FlexColumn";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { firstElement } from "../../../test-utils/doubles";
 
 describe("FlexColumn", () => {
   const renderWithTheme = (component: React.ReactElement) => {
     return render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         {component}
-      </ThemeProvider>
+      </ThemeRoot>
     );
   };
 
@@ -59,9 +58,9 @@ describe("FlexColumn", () => {
     expect(flexColumn).toHaveClass("nt-align-center", "nt-justify-between");
   });
 
-  it("applies custom sx props", () => {
+  it("applies custom style props", () => {
     const { container } = renderWithTheme(
-      <FlexColumn sx={{ backgroundColor: "red" }}>
+      <FlexColumn style={{ backgroundColor: "red" }}>
         <div>Child</div>
       </FlexColumn>
     );
@@ -69,7 +68,6 @@ describe("FlexColumn", () => {
     const flexColumn = firstElement(container);
     expect(flexColumn).toBeInTheDocument();
     expect(flexColumn).toHaveClass("nt-flex-column");
-    expect(flexColumn.className).toMatch(/\bnt-sx-/);
     expect(flexColumn).toHaveStyle({ backgroundColor: "rgb(255, 0, 0)" });
   });
 

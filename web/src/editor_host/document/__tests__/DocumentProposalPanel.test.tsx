@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import type { DocumentProposal } from "../../../stores/DocumentProposalStore";
 import DocumentProposalPanel, {
   computeLineDiff,
@@ -98,7 +97,7 @@ describe("DocumentProposalPanel (D2, R9)", () => {
     const onReject = jest.fn();
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DocumentProposalPanel
           proposal={sampleProposal}
           currentContent={sampleProposal.baseContent}
@@ -106,7 +105,7 @@ describe("DocumentProposalPanel (D2, R9)", () => {
           onAccept={onAccept}
           onReject={onReject}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByText("Old line")).toBeInTheDocument();
@@ -151,7 +150,7 @@ describe("DocumentProposalPanel (D2, R9)", () => {
       "# Title\n\nIntro paragraph edited by user.\n\nDetails paragraph here.\n";
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DocumentProposalPanel
           proposal={multiBlockProposal}
           currentContent={userEditedCurrent}
@@ -159,7 +158,7 @@ describe("DocumentProposalPanel (D2, R9)", () => {
           onAccept={onAccept}
           onReject={jest.fn()}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(
@@ -180,7 +179,7 @@ describe("DocumentProposalPanel (D2, R9)", () => {
     const user = userEvent.setup();
     const onAccept = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DocumentProposalPanel
           proposal={sampleProposal}
           currentContent={"# Title\n\nEdited manually"}
@@ -188,7 +187,7 @@ describe("DocumentProposalPanel (D2, R9)", () => {
           onAccept={onAccept}
           onReject={jest.fn()}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(
@@ -230,7 +229,7 @@ describe("DocumentProposalPanel (D2, R9)", () => {
     };
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DocumentProposalPanel
           proposal={{
             ...sampleProposal,
@@ -244,7 +243,7 @@ describe("DocumentProposalPanel (D2, R9)", () => {
           onAcceptQueued={onAcceptQueued}
           onDismissQueued={onDismissQueued}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(

@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, fireEvent, act, cleanup } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { Tooltip } from "../Tooltip";
 import { ToolbarIconButton } from "../ToolbarIconButton";
 import { resetTooltipPointerGate } from "../tooltipPointerGate";
 import { EditorButton } from "../../editor_ui/EditorButton";
-import mockTheme from "../../../__mocks__/themeMock";
 
 afterEach(async () => {
   jest.useRealTimers();
@@ -15,7 +14,7 @@ afterEach(async () => {
 });
 
 const renderWithTheme = (ui: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
+  render(<ThemeRoot>{ui}</ThemeRoot>);
 
 const hoverAndWait = (element: HTMLElement) => {
   jest.useFakeTimers();

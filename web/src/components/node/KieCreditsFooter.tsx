@@ -167,7 +167,7 @@ const KieCreditsFooterInternal: React.FC<KieCreditsFooterProps> = ({
         open={menuOpen}
         onClose={handleClose}
         placement={placement}
-        paperSx={{ minWidth: 220 }}
+        paperStyle={{ minWidth: 220 }}
       >
         {pricing ? (
           <>

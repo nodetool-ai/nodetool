@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, fireEvent, screen } from "@testing-library/react";
 import { render } from "../../../../test-utils/renderTimeline";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip, makeTrack, type TimelineClip } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 import { ClipTimeRemapSection } from "@nodetool-ai/timeline-editor/inspector";
 
@@ -38,17 +37,17 @@ const StoreBoundSection = ({ clipId }: { clipId: string }) => {
 
 const renderSection = (clipId: string) => {
   const view = render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <StoreBoundSection clipId={clipId} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return {
     ...view,
     select: (nextId: string) =>
       view.rerender(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <StoreBoundSection clipId={nextId} />
-        </ThemeProvider>
+        </ThemeRoot>
       )
   };
 };

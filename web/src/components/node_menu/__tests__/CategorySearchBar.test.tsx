@@ -6,19 +6,18 @@
  * after clearing, and the clear button only appearing when there is a value.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React, { useState } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import CategorySearchBar from "../CategorySearchBar";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const Harness: React.FC<{ initial?: string }> = ({ initial = "" }) => {
   const [value, setValue] = useState(initial);
   return (
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <CategorySearchBar value={value} onChange={setValue} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 };
 

@@ -289,7 +289,7 @@ const WorkflowInputsForm: React.FC<WorkflowInputsFormProps> = ({
                             maxLength === 0 ? raw : raw.slice(0, Math.max(0, maxLength));
                           handleChange(sent);
                         }}
-                        tabIndex={Number(propertyIndex) + 1}
+                        inputProps={{ tabIndex: Number(propertyIndex) + 1 }}
                         multiline={multiline}
                         minRows={multiline ? 4 : 1}
                         maxRows={multiline ? 12 : 1}

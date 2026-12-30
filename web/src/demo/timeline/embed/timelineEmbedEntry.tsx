@@ -6,8 +6,8 @@ import {
 } from "@nodetool-ai/editor-host-memory/readOnly";
 import type { TimelineSequence } from "@nodetool-ai/timeline";
 import { TimelineViewer } from "@nodetool-ai/timeline-editor/viewer";
-import { Caption, FlexColumn, LoadingSpinner, ThemeRoot } from "@nodetool-ai/ui-mui-compat";
-import { ThemeNodetool } from "@nodetool-ai/ui-mui-compat/themes";
+import { Caption, FlexColumn, LoadingSpinner, ThemeRoot } from "@nodetool-ai/ui";
+import "@nodetool-ai/ui/fonts";
 
 import "../../../styles/bootstrap.css";
 import "../../../styles/base.css";
@@ -147,7 +147,7 @@ function App(): React.JSX.Element {
   }, []);
 
   return (
-    <ThemeRoot theme={ThemeNodetool}>
+    <ThemeRoot>
       {film ? (
         <Embed {...film} />
       ) : (

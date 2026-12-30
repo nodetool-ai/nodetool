@@ -1,13 +1,12 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { describe, expect, it } from "@jest/globals";
 import "@testing-library/jest-dom/jest-globals";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { ProgressBar } from "../ProgressBar";
 
 const renderBar = (ui: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
+  render(<ThemeRoot>{ui}</ThemeRoot>);
 
 describe("ProgressBar", () => {
   it("exposes one progressbar named by its label", () => {
@@ -28,9 +27,9 @@ describe("ProgressBar", () => {
     );
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ProgressBar value={10} showValue={false} size="small" />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("progressbar")).toHaveClass(
       "nt-progress-track",

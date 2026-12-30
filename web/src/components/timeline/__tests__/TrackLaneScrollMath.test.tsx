@@ -8,11 +8,10 @@
  * positions or px→ms conversions (seek, rubber-band).
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { installPointerEvent } from "../../../test-utils/pointerEvent";
 import { screen, fireEvent } from "@testing-library/react";
 import { render } from "../../../test-utils/renderTimeline";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 // ── Stores that pull in network/api dependencies → light mocks ─────────────
 
@@ -72,9 +71,9 @@ const SCROLL_LEFT_PX = 300;
 
 const renderLane = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TrackLane track={track} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

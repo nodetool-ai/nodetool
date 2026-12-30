@@ -1,14 +1,13 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { fireEvent, render as rtlRender, screen } from "@testing-library/react";
 import type { ReactElement } from "react";
 import { useState } from "react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import AudioSurface from "../AudioSurface";
 
 const render = (ui: ReactElement) =>
   rtlRender(ui, {
     wrapper: ({ children }) => (
-      <ThemeProvider theme={mockTheme}>{children}</ThemeProvider>
+      <ThemeRoot>{children}</ThemeRoot>
     )
   });
 

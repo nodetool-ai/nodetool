@@ -1,5 +1,5 @@
 import { memo } from "react";
-import { ConfirmDialog as Dialog, type ConfirmDialogProps } from "@nodetool-ai/ui-mui-compat";
+import { ConfirmDialog as Dialog, type ConfirmDialogProps } from "@nodetool-ai/ui";
 import { useNotificationStore } from "../../stores/NotificationStore";
 
 export type { ConfirmDialogProps };

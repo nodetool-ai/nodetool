@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { useAssetGridStore } from "../../../stores/AssetGridStore";
 
 let mockTypeCounts: Record<string, number> = {};
@@ -28,9 +27,9 @@ const counts = (overrides: Record<string, number>) => ({
 
 const renderBar = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <AssetTypeFilterBar />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("AssetTypeFilterBar", () => {
@@ -96,9 +95,9 @@ describe("AssetTypeFilterBar", () => {
     const user = userEvent.setup();
     mockTypeCounts = counts({ image: 56, audio: 5, video: 3 });
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AssetTypeFilterBar compactDrawer />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const trigger = screen.getByRole("button", { name: "Filter by file type" });

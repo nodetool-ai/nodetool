@@ -194,7 +194,7 @@ const MiniMapNavigator: React.FC = () => {
         anchorEl={legendAnchor}
         onClose={handleCloseLegend}
         placement="bottom-right"
-        paperSx={{ minWidth: 180 }}
+        paperStyle={{ minWidth: 180 }}
       >
         <FlexColumn gap={SPACING.xs} className="nt-web-mini-map-navigator-f16469-sx-3">
           <Caption component="div" color="secondary" className="nt-web-mini-map-navigator-f16469-sx-4">

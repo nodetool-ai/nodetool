@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, act } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 import {
   FallbackAlertHost,
@@ -29,9 +28,9 @@ beforeEach(() => {
 
 it("shows a toast on a route with no workspace shell", async () => {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <FallbackAlertHost />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   toast("Could not start the tutorial.");
 
@@ -45,10 +44,10 @@ it("shows a toast on a route with no workspace shell", async () => {
 
 it("stands down while a workspace shell hosts the popups", async () => {
   const { rerender } = render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ShellHost />
       <FallbackAlertHost />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   toast("Shown by the shell.");
   await act(async () => {
@@ -57,9 +56,9 @@ it("stands down while a workspace shell hosts the popups", async () => {
   expect(screen.queryByText("Shown by the shell.")).toBeNull();
 
   rerender(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <FallbackAlertHost />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   expect(await screen.findByText("Shown by the shell.")).toBeInTheDocument();
 });

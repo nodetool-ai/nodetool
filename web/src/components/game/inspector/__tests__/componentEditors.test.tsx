@@ -1,11 +1,10 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { useState } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { z } from "zod";
 import type { GameValidationIssue } from "@nodetool-ai/game-runtime";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import SchemaFields from "../SchemaFields";
 import { gameSchemaFields } from "../schemaForm";
 import type { GameComponentEditorProps } from "../componentEditors";
@@ -36,7 +35,7 @@ describe("game component editor overrides", () => {
     const issues: GameValidationIssue[] = [{ path: [...issuePath, "particles", "rate"], message: "Invalid rate" }];
     const props = { schema: componentSchema, value: initial, onChange, path: "entity", issuePath,
       issues, assets, componentSections: true, componentEditors, dimension: "3d" as const };
-    render(<ThemeProvider theme={mockTheme}><SchemaFields {...props} /></ThemeProvider>);
+    render(<ThemeRoot><SchemaFields {...props} /></ThemeRoot>);
 
     await user.click(screen.getByRole("button", { name: "Use preview rate" }));
     expect(onChange).toHaveBeenLastCalledWith({ ...initial, particles: { rate: 7 } });
@@ -58,7 +57,7 @@ describe("game component editor overrides", () => {
         componentEditors, dimension: "3d" as const, onChange: (next: unknown) => { setValue(next); onChange(next); } };
       return <SchemaFields {...props} />;
     }
-    render(<ThemeProvider theme={mockTheme}><Fixture /></ThemeProvider>);
+    render(<ThemeRoot><Fixture /></ThemeRoot>);
 
     expect(screen.queryByRole("button", { name: "Use preview rate" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Add component" }));
@@ -75,7 +74,7 @@ describe("game component editor overrides", () => {
     const onChange = jest.fn();
     const props = { schema: componentSchema.properties?.particles ?? {}, value: initial.particles, onChange,
       path: "particles", componentName: "particles", componentEditors, dimension: "2d" as const };
-    render(<ThemeProvider theme={mockTheme}><SchemaFields {...props} /></ThemeProvider>);
+    render(<ThemeRoot><SchemaFields {...props} /></ThemeRoot>);
     await user.click(screen.getByRole("button", { name: "Use preview rate" }));
     expect(onChange).toHaveBeenLastCalledWith({ rate: 7 });
     expect(seen).toHaveBeenLastCalledWith(expect.objectContaining({ path: "particles", dimension: "2d" }));
@@ -84,7 +83,7 @@ describe("game component editor overrides", () => {
   it("keeps generic fields for unregistered and nested properties", () => {
     const props = { schema: componentSchema, value: initial, onChange: jest.fn(), componentEditors,
       dimension: "3d" as const };
-    render(<ThemeProvider theme={mockTheme}><SchemaFields {...props} /></ThemeProvider>);
+    render(<ThemeRoot><SchemaFields {...props} /></ThemeRoot>);
     expect(screen.getByRole("textbox", { name: "Rate" })).toHaveValue("2");
     expect(screen.getByRole("textbox", { name: "Value" })).toHaveValue("5");
     expect(seen).not.toHaveBeenCalled();

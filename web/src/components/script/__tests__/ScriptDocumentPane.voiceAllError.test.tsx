@@ -3,10 +3,9 @@
  * (try/finally with no catch, and a bare `.finally`), so the click did nothing
  * visible and the reason went to an unhandled rejection.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const REFUSAL = "This script is being voiced in another tab.";
 
@@ -67,9 +66,9 @@ const seed = (): void => {
 
 const renderPane = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ScriptDocumentPane scriptId={SCRIPT_ID} readOnly={false} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("ScriptDocumentPane refused voicing", () => {

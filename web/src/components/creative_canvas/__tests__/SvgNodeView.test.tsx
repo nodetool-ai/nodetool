@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { describe, expect, it } from "@jest/globals";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import {
   CreativeCanvasStoreContext,
   createCreativeCanvasStore,
@@ -73,11 +72,11 @@ describe("SvgNodeView sanitization (F14)", () => {
     });
 
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CreativeCanvasStoreContext.Provider value={store}>
           <SvgNodeView id={item.id} data={{ item }} selected={false} />
         </CreativeCanvasStoreContext.Provider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(container.querySelector("style")).toBeNull();

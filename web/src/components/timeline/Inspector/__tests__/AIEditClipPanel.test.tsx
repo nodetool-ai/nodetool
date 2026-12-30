@@ -1,11 +1,10 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { describe, expect, it, jest, beforeEach } from "@jest/globals";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 import type { TimelineClip } from "@nodetool-ai/timeline";
 import { createMediaEditRequest } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import AIEditClipPanel, { getMediaEditEligibility } from "../../../../editor_host/timeline/components/Inspector/AIEditClipPanel";
 import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 import { useDirectGenPendingStore } from "../../../../editor_host/timeline/hooks/directGenPending";
@@ -61,9 +60,9 @@ const renderPanel = (clip: TimelineClip) => {
     });
   });
   return render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <AIEditClipPanel clipId={clip.id} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 };
 

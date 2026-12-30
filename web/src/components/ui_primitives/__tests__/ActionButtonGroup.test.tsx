@@ -1,17 +1,16 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { ActionButtonGroup } from "../ActionButtonGroup";
-import mockTheme from "../../../__mocks__/themeMock";
 
 describe("ActionButtonGroup", () => {
   it("renders children", () => {
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ActionButtonGroup>
           <button>Button 1</button>
           <button>Button 2</button>
         </ActionButtonGroup>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByText("Button 1")).toBeInTheDocument();
@@ -24,7 +23,7 @@ describe("ActionButtonGroup", () => {
   it("filters out falsy children", () => {
     const showSecondButton = false;
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ActionButtonGroup>
           <button>Button 1</button>
           {showSecondButton && <button>Button 2</button>}
@@ -32,7 +31,7 @@ describe("ActionButtonGroup", () => {
           {undefined}
           <button>Button 3</button>
         </ActionButtonGroup>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByText("Button 1")).toBeInTheDocument();
@@ -45,11 +44,11 @@ describe("ActionButtonGroup", () => {
 
   it("applies nodrag class by default", () => {
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ActionButtonGroup>
           <button>Button</button>
         </ActionButtonGroup>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const group = container.querySelector('.action-button-group');
@@ -58,11 +57,11 @@ describe("ActionButtonGroup", () => {
 
   it("does not apply nodrag class when nodrag is false", () => {
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ActionButtonGroup nodrag={false}>
           <button>Button</button>
         </ActionButtonGroup>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const group = container.querySelector('.action-button-group');
@@ -71,11 +70,11 @@ describe("ActionButtonGroup", () => {
 
   it("applies custom className", () => {
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ActionButtonGroup className="custom-class">
           <button>Button</button>
         </ActionButtonGroup>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const group = container.querySelector('.action-button-group');
@@ -84,12 +83,12 @@ describe("ActionButtonGroup", () => {
 
   it("renders without dividers by default", () => {
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ActionButtonGroup>
           <button>Button 1</button>
           <button>Button 2</button>
         </ActionButtonGroup>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const group = container.querySelector('.action-button-group');
@@ -99,13 +98,13 @@ describe("ActionButtonGroup", () => {
 
   it("renders with dividers when divider is true", () => {
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ActionButtonGroup divider={true}>
           <button>Button 1</button>
           <button>Button 2</button>
           <button>Button 3</button>
         </ActionButtonGroup>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const group = container.querySelector('.action-button-group');
@@ -115,11 +114,11 @@ describe("ActionButtonGroup", () => {
 
   it("does not add dividers when there is only one child", () => {
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ActionButtonGroup divider={true}>
           <button>Button 1</button>
         </ActionButtonGroup>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const group = container.querySelector('.action-button-group');

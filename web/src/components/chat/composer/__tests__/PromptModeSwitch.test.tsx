@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 import PromptModeSwitch, { type PromptMode } from "../PromptModeSwitch";
-import mockTheme from "../../../../__mocks__/themeMock";
 
 const renderSwitch = (props: {
   mode: PromptMode;
@@ -14,7 +13,7 @@ const renderSwitch = (props: {
   onModeChange?: jest.Mock;
 }) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <PromptModeSwitch
         mode={props.mode}
         allowChat={props.allowChat ?? true}
@@ -22,7 +21,7 @@ const renderSwitch = (props: {
         onKindChange={props.onKindChange ?? jest.fn()}
         onModeChange={props.onModeChange ?? jest.fn()}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("PromptModeSwitch", () => {

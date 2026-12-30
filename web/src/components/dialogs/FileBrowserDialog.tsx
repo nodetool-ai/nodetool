@@ -1,5 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import React, {
   useCallback,
   useEffect,
@@ -9,16 +7,23 @@ import React, {
   memo
 } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme, type Theme } from "@mui/material/styles";
-import { FolderOutlinedIcon as FolderIcon, InsertDriveFileIcon as FileIcon, ArrowUpwardIcon, CreateNewFolderIcon, EditOutlinedIcon as EditIcon } from "@nodetool-ai/ui/icons";
-import { RichTreeView } from "@mui/x-tree-view/RichTreeView";
-import { TreeViewBaseItem } from "@mui/x-tree-view/models";
+import {
+  FolderOutlinedIcon as FolderIcon,
+  InsertDriveFileIcon as FileIcon,
+  ArrowUpwardIcon,
+  CreateNewFolderIcon,
+  EditOutlinedIcon as EditIcon,
+  ChevronRightIcon,
+  ExpandMoreIcon
+} from "@nodetool-ai/ui/icons";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { trpcClient } from "../../trpc/client";
 import type { FileInfo } from "../../stores/ApiTypes";
 
-import { Breadcrumbs, CopyButton, Dialog, EmptyState, EditorButton, FlexColumn, FlexRow, ListItemRow, LoadingSpinner, RefreshButton, Text, Caption, SearchInput, TextInput, ToolbarIconButton, BORDER_RADIUS, SPACING, getSpacingPx } from "../ui_primitives";
+import { Breadcrumbs, CopyButton, Dialog, EmptyState, EditorButton, FlexColumn, FlexRow, ListItemRow, LoadingSpinner, RefreshButton, Text, Caption, SearchInput, TextInput, ToolbarIconButton, SPACING } from "../ui_primitives";
 import "./FileBrowserDialog.css";
+
+const FILE_LIST_OVERSCAN = 8;
 
 export type SelectionMode = "file" | "directory";
 
@@ -31,70 +36,161 @@ interface FileBrowserDialogProps {
   selectionMode?: SelectionMode;
 }
 
-// Extended Tree Item type for RichTreeView
-type ExtendedTreeItem = TreeViewBaseItem & {
+interface ExtendedTreeItem {
   id: string;
   label: string;
   children?: ExtendedTreeItem[];
-  path: string; // Store full path
-};
+  path: string;
+}
 
-const styles = (theme: Theme) =>
-  css({
-    ".file-browser-content": {
-      minHeight: 0,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      borderRadius: 0,
-      overflow: "hidden",
-      backgroundColor: theme.vars.palette.background.paper
-    },
-    ".left-panel": {
-      width: "250px",
-      minWidth: "200px",
-      borderRight: `1px solid ${theme.vars.palette.divider}`,
-      backgroundColor: theme.vars.palette.background.default,
-      overflow: "hidden"
-    },
-    ".right-panel": {
-      overflow: "hidden",
-      backgroundColor: theme.vars.palette.background.paper
-    },
-    ".search-wrap": {
-      width: 200,
-      flexShrink: 0
-    },
-    // On a phone the toolbar's fixed 200px search and the 250px folder tree
-    // left the file list a sliver. The search takes its own line and the tree
-    // steps aside — the breadcrumbs, the up button, and tapping a folder cover
-    // the same navigation.
-    [theme.breakpoints.down("sm")]: {
-      ".search-wrap": { width: "100%" }
-    },
-    ".breadcrumbs": {
-      flex: 1,
-      minWidth: 0
-    },
-    ".file-list": {
-      flex: 1,
-      outline: "none"
-    },
-    ".folder-tree": {
-      overflowY: "auto",
-      flex: 1,
-      padding: getSpacingPx(SPACING.md)
-    },
-    // Tree View Styles
-    ".MuiTreeItem-content": {
-      borderRadius: BORDER_RADIUS.xs,
-      padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.md)}`,
-      "&:hover": {
-        backgroundColor: theme.vars.palette.action.hover
-      },
-      "&.Mui-selected": {
-        backgroundColor: theme.vars.palette.action.selected
+interface FolderTreeProps {
+  items: ExtendedTreeItem[];
+  expandedSet: ReadonlySet<string>;
+  selectedId: string;
+  onSelect: (itemId: string) => void;
+  onToggleExpand: (itemId: string, isExpanded: boolean) => void;
+}
+
+function FolderTreeNodes({
+  items,
+  expandedSet,
+  selectedId,
+  onSelect,
+  onToggleExpand,
+  treeRef,
+  isRoot = false
+}: FolderTreeProps & {
+  treeRef: React.RefObject<HTMLUListElement | null>;
+  isRoot?: boolean;
+}) {
+  const handleRowKeyDown = useCallback(
+    (
+      event: React.KeyboardEvent<HTMLDivElement>,
+      item: ExtendedTreeItem,
+      hasChildren: boolean,
+      isExpanded: boolean
+    ) => {
+      const treeEl = treeRef.current;
+      if (!treeEl) return;
+
+      if (event.key === "Enter" || event.key === " ") {
+        event.preventDefault();
+        onSelect(item.id);
+        return;
       }
-    }
-  });
+
+      if (event.key === "ArrowRight") {
+        event.preventDefault();
+        if (hasChildren && !isExpanded) {
+          onToggleExpand(item.id, true);
+        } else if (hasChildren && isExpanded) {
+          const li = event.currentTarget.closest("li");
+          const firstChild = li?.querySelector<HTMLElement>(
+            'ul > li > .nt-file-browser-tree-row'
+          );
+          firstChild?.focus();
+        }
+        return;
+      }
+
+      if (event.key === "ArrowLeft") {
+        event.preventDefault();
+        if (hasChildren && isExpanded) {
+          onToggleExpand(item.id, false);
+        } else {
+          const parentLi = event.currentTarget.closest("li")?.parentElement?.closest("li");
+          const parentRow = parentLi?.querySelector<HTMLElement>(
+            ":scope > .nt-file-browser-tree-row"
+          );
+          parentRow?.focus();
+        }
+        return;
+      }
+
+      if (
+        event.key === "ArrowDown" ||
+        event.key === "ArrowUp" ||
+        event.key === "Home" ||
+        event.key === "End"
+      ) {
+        event.preventDefault();
+        const rows = Array.from(
+          treeEl.querySelectorAll<HTMLElement>(".nt-file-browser-tree-row")
+        );
+        if (rows.length === 0) return;
+        const idx = rows.indexOf(event.currentTarget);
+        if (event.key === "Home") {
+          rows[0]?.focus();
+        } else if (event.key === "End") {
+          rows[rows.length - 1]?.focus();
+        } else if (event.key === "ArrowDown") {
+          rows[Math.min(rows.length - 1, idx + 1)]?.focus();
+        } else if (event.key === "ArrowUp") {
+          rows[Math.max(0, idx - 1)]?.focus();
+        }
+      }
+    },
+    [onSelect, onToggleExpand, treeRef]
+  );
+
+  return (
+    <ul
+      role={isRoot ? "tree" : "group"}
+      ref={isRoot ? treeRef : undefined}
+      className={isRoot ? "nt-file-browser-tree" : undefined}
+    >
+      {items.map((item, index) => {
+        const hasChildren = Boolean(item.children && item.children.length > 0);
+        const isExpanded = hasChildren && expandedSet.has(item.id);
+        const isSelected = selectedId === item.id;
+        return (
+          <li
+            key={item.id}
+            role="treeitem"
+            aria-expanded={hasChildren ? isExpanded : undefined}
+            aria-selected={isSelected}
+          >
+            <div
+              className="nt-file-browser-tree-row"
+              data-selected={isSelected ? "true" : undefined}
+              tabIndex={isSelected || (isRoot && index === 0) ? 0 : -1}
+              onClick={() => onSelect(item.id)}
+              onKeyDown={(e) => handleRowKeyDown(e, item, hasChildren, isExpanded)}
+            >
+              {hasChildren ? (
+                <button
+                  type="button"
+                  tabIndex={-1}
+                  aria-label={isExpanded ? "Collapse" : "Expand"}
+                  className="nt-file-browser-tree-toggle"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onToggleExpand(item.id, !isExpanded);
+                  }}
+                >
+                  {isExpanded ? <ExpandMoreIcon /> : <ChevronRightIcon />}
+                </button>
+              ) : (
+                <span className="nt-file-browser-tree-spacer" aria-hidden="true" />
+              )}
+              <span className="nt-file-browser-tree-label">{item.label}</span>
+            </div>
+            {hasChildren && isExpanded && item.children && (
+              <FolderTreeNodes
+                items={item.children}
+                expandedSet={expandedSet}
+                selectedId={selectedId}
+                onSelect={onSelect}
+                onToggleExpand={onToggleExpand}
+                treeRef={treeRef}
+              />
+            )}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
 
 const fetchFileList = async (path: string): Promise<FileInfo[]> => {
   return trpcClient.files.list.query({ path });
@@ -131,7 +227,6 @@ function FileBrowserDialog({
   selectionMode = "file"
 }: FileBrowserDialogProps) {
   const { t } = useTranslation();
-  const theme = useTheme();
   const dialogTitle =
     title ??
     t(
@@ -155,6 +250,8 @@ function FileBrowserDialog({
   const [expandedItems, setExpandedItems] = useState<string[]>([]);
 
   const treeScrollRef = useRef<HTMLDivElement>(null);
+  const treeListRef = useRef<HTMLUListElement>(null);
+  const expandedSet = useMemo(() => new Set(expandedItems), [expandedItems]);
   const localizedTreeItems = useMemo(() => {
     const localize = (items: ExtendedTreeItem[]): ExtendedTreeItem[] =>
       items.map((item) => {
@@ -244,7 +341,7 @@ function FileBrowserDialog({
 
     // Allow some time for expansion/rendering
     const timeoutId = setTimeout(() => {
-      const selected = treeScrollRef.current?.querySelector(".Mui-selected");
+      const selected = treeScrollRef.current?.querySelector('[data-selected="true"]');
       if (selected) {
         selected.scrollIntoView({ block: "center", behavior: "smooth" });
       }
@@ -647,71 +744,71 @@ function FileBrowserDialog({
     setSearchQuery(value);
   }, []);
 
-  const handleItemExpansionToggle = async (
-    _event: React.SyntheticEvent,
-    itemId: string,
-    isExpanded: boolean
-  ) => {
-    if (isExpanded) {
-      // Find the item in treeItems to check if it needs loading
-      const findNode = (
-        items: ExtendedTreeItem[]
-      ): ExtendedTreeItem | undefined => {
-        for (const item of items) {
-          if (item.id === itemId) {
-            return item;
-          }
-          if (item.children) {
-            const found = findNode(item.children);
-            if (found) {
-              return found;
+  const handleItemExpansionToggle = useCallback(
+    async (itemId: string, isExpanded: boolean) => {
+      if (isExpanded) {
+        const findNode = (
+          items: ExtendedTreeItem[]
+        ): ExtendedTreeItem | undefined => {
+          for (const item of items) {
+            if (item.id === itemId) {
+              return item;
+            }
+            if (item.children) {
+              const found = findNode(item.children);
+              if (found) {
+                return found;
+              }
             }
           }
-        }
-        return undefined;
-      };
+          return undefined;
+        };
 
-      const node = findNode(treeItems);
+        const node = findNode(treeItems);
 
-      // Check if children is placeholder
-      if (
-        node &&
-        node.children &&
-        node.children.length === 1 &&
-        node.children[0].id.endsWith("_loading")
-      ) {
-        try {
-          // Fetch children folders
-          const fileList = await fetchFileList(node.path);
-          const folders = fileList
-            .filter((f) => f.is_dir)
-            .map((f) => ({
-              id: f.path,
-              label: f.name,
-              path: f.path,
-              children: [
-                { id: `${f.path}_loading`, label: "", path: "" }
-              ] as ExtendedTreeItem[]
-            }));
+        if (
+          node &&
+          node.children &&
+          node.children.length === 1 &&
+          node.children[0].id.endsWith("_loading")
+        ) {
+          try {
+            const fileList = await fetchFileList(node.path);
+            const folders = fileList
+              .filter((f) => f.is_dir)
+              .map((f) => ({
+                id: f.path,
+                label: f.name,
+                path: f.path,
+                children: [
+                  { id: `${f.path}_loading`, label: "", path: "" }
+                ] as ExtendedTreeItem[]
+              }));
 
-          if (folders.length === 0) {
+            if (folders.length === 0) {
+              updateTreeItem(itemId, []);
+            } else {
+              updateTreeItem(itemId, folders);
+            }
+          } catch (e) {
+            console.error("Failed to load tree children", e);
             updateTreeItem(itemId, []);
-          } else {
-            updateTreeItem(itemId, folders);
           }
-        } catch (e) {
-          console.error("Failed to load tree children", e);
-          updateTreeItem(itemId, []);
         }
       }
-    }
-    setExpandedItems((prev) =>
-      isExpanded ? [...prev, itemId] : prev.filter((id) => id !== itemId)
-    );
-  };
+      setExpandedItems((prev) =>
+        isExpanded
+          ? prev.includes(itemId)
+            ? prev
+            : [...prev, itemId]
+          : prev.filter((id) => id !== itemId)
+      );
+    },
+    [treeItems, updateTreeItem]
+  );
 
   const handleTreeItemClick = useCallback(
-    (_event: React.MouseEvent, itemId: string) => {
+    (itemId: string) => {
       if (itemId.endsWith("_loading")) {
         return;
       }
@@ -735,7 +832,7 @@ function FileBrowserDialog({
     count: filteredFiles.length,
     getScrollElement: () => fileListScrollRef.current,
     estimateSize: () => 32,
-    overscan: theme.virtualScroll.overscan.normal,
+    overscan: FILE_LIST_OVERSCAN,
     getItemKey: (index) => filteredFiles[index]?.path ?? index
   });
 
@@ -782,14 +879,13 @@ function FileBrowserDialog({
       }
     >
       <FlexColumn
-        css={styles(theme)}
-        className="nt-web-file-browser-dialog-9659bb-sx-2"
+        className="nt-file-browser nt-web-file-browser-dialog-9659bb-sx-2"
         gap={SPACING.none}
       >
         <FlexRow
           align="center"
           gap={SPACING.md}
-          sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.default }} className="nt-web-file-browser-dialog-9659bb-sx-3"
+          className="nt-web-file-browser-dialog-9659bb-sx-3"
         >
           <ToolbarIconButton
             icon={<ArrowUpwardIcon fontSize="small" />}
@@ -874,7 +970,6 @@ function FileBrowserDialog({
           <FlexColumn
             className="new-folder-row nt-web-file-browser-dialog-9659bb-sx-7"
             gap={SPACING.micro}
-            sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.default }}
           >
             <FlexRow align="flex-start" gap={SPACING.xs}>
               <TextInput
@@ -915,15 +1010,16 @@ function FileBrowserDialog({
         >
           <FlexColumn
             className="left-panel nt-web-file-browser-dialog-9659bb-sx-9"
-            sx={{ display: { xs: "none", sm: "flex" } }}
           >
             <div className="folder-tree" ref={treeScrollRef}>
-              <RichTreeView
+              <FolderTreeNodes
                 items={localizedTreeItems}
-                onItemClick={handleTreeItemClick}
-                onItemExpansionToggle={handleItemExpansionToggle}
-                expandedItems={expandedItems}
-                selectedItems={currentPath}
+                expandedSet={expandedSet}
+                selectedId={currentPath}
+                onSelect={handleTreeItemClick}
+                onToggleExpand={(id, next) => void handleItemExpansionToggle(id, next)}
+                treeRef={treeListRef}
+                isRoot
               />
             </div>
           </FlexColumn>
@@ -985,9 +1081,7 @@ function FileBrowserDialog({
                             <FileIcon color="action" fontSize="small" />
                           )
                         }
-                        sx={{ "&:hover": {
-                            backgroundColor: theme.vars.palette.action.hover
-                          } }} className="nt-web-file-browser-dialog-9659bb-sx-11"
+                        className="nt-web-file-browser-dialog-9659bb-sx-11"
                       >
                         <FlexRow
                           fullWidth

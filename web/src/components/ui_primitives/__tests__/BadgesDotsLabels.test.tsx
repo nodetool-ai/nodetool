@@ -1,11 +1,10 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { CountBadge } from "../CountBadge";
 import { StatusDot } from "../StatusDot";
 import { MediaLabel } from "../MediaLabel";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const surfacesFeedbackCss = readFileSync(
   resolve(__dirname, "../../../../../packages/ui/src/styles/surfacesFeedback.css"),
@@ -20,7 +19,7 @@ const cssRuleBody = (css: string, selector: string): string => {
 };
 
 const renderWithTheme = (ui: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
+  render(<ThemeRoot>{ui}</ThemeRoot>);
 
 describe("CountBadge", () => {
   it("anchors the count to its children", () => {
@@ -51,9 +50,9 @@ describe("CountBadge", () => {
     const { container, rerender } = renderWithTheme(<CountBadge count={0} />);
     expect(container.textContent).toBe("");
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CountBadge count={0} showZero />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(container.textContent).toBe("0");
   });

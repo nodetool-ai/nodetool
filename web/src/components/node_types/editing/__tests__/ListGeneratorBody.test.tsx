@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { stub } from "../../../../test-utils/doubles";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import "@testing-library/jest-dom";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import type { NodeMetadata } from "../../../../stores/ApiTypes";
 import type { NodeData } from "../../../../stores/NodeData";
 import ListGeneratorBody from "../ListGeneratorBody";
@@ -68,7 +67,7 @@ const nodeData = stub<NodeData>({
 
 const renderBody = (status?: string) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ListGeneratorBody
         id={nodeId}
         nodeType="nodetool.generators.ListGenerator"
@@ -78,7 +77,7 @@ const renderBody = (status?: string) =>
         status={status}
         isOutputNode={true}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("ListGeneratorBody", () => {

@@ -1,5 +1,5 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { LexicalComposer } from "@lexical/react/LexicalComposer";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import { RichTextPlugin } from "@lexical/react/LexicalRichTextPlugin";
@@ -13,7 +13,6 @@ import {
 } from "lexical";
 import { useEffect, useRef } from "react";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { DOCUMENT_NODES } from "@nodetool-ai/document-editor/lexical";
 import { DOCUMENT_THEME } from "@nodetool-ai/document-editor/lexical";
 import { DocumentPersistentSelectionPlugin } from "@nodetool-ai/document-editor/lexical";
@@ -47,7 +46,7 @@ function Harness({
 }) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   return (
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <LexicalComposer
         initialConfig={{
           namespace: "persistent-selection-test",
@@ -70,7 +69,7 @@ function Harness({
           zoom={zoom}
         />
       </LexicalComposer>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 }
 

@@ -1,3 +1,4 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import { webcrypto } from "node:crypto";
 import {
@@ -10,8 +11,6 @@ import {
   buildModel3dSceneFromGltf
 } from "@nodetool-ai/model3d";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import Model3DSurface from "../Model3DSurface";
 import { useDocumentDraftStore } from "../../../stores/DocumentDraftStore";
 import {
@@ -55,9 +54,9 @@ it.each(["404", "403", "network"])(
       refetch: mockRefetch
     });
     const page = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Model3DSurface tab={tab} refId="model-1" mode="view" active />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(
       screen.getByText("Could not load this 3D asset")
@@ -69,9 +68,9 @@ it.each(["404", "403", "network"])(
       isPending: false
     });
     page.rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Model3DSurface tab={tab} refId="model-1" mode="view" active />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByText("Model loaded")).toBeInTheDocument();
   }
@@ -169,9 +168,9 @@ const signedAsset = (signature: string) => ({
 });
 
 const renderSurface = (mode: "edit" | "view") => (
-  <ThemeProvider theme={mockTheme}>
+  <ThemeRoot>
     <Model3DSurface tab={tab} refId="model-1" mode={mode} active />
-  </ThemeProvider>
+  </ThemeRoot>
 );
 
 it("keeps the open editor on its first URL when a refetch signs a new one", async () => {

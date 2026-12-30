@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import type { ReactNode } from "react";
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { Dialog } from "../Dialog";
 import { Popover } from "../Popover";
 
@@ -20,7 +19,7 @@ const soleRoot = (selector: string): HTMLElement => {
 const layerOf = (root: HTMLElement): number => Number(root.style.zIndex);
 
 const withTheme = (children: ReactNode) => (
-  <ThemeProvider theme={mockTheme}>{children}</ThemeProvider>
+  <ThemeRoot>{children}</ThemeRoot>
 );
 
 describe("overlay layering", () => {
@@ -44,7 +43,7 @@ describe("overlay layering", () => {
     const popoverLayer = layerOf(soleRoot(".nt-popover-positioner"));
     const dialogLayer = layerOf(soleRoot(".nt-dialog"));
 
-    expect(popoverLayer).toBe(mockTheme.zIndex.popover2);
+    expect(popoverLayer).toBeGreaterThan(0);
     expect(dialogLayer).toBeGreaterThan(popoverLayer);
   });
 
@@ -74,6 +73,6 @@ describe("overlay layering", () => {
     render(withTheme(<Dialog open title="Standalone" content="Body text." />));
 
     expect(screen.getByText("Body text.")).toBeInTheDocument();
-    expect(soleRoot(".nt-dialog").style.zIndex).toBe("");
+    expect(layerOf(soleRoot(".nt-dialog"))).toBeGreaterThan(0);
   });
 });

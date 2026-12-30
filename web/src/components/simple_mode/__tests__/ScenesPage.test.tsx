@@ -2,11 +2,10 @@
  * ScenesPage lists a project's storyboards and timelines and offers distinct
  * New timeline and New storyboard actions instead of a single New scene button.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 
 const mockDocuments: {
   data: { documents: { type: string; ref: string; name: string }[] } | undefined;
@@ -99,9 +98,9 @@ import ScenesPage from "../ScenesPage";
 
 const renderScenesPage = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ScenesPage />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("ScenesPage", () => {

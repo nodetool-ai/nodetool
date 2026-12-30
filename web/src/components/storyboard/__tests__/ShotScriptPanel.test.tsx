@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { Screenplay, Shot } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 
 // The panel reads the script from the server only when its editor tab is
 // closed; every case here seeds the store draft instead.
@@ -94,9 +93,9 @@ const seedScript = (text: string): void => {
 
 const renderPanel = (target: Shot = shot()) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ShotScriptPanel boardId={BOARD} shot={target} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

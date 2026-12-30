@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import ProjectDocumentCard from "../ProjectDocumentCard";
 import type { ProjectDocument } from "../projectStatus";
 
@@ -21,14 +20,14 @@ const document: ProjectDocument = {
 
 it("keeps the full title accessible while truncating its compact label", () => {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ProjectDocumentCard
         document={document}
         sourceProjectId="p1"
         onOpen={jest.fn()}
         compact
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
   expect(screen.getByRole("button", { name })).toBeInTheDocument();
@@ -43,14 +42,14 @@ it("keeps the full title accessible while truncating its compact label", () => {
 it("says when the document was last edited", () => {
   const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ProjectDocumentCard
         document={{ ...document, updatedAt: twoHoursAgo }}
         sourceProjectId="p1"
         onOpen={jest.fn()}
         compact
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
   expect(screen.getByTitle("Edited 2 hours ago")).toHaveTextContent(
@@ -61,14 +60,14 @@ it("says when the document was last edited", () => {
 it("shows a compact card's edit time on its title row, so it is in view with the title", () => {
   const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ProjectDocumentCard
         document={{ ...document, updatedAt: twoHoursAgo }}
         sourceProjectId="p1"
         onOpen={jest.fn()}
         compact
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
   const time = screen.getByTitle("Edited 2 hours ago");
@@ -83,7 +82,7 @@ const renderCard = (
 ) => {
   const card = { ...document, name: "Board", ...overrides };
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ProjectDocumentCard
         document={card}
         sourceProjectId="p1"
@@ -91,7 +90,7 @@ const renderCard = (
         onRename={onRename}
         compact
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return { card, onRename, onOpen };
 };

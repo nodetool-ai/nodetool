@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { fireEvent, screen } from "@testing-library/react";
 import { render } from "../../../../test-utils/renderTimeline";
-import { ThemeProvider } from "@mui/material/styles";
 import type { ClipTransform } from "@nodetool-ai/timeline";
-import mockTheme from "../../../../__mocks__/themeMock";
 import {
   TransformGizmoOverlay,
   cssDeltaToPositionDelta
@@ -175,9 +174,9 @@ describe("TransformGizmoOverlay", () => {
   it("opens a context menu whose flip action negates scale", () => {
     const onChange = jest.fn();
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <TransformGizmoOverlay {...baseProps} onChange={onChange} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const polygon = container.querySelector("polygon")!;
     fireEvent.contextMenu(polygon, { clientX: 100, clientY: 50 });

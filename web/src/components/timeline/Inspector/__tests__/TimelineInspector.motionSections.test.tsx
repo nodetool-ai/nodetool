@@ -6,9 +6,9 @@
  * landed in the store, since every control writes through `patchClip`.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter } from "react-router-dom";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
@@ -37,7 +37,6 @@ jest.mock("../../../../trpc/client", () => {
   };
 });
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { TimelineInspector } from "../../../../editor_host/timeline/components/Inspector/TimelineInspector";
 import { TimelineEffectControlsPanel, TimelineMotionPanel } from "../../../../editor_host/timeline/components/Inspector/TimelineClipPanels";
 import { TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
@@ -54,7 +53,7 @@ const renderInspector = () =>
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <MemoryRouter>
           <TimelineProvider>
             <>
@@ -64,7 +63,7 @@ const renderInspector = () =>
             </>
           </TimelineProvider>
         </MemoryRouter>
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 

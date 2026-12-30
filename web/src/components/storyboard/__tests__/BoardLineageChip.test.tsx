@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const useQuery = jest.fn();
 
@@ -24,9 +23,9 @@ const boards = (rows: Record<string, unknown>): void => {
 
 const renderChip = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <BoardLineageChip boardId="copy" />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("BoardLineageChip", () => {

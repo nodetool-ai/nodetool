@@ -1,5 +1,5 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
 import { GENERATION_STATUS } from "../generationStatus";
 import { StatusIndicator } from "../StatusIndicator";
@@ -24,9 +24,9 @@ describe("GENERATION_STATUS", () => {
 describe("StatusIndicator", () => {
   it("draws its dot with StatusDot", () => {
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <StatusIndicator status="running" label="Generating" />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const dot = container.querySelector(".status-icon");
     expect(dot?.tagName).toBe("SPAN");

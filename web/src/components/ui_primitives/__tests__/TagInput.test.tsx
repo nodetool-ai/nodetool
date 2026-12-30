@@ -1,11 +1,10 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen, waitFor, within, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { TagInput } from "../TagInput";
-import mockTheme from "../../../__mocks__/themeMock";
 import { queryInput } from "../../../test-utils/doubles";
 
 const surfacesFeedbackCss = readFileSync(
@@ -21,7 +20,7 @@ const cssRuleBody = (css: string, selector: string): string => {
 
 // Helper function to render with theme
 const renderWithTheme = (component: React.ReactNode) => {
-  return render(<ThemeProvider theme={mockTheme}>{component}</ThemeProvider>);
+  return render(<ThemeRoot>{component}</ThemeRoot>);
 };
 
 describe("TagInput", () => {

@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { MobileBottomSheet } from "../MobileBottomSheet";
 import { ScrollArea } from "../ScrollArea";
 
@@ -51,11 +50,11 @@ const swipeUp = (target: Element) => {
 
 const renderSheet = (content: React.ReactNode) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <MobileBottomSheet open onClose={jest.fn()} title="Documents">
         {content}
       </MobileBottomSheet>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("MobileBottomSheet", () => {
@@ -65,11 +64,11 @@ describe("MobileBottomSheet", () => {
     const startLength = window.history.length;
     const back = jest.spyOn(window.history, "back").mockImplementation(() => {});
     const { rerender } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <MobileBottomSheet open onClose={onClose} title="Documents">
           <div />
         </MobileBottomSheet>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(window.history.length).toBe(startLength + 1);
     act(() => {
@@ -78,11 +77,11 @@ describe("MobileBottomSheet", () => {
     expect(onClose).toHaveBeenCalledTimes(1);
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <MobileBottomSheet open={false} onClose={onClose} title="Documents">
           <div />
         </MobileBottomSheet>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     act(() => {
       jest.runOnlyPendingTimers();
@@ -91,18 +90,18 @@ describe("MobileBottomSheet", () => {
     expect(back).not.toHaveBeenCalled();
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <MobileBottomSheet open onClose={onClose} title="Documents">
           <div />
         </MobileBottomSheet>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <MobileBottomSheet open={false} onClose={onClose} title="Documents">
           <div />
         </MobileBottomSheet>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     act(() => {
       jest.runOnlyPendingTimers();
@@ -131,7 +130,7 @@ describe("MobileBottomSheet", () => {
 
   it("puts header actions in the title row, ahead of the close button", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <MobileBottomSheet
           open
           onClose={jest.fn()}
@@ -141,7 +140,7 @@ describe("MobileBottomSheet", () => {
         >
           body
         </MobileBottomSheet>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const header = screen.getByText("References").closest(".sheet-header");

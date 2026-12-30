@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, renderHook, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../../__mocks__/themeMock";
 import { getGameConsoleStore } from "../../../../../stores/game/GameConsoleStore";
 import { getGameDraftStore } from "../../../../../stores/game/GameDraftStore";
 import { createGameScriptLogChannel } from "../../../gameScriptLogChannel";
@@ -23,9 +22,9 @@ function nextGameId(): string {
 function renderPanel(gameId: string, overrides: Partial<Parameters<typeof GameConsolePanel>[0]> = {}) {
   const onSelectEntity = jest.fn();
   const onAskAssistant = jest.fn();
-  render(<ThemeProvider theme={mockTheme}>
+  render(<ThemeRoot>
     <GameConsolePanel gameId={gameId} document={document} onSelectEntity={onSelectEntity} onAskAssistant={onAskAssistant} {...overrides} />
-  </ThemeProvider>);
+  </ThemeRoot>);
   return { onSelectEntity, onAskAssistant };
 }
 

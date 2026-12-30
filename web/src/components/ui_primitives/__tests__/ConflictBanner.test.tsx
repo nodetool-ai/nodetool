@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { createRef } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { ConflictBanner, type ConflictBannerConflict } from "../ConflictBanner";
 
 const renderBanner = (props: {
@@ -11,9 +10,9 @@ const renderBanner = (props: {
   onDiscard: jest.Mock;
 }) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ConflictBanner {...props} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const conflicts: ConflictBannerConflict[] = [
@@ -108,14 +107,14 @@ describe("ConflictBanner", () => {
   it("forwards its ref to the alert root", () => {
     const ref = createRef<HTMLDivElement>();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ConflictBanner
           ref={ref}
           conflicts={[conflicts[0]]}
           onAccept={jest.fn()}
           onDiscard={jest.fn()}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(ref.current).toBeInstanceOf(HTMLDivElement);
     expect(ref.current).toHaveAttribute("role", "alert");

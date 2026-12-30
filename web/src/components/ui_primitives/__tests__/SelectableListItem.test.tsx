@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { SelectableListItem } from "../SelectableListItem";
-import mockTheme from "../../../__mocks__/themeMock";
 import { firstElement } from "../../../test-utils/doubles";
 
 const compositeSurfacesCss = readFileSync(
@@ -22,11 +21,11 @@ const renderItem = (
   props: Partial<React.ComponentProps<typeof SelectableListItem>> = {}
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <SelectableListItem {...props}>
         <span data-testid="row-content">Row</span>
       </SelectableListItem>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("SelectableListItem", () => {

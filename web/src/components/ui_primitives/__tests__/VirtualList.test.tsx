@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React, { useRef } from "react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { VirtualList, VirtualListHandle } from "../VirtualList";
 import { stubElementSize } from "../../../test-utils/elementSize";
 
@@ -28,7 +27,7 @@ const rows: Row[] = [
 ];
 
 const renderWithTheme = (component: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{component}</ThemeProvider>);
+  render(<ThemeRoot>{component}</ThemeRoot>);
 
 describe("VirtualList", () => {
   stubElementSize(300, 300);

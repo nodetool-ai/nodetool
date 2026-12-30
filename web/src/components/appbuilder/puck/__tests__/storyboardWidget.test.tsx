@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 
 let boundValue: unknown = null;
 
@@ -26,9 +25,9 @@ import { StoryboardWidget, getStoryboardId } from "../StoryboardWidget";
 const renderWidget = () =>
   render(
     <MemoryRouter>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <StoryboardWidget id="output-storyboardId" binding="var:storyboardId" />
-      </ThemeProvider>
+      </ThemeRoot>
     </MemoryRouter>
   );
 

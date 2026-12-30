@@ -2,16 +2,15 @@ jest.mock("../../../contexts/WorkflowManagerContext", () => ({
   useWorkflowManager: (select: (state: unknown) => unknown) =>
     select({ createNew: jest.fn() })
 }));
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type {
   ClipVersion,
   ImageRef,
   Shot,
   VideoRef
 } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 
 // The gallery reuses the node-results renderer; stub it so this test asserts
 // wiring (what value it receives), not the renderer's own media pipeline.
@@ -110,14 +109,14 @@ const renderGallery = (
   activeMedium?: "still" | "clip"
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ShotTakesGallery
         boardId={BOARD}
         shot={shot}
         readOnly={readOnly}
         activeMedium={activeMedium}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const openTakeFullscreen = async (takeNumber: number) => {

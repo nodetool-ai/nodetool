@@ -1,6 +1,5 @@
 import { describe, expect, it } from "@jest/globals";
 import { OVERLAY_STACK_BASE_Z_INDEX } from "@nodetool-ai/ui";
-import ThemeNodetool from "../../themes/ThemeNodetool";
 import {
   SELECT_DROPDOWN_Z_INDEX,
   portalOptionsStyles,
@@ -11,8 +10,8 @@ describe("selectStyles z-index layering (UI-OPUS-3)", () => {
   it("layers inline and portaled Select dropdowns above managed dialogs", () => {
     expect(SELECT_DROPDOWN_Z_INDEX).toBeGreaterThan(OVERLAY_STACK_BASE_Z_INDEX);
 
-    const inlineCss = selectStyles(ThemeNodetool).styles;
-    const portalCss = portalOptionsStyles(ThemeNodetool).styles;
+    const inlineCss = selectStyles().styles;
+    const portalCss = portalOptionsStyles().styles;
 
     expect(inlineCss).toContain(`z-index:${SELECT_DROPDOWN_Z_INDEX}`);
     expect(portalCss).toContain(`z-index:${SELECT_DROPDOWN_Z_INDEX}`);

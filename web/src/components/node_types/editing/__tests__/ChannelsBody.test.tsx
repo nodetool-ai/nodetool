@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { stub } from "../../../../test-utils/doubles";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { ChannelsBody } from "../ChannelsBody";
-import mockTheme from "../../../../__mocks__/themeMock";
 import "@testing-library/jest-dom";
 
 // jest hoists `jest.mock` above the imports, so a factory may only reach
@@ -59,7 +58,7 @@ jest.mock("../../../node/NodeProgress", () => ({
 }));
 
 const renderWithTheme = (ui: React.ReactElement) => {
-  return render(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
+  return render(<ThemeRoot>{ui}</ThemeRoot>);
 };
 
 const makeProps = (overrides: Record<string, unknown> = {}) => ({

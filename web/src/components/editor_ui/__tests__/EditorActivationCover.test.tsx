@@ -1,16 +1,15 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { fireEvent, render } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material";
-import mockTheme from "../../../__mocks__/themeMock";
 import EditorActivationCover from "../EditorActivationCover";
 
 describe("EditorActivationCover", () => {
   it("hands the click point to the owner", () => {
     const onActivate = jest.fn();
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <EditorActivationCover onActivate={onActivate} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const cover = container.querySelector(".editor-activation-cover");
     expect(cover).not.toBeNull();
@@ -20,9 +19,9 @@ describe("EditorActivationCover", () => {
 
   it("takes no canvas behavior classes", () => {
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <EditorActivationCover onActivate={jest.fn()} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const cover = container.querySelector(".editor-activation-cover");
     expect(cover).not.toHaveClass("nowheel");

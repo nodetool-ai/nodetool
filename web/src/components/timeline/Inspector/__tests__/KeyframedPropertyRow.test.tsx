@@ -1,6 +1,6 @@
 /** The Premiere-style stopwatch row: animate, key at the playhead, navigate. */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import {
   isPropertyKeyframed,
   keyframeTimesMs,
@@ -9,7 +9,6 @@ import {
   type TimelineClip
 } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import {
   TimelineProvider,
   createTimelineInstance
@@ -33,11 +32,11 @@ function setup(playheadMs: number, extra: Partial<TimelineClip> = {}) {
   const current = () => instance.doc.getState().clips[0];
   const view = (row = POSITION_ROW) =>
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <TimelineProvider instance={instance}>
           <KeyframedPropertyRow clip={current()} row={row} />
         </TimelineProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
   return { instance, current, view };
 }

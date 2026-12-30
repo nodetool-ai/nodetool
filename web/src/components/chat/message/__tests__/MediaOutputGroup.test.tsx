@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { stub } from "../../../../test-utils/doubles";
 import "@testing-library/jest-dom";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../__mocks__/themeMock";
 import MediaOutputGroup from "../MediaOutputGroup";
 import type { Message, MessageContent } from "../../../../stores/ApiTypes";
 
@@ -49,9 +48,9 @@ const message = stub<Message>({
 
 const renderGroup = (mediaContents: MessageContent[]) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <MediaOutputGroup message={message} mediaContents={mediaContents} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("MediaOutputGroup", () => {
@@ -88,14 +87,14 @@ describe("MediaOutputGroup", () => {
   it("opens a reply's stored pictures in a new Create tab with its prompt", () => {
     mockOpenCreateSession.mockResolvedValue("thread-2");
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <MediaOutputGroup
           message={{ ...message, content: "a lighthouse" }}
           mediaContents={stub<MessageContent[]>([
             { type: "image_url", image: { type: "image", uri: "", asset_id: "pic" } }
           ])}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     fireEvent.click(screen.getByRole("button", { name: "Open in Create" }));
     expect(mockOpenCreateSession).toHaveBeenCalledWith("project-1", {

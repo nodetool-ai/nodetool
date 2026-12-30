@@ -3,7 +3,7 @@ import {
   BatchedColorInput as ColorInput,
   type BatchedColorInputProps as UiBatchedColorInputProps,
   type GestureHistory
-} from "@nodetool-ai/ui-mui-compat";
+} from "@nodetool-ai/ui";
 
 export interface BatchedColorInputProps extends UiBatchedColorInputProps {
   onGestureStart?: () => void;

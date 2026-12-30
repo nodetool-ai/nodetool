@@ -1,18 +1,17 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import "@testing-library/jest-dom";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import userEvent from "@testing-library/user-event";
 import { StopGenerationButton } from "../../../../components/chat/composer/StopGenerationButton";
-import mockTheme from "../../../../__mocks__/themeMock";
 
 const renderComponent = (
   props: React.ComponentProps<typeof StopGenerationButton>
 ) => {
   return render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <StopGenerationButton {...props} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 };
 
@@ -110,9 +109,9 @@ describe("StopGenerationButton", () => {
       const ref = React.createRef<HTMLButtonElement>();
 
       render(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <StopGenerationButton {...baseProps} ref={ref} />
-        </ThemeProvider>
+        </ThemeRoot>
       );
 
       expect(ref.current).toBeInstanceOf(HTMLButtonElement);
@@ -123,9 +122,9 @@ describe("StopGenerationButton", () => {
       const ref = React.createRef<HTMLButtonElement>();
 
       render(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <StopGenerationButton {...baseProps} ref={ref} />
-        </ThemeProvider>
+        </ThemeRoot>
       );
 
       expect(ref.current).toBeInTheDocument();

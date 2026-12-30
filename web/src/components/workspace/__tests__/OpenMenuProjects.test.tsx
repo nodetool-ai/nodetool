@@ -2,10 +2,9 @@
  * The `[+]` menu creates blank documents. Starting a project lives on the
  * project selector.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const createWorkflow = jest.fn(async () => undefined);
 const createDocument = jest.fn(async () => undefined);
@@ -58,9 +57,9 @@ import OpenMenu from "../OpenMenu";
 const onClose = jest.fn();
 const renderMenu = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <OpenMenu anchorEl={document.body} open onClose={onClose} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

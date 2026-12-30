@@ -5,11 +5,10 @@
  * Store state is seeded AFTER render so `getState()` routes to the mounted
  * provider's instance.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { describe, it, expect, jest } from "@jest/globals";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { TracksRegion } from "@nodetool-ai/timeline-editor/tracks";
 import { followScrollLeft } from "@nodetool-ai/timeline-editor/tracks";
 import { TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
@@ -43,11 +42,11 @@ describe("followScrollLeft", () => {
 
 const renderRegion = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider>
         <TracksRegion heightPx={400} />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const sizeScrollArea = (): HTMLElement => {

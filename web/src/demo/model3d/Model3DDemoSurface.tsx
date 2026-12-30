@@ -17,7 +17,6 @@ import "../../styles/vars.css";
 import "../../styles/base.css";
 
 import { ThemeRoot } from "../../components/ui_primitives";
-import ThemeNodetool from "../../components/themes/ThemeNodetool";
 import { WorkflowManagerProvider } from "../../contexts/WorkflowManagerContext";
 import { queryClient } from "../../queryClient";
 import { TRPCProvider } from "../../trpc/Provider";
@@ -45,7 +44,7 @@ export function Model3DDemoSurface({
     // theme, react-router, and the query client the way it does in the app.
     <MemoryRouter>
       <TRPCProvider>
-        <ThemeRoot theme={ThemeNodetool}>
+        <ThemeRoot>
           <WorkflowManagerProvider queryClient={queryClient}>
             <div style={{ width: "100%", height: "100%" }}>
               <Model3DEditor

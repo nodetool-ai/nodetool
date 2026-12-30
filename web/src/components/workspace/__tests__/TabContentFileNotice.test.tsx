@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import type { WorkspaceTab } from "../../../stores/WorkspaceTabsStore";
 
 jest.mock("../WorkflowEditorSurface", () => ({
@@ -37,9 +36,9 @@ import TabContent from "../TabContent";
 
 const renderTab = (tab: WorkspaceTab) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TabContent tab={tab} active />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("TabContent file notice", () => {

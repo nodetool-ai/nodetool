@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import VaultsSettings from "../VaultsSettings";
 
 type VaultsBridge = NonNullable<NonNullable<Window["api"]>["vaults"]>;
@@ -59,9 +58,9 @@ function installVaultsBridge() {
 
 function renderSection() {
   return render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <VaultsSettings />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 }
 

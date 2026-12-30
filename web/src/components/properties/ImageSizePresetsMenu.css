@@ -20,3 +20,20 @@
     padding-bottom: 0;
   }
 }
+
+@layer nt.editors {
+  .nt-image-size-presets-list {
+    padding: 0;
+  }
+
+  .nt-image-size-presets-paper {
+    max-height: 450px;
+    width: 300px;
+  }
+
+  .nt-image-size-presets-paper .nt-menu-group-header {
+    position: sticky;
+    top: 48px;
+    z-index: var(--nt-z-dropdown);
+  }
+}

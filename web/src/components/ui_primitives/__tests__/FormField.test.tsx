@@ -1,3 +1,4 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -5,8 +6,6 @@ import { render, screen } from "@testing-library/react";
 import { FormField } from "../FormField";
 import { TextInput } from "../TextInput";
 import { SelectField } from "../SelectField";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const compositeSurfacesCss = readFileSync(
   resolve(__dirname, "../../../../../packages/ui/src/styles/compositeSurfaces.css"),
@@ -30,7 +29,7 @@ const cssRuleBody = (css: string, selector: string): string => {
 describe("FormField", () => {
   const renderWithTheme = (component: React.ReactElement) => {
     return render(
-      <ThemeProvider theme={mockTheme}>{component}</ThemeProvider>
+      <ThemeRoot>{component}</ThemeRoot>
     );
   };
 

@@ -4,9 +4,8 @@
  * is not done when the take is stale, so a script whose every line has a take
  * but one of them is out of date still offers *Voice all*.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import {
   useScriptStore,
   type ScriptTake,
@@ -74,13 +73,13 @@ const documentBar: DocumentBarRender = (slots) => (
 
 const renderPane = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ScriptDocumentPane
         scriptId={SCRIPT_ID}
         readOnly={false}
         documentBar={documentBar}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("ScriptDocumentPane document bar primary action", () => {

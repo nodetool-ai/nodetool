@@ -3,6 +3,7 @@
  * for four stages, finishing straight onto the board without a Look step or
  * still rendering (PRD § 6.2).
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import {
   act,
   render,
@@ -12,9 +13,7 @@ import {
   within
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import mockTheme from "../../../../__mocks__/themeMock";
 
 jest.mock("../../../../editor_host/storyboard/useStoryboards", () => ({
   useExampleStoryboards: () => ({ data: [], isLoading: false })
@@ -141,9 +140,9 @@ const renderFlow = (onFinish?: () => void) =>
         })
       }
     >
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Harness onFinish={onFinish} />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 
@@ -474,9 +473,9 @@ describe("useStoryboardSetupFlow", () => {
     seedScreenplay();
     useStoryboardStore.getState().setSetup(BOARD_ID, { stage: "review" });
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ReviewHarness onReviewed={onReviewed} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(onReviewed).not.toHaveBeenCalled();
@@ -501,9 +500,9 @@ describe("useStoryboardSetupFlow", () => {
     seedScreenplay();
     useStoryboardStore.getState().setSetup(BOARD_ID, { stage: "review" });
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ReviewHarness onReviewed={onReviewed} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await user.click(screen.getByRole("button", { name: "Set up references" }));

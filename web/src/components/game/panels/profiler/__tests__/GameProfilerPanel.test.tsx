@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { Profiler } from "react";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../../__mocks__/themeMock";
 import { createGameProfiler, type GameProfiler } from "../gameProfiler";
 import GameProfilerPanel from "../GameProfilerPanel";
 import { downloadGameProfile } from "../gameProfileModel";
@@ -18,9 +17,9 @@ const document = { scenes: [{ entities: [{ id: "player", name: "Hero" }, { id: "
 const source = { gameId: "game-1", name: "Cave", dimension: "3d", tickRate: 60 } as const;
 
 function renderPanel(profiler: GameProfiler | undefined, dimension: "2d" | "3d" = "3d") {
-  return render(<ThemeProvider theme={mockTheme}>
+  return render(<ThemeRoot>
     <GameProfilerPanel profiler={profiler} document={document} source={{ ...source, dimension }} />
-  </ThemeProvider>);
+  </ThemeRoot>);
 }
 
 function recordTicks(profiler: GameProfiler, from: number, count: number): void {
@@ -137,9 +136,9 @@ it("neither records nor re-renders while it sits in a background dock tab", () =
   host.hidden = true;
   window.document.body.appendChild(host);
   const commits = jest.fn();
-  const view = render(<ThemeProvider theme={mockTheme}><Profiler id="profiler-panel" onRender={commits}>
+  const view = render(<ThemeRoot><Profiler id="profiler-panel" onRender={commits}>
     <GameProfilerPanel profiler={profiler} document={document} source={source} />
-  </Profiler></ThemeProvider>, { container: host });
+  </Profiler></ThemeRoot>, { container: host });
   try {
     commits.mockClear();
     expect(profiler.recording()).toBe(false);

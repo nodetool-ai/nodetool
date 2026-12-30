@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ReactNode } from "react";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import DocumentEmbed from "../nodes/DocumentEmbed";
 import { DocumentCrossEditorProvider } from "../documentCrossEditorContext";
 import { DocumentLocationProvider } from "../documentEditorContext";
@@ -75,7 +74,7 @@ const renderEmbed = (
     defaultOptions: { queries: { retry: false } }
   });
   const wrap = (children: ReactNode) => (
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <QueryClientProvider client={client}>
         <DocumentCrossEditorProvider
           value={{
@@ -94,7 +93,7 @@ const renderEmbed = (
           </DocumentLocationProvider>
         </DocumentCrossEditorProvider>
       </QueryClientProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return render(wrap(<DocumentEmbed src={src} alt={alt} />));
 };

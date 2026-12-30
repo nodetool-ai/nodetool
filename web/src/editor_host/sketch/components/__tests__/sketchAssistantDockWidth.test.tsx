@@ -8,10 +8,9 @@
  * canvas.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import SketchEditor from "../SketchEditor";
 import { SketchProvider } from "../../stores/SketchInstance";
 import { useSketchStore } from "../../stores/SketchInstance";
@@ -68,11 +67,11 @@ describe("SketchEditor assistant dock", () => {
 
   it("closes the docked assistant when a side panel narrows the editor", () => {
     const view = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <SketchProvider>
           <SketchEditor documentId="assistant-dock-doc" />
         </SketchProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     act(() => {
       useSketchStore.getState().setAssistantPanelOpen(true, { persist: false });

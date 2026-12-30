@@ -164,7 +164,7 @@ const FalPricingFooterInternal: React.FC<FalPricingFooterProps> = ({
         open={menuOpen}
         onClose={handleClose}
         placement={placement}
-        paperSx={{ minWidth: 220 }}
+        paperStyle={{ minWidth: 220 }}
       >
         <FlexColumn gap={0} className="nt-web-fal-pricing-footer-50dd26-sx-1">
           <Caption

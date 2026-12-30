@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 
 const mockCreateNode = jest.fn((metadata: { node_type: string }) => ({
   id: `new-${metadata.node_type}`,
@@ -40,7 +39,7 @@ const metadata = (node_type: string) => ({
 
 const renderButtons = (outputType: string) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <div className="react-flow__node" data-id="node-1">
         <div
           className="react-flow__handle source"
@@ -52,7 +51,7 @@ const renderButtons = (outputType: string) =>
           outputType={outputType}
         />
       </div>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("OutputQuickActionButtons", () => {

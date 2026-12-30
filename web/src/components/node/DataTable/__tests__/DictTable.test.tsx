@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import type { CellComponent } from "tabulator-tables";
-import mockTheme from "../../../../__mocks__/themeMock";
 import DictTable from "../DictTable";
 
 type CellEdited = (cell: CellComponent) => void;
@@ -40,14 +39,14 @@ const keyEdit = (
 const renderTable = (onDataChange: jest.Mock): CellEdited => {
   cellEditedHandlers.length = 0;
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <DictTable
         data={{ a: 1, b: 2 }}
         data_type="int"
         editable
         onDataChange={onDataChange}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return cellEditedHandlers[cellEditedHandlers.length - 1];
 };

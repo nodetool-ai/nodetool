@@ -4,12 +4,12 @@
  * Re-direct keeps the ids and media of the shots the revision retains, and an
  * imported script reads back verbatim however the Director answered.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 const rpcRequest = jest.fn();
 jest.mock("../../../../lib/websocket/rpcRequest", () => ({
@@ -23,7 +23,6 @@ jest.mock("../../../../serverState/useEntities", () => ({
 
 import type { Screenplay } from "@nodetool-ai/protocol";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { ReviewStep } from "../ReviewStep";
 import { useDirectScreenplay } from "../../../../editor_host/storyboard/useDirectScreenplay";
 import { clearSetupReports, keepPreviousScreenplay } from "../setupChoices";
@@ -117,9 +116,9 @@ const renderStep = (
   props: { usedFallback?: boolean; readOnly?: boolean } = {}
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <Harness {...props} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const board = () => useStoryboardStore.getState().getBoard(BOARD);

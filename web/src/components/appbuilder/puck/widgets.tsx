@@ -786,7 +786,7 @@ export const TableWidget: React.FC<
         maxHeight={props.maxHeight}
         columns={columns}
         rows={rows}
-        containerSx={{ borderRadius: BORDER_RADIUS.md }}
+        containerStyle={{ borderRadius: BORDER_RADIUS.md }}
       />
     </FlexColumn>
   );
@@ -1566,7 +1566,6 @@ export const DateInputWidget: React.FC<
       value={str(value)}
       size="small"
       fullWidth
-      InputLabelProps={{ shrink: true }}
       onChange={(e) => {
         setValue(e.target.value === "" ? null : e.target.value);
         emit("change");

@@ -3,14 +3,14 @@ import { Box } from "../components/ui_primitives";
 import { BORDER_RADIUS } from "../components/ui_primitives/tokens";
 
 const RadiusScale = () => (
-  <Box sx={{ display: "flex", gap: 3, flexWrap: "wrap", maxWidth: 720 }}>
+  <Box style={{ display: "flex", gap: 12, flexWrap: "wrap", maxWidth: 720 }}>
     {Object.entries(BORDER_RADIUS).map(([token, value]) => (
       <Box
         key={token}
-        sx={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 1 }}
+        style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 4 }}
       >
         <Box
-          sx={{
+          style={{
             width: 88,
             height: 88,
             borderRadius: value,
@@ -18,11 +18,11 @@ const RadiusScale = () => (
             border: "1px solid var(--palette-divider)"
           }}
         />
-        <Box sx={{ fontFamily: "var(--fontFamily2)", fontSize: "var(--fontSizeSmall)" }}>
+        <Box style={{ fontFamily: "var(--fontFamily2)", fontSize: "var(--fontSizeSmall)" }}>
           {token}
         </Box>
         <Box
-          sx={{
+          style={{
             fontFamily: "var(--fontFamily2)",
             fontSize: "var(--fontSizeSmaller)",
             opacity: 0.6

@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { OneTakeDirection, Shot } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 
 jest.mock("../../../hooks/useResolvedMediaUri");
 
@@ -129,9 +128,9 @@ const stored = (): OneTakeDirection | undefined =>
 
 const renderPanel = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <OneTakePanel boardId={BOARD} onClose={jest.fn()} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const compiled = () =>

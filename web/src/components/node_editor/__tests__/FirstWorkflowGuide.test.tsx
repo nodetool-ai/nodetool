@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { usePanelStore } from "../../../stores/PanelStore";
 import useCanvasChatDockStore from "../../../stores/CanvasChatDockStore";
 import FirstWorkflowGuide from "../FirstWorkflowGuide";
@@ -27,9 +26,9 @@ const renderGuide = (
     ...overrides
   };
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <FirstWorkflowGuide {...props} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return props;
 };

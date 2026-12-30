@@ -1,13 +1,12 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render as rtlRender, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { ChainNodeProperties } from "../ChainNodeProperties";
 
 const render = (ui: React.ReactElement) =>
-  rtlRender(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
+  rtlRender(<ThemeRoot>{ui}</ThemeRoot>);
 import type { ChainNode } from "../chainTypes";
 import type {
   NodeMetadata,

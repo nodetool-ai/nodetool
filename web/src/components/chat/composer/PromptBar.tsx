@@ -1915,8 +1915,8 @@ const PromptBar: React.FC<PromptBarProps> = ({
                 anchorOrigin={{ vertical: "top", horizontal: "left" }}
                 transformOrigin={{ vertical: "bottom", horizontal: "left" }}
                 minWidth={260}
-                paperSx={{ maxWidth: 320 }}
                 slotProps={{
+                  paper: { style: { maxWidth: 320 } },
                   list: { "aria-label": t("i18n-next54.composer.addToMessage") }
                 }}
               >

@@ -1,9 +1,9 @@
 /**
  * @jest-environment jsdom
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom";
-import { ThemeProvider, createTheme } from "@mui/material/styles";
 import SketchModal from "../SketchModal";
 import { useSketchStore } from "../../stores/SketchInstance";
 
@@ -43,14 +43,10 @@ jest.mock("../SketchEditor", () => {
 });
 
 function renderModal() {
-  const theme = createTheme({
-    cssVariables: true
-  });
-
   return render(
-    <ThemeProvider theme={theme}>
+    <ThemeRoot>
       <SketchModal open title="Image Editor" onClose={jest.fn()} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 }
 

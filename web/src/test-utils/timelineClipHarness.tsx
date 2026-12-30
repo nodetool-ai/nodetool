@@ -11,10 +11,9 @@ import React from "react";
 import { fireEvent, render as renderReact, screen } from "@testing-library/react";
 import { render } from "./renderTimeline";
 import { TimelineProvider, type TimelineInstance } from "../editor_host/timeline/TimelineInstance";
-import { ThemeProvider } from "@mui/material/styles";
+import { ThemeRoot } from "@nodetool-ai/ui";
 
 import type { TimelineClip, TimelineTrack } from "@nodetool-ai/timeline";
-import mockTheme from "../__mocks__/themeMock";
 import { installPointerEvent } from "./pointerEvent";
 import { TrackLane } from "@nodetool-ai/timeline-editor/tracks";
 import { useTimelineStore } from "../editor_host/timeline/TimelineStore";
@@ -103,7 +102,7 @@ export function createLaneFixture(instance?: TimelineInstance) {
   ) => {
     const { tracks } = doc.getState();
     const lanes = (
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         {wrap(
           <div data-timeline-lanes="true">
             {tracks.map((t) => (
@@ -111,7 +110,7 @@ export function createLaneFixture(instance?: TimelineInstance) {
             ))}
           </div>
         )}
-      </ThemeProvider>
+      </ThemeRoot>
     );
     return instance
       ? renderReact(<TimelineProvider instance={instance}>{lanes}</TimelineProvider>)

@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { unzipSync, strFromU8 } from "fflate";
-import mockTheme from "../../../__mocks__/themeMock";
 import BugReportDialog from "../BugReportDialog";
 import { mockBugReportsSubmit } from "../../../__mocks__/trpcClientMock";
 
@@ -36,12 +35,12 @@ const renderDialog = () =>
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <BugReportDialog
           context={{ source: "node-error", errorText: "Resize failed" }}
           onClose={jest.fn()}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 

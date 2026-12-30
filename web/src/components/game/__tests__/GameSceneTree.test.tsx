@@ -1,12 +1,11 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import fs from "node:fs";
 import path from "node:path";
 import { createEvent, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { gameDocument, type GameDocument } from "@nodetool-ai/protocol/game.js";
 import { applyGameOps, type GameDocumentOp } from "@nodetool-ai/game-runtime";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import GameSceneTree from "../panels/hierarchy/GameSceneTree";
 
 function fixture(): GameDocument {
@@ -27,10 +26,10 @@ function renderTree(document = fixture(), scriptErrorEntityId?: string, activeSc
   const onOps = jest.fn<void, [GameDocumentOp[]]>();
   const onSelect = jest.fn();
   const onSelectScene = jest.fn();
-  render(<ThemeProvider theme={mockTheme}>
+  render(<ThemeRoot>
     <GameSceneTree document={document} activeSceneId={activeSceneId} selectedIds={[]} scriptErrorEntityId={scriptErrorEntityId}
       onSelect={onSelect} onSelectScene={onSelectScene} onOps={onOps} />
-  </ThemeProvider>);
+  </ThemeRoot>);
   return { onOps, onSelect, onSelectScene };
 }
 

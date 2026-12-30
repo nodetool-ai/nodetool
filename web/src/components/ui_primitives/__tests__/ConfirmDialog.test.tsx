@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { ConfirmDialog } from "../ConfirmDialog";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const addNotification = jest.fn();
 
@@ -15,7 +14,7 @@ const renderDialog = (props: Partial<React.ComponentProps<typeof ConfirmDialog>>
   const onClose = jest.fn();
   const onConfirm = jest.fn();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ConfirmDialog
         open={true}
         onClose={onClose}
@@ -26,7 +25,7 @@ const renderDialog = (props: Partial<React.ComponentProps<typeof ConfirmDialog>>
         cancelText="Cancel"
         {...props}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return { onClose, onConfirm };
 };

@@ -9,12 +9,11 @@
  * component's generated class.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { TextInput } from "../TextInput";
 import { SelectField } from "../SelectField";
 import { CONTROL } from "../tokens";
@@ -39,7 +38,7 @@ const cssRuleBody = (css: string, selector: string): string => {
 };
 
 const renderWithTheme = (component: React.ReactElement) => {
-  return render(<ThemeProvider theme={mockTheme}>{component}</ThemeProvider>);
+  return render(<ThemeRoot>{component}</ThemeRoot>);
 };
 
 const options = [

@@ -8,11 +8,10 @@
  * requested track at the requested time.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React, { useState } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import type { TimelineTrack } from "@nodetool-ai/timeline";
 
 // ── Network-backed sub-components → no-op stubs ─────────────────────────────
@@ -81,9 +80,9 @@ function Harness({
 
 const renderMenu = (props: React.ComponentProps<typeof Harness>) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <Harness {...props} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

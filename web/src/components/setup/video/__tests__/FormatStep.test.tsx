@@ -8,11 +8,10 @@
  * controls a screen reader reads as unrelated (F26).
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 import { VIDEO_FORMATS } from "../formats";
 import { FormatStep } from "../FormatStep";
@@ -40,9 +39,9 @@ let languageModels: { id: string; provider: string; name: string }[] = [];
 
 const renderStep = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <FormatStep />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

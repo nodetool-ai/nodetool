@@ -39,7 +39,6 @@ import { ContextMenuProvider } from "../../../providers/ContextMenuProvider";
 import { MenuProvider } from "../../../providers/MenuProvider";
 import KeyboardProvider from "../../../components/KeyboardProvider";
 import { TRPCProvider } from "../../../trpc/Provider";
-import ThemeNodetool from "../../../components/themes/ThemeNodetool";
 import NodeEditor from "../../../components/node_editor/NodeEditor";
 import NodeCreateBridge from "../../../components/editor/NodeCreateBridge";
 import BaseNode from "../../../components/node/BaseNode";
@@ -183,7 +182,7 @@ function App(): React.JSX.Element {
     <MemoryRouter>
       <TranslationProvider>
         <TRPCProvider>
-          <ThemeRoot theme={ThemeNodetool}>
+          <ThemeRoot>
             <DarkMode />
             <MenuProvider>
               <WorkflowManagerProvider queryClient={queryClient}>

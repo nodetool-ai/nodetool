@@ -4,13 +4,12 @@
  * audio clip with an asset opens the audio editor on its source window.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { fireEvent, screen } from "@testing-library/react";
 import { render } from "../../../../test-utils/renderTimeline";
-import { ThemeProvider } from "@mui/material/styles";
 import type { ClipAudioEffect, TimelineClip } from "@nodetool-ai/timeline";
 import { makeClip } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import {
   ClipAudioEffects,
   openPersistedFold,
@@ -59,12 +58,12 @@ function renderSection(overrides: Partial<TimelineClip> = {}): void {
     ...overrides
   });
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ClipAudioEffects
         clip={clip}
         renderAudioEditorDialog={renderMockAudioEditor}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 }
 

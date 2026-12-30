@@ -3,10 +3,9 @@
  * the model, and the settings, so the same recipe is at hand for a variant.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 
 jest.mock("../../../contexts/WorkflowManagerContext", () => ({
   useWorkflowManager: <T,>(selector: (s: { getWorkflow: () => null }) => T) =>
@@ -43,9 +42,9 @@ const asset = (metadata: Record<string, unknown> | null): Asset =>
 
 const renderPanel = (metadata: Record<string, unknown> | null) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <AssetInfoPanel asset={asset(metadata)} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("AssetInfoPanel generation settings", () => {
@@ -115,9 +114,9 @@ describe("AssetInfoPanel workflow actions", () => {
 
   const renderGenerated = (onOpenWorkflow?: () => void) =>
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AssetInfoPanel asset={generated} onOpenWorkflow={onOpenWorkflow} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
   it("opens the saved workflow and lets the host close", () => {

@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { CircularActionButton } from "../CircularActionButton";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const actionButtonsCss = readFileSync(
   resolve(__dirname, "../../../../../packages/ui/src/styles/actionButtons.css"),
@@ -32,9 +31,9 @@ describe("CircularActionButton", () => {
 
   it("renders with icon by default", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CircularActionButton icon={<MockIcon />} onClick={mockOnClick} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByTestId("mock-icon")).toBeInTheDocument();
@@ -42,13 +41,13 @@ describe("CircularActionButton", () => {
 
   it("shows loading spinner when isLoading is true", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CircularActionButton
           icon={<MockIcon />}
           onClick={mockOnClick}
           isLoading={true}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("progressbar")).toBeInTheDocument();
@@ -57,9 +56,9 @@ describe("CircularActionButton", () => {
 
   it("uses default size of 32px", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CircularActionButton icon={<MockIcon />} onClick={mockOnClick} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const button = screen.getByRole("button");
@@ -69,13 +68,13 @@ describe("CircularActionButton", () => {
 
   it("uses custom size when provided", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CircularActionButton
           icon={<MockIcon />}
           onClick={mockOnClick}
           size={48}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const button = screen.getByRole("button");
@@ -85,14 +84,14 @@ describe("CircularActionButton", () => {
 
   it("calculates loading size correctly based on button size", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CircularActionButton
           icon={<MockIcon />}
           onClick={mockOnClick}
           isLoading={true}
           size={32}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     // Loading size should be size - 16 = 16
@@ -101,14 +100,14 @@ describe("CircularActionButton", () => {
 
   it("uses custom loading size when provided", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CircularActionButton
           icon={<MockIcon />}
           onClick={mockOnClick}
           isLoading={true}
           loadingSize={24}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("progressbar")).toHaveStyle({ width: "24px", height: "24px" });
@@ -116,9 +115,9 @@ describe("CircularActionButton", () => {
 
   it("calls onClick when clicked", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CircularActionButton icon={<MockIcon />} onClick={mockOnClick} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     fireEvent.click(screen.getByRole("button"));
@@ -127,13 +126,13 @@ describe("CircularActionButton", () => {
 
   it("does not call onClick when disabled", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CircularActionButton
           icon={<MockIcon />}
           onClick={mockOnClick}
           disabled={true}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     fireEvent.click(screen.getByRole("button"));
@@ -142,13 +141,13 @@ describe("CircularActionButton", () => {
 
   it("does not call onClick when isLoading", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CircularActionButton
           icon={<MockIcon />}
           onClick={mockOnClick}
           isLoading={true}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     fireEvent.click(screen.getByRole("button"));
@@ -157,13 +156,13 @@ describe("CircularActionButton", () => {
 
   it("is disabled when isLoading is true", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CircularActionButton
           icon={<MockIcon />}
           onClick={mockOnClick}
           isLoading={true}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("button")).toBeDisabled();
@@ -171,13 +170,13 @@ describe("CircularActionButton", () => {
 
   it("is disabled when disabled prop is true", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CircularActionButton
           icon={<MockIcon />}
           onClick={mockOnClick}
           disabled={true}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("button")).toBeDisabled();
@@ -185,9 +184,9 @@ describe("CircularActionButton", () => {
 
   it("applies nodrag class by default", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CircularActionButton icon={<MockIcon />} onClick={mockOnClick} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("button")).toHaveClass("nodrag");
@@ -195,13 +194,13 @@ describe("CircularActionButton", () => {
 
   it("does not apply nodrag class when nodrag is false", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CircularActionButton
           icon={<MockIcon />}
           onClick={mockOnClick}
           nodrag={false}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("button")).not.toHaveClass("nodrag");
@@ -209,13 +208,13 @@ describe("CircularActionButton", () => {
 
   it("applies disabled class when disabled", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CircularActionButton
           icon={<MockIcon />}
           onClick={mockOnClick}
           disabled={true}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("button")).toHaveClass("disabled");
@@ -223,13 +222,13 @@ describe("CircularActionButton", () => {
 
   it("applies disabled class when isLoading", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CircularActionButton
           icon={<MockIcon />}
           onClick={mockOnClick}
           isLoading={true}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("button")).toHaveClass("disabled");
@@ -237,13 +236,13 @@ describe("CircularActionButton", () => {
 
   it("applies custom className", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CircularActionButton
           icon={<MockIcon />}
           onClick={mockOnClick}
           className="custom-class"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("button")).toHaveClass("custom-class");
@@ -251,13 +250,13 @@ describe("CircularActionButton", () => {
 
   it("renders with tooltip when tooltip prop is provided", async () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CircularActionButton
           icon={<MockIcon />}
           onClick={mockOnClick}
           tooltip="Test tooltip"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     fireEvent.mouseOver(screen.getByRole("button"));
@@ -266,13 +265,13 @@ describe("CircularActionButton", () => {
 
   it("sets aria-label from ariaLabel prop", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CircularActionButton
           icon={<MockIcon />}
           onClick={mockOnClick}
           ariaLabel="Explicit Label"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("button")).toHaveAttribute("aria-label", "Explicit Label");
@@ -280,9 +279,9 @@ describe("CircularActionButton", () => {
 
   it("renders without tooltip wrapper when tooltip is not provided", async () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CircularActionButton icon={<MockIcon />} onClick={mockOnClick} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     fireEvent.mouseOver(screen.getByRole("button"));
@@ -293,7 +292,7 @@ describe("CircularActionButton", () => {
 
   it("applies position styles", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CircularActionButton
           icon={<MockIcon />}
           onClick={mockOnClick}
@@ -303,7 +302,7 @@ describe("CircularActionButton", () => {
           transform="translateX(-50%)"
           zIndex={1000}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const button = screen.getByRole("button");
@@ -316,13 +315,13 @@ describe("CircularActionButton", () => {
 
   it("controls visibility with isVisible prop", () => {
     const { rerender } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CircularActionButton
           icon={<MockIcon />}
           onClick={mockOnClick}
           isVisible={true}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     let button = screen.getByRole("button");
@@ -330,13 +329,13 @@ describe("CircularActionButton", () => {
     expect(button).toHaveStyle({ pointerEvents: "auto" });
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CircularActionButton
           icon={<MockIcon />}
           onClick={mockOnClick}
           isVisible={false}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     button = screen.getByRole("button");
@@ -346,13 +345,13 @@ describe("CircularActionButton", () => {
 
   it("uses custom opacity when provided", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CircularActionButton
           icon={<MockIcon />}
           onClick={mockOnClick}
           opacity={0.7}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const button = screen.getByRole("button");
@@ -361,9 +360,9 @@ describe("CircularActionButton", () => {
 
   it("applies borderRadius of 50% for circular shape", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CircularActionButton icon={<MockIcon />} onClick={mockOnClick} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const button = screen.getByRole("button");

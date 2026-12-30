@@ -1,11 +1,10 @@
 /**
  * @jest-environment jsdom
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import WorkspaceTabItem from "../WorkspaceTabItem";
 import type { WorkspaceTab } from "../../../stores/WorkspaceTabsStore";
 import { tabCanRename } from "../tabRename";
@@ -44,7 +43,7 @@ const renderTab = (overrides: Partial<React.ComponentProps<typeof WorkspaceTabIt
     onCancelRename: jest.fn()
   };
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <WorkspaceTabItem
         tab={tab}
         isActive={false}
@@ -54,7 +53,7 @@ const renderTab = (overrides: Partial<React.ComponentProps<typeof WorkspaceTabIt
         {...handlers}
         {...overrides}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return handlers;
 };

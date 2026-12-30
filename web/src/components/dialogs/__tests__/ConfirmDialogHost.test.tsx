@@ -1,16 +1,15 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { requestConfirm, useConfirmStore } from "../../../stores/ConfirmStore";
 import ConfirmDialogHost from "../ConfirmDialogHost";
 
 const renderHost = (): void => {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ConfirmDialogHost />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 };
 

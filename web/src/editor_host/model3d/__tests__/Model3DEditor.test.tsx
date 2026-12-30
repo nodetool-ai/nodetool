@@ -1,3 +1,4 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import {
   act,
@@ -6,9 +7,7 @@ import {
   screen,
   waitFor
 } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import * as THREE from "three";
-import mockTheme from "../../../__mocks__/themeMock";
 import { initKeyListeners } from "../../../stores/KeyPressedStore";
 import Model3DEditor from "@nodetool-ai/model3d-editor/Model3DEditor";
 import { model3DControls } from "../Model3DControls";
@@ -155,7 +154,7 @@ const renderEditor = async (
 ) => {
   const onSave = jest.fn();
   const view = render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       {wrap(
         <Model3DEditor
           slots={model3DControls}
@@ -165,7 +164,7 @@ const renderEditor = async (
           {...props}
         />
       )}
-    </ThemeProvider>
+    </ThemeRoot>
   );
   if (mockLoader.outcome === "load") {
     await view.findByLabelText("Filter scene objects");
@@ -246,7 +245,7 @@ describe("Model3DEditor", () => {
       expect.objectContaining({ frameloop: "never" })
     );
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Model3DEditor
           slots={model3DControls}
           url="model.glb"
@@ -254,7 +253,7 @@ describe("Model3DEditor", () => {
           onClose={jest.fn()}
           active
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(mockCanvasProps).toHaveBeenLastCalledWith(
       expect.objectContaining({ frameloop: "always" })
@@ -320,7 +319,7 @@ describe("Model3DEditor", () => {
     expect(() => getModel3DToolHandler()).toThrow("No 3D model editor is open");
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Model3DEditor
           slots={model3DControls}
           url="model.glb"
@@ -328,7 +327,7 @@ describe("Model3DEditor", () => {
           onClose={jest.fn()}
           active
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(
       getModel3DToolHandler()

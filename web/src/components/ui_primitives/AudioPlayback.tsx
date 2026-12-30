@@ -1,5 +1,5 @@
 import React from "react";
-import { AudioPlayback as ResolvedAudio, type AudioPlaybackProps as ResolvedProps } from "@nodetool-ai/ui-mui-compat";
+import { AudioPlayback as ResolvedAudio, type AudioPlaybackProps as ResolvedProps } from "@nodetool-ai/ui";
 import { useResolvedMediaUri, type MediaLocator } from "../../hooks/useResolvedMediaUri";
 
 export interface AudioPlaybackProps extends ResolvedProps {

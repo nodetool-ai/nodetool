@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const mockUploadAsset = jest.fn();
 
@@ -47,7 +46,7 @@ jest.mock("../../assets/AssetViewer", () =>
 import PropertyDropzone from "../PropertyDropzone";
 
 const renderWithTheme = (component: React.ReactNode) => {
-  return render(<ThemeProvider theme={mockTheme}>{component}</ThemeProvider>);
+  return render(<ThemeRoot>{component}</ThemeRoot>);
 };
 
 describe("PropertyDropzone", () => {

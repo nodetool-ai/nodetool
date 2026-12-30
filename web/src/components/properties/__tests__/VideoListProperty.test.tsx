@@ -1,6 +1,5 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import VideoListProperty from "../VideoListProperty";
 
 // Mock dependencies
@@ -36,9 +35,9 @@ describe("VideoListProperty", () => {
 
   it("renders property label and empty dropzone", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <VideoListProperty {...defaultProps} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     
     expect(screen.getByText("Videos")).toBeInTheDocument();
@@ -52,9 +51,9 @@ describe("VideoListProperty", () => {
     ];
     
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <VideoListProperty {...defaultProps} value={videosValue} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     
     // Videos are rendered, check for remove buttons
@@ -70,13 +69,13 @@ describe("VideoListProperty", () => {
     ];
     
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <VideoListProperty 
           {...defaultProps} 
           value={videosValue} 
           onChange={onChange} 
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     
     // Find the first remove button by tooltip
@@ -90,9 +89,9 @@ describe("VideoListProperty", () => {
 
   it("handles empty value gracefully", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <VideoListProperty {...defaultProps} value={null} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     
     expect(screen.getByText("Click or drop videos here")).toBeInTheDocument();
@@ -100,9 +99,9 @@ describe("VideoListProperty", () => {
 
   it("handles drag over and drag leave events", () => {
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <VideoListProperty {...defaultProps} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     
     const dropzone = container.querySelector(".dropzone");

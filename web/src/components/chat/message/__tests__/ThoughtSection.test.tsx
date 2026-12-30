@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../__mocks__/themeMock";
 import { ThoughtSection } from "../thought/ThoughtSection";
 import { resetThoughtTimings } from "../thought/thoughtTiming";
 
@@ -26,7 +25,7 @@ const renderSection = (
   props: Partial<React.ComponentProps<typeof ThoughtSection>> = {}
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ThoughtSection
         thoughtContent="Weighing the options"
         hasClosingTag={false}
@@ -34,7 +33,7 @@ const renderSection = (
         onToggle={jest.fn()}
         {...props}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("ThoughtSection", () => {
@@ -74,14 +73,14 @@ describe("ThoughtSection", () => {
     jest.setSystemTime(4200);
     mockStatus = "idle";
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ThoughtSection
           thoughtContent="Weighing the options"
           hasClosingTag
           isExpanded={undefined}
           onToggle={jest.fn()}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(
       screen.getByRole("button", { name: /thought for 4s/i })

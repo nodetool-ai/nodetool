@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { useState } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { gameAuthoring, type AnyGameDocument } from "@nodetool-ai/protocol";
 import { applyAnyGameOps, createTopDownRoomGame, type AnyGameDocumentOp } from "@nodetool-ai/game-runtime";
-import mockTheme from "../../../__mocks__/themeMock";
 import GameOverrideFields from "../GameOverrideFields";
 
 function Harness({ onDocument }: { onDocument: (document: AnyGameDocument) => void }) {
@@ -24,7 +23,7 @@ function Harness({ onDocument }: { onDocument: (document: AnyGameDocument) => vo
     const next = applyAnyGameOps(document, ops);
     setDocument(next); onDocument(next);
   };
-  return <ThemeProvider theme={mockTheme}><GameOverrideFields document={document} sceneId={scene.id} entityId={entity.id} onOps={apply} /></ThemeProvider>;
+  return <ThemeRoot><GameOverrideFields document={document} sceneId={scene.id} entityId={entity.id} onOps={apply} /></ThemeRoot>;
 }
 
 it("shows inherited and overridden construction values and resets an explicit override", async () => {

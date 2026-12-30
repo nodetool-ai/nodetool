@@ -50,7 +50,7 @@ export const OutputSelector: React.FC<OutputSelectorProps> = React.memo(function
         anchorEl={anchorEl}
         open={Boolean(anchorEl)}
         onClose={() => setAnchorEl(null)}
-        paperSx={{ minWidth: 220 }}
+        slotProps={{ paper: { style: { minWidth: 220 } } }}
       >
         {outputs.map((o) => (
           <MenuItemPrimitive

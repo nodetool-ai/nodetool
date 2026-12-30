@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { MessageDocumentAttachment } from "../MessageDocumentAttachment";
-import mockTheme from "../../../../__mocks__/themeMock";
 
 // The factory hands the component the same module instance this suite
 // imports below, so the pending-asset set it fills is the one the hook reads.
@@ -24,9 +23,9 @@ const renderAttachment = (
   document: Parameters<typeof MessageDocumentAttachment>[0]["document"]
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <MessageDocumentAttachment document={document} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("MessageDocumentAttachment", () => {

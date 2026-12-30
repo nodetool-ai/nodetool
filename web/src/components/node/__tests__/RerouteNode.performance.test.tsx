@@ -54,34 +54,6 @@ jest.mock('@xyflow/react', () => ({
   NodeProps: {},
 }));
 
-// Mock MUI useTheme
-jest.mock('@mui/material/styles', () => {
-  const original = jest.requireActual('@mui/material/styles');
-  return {
-    ...original,
-    useTheme: () => ({
-      spacing: (factor: number) => `${factor * 8}px`,
-      palette: {
-        mode: 'dark',
-        common: {
-          white: '#fff',
-          black: '#000'
-        }
-      },
-      vars: {
-        palette: {
-          grey: { 400: '#ccc' },
-          background: { paperChannel: '255 255 255' },
-          c_node_bg: '#fff',
-          glass: { blur: 'blur(10px)' },
-          primary: { main: '#000' },
-          text: { secondary: '#666' }
-        }
-      }
-    }),
-  };
-});
-
 // Mock useSyncEdgeSelection
 jest.mock('../../../hooks/nodes/useSyncEdgeSelection', () => ({
   useSyncEdgeSelection: jest.fn(),

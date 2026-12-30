@@ -1,6 +1,6 @@
 import { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { Autocomplete, Chip, Box, NodeTextField } from "../ui_primitives";
+import { Autocomplete, Chip, Box } from "../ui_primitives";
 import PropertyLabel from "../node/PropertyLabel";
 import { PropertyProps } from "../node/PropertyInput";
 import isEqual from "../../utils/isEqual";
@@ -44,14 +44,8 @@ const StringListProperty = (props: PropertyProps<string[]>) => {
             />
           ))
         }
-        renderInput={(params) => (
-          <NodeTextField
-            {...params}
-            fullWidth
-            placeholder={strings.length === 0 ? t("stringList.enterValues") : ""}
-            className="nt-string-list-textfield"
-          />
-        )}
+        fullWidth
+        placeholder={strings.length === 0 ? t("stringList.enterValues") : ""}
         className="nodrag nt-string-list-autocomplete"
       />
     </Box>

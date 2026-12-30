@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { installGlobal, stub } from "../../../test-utils/doubles";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import type { Asset } from "../../../stores/ApiTypes";
 import type { WorkspaceTab } from "../../../stores/WorkspaceTabsStore";
 
@@ -105,9 +104,9 @@ const renderSurface = (mode: "view" | "edit") => {
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <SvgSurface refId="svg-1" mode={mode} active tab={tab} />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 };

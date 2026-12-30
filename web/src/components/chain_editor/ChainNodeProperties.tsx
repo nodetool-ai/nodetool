@@ -263,7 +263,7 @@ export const ChainNodeProperties: React.FC<ChainNodePropertiesProps> = ({
           anchorEl={anchorEl}
           open={Boolean(anchorEl) && activeInput !== null}
           onClose={handleClosePicker}
-          paperSx={{ minWidth: 300, maxHeight: 420 }}
+          slotProps={{ paper: { style: { minWidth: 300, maxHeight: 420 } } }}
         >
           <li
             className="nt-menu-group-header"

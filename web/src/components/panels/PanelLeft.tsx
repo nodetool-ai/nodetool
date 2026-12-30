@@ -536,34 +536,6 @@ const PanelViewContent = memo(function PanelViewContent({
 // Mobile variant — Unified Browse sheet
 // ---------------------------------------------------------------------------
 
-const MOBILE_ROW_SX = {
-  minHeight: CONTROL.height.xl,
-  borderRadius: BORDER_RADIUS.sm,
-  gap: SPACING.md,
-  px: SPACING.sm,
-  py: SPACING.xs,
-  color: "text.primary",
-  "& .MuiListItemIcon-root": {
-    minWidth: ICON_SIZE.lg,
-    justifyContent: "center",
-    color: "text.secondary",
-    "& svg": { fontSize: ICON_SIZE.md, "--nt-icon-size": `${ICON_SIZE.md}px` }
-  }
-} as const;
-
-const MOBILE_ROW_TEXT_SX = {
-  "& .MuiListItemText-primary": {
-    color: "text.primary"
-  }
-} as const;
-
-const MOBILE_ACTIVE_PROJECT_TEXT_SX = {
-  "& .MuiListItemText-primary": {
-    color: "text.primary",
-    fontWeight: FONT_WEIGHT.semibold
-  }
-} as const;
-
 const MobileBrowseSheetBody = memo(function MobileBrowseSheetBody({
   projectId,
   activeTabType,
@@ -670,8 +642,8 @@ const MobileBrowseSheetBody = memo(function MobileBrowseSheetBody({
                 t("pass3_34.projects.selector.personal", "Personal")
               }
               selected={projectsExpanded}
-              buttonSx={MOBILE_ROW_SX}
-              textSx={MOBILE_ACTIVE_PROJECT_TEXT_SX}
+              buttonClassName="nt-mobile-browse-row-btn"
+              textClassName="nt-mobile-browse-row-text nt-mobile-browse-row-text--active"
               aria-expanded={projectsExpanded}
               onClick={() => setProjectsExpanded((open) => !open)}
             >
@@ -705,11 +677,11 @@ const MobileBrowseSheetBody = memo(function MobileBrowseSheetBody({
                       }
                       primary={label}
                       selected={isActive}
-                      buttonSx={{ ...MOBILE_ROW_SX, pl: SPACING.xl }}
-                      textSx={
+                      buttonClassName="nt-mobile-browse-row-btn nt-mobile-browse-row-btn--indented"
+                      textClassName={
                         isActive
-                          ? MOBILE_ACTIVE_PROJECT_TEXT_SX
-                          : MOBILE_ROW_TEXT_SX
+                          ? "nt-mobile-browse-row-text nt-mobile-browse-row-text--active"
+                          : "nt-mobile-browse-row-text"
                       }
                       onClick={() =>
                         handleSelectProject({ id: project.id, name: label })
@@ -729,8 +701,8 @@ const MobileBrowseSheetBody = memo(function MobileBrowseSheetBody({
                 <ListItemRow
                   icon={<AddOutlinedIcon />}
                   primary={t("pass3_32.projects.newProject.title", "New project")}
-                  buttonSx={{ ...MOBILE_ROW_SX, pl: SPACING.xl }}
-                  textSx={MOBILE_ROW_TEXT_SX}
+                  buttonClassName="nt-mobile-browse-row-btn nt-mobile-browse-row-btn--indented"
+                  textClassName="nt-mobile-browse-row-text"
                   onClick={onOpenNewProject}
                 />
               </>
@@ -745,9 +717,11 @@ const MobileBrowseSheetBody = memo(function MobileBrowseSheetBody({
             icon={<HomeOutlinedIcon />}
             primary={t("i18n-cont-panels-12.left.mobile.home", "Home")}
             selected={isHomeActive}
-            buttonSx={MOBILE_ROW_SX}
-            textSx={
-              isHomeActive ? MOBILE_ACTIVE_PROJECT_TEXT_SX : MOBILE_ROW_TEXT_SX
+            buttonClassName="nt-mobile-browse-row-btn"
+            textClassName={
+              isHomeActive
+                ? "nt-mobile-browse-row-text nt-mobile-browse-row-text--active"
+                : "nt-mobile-browse-row-text"
             }
             onClick={handleOpenHome}
           />
@@ -755,11 +729,11 @@ const MobileBrowseSheetBody = memo(function MobileBrowseSheetBody({
             icon={documentsCategory.icon}
             primary={categoryLabel("documents", documentsCategory.label, t)}
             selected={isDocumentsActive}
-            buttonSx={MOBILE_ROW_SX}
-            textSx={
+            buttonClassName="nt-mobile-browse-row-btn"
+            textClassName={
               isDocumentsActive
-                ? MOBILE_ACTIVE_PROJECT_TEXT_SX
-                : MOBILE_ROW_TEXT_SX
+                ? "nt-mobile-browse-row-text nt-mobile-browse-row-text--active"
+                : "nt-mobile-browse-row-text"
             }
             onClick={() => handleOpenTab("documents")}
           />
@@ -767,19 +741,19 @@ const MobileBrowseSheetBody = memo(function MobileBrowseSheetBody({
             icon={entitiesCategory.icon}
             primary={categoryLabel("entities", entitiesCategory.label, t)}
             selected={isReferencesActive}
-            buttonSx={MOBILE_ROW_SX}
-            textSx={
+            buttonClassName="nt-mobile-browse-row-btn"
+            textClassName={
               isReferencesActive
-                ? MOBILE_ACTIVE_PROJECT_TEXT_SX
-                : MOBILE_ROW_TEXT_SX
+                ? "nt-mobile-browse-row-text nt-mobile-browse-row-text--active"
+                : "nt-mobile-browse-row-text"
             }
             onClick={() => handleOpenTab("entities")}
           />
           <ListItemRow
             icon={chatsCategory.icon}
             primary={categoryLabel("chats", chatsCategory.label, t)}
-            buttonSx={MOBILE_ROW_SX}
-            textSx={MOBILE_ROW_TEXT_SX}
+            buttonClassName="nt-mobile-browse-row-btn"
+            textClassName="nt-mobile-browse-row-text"
             onClick={() => onSelectSubView("chats")}
           >
             <ChevronRightOutlinedIcon
@@ -790,8 +764,8 @@ const MobileBrowseSheetBody = memo(function MobileBrowseSheetBody({
           <ListItemRow
             icon={libraryCategory.icon}
             primary={categoryLabel("library", libraryCategory.label, t)}
-            buttonSx={MOBILE_ROW_SX}
-            textSx={MOBILE_ROW_TEXT_SX}
+            buttonClassName="nt-mobile-browse-row-btn"
+            textClassName="nt-mobile-browse-row-text"
             onClick={() => onSelectSubView("library")}
           >
             <ChevronRightOutlinedIcon
@@ -803,8 +777,8 @@ const MobileBrowseSheetBody = memo(function MobileBrowseSheetBody({
             <ListItemRow
               icon={nodesCategory.icon}
               primary={categoryLabel("nodes", nodesCategory.label, t)}
-              buttonSx={MOBILE_ROW_SX}
-              textSx={MOBILE_ROW_TEXT_SX}
+              buttonClassName="nt-mobile-browse-row-btn"
+              textClassName="nt-mobile-browse-row-text"
               onClick={() => onSelectSubView("nodes")}
             >
               <ChevronRightOutlinedIcon
@@ -825,8 +799,8 @@ const MobileBrowseSheetBody = memo(function MobileBrowseSheetBody({
               <ListItemRow
                 icon={filesCategory.icon}
                 primary={categoryLabel("files", filesCategory.label, t)}
-                buttonSx={MOBILE_ROW_SX}
-                textSx={MOBILE_ROW_TEXT_SX}
+                buttonClassName="nt-mobile-browse-row-btn"
+                textClassName="nt-mobile-browse-row-text"
                 onClick={() => onSelectSubView("files")}
               >
                 <ChevronRightOutlinedIcon
@@ -839,8 +813,8 @@ const MobileBrowseSheetBody = memo(function MobileBrowseSheetBody({
               <ListItemRow
                 icon={skillsCategory.icon}
                 primary={categoryLabel("skills", skillsCategory.label, t)}
-                buttonSx={MOBILE_ROW_SX}
-                textSx={MOBILE_ROW_TEXT_SX}
+                buttonClassName="nt-mobile-browse-row-btn"
+                textClassName="nt-mobile-browse-row-text"
                 onClick={() => onSelectSubView("skills")}
               >
                 <ChevronRightOutlinedIcon
@@ -858,11 +832,11 @@ const MobileBrowseSheetBody = memo(function MobileBrowseSheetBody({
                   icon={action.icon}
                   primary={action.label}
                   selected={isActionActive}
-                  buttonSx={MOBILE_ROW_SX}
-                  textSx={
+                  buttonClassName="nt-mobile-browse-row-btn"
+                  textClassName={
                     isActionActive
-                      ? MOBILE_ACTIVE_PROJECT_TEXT_SX
-                      : MOBILE_ROW_TEXT_SX
+                      ? "nt-mobile-browse-row-text nt-mobile-browse-row-text--active"
+                      : "nt-mobile-browse-row-text"
                   }
                   onClick={action.onClick}
                 >

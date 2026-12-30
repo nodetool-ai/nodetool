@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const mockSetConsent = jest.fn();
 const mockResetIdentity = jest.fn();
@@ -42,10 +41,10 @@ import MarketingEmailSettings from "../../settings/MarketingEmailSettings";
 
 const renderPrivacy = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <MarketingEmailSettings />
       <PrivacyMenu />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("PrivacyMenu and MarketingEmailSettings", () => {
@@ -90,9 +89,9 @@ describe("PrivacyMenu and MarketingEmailSettings", () => {
 
     mockAnalyticsState.consent = { productAnalytics: "granted" };
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <PrivacyMenu />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await user.click(

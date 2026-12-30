@@ -4,17 +4,16 @@
  * edit to every selected row or step (relative on a mixed field).
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { fireEvent, screen, within } from "@testing-library/react";
 import { render } from "../../../../test-utils/renderTimeline";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 import { normalizePattern } from "@nodetool-ai/timeline";
 import type { StepPattern, StepRow } from "@nodetool-ai/timeline";
 import type { TimelineOp } from "@nodetool-ai/timeline/ops";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import "../../../../i18n/i18n";
 import { StepSequencerInspector, type InspectorStepTarget } from "@nodetool-ai/timeline-editor/midi";
 
@@ -37,7 +36,7 @@ function renderInspector(opts: {
     steps
   }));
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <StepSequencerInspector
         clipId={CLIP}
         pattern={opts.pattern}
@@ -47,7 +46,7 @@ function renderInspector(opts: {
         onAssignRows={opts.onAssignRows}
         runOps={runOps}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return { runOps, inspector: screen.getByTestId("step-sequencer-inspector") };
 }

@@ -3,12 +3,11 @@
  * fader and pan gestures. The lane holds the pass afterwards, the track keeps
  * its own value, and every pass is one undo entry.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeTrack, type AutomationMode } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../../__mocks__/themeMock";
 import {
   TimelineProvider,
   createTimelineInstance,
@@ -43,11 +42,11 @@ function setup(mode: AutomationMode): TimelineInstance {
   });
   timelineTemporalOf(instance.doc).clear();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider instance={instance}>
         <MixerView />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return instance;
 }
@@ -186,11 +185,11 @@ describe("mixer fader and automation modes", () => {
       clips: []
     });
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <TimelineProvider instance={instance}>
           <div />
         </TimelineProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     instance.playback.getState().play();
     at(instance, 1000);

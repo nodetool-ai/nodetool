@@ -8,12 +8,11 @@
  * stub keeps the one seam that matters: the `onExportImage` callback the pad
  * hands the session, which is how a flattened drawing reaches the binding.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { makeTestRuntime, INPUT_KEY } from "../../__tests__/testRuntime";
 
 const handleClearLayer = jest.fn();
@@ -113,11 +112,11 @@ const PNG = "data:image/png;base64,AAA";
 const renderPad = (props: Record<string, unknown> = {}) => {
   const runtime = makeTestRuntime();
   const view = render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <runtime.wrapper>
         <SketchPadSurface id="pad-1" binding="prompt" {...props} />
       </runtime.wrapper>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return { ...runtime, view };
 };
@@ -210,11 +209,11 @@ describe("SketchPadWidget", () => {
     // widget.
     const runtime = makeTestRuntime({}, { designMode: true });
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <runtime.wrapper>
           <SketchPadSurface id="pad-1" binding="prompt" />
         </runtime.wrapper>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const pane = screen.getByTestId("sketch-canvas").parentElement;
@@ -234,11 +233,11 @@ describe("SketchPadWidget seeding", () => {
       inputs: { [INPUT_KEY]: { value: initial, dirty: true, revision: 1 } }
     });
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <runtime.wrapper>
           <SketchPadSurface id="pad-1" binding="prompt" />
         </runtime.wrapper>
-      </ThemeProvider>
+      </ThemeRoot>
     );
   };
 

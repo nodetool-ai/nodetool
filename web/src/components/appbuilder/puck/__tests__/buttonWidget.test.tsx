@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { AppInstanceState } from "@nodetool-ai/app-runtime";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { makeTestRuntime, TEST_SCOPE } from "../../__tests__/testRuntime";
 import { withConditions } from "../conditionalWidget";
 import { ButtonWidget } from "../widgets";
@@ -28,11 +27,11 @@ const renderButton = (
 ) => {
   const runtime = makeTestRuntime(initial, overrides);
   const result = render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <runtime.wrapper>
         <ButtonWidget {...props} />
       </runtime.wrapper>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return { ...runtime, ...result };
 };
@@ -174,7 +173,7 @@ describe("ButtonWidget", () => {
     const runtime = makeTestRuntime(runningState());
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <runtime.wrapper>
           <ConditionalCancelButton
             id="conditional-cancel"
@@ -184,7 +183,7 @@ describe("ButtonWidget", () => {
             }}
           />
         </runtime.wrapper>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const button = screen.getByRole("button", { name: "Cancel" });

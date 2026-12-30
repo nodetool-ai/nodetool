@@ -1,5 +1,5 @@
 import { lazy, memo } from "react";
-import { TextArea as Field, type TextAreaProps } from "@nodetool-ai/ui-mui-compat";
+import { TextArea as Field, type TextAreaProps } from "@nodetool-ai/ui";
 
 const TextAssistButton = lazy(() => import("../text_assist/TextAssistButton"));
 

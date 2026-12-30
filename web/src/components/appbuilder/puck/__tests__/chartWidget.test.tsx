@@ -3,12 +3,11 @@
  * a dataframe, an array of records, or a list of numbers — so the app author
  * never writes a Plotly spec.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import type { AppInstanceState } from "@nodetool-ai/app-runtime";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { makeTestRuntime } from "../../__tests__/testRuntime";
 import { ChartWidget, chartTraces } from "../ChartWidget";
 
@@ -34,9 +33,9 @@ const renderWidget = (
 ) => {
   const { wrapper: Wrapper } = makeTestRuntime(initial);
   return render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <Wrapper>{element}</Wrapper>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 };
 

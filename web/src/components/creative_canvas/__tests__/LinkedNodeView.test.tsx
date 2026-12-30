@@ -1,11 +1,10 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { afterEach, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import type { ScriptDocumentSchema } from "@nodetool-ai/protocol/api-schemas/scripts.js";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import {
   CreativeCanvasStoreContext,
   createCreativeCanvasStore,
@@ -96,11 +95,11 @@ const renderLinked = (item: LinkedItem, editing = false) => {
     selected: false
   };
   const view = render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <CreativeCanvasStoreContext.Provider value={store}>
         <LinkedNodeView {...nodeProps} />
       </CreativeCanvasStoreContext.Provider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return { store, view, nodeProps };
 };
@@ -222,11 +221,11 @@ describe("LinkedNodeView & linkedEdits (O-FE-1, O-FE-2, O-FE-6)", () => {
         refetch: jest.fn()
       });
       view.rerender(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <CreativeCanvasStoreContext.Provider value={store}>
             <LinkedNodeView {...nodeProps} data={{ item: { ...item } }} />
           </CreativeCanvasStoreContext.Provider>
-        </ThemeProvider>
+        </ThemeRoot>
       );
 
       await waitFor(() => {
@@ -582,11 +581,11 @@ describe("LinkedNodeView & linkedEdits (O-FE-1, O-FE-2, O-FE-6)", () => {
         refetch: refetchMock
       });
       view.rerender(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <CreativeCanvasStoreContext.Provider value={store}>
             <LinkedNodeView {...nodeProps} data={{ item: { ...item } }} />
           </CreativeCanvasStoreContext.Provider>
-        </ThemeProvider>
+        </ThemeRoot>
       );
 
       // Editor must stay open, draft must stay intact, and load ErrorBanner must not replace it.

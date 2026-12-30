@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { createRef } from "react";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { StablePanelHost, type PanelFocusSnapshot } from "../StablePanelHost";
 
 it("detaches a truly absent slot, focuses a visible fallback, and reattaches the same inert-preserved input", async () => {
@@ -13,13 +12,13 @@ it("detaches a truly absent slot, focuses a visible fallback, and reattaches the
   document.body.append(slot, replacement);
   const snapshot = createRef<PanelFocusSnapshot>();
   const fallback = createRef<HTMLButtonElement>();
-  const view = (target: HTMLElement | null) => <ThemeProvider theme={mockTheme}>
+  const view = (target: HTMLElement | null) => <ThemeRoot>
     <button ref={fallback}>Visible layout fallback</button>
     <StablePanelHost id="scripts" slot={slot} resolveSlot={() => target} active
       focusSnapshot={snapshot} fallbackFocus={() => fallback.current}>
       <textarea aria-label="Preserved script input" defaultValue="draft" />
     </StablePanelHost>
-  </ThemeProvider>;
+  </ThemeRoot>;
   const rendered = await act(async () => render(view(slot)));
   try {
     const input = screen.getByRole("textbox", { name: "Preserved script input" });
@@ -61,12 +60,12 @@ it("releases a hidden viewport's pointer lock and does not release another panel
   // Only the pointer-lock API is adapted because JSDOM cannot acquire a browser pointer lock.
   Object.defineProperty(document, "pointerLockElement", { configurable: true, get: () => locked });
   Object.defineProperty(document, "exitPointerLock", { configurable: true, value: exit });
-  const view = (active: boolean, targetSlot: HTMLElement | null = slot) => <ThemeProvider theme={mockTheme}>
+  const view = (active: boolean, targetSlot: HTMLElement | null = slot) => <ThemeRoot>
     <button ref={fallback}>Other panel</button>
     <StablePanelHost id="viewport" slot={targetSlot} active={active} focusSnapshot={snapshot} fallbackFocus={() => fallback.current}>
       <canvas aria-label="Locked viewport" tabIndex={0} />
     </StablePanelHost>
-  </ThemeProvider>;
+  </ThemeRoot>;
   const rendered = await act(async () => render(view(true)));
   try {
     locked = screen.getByLabelText("Locked viewport");

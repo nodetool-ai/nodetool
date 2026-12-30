@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { ProviderCallFailed } from "@nodetool-ai/protocol";
-import mockTheme from "../../../../__mocks__/themeMock";
 
 const mockModels = [
   { type: "language_model", id: "gemini-2.5-pro", name: "Gemini 2.5 Pro", provider: "gemini" },
@@ -36,7 +35,7 @@ const failure = (overrides: Partial<ProviderCallFailed> = {}): ProviderCallFaile
 
 const renderBanner = (props: Partial<React.ComponentProps<typeof ChatErrorBanner>> = {}) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ChatErrorBanner
         error="429 Quota exceeded, limit: 0 — gemini/gemini-2.5-pro has no quota left on this key (429)."
         onDismiss={jest.fn()}
@@ -44,7 +43,7 @@ const renderBanner = (props: Partial<React.ComponentProps<typeof ChatErrorBanner
         onModelChange={jest.fn()}
         {...props}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("ChatErrorBanner", () => {

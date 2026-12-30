@@ -1,13 +1,12 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { VideoPlayer } from "../VideoPlayer";
 
 const renderPlayer = (compact: boolean) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <VideoPlayer compact={compact} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("VideoPlayer compact", () => {

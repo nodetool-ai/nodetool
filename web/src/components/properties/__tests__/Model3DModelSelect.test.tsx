@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import mockTheme from "../../../__mocks__/themeMock";
 import Model3DModelSelect from "../Model3DModelSelect";
 
 jest.mock("../../../hooks/useModelProviderSetup", () => ({
@@ -20,9 +19,9 @@ it("lists the 3D models the server's models.model3d procedure returns", async ()
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Model3DModelSelect onChange={jest.fn()} value="meshy-4" provider="meshy" />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
   expect(await screen.findByText("Meshy-4 Text-to-3D")).toBeInTheDocument();
@@ -42,9 +41,9 @@ it("ticks only the selected provider's model when two providers share an id", ()
   );
   render(
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Model3DModelSelect onChange={jest.fn()} value="shared" provider="beta" />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 

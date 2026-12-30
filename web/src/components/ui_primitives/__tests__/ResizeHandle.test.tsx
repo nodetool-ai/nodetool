@@ -1,12 +1,12 @@
 /**
  * @jest-environment jsdom
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider, createTheme } from "@mui/material/styles";
 
 import { ResizeHandle, type ResizeHandleProps } from "../ResizeHandle";
 
@@ -28,7 +28,7 @@ type HarnessProps = Partial<
 function Harness({ initial = 200, ...props }: HarnessProps) {
   const [value, setValue] = useState(initial);
   return (
-    <ThemeProvider theme={createTheme({ cssVariables: true })}>
+    <ThemeRoot>
       <ResizeHandle
         orientation="vertical"
         min={100}
@@ -38,7 +38,7 @@ function Harness({ initial = 200, ...props }: HarnessProps) {
         value={value}
         onResize={(delta) => setValue((v) => v + delta)}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 }
 
@@ -166,7 +166,7 @@ describe("ResizeHandle", () => {
     const user = userEvent.setup();
     const onResize = jest.fn();
     render(
-      <ThemeProvider theme={createTheme({ cssVariables: true })}>
+      <ThemeRoot>
         <ResizeHandle
           orientation="vertical"
           min={100}
@@ -175,7 +175,7 @@ describe("ResizeHandle", () => {
           onResize={onResize}
           ariaLabel="Resize pane"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const handle = screen.getByRole("separator");
     expect(handle).not.toHaveAttribute("aria-valuenow");
@@ -189,7 +189,7 @@ describe("ResizeHandle", () => {
     const onResizeStart = jest.fn();
     const onResizeEnd = jest.fn();
     render(
-      <ThemeProvider theme={createTheme({ cssVariables: true })}>
+      <ThemeRoot>
         <ResizeHandle
           orientation="vertical"
           value={200}
@@ -201,7 +201,7 @@ describe("ResizeHandle", () => {
           onResizeEnd={onResizeEnd}
           ariaLabel="Resize pane"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const handle = screen.getByRole("separator");
     handle.setPointerCapture = jest.fn();

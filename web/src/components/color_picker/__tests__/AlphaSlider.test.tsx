@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import AlphaSlider from "../AlphaSlider";
 
 const sliderOf = (container: HTMLElement): HTMLElement => {
@@ -38,9 +37,9 @@ const touchAt = (target: HTMLElement, clientX: number, clientY: number): Touch =
 describe("AlphaSlider", () => {
   const renderWithTheme = (component: React.ReactElement) => {
     return render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         {component}
-      </ThemeProvider>
+      </ThemeRoot>
     );
   };
 

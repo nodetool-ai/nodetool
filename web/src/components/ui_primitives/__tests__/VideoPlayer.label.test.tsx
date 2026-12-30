@@ -1,13 +1,12 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { VideoPlayer } from "../VideoPlayer";
 
 const renderPlayer = (label?: string) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <VideoPlayer label={label} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("VideoPlayer accessible name", () => {

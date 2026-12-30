@@ -1,6 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { LexicalComposer } from "@lexical/react/LexicalComposer";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import {
@@ -11,7 +11,6 @@ import {
 } from "lexical";
 import { useEffect } from "react";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { DOCUMENT_NODES } from "@nodetool-ai/document-editor/lexical";
 import { DOCUMENT_THEME } from "@nodetool-ai/document-editor/lexical";
 import {
@@ -64,7 +63,7 @@ describe("DocumentToolbar list indentation controls", () => {
     let editorRef: LexicalEditor | null = null;
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LexicalComposer
           initialConfig={{
             namespace: "toolbar-test",
@@ -84,7 +83,7 @@ describe("DocumentToolbar list indentation controls", () => {
             }}
           />
         </LexicalComposer>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const outdentButton = screen.getByRole("button", {

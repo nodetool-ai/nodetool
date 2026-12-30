@@ -1,15 +1,14 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../__mocks__/themeMock";
 import VoiceChip from "../VoiceChip";
 import { audioModelPatch } from "../modelSelection";
 
 const renderChip = (voices: string[], value = "", onChange = jest.fn()) => {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <VoiceChip header="Voice" value={value} voices={voices} onChange={onChange} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return onChange;
 };

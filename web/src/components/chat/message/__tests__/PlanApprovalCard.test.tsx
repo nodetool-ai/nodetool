@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import PlanApprovalCard from "../PlanApprovalCard";
-import mockTheme from "../../../../__mocks__/themeMock";
 import type { PendingPlanApproval } from "../../../../stores/GlobalChatStore";
 
 const onResolve = jest.fn();
@@ -25,13 +24,13 @@ const approval: PendingPlanApproval = {
 
 const renderCard = (next: PendingPlanApproval = approval) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <PlanApprovalCard
         approvalId="appr_1"
         approval={next}
         onResolve={onResolve}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

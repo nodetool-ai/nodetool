@@ -74,7 +74,7 @@ const IdeaStepInternal: React.FC<IdeaStepProps> = ({
   const setup = useSketchStore((state) => state.document.setup);
   const setSetup = useSketchStore((state) => state.setSetup);
   const fileInput = useRef<HTMLInputElement>(null);
-  const briefField = useRef<HTMLElement | null>(null);
+  const briefField = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const { data: entities } = useEntities();
 
   // What the composer was holding when the Image card was clicked (F4). It is

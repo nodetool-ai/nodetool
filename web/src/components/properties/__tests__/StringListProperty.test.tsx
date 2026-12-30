@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import type { Property } from "../../../stores/ApiTypes";
 
 jest.mock("../../../config/data_types", () => ({}));
@@ -18,7 +17,7 @@ describe("StringListProperty", () => {
     const user = userEvent.setup();
     const onChange = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <StringListProperty
           property={property}
           propertyIndex="0"
@@ -27,7 +26,7 @@ describe("StringListProperty", () => {
           nodeId="node1"
           nodeType="test.node"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await user.type(screen.getByRole("combobox"), "b");

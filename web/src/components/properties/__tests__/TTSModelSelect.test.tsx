@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import mockTheme from "../../../__mocks__/themeMock";
 import TTSModelSelect from "../TTSModelSelect";
 import { voiceForNewModel } from "../../../utils/ttsVoice";
 import type { TTSModelValue } from "../../../stores/ApiTypes";
@@ -20,9 +19,9 @@ jest.mock("../../../studio/StudioContext", () => ({
 const renderSelect = (value: TTSModelValue, onChange = jest.fn()) => {
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <TTSModelSelect value={value} onChange={onChange} />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
   return onChange;

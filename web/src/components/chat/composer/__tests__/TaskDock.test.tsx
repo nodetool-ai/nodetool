@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { TaskDock, buildTaskDockList, currentTaskIndex } from "../TaskDock";
 import { TaskUpdateEvent } from "@nodetool-ai/protocol";
 import type { TaskUpdate, TodoItem } from "../../../../stores/ApiTypes";
@@ -15,9 +14,9 @@ const TODOS: TodoItem[] = [
 
 const renderDock = (todos: TodoItem[], taskUpdate?: TaskUpdate | null) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TaskDock todos={todos} taskUpdate={taskUpdate} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const bar = (): HTMLElement => screen.getByRole("button");

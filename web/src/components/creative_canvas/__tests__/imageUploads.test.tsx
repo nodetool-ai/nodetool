@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { parseCanvasDocument } from "../canvasPersistence";
 import { addImageFiles, retryImageUpload } from "../commands";
 import { canvasNodeTypes, type CanvasNodeProps } from "../CanvasNodes";
@@ -104,11 +103,11 @@ describe("canvas image upload failure tracking & retry (F24)", () => {
 
     // Toolbar must NOT falsely display "Saved" while media upload failed.
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CreativeCanvasStoreContext.Provider value={store}>
           <CanvasToolbar onAddImages={jest.fn()} onGenerateImage={jest.fn()} />
         </CreativeCanvasStoreContext.Provider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.queryByText("Saved")).toBeNull();
     expect(screen.getByText(/upload failed|local/i)).toBeTruthy();
@@ -152,7 +151,7 @@ describe("canvas image upload failure tracking & retry (F24)", () => {
     const user = userEvent.setup();
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CreativeCanvasStoreContext.Provider value={store}>
           <CanvasToolbar onAddImages={jest.fn()} onGenerateImage={jest.fn()} />
           <ImageNode
@@ -164,7 +163,7 @@ describe("canvas image upload failure tracking & retry (F24)", () => {
             } as CanvasNodeProps)}
           />
         </CreativeCanvasStoreContext.Provider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.queryByText("Saved")).toBeNull();
@@ -211,7 +210,7 @@ describe("canvas image upload failure tracking & retry (F24)", () => {
     const user = userEvent.setup();
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CreativeCanvasStoreContext.Provider value={store}>
           <ImageNode
             {...({
@@ -222,7 +221,7 @@ describe("canvas image upload failure tracking & retry (F24)", () => {
             } as CanvasNodeProps)}
           />
         </CreativeCanvasStoreContext.Provider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByText(/local image unavailable/i)).toBeTruthy();
@@ -283,7 +282,7 @@ describe("canvas image upload failure tracking & retry (F24)", () => {
       const ImageNode = canvasNodeTypes.image;
       const user = userEvent.setup();
       render(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <CreativeCanvasStoreContext.Provider value={store}>
             <CanvasToolbar onAddImages={jest.fn()} onGenerateImage={jest.fn()} />
             <ImageNode
@@ -295,7 +294,7 @@ describe("canvas image upload failure tracking & retry (F24)", () => {
               } as CanvasNodeProps)}
             />
           </CreativeCanvasStoreContext.Provider>
-        </ThemeProvider>
+        </ThemeRoot>
       );
 
       // Toolbar warns of failed upload and node exposes retry button.

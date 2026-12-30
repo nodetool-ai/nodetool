@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Standalone entry point for the E2E workflow test runner.
  * Mounts E2ERunnerApp. The suite manifest is fetched from /e2e-suite/manifest.json

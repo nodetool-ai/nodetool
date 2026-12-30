@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import DashboardExampleApps from "../DashboardExampleApps";
 import useOnboardingStore from "../../../stores/OnboardingStore";
 
@@ -72,9 +71,9 @@ const renderApps = (compact = false, onBrowseAll?: () => void) => {
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DashboardExampleApps compact={compact} onBrowseAll={onBrowseAll} />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 };

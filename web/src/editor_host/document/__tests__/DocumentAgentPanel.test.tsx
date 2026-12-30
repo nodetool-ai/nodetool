@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import type { ReactNode } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { UiContext, UiDocumentRef } from "@nodetool-ai/protocol";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import {
   DOCUMENT_DIRECT_APPLY_STORAGE_KEY,
   useDocumentProposalStore
@@ -52,14 +51,14 @@ describe("DocumentAgentPanel (D2, R7, R8, R9)", () => {
     const getSelectedText = jest.fn(() => "  selected sentence  ");
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DocumentAgentPanel
           assetId="doc-42"
           title="Draft.md"
           flush={flush}
           getSelectedText={getSelectedText}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const panel = screen.getByTestId("mock-assistant-chat-panel");

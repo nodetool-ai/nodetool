@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import TimelineRoute from "../../../editor_host/timeline/components/TimelineRoute";
 
 jest.mock("../../workspace/TimelineSurface", () => ({
@@ -16,7 +15,7 @@ function Location() {
 
 function renderRoute(path = "/timeline/timeline-1?clip=clip-1") {
   return render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <MemoryRouter initialEntries={[path]}>
         <Routes>
           <Route
@@ -30,7 +29,7 @@ function renderRoute(path = "/timeline/timeline-1?clip=clip-1") {
           />
         </Routes>
       </MemoryRouter>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 }
 

@@ -1,5 +1,4 @@
-/** @jsxImportSource @emotion/react */
-// Ensure global MUI/Emotion type augmentations are loaded in the TS program
+// Ensure global type augmentations are loaded in the TS program
 import type {} from "./theme";
 import type {} from "./window";
 

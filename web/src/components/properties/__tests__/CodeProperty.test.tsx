@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { makeNodeStore, nodeStoreRenderers } from "../../../test-utils/nodeStore";
 import { screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import "@testing-library/jest-dom";
 
 // Stub Monaco with a textarea so the editor can be driven without the real bundle.
@@ -66,9 +65,9 @@ const defaultProps = {
 
 const renderProperty = (props: Record<string, unknown> = {}) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <CodeProperty {...defaultProps} {...(props as any)} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("CodeProperty", () => {
@@ -96,9 +95,9 @@ describe("CodeProperty", () => {
   it("follows external writes while the editor is not focused", () => {
     const { rerender } = renderProperty();
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CodeProperty {...(defaultProps as any)} value="return { b: 2 };" />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByTestId("monaco")).toHaveValue("return { b: 2 };");
   });

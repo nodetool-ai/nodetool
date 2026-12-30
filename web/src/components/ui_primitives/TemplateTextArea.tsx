@@ -1,1 +1,1 @@
-export { TemplateTextArea } from "@nodetool-ai/ui-mui-compat";
+export { TemplateTextArea } from "@nodetool-ai/ui";

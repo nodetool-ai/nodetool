@@ -1,13 +1,12 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { DocumentListPanel } from "../DocumentListPanel";
 
 describe("DocumentListPanel", () => {
   it("renders the supplied error action in the error state", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DocumentListPanel
           singular="skill"
           plural="skills"
@@ -22,7 +21,7 @@ describe("DocumentListPanel", () => {
           onConfirmDelete={jest.fn()}
           renderItem={() => null}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(
@@ -34,7 +33,7 @@ describe("DocumentListPanel", () => {
     // Shipped skills carry no row, so their updatedAt is "". Study 26: the
     // Skills panel headed them "NAN SEC AGO".
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DocumentListPanel
           singular="skill"
           plural="skills"
@@ -52,7 +51,7 @@ describe("DocumentListPanel", () => {
           renderItem={(doc) => <div data-testid="row">{doc.name}</div>}
           undatedGroupLabel="Built in"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.queryByText(/nan/i)).not.toBeInTheDocument();

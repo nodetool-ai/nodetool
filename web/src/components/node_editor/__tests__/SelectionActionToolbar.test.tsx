@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { asMock, selectorOver } from "../../../test-utils/doubles";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import SelectionActionToolbar from "../SelectionActionToolbar";
-import mockTheme from "../../../__mocks__/themeMock";
 
 jest.mock("../../../contexts/NodeContext", () => ({
   useNodes: jest.fn(),
@@ -53,7 +52,7 @@ import { useNodes } from "../../../contexts/NodeContext";
 
 describe("SelectionActionToolbar", () => {
   const renderWithTheme = (ui: React.ReactElement) =>
-    render(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
+    render(<ThemeRoot>{ui}</ThemeRoot>);
 
   beforeEach(() => {
     jest.clearAllMocks();

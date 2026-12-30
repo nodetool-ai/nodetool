@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { LabeledToggle } from "../LabeledToggle";
-import mockTheme from "../../../__mocks__/themeMock";
 
 // Mock icons
 const MockIcon = () => <span data-testid="mock-icon">Icon</span>;
@@ -25,9 +24,9 @@ describe("LabeledToggle", () => {
 
   it("renders with expand icon by default", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LabeledToggle isOpen={false} onToggle={mockOnToggle} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByTestId("ExpandMoreIcon")).toBeInTheDocument();
@@ -35,13 +34,13 @@ describe("LabeledToggle", () => {
 
   it("renders custom expand icon when provided", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LabeledToggle
           isOpen={false}
           onToggle={mockOnToggle}
           expandIcon={<MockExpandIcon />}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByTestId("mock-expand-icon")).toBeInTheDocument();
@@ -50,13 +49,13 @@ describe("LabeledToggle", () => {
 
   it("does not render expand icon when showExpandIcon is false", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LabeledToggle
           isOpen={false}
           onToggle={mockOnToggle}
           showExpandIcon={false}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.queryByTestId("ExpandMoreIcon")).not.toBeInTheDocument();
@@ -64,13 +63,13 @@ describe("LabeledToggle", () => {
 
   it("renders custom icon when provided", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LabeledToggle
           isOpen={false}
           onToggle={mockOnToggle}
           icon={<MockIcon />}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByTestId("mock-icon")).toBeInTheDocument();
@@ -78,14 +77,14 @@ describe("LabeledToggle", () => {
 
   it("renders the label as visible text with the label type style", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LabeledToggle
           isOpen={false}
           onToggle={mockOnToggle}
           showLabel="Show thought"
           hideLabel="Hide thought"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const label = screen.getByText("Show thought");
@@ -95,14 +94,14 @@ describe("LabeledToggle", () => {
 
   it("uses showLabel when isOpen is false", async () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LabeledToggle
           isOpen={false}
           onToggle={mockOnToggle}
           showLabel="Show details"
           hideLabel="Hide details"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     jest.useFakeTimers();
@@ -112,14 +111,14 @@ describe("LabeledToggle", () => {
 
   it("uses hideLabel when isOpen is true", async () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LabeledToggle
           isOpen={true}
           onToggle={mockOnToggle}
           showLabel="Show details"
           hideLabel="Hide details"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     jest.useFakeTimers();
@@ -129,13 +128,13 @@ describe("LabeledToggle", () => {
 
   it("falls back to label when showLabel/hideLabel not provided", async () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LabeledToggle
           isOpen={false}
           onToggle={mockOnToggle}
           label="Toggle details"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     jest.useFakeTimers();
@@ -145,9 +144,9 @@ describe("LabeledToggle", () => {
 
   it("uses default labels when no label props provided", async () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LabeledToggle isOpen={false} onToggle={mockOnToggle} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     jest.useFakeTimers();
@@ -157,9 +156,9 @@ describe("LabeledToggle", () => {
 
   it("calls onToggle when clicked", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LabeledToggle isOpen={false} onToggle={mockOnToggle} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     // Click the Box container
@@ -170,9 +169,9 @@ describe("LabeledToggle", () => {
 
   it("calls onToggle once when the expand indicator is clicked", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LabeledToggle isOpen={false} onToggle={mockOnToggle} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     fireEvent.click(screen.getByTestId("ExpandMoreIcon"));
@@ -181,9 +180,9 @@ describe("LabeledToggle", () => {
 
   it("is a single keyboard-focusable button", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LabeledToggle isOpen={false} onToggle={mockOnToggle} label="Details" />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const toggle = screen.getByRole("button");
@@ -193,9 +192,9 @@ describe("LabeledToggle", () => {
 
   it.each(["Enter", " "])("toggles on the %p key", (key) => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LabeledToggle isOpen={false} onToggle={mockOnToggle} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     fireEvent.keyDown(screen.getByRole("button"), { key });
@@ -204,9 +203,9 @@ describe("LabeledToggle", () => {
 
   it("ignores other keys", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LabeledToggle isOpen={false} onToggle={mockOnToggle} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     fireEvent.keyDown(screen.getByRole("button"), { key: "a" });
@@ -215,29 +214,29 @@ describe("LabeledToggle", () => {
 
   it("reports its state with aria-expanded", () => {
     const { rerender } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LabeledToggle isOpen={false} onToggle={mockOnToggle} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button")).toHaveAttribute("aria-expanded", "false");
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LabeledToggle isOpen={true} onToggle={mockOnToggle} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button")).toHaveAttribute("aria-expanded", "true");
   });
 
   it("reports a mode toggle with aria-pressed instead", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LabeledToggle
           isOpen={true}
           onToggle={mockOnToggle}
           showExpandIcon={false}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const toggle = screen.getByRole("button");
     expect(toggle).toHaveAttribute("aria-pressed", "true");
@@ -246,9 +245,9 @@ describe("LabeledToggle", () => {
 
   it("is skipped by Tab and ignores keys when disabled", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LabeledToggle isOpen={false} onToggle={mockOnToggle} disabled />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const toggle = screen.getByRole("button");
@@ -260,13 +259,13 @@ describe("LabeledToggle", () => {
 
   it("does not call onToggle when disabled", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LabeledToggle
           isOpen={false}
           onToggle={mockOnToggle}
           disabled={true}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const container = toggleRoot();
@@ -277,9 +276,9 @@ describe("LabeledToggle", () => {
 
   it("applies open class when isOpen is true", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LabeledToggle isOpen={true} onToggle={mockOnToggle} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const container = toggleRoot();
@@ -288,13 +287,13 @@ describe("LabeledToggle", () => {
 
   it("applies disabled class when disabled is true", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LabeledToggle
           isOpen={false}
           onToggle={mockOnToggle}
           disabled={true}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const container = toggleRoot();
@@ -303,9 +302,9 @@ describe("LabeledToggle", () => {
 
   it("applies nodrag class by default", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LabeledToggle isOpen={false} onToggle={mockOnToggle} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const container = toggleRoot();
@@ -314,13 +313,13 @@ describe("LabeledToggle", () => {
 
   it("does not apply nodrag class when nodrag is false", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LabeledToggle
           isOpen={false}
           onToggle={mockOnToggle}
           nodrag={false}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const container = toggleRoot();
@@ -329,13 +328,13 @@ describe("LabeledToggle", () => {
 
   it("applies custom className", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LabeledToggle
           isOpen={false}
           onToggle={mockOnToggle}
           className="custom-class"
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const container = toggleRoot();
@@ -344,13 +343,13 @@ describe("LabeledToggle", () => {
 
   it("renders without tooltip when showTooltip is false", () => {
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LabeledToggle
           isOpen={false}
           onToggle={mockOnToggle}
           showTooltip={false}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     // Should not have tooltip wrapper
@@ -360,11 +359,11 @@ describe("LabeledToggle", () => {
   it("stops event propagation on click", () => {
     const parentOnClick = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <div onClick={parentOnClick}>
           <LabeledToggle isOpen={false} onToggle={mockOnToggle} />
         </div>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     fireEvent.click(screen.getByRole("button"));

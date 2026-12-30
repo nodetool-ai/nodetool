@@ -1,6 +1,5 @@
 import fs from "node:fs";
 import path from "node:path";
-import ThemeNodetool from "../../../themes/ThemeNodetool";
 
 const styles = fs.readFileSync(
   path.resolve(__dirname, "../MediaChatComposer.css"),
@@ -8,12 +7,6 @@ const styles = fs.readFileSync(
 );
 
 describe("MediaChatComposer.css colour schemes", () => {
-  it("cannot branch on theme.palette.mode: it is fixed to the default scheme", () => {
-    // The CSS-vars theme bakes theme.palette from one scheme, so a
-    // `theme.palette.mode === "light"` check is true in dark mode too.
-    expect(ThemeNodetool.palette.mode).toBe("light");
-  });
-
   it("puts the dark card look behind the .dark class selector", () => {
     const darkBlock = styles.slice(styles.indexOf(".dark"));
 

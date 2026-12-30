@@ -20,7 +20,7 @@ import React, {
   useState
 } from "react";
 import { useTranslation } from "react-i18next";
-import { mediaQueryDown, useMediaQuery } from "../../hooks/useMediaQuery";
+import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { CheckIcon } from "@nodetool-ai/ui/icons";
 
 import { AlertBanner, Box, Caption, Dialog, EditorButton, FlexColumn, FlexRow, GAP, PADDING, ScrollArea, Text, ThinkingIndicator } from "../ui_primitives";
@@ -135,7 +135,7 @@ export function SetupFlow<Stage extends string>({
   const blockedReasonId = useId();
   // A phone cannot fit the controls, the estimate and the buttons on one
   // row, so the footer stacks there.
-  const narrow = useMediaQuery(mediaQueryDown("sm"));
+  const narrow = useMediaQuery((t) => t.breakpoints.down("sm"));
 
   const currentIndex = steps.findIndex((step) => step.stage === stage);
   const entries = useMemo(() => stepperEntries(steps), [steps]);

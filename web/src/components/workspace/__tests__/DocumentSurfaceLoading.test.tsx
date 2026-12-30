@@ -6,13 +6,12 @@
  * really is empty. Each waits on its sync hook instead.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import userEvent from "@testing-library/user-event";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
 import StoryboardSurface from "../StoryboardSurface";
 import ScriptSurface from "../ScriptSurface";
-import mockTheme from "../../../__mocks__/themeMock";
 import type { DocumentLoadState } from "../../../stores/documentSync";
 
 const boardTab = {
@@ -115,7 +114,7 @@ jest.mock("../../../editor_host/script/ScriptAgentPanel", () =>
 );
 
 const withTheme = (ui: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
+  render(<ThemeRoot>{ui}</ThemeRoot>);
 
 describe("document surfaces during the initial load", () => {
   it("retries a failed storyboard load without closing the tab", async () => {

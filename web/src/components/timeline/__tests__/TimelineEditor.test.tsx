@@ -5,17 +5,16 @@
  * tracks drag handle.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen, fireEvent, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip, makeSequence } from "@nodetool-ai/timeline";
 import { useTimelineStoreApi } from "@nodetool-ai/timeline-editor/instance";
 import {
   useLoadTimelineIntoStore,
   useTimelineAutosave
 } from "@nodetool-ai/timeline-editor/hooks";
-import mockTheme from "../../../__mocks__/themeMock";
 import { TimelineEditor } from "../../../editor_host/timeline/components/TimelineEditor";
 import { useTimelineStore } from "../../../editor_host/timeline/TimelineStore";
 import { useTimelineUIStore } from "../../../editor_host/timeline/TimelineUIStore";
@@ -184,7 +183,7 @@ const renderEditor = (
   props?: Partial<React.ComponentProps<typeof TimelineEditor>>
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <AssetGridStoreProvider persistKey={LIBRARY_ASSET_GRID_STORE_KEY}>
         <CaptureAssetStore />
         <TimelineEditor {...props} />
@@ -192,7 +191,7 @@ const renderEditor = (
       <AssetGridStoreProvider persistKey={ASSETS_ASSET_GRID_STORE_KEY}>
         <CaptureAssetsStore />
       </AssetGridStoreProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

@@ -1,6 +1,5 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../__mocks__/themeMock";
 import ModelSelectButton from "../ModelSelectButton";
 
 describe("ModelSelectButton", () => {
@@ -17,13 +16,13 @@ describe("ModelSelectButton", () => {
         return selector === ":focus-visible" || matches.call(this, selector);
       });
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ModelSelectButton
           label="Test Chat Model"
           secondaryLabel="OpenAI"
           onClick={jest.fn()}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const button = screen.getByRole("button", { name: /Test Chat Model/ });
     await act(async () => {

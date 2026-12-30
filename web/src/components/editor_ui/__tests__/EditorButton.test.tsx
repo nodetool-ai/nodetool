@@ -1,9 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { act, cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider, CssBaseline } from "@mui/material";
 import mockTheme from "../../../__mocks__/themeMock";
 import { EditorUiProvider } from "../EditorUiContext";
 import EditorButton from "../EditorButton";
@@ -25,10 +25,9 @@ const cssRuleBody = (css: string, selector: string): string => {
 
 const renderWithThemeProvider = (component: React.ReactElement, scope?: "node" | "inspector") => {
   return render(
-    <ThemeProvider theme={mockTheme}>
-      <CssBaseline />
+    <ThemeRoot>
       <EditorUiProvider scope={scope}>{component}</EditorUiProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 };
 
@@ -107,9 +106,9 @@ describe("EditorButton", () => {
     expect(button).toBeInTheDocument();
   });
 
-  it("applies custom sx styles", () => {
+  it("applies custom inline styles", () => {
     renderWithThemeProvider(
-      <EditorButton sx={{ marginLeft: "10px" }}>Click me</EditorButton>
+      <EditorButton style={{ marginLeft: "10px" }}>Click me</EditorButton>
     );
     const button = screen.getByRole("button", { name: /click me/i });
     expect(button).toBeInTheDocument();
@@ -122,22 +121,20 @@ describe("EditorButton", () => {
     expect(screen.getByRole("button")).toBeInTheDocument();
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
-        <CssBaseline />
-        <EditorUiProvider>
+      <ThemeRoot>
+          <EditorUiProvider>
           <EditorButton variant="outlined">Outlined</EditorButton>
         </EditorUiProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button")).toBeInTheDocument();
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
-        <CssBaseline />
-        <EditorUiProvider>
+      <ThemeRoot>
+          <EditorUiProvider>
           <EditorButton variant="text">Text</EditorButton>
         </EditorUiProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button")).toBeInTheDocument();
   });
@@ -149,22 +146,20 @@ describe("EditorButton", () => {
     expect(screen.getByRole("button")).toBeInTheDocument();
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
-        <CssBaseline />
-        <EditorUiProvider>
+      <ThemeRoot>
+          <EditorUiProvider>
           <EditorButton color="secondary">Secondary</EditorButton>
         </EditorUiProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button")).toBeInTheDocument();
 
     rerender(
-      <ThemeProvider theme={mockTheme}>
-        <CssBaseline />
-        <EditorUiProvider>
+      <ThemeRoot>
+          <EditorUiProvider>
           <EditorButton color="error">Error</EditorButton>
         </EditorUiProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button")).toBeInTheDocument();
   });
@@ -368,13 +363,13 @@ describe("EditorButton", () => {
         </EditorButton>
       );
       rerender(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <EditorUiProvider>
             <EditorButton loading={false} startIcon={<span data-testid="save-icon" />}>
               Save
             </EditorButton>
           </EditorUiProvider>
-        </ThemeProvider>
+        </ThemeRoot>
       );
       const button = screen.getByRole("button", { name: "Save" });
       expect(screen.getByTestId("save-icon")).toBeInTheDocument();

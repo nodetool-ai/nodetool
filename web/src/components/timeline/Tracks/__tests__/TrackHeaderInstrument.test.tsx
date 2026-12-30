@@ -5,15 +5,14 @@
  * that picking a voice writes the track and that the editor panel opens on the
  * Edit toggle — the sound itself is `preview/audition.ts`'s own test.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { describe, it, expect, jest, beforeEach } from "@jest/globals";
 import { act, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 import { findInstrumentPreset } from "@nodetool-ai/timeline";
 import { DEFAULT_TIMELINE_INSTRUMENT } from "@nodetool-ai/timeline-editor/stores";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { TimelineInstrumentsPanel } from "../../../../editor_host/timeline/components/TimelineInstrumentsPanel";
 import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
 import { TracksRegion } from "@nodetool-ai/timeline-editor/tracks";
@@ -45,11 +44,11 @@ function InstrumentDock() {
 }
 const renderRegion = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider>
         <TracksRegion heightPx={400} /><InstrumentDock />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 /** The header's selects — the toolbar has a combobox of its own. */

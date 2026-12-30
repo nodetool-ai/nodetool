@@ -1,10 +1,9 @@
 /**
  * @jest-environment jsdom
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../__mocks__/themeMock";
 
 // EngineGuide pulls in react-router (Package Manager link) and the node-pack
 // store; keep it inert — this test is about the hardware card and model rows.
@@ -32,9 +31,9 @@ import type { SystemStats } from "../../../../stores/ApiTypes";
 
 const renderOnboarding = (onDownload = jest.fn()) => {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ModelOnboarding onDownload={onDownload} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return onDownload;
 };

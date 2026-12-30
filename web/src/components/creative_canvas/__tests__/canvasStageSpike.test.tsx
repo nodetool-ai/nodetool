@@ -1,7 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React, { useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { afterEach, beforeEach, describe, expect, it } from "@jest/globals";
 import { arrowGeometry, pointInRect } from "@nodetool-ai/canvas-core/layout";
 import {
@@ -22,7 +22,6 @@ import {
 } from "@nodetool-ai/canvas-stage";
 import "@nodetool-ai/canvas-stage/styles.css";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { ResponsiveImage } from "../../ui_primitives";
 import { asResolvedMediaUrl } from "../../../utils/resolveMediaUri";
 
@@ -271,7 +270,7 @@ function WebCanvasStageSpike({
           src={asResolvedMediaUrl(item.data.src) ?? undefined}
           alt={item.data.alt}
           data-testid={`image-${item.id}`}
-          sx={{ width: "100%", height: "100%", objectFit: "cover" }}
+          style={{ width: "100%", height: "100%", objectFit: "cover" }}
         />
       )
     };
@@ -568,7 +567,7 @@ function WebCanvasStageSpike({
   );
 
   return (
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <CanvasStage
         ref={stageRef}
         port={port}
@@ -580,7 +579,7 @@ function WebCanvasStageSpike({
         edges={renderEdges}
         screenOverlay={renderScreenOverlay}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 }
 

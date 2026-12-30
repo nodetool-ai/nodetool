@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { ZoomControls } from "../ZoomControls";
-import mockTheme from "../../../__mocks__/themeMock";
 
 describe("ZoomControls", () => {
   const mockOnZoomChange = jest.fn();
@@ -12,9 +11,9 @@ describe("ZoomControls", () => {
 
   it("renders with default props", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ZoomControls zoom={1} onZoomChange={mockOnZoomChange} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByTestId("ZoomOutIcon")).toBeInTheDocument();
@@ -24,9 +23,9 @@ describe("ZoomControls", () => {
 
   it("displays correct zoom percentage", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ZoomControls zoom={1} onZoomChange={mockOnZoomChange} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByText("100%")).toBeInTheDocument();
@@ -34,9 +33,9 @@ describe("ZoomControls", () => {
 
   it("displays 50% for zoom 0.5", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ZoomControls zoom={0.5} onZoomChange={mockOnZoomChange} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByText("50%")).toBeInTheDocument();
@@ -44,9 +43,9 @@ describe("ZoomControls", () => {
 
   it("displays 200% for zoom 2", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ZoomControls zoom={2} onZoomChange={mockOnZoomChange} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByText("200%")).toBeInTheDocument();
@@ -54,9 +53,9 @@ describe("ZoomControls", () => {
 
   it("calls onZoomChange with increased value when zoom in is clicked", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ZoomControls zoom={1} onZoomChange={mockOnZoomChange} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const zoomInButton = screen.getAllByRole("button")[1]; // Second button is zoom in
@@ -67,9 +66,9 @@ describe("ZoomControls", () => {
 
   it("calls onZoomChange with decreased value when zoom out is clicked", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ZoomControls zoom={1} onZoomChange={mockOnZoomChange} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const zoomOutButton = screen.getAllByRole("button")[0]; // First button is zoom out
@@ -80,9 +79,9 @@ describe("ZoomControls", () => {
 
   it("resets to default zoom when reset button is clicked", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ZoomControls zoom={2} onZoomChange={mockOnZoomChange} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const resetButton = screen.getAllByRole("button")[2]; // Third button is reset
@@ -93,9 +92,9 @@ describe("ZoomControls", () => {
 
   it("respects custom defaultZoom for reset", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ZoomControls zoom={2} onZoomChange={mockOnZoomChange} defaultZoom={0.5} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const resetButton = screen.getAllByRole("button")[2];
@@ -106,9 +105,9 @@ describe("ZoomControls", () => {
 
   it("uses custom step size", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ZoomControls zoom={1} onZoomChange={mockOnZoomChange} step={0.25} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const zoomInButton = screen.getAllByRole("button")[1];
@@ -119,9 +118,9 @@ describe("ZoomControls", () => {
 
   it("disables zoom out button at min zoom", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ZoomControls zoom={0.1} onZoomChange={mockOnZoomChange} minZoom={0.1} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const zoomOutButton = screen.getAllByRole("button")[0];
@@ -130,9 +129,9 @@ describe("ZoomControls", () => {
 
   it("disables zoom in button at max zoom", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ZoomControls zoom={5} onZoomChange={mockOnZoomChange} maxZoom={5} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const zoomInButton = screen.getAllByRole("button")[1];
@@ -141,9 +140,9 @@ describe("ZoomControls", () => {
 
   it("respects custom minZoom boundary", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ZoomControls zoom={0.3} onZoomChange={mockOnZoomChange} minZoom={0.25} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const zoomOutButton = screen.getAllByRole("button")[0];
@@ -154,9 +153,9 @@ describe("ZoomControls", () => {
 
   it("respects custom maxZoom boundary", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ZoomControls zoom={2.4} onZoomChange={mockOnZoomChange} maxZoom={2.5} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const zoomInButton = screen.getAllByRole("button")[1];
@@ -167,9 +166,9 @@ describe("ZoomControls", () => {
 
   it("does not show zoom value when showValue is false", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ZoomControls zoom={1} onZoomChange={mockOnZoomChange} showValue={false} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.queryByText("100%")).not.toBeInTheDocument();
@@ -177,9 +176,9 @@ describe("ZoomControls", () => {
 
   it("does not show reset button when showReset is false", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ZoomControls zoom={1} onZoomChange={mockOnZoomChange} showReset={false} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByTestId("ZoomOutIcon")).toBeInTheDocument();
@@ -189,9 +188,9 @@ describe("ZoomControls", () => {
 
   it("has aria-labels for accessibility", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ZoomControls zoom={1} onZoomChange={mockOnZoomChange} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const buttons = screen.getAllByRole("button");
@@ -202,9 +201,9 @@ describe("ZoomControls", () => {
 
   it("has group role and aria-label for accessibility", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ZoomControls zoom={1} onZoomChange={mockOnZoomChange} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const group = screen.getByRole("group");
@@ -213,9 +212,9 @@ describe("ZoomControls", () => {
 
   it("applies custom className", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ZoomControls zoom={1} onZoomChange={mockOnZoomChange} className="custom-zoom" />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const container = screen.getByText("100%").parentElement;
@@ -224,9 +223,9 @@ describe("ZoomControls", () => {
 
   it("applies nodrag class by default", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ZoomControls zoom={1} onZoomChange={mockOnZoomChange} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const container = screen.getByText("100%").parentElement;
@@ -235,9 +234,9 @@ describe("ZoomControls", () => {
 
   it("applies zoom-controls class", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ZoomControls zoom={1} onZoomChange={mockOnZoomChange} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const container = screen.getByText("100%").parentElement;
@@ -246,9 +245,9 @@ describe("ZoomControls", () => {
 
   it("renders with medium button size", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ZoomControls zoom={1} onZoomChange={mockOnZoomChange} buttonSize="medium" />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByTestId("ZoomInIcon")).toBeInTheDocument();
@@ -257,9 +256,9 @@ describe("ZoomControls", () => {
 
   it("rounds zoom percentage correctly", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ZoomControls zoom={1.234} onZoomChange={mockOnZoomChange} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByText("123%")).toBeInTheDocument();
@@ -267,9 +266,9 @@ describe("ZoomControls", () => {
 
   it("handles edge case: zoom at exactly minZoom", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ZoomControls zoom={0.1} onZoomChange={mockOnZoomChange} minZoom={0.1} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const zoomOutButton = screen.getAllByRole("button")[0];
@@ -283,9 +282,9 @@ describe("ZoomControls", () => {
 
   it("handles edge case: zoom at exactly maxZoom", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ZoomControls zoom={5} onZoomChange={mockOnZoomChange} maxZoom={5} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const zoomInButton = screen.getAllByRole("button")[1];
@@ -299,9 +298,9 @@ describe("ZoomControls", () => {
 
   it("handles step size that results in non-integer percentages", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ZoomControls zoom={1} onZoomChange={mockOnZoomChange} step={0.15} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const zoomInButton = screen.getAllByRole("button")[1];
@@ -312,9 +311,9 @@ describe("ZoomControls", () => {
 
   it("respects both min and max zoom boundaries simultaneously", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ZoomControls zoom={1} onZoomChange={mockOnZoomChange} minZoom={0.5} maxZoom={2} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     // Test min boundary

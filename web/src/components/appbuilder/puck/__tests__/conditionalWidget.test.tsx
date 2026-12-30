@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React, { useEffect, useState } from "react";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { TraceRecord } from "@nodetool-ai/protocol";
-import mockTheme from "../../../../__mocks__/themeMock";
 import { makeTestRuntime, OUTPUT_KEY } from "../../__tests__/testRuntime";
 import { useBindingRef, useBindingValue } from "../../runtime/AppRuntimeContext";
 import { withConditions, type WrappedWidgetProps } from "../conditionalWidget";
@@ -43,7 +42,7 @@ describe("conditionalWidget error recovery", () => {
     });
     try {
       await recorder.finish();
-      render(<ThemeProvider theme={mockTheme}><runtime.wrapper><OutputWidget id="output-widget" binding="op:main/out:out1" /></runtime.wrapper></ThemeProvider>);
+      render(<ThemeRoot><runtime.wrapper><OutputWidget id="output-widget" binding="op:main/out:out1" /></runtime.wrapper></ThemeRoot>);
       expect(screen.getByText("Widget output-widget failed to render.")).toBeInTheDocument();
       await recorder.flush();
       const failedSpan = recorded.find((span) => span.name === "ui.widget_error");

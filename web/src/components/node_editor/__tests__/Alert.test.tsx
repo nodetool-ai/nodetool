@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { asMock } from "../../../test-utils/doubles";
 import { render, screen, fireEvent, act } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import Alert from "../Alert";
-import mockTheme from "../../../__mocks__/themeMock";
 import { useRightPanelStore } from "../../../stores/RightPanelStore";
 
 jest.useFakeTimers();
@@ -41,9 +40,9 @@ const renderWithStore = (notifications: Notification[]) => {
       sel(makeStoreState(notifications))
   );
   return render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <Alert />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 };
 
@@ -130,9 +129,9 @@ describe("Alert", () => {
         sel(makeStoreState(notifications))
     );
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Alert inspectorShown />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const list = container.querySelector(".alert-list") as HTMLElement | null;
     expect(list).not.toBeNull();

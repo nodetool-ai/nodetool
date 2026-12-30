@@ -11,10 +11,10 @@ jest.mock("../../../../contexts/WorkflowManagerContext", () => ({
  * `setup` at all opens as the plain editor: the stage is persisted, never
  * inferred from what is on the canvas (D3).
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 jest.mock("../../../../hooks/useResolvedMediaUri");
 
@@ -131,7 +131,6 @@ import * as imageSetupFlow from "../useImageSetupFlow";
 import * as generateVariationsModule from "../../../../editor_host/sketch/hooks/useGenerateVariations";
 import { useOnboardingStore } from "../../../../stores/OnboardingStore";
 import { useSketchSessionStore } from "../../../../editor_host/sketch/stores/SketchSessionStore";
-import mockTheme from "../../../../__mocks__/themeMock";
 import { ImageSetupOverlay } from "../ImageSetupOverlay";
 import { useSketchStore } from "../../../../editor_host/sketch/stores/SketchInstance";
 import { createDefaultDocument } from "@nodetool-ai/sketch-editor/model";
@@ -141,9 +140,9 @@ import { rpcRequest } from "../../../../lib/websocket/rpcRequest";
 
 const renderOverlay = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ImageSetupOverlay />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 /** A document as the server hands it back, with the stage the flow resumes at. */
@@ -412,9 +411,9 @@ describe("step 1 alternatives (criterion 1)", () => {
     seed({ stage: "idea", brief: "" });
     const onCoveringChange = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ImageSetupOverlay onCoveringChange={onCoveringChange} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(onCoveringChange).toHaveBeenLastCalledWith(true);
 

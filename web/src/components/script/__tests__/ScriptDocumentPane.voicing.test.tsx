@@ -7,10 +7,9 @@
  * to voice those again. A script nobody has voiced carries no record and must
  * look exactly as it did before the strip existed.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const rpcRequest = jest.fn();
 jest.mock("../../../lib/websocket/rpcRequest", () => ({
@@ -87,9 +86,9 @@ const completedWithFailures = (): VoicingRun => ({
 
 const renderPane = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ScriptDocumentPane scriptId={SCRIPT_ID} readOnly={false} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

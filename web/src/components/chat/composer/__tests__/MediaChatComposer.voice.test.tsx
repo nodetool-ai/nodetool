@@ -1,13 +1,12 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { useCallback, useRef, useState } from "react";
 import "@testing-library/jest-dom";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 import MediaChatComposer from "../MediaChatComposer";
 import { ASR_MODEL_PREFERENCE } from "../voice/useVoiceInput";
-import mockTheme from "../../../../__mocks__/themeMock";
 import useGlobalChatStore from "../../../../stores/GlobalChatStore";
 import useModelPreferencesStore from "../../../../stores/ModelPreferencesStore";
 import { useChatDraftStore } from "../../../../stores/ChatDraftStore";
@@ -125,14 +124,14 @@ const renderComposer = (onSendMessage: jest.Mock) => {
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <MediaChatComposer
           isLoading={false}
           isStreaming={false}
           onSendMessage={onSendMessage}
           threadId={THREAD_ID}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 };

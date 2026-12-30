@@ -375,7 +375,7 @@ const FloatingToolBar: React.FC = memo(function FloatingToolBar() {
         onClose={handleCloseActionsMenu}
         anchorOrigin={{ vertical: "top", horizontal: "right" }}
         transformOrigin={{ vertical: "bottom", horizontal: "right" }}
-        paperSx={{ minWidth: 220, maxWidth: 280 }}
+        slotProps={{ paper: { style: { minWidth: 220, maxWidth: 280 } } }}
       >
         <MenuItemPrimitive
           label={t("i18n-cont-panels-12.toolbar.instantUpdate")}

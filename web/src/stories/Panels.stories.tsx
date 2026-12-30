@@ -39,13 +39,12 @@ const PANEL_HEIGHT = 960;
 
 const PanelFrame = ({ children }: { children: ReactNode }) => (
   <FlexColumn
-    sx={{
+    style={{
       width: PANEL_WIDTH,
       height: PANEL_HEIGHT,
       overflow: "hidden",
-      bgcolor: "background.paper",
-      border: 1,
-      borderColor: "divider"
+      backgroundColor: "var(--nt-color-surface)",
+      border: "1px solid var(--nt-color-divider)"
     }}
   >
     {children}
@@ -53,7 +52,7 @@ const PanelFrame = ({ children }: { children: ReactNode }) => (
 );
 
 const PanelBody = ({ children }: { children: ReactNode }) => (
-  <FlexColumn gap={3} sx={{ flex: "1 1 auto", overflowY: "auto", px: 3, py: 2 }}>
+  <FlexColumn gap={3} style={{ flex: "1 1 auto", overflowY: "auto", paddingInline: 12, paddingBlock: 8 }}>
     {children}
   </FlexColumn>
 );
@@ -163,7 +162,7 @@ const InspectorPanel = () => {
                 size="small"
                 color="secondary"
                 compact
-                sx={{ borderRadius: BORDER_RADIUS.md }}
+                style={{ borderRadius: BORDER_RADIUS.md }}
               />
             </FlexRow>
           </FlexColumn>
@@ -225,7 +224,7 @@ const InspectorPanel = () => {
                 size="small"
               />
               <FlexRow gap={2} align="flex-start">
-                <Box sx={{ flex: "1 1 0", minWidth: 0 }}>
+                <Box style={{ flex: "1 1 0", minWidth: 0 }}>
                   <SelectField
                     label="Extend from"
                     value={extendFrom}
@@ -234,7 +233,7 @@ const InspectorPanel = () => {
                     size="small"
                   />
                 </Box>
-                <Box sx={{ flex: "1 1 0", minWidth: 0 }}>
+                <Box style={{ flex: "1 1 0", minWidth: 0 }}>
                   <TextInput label="Seconds to add" defaultValue="3" type="number" size="small" />
                 </Box>
               </FlexRow>
@@ -295,12 +294,12 @@ const ListPanel = ({ empty }: { empty: boolean }) => {
         actions={<ToolbarIconButton icon={<AddIcon />} tooltip="Save version" size="small" />}
         onClose={() => undefined}
       />
-      <FlexColumn gap={2} sx={{ flex: "1 1 auto", minHeight: 0, px: 3, py: 2 }}>
+      <FlexColumn gap={2} style={{ flex: "1 1 auto", minHeight: 0, paddingInline: 12, paddingBlock: 8 }}>
         {!empty && (
           <SearchInput value={query} onChange={setQuery} placeholder="Search versions" size="small" fullWidth />
         )}
         {items.length > 0 ? (
-          <ListGroup compact flush sx={{ overflowY: "auto" }}>
+          <ListGroup compact flush style={{ overflowY: "auto" }}>
             {items.map((v) => (
               <ListItemRow
                 key={v.id}
@@ -343,7 +342,7 @@ const SettingsGroup = ({ title, children }: { title: string; children: ReactNode
     <SectionHeader title={title} size="small" />
     <FlexColumn
       gap={2}
-      sx={{ p: 3, border: 1, borderColor: "divider", borderRadius: "var(--rounded-lg)" }}
+      style={{ padding: 12, border: "1px solid var(--nt-color-divider)", borderRadius: "var(--rounded-lg)" }}
     >
       {children}
     </FlexColumn>

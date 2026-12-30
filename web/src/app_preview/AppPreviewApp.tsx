@@ -15,7 +15,6 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Render, type Data } from "@puckeditor/core";
 
-import ThemeNodetool from "../components/themes/ThemeNodetool";
 import {
   namespaceOf,
   operationTarget,
@@ -334,7 +333,7 @@ const AppPreviewApp: React.FC = () => {
   if (!bundle || !runtime || !data) return null;
 
   return (
-    <ThemeRoot theme={ThemeNodetool}>
+    <ThemeRoot>
       {/* The asset viewer behind image controls calls useNavigate; nothing in
           the preview routes anywhere, so an in-memory router is enough. */}
       <MemoryRouter>

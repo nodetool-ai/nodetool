@@ -8,9 +8,8 @@
  * behind a disabled control would send a request that only throws.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { ExportVideoDialog } from "../../../editor_host/timeline/components/ExportVideoDialog";
 import { canEncodeMp4 } from "@nodetool-ai/timeline-editor/render";
 
@@ -22,9 +21,9 @@ const mockCanEncodeMp4 = canEncodeMp4 as jest.MockedFunction<typeof canEncodeMp4
 
 const renderDialog = (onExport = jest.fn(), onClose = jest.fn()) => {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ExportVideoDialog open onClose={onClose} onExport={onExport} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return { onExport, onClose };
 };

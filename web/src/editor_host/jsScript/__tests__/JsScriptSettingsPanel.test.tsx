@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { createJsScriptInstance, JsScriptProvider } from "@nodetool-ai/jsscript-editor/store";
 import JsScriptSettingsPanel from "@nodetool-ai/jsscript-editor/JsScriptSettingsPanel";
 
@@ -27,9 +26,9 @@ describe("JsScriptSettingsPanel", () => {
   it("has no packages picker — scripts import every installed pack", () => {
     render(
       <JsScriptProvider instance={instance}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <JsScriptSettingsPanel scriptId={ID} />
-      </ThemeProvider>
+      </ThemeRoot>
       </JsScriptProvider>
     );
 

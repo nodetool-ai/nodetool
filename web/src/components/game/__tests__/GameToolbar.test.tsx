@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import userEvent from "@testing-library/user-event";
-import mockTheme from "../../../__mocks__/themeMock";
 import GameToolbar from "../shell/GameToolbar";
 
 const props = {
@@ -14,18 +13,18 @@ const props = {
 };
 
 it("opens the saved game in a separate browser tab", () => {
-  const view = render(<ThemeProvider theme={mockTheme}><GameToolbar {...props} /></ThemeProvider>);
+  const view = render(<ThemeRoot><GameToolbar {...props} /></ThemeRoot>);
   const link = screen.getByRole("link", { name: "Play in new tab" });
   expect(link).toHaveAttribute("href", "/game/game-1");
   expect(link).toHaveAttribute("target", "_blank");
   expect(link).toHaveAttribute("rel", "noopener noreferrer");
 
-  view.rerender(<ThemeProvider theme={mockTheme}><GameToolbar {...props} saveStatus="unsaved" /></ThemeProvider>);
+  view.rerender(<ThemeRoot><GameToolbar {...props} saveStatus="unsaved" /></ThemeRoot>);
   expect(screen.getByLabelText("Play in new tab")).toHaveAttribute("aria-disabled", "true");
 });
 
 it("toggles the scene tree and inspector panels", () => {
-  render(<ThemeProvider theme={mockTheme}><GameToolbar {...props} /></ThemeProvider>);
+  render(<ThemeRoot><GameToolbar {...props} /></ThemeRoot>);
   fireEvent.click(screen.getByRole("button", { name: "Toggle scene tree" }));
   fireEvent.click(screen.getByRole("button", { name: "Toggle inspector" }));
   expect(props.onSceneTree).toHaveBeenCalledTimes(1);
@@ -33,21 +32,21 @@ it("toggles the scene tree and inspector panels", () => {
 });
 
 it("reports a failed draft save instead of pending changes", () => {
-  render(<ThemeProvider theme={mockTheme}><GameToolbar {...props} saveStatus="error" /></ThemeProvider>);
+  render(<ThemeRoot><GameToolbar {...props} saveStatus="error" /></ThemeRoot>);
   expect(screen.getByText("Draft not saved")).toBeInTheDocument();
 });
 
 it("hides restart when the play host does not provide it", () => {
-  render(<ThemeProvider theme={mockTheme}><GameToolbar {...props} playSession /></ThemeProvider>);
+  render(<ThemeRoot><GameToolbar {...props} playSession /></ThemeRoot>);
   expect(screen.queryByRole("button", { name: "Restart from tick 0" })).not.toBeInTheDocument();
 });
 
 it("restarts a running or paused play session from tick zero", async () => {
   const user = userEvent.setup();
   const onRestart = jest.fn();
-  const view = render(<ThemeProvider theme={mockTheme}><GameToolbar {...props} playSession onRestart={onRestart} /></ThemeProvider>);
+  const view = render(<ThemeRoot><GameToolbar {...props} playSession onRestart={onRestart} /></ThemeRoot>);
   await user.click(screen.getByRole("button", { name: "Restart from tick 0" }));
-  view.rerender(<ThemeProvider theme={mockTheme}><GameToolbar {...props} playSession playing onRestart={onRestart} /></ThemeProvider>);
+  view.rerender(<ThemeRoot><GameToolbar {...props} playSession playing onRestart={onRestart} /></ThemeRoot>);
   await user.click(screen.getByRole("button", { name: "Restart from tick 0" }));
   expect(onRestart).toHaveBeenCalledTimes(2);
 });
@@ -57,7 +56,7 @@ it.each([
   { playSession: true, loading: true }
 ])("disables restart without an available session: %j", (state) => {
   const onRestart = jest.fn();
-  render(<ThemeProvider theme={mockTheme}><GameToolbar {...props} {...state} onRestart={onRestart} /></ThemeProvider>);
+  render(<ThemeRoot><GameToolbar {...props} {...state} onRestart={onRestart} /></ThemeRoot>);
   const restart = screen.getByRole("button", { name: "Restart from tick 0" });
   expect(restart).toBeDisabled();
   expect(onRestart).not.toHaveBeenCalled();

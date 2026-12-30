@@ -15,7 +15,7 @@ const meta = {
         Panel body content goes here.
       </div>
     ),
-    sx: { width: 320 }
+    style: { width: 320 }
   },
   argTypes: {
     padding: {

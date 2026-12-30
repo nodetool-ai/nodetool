@@ -1,6 +1,5 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import TextListProperty from "../TextListProperty";
 
 // Mock dependencies
@@ -43,9 +42,9 @@ describe("TextListProperty", () => {
 
   it("renders property label and empty dropzone", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <TextListProperty {...defaultProps} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     
     expect(screen.getByText("Text Files")).toBeInTheDocument();
@@ -59,9 +58,9 @@ describe("TextListProperty", () => {
     ];
     
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <TextListProperty {...defaultProps} value={textsValue} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     
     // Text items are rendered, check for remove buttons
@@ -77,13 +76,13 @@ describe("TextListProperty", () => {
     ];
     
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <TextListProperty 
           {...defaultProps} 
           value={textsValue} 
           onChange={onChange} 
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     
     // Find the first remove button by tooltip
@@ -97,9 +96,9 @@ describe("TextListProperty", () => {
 
   it("handles empty value gracefully", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <TextListProperty {...defaultProps} value={null} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     
     expect(screen.getByText("Click or drop text files here")).toBeInTheDocument();
@@ -107,9 +106,9 @@ describe("TextListProperty", () => {
 
   it("handles drag over and drag leave events", () => {
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <TextListProperty {...defaultProps} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     
     const dropzone = container.querySelector(".dropzone");
@@ -132,9 +131,9 @@ describe("TextListProperty", () => {
     ];
     
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <TextListProperty {...defaultProps} value={textsValue} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     
     expect(screen.getByText("document.txt")).toBeInTheDocument();
@@ -150,9 +149,9 @@ describe("TextListProperty", () => {
     ];
 
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <TextListProperty {...defaultProps} value={textsValue} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByText("meeting-notes.txt")).toBeInTheDocument();

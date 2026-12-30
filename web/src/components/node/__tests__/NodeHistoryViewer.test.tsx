@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import "@testing-library/jest-dom";
 
 import type { Generation } from "../../../utils/nodeGenerations";
@@ -69,20 +68,20 @@ const renderSingle = (value: unknown) => (
 );
 
 const renderWithProviders = (ui: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
+  render(<ThemeRoot>{ui}</ThemeRoot>);
 
 // Fresh renderSingle identity per render so the memo-wrapped component actually
 // re-renders on rerender (the real app re-renders via the Zustand subscription;
 // the mocked hook is static).
 const viewer = () => (
-  <ThemeProvider theme={mockTheme}>
+  <ThemeRoot>
     <NodeHistoryViewer
       workflowId="wf1"
       nodeId="node-a"
       liveResult={null}
       renderSingle={(v) => renderSingle(v)}
     />
-  </ThemeProvider>
+  </ThemeRoot>
 );
 
 const makeAsset = (
@@ -565,14 +564,14 @@ describe("NodeHistoryViewer — auto-focus latest run", () => {
   // actually re-renders on rerender (the real app re-renders via the Zustand
   // subscription; the mocked hook is static).
   const wrap = () => (
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <NodeHistoryViewer
         workflowId="wf1"
         nodeId="node-a"
         liveResult={null}
         renderSingle={(v) => renderSingle(v)}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
   it("advances focus to a new run when its jobId appears (stale selection in an older run)", () => {
@@ -709,14 +708,14 @@ describe("NodeHistoryViewer — grid multi-select export set", () => {
   };
 
   const grid = () => (
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <NodeHistoryViewer
         workflowId="wf1"
         nodeId="node-a"
         liveResult={null}
         renderSingle={(v) => renderSingle(v)}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
   const openGrid = () => fireEvent.click(screen.getByLabelText("Toggle view"));

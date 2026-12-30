@@ -7,11 +7,10 @@
  * reports as all-zero.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { installPointerEvent } from "../../../test-utils/pointerEvent";
 import { screen, fireEvent } from "@testing-library/react";
 import { render } from "../../../test-utils/renderTimeline";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 // ── Stores that pull in network/api dependencies → light mocks ─────────────
 
@@ -98,12 +97,12 @@ const stubRect = (el: HTMLElement, top: number, bottom: number) => {
 /** Two stacked lanes inside a lanes container, with realistic rects. */
 const renderLanes = () => {
   const view = render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <div data-timeline-lanes="true">
         <TrackLane track={trackA} />
         <TrackLane track={trackB} />
       </div>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   const laneA = screen.getByTestId("track-lane-t1");
   const laneB = screen.getByTestId("track-lane-t2");
@@ -146,11 +145,11 @@ describe("rubber-band selection across tracks", () => {
       clips: [makeClip("far", "track-80", 2000, 1000)]
     });
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <div data-timeline-lanes="true" data-virtualized-tracks="true">
           <TrackLane track={tracks[0]} />
         </div>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const lane = screen.getByTestId("track-lane-track-0");
     stubRect(container.firstElementChild as HTMLElement, 0, 6400);

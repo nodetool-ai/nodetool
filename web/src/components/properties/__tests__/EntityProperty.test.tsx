@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { Entity } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const assetSearch = jest.fn();
 jest.mock("../../../trpc/client", () => ({
@@ -70,7 +69,7 @@ const renderProperty = (
   });
   render(
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <EntityProperty
           property={{
             name: "entities",
@@ -86,7 +85,7 @@ const renderProperty = (
           value={overrides.value ?? null}
           onChange={onChange}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
   return { onChange };

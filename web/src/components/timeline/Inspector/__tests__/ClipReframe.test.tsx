@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import {
   TimelineProvider,
   createTimelineInstance
@@ -33,11 +32,11 @@ function setup(playheadMs: number) {
     instance.playback.getState().seek(playheadMs);
   });
   const tree = (clip: typeof clipA) => (
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider instance={instance}>
         <ClipReframe clip={clip} />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   const view = render(tree(clipA));
   fireEvent.click(screen.getByRole("button", { name: /smart reframe/i }));

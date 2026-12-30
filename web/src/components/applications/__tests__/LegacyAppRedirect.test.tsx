@@ -1,12 +1,11 @@
 /**
  * @jest-environment jsdom
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import userEvent from "@testing-library/user-event";
 import { render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 jest.mock("../../../trpc/client", () => ({
   trpcClient: {
@@ -34,7 +33,7 @@ const renderAt = (path: string) => {
     defaultOptions: { queries: { retry: false, gcTime: 0 } }
   });
   return render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <QueryClientProvider client={queryClient}>
         <MemoryRouter initialEntries={[path]}>
           <Routes>
@@ -46,7 +45,7 @@ const renderAt = (path: string) => {
           </Routes>
         </MemoryRouter>
       </QueryClientProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 };
 

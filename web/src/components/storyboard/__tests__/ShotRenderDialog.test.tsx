@@ -3,12 +3,11 @@
  * on the model the shot already remembers, a different pick is the one the
  * render uses, and a clip that has no still to animate cannot start.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { Shot } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 
 jest.mock("../../../hooks/useResolvedMediaUri");
 jest.mock("../../../hooks/assets/useAssetsForLocators");
@@ -146,9 +145,9 @@ const seedShot = (overrides: Partial<Shot> = {}): Shot => {
 
 const renderCard = (shot: Shot) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ShotCard boardId={BOARD} shot={shot} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const openMenuItem = async (name: string): Promise<void> => {
@@ -462,7 +461,7 @@ describe("ShotRenderDialog with a linked blockout", () => {
       clip_model: { id: "refvid", provider: "fal", name: "RefVid" }
     });
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ShotRenderDialog
           boardId={BOARD}
           shot={shot}
@@ -475,7 +474,7 @@ describe("ShotRenderDialog with a linked blockout", () => {
             prepare: async () => ({ kind: "prompt", cameraMove: "The camera pushes in." }) as never
           }}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
   };
 

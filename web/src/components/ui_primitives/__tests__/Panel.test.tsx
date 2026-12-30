@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
 import { Panel } from "../Panel";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import userEvent from "@testing-library/user-event";
 import { firstElement } from "../../../test-utils/doubles";
 
@@ -22,9 +21,9 @@ const cssRuleBody = (css: string, selector: string): string => {
 describe("Panel", () => {
   const renderWithTheme = (component: React.ReactElement) => {
     return render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         {component}
-      </ThemeProvider>
+      </ThemeRoot>
     );
   };
 
@@ -389,11 +388,11 @@ describe("Panel", () => {
       );
 
       rerender(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <Panel title="Collapsible" collapsible collapsed={true}>
             <div>Content</div>
           </Panel>
-        </ThemeProvider>
+        </ThemeRoot>
       );
       expect(screen.getByRole("button", { name: "Expand" })).toHaveAttribute(
         "aria-expanded",

@@ -44,40 +44,6 @@ jest.mock("@xyflow/react", () => ({
 jest.mock("react-router-dom", () => ({
   useNavigate: () => jest.fn()
 }));
-jest.mock("@mui/material/styles", () => ({
-  ...jest.requireActual("@mui/material/styles"),
-  useTheme: () => ({
-    spacing: (n: number) => `${n * 8}px`,
-    rounded: {
-      xs: "2px",
-      sm: "4px",
-      md: "6px",
-      lg: "8px",
-      xl: "12px",
-      xxl: "16px",
-      pill: "9999px",
-      circle: "50%",
-      dialog: "20px",
-      node: "8px",
-      buttonSmall: "4px",
-      buttonLarge: "6px"
-    },
-    vars: {
-      palette: {
-        grey: { 0: "#fff", 100: "#eee", 400: "#aaa", 500: "#888", 900: "#000" },
-        primary: { main: "#08f" },
-        secondary: { main: "#80f" },
-        success: { main: "#0f0" },
-        warning: { main: "#fa0" },
-        error: { main: "#f00" },
-        info: { main: "#0ff" },
-        text: { primary: "#fff", secondary: "#999", disabled: "#666" },
-        c_node_bg: "#111",
-        glass: { blur: "blur(8px)" }
-      }
-    }
-  })
-}));
 
 // ─── Hooks / stores ─────────────────────────────────────────────────────────
 jest.mock("../../../../contexts/NodeContext", () => ({

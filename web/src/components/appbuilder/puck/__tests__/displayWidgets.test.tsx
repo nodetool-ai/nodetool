@@ -3,12 +3,11 @@
  * shaping of an array binding, and the Progress widget's streaming activity
  * label.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import type { AppInstanceState } from "@nodetool-ai/app-runtime";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { makeTestRuntime, TEST_SCOPE } from "../../__tests__/testRuntime";
 import { ProgressWidget, resolveImageSrc, TableWidget } from "../widgets";
 
@@ -21,9 +20,9 @@ const renderWidget = (
 ) => {
   const { wrapper: Wrapper } = makeTestRuntime(initial, overrides);
   return render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <Wrapper>{element}</Wrapper>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 };
 

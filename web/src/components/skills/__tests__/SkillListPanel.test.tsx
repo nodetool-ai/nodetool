@@ -1,11 +1,10 @@
 /**
  * @jest-environment jsdom
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { SkillListItem } from "@nodetool-ai/protocol/api-schemas/skills.js";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const mockUseSkills = jest.fn();
 const mockOpenTab = jest.fn();
@@ -60,9 +59,9 @@ const shipped: SkillListItem = {
 
 const renderPanel = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <SkillListPanel />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("SkillListPanel", () => {

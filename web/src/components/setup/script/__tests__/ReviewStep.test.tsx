@@ -4,10 +4,9 @@
  * `ui_script_set_line_text` and `ui_script_set_speaker` tools call, which is
  * what keeps the two paths from drifting (criterion 6).
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../__mocks__/themeMock";
 
 import {
   setScriptAgentHandler,
@@ -96,13 +95,13 @@ const seed = (): void => {
 
 const renderStep = (onRewrite = jest.fn(), onOpenEditor = jest.fn()) => {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ReviewStep
         scriptId={SCRIPT_ID}
         onRewrite={onRewrite}
         onOpenEditor={onOpenEditor}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return { onRewrite, onOpenEditor };
 };
@@ -205,14 +204,14 @@ describe("script ReviewStep", () => {
     const onRewrite = jest.fn();
     const onOpenEditor = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ReviewStep
           scriptId={SCRIPT_ID}
           onRewrite={onRewrite}
           onOpenEditor={onOpenEditor}
           readOnly
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button", { name: "Rewrite" })).toBeDisabled();
     expect(
@@ -262,14 +261,14 @@ describe("script ReviewStep", () => {
 
   it("locks the lines while a rewrite replaces them (F8)", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ReviewStep
           scriptId={SCRIPT_ID}
           onRewrite={jest.fn()}
           onOpenEditor={jest.fn()}
           rewriting
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByDisplayValue("Welcome back.")).toHaveAttribute(
@@ -288,14 +287,14 @@ describe("script ReviewStep", () => {
 
   it("shows why the last rewrite failed (F6)", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ReviewStep
           scriptId={SCRIPT_ID}
           onRewrite={jest.fn()}
           onOpenEditor={jest.fn()}
           error="The writer timed out."
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("alert")).toHaveTextContent(
       "The writer timed out."

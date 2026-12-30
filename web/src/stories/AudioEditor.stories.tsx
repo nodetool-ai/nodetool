@@ -54,7 +54,7 @@ type Story = StoryObj<typeof meta>;
 
 export const SampleEditor: Story = {
   render: () => (
-    <Box sx={{ maxWidth: "lg", height: "100dvh" }}>
+    <Box style={{ maxWidth: 1200, height: "100dvh" }}>
       <AudioSampleEditor asset={DEMO_ASSET} onClose={() => undefined} />
     </Box>
   )
@@ -62,7 +62,7 @@ export const SampleEditor: Story = {
 
 export const SampleEditorWithSelection: Story = {
   render: () => (
-    <Box sx={{ maxWidth: "lg", height: "100dvh" }}>
+    <Box style={{ maxWidth: 1200, height: "100dvh" }}>
       <AudioSampleEditor
         asset={DEMO_ASSET}
         onClose={() => undefined}
@@ -74,7 +74,7 @@ export const SampleEditorWithSelection: Story = {
 
 export const SampleEditorNarrow: Story = {
   render: () => (
-    <Box sx={{ maxWidth: "sm", height: "100dvh" }}>
+    <Box style={{ maxWidth: 600, height: "100dvh" }}>
       <AudioSampleEditor asset={DEMO_ASSET} onClose={() => undefined} />
     </Box>
   )
@@ -82,7 +82,7 @@ export const SampleEditorNarrow: Story = {
 
 export const PlayerCompact: Story = {
   render: () => (
-    <Box sx={{ maxWidth: "xs" }}>
+    <Box style={{ maxWidth: 444 }}>
       <AudioPlayer
         source={DEMO_URL}
         height={CONTROL.height.lg * 2}
@@ -94,7 +94,7 @@ export const PlayerCompact: Story = {
 
 export const PlayerWithFilename: Story = {
   render: () => (
-    <Box sx={{ maxWidth: "sm" }}>
+    <Box style={{ maxWidth: 600 }}>
       <AudioPlayer
         source={DEMO_URL}
         filename="Demo phrase.wav"
@@ -107,7 +107,7 @@ export const PlayerWithFilename: Story = {
 
 export const Viewer: Story = {
   render: () => (
-    <Box sx={{ maxWidth: "lg", height: "100dvh" }}>
+    <Box style={{ maxWidth: 1200, height: "100dvh" }}>
       <AudioViewer asset={DEMO_ASSET} />
     </Box>
   )

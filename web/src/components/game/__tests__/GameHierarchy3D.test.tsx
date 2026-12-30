@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import type { GameDocument3D } from "@nodetool-ai/protocol";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import GameHierarchy3D from "../panels/hierarchy/GameHierarchy3D";
 
 function fixture(): GameDocument3D {
@@ -22,10 +21,10 @@ function renderHierarchy() {
   const onAdd = jest.fn();
   const onSelect = jest.fn();
   const document = fixture();
-  render(<ThemeProvider theme={mockTheme}>
+  render(<ThemeRoot>
     <GameHierarchy3D document={document} scene={document.scenes[0]} selectedIds={["ferry"]} onSelect={onSelect}
       onSelectScene={jest.fn()} onAdd={onAdd} />
-  </ThemeProvider>);
+  </ThemeRoot>);
   return { onAdd, onSelect };
 }
 

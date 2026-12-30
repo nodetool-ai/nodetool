@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, cleanup, render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { CloseButton } from "../CloseButton";
-import mockTheme from "../../../__mocks__/themeMock";
 import { TOOLTIP_ENTER_DELAY } from "../../../config/constants";
 
 describe("CloseButton", () => {
@@ -14,9 +13,9 @@ describe("CloseButton", () => {
 
   it("renders with close icon by default", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CloseButton onClick={mockOnClick} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByTestId("CloseOutlinedIcon")).toBeInTheDocument();
@@ -24,9 +23,9 @@ describe("CloseButton", () => {
 
   it("renders with clear icon when iconVariant is 'clear'", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CloseButton onClick={mockOnClick} iconVariant="clear" />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByTestId("ClearIcon")).toBeInTheDocument();
@@ -35,9 +34,9 @@ describe("CloseButton", () => {
 
   it("calls onClick when clicked", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CloseButton onClick={mockOnClick} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     fireEvent.click(screen.getByRole("button"));
@@ -47,11 +46,11 @@ describe("CloseButton", () => {
   it("stops event propagation on click", () => {
     const parentOnClick = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <div onClick={parentOnClick}>
           <CloseButton onClick={mockOnClick} />
         </div>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     fireEvent.click(screen.getByRole("button"));
@@ -61,9 +60,9 @@ describe("CloseButton", () => {
 
   it("is disabled when disabled prop is true", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CloseButton onClick={mockOnClick} disabled={true} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("button")).toBeDisabled();
@@ -71,9 +70,9 @@ describe("CloseButton", () => {
 
   it("does not call onClick when disabled", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CloseButton onClick={mockOnClick} disabled={true} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     fireEvent.click(screen.getByRole("button"));
@@ -82,9 +81,9 @@ describe("CloseButton", () => {
 
   it("applies nodrag class by default", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CloseButton onClick={mockOnClick} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("button")).toHaveClass("nodrag");
@@ -92,9 +91,9 @@ describe("CloseButton", () => {
 
   it("applies close-button class", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CloseButton onClick={mockOnClick} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("button")).toHaveClass("close-button");
@@ -102,9 +101,9 @@ describe("CloseButton", () => {
 
   it("does not apply nodrag class when nodrag is false", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CloseButton onClick={mockOnClick} nodrag={false} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("button")).not.toHaveClass("nodrag");
@@ -112,9 +111,9 @@ describe("CloseButton", () => {
 
   it("applies custom className", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CloseButton onClick={mockOnClick} className="custom-class" />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("button")).toHaveClass("custom-class");
@@ -122,9 +121,9 @@ describe("CloseButton", () => {
 
   it("has accessible label from tooltip (aria-label)", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CloseButton onClick={mockOnClick} tooltip="Close Dialog" />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("button")).toHaveAttribute("aria-label", "Close Dialog");
@@ -132,9 +131,9 @@ describe("CloseButton", () => {
 
   it("uses default tooltip when not provided", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CloseButton onClick={mockOnClick} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("button")).toHaveAttribute("aria-label", "Close");
@@ -142,9 +141,9 @@ describe("CloseButton", () => {
 
   it("has keyboard accessibility (tabIndex=0) by default", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CloseButton onClick={mockOnClick} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("button")).toHaveAttribute("tabIndex", "0");
@@ -152,9 +151,9 @@ describe("CloseButton", () => {
 
   it("accepts custom tabIndex", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CloseButton onClick={mockOnClick} tabIndex={-1} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("button")).toHaveAttribute("tabIndex", "-1");
@@ -162,9 +161,9 @@ describe("CloseButton", () => {
 
   it("renders with small buttonSize by default", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CloseButton onClick={mockOnClick} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("button")).toHaveClass(
@@ -175,9 +174,9 @@ describe("CloseButton", () => {
 
   it("renders with medium buttonSize", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CloseButton onClick={mockOnClick} buttonSize="medium" />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("button")).toHaveClass(
@@ -188,9 +187,9 @@ describe("CloseButton", () => {
 
   it("renders with large buttonSize", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CloseButton onClick={mockOnClick} buttonSize="large" />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.getByRole("button")).toHaveClass(
@@ -213,9 +212,9 @@ describe("CloseButton", () => {
     it("shows the default tooltip on hover", async () => {
       const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
       render(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <CloseButton onClick={mockOnClick} />
-        </ThemeProvider>
+        </ThemeRoot>
       );
 
       await user.hover(screen.getByRole("button"));
@@ -230,9 +229,9 @@ describe("CloseButton", () => {
     it("renders custom tooltip text", async () => {
       const user = userEvent.setup({ advanceTimers: jest.advanceTimersByTime });
       render(
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <CloseButton onClick={mockOnClick} tooltip="Cancel" />
-        </ThemeProvider>
+        </ThemeRoot>
       );
 
       await user.hover(screen.getByRole("button"));

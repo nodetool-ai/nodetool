@@ -4,12 +4,11 @@
  * playhead and selects the clip (bidirectional with the tracks).
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip } from "@nodetool-ai/timeline";
 import type { CaptionWord, TimelineClip } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { WebTimelineCrossEditorProvider } from "../../../workspace/timelineCrossEditorBridge";
 import { ScriptLane } from "../../../../editor_host/timeline/components/Tracks/ScriptLane";
 import { TimelineProvider } from "../../../../editor_host/timeline/TimelineInstance";
@@ -34,13 +33,13 @@ const voicedClip = (words: CaptionWord[]): TimelineClip =>
 
 const renderLane = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <WebTimelineCrossEditorProvider>
         <TimelineProvider>
           <ScriptLane />
         </TimelineProvider>
       </WebTimelineCrossEditorProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("ScriptLane", () => {

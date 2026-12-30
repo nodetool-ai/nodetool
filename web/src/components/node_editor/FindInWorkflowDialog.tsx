@@ -8,14 +8,6 @@ import { CloseButton } from "../ui_primitives";
 import { useFindInWorkflow } from "../../hooks/useFindInWorkflow";
 import "./FindInWorkflowDialog.css";
 
-const RESULT_BUTTON_SX = {
-  px: 4,
-  py: 3,
-  minHeight: "44px",
-  borderBottom: 1,
-  borderColor: "divider"
-} as const;
-
 interface FindInWorkflowDialogProps {
   workflowId: string;
 }
@@ -24,7 +16,7 @@ const FindInWorkflowDialog: React.FC<FindInWorkflowDialogProps> = memo(
   ({ workflowId: _workflowId }: FindInWorkflowDialogProps) => {
     const { t } = useTranslation();
     const inputRef = useRef<HTMLInputElement>(null);
-    const listRef = useRef<HTMLUListElement>(null);
+    const listRef = useRef<HTMLDivElement>(null);
     const containerRef = useRef<HTMLDivElement>(null);
 
     const {
@@ -192,7 +184,8 @@ const FindInWorkflowDialog: React.FC<FindInWorkflowDialogProps> = memo(
         </Box>
 
         {results.length > 0 ? (
-          <ListGroup className="results-list" ref={listRef}>
+          <div ref={listRef}>
+          <ListGroup className="results-list">
             {results.map((result, index) => (
               <ListItemRow
                 key={result.node.id}
@@ -200,7 +193,7 @@ const FindInWorkflowDialog: React.FC<FindInWorkflowDialogProps> = memo(
                 disablePadding
                 selected={index === selectedIndex}
                 onClick={() => handleResultClick(index)}
-                buttonSx={RESULT_BUTTON_SX}
+                buttonClassName="nt-find-result-button"
               >
                 <Box className="result-main">
                   <Box className="result-heading">
@@ -220,6 +213,7 @@ const FindInWorkflowDialog: React.FC<FindInWorkflowDialogProps> = memo(
               </ListItemRow>
             ))}
           </ListGroup>
+          </div>
         ) : searchTerm ? (
           <EmptyState
             size="small"

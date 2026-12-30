@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 import '@testing-library/jest-dom';
 import LogsTable, { LogRow } from '../LogsTable';
-import { ThemeProvider } from '@mui/material/styles';
-import mockTheme from '../../../__mocks__/themeMock';
 import { formatTimeOfDay } from '../../../utils/formatUtils';
 
 // Mock UI primitives
@@ -73,17 +72,6 @@ jest.mock('../../ui_primitives', () => {
   };
 });
 
-// Mock MUI Tooltip
-jest.mock('@mui/material', () => {
-  const actual = jest.requireActual('@mui/material');
-  const TooltipMock = ({ children }: React.ComponentProps<"div">) => <div data-testid="tooltip">{children}</div>;
-  TooltipMock.displayName = "TooltipMock";
-  return {
-    ...actual,
-    Tooltip: TooltipMock
-  };
-});
-
 // Mock Icons - define inline to avoid hoisting issues
 jest.mock("@nodetool-ai/ui/icons", () => {
   const actual = jest.requireActual("@nodetool-ai/ui/icons");
@@ -145,9 +133,9 @@ const defaultProps = {
 
 const renderWithTheme = (component: React.ReactNode) => {
   return render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       {component}
-    </ThemeProvider>
+    </ThemeRoot>
   );
 };
 

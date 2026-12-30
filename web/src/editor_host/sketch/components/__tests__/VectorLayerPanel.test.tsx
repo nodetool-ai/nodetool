@@ -1,6 +1,5 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, fireEvent, act, waitFor } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../__mocks__/themeMock";
 import {
   GenerateSvgLayerDialog,
   VectorLayerPanel
@@ -34,9 +33,9 @@ function Panel(): React.JSX.Element {
     s.document.layers.find((l) => l.id === s.document.activeLayerId)
   );
   return (
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       {layer && <VectorLayerPanel layer={layer} />}
-    </ThemeProvider>
+    </ThemeRoot>
   );
 }
 
@@ -124,9 +123,9 @@ it("generates a new vector layer at the canvas size", async () => {
   });
   const onClose = jest.fn();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <GenerateSvgLayerDialog open onClose={onClose} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   fireEvent.change(
     screen.getByRole("textbox", { name: "Describe the new SVG layer" }),
@@ -158,9 +157,9 @@ it("adds each group of a layered SVG as its own layer", async () => {
   }) as unknown as typeof fetch;
   try {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <GenerateSvgLayerDialog open onClose={jest.fn()} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     fireEvent.click(screen.getByRole("button", { name: "Layered SVG" }));
     fireEvent.change(

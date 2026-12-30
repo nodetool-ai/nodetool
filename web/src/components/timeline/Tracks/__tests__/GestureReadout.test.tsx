@@ -1,17 +1,16 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { screen } from "@testing-library/react";
 import { render } from "../../../../test-utils/renderTimeline";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { GestureReadout, readoutText } from "@nodetool-ai/timeline-editor/tracks";
 import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
 
 const renderReadout = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <GestureReadout />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

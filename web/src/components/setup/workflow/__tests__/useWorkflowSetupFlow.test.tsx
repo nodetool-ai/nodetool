@@ -4,13 +4,12 @@
  * while any step names a node type the registry does not have or needs a model
  * role no provider covers (PRD § 11.7 criteria 2, 3 and 4; D23).
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ThemeProvider } from "@mui/material/styles";
 import type { WorkflowSetupPlan } from "@nodetool-ai/protocol/api-schemas/workflows.js";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 
 // The planner is the one model call in this flow. The suite drives it directly:
 // what it writes is pinned by `usePlanWorkflow.test.tsx`.
@@ -281,9 +280,9 @@ const renderFlow = (props: Parameters<typeof Harness>[0] = {}) =>
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Harness {...props} />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 
@@ -498,9 +497,9 @@ describe("useWorkflowSetupFlow", () => {
       "x"
     );
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <Harness />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Continue" })).toBeEnabled()
@@ -543,9 +542,9 @@ describe("useWorkflowSetupFlow", () => {
     const client = queryClient();
     const tree = () => (
       <QueryClientProvider client={client}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <Harness />
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     );
     const { rerender } = render(tree());
@@ -1075,9 +1074,9 @@ describe("useWorkflowSetupFlow", () => {
     const client = queryClient();
     const tree = () => (
       <QueryClientProvider client={client}>
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <Harness onImport={onImport} onFinish={onFinish} />
-        </ThemeProvider>
+        </ThemeRoot>
       </QueryClientProvider>
     );
     const { rerender } = render(tree());

@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { makeNodeStore, nodeStoreRenderers } from "../../../test-utils/nodeStore";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import useMetadataStore from "../../../stores/MetadataStore";
 import type { NodeMetadata } from "../../../stores/ApiTypes";
 import { stub } from "../../../test-utils/doubles";
@@ -22,9 +21,9 @@ describe("AddDynamicOutputButton", () => {
   it("opens the dialog and writes a new dynamic output to node data", async () => {
     const user = userEvent.setup();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AddDynamicOutputButton id="node-1" nodeType="test.Agent" dynamicOutputs={{}} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -45,7 +44,7 @@ describe("AddDynamicOutputButton", () => {
   it("merges the new output alongside existing dynamic outputs", async () => {
     const user = userEvent.setup();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AddDynamicOutputButton
           nodeType="test.Agent"
           id="node-1"
@@ -53,7 +52,7 @@ describe("AddDynamicOutputButton", () => {
             existing: { type: "int", type_args: [], optional: false }
           }}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await user.click(screen.getByRole("button", { name: "Add output" }));
@@ -82,7 +81,7 @@ describe("AddDynamicOutputButton", () => {
     });
     const user = userEvent.setup();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AddDynamicOutputButton
           nodeType="test.Agent"
           id="node-1"
@@ -90,7 +89,7 @@ describe("AddDynamicOutputButton", () => {
             existing: { type: "str", type_args: [], optional: false }
           }}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     await user.click(screen.getByRole("button", { name: "Add output" }));

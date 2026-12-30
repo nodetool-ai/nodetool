@@ -4,13 +4,12 @@
  * document as one undo entry.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeTrack } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../../__mocks__/themeMock";
 import {
   TimelineProvider,
   createTimelineInstance,
@@ -44,11 +43,11 @@ function setup(onOpenDevice?: (trackId: string) => void): TimelineInstance {
     clips: []
   });
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider instance={instance}>
         <MixerView onOpenDevice={onOpenDevice} />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return instance;
 }

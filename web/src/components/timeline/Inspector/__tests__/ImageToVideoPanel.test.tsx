@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { render } from "../../../../test-utils/renderTimeline";
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
-import mockTheme from "../../../../__mocks__/themeMock";
 import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 import { useTimelineUIStore } from "../../../../editor_host/timeline/TimelineUIStore";
 import ImageToVideoPanel from "../../../../editor_host/timeline/components/Inspector/ImageToVideoPanel";
@@ -64,9 +63,9 @@ const image = makeClip({
 
 function show(): void {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ImageToVideoPanel clipId="image" />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 }
 

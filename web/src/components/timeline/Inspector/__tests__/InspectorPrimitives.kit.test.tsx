@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { EYEBROW } from "../../../ui_primitives";
 import { InspectorHeader, InspectorStaticValue } from "@nodetool-ai/timeline-editor/inspector";
 import { InspectorStaticValue as SharedInspectorStaticValue } from "../../../ui_primitives";
@@ -10,9 +9,9 @@ describe("timeline inspector kit", () => {
   it("draws InspectorHeader with the shared SectionHeader eyebrow", () => {
     const onAdd = jest.fn();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <InspectorHeader eyebrow="Inspector" actions={[{ icon: <span>+</span>, label: "Add clip", onClick: onAdd }]} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const title = screen.getByText("Inspector");
     expect(title).toHaveClass("section-header-title");

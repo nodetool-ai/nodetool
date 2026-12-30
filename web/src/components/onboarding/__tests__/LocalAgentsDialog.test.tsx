@@ -1,13 +1,12 @@
 /**
  * @jest-environment jsdom
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import useOnboardingStore from "../../../stores/OnboardingStore";
 import useGlobalChatStore from "../../../stores/GlobalChatStore";
 
@@ -91,9 +90,9 @@ const renderDialog = (open = true, onClose = jest.fn()) => {
     <QueryClientProvider
       client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LocalAgentsDialog open={open} onClose={onClose} />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
   return { ...result, onClose };

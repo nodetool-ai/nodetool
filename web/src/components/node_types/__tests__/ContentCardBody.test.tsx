@@ -1,12 +1,10 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { makeNodeStore, nodeStoreRenderers } from "../../../test-utils/nodeStore";
-/** @jsxImportSource @emotion/react */
 import React from "react";
 import { stub } from "../../../test-utils/doubles";
 import { screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import useResultsStore from "../../../stores/ResultsStore";
 import { useWorkflowAssetStore } from "../../../stores/WorkflowAssetStore";
 import type { Asset, NodeMetadata } from "../../../stores/ApiTypes";
@@ -179,7 +177,7 @@ const videoTransformMetadata = (): NodeMetadata =>
 
 const renderContentCard = (nodeMetadata: NodeMetadata) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ContentCardBody
         id={nodeId}
         nodeType={nodeMetadata.node_type}
@@ -188,7 +186,7 @@ const renderContentCard = (nodeMetadata: NodeMetadata) =>
         workflowId={workflowId}
         isOutputNode={true}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const fakeAsset = (id: string, jobId: string = "job-current"): Asset =>
@@ -488,7 +486,7 @@ describe("ContentCardBody dynamic inputs", () => {
 
   const renderDynamicCard = (dynamicProperties: Record<string, unknown>) =>
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ContentCardBody
           id={nodeId}
           nodeType="nodetool.text.Concat"
@@ -502,7 +500,7 @@ describe("ContentCardBody dynamic inputs", () => {
           workflowId={workflowId}
           isOutputNode={true}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
   it("renders a handle-bearing input row for each user-added dynamic input", () => {

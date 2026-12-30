@@ -1,12 +1,11 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import type React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 import ChatSurface from "../ChatSurface";
 import useChatDraftStore from "../../../stores/ChatDraftStore";
 import { clearChatTurn, peekChatTurn, stageChatTurn } from "../../chat/pendingChatTurn";
-import mockTheme from "../../../__mocks__/themeMock";
 import { resolveUiContext, type UiContextInput } from "../../../lib/chat/uiContext";
 import type { Message } from "../../../stores/ApiTypes";
 import { stub } from "../../../test-utils/doubles";
@@ -117,9 +116,9 @@ jest.mock("../../chat/containers/WelcomePlaceholder", () => ({
 
 const renderSurface = (refId = "thread-new") =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ChatSurface refId={refId} active />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("ChatSurface", () => {

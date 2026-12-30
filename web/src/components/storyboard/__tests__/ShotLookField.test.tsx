@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React, { useState } from "react";
 import { render, screen, fireEvent, act } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import ShotLookField from "../../../editor_host/storyboard/ShotLookField";
 import { BoardStyleDialog } from "../../../editor_host/storyboard/BoardStyleDialog";
 import { draftFromShot } from "@nodetool-ai/storyboard-editor/shotDraft";
@@ -40,9 +39,9 @@ const Harness: React.FC<{ boardLookIds?: readonly string[] }> = ({ boardLookIds 
 
 it("selects a shot override and clears it to inherit the board", () => {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <Harness />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   expect(
     screen.getByText("Empty selection inherits the board look.")
@@ -57,9 +56,9 @@ it("selects a shot override and clears it to inherit the board", () => {
 
 it("labels the field and names the board looks an empty shot inherits", () => {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <Harness boardLookIds={["look.arri-alexa", "look.teal-amber"]} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   expect(screen.getByText("Shot look")).toBeVisible();
   expect(
@@ -73,9 +72,9 @@ it("labels the field and names the board looks an empty shot inherits", () => {
 it("puts the art style above the board look in the style dialog", () => {
   useStoryboardStore.getState().ensureBoard("order");
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <BoardStyleDialog boardId="order" open onClose={jest.fn()} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   const artStyle = screen.getByText("Art style");
   const boardLook = screen.getByText("Board look");
@@ -87,9 +86,9 @@ it("puts the art style above the board look in the style dialog", () => {
 it("writes a board look from the style dialog and supports undo", () => {
   useStoryboardStore.getState().ensureBoard("looks");
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <BoardStyleDialog boardId="looks" open onClose={jest.fn()} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   fireEvent.click(screen.getByRole("option", { name: /ARRI Alexa/ }));
   expect(useStoryboardStore.getState().boards.looks.look_preset_ids).toEqual([
@@ -103,7 +102,7 @@ it("writes a board look from the style dialog and supports undo", () => {
 
 it("counts camera presets against the shot look selection limit", () => {
   const draft = { ...draftFromShot({ type: "shot", id: "s", index: 0, action: "A lighthouse", status: "planned" }, null), presetIds: ["camera.dolly-in", "camera.handheld"], lookPresetIds: ["look.arri-alexa"] };
-  render(<ThemeProvider theme={mockTheme}><ShotLookField draft={draft} onChange={jest.fn()} renderMode="keyframe" /></ThemeProvider>);
+  render(<ThemeRoot><ShotLookField draft={draft} onChange={jest.fn()} renderMode="keyframe" /></ThemeRoot>);
   fireEvent.click(screen.getByRole("button", { name: "Choose look" }));
   expect(screen.getByRole("option", { name: /Bleach Bypass/i })).toHaveAttribute("aria-disabled", "true");
 });

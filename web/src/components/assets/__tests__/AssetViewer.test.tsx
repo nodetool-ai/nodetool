@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, fireEvent, act } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import "@testing-library/jest-dom";
 import type { Asset } from "../../../stores/ApiTypes";
 
@@ -87,7 +86,7 @@ const renderViewer = (
 ) => {
   const onClose = jest.fn();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <AssetViewer
         open
         asset={gallery[1]}
@@ -95,7 +94,7 @@ const renderViewer = (
         onClose={onClose}
         {...props}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return { onClose };
 };

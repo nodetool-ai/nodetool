@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { asMock } from "../../../test-utils/doubles";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import QueueOverlay from "../QueueOverlay";
 import { TOOLBAR_WIDTH } from "../../../config/constants";
 import { Job } from "../../../stores/ApiTypes";
@@ -49,9 +48,9 @@ const DEFAULT_LEFT = `${CANVAS_LEFT + 16}px`;
 
 const renderOverlay = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <QueueOverlay canvas={canvas} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const panel = () =>

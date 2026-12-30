@@ -5,11 +5,11 @@
  * Tests rendering, accessibility, icon variants, sizes, tooltips, and styling.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { ExternalLink } from "../ExternalLink";
 import mockTheme from "../../../__mocks__/themeMock";
 
@@ -31,9 +31,9 @@ const cssRuleBody = (css: string, selector: string): string => {
 describe("ExternalLink", () => {
   const renderWithTheme = (component: React.ReactElement) => {
     return render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         {component}
-      </ThemeProvider>
+      </ThemeRoot>
     );
   };
 

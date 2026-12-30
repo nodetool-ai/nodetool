@@ -1,14 +1,13 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { MenuItemPrimitive } from "../MenuItemPrimitive";
 
 const renderRow = (ui: React.ReactElement) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ul role="menu">{ui}</ul>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("MenuItemPrimitive", () => {

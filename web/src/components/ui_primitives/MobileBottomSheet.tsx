@@ -1,5 +1,5 @@
 import React from "react";
-import { MobileBottomSheet as Sheet, type MobileBottomSheetProps } from "@nodetool-ai/ui-mui-compat";
+import { MobileBottomSheet as Sheet, type MobileBottomSheetProps } from "@nodetool-ai/ui";
 import { popSheetEntry, pushSheetEntry, sheetOfEntry } from "../../utils/historyEntries";
 
 export type { MobileBottomSheetProps };

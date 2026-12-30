@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import DashboardExampleModels from "../DashboardExampleModels";
 import { EXAMPLE_MODEL_PACKS } from "../../../utils/exampleModels";
 
@@ -48,9 +47,9 @@ function showGallery(): void {
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DashboardExampleModels />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 }

@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
-import { ThemeProvider } from "@mui/material/styles";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { MemoryRouter, Route, Routes } from "react-router-dom";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const getOauthRequest = jest.fn();
 const approveOauthRequest = jest.fn();
@@ -39,13 +38,13 @@ function renderAt(path: string) {
   });
   return render(
     <QueryClientProvider client={queryClient}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <MemoryRouter initialEntries={[path]}>
           <Routes>
             <Route path="/oauth/consent" element={<OAuthConsentPage />} />
           </Routes>
         </MemoryRouter>
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 }

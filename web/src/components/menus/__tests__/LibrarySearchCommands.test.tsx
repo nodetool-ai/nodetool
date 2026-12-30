@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { Command } from "cmdk";
 import type { QueryOutput, StatusOutput } from "@nodetool-ai/protocol/api-schemas/search.js";
 
@@ -75,13 +74,13 @@ const hit: QueryOutput["hits"][number] = {
 };
 
 const Group = ({ search }: { search: string }) => (
-  <ThemeProvider theme={mockTheme}>
+  <ThemeRoot>
     <Command shouldFilter>
       <Command.List>
         <LibrarySearchCommands search={search} />
       </Command.List>
     </Command>
-  </ThemeProvider>
+  </ThemeRoot>
 );
 
 const renderGroup = (search: string) => render(<Group search={search} />);

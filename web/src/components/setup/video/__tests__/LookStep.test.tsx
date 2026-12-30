@@ -7,11 +7,10 @@
  * loading, failure, no provider and nothing compatible apart (F14).
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
 import { useLastModelStore } from "../../../../stores/lastModelStore";
 import useModelPreferencesStore from "../../../../stores/ModelPreferencesStore";
@@ -139,7 +138,7 @@ const seedPlan = (voiceover = "A boat sets sail.") =>
 
 const renderBody = (voiceOn = true) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <LookStep
         voiceOn={voiceOn}
         musicOn={false}
@@ -147,7 +146,7 @@ const renderBody = (voiceOn = true) =>
         onMusicChange={jest.fn()}
         musicAvailable={false}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {
@@ -762,7 +761,7 @@ describe("LookStep after a Generate that failed past the shell (V11)", () => {
   it("shows why the clips did not start", () => {
     seedPlan();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LookStep
           voiceOn={false}
           musicOn={false}
@@ -771,7 +770,7 @@ describe("LookStep after a Generate that failed past the shell (V11)", () => {
           musicAvailable={false}
           error="Could not save the prepared video. No generation requests were submitted."
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByText("Your clips did not start")).toBeInTheDocument();
     expect(
@@ -782,7 +781,7 @@ describe("LookStep after a Generate that failed past the shell (V11)", () => {
   it("offers Report beside the failure (V4)", () => {
     seedPlan();
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <LookStep
           voiceOn={false}
           musicOn={false}
@@ -791,7 +790,7 @@ describe("LookStep after a Generate that failed past the shell (V11)", () => {
           musicAvailable={false}
           error="Could not save the prepared video."
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button", { name: "Report" })).toBeInTheDocument();
   });

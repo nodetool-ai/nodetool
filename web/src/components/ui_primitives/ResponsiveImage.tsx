@@ -1,5 +1,5 @@
 import React from "react";
-import { ResponsiveImage as ResolvedImage, type ResponsiveImageProps as ResolvedProps } from "@nodetool-ai/ui-mui-compat";
+import { ResponsiveImage as ResolvedImage, type ResponsiveImageProps as ResolvedProps } from "@nodetool-ai/ui";
 import { useResolvedMediaUri, useResolvedThumbnailUri, type MediaLocator } from "../../hooks/useResolvedMediaUri";
 
 export interface ResponsiveImageProps extends ResolvedProps {

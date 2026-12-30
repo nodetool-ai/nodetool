@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { createTopDownRoomGame } from "@nodetool-ai/game-runtime";
-import mockTheme from "../../../__mocks__/themeMock";
 import GameDraftRecovery from "../GameDraftRecovery";
 import { getGameDraftStore } from "../../../stores/game/GameDraftStore";
 
@@ -44,7 +43,7 @@ beforeEach(() => {
 
 async function confirmRestore(): Promise<void> {
   const user = userEvent.setup();
-  render(<ThemeProvider theme={mockTheme}><GameDraftRecovery refId={mockDocument.id} /></ThemeProvider>);
+  render(<ThemeRoot><GameDraftRecovery refId={mockDocument.id} /></ThemeRoot>);
   await user.click(screen.getByRole("button", { name: "Restore to draft" }));
   await user.click(within(screen.getByRole("dialog")).getByRole("button", { name: "Restore to draft" }));
 }
@@ -101,7 +100,7 @@ it("X2 exports rejected edits and undo history before a confirmed published rest
   URL.revokeObjectURL = jest.fn();
   const click = jest.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => undefined);
   const user = userEvent.setup();
-  render(<ThemeProvider theme={mockTheme}><GameDraftRecovery refId={mockDocument.id} /></ThemeProvider>);
+  render(<ThemeRoot><GameDraftRecovery refId={mockDocument.id} /></ThemeRoot>);
   expect(screen.getByRole("button", { name: "Restore to draft" })).toBeDisabled();
   expect(store.getState().document).toEqual(local.document);
   expect(store.getState().commandHistory).toEqual(local.commandHistory);

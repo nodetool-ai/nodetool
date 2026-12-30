@@ -2,11 +2,10 @@
  * F18: a shot with a still and no clip must not claim a clip render is
  * queued unless one actually is.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import type { BoardRenderContext, Shot } from "@nodetool-ai/protocol";
 import { currentRenderInputs, stampRenderInputs } from "@nodetool-ai/protocol";
-import mockTheme from "../../../__mocks__/themeMock";
 
 import ShotStatusPill, { shotPill } from "../../../editor_host/storyboard/ShotStatusPill";
 import { useStoryboardGenerationStore } from "../../../editor_host/storyboard/StoryboardGenerationStore";
@@ -24,9 +23,9 @@ const makeShot = (overrides: Partial<Shot> = {}): Shot => ({
 
 const renderPill = (shot: Shot, renderContext?: BoardRenderContext) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ShotStatusPill shot={shot} renderContext={renderContext} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const board = (imageModel: string): BoardRenderContext => ({

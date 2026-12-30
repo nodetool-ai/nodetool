@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 jest.mock("../../../hooks/useWorkflowCostEstimate", () => ({
   useWorkflowCostEstimate: jest.fn()
@@ -34,18 +33,18 @@ const estimate = {
 
 const renderPanel = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <WorkflowCostEstimatePanel workflowId="wf_1" />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("WorkflowCostEstimatePanel", () => {
   it("keeps a per-run estimate visible and opens details with the keyboard without canvas shortcuts", async () => {
     mockHook.mockReturnValue(estimate as never);
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <WorkflowCostEstimatePanel workflowId="wf_1" compact />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const disclosure = screen.getByRole("button", { name: /Cost estimate.*\/ run/ });
     expect(disclosure).toHaveAttribute("aria-expanded", "false");
@@ -74,9 +73,9 @@ describe("WorkflowCostEstimatePanel", () => {
       items: [{ ...estimate.items[0], confidence: "unknown" }]
     } as never);
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <WorkflowCostEstimatePanel workflowId="wf_1" compact />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(screen.getByRole("button", { name: "Cost estimate — · incomplete" }))
       .toHaveAttribute("aria-expanded", "false");

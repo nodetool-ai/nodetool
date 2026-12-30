@@ -1,15 +1,14 @@
 /** F24: a save from the keyboard shows up in the open Pattern Browser. */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
 import { DEFAULT_MIDI_INSTRUMENT, makeTrack, normalizePattern } from "@nodetool-ai/timeline";
 import { createMemoryStepPatternLibrary } from "@nodetool-ai/timeline/ops";
 import type { StepRow, TimelineClip } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { TimelineProvider, createTimelineInstance } from "../../../../editor_host/timeline/TimelineInstance";
 import { PianoRollPanel, midiAudition } from "@nodetool-ai/timeline-editor/midi";
 
@@ -19,11 +18,11 @@ it("lists a pattern saved with Shift-Command-P while the browser is open (F24)",
   const user = userEvent.setup();
   const instance = createTimelineInstance({ stepPatternLibrary: createMemoryStepPatternLibrary() });
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider instance={instance}>
         <PianoRollPanel />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   const track = makeTrack({ type: "midi", name: "Drums", instrument: DEFAULT_MIDI_INSTRUMENT });
   const clip = {

@@ -293,7 +293,7 @@ const PaneContextMenu: React.FC = () => {
         onContextMenu={(event) => event.preventDefault()}
         onClick={(e) => e.stopPropagation()}
         MenuListProps={{
-          onClick: (event) => event.stopPropagation()
+          onClick: (event: React.MouseEvent) => event.stopPropagation()
         }}
         position={menuPosition}
         slotProps={{

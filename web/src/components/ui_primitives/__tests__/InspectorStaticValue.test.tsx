@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import { InspectorStaticValue } from "../InspectorStaticValue";
 
 const formInputsCss = readFileSync(
@@ -20,9 +19,9 @@ const cssRuleBody = (css: string, selector: string): string => {
 describe("InspectorStaticValue", () => {
   it("shows the value with the full text as its tooltip", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <InspectorStaticValue value="clip_0123456789abcdef" />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const value = screen.getByText("clip_0123456789abcdef");
     expect(value).toHaveAttribute("title", "clip_0123456789abcdef");

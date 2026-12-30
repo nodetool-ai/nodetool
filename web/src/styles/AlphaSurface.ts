@@ -1,5 +1,3 @@
-import type { Theme } from "@mui/material/styles";
-
 /**
  * Checkerboard pattern for transparent-image preview surfaces. Dark,
  * low-contrast squares so opaque images look normal while transparent regions
@@ -23,10 +21,10 @@ const checkerboardPattern = `
 `;
 
 /** Theme-aware CSS property object for transparent-image preview surfaces. */
-export const getAlphaSurfaceBg = (theme: Theme) => {
-  const baseColor = theme.vars.palette.background.default;
-  const checkerColor = theme.vars.palette.action.hover;
-  const checkerboardPattern = `
+export const getAlphaSurfaceBg = () => {
+  const baseColor = "var(--nt-color-bg)";
+  const checkerColor = "var(--nt-color-action-hover)";
+  const pattern = `
   linear-gradient(45deg, ${checkerColor} 25%, transparent 25%),
   linear-gradient(-45deg, ${checkerColor} 25%, transparent 25%),
   linear-gradient(45deg, transparent 75%, ${checkerColor} 75%),
@@ -35,20 +33,20 @@ export const getAlphaSurfaceBg = (theme: Theme) => {
 
   return {
     backgroundColor: baseColor,
-    backgroundImage: checkerboardPattern,
+    backgroundImage: pattern,
     backgroundSize: `${CHECKER_SIZE} ${CHECKER_SIZE}`,
     backgroundPosition: `0 0, 0 ${HALF_SIZE}, ${HALF_SIZE} -${HALF_SIZE}, -${HALF_SIZE} 0px`
   } as const;
 };
 
 /**
- * Plain CSS property object – spread into `sx`, `style`, or emotion `css`.
+ * Plain CSS property object – spread into `style`.
  *
  * @example
  * ```tsx
- * <Box sx={{ ...alphaSurfaceBg, width: 200, height: 200 }}>
+ * <div style={{ ...alphaSurfaceBg, width: 200, height: 200 }}>
  *   <img src={src} />
- * </Box>
+ * </div>
  * ```
  */
 export const alphaSurfaceBg = {

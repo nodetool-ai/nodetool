@@ -2,15 +2,14 @@
  * The run dialog's two input modes: typed property widgets for a buffered
  * body, a JSON array of staged items per handle for a body that reads `stream`.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import JsScriptRunDialog, { parseStagedItems } from "../JsScriptRunDialog";
 
 const renderDialog = (element: React.ReactElement) =>
-  render(<ThemeProvider theme={mockTheme}>{element}</ThemeProvider>);
+  render(<ThemeRoot>{element}</ThemeRoot>);
 
 const intPort = { name: "numbers", type: "int" };
 

@@ -46,7 +46,7 @@ const IdeaStepInternal: React.FC<AppIdeaStepProps> = ({
   readOnly = false
 }) => {
   const { t } = useTranslation();
-  const briefField = useRef<HTMLElement | null>(null);
+  const briefField = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
   const examples = useMemo(
     () => APP_EXAMPLE_BRIEF_IDS.map((id) => t(`appSetup.idea.examples.${id}`)),
     [t]

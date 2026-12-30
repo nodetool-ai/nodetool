@@ -1,2 +1,2 @@
-export { ListPanelItem } from "@nodetool-ai/ui-mui-compat";
-export type { ListPanelItemProps } from "@nodetool-ai/ui-mui-compat";
+export { ListPanelItem } from "@nodetool-ai/ui";
+export type { ListPanelItemProps } from "@nodetool-ai/ui";

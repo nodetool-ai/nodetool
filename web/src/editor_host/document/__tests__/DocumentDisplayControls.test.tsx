@@ -1,9 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, renderHook, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
-import { MenuList } from "@mui/material";
 import type { TFunction } from "i18next";
 import {
   DOCUMENT_DISPLAY_PREFS_STORAGE_KEY,
@@ -76,8 +74,8 @@ describe("documentDisplayMenuItems and useDocumentDisplayPreferences", () => {
       fallback ?? key) as unknown as TFunction;
 
     render(
-      <ThemeProvider theme={mockTheme}>
-        <MenuList>
+      <ThemeRoot>
+        <div role="menu">
           {documentDisplayMenuItems({
             zoom: 1.2,
             onZoomIn,
@@ -88,8 +86,8 @@ describe("documentDisplayMenuItems and useDocumentDisplayPreferences", () => {
             close,
             t
           })}
-        </MenuList>
-      </ThemeProvider>
+        </div>
+      </ThemeRoot>
     );
 
     expect(

@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import DashboardExampleSketches from "../DashboardExampleSketches";
 
 const openTab = jest.fn();
@@ -58,9 +57,9 @@ function showGallery(): void {
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <DashboardExampleSketches />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 }

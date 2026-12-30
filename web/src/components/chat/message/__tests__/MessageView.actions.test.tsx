@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import type React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { MessageView } from "../MessageView";
-import mockTheme from "../../../../__mocks__/themeMock";
 import { Message } from "../../../../stores/ApiTypes";
 import useChatDraftStore from "../../../../stores/ChatDraftStore";
 
@@ -33,14 +32,14 @@ const renderView = (
   extra: Partial<React.ComponentProps<typeof MessageView>> = {}
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <MessageView
         message={message}
         isThoughtExpanded={() => false}
         onToggleThought={() => {}}
         {...extra}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

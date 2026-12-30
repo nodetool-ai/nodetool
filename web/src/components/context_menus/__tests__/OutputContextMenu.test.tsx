@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 
 const mockCloseContextMenu = jest.fn();
 const mockDeleteEdges = jest.fn();
@@ -32,9 +31,9 @@ import useMetadataStore from "../../../stores/MetadataStore";
 
 const renderMenu = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <OutputContextMenu />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("OutputContextMenu dynamic output deletion", () => {

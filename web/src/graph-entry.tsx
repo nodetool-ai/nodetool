@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Standalone entry point for the workflow graph viewer.
  * Mounts the GraphViewerApp tree; workflow data comes via ?data=<base64 JSON>.

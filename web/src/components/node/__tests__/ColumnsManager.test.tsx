@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React, { useState } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import type { ColumnDef } from "../../../stores/ApiTypes";
 import ColumnsManager from "../ColumnsManager";
 
@@ -20,7 +19,7 @@ const Harness: React.FC<{ initial: ColumnDef[]; onChange: jest.Mock }> = ({
 }) => {
   const [columns, setColumns] = useState(initial);
   return (
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ColumnsManager
         columns={columns}
         onChange={(next) => {
@@ -28,7 +27,7 @@ const Harness: React.FC<{ initial: ColumnDef[]; onChange: jest.Mock }> = ({
           setColumns(next);
         }}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 };
 

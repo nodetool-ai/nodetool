@@ -86,7 +86,7 @@ const IdeaStepInternal: React.FC<WorkflowIdeaStepProps> = ({
   const setup = useWorkflowSetupDocument(workflowId);
   const brief = setup?.brief ?? "";
   const importInput = useRef<HTMLInputElement>(null);
-  const briefField = useRef<HTMLElement | null>(null);
+  const briefField = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
 
   const handleChange = useCallback(
     (value: string) => {

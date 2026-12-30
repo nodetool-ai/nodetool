@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import type { Workflow } from "../../../stores/ApiTypes";
 import { stub } from "../../../test-utils/doubles";
 import WorkflowForm from "../WorkflowForm";
@@ -40,9 +39,9 @@ describe("WorkflowForm", () => {
 
   it("keeps a rename made elsewhere and saves without a version snapshot", () => {
     const { unmount } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <WorkflowForm workflow={workflow("Old name")} onClose={jest.fn()} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     // The tab renames the workflow while the form still holds "Old name".
     liveWorkflow = workflow("Renamed in tab");
@@ -71,9 +70,9 @@ describe("WorkflowForm", () => {
 
   it("has no workspace setting: runs work in the project folder", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <WorkflowForm workflow={workflow("Any")} onClose={jest.fn()} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(screen.queryByText(/workspace/i)).not.toBeInTheDocument();

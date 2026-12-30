@@ -107,7 +107,7 @@ const Model3DProperty = (props: PropertyProps) => {
               autoComplete="off"
               autoCorrect="off"
               autoCapitalize="off"
-              spellCheck="false"
+              spellCheck={false}
               onChange={handleUrlChange}
               placeholder={t("model3d.urlPlaceholder")}
             />

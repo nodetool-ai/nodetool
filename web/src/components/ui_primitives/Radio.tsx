@@ -1,2 +1,2 @@
-export { Radio, RadioSet } from "@nodetool-ai/ui-mui-compat";
-export type { RadioProps } from "@nodetool-ai/ui-mui-compat";
+export { Radio, RadioSet } from "@nodetool-ai/ui";
+export type { RadioProps } from "@nodetool-ai/ui";

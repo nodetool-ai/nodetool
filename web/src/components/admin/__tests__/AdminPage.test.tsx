@@ -1,9 +1,8 @@
 /**
  * @jest-environment jsdom
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 let mockStatus: "loading" | "admin" | "denied" = "denied";
 
@@ -16,9 +15,9 @@ import AdminPage from "../AdminPage";
 
 const renderPage = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <AdminPage />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("AdminPage", () => {

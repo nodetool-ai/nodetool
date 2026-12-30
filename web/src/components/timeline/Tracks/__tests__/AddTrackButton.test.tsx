@@ -1,10 +1,9 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { describe, it, expect, beforeEach } from "@jest/globals";
 import { screen } from "@testing-library/react";
 import { render } from "../../../../test-utils/renderTimeline";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../__mocks__/themeMock";
 import type { TimelineTrack } from "@nodetool-ai/timeline";
 import { AddTrackButton } from "@nodetool-ai/timeline-editor/tracks";
 import { useTimelineStore } from "../../../../editor_host/timeline/TimelineStore";
@@ -22,9 +21,9 @@ describe("AddTrackButton", () => {
 
   const addTrack = async (label: RegExp) => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AddTrackButton />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     await userEvent.click(screen.getByTestId("add-track-button"));
     await userEvent.click(screen.getByRole("menuitem", { name: label }));

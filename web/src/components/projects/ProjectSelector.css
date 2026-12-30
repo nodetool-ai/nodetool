@@ -245,3 +245,23 @@
     }
   }
 }
+
+@layer nt.editors {
+  .nt-project-selector-paper {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  .nt-project-selector-paper .project-menu-item .nt-menu-item-label {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  @media (pointer: coarse) {
+    .nt-project-selector-paper .nt-menu-item {
+      min-height: var(--nt-control-height-xl);
+    }
+  }
+}

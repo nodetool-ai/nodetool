@@ -1,5 +1,5 @@
 import React, { memo } from "react";
-import { VideoPlayer as ResolvedVideoPlayer, type VideoPlayerProps as ResolvedProps } from "@nodetool-ai/ui-mui-compat";
+import { VideoPlayer as ResolvedVideoPlayer, type VideoPlayerProps as ResolvedProps } from "@nodetool-ai/ui";
 import { useResolvedMediaUri, type MediaLocator } from "../../hooks/useResolvedMediaUri";
 
 export interface VideoPlayerProps extends ResolvedProps {

@@ -2,11 +2,10 @@
  * The Studio script page binds no document undo while the setup flow shows:
  * the flow writes to the script store, so Cmd/Ctrl+Z would undo the flow.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useBugReportStore } from "../../stores/BugReportStore";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../__mocks__/themeMock";
 import { useDocumentUndoShortcuts } from "../../hooks/useDocumentUndoShortcuts";
 import StudioScriptPage from "../StudioScriptPage";
 
@@ -55,9 +54,9 @@ const lastEnabled = (): boolean | undefined =>
 
 const renderPage = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <StudioScriptPage />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("StudioScriptPage undo shortcuts", () => {

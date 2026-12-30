@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 import { useBugReportStore } from "../../../stores/BugReportStore";
 import type {
@@ -27,9 +26,9 @@ import AppUpdateHost from "../AppUpdateHost";
 
 const renderHost = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <AppUpdateHost />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 function okResult<T>(data: T): AppUpdateIpcResult<T> {

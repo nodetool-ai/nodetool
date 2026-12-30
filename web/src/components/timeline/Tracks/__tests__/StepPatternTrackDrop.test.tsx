@@ -4,13 +4,12 @@
  * drop below the last track creates a MIDI track that holds the region.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, createEvent, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 
 import { DEFAULT_MIDI_INSTRUMENT, DEFAULT_TEMPO, makeTrack } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import { TracksRegion } from "@nodetool-ai/timeline-editor/tracks";
 import { STEP_PATTERN_DRAG_TYPE } from "@nodetool-ai/timeline-editor/midi";
 import { createTimelineInstance, TimelineProvider, type TimelineInstance } from "../../../../editor_host/timeline/TimelineInstance";
@@ -42,11 +41,11 @@ function setup(): { instance: TimelineInstance; trackId: string } {
     instance.ui.setState({ msPerPx: 10, snapEnabled: true, gridDivision: "bar" });
   });
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <TimelineProvider instance={instance}>
         <TracksRegion heightPx={400} />
       </TimelineProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   return { instance, trackId: track.id };
 }

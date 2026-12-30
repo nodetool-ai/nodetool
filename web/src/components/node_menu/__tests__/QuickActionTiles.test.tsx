@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import useMetadataStore from "../../../stores/MetadataStore";
 import usePendingNodeCreateStore from "../../../stores/PendingNodeCreateStore";
 import type { NodeMetadata } from "../../../stores/ApiTypes";
@@ -18,9 +17,9 @@ import {
 
 const renderTiles = (group?: "all" | "basics" | "more") =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <QuickActionTiles group={group} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const sectionNamed = (title: string): HTMLElement => {

@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const mockCreate = jest.fn();
 const mockUpdate = jest.fn();
@@ -40,7 +39,7 @@ const BOARD_ID = "board-cut-1";
 
 function renderCut(onOpenTimelineTab?: () => void) {
   return render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <StoryboardCrossEditorProvider
         value={{
           renderCutTimelineEditor: ({ sequenceId, embedded }) => (
@@ -57,7 +56,7 @@ function renderCut(onOpenTimelineTab?: () => void) {
           onOpenTimelineTab={onOpenTimelineTab}
         />
       </StoryboardCrossEditorProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 }
 

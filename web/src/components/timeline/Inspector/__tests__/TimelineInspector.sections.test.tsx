@@ -4,15 +4,14 @@
  * an effect without folding the section, and the hover-revealed reset action.
  */
 
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { MemoryRouter } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { makeTrack, makeClip } from "@nodetool-ai/timeline";
 import type { ClipColorEffect } from "@nodetool-ai/timeline";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import {
   INSPECTOR_SECTION_CONTENT_CLASS
 } from "@nodetool-ai/timeline-editor/inspector";
@@ -91,7 +90,7 @@ function seedAnimatedClip() {
 // endpoint (T17); the mocked tRPC client answers with an empty list.
 const renderInspector = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <QueryClientProvider
         client={
           new QueryClient({
@@ -110,7 +109,7 @@ const renderInspector = () =>
           </TimelineProvider>
         </MemoryRouter>
       </QueryClientProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {
@@ -267,7 +266,7 @@ describe("TimelineInspector section headers", () => {
 
   it("embeds Effect Controls, Motion, Color and AI as collapsible sections when consolidated (T2)", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <QueryClientProvider
           client={
             new QueryClient({
@@ -281,7 +280,7 @@ describe("TimelineInspector section headers", () => {
             </TimelineProvider>
           </MemoryRouter>
         </QueryClientProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     seedImportedClip();
 

@@ -1,6 +1,5 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 import AudioListProperty from "../AudioListProperty";
 
 // Mock dependencies
@@ -36,9 +35,9 @@ describe("AudioListProperty", () => {
 
   it("renders property label and empty dropzone", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AudioListProperty {...defaultProps} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     
     expect(screen.getByText("Audio Files")).toBeInTheDocument();
@@ -52,9 +51,9 @@ describe("AudioListProperty", () => {
     ];
     
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AudioListProperty {...defaultProps} value={audiosValue} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     
     // Audio items are rendered, check for remove buttons
@@ -70,13 +69,13 @@ describe("AudioListProperty", () => {
     ];
     
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AudioListProperty 
           {...defaultProps} 
           value={audiosValue} 
           onChange={onChange} 
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     
     // Find the first remove button by tooltip
@@ -90,9 +89,9 @@ describe("AudioListProperty", () => {
 
   it("handles empty value gracefully", () => {
     render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AudioListProperty {...defaultProps} value={null} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     
     expect(screen.getByText("Click or drop audio files here")).toBeInTheDocument();
@@ -100,9 +99,9 @@ describe("AudioListProperty", () => {
 
   it("handles drag over and drag leave events", () => {
     const { container } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <AudioListProperty {...defaultProps} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     
     const dropzone = container.querySelector(".dropzone");

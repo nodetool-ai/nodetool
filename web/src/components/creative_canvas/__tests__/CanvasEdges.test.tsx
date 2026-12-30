@@ -1,6 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { describe, expect, it, jest } from "@jest/globals";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import type { StageSlotContext } from "@nodetool-ai/canvas-stage";
 
 import { CanvasEdgesLayer } from "../CanvasEdges";
@@ -11,7 +11,6 @@ import {
 } from "../CreativeCanvasStore";
 import { computeLaterResults } from "../edgeLayout";
 import type { CanvasRelationship, NoteItem } from "../types";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const makeNote = (id: string, x: number, y: number): NoteItem => ({
   id,
@@ -59,7 +58,7 @@ describe("CanvasEdgesLayer", () => {
     const onSelectEdge = jest.fn();
 
     const { rerender } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CreativeCanvasStoreContext.Provider value={store}>
           <CanvasEdgesLayer
             slot={makeSlot([n1, n2])}
@@ -69,7 +68,7 @@ describe("CanvasEdgesLayer", () => {
             onSelectEdge={onSelectEdge}
           />
         </CreativeCanvasStoreContext.Provider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const edgeButton = screen.getByRole("button", {
@@ -115,7 +114,7 @@ describe("CanvasEdgesLayer", () => {
 
     // Re-rendering with updated store relationship updates the accessible name.
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CreativeCanvasStoreContext.Provider value={store}>
           <CanvasEdgesLayer
             slot={makeSlot([n1, n2])}
@@ -125,7 +124,7 @@ describe("CanvasEdgesLayer", () => {
             onSelectEdge={onSelectEdge}
           />
         </CreativeCanvasStoreContext.Provider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const labeledButton = screen.getByRole("button", {
@@ -165,7 +164,7 @@ describe("CanvasEdgesLayer", () => {
     );
 
     const { container, rerender } = render(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CreativeCanvasStoreContext.Provider value={store}>
           <CanvasEdgesLayer
             slot={makeSlot([src, res1, res2], [])}
@@ -175,7 +174,7 @@ describe("CanvasEdgesLayer", () => {
             onSelectEdge={jest.fn()}
           />
         </CreativeCanvasStoreContext.Provider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(container.querySelector('[data-edge-id="der-1"]')).not.toBeNull();
@@ -184,7 +183,7 @@ describe("CanvasEdgesLayer", () => {
 
     // Selecting res-2 reveals der-2 and its label.
     rerender(
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <CreativeCanvasStoreContext.Provider value={store}>
           <CanvasEdgesLayer
             slot={makeSlot([src, res1, res2], ["res-2"])}
@@ -194,7 +193,7 @@ describe("CanvasEdgesLayer", () => {
             onSelectEdge={jest.fn()}
           />
         </CreativeCanvasStoreContext.Provider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     expect(container.querySelector('[data-edge-id="der-2"]')).not.toBeNull();

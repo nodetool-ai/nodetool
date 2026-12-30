@@ -10,13 +10,12 @@
  * The flow is mounted for real at its first step, not stubbed, so the
  * assertion is which surface comes back — that is what "resumes" means.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import fs from "node:fs";
 import path from "node:path";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 
 // The canvas and its overlays: this suite asks which of the two surfaces
 // mounts, not what either draws.
@@ -255,9 +254,9 @@ const renderSurface = () =>
         new QueryClient({ defaultOptions: { queries: { retry: false } } })
       }
     >
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <WorkflowEditorSurface workflowId="w1" active />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 

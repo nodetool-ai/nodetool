@@ -1,7 +1,6 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const mockUpdatePolicy = jest.fn();
 const mockCleanup = jest.fn();
@@ -58,9 +57,9 @@ import StorageHistorySettings from "../StorageHistorySettings";
 
 const renderSettings = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <StorageHistorySettings />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("StorageHistorySettings", () => {

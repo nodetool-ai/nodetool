@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../__mocks__/themeMock";
 
 const mockOpenTab = jest.fn();
 jest.mock("../../../stores/WorkspaceTabsStore", () => ({
@@ -64,7 +63,7 @@ const renderScript = (value: unknown, onChange: jest.Mock) =>
   render(
     <MemoryRouter initialEntries={["/editor/current-workflow"]}>
       <LocationProbe />
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ScriptProperty
           property={{
             name: "value",
@@ -80,7 +79,7 @@ const renderScript = (value: unknown, onChange: jest.Mock) =>
           value={value}
           onChange={onChange}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     </MemoryRouter>
   );
 
@@ -141,7 +140,7 @@ describe("DocumentConstantProperty", () => {
     render(
       <MemoryRouter initialEntries={["/editor/current-workflow"]}>
         <LocationProbe />
-        <ThemeProvider theme={mockTheme}>
+        <ThemeRoot>
           <WorkflowProperty
             property={{
               name: "value",
@@ -157,7 +156,7 @@ describe("DocumentConstantProperty", () => {
             value={{ type: "workflow", id: "wf-2" }}
             onChange={jest.fn()}
           />
-        </ThemeProvider>
+        </ThemeRoot>
       </MemoryRouter>
     );
     fireEvent.click(screen.getByRole("button", { name: "Open in workflow editor" }));

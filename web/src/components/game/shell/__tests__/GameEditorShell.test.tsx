@@ -1,11 +1,10 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
 import { useState, type ComponentProps } from "react";
 
-import mockTheme from "../../../../__mocks__/themeMock";
 import GameEditorShell from "../GameEditorShell";
 import { createGamePanelRegistry } from "../panelRegistry";
 import { createGamePanelLayoutStore } from "../../../../stores/game/GamePanelLayoutStore";
@@ -57,10 +56,10 @@ it("routes a public registered panel to its named default region and disposes re
     dimensions: ["2d"], defaultRegion: "bottom"
   });
   const view = (dimension: "2d" | "3d") => (
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <Shell dimension={dimension} registry={registry} toolbar={toolbar} status={status}
         panels={[{ id: "extension", node: <button>Extension action</button> }]} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   const rendered = render(view("2d"));
   expect(within(screen.getByRole("region", { name: "Game bottom dock panels" }))
@@ -75,8 +74,8 @@ it("routes a public registered panel to its named default region and disposes re
 
 it("updates an already mounted shell when a public extension registers and disposes", async () => {
   const registry = createGamePanelRegistry();
-  render(<ThemeProvider theme={mockTheme}><Shell dimension="2d" registry={registry} toolbar={toolbar} status={status}
-    panels={[{ id: "late-extension", node: <button>Live extension action</button> }]} /></ThemeProvider>);
+  render(<ThemeRoot><Shell dimension="2d" registry={registry} toolbar={toolbar} status={status}
+    panels={[{ id: "late-extension", node: <button>Live extension action</button> }]} /></ThemeRoot>);
   expect(screen.queryByRole("button", { name: "Live extension action" })).not.toBeInTheDocument();
   let dispose = (): void => undefined;
   await act(async () => { dispose = registry.register({ id: "late-extension", title: "Live extension", icon: null, dimensions: ["2d"], defaultRegion: "bottom" }); });
@@ -98,13 +97,13 @@ it("keeps the viewport mounted when an adjacent panel is hidden", async () => {
   registry.register({ id: "first", title: "First", icon: null, dimensions: ["2d"], defaultRegion: "viewport" });
   registry.register({ id: "viewport", title: "Viewport", icon: null, dimensions: ["2d"], defaultRegion: "viewport" });
   const view = (visible: boolean) => (
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <Shell dimension="2d" registry={registry} toolbar={toolbar} status={status}
         panels={[
           { id: "first", visible, node: <span>Optional panel</span> },
           { id: "viewport", node: <input aria-label="Viewport focus" /> }
         ]} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
   const rendered = render(view(true));
   const input = screen.getByRole("textbox", { name: "Viewport focus" });
@@ -119,7 +118,7 @@ it("routes editor keys once and preserves editable, handled and gameplay input",
   const registry = createGamePanelRegistry();
   registry.register({ id: "viewport", title: "Viewport", icon: null, dimensions: ["2d"], defaultRegion: "viewport" });
   const undo = jest.fn();
-  const view = (playSession: boolean) => <ThemeProvider theme={mockTheme}>
+  const view = (playSession: boolean) => <ThemeRoot>
     <Shell dimension="2d" registry={registry} toolbar={{ ...toolbar, playSession }} status={status}
       commands={{ "edit.undo": { run: undo } }}
       panels={[{ id: "viewport", keyboardScope: true, node: <>
@@ -127,7 +126,7 @@ it("routes editor keys once and preserves editable, handled and gameplay input",
         <button onKeyDown={(event) => event.preventDefault()}>Handled input</button>
         <textarea aria-label="Script source" />
       </> }]} />
-  </ThemeProvider>;
+  </ThemeRoot>;
   const rendered = render(view(false));
   await user.click(screen.getByRole("button", { name: "Editor canvas" }));
   await user.keyboard("{Control>}z{/Control}");
@@ -149,9 +148,9 @@ it("keeps unscoped inspector controls outside editor shortcut routing", async ()
   registry.register({ id: "inspector", title: "Inspector", icon: null, dimensions: ["2d"], defaultRegion: "right" });
   const undo = jest.fn();
   const remove = jest.fn();
-  render(<ThemeProvider theme={mockTheme}><Shell dimension="2d" registry={registry} toolbar={toolbar}
+  render(<ThemeRoot><Shell dimension="2d" registry={registry} toolbar={toolbar}
     status={status} commands={{ "edit.undo": { run: undo }, "edit.delete": { run: remove } }}
-    panels={[{ id: "inspector", node: <button>Inspector action</button> }]} /></ThemeProvider>);
+    panels={[{ id: "inspector", node: <button>Inspector action</button> }]} /></ThemeRoot>);
   await user.click(screen.getByRole("button", { name: "Inspector action" }));
   await user.keyboard("{Control>}z{/Control}{Delete}");
   expect(undo).not.toHaveBeenCalled();
@@ -167,11 +166,11 @@ it.each([
     registry.register({ id, title: id, icon: null, dimensions: [dimension], defaultRegion: region });
   }
   const undo = jest.fn();
-  render(<ThemeProvider theme={mockTheme}><Shell dimension={dimension} registry={registry}
+  render(<ThemeRoot><Shell dimension={dimension} registry={registry}
     toolbar={toolbar} status={status} commands={{ "edit.undo": { run: undo } }} panels={[
       { id: "hierarchy", keyboardScope: true, node: <button>Hierarchy selection</button> },
       { id: "revisions", node: <button>Restore to draft</button> }
-    ]} /></ThemeProvider>);
+    ]} /></ThemeRoot>);
   await user.click(screen.getByRole("tab", { name: "revisions" }));
   await user.click(screen.getByRole("button", { name: "Restore to draft" }));
   await user.keyboard("{Control>}z{/Control}");
@@ -186,8 +185,8 @@ it.each([
 it.each(["2d", "3d"] as const)("keeps a late registered %s panel reachable when applying an older saved layout", async (dimension) => {
   const user = userEvent.setup();
   const registry = createGamePanelRegistry();
-  render(<ThemeProvider theme={mockTheme}><Shell dimension={dimension} registry={registry} toolbar={toolbar} status={status}
-    panels={[{ id: "late-extension", node: <input aria-label="Extension draft" defaultValue="original" /> }]} /></ThemeProvider>);
+  render(<ThemeRoot><Shell dimension={dimension} registry={registry} toolbar={toolbar} status={status}
+    panels={[{ id: "late-extension", node: <input aria-label="Extension draft" defaultValue="original" /> }]} /></ThemeRoot>);
   await user.click(screen.getByRole("button", { name: "Default" }));
   await user.click(screen.getByRole("menuitem", { name: "Save layout as…" }));
   await user.type(screen.getByRole("textbox", { name: "Layout name" }), "Before extension");
@@ -210,8 +209,8 @@ it.each(["2d", "3d"] as const)("reveals a hidden registered %s panel through the
   const user = userEvent.setup();
   const registry = createGamePanelRegistry();
   registry.register({ id: "extension", title: "Extension", icon: null, dimensions: [dimension], defaultRegion: "bottom" });
-  render(<ThemeProvider theme={mockTheme}><Shell dimension={dimension} registry={registry} toolbar={toolbar} status={status}
-    panels={[{ id: "extension", node: <input aria-label="Extension draft" defaultValue="original" /> }]} /></ThemeProvider>);
+  render(<ThemeRoot><Shell dimension={dimension} registry={registry} toolbar={toolbar} status={status}
+    panels={[{ id: "extension", node: <input aria-label="Extension draft" defaultValue="original" /> }]} /></ThemeRoot>);
   const input = screen.getByRole("textbox", { name: "Extension draft" });
   await user.type(input, " changed");
   await user.click(within(screen.getByRole("region", { name: "Game bottom dock panels" })).getByRole("button", { name: "Close Extension" }));
@@ -241,8 +240,8 @@ it("offers only hidden panels registered and available in the current dimension"
   store.getState().registerPanels(registry.getSnapshot());
   for (const panel of registry.getSnapshot()) { store.getState().dispatch({ type: "hide", panelId: panel.id }); }
   removePanel();
-  render(<ThemeProvider theme={mockTheme}><GameEditorShell dimension="2d" registry={registry} layoutStore={store} toolbar={toolbar} status={status}
-    panels={["eligible", "unavailable", "other-dimension", "removed"].map((id) => ({ id, visible: id !== "unavailable", node: <span>{id}</span> }))} /></ThemeProvider>);
+  render(<ThemeRoot><GameEditorShell dimension="2d" registry={registry} layoutStore={store} toolbar={toolbar} status={status}
+    panels={["eligible", "unavailable", "other-dimension", "removed"].map((id) => ({ id, visible: id !== "unavailable", node: <span>{id}</span> }))} /></ThemeRoot>);
   await user.click(screen.getByRole("button", { name: "Default" }));
   expect(screen.getByRole("menuitem", { name: /^eligible/ })).toBeInTheDocument();
   for (const name of ["unavailable", "other-dimension", "removed"]) {
@@ -256,11 +255,11 @@ it("marks each docked panel host with data-dock-panel so 2D viewport shortcuts f
   registry.register({ id: "viewport", title: "Viewport", icon: null, dimensions: ["2d"], defaultRegion: "viewport" });
   registry.register({ id: "inspector", title: "Inspector", icon: null, dimensions: ["2d"], defaultRegion: "right" });
   const viewportShortcut = jest.fn();
-  render(<ThemeProvider theme={mockTheme}><Shell dimension="2d" registry={registry} toolbar={toolbar}
+  render(<ThemeRoot><Shell dimension="2d" registry={registry} toolbar={toolbar}
     status={status} commands={{ "view.resetCamera": { run: viewportShortcut } }} panels={[
       { id: "viewport", keyboardScope: true, node: <button>Editor viewport</button> },
       { id: "inspector", node: <button>Inspector action</button> }
-    ]} /></ThemeProvider>);
+    ]} /></ThemeRoot>);
   const viewport = screen.getByRole("button", { name: "Editor viewport" });
   expect(viewport.closest("[data-dock-panel]")).toHaveAttribute("data-dock-panel", "viewport");
   expect(screen.getByRole("button", { name: "Inspector action" }).closest("[data-dock-panel]"))
@@ -275,13 +274,13 @@ it("marks each docked panel host with data-dock-panel so 2D viewport shortcuts f
 
 it("hands the document bar its slots, play controls included", async () => {
   const user = userEvent.setup();
-  render(<ThemeProvider theme={mockTheme}>
+  render(<ThemeRoot>
     <Shell dimension="2d" toolbar={{ ...toolbar, saveStatus: "unsaved", canUndo: true, onUndo: jest.fn(), onRedo: jest.fn() }}
       status={status} panels={[]}
       documentBar={({ status: saveState, history, view, actions }) => <div role="toolbar" aria-label="document bar">
         {saveState}{history}{view}{actions}
       </div>} />
-  </ThemeProvider>);
+  </ThemeRoot>);
   const bar = screen.getByRole("toolbar", { name: "document bar" });
   expect(bar).toHaveTextContent("Unsaved changes");
   expect(within(bar).getByRole("button", { name: "Undo" })).toBeEnabled();
@@ -299,10 +298,10 @@ it("hands the document bar its slots, play controls included", async () => {
 });
 
 it("bounds the phone panels so the game view keeps its height", () => {
-  render(<ThemeProvider theme={mockTheme}>
+  render(<ThemeRoot>
     <Shell dimension="2d" toolbar={toolbar} status={status} panels={[]}
       mobile={<div data-testid="phone-panels">scene tree and inspector</div>} />
-  </ThemeProvider>);
+  </ThemeRoot>);
   const region = screen.getByTestId("phone-panels").parentElement as HTMLElement;
   expect(region).toHaveClass("game-mobile-panels", "nt-web-game-editor-shell-48c19c-sx-7");
   // Unbounded, the panels took the whole height and the viewport drew 0px tall.

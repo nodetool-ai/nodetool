@@ -1,1 +1,1 @@
-export { InspectorFieldRow } from "@nodetool-ai/ui-mui-compat";
+export { InspectorFieldRow } from "@nodetool-ai/ui";

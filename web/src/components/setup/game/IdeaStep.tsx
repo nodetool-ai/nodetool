@@ -54,7 +54,7 @@ const IdeaStepInternal: React.FC<GameIdeaStepProps> = ({
   readOnly = false
 }) => {
   const { t } = useTranslation();
-  const briefField = useRef<HTMLElement | null>(null);
+  const briefField = useRef<HTMLInputElement | HTMLTextAreaElement | null>(null);
 
   const handleChange = useCallback(
     (value: string) => {

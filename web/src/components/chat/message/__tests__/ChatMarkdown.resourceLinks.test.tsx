@@ -1,9 +1,8 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import "@testing-library/jest-dom";
 import { render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import ChatMarkdown from "../ChatMarkdown";
-import mockTheme from "../../../../__mocks__/themeMock";
 
 const mockUseQuery = jest.fn();
 
@@ -42,9 +41,9 @@ jest.mock("../../../../lib/chat/openResource", () => ({
 
 const renderMarkdown = (content: string) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ChatMarkdown content={content} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 describe("ChatMarkdown resource links", () => {

@@ -2,11 +2,10 @@
  * Running an app renders its release, not the canvas — and falls back to the
  * draft only while nothing is published.
  */
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { ThemeProvider } from "@mui/material/styles";
 
-import mockTheme from "../../../__mocks__/themeMock";
 import type { Data } from "@puckeditor/core";
 
 import type { AppDocument } from "../appData";
@@ -78,14 +77,14 @@ const renderView = (
 ) =>
   render(
     <QueryClientProvider client={new QueryClient()}>
-      <ThemeProvider theme={mockTheme}>
+      <ThemeRoot>
         <ApplicationRunView
           applicationId="app-1"
           instanceId={instanceId}
           previewDraft={previewDraft}
           draftDocument={draftDocument}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     </QueryClientProvider>
   );
 

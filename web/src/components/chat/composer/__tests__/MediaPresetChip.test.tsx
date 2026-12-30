@@ -1,8 +1,7 @@
+import { ThemeRoot } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import React, { useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
-import mockTheme from "../../../../__mocks__/themeMock";
 import { MediaPresetChip } from "../MediaSettingChips";
 import { presetCatalog } from "../../../../lib/presets/catalog";
 
@@ -17,7 +16,7 @@ const Harness: React.FC<{
 }> = ({ initial = [], model = KLING, mode = "video", spy }) => {
   const [value, setValue] = useState<string[]>(initial);
   return (
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <MediaPresetChip
         mode={mode}
         model={model}
@@ -27,7 +26,7 @@ const Harness: React.FC<{
           setValue(ids);
         }}
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 };
 
