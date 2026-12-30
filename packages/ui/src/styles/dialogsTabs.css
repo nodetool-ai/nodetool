@@ -1,0 +1,619 @@
+/* Base UI Dialog, TabGroup, CollapsibleSection, Collapse, and ScrollArea styles.
+ * All rules live in @layer nt.components so @layer nt.editors overrides win
+ * regardless of stylesheet insertion order. */
+
+@layer nt.components {
+  /* ── Dialog ─────────────────────────────────────────────────────────────── */
+
+  .nt-dialog {
+    position: fixed;
+    inset: 0;
+  }
+
+  .nt-dialog__backdrop {
+    position: fixed;
+    inset: 0;
+    background-color: var(--nt-dialog-backdrop-bg, var(--nt-color-action-disabled-bg));
+    backdrop-filter: var(--nt-dialog-backdrop-blur, blur(12px));
+    transition: opacity var(--nt-motion-normal) ease;
+  }
+
+  .nt-dialog__backdrop[data-starting-style],
+  .nt-dialog__backdrop[data-ending-style] {
+    opacity: 0;
+  }
+
+  .nt-dialog__viewport {
+    position: fixed;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: var(--nt-space-xxxl);
+    overflow: hidden;
+  }
+
+  .nt-dialog__viewport--scroll-body {
+    overflow-y: auto;
+    align-items: flex-start;
+  }
+
+  .nt-dialog__viewport--fullscreen {
+    padding: var(--nt-space-none);
+  }
+
+  .nt-dialog__popup {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    max-height: 100%;
+    max-width: 100%;
+    min-width: var(--nt-dialog-min-width, min(400px, calc(100vw - 32px)));
+    background-color: var(--nt-color-surface);
+    color: var(--nt-color-text);
+    border-radius: var(--nt-radius-dialog);
+    border: 1px solid var(--nt-color-divider);
+    backdrop-filter: var(--nt-dialog-backdrop-blur, blur(12px)) saturate(180%);
+    box-shadow: var(--nt-shadow-xl);
+    outline: none;
+    transition:
+      opacity var(--nt-motion-normal) ease,
+      transform var(--nt-motion-normal) ease;
+  }
+
+  .nt-dialog__popup:focus,
+  .nt-dialog__popup:focus-visible {
+    outline: none;
+  }
+
+  .nt-dialog__popup[data-starting-style],
+  .nt-dialog__popup[data-ending-style] {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+
+  .nt-dialog__popup--full-width {
+    width: 100%;
+  }
+
+  .nt-dialog__popup--max-xs {
+    max-width: 444px;
+  }
+
+  .nt-dialog__popup--max-sm {
+    max-width: 600px;
+  }
+
+  .nt-dialog__popup--max-md {
+    max-width: 900px;
+  }
+
+  .nt-dialog__popup--max-lg {
+    max-width: 1200px;
+  }
+
+  .nt-dialog__popup--max-xl {
+    max-width: 1536px;
+  }
+
+  .nt-dialog__popup--max-none {
+    max-width: 100%;
+  }
+
+  .nt-dialog__popup--scroll-body {
+    max-height: none;
+    margin-block: auto;
+  }
+
+  .nt-dialog__popup--fullscreen {
+    width: 100%;
+    height: 100%;
+    max-width: none;
+    max-height: none;
+    min-width: 0;
+    border-radius: 0;
+    border: none;
+    margin: var(--nt-space-none);
+    box-shadow: none;
+  }
+
+  .nt-dialog__title {
+    flex: 0 0 auto;
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-title);
+    font-weight: var(--nt-font-weight-semibold);
+    letter-spacing: -0.01em;
+    text-transform: none;
+    color: var(--nt-color-text);
+    word-spacing: normal;
+    margin: var(--nt-space-none);
+    padding: var(--nt-space-lg) var(--nt-space-xxl);
+    border-bottom: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-dialog__title-heading {
+    margin: var(--nt-space-none);
+    font: inherit;
+    letter-spacing: inherit;
+    color: inherit;
+    min-width: 0;
+  }
+
+  .nt-dialog__content {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-body);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.45;
+    color: var(--nt-color-text);
+    padding: var(--nt-space-xl) var(--nt-space-xxl);
+  }
+
+  .nt-dialog__title + .nt-dialog__content {
+    padding-top: var(--nt-space-xl);
+  }
+
+  .nt-dialog__actions {
+    flex: 0 0 auto;
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: var(--nt-space-md);
+    padding: var(--nt-space-lg) var(--nt-space-xxl);
+  }
+
+  .nt-dialog__popup .dialog-actions {
+    gap: var(--nt-space-md);
+    padding: var(--nt-space-lg) var(--nt-space-xxl);
+  }
+
+  .nt-dialog__popup .dialog-actions > :not(style) ~ :not(style) {
+    margin-left: var(--nt-space-none);
+  }
+
+  .nt-dialog__popup .input-field {
+    padding: var(--nt-space-md);
+    margin-bottom: var(--nt-space-xl);
+    width: 100%;
+  }
+
+  .nt-dialog__popup .input-field input {
+    font-family: var(--nt-font-sans);
+    padding: var(--nt-space-md) var(--nt-space-lg);
+    transition: border-color var(--nt-motion-normal) ease;
+  }
+
+  .nt-dialog__popup .error-message {
+    color: var(--nt-color-primary-contrast);
+    background-color: var(--nt-color-error);
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-label);
+    margin: var(--nt-space-none) var(--nt-space-none) var(--nt-space-xl);
+    padding: var(--nt-space-md) var(--nt-space-xl);
+  }
+
+  .nt-dialog__popup .error-notice {
+    color: var(--nt-color-text);
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-label);
+    margin: var(--nt-space-none) var(--nt-space-none) var(--nt-space-xl);
+    padding: var(--nt-space-md) var(--nt-space-xl);
+  }
+
+  .nt-dialog__popup .notice {
+    background-color: var(--nt-color-warning);
+    color: var(--nt-color-primary-contrast);
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    padding: var(--nt-space-md) var(--nt-space-xl);
+  }
+
+  /* ── TabGroup & TabPanel ────────────────────────────────────────────────── */
+
+  .nt-tabs {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+
+  .nt-tabs--vertical {
+    flex-direction: row;
+  }
+
+  .nt-tabs__list {
+    position: relative;
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+    min-height: 40px;
+    min-width: 0;
+  }
+
+  .nt-tabs__list--scrollable {
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+
+  .nt-tabs__list--scrollable::-webkit-scrollbar {
+    display: none;
+  }
+
+  .nt-tabs__list--centered {
+    justify-content: center;
+  }
+
+  .nt-tabs--small .nt-tabs__list {
+    min-height: var(--nt-control-height-lg);
+    padding-inline: var(--nt-space-xs);
+  }
+
+  .nt-tabs--vertical .nt-tabs__list {
+    flex-direction: column;
+    padding-inline: var(--nt-space-none);
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+
+  .nt-tab {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    min-width: auto;
+    min-height: 40px;
+    padding: var(--nt-space-md) var(--nt-space-xl);
+    margin: var(--nt-space-none);
+    border: none;
+    background: transparent;
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    line-height: 1.35;
+    text-transform: none;
+    color: var(--nt-color-text-secondary);
+    transition:
+      color var(--nt-motion-normal) ease,
+      background-color var(--nt-motion-normal) ease,
+      border-color var(--nt-motion-normal) ease,
+      opacity var(--nt-motion-normal) ease;
+  }
+
+  .nt-tab:hover:not([data-disabled]) {
+    color: var(--nt-color-text);
+  }
+
+  .nt-tab:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .nt-tab--small {
+    min-height: var(--nt-control-height-lg);
+    padding: var(--nt-space-sm) var(--nt-space-md);
+  }
+
+  .nt-tabs--full-width .nt-tab {
+    flex: 1 1 0;
+  }
+
+  .nt-tab__icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    margin-right: var(--nt-space-md);
+    flex-shrink: 0;
+  }
+
+  .nt-tab--small .nt-tab__icon {
+    font-size: var(--nt-font-size-body);
+    margin-right: var(--nt-space-sm);
+  }
+
+  .nt-tab .tab-group-count {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.4;
+    margin-left: var(--nt-space-sm);
+    color: var(--nt-color-text-disabled);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .nt-tab[data-active] {
+    color: var(--nt-tab-accent, var(--nt-color-primary));
+  }
+
+  .nt-tab[data-active] .tab-group-count {
+    color: var(--nt-tab-accent, var(--nt-color-primary));
+  }
+
+  .nt-tab[data-disabled] {
+    color: var(--nt-color-text-disabled);
+    cursor: default;
+    pointer-events: none;
+    opacity: 0.5;
+  }
+
+  .nt-tabs__indicator {
+    position: absolute;
+    bottom: 0;
+    height: 2px;
+    pointer-events: none;
+    background-color: var(--nt-tab-accent, var(--nt-color-primary));
+    transition:
+      left var(--nt-motion-normal) ease,
+      width var(--nt-motion-normal) ease,
+      top var(--nt-motion-normal) ease,
+      height var(--nt-motion-normal) ease;
+  }
+
+  .nt-tabs__indicator--vertical {
+    bottom: auto;
+    right: 0;
+    width: 2px;
+  }
+
+  .nt-tab-panel {
+    padding-block: var(--nt-space-xs);
+  }
+
+  /* ── CollapsibleSection & Collapse ──────────────────────────────────────── */
+
+  .nt-collapsible {
+    display: block;
+  }
+
+  .nt-collapsible__trigger {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-xs);
+    cursor: pointer;
+    padding: var(--nt-space-xs) var(--nt-space-none);
+    user-select: none;
+    transition: opacity var(--nt-motion-fast) ease;
+  }
+
+  .nt-collapsible__trigger--compact {
+    padding: var(--nt-space-micro) var(--nt-space-none);
+  }
+
+  .nt-collapsible__trigger:hover {
+    opacity: 0.8;
+  }
+
+  .nt-collapsible__trigger:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: -2px;
+  }
+
+  .nt-collapsible__title {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-collapsible__icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    font-size: var(--nt-icon-size-lg);
+    transform: rotate(-90deg);
+    transition: transform var(--nt-motion-normal) ease;
+  }
+
+  .nt-collapsible__icon--compact {
+    font-size: var(--nt-icon-size-md);
+  }
+
+  .nt-collapsible__trigger[data-panel-open] .nt-collapsible__icon {
+    transform: rotate(0deg);
+  }
+
+  .nt-collapse {
+    display: block;
+  }
+
+  .nt-collapse__panel {
+    overflow: hidden;
+    height: var(--nt-collapse-height, auto);
+    transition:
+      height var(--nt-collapse-duration, var(--nt-motion-normal)) ease,
+      opacity var(--nt-collapse-duration, var(--nt-motion-normal)) ease;
+  }
+
+  .nt-collapse__panel[data-starting-style],
+  .nt-collapse__panel[data-ending-style] {
+    height: 0;
+    opacity: 0;
+  }
+
+  .nt-collapse__panel[data-closed]:not([data-ending-style]) {
+    height: 0;
+  }
+
+  .nt-collapse__panel--horizontal {
+    height: auto;
+    width: var(--nt-collapse-width, auto);
+    transition:
+      width var(--nt-collapse-duration, var(--nt-motion-normal)) ease,
+      opacity var(--nt-collapse-duration, var(--nt-motion-normal)) ease;
+  }
+
+  .nt-collapse__panel--horizontal[data-starting-style],
+  .nt-collapse__panel--horizontal[data-ending-style] {
+    width: 0;
+    opacity: 0;
+  }
+
+  .nt-collapse__panel--horizontal[data-closed]:not([data-ending-style]) {
+    width: 0;
+  }
+
+  .nt-collapse__content {
+    display: block;
+  }
+
+  /* ── ScrollArea ─────────────────────────────────────────────────────────── */
+
+  .nt-scroll-area {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .nt-scroll-area--full-height {
+    height: 100%;
+  }
+
+  .nt-scroll-area__viewport {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    width: 100%;
+    height: 100%;
+    max-height: inherit;
+    max-width: inherit;
+    overscroll-behavior: contain;
+  }
+
+  .nt-scroll-area__viewport--vertical {
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+
+  .nt-scroll-area__viewport--horizontal {
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  .nt-scroll-area__viewport--both {
+    overflow: auto;
+  }
+
+  .nt-scroll-area__viewport--pad-none {
+    padding: var(--nt-space-none);
+  }
+
+  .nt-scroll-area__viewport--pad-micro {
+    padding: var(--nt-space-micro);
+  }
+
+  .nt-scroll-area__viewport--pad-xs {
+    padding: var(--nt-space-xs);
+  }
+
+  .nt-scroll-area__viewport--pad-sm {
+    padding: var(--nt-space-sm);
+  }
+
+  .nt-scroll-area__viewport--pad-md {
+    padding: var(--nt-space-md);
+  }
+
+  .nt-scroll-area__viewport--pad-lg {
+    padding: var(--nt-space-lg);
+  }
+
+  .nt-scroll-area__viewport--pad-xl {
+    padding: var(--nt-space-xl);
+  }
+
+  .nt-scroll-area__viewport--pad-xxl {
+    padding: var(--nt-space-xxl);
+  }
+
+  .nt-scroll-area__viewport--pad-xxxl {
+    padding: var(--nt-space-xxxl);
+  }
+
+  .nt-scroll-area__viewport--pad-custom {
+    padding: var(--nt-scroll-pad);
+  }
+
+  .nt-scroll-area__scrollbar {
+    position: absolute;
+    display: flex;
+    user-select: none;
+    touch-action: none;
+    padding: var(--nt-space-micro);
+    transition: opacity var(--nt-motion-medium) ease;
+  }
+
+  .nt-scroll-area__scrollbar--vertical {
+    top: 0;
+    right: 0;
+    bottom: 0;
+    width: 10px;
+  }
+
+  .nt-scroll-area__scrollbar--horizontal {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 10px;
+  }
+
+  .nt-scroll-area--thin .nt-scroll-area__scrollbar--vertical {
+    width: 6px;
+  }
+
+  .nt-scroll-area--thin .nt-scroll-area__scrollbar--horizontal {
+    height: 6px;
+  }
+
+  .nt-scroll-area__thumb {
+    flex: 1;
+    border-radius: var(--nt-radius-pill);
+    background-color: var(--nt-color-scroll-thumb);
+    transition: background-color var(--nt-motion-fast) ease;
+  }
+
+  .nt-scroll-area--thin .nt-scroll-area__thumb {
+    border-radius: var(--nt-radius-xs);
+  }
+
+  .nt-scroll-area__thumb:hover {
+    background-color: var(--nt-color-scroll-hover);
+  }
+
+  .nt-scroll-area--auto-hide .nt-scroll-area__scrollbar {
+    opacity: 0;
+  }
+
+  .nt-scroll-area--auto-hide .nt-scroll-area__scrollbar[data-hovering],
+  .nt-scroll-area--auto-hide .nt-scroll-area__scrollbar[data-scrolling] {
+    opacity: 1;
+  }
+
+  .nt-scroll-area__corner {
+    background-color: transparent;
+  }
+
+  /* ── Reduced motion ─────────────────────────────────────────────────────── */
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-dialog__backdrop,
+    .nt-dialog__popup,
+    .nt-dialog__popup .input-field input,
+    .nt-tab,
+    .nt-tabs__indicator,
+    .nt-collapsible__trigger,
+    .nt-collapsible__icon,
+    .nt-collapse__panel,
+    .nt-collapse__panel--horizontal,
+    .nt-scroll-area__scrollbar,
+    .nt-scroll-area__thumb {
+      transition: none;
+    }
+  }
+}

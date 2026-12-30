@@ -1,23 +1,24 @@
-/** @jsxImportSource @emotion/react */
 /**
  * EditorButton
  *
- * A Button primitive for editor/node UI that applies consistent styling
- * via sx and maintains nodrag behavior.
+ * A semantic button primitive for editor/node UI styled via
+ * `@layer nt.components`, maintaining ReactFlow `nodrag` behavior. Falls back
+ * to MUI Button when a caller passes `sx`, an Emotion `css-*` className, or
+ * MUI `classes` so `@layer mui` styles are never shadowed.
  *
  * Accepts semantic props for state-based styling:
  * - `density`: Controls compact vs normal sizing
  * - `loading`: The button's action is waiting on a response
  */
 
-import { memo, type ReactNode, type Ref } from "react";
+import React, { memo, type CSSProperties, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, ButtonProps } from "@mui/material";
+import { Button, type ButtonProps } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
 import { useEditorScope } from "./EditorUiContext.js";
 import { editorClassNames, cn } from "./editorUtils.js";
-
 import { ButtonSpinner } from "../ui_primitives/ButtonSpinner.js";
+import { hasEmotionClassName } from "../ui_primitives/Box.js";
 import {
   BORDER_RADIUS,
   CONTROL,
@@ -25,15 +26,33 @@ import {
   SPACING,
   Tooltip
 } from "../ui_primitives/index.js";
+
+export type EditorButtonTone =
+  | "primary"
+  | "secondary"
+  | "success"
+  | "error"
+  | "info"
+  | "warning"
+  | "inherit";
+
 export interface EditorButtonProps extends Omit<ButtonProps, "size"> {
   /**
    * Density variant
    */
   density?: "compact" | "normal";
   /**
-   * MUI button size. When provided, overrides the density-based height.
+   * Semantic tone alias for `color`.
+   */
+  tone?: EditorButtonTone;
+  /**
+   * Button size. When provided, overrides the density-based height.
    */
   size?: "small" | "medium" | "large";
+  /**
+   * Polymorphic element override (e.g. `"a"` or a router Link).
+   */
+  component?: React.ElementType;
   /**
    * Link target (for use as an anchor element)
    */
@@ -65,24 +84,20 @@ export interface EditorButtonProps extends Omit<ButtonProps, "size"> {
   loading?: boolean;
 }
 
-/**
- * A styled Button for use in node properties and editor UI.
- * Applies editor tokens for consistent styling and maintains nodrag behavior.
- *
- * @example
- * <EditorButton
- *   onClick={handleClick}
- *   density="compact"
- * >
- *   Click me
- * </EditorButton>
- */
-export function EditorButton({
+type EditorButtonCssVars = CSSProperties & {
+  "--nt-editor-btn-contrast"?: string;
+};
+
+function EditorButtonMuiFallback({
   density = "compact",
+  tone,
+  color,
   size,
   href,
   target,
   rel,
+  download,
+  component,
   sx,
   className,
   ref,
@@ -100,8 +115,6 @@ export function EditorButton({
   const theme = useTheme();
   const scope = useEditorScope();
 
-  // A large button is a page-level action (setup flow, error screens), so it
-  // carries body text. Smaller buttons follow the editor scope.
   const fontSize =
     size === "large"
       ? theme.fontSizeNormal
@@ -123,8 +136,13 @@ export function EditorButton({
     <Button
       ref={ref}
       size={size ?? "small"}
+      color={tone ?? color}
       className={cn(editorClassNames.nodrag, className)}
-      {...(href ? { href, target, rel, component: "a" as const } : {})}
+      {...(component
+        ? { component, href, target, rel, download }
+        : href
+          ? { href, target, rel, download, component: "a" as const }
+          : {})}
       sx={[
         {
           fontSize,
@@ -152,17 +170,178 @@ export function EditorButton({
   if (!tooltip) {
     return button;
   }
+  return (
+    <Tooltip title={tooltip} shortcut={showReason ? undefined : shortcut} describeChild>
+      <span
+        className={cn(
+          "nt-editor-button-tooltip-wrap",
+          props.fullWidth && "nt-editor-button-tooltip-wrap--full-width"
+        )}
+      >
+        {button}
+      </span>
+    </Tooltip>
+  );
+}
+
+/**
+ * A styled Button for use in node properties and editor UI.
+ * Applies editor tokens for consistent styling and maintains nodrag behavior.
+ *
+ * @example
+ * <EditorButton
+ *   onClick={handleClick}
+ *   density="compact"
+ * >
+ *   Click me
+ * </EditorButton>
+ */
+export function EditorButton(allProps: EditorButtonProps) {
+  const {
+    density = "compact",
+    tone,
+    color,
+    variant = "text",
+    size,
+    href,
+    target,
+    rel,
+    download,
+    component,
+    sx,
+    className,
+    style,
+    ref,
+    tooltip: tooltipProp,
+    shortcut,
+    disabledReason,
+    loading = false,
+    startIcon,
+    endIcon,
+    disabled,
+    fullWidth = false,
+    type,
+    children,
+    classes,
+    // MUI Button / ButtonBase props stripped on semantic fast path
+    disableElevation: _disableElevation,
+    disableFocusRipple: _disableFocusRipple,
+    disableRipple: _disableRipple,
+    disableTouchRipple: _disableTouchRipple,
+    centerRipple: _centerRipple,
+    focusRipple: _focusRipple,
+    TouchRippleProps: _touchRippleProps,
+    touchRippleRef: _touchRippleRef,
+    focusVisibleClassName: _focusVisibleClassName,
+    action: _action,
+    LinkComponent: _linkComponent,
+    onFocusVisible: _onFocusVisible,
+    loadingIndicator: _loadingIndicator,
+    loadingPosition: _loadingPosition,
+    ...rest
+  } = allProps;
+
+  const { t } = useTranslation();
+  const scope = useEditorScope();
+
+  const needsMuiFallback =
+    sx !== undefined ||
+    hasEmotionClassName(className) ||
+    classes !== undefined;
+
+  if (needsMuiFallback) {
+    return <EditorButtonMuiFallback {...allProps} />;
+  }
+
+  const showReason = Boolean(disabled && !loading && disabledReason);
+  const tooltip = showReason ? disabledReason : tooltipProp;
+  const resolvedColor: EditorButtonTone = tone ?? color ?? "primary";
+  const isDisabled = Boolean(disabled || loading);
+  const resolvedStartIcon = loading ? (
+    <ButtonSpinner size={size ?? "small"} />
+  ) : (
+    startIcon
+  );
+  const ariaLabel =
+    rest["aria-label"] ??
+    (!children ? t("i18n-next60.editorUi.button.editorButton") : undefined);
+
+  const Component: React.ElementType = component ?? (href ? "a" : "button");
+  const isNativeButton = Component === "button";
+
+  const dynamicVars: EditorButtonCssVars = {};
+  if (
+    variant === "contained" &&
+    resolvedColor !== "primary" &&
+    resolvedColor !== "inherit"
+  ) {
+    dynamicVars["--nt-editor-btn-contrast"] =
+      `var(--palette-${resolvedColor}-contrastText, var(--nt-color-primary-contrast))`;
+  }
+  const mergedStyle =
+    Object.keys(dynamicVars).length > 0
+      ? { ...dynamicVars, ...style }
+      : style;
+
+  const elementProps: Record<string, unknown> = {
+    ref,
+    className: cn(
+      "nt-editor-button",
+      `nt-editor-button--${variant}`,
+      `nt-editor-button--color-${resolvedColor}`,
+      density === "normal" && "nt-editor-button--density-normal",
+      scope === "inspector" && "nt-editor-button--scope-inspector",
+      size && `nt-editor-button--size-${size}`,
+      fullWidth && "nt-editor-button--full-width",
+      isDisabled && "nt-editor-button--disabled",
+      editorClassNames.nodrag,
+      className
+    ),
+    style: mergedStyle,
+    "aria-busy": loading || undefined,
+    "aria-label": ariaLabel,
+    ...rest
+  };
+
+  if (isNativeButton) {
+    elementProps.type = type ?? "button";
+    elementProps.disabled = isDisabled;
+  } else {
+    if (href !== undefined) elementProps.href = href;
+    if (target !== undefined) elementProps.target = target;
+    if (rel !== undefined) elementProps.rel = rel;
+    if (download !== undefined) elementProps.download = download;
+    if (isDisabled) {
+      elementProps["aria-disabled"] = "true";
+      elementProps.tabIndex = -1;
+    }
+  }
+
+  const button = React.createElement(
+    Component,
+    elementProps,
+    resolvedStartIcon ? (
+      <span className="nt-editor-button-start-icon">{resolvedStartIcon}</span>
+    ) : null,
+    children,
+    endIcon ? (
+      <span className="nt-editor-button-end-icon">{endIcon}</span>
+    ) : null
+  );
+
+  if (!tooltip) {
+    return button;
+  }
   // The wrapper stays mounted whether or not the button is disabled: a
   // disabled button fires no hover events, and swapping the wrapper in and
   // out would remount the button and drop its focus.
   return (
     <Tooltip title={tooltip} shortcut={showReason ? undefined : shortcut} describeChild>
       <span
-        style={
-          props.fullWidth
-            ? { display: "flex", width: "100%" }
-            : { display: "inline-flex" }
-        }
+        className={cn(
+          "nt-editor-button-tooltip-wrap",
+          fullWidth && "nt-editor-button-tooltip-wrap--full-width"
+        )}
       >
         {button}
       </span>

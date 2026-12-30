@@ -1,5 +1,5 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { ContextMenu } from "../ContextMenu";
 import { MENU_MIN_WIDTH } from "../menuStyles";
 import { ThemeProvider } from "@mui/material/styles";
@@ -8,6 +8,12 @@ import { MenuItem } from "@mui/material";
 import { asElement } from "../../../test-utils/doubles";
 
 describe("ContextMenu", () => {
+  afterEach(async () => {
+    cleanup();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  });
   const renderWithTheme = (component: React.ReactElement) => {
     return render(
       <ThemeProvider theme={mockTheme}>{component}</ThemeProvider>
@@ -50,11 +56,10 @@ describe("ContextMenu", () => {
         <MenuItem>Item</MenuItem>
       </ContextMenu>
     );
-    const backdrop = document.querySelector(".MuiBackdrop-root");
-    if (backdrop) {
-      asElement(backdrop).click();
-      expect(handleClose).toHaveBeenCalled();
-    }
+    const backdrop = document.querySelector(".nt-menu-backdrop");
+    expect(backdrop).not.toBeNull();
+    asElement(backdrop).click();
+    expect(handleClose).toHaveBeenCalled();
   });
 
   it("gives the menu the default minimum width", () => {
@@ -63,7 +68,7 @@ describe("ContextMenu", () => {
         <MenuItem>Item</MenuItem>
       </ContextMenu>
     );
-    const paper = document.querySelector(".MuiMenu-paper");
+    const paper = document.querySelector(".nt-menu-popup");
     expect(paper).not.toBeNull();
     expect(getComputedStyle(asElement(paper)).minWidth).toBe(`${MENU_MIN_WIDTH}px`);
   });

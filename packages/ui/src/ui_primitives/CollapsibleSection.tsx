@@ -1,17 +1,24 @@
 /**
  * CollapsibleSection Component
  *
- * A section that can be expanded/collapsed with animation.
- * Wraps MUI Collapse with a toggle header pattern.
+ * An expandable/collapsible content area built on `@base-ui/react/collapsible`
+ * with a toggle header pattern, keyboard activation, smooth height animation,
+ * and `prefers-reduced-motion: reduce` support.
  */
 
-import React, { memo, useState, useCallback } from "react";
-import { Box, BoxProps, Collapse } from "@mui/material";
-import { useTheme } from "@mui/material/styles";
+import React, { forwardRef, memo, useCallback } from "react";
+import { Collapsible as BaseCollapsible } from "@base-ui/react/collapsible";
+import { Box as MuiBox, type BoxProps } from "@mui/material";
 import { ExpandMoreIcon } from "../icons.js";
-import { MOTION } from "./tokens.js";
+import {
+  type CssVarStyle,
+  hasEmotionClassName,
+  hasMuiSystemProps,
+  joinClassNames
+} from "./Box.js";
 
-export interface CollapsibleSectionProps extends Omit<BoxProps, "title" | "onToggle"> {
+export interface CollapsibleSectionProps
+  extends Omit<BoxProps, "title" | "onToggle"> {
   /** Section title or header content */
   title: React.ReactNode;
   /** Controlled open state (omit for uncontrolled) */
@@ -20,6 +27,8 @@ export interface CollapsibleSectionProps extends Omit<BoxProps, "title" | "onTog
   defaultOpen?: boolean;
   /** Callback when open state changes */
   onToggle?: (open: boolean) => void;
+  /** Alias for `onToggle` matching Base UI Collapsible convention */
+  onOpenChange?: (open: boolean) => void;
   /** Animation duration in ms */
   timeout?: number;
   /** Hide the expand/collapse icon */
@@ -32,9 +41,9 @@ export interface CollapsibleSectionProps extends Omit<BoxProps, "title" | "onTog
    */
   iconPosition?: "start" | "end";
   /**
-   * Unmount children while collapsed instead of keeping them in the DOM
-   * (forwarded to MUI `Collapse`). Defaults to false so existing consumers
-   * that rely on folded content staying mounted are unaffected.
+   * Unmount children while collapsed instead of keeping them in the DOM.
+   * Defaults to false so existing consumers that rely on folded content
+   * staying mounted are unaffected.
    */
   unmountOnExit?: boolean;
 }
@@ -45,101 +54,121 @@ export interface CollapsibleSectionProps extends Omit<BoxProps, "title" | "onTog
  * @example
  * // Uncontrolled (manages its own state)
  * <CollapsibleSection title="Advanced Settings" defaultOpen={false}>
- *   <TextField label="API Key" />
+ *   <TextInput label="API Key" />
  * </CollapsibleSection>
  *
  * @example
  * // Controlled
  * <CollapsibleSection title="Details" open={isOpen} onToggle={setIsOpen}>
- *   <Typography>Detail content</Typography>
+ *   <Text>Detail content</Text>
  * </CollapsibleSection>
  *
  * @example
  * // Compact with custom title
  * <CollapsibleSection
- *   title={<Typography variant="subtitle2">I/O Info</Typography>}
+ *   title={<SectionHeader title="I/O Info" size="small" />}
  *   compact
  *   defaultOpen
  * >
  *   {children}
  * </CollapsibleSection>
  */
-const CollapsibleSectionInternal: React.FC<CollapsibleSectionProps> = ({
-  title,
-  open: controlledOpen,
-  defaultOpen = true,
-  onToggle,
-  timeout = 200,
-  hideIcon = false,
-  compact = false,
-  iconPosition = "start",
-  unmountOnExit = false,
-  sx,
-  children,
-  ...props
-}) => {
-  const theme = useTheme();
-  const [internalOpen, setInternalOpen] = useState(defaultOpen);
-  const isControlled = controlledOpen !== undefined;
-  const isOpen = isControlled ? controlledOpen : internalOpen;
+const CollapsibleSectionInternal = forwardRef<
+  HTMLDivElement,
+  CollapsibleSectionProps
+>(
+  (
+    {
+      title,
+      open: controlledOpen,
+      defaultOpen = true,
+      onToggle,
+      onOpenChange,
+      timeout = 200,
+      hideIcon = false,
+      compact = false,
+      iconPosition = "start",
+      unmountOnExit = false,
+      className,
+      style,
+      sx,
+      children,
+      component: _component,
+      ...rest
+    },
+    ref
+  ) => {
+    const handleOpenChange = useCallback(
+      (nextOpen: boolean) => {
+        onToggle?.(nextOpen);
+        onOpenChange?.(nextOpen);
+      },
+      [onToggle, onOpenChange]
+    );
 
-  const handleToggle = useCallback(() => {
-    const next = !isOpen;
-    if (!isControlled) {
-      setInternalOpen(next);
-    }
-    onToggle?.(next);
-  }, [isOpen, isControlled, onToggle]);
+    const panelStyle: CssVarStyle = {
+      "--nt-collapse-height": "var(--collapsible-panel-height)",
+      "--nt-collapse-width": "var(--collapsible-panel-width)",
+      "--nt-collapse-duration": `${timeout}ms`
+    };
 
-  const icon = (
-    <ExpandMoreIcon
-      tone="muted"
-      style={{
-        fontSize: compact ? 18 : 22,
-        transition: MOTION.transform,
-        transform: isOpen ? "rotate(0deg)" : "rotate(-90deg)"
-      }}
-    />
-  );
-
-  return (
-    <Box sx={sx} {...props}>
-      <Box
-        onClick={handleToggle}
-        role="button"
-        tabIndex={0}
-        aria-expanded={isOpen}
-        onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") {
-            e.preventDefault();
-            handleToggle();
-          }
-        }}
-        sx={{
-          display: "flex",
-          alignItems: "center",
-          gap: theme.spacing(1),
-          cursor: "pointer",
-          padding: compact ? theme.spacing(0.5, 0) : theme.spacing(1, 0),
-          userSelect: "none",
-          "&:hover": {
-            opacity: 0.8
-          },
-          "&:focus-visible": {
-            outline: `2px solid ${theme.vars.palette.primary.main}`,
-            outlineOffset: "-2px"
-          }
-        }}
+    const icon = (
+      <span
+        className={joinClassNames(
+          "nt-collapsible__icon",
+          compact && "nt-collapsible__icon--compact"
+        )}
+        aria-hidden="true"
       >
-        {!hideIcon && iconPosition === "start" && icon}
-        <Box sx={{ flex: 1 }}>{title}</Box>
-        {!hideIcon && iconPosition === "end" && icon}
-      </Box>
-      <Collapse in={isOpen} timeout={timeout} unmountOnExit={unmountOnExit}>
-        {children}
-      </Collapse>
-    </Box>
-  );
-};
+        <ExpandMoreIcon tone="muted" size="inherit" />
+      </span>
+    );
+
+    const needsMuiRoot =
+      sx !== undefined ||
+      hasEmotionClassName(className) ||
+      hasMuiSystemProps(rest as Record<string, unknown>);
+
+    return (
+      <BaseCollapsible.Root
+        ref={ref}
+        open={controlledOpen}
+        defaultOpen={defaultOpen}
+        onOpenChange={handleOpenChange}
+        className={joinClassNames(
+          "nt-collapsible",
+          compact && "nt-collapsible--compact",
+          className
+        )}
+        style={style}
+        render={needsMuiRoot ? <MuiBox sx={sx} /> : undefined}
+        {...rest}
+      >
+        {/* Non-native trigger div avoids nested <button> when title embeds action buttons (e.g. InspectorSectionTitle). */}
+        <BaseCollapsible.Trigger
+          nativeButton={false}
+          render={<div />}
+          className={joinClassNames(
+            "nt-collapsible__trigger",
+            compact && "nt-collapsible__trigger--compact"
+          )}
+        >
+          {!hideIcon && iconPosition === "start" && icon}
+          <span className="nt-collapsible__title">{title}</span>
+          {!hideIcon && iconPosition === "end" && icon}
+        </BaseCollapsible.Trigger>
+        <BaseCollapsible.Panel
+          keepMounted={!unmountOnExit}
+          className="nt-collapse__panel nt-collapsible__panel"
+          style={panelStyle}
+        >
+          <div className="nt-collapse__content">{children}</div>
+        </BaseCollapsible.Panel>
+      </BaseCollapsible.Root>
+    );
+  }
+);
+
+CollapsibleSectionInternal.displayName = "CollapsibleSection";
 
 export const CollapsibleSection = memo(CollapsibleSectionInternal);

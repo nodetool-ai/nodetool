@@ -1,19 +1,29 @@
 /**
  * Popover Component
  *
- * A semantic wrapper around MUI Popover with simplified positioning. Its
- * paper is the menu surface (`menuPaperStyles`), so a popover and a menu
- * look the same. Callers set size and overflow only.
+ * Built on `@base-ui/react/popover`, wired into `OverlayStackProvider` and
+ * `PortalContainerProvider`. Shares the menu surface look (`overlaysPop.css`)
+ * and consumes outside pointer presses via a full-viewport backdrop so
+ * dismissing a popover over canvas/timeline/sketch surfaces never triggers
+ * underlying interactions.
  */
 
-import React, { memo } from "react";
-import MuiPopover, {
-  PopoverProps as MuiPopoverProps
-} from "@mui/material/Popover";
-import { useTheme } from "@mui/material/styles";
-import { SxProps, Theme } from "@mui/material";
-import { menuPaperStyles } from "./menuStyles.js";
-import { sxEntries } from "./tokens.js";
+import React, {
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties
+} from "react";
+import { Popover as BasePopover } from "@base-ui/react/popover";
+import { Box as MuiBox } from "@mui/material";
+import type { PopoverProps as MuiPopoverProps } from "@mui/material/Popover";
+import type { SxProps, Theme } from "@mui/material/styles";
+import { hasEmotionClassName, joinClassNames } from "./Box.js";
+import { BORDER_RADIUS, SHADOW, sxEntries } from "./tokens.js";
 import { useOverlayRegistration } from "../OverlayStack.js";
 import { usePortalContainerTarget } from "../PortalContainerContext.js";
 import { OverlayLayerProvider, useOverlayLayer } from "./OverlayLayer.js";
@@ -41,162 +51,565 @@ export interface PopoverProps extends MuiPopoverProps {
   paperSx?: SxProps<Theme>;
 }
 
-const PLACEMENT_MAP = {
-  "bottom-left": {
-    anchorOrigin: { vertical: "bottom", horizontal: "left" },
-    transformOrigin: { vertical: "top", horizontal: "left" }
-  },
-  "bottom-right": {
-    anchorOrigin: { vertical: "bottom", horizontal: "right" },
-    transformOrigin: { vertical: "top", horizontal: "right" }
-  },
-  "bottom-center": {
-    anchorOrigin: { vertical: "bottom", horizontal: "center" },
-    transformOrigin: { vertical: "top", horizontal: "center" }
-  },
-  "top-left": {
-    anchorOrigin: { vertical: "top", horizontal: "left" },
-    transformOrigin: { vertical: "bottom", horizontal: "left" }
-  },
-  "top-right": {
-    anchorOrigin: { vertical: "top", horizontal: "right" },
-    transformOrigin: { vertical: "bottom", horizontal: "right" }
-  },
-  "top-center": {
-    anchorOrigin: { vertical: "top", horizontal: "center" },
-    transformOrigin: { vertical: "bottom", horizontal: "center" }
+export type BaseOverlaySide = "top" | "bottom" | "left" | "right";
+export type BaseOverlayAlign = "start" | "center" | "end";
+
+export interface VirtualPointAnchor {
+  getBoundingClientRect(): DOMRect;
+  contextElement?: Element;
+}
+
+export function createPointVirtualAnchor(
+  left: number,
+  top: number
+): VirtualPointAnchor {
+  return {
+    contextElement: typeof document !== "undefined" ? document.body : undefined,
+    getBoundingClientRect: () =>
+      ({
+        x: left,
+        y: top,
+        top,
+        left,
+        bottom: top,
+        right: left,
+        width: 0,
+        height: 0,
+        toJSON: () => ({})
+      }) as DOMRect
+  };
+}
+
+function mapHorizontalAlign(
+  horizontal?: "left" | "center" | "right" | number
+): BaseOverlayAlign {
+  if (horizontal === "right") {
+    return "end";
   }
-} satisfies Record<
-  PopoverPlacement,
-  {
-    anchorOrigin: MuiPopoverProps["anchorOrigin"];
-    transformOrigin: MuiPopoverProps["transformOrigin"];
+  if (horizontal === "center") {
+    return "center";
   }
->;
+  return "start";
+}
+
+function mapVerticalAlign(
+  vertical?: "top" | "center" | "bottom" | number
+): BaseOverlayAlign {
+  if (vertical === "bottom") {
+    return "end";
+  }
+  if (vertical === "center") {
+    return "center";
+  }
+  return "start";
+}
+
+export function resolveOverlaySideAlign(
+  placement: PopoverPlacement | undefined,
+  anchorOrigin?: MuiPopoverProps["anchorOrigin"],
+  transformOrigin?: MuiPopoverProps["transformOrigin"],
+  isPointAnchor = false
+): { side: BaseOverlaySide; align: BaseOverlayAlign } {
+  if (anchorOrigin || transformOrigin) {
+    if (isPointAnchor) {
+      const side: BaseOverlaySide =
+        transformOrigin?.vertical === "bottom" ? "top" : "bottom";
+      const align = mapHorizontalAlign(transformOrigin?.horizontal);
+      return { side, align };
+    }
+    if (
+      anchorOrigin?.horizontal === "right" &&
+      transformOrigin?.horizontal === "left"
+    ) {
+      return {
+        side: "right",
+        align: mapVerticalAlign(
+          transformOrigin?.vertical ?? anchorOrigin?.vertical
+        )
+      };
+    }
+    if (
+      anchorOrigin?.horizontal === "left" &&
+      transformOrigin?.horizontal === "right"
+    ) {
+      return {
+        side: "left",
+        align: mapVerticalAlign(
+          transformOrigin?.vertical ?? anchorOrigin?.vertical
+        )
+      };
+    }
+    if (
+      anchorOrigin?.vertical === "top" &&
+      transformOrigin?.vertical === "bottom"
+    ) {
+      return {
+        side: "top",
+        align: mapHorizontalAlign(
+          transformOrigin?.horizontal ?? anchorOrigin?.horizontal
+        )
+      };
+    }
+    if (
+      anchorOrigin?.vertical === "bottom" &&
+      transformOrigin?.vertical === "bottom"
+    ) {
+      return {
+        side: "top",
+        align: mapHorizontalAlign(
+          transformOrigin?.horizontal ?? anchorOrigin?.horizontal
+        )
+      };
+    }
+    return {
+      side: "bottom",
+      align: mapHorizontalAlign(
+        transformOrigin?.horizontal ?? anchorOrigin?.horizontal
+      )
+    };
+  }
+
+  switch (placement) {
+    case "bottom-right":
+      return { side: "bottom", align: "end" };
+    case "bottom-center":
+      return { side: "bottom", align: "center" };
+    case "top-left":
+      return { side: "top", align: "start" };
+    case "top-right":
+      return { side: "top", align: "end" };
+    case "top-center":
+      return { side: "top", align: "center" };
+    case "bottom-left":
+    default:
+      return { side: "bottom", align: "start" };
+  }
+}
+
+export function resolveAnchorElement(
+  anchorEl: MuiPopoverProps["anchorEl"]
+): Element | VirtualPointAnchor | null {
+  if (!anchorEl) {
+    return null;
+  }
+  if (typeof anchorEl === "function") {
+    return anchorEl();
+  }
+  if (typeof Element !== "undefined" && anchorEl instanceof Element) {
+    return anchorEl;
+  }
+  if (
+    typeof anchorEl === "object" &&
+    "getBoundingClientRect" in anchorEl &&
+    typeof anchorEl.getBoundingClientRect === "function"
+  ) {
+    return anchorEl as VirtualPointAnchor;
+  }
+  return null;
+}
+
+export function useResolvedOverlayPortalContainer(
+  callerContainer: unknown
+): HTMLElement | undefined {
+  const contextTarget = usePortalContainerTarget();
+  const raw = callerContainer ?? contextTarget;
+
+  const resolveRaw = useCallback((): HTMLElement | null => {
+    if (typeof raw === "function") {
+      return (raw as () => HTMLElement | null)();
+    }
+    if (raw && typeof raw === "object" && "current" in raw) {
+      return (raw as React.RefObject<HTMLElement | null>).current;
+    }
+    return (raw as HTMLElement | null | undefined) ?? null;
+  }, [raw]);
+
+  const resolved = resolveRaw();
+  const [deferred, setDeferred] = useState<HTMLElement | null>(null);
+
+  useLayoutEffect(() => {
+    if (typeof raw !== "function") {
+      setDeferred(null);
+      return;
+    }
+    const next = resolveRaw();
+    setDeferred((prev) => (prev === next ? prev : next));
+  }, [raw, resolveRaw]);
+
+  const target = resolved ?? deferred;
+  if (target) {
+    return target;
+  }
+  return typeof document !== "undefined" ? document.body : undefined;
+}
+
+export const MENU_PAPER_FALLBACK_SX: SxProps<Theme> = (theme) => {
+  const varsPalette = (
+    theme as Theme & {
+      vars?: { palette?: Theme["palette"] & { Paper?: { overlay?: string } } };
+    }
+  )?.vars?.palette;
+  const palette = varsPalette ?? theme?.palette;
+  return {
+    backgroundColor:
+      varsPalette?.Paper?.overlay ?? "var(--nt-color-surface-overlay)",
+    backgroundImage: "none",
+    border: `1px solid ${palette?.divider ?? "var(--nt-color-divider)"}`,
+    borderRadius: BORDER_RADIUS.lg,
+    boxShadow: theme?.palette ? SHADOW(theme).lg : "var(--nt-shadow-lg)",
+    color: palette?.text?.primary ?? "var(--nt-color-text)",
+    outline: "none",
+    "&:focus, &:focus-visible": {
+      outline: "none"
+    }
+  };
+};
+
+interface GenericSlotObject extends Record<string, unknown> {
+  className?: string;
+  style?: CSSProperties;
+  sx?: SxProps<Theme>;
+  onKeyDown?: (event: React.KeyboardEvent<HTMLDivElement>) => void;
+  onExited?: (node: HTMLElement) => void;
+}
+
+function asSlotObject(slot: unknown): GenericSlotObject | undefined {
+  return typeof slot === "object" && slot !== null
+    ? (slot as GenericSlotObject)
+    : undefined;
+}
+
+function omitSlotStyleKeys(
+  slot: GenericSlotObject | undefined
+): Record<string, unknown> {
+  if (!slot) {
+    return {};
+  }
+  const {
+    className: _c,
+    style: _s,
+    sx: _sx,
+    onKeyDown: _kd,
+    elevation: _e,
+    square: _sq,
+    variant: _v,
+    ...rest
+  } = slot;
+  return rest;
+}
 
 /**
- * Popover - Simplified popover with semantic positioning
- *
- * @example
- * // Basic usage
- * <Popover open={open} anchorEl={anchorEl} onClose={handleClose}>
- *   <Box sx={{ p: 2 }}>Content here</Box>
- * </Popover>
- *
- * @example
- * // With placement and size constraints
- * <Popover
- *   open={open}
- *   anchorEl={anchorEl}
- *   onClose={handleClose}
- *   placement="bottom-right"
- *   maxWidth={320}
- *   maxHeight="70vh"
- * >
- *   <ThreadList />
- * </Popover>
+ * Popover - Simplified popover built on Base UI with semantic positioning.
  */
 const PopoverInternal: React.FC<PopoverProps> = ({
+  open,
+  anchorEl,
+  anchorPosition,
+  anchorReference = "anchorEl",
   placement = "bottom-left",
   maxWidth,
   maxHeight,
   paperSx,
   slotProps,
+  PaperProps,
+  BackdropProps,
   anchorOrigin,
   transformOrigin,
+  onClose,
   onKeyDown,
+  onClick,
+  onContextMenu,
+  container,
+  disablePortal = false,
+  disableAutoFocus = false,
+  disableEscapeKeyDown = false,
+  disableRestoreFocus = false,
+  hideBackdrop = false,
+  keepMounted = false,
+  marginThreshold = 8,
+  className,
   style,
-  children,
-  ...props
+  id,
+  children
 }) => {
-  const theme = useTheme();
-  const placed = PLACEMENT_MAP[placement];
-  // Sit one layer above an enclosing overlay so its backdrop cannot swallow
-  // clicks meant for this one. Inline, because the theme pins the `MuiPopover`
-  // root z-index through a class this has to beat.
   const parentLayer = useOverlayLayer();
-  const portalContainer = usePortalContainerTarget();
+  const inlinePortalRef = useRef<HTMLSpanElement | null>(null);
+  const portalContainer = useResolvedOverlayPortalContainer(container);
   const overlay = useOverlayRegistration({
-    open: props.open,
+    open,
     kind: "popover",
-    dismissOnEscape: !props.disableEscapeKeyDown && Boolean(props.onClose),
-    onDismiss: props.onClose
-      ? () => props.onClose?.({}, "escapeKeyDown")
-      : undefined
+    dismissOnEscape: !disableEscapeKeyDown && Boolean(onClose),
+    onDismiss: onClose ? () => onClose({}, "escapeKeyDown") : undefined
   });
+
   const fallbackZIndex =
-    parentLayer === undefined ? theme.zIndex.popover2 : parentLayer + 1;
+    parentLayer === undefined ? 99990 : parentLayer + 1;
   const zIndex = overlay.zIndex ?? fallbackZIndex;
-  const rootSlot = slotProps?.root;
-  const rootSlotObject =
-    typeof rootSlot === "object" && rootSlot !== null ? rootSlot : undefined;
-  const transitionSlot = slotProps?.transition;
-  const transitionSlotObject =
-    typeof transitionSlot === "object" && transitionSlot !== null
-      ? transitionSlot
-      : undefined;
 
-  // Preserve any sx the caller passed on the paper slot instead of clobbering
-  // it. Compose as an array (MUI flattens these) so the primitive's defaults
-  // sit underneath both the caller's slot sx and the `paperSx` convenience prop.
-  const paperSlot = slotProps?.paper;
-  // Only an object slot has props worth carrying; a function or callback slot
-  // has nothing to spread.
-  const paperSlotObject = typeof paperSlot === "object" ? paperSlot : undefined;
-  // `isObjectLike` would narrow to `Record<string, unknown>` and take `sx` down
-  // to `unknown` with it; the inline check keeps the slot's own type.
-  const callerPaperSx =
-    paperSlot && typeof paperSlot === "object" && "sx" in paperSlot
-      ? paperSlot.sx
-      : undefined;
+  // Track previously focused element so focus restores cleanly even when
+  // Popover is opened programmatically via `anchorEl` / `anchorPosition`.
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const wasOpenRef = useRef(false);
+  useLayoutEffect(() => {
+    if (open && !wasOpenRef.current) {
+      const active =
+        typeof document !== "undefined" ? document.activeElement : null;
+      previousFocusRef.current =
+        active instanceof HTMLElement && active !== document.body
+          ? active
+          : null;
+    }
+    wasOpenRef.current = open;
+  }, [open]);
 
-  return (
-    <MuiPopover
-      // Explicit origins win; otherwise derive from `placement`. This keeps the
-      // primitive a drop-in for raw MUI Popover usages that position manually.
-      anchorOrigin={anchorOrigin ?? placed.anchorOrigin}
-      transformOrigin={transformOrigin ?? placed.transformOrigin}
-      slotProps={{
-        ...slotProps,
-        root: {
-          ...rootSlotObject,
-          style: { ...style, ...rootSlotObject?.style, zIndex },
-          onKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => {
-            onKeyDown?.(event);
-            rootSlotObject?.onKeyDown?.(event);
-            overlay.onKeyDown(event);
-          }
-        },
-        transition: {
-          ...transitionSlotObject,
-          onExited: (node: HTMLElement) => {
-            transitionSlotObject?.onExited?.(node);
-            overlay.onExited();
-          }
-        },
-        paper: {
-          ...paperSlotObject,
-          sx: [
-            menuPaperStyles(theme),
-            {
-              maxWidth,
-              maxHeight,
-              overflow: maxHeight ? "auto" : undefined
-            },
-            ...sxEntries(callerPaperSx),
-            ...sxEntries(paperSx)
-          ]
+  const dismissedThisGestureRef = useRef(false);
+  useEffect(() => {
+    if (open) {
+      dismissedThisGestureRef.current = false;
+    }
+  }, [open]);
+
+  const isPointAnchor =
+    anchorReference === "anchorPosition" && anchorPosition != null;
+  const isDetached = anchorReference === "none";
+
+  const pointAnchor = useMemo(
+    () =>
+      isPointAnchor
+        ? createPointVirtualAnchor(anchorPosition.left, anchorPosition.top)
+        : null,
+    [isPointAnchor, anchorPosition?.left, anchorPosition?.top]
+  );
+
+  const resolvedElAnchor = isPointAnchor
+    ? pointAnchor
+    : isDetached
+      ? null
+      : resolveAnchorElement(anchorEl);
+
+  const { side, align } = resolveOverlaySideAlign(
+    placement,
+    anchorOrigin,
+    transformOrigin,
+    isPointAnchor
+  );
+
+  const rootSlotObject = asSlotObject(slotProps?.root);
+  const transitionSlotObject = asSlotObject(slotProps?.transition);
+  const paperSlotObject =
+    asSlotObject(slotProps?.paper) ?? asSlotObject(PaperProps);
+  const backdropSlotObject =
+    asSlotObject(slotProps?.backdrop) ?? asSlotObject(BackdropProps);
+  const callerPaperSx = paperSlotObject?.sx;
+
+  const handleOpenChange = useCallback(
+    (
+      nextOpen: boolean,
+      eventDetails: BasePopover.Root.ChangeEventDetails
+    ) => {
+      if (nextOpen) {
+        return;
+      }
+      const reason = eventDetails.reason;
+      if (reason === "escape-key") {
+        if (disableEscapeKeyDown) {
+          eventDetails.cancel();
+          return;
+        }
+        if (overlay.managed) {
+          eventDetails.cancel();
+          eventDetails.allowPropagation();
+          return;
+        }
+        onClose?.(eventDetails.event ?? {}, "escapeKeyDown");
+        return;
+      }
+      if (reason === "outside-press") {
+        dismissedThisGestureRef.current = true;
+        onClose?.(eventDetails.event ?? {}, "backdropClick");
+        return;
+      }
+      if (reason === "focus-out") {
+        // Keep popover open on Tab/blur matching MUI Popover semantics;
+        // explicit backdrop click or Escape dismisses it.
+        eventDetails.cancel();
+        return;
+      }
+      onClose?.(eventDetails.event ?? {}, "backdropClick");
+    },
+    [disableEscapeKeyDown, onClose, overlay.managed]
+  );
+
+  const handleOpenChangeComplete = useCallback(
+    (nextOpen: boolean) => {
+      if (!nextOpen) {
+        overlay.onExited();
+        if (transitionSlotObject?.onExited && typeof document !== "undefined") {
+          transitionSlotObject.onExited(document.body);
+        }
+      }
+    },
+    [overlay, transitionSlotObject]
+  );
+
+  const handleRootKeyDown = useCallback(
+    (event: React.KeyboardEvent<HTMLDivElement>) => {
+      onKeyDown?.(event);
+      rootSlotObject?.onKeyDown?.(event);
+      overlay.onKeyDown(event);
+    },
+    [onKeyDown, rootSlotObject, overlay]
+  );
+
+  const handleFinalFocus = useCallback((): HTMLElement | boolean => {
+    if (disableRestoreFocus) {
+      return false;
+    }
+    if (
+      resolvedElAnchor instanceof HTMLElement &&
+      resolvedElAnchor !== document.body &&
+      resolvedElAnchor.isConnected
+    ) {
+      return resolvedElAnchor;
+    }
+    if (
+      previousFocusRef.current &&
+      previousFocusRef.current.isConnected
+    ) {
+      return previousFocusRef.current;
+    }
+    return true;
+  }, [disableRestoreFocus, resolvedElAnchor]);
+
+  const needsPaperMuiFallback =
+    paperSx !== undefined ||
+    callerPaperSx !== undefined ||
+    hasEmotionClassName(paperSlotObject?.className);
+
+  const sizeStyle: CSSProperties = {
+    maxWidth,
+    maxHeight,
+    overflow: maxHeight !== undefined ? "auto" : undefined
+  };
+
+  const rootRest = omitSlotStyleKeys(rootSlotObject);
+  const paperRest = omitSlotStyleKeys(paperSlotObject);
+  const backdropRest = omitSlotStyleKeys(backdropSlotObject);
+
+  const positionerStyle: CSSProperties = {
+    ...style,
+    ...rootSlotObject?.style,
+    zIndex
+  };
+
+  const backdropElement = !hideBackdrop ? (
+    <BasePopover.Backdrop
+      className={joinClassNames(
+        "nt-popover-backdrop",
+        backdropSlotObject?.className
+      )}
+      style={{ ...backdropSlotObject?.style, zIndex }}
+      onPointerDown={(event) => {
+        event.stopPropagation();
+      }}
+      onMouseDown={(event) => {
+        event.stopPropagation();
+      }}
+      onClick={(event) => {
+        event.stopPropagation();
+        if (!dismissedThisGestureRef.current && open) {
+          dismissedThisGestureRef.current = true;
+          onClose?.(event, "backdropClick");
         }
       }}
-      {...props}
-      container={props.container ?? portalContainer}
-      disableEscapeKeyDown={props.disableEscapeKeyDown || overlay.managed}
-      disableEnforceFocus={
-        props.disableEnforceFocus || (overlay.managed && !overlay.isTopmostModal)
-      }
+      onContextMenu={(event) => {
+        event.preventDefault();
+        event.stopPropagation();
+        onContextMenu?.(event);
+      }}
+      {...backdropRest}
+    />
+  ) : null;
+
+  const positionerElement = (
+    <BasePopover.Positioner
+      id={id}
+      anchor={resolvedElAnchor}
+      side={side}
+      align={align}
+      positionMethod="fixed"
+      collisionPadding={marginThreshold ?? 8}
+      className={joinClassNames(
+        "nt-popover-positioner",
+        isDetached && "nt-popover-positioner--detached",
+        className,
+        rootSlotObject?.className
+      )}
+      style={positionerStyle}
+      onClick={onClick}
+      onContextMenu={onContextMenu}
+      {...rootRest}
     >
-      <OverlayLayerProvider value={zIndex}>{children}</OverlayLayerProvider>
-    </MuiPopover>
+      <BasePopover.Popup
+        initialFocus={disableAutoFocus ? false : undefined}
+        finalFocus={handleFinalFocus}
+        onKeyDown={handleRootKeyDown}
+        className={joinClassNames(
+          needsPaperMuiFallback
+            ? "nt-popover-popup-sx"
+            : "nt-popover-popup",
+          paperSlotObject?.className
+        )}
+        style={{
+          ...sizeStyle,
+          ...paperSlotObject?.style
+        }}
+        render={
+          needsPaperMuiFallback ? (
+            <MuiBox
+              sx={
+                [
+                  ...sxEntries(MENU_PAPER_FALLBACK_SX),
+                  {
+                    maxWidth,
+                    maxHeight,
+                    overflow: maxHeight ? "auto" : undefined
+                  },
+                  ...sxEntries(callerPaperSx),
+                  ...sxEntries(paperSx)
+                ] as SxProps<Theme>
+              }
+            />
+          ) : undefined
+        }
+        {...paperRest}
+      >
+        <OverlayLayerProvider value={zIndex}>{children}</OverlayLayerProvider>
+      </BasePopover.Popup>
+    </BasePopover.Positioner>
+  );
+
+  return (
+    <BasePopover.Root
+      open={open}
+      modal={false}
+      onOpenChange={handleOpenChange}
+      onOpenChangeComplete={handleOpenChangeComplete}
+    >
+      {disablePortal && (
+        <span
+          ref={inlinePortalRef}
+          style={{ display: "contents" }}
+        />
+      )}
+      <BasePopover.Portal
+        container={disablePortal ? inlinePortalRef : portalContainer}
+        keepMounted={keepMounted}
+      >
+        {backdropElement}
+        {positionerElement}
+      </BasePopover.Portal>
+    </BasePopover.Root>
   );
 };
 

@@ -1,29 +1,22 @@
 /**
  * SelectField Component
  *
- * A semantic wrapper around MUI Select with label and description support,
- * replacing the repetitive FormControl + InputLabel + Select + Typography pattern.
- * The label renders above the control via the shared Label primitive.
+ * Semantic select control built on `@base-ui/react/select`, wired into
+ * `OverlayStackProvider` and `PortalContainerProvider`. Styled via
+ * `@layer nt.components` rules in `styles/selectControls.css`.
  */
 
-import React, { memo, useCallback, useId, useState } from "react";
-import {
-  FormControl,
-  Select,
-  MenuItem,
-  Typography,
-  type SelectChangeEvent
-} from "@mui/material";
-import { useTheme } from "@mui/material/styles";
+import React, { memo, useCallback, useId, useMemo, useState } from "react";
+import { Select, type SelectRoot } from "@base-ui/react/select";
+import type { SxProps, Theme } from "@mui/material/styles";
+import { ArrowDropDownIcon } from "../icons.js";
+import { Box, joinClassNames, type CssVarStyle } from "./Box.js";
 import { Label } from "./Label.js";
-import { BORDER_RADIUS, CONTROL, FONT_SIZE_SANS, TYPOGRAPHY } from "./tokens.js";
-import { SPACING } from "./spacing.js";
 import { useFormFieldContext } from "./formFieldContext.js";
 import { useFieldDensity } from "./fieldDensity.js";
 import { useOverlayRegistration } from "../OverlayStack.js";
 import { usePortalContainerTarget } from "../PortalContainerContext.js";
 import { useOverlayLayer } from "./OverlayLayer.js";
-
 
 export interface SelectOption {
   /** Option value */
@@ -34,6 +27,13 @@ export interface SelectOption {
   disabled?: boolean;
 }
 
+export interface SelectOptionGroup {
+  /** Group heading label */
+  label: string;
+  /** Options in this group */
+  options: readonly SelectOption[];
+}
+
 export interface SelectFieldProps {
   /** Label text */
   label: string;
@@ -42,9 +42,23 @@ export interface SelectFieldProps {
   /** Change handler */
   onChange: (value: string) => void;
   /** Available options */
-  options: readonly SelectOption[];
+  options?: readonly SelectOption[];
+  /** Optional grouped options rendered as named sections */
+  groups?: readonly SelectOptionGroup[];
+  /** Placeholder shown when `value` matches no option */
+  placeholder?: string;
+  /** Message rendered inside the popup when no options are available */
+  emptyText?: string;
+  /** Optional custom renderer for the displayed value */
+  renderValue?: (value: string | number) => React.ReactNode;
   /** Optional description text shown below */
   description?: string;
+  /** Optional helper text shown below (alias when `description` is omitted) */
+  helperText?: React.ReactNode;
+  /** Error state (boolean or error message shown below the control) */
+  error?: boolean | string;
+  /** Whether the control fills its container width (default true) */
+  fullWidth?: boolean;
   /** Whether the select is disabled */
   disabled?: boolean;
   /** HTML id */
@@ -56,10 +70,14 @@ export interface SelectFieldProps {
    * the surrounding `FieldDensityContext`.
    */
   appearance?: "default" | "inspector";
-  /** MUI variant. `filled` is not part of the token-height contract. */
+  /** Visual variant. `filled` is not part of the token-height contract. */
   variant?: "standard" | "outlined";
   /** Additional class name for the root element */
   className?: string;
+  /** Optional inline styles for the root element */
+  style?: React.CSSProperties;
+  /** Optional MUI `sx` fallback for legacy web callers */
+  sx?: SxProps<Theme>;
   /** Hide the label entirely (nothing rendered; the control keeps an aria-label) */
   hideLabel?: boolean;
   open?: boolean;
@@ -67,44 +85,23 @@ export interface SelectFieldProps {
   onClose?: () => void;
 }
 
+const EMPTY_OPTIONS: readonly SelectOption[] = [];
+
+const POPUP_ANCHOR_VARS: CssVarStyle = {
+  "--nt-select-anchor-width": "var(--anchor-width)",
+  "--nt-select-available-height": "var(--available-height)"
+};
+
+const isSelectValueEqual = (a: unknown, b: unknown): boolean =>
+  Object.is(a, b) ||
+  (a != null &&
+    b != null &&
+    typeof a !== "object" &&
+    typeof b !== "object" &&
+    String(a) === String(b));
+
 /**
- * SelectField - A themed select field with label and optional description
- *
- * @example
- * // Basic select
- * <SelectField
- *   label="Color"
- *   value={color}
- *   onChange={setColor}
- *   options={[
- *     { value: "red", label: "Red" },
- *     { value: "blue", label: "Blue" },
- *   ]}
- * />
- *
- * @example
- * // With description
- * <SelectField
- *   label="Theme"
- *   value={theme}
- *   onChange={setTheme}
- *   options={[
- *     { value: "light", label: "Light" },
- *     { value: "dark", label: "Dark" },
- *   ]}
- *   description="Choose the application theme."
- * />
- *
- * @example
- * // Small standard variant
- * <SelectField
- *   label="Size"
- *   value={size}
- *   onChange={setSize}
- *   options={[{ value: "s", label: "Small" }, { value: "m", label: "Medium" }]}
- *   size="small"
- *   variant="standard"
- * />
+ * SelectField - A themed select field with label and optional description.
  */
 const SelectFieldInternal = React.forwardRef<HTMLDivElement, SelectFieldProps>(
   function SelectFieldInternal(
@@ -112,14 +109,23 @@ const SelectFieldInternal = React.forwardRef<HTMLDivElement, SelectFieldProps>(
       label,
       value,
       onChange,
-      options,
+      options = EMPTY_OPTIONS,
+      groups,
+      placeholder,
+      emptyText,
+      renderValue,
       description,
+      helperText,
+      error,
+      fullWidth = true,
       disabled = false,
       id,
       size = "medium",
       appearance = "default",
       variant = "outlined",
       className,
+      style,
+      sx,
       hideLabel = false,
       open,
       onOpen,
@@ -127,21 +133,27 @@ const SelectFieldInternal = React.forwardRef<HTMLDivElement, SelectFieldProps>(
     },
     ref
   ) {
-    const theme = useTheme();
     const formField = useFormFieldContext();
     const autoId = useId();
     const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
     const isControlled = open !== undefined;
     const isOpen = isControlled ? Boolean(open) : uncontrolledOpen;
     const parentLayer = useOverlayLayer();
-    const portalContainer = usePortalContainerTarget();
-
-    const handleOpen = useCallback(() => {
-      if (!isControlled) {
-        setUncontrolledOpen(true);
+    const portalTarget = usePortalContainerTarget();
+    const portalContainer = useMemo<
+      HTMLElement | React.RefObject<HTMLElement | null> | undefined
+    >(() => {
+      if (typeof portalTarget === "function") {
+        return {
+          get current() {
+            return portalTarget();
+          }
+        };
       }
-      onOpen?.();
-    }, [isControlled, onOpen]);
+      return portalTarget;
+    }, [portalTarget]);
+
+    const dismissOnEscape = !isControlled || Boolean(onClose);
 
     const handleClose = useCallback(() => {
       if (!isControlled) {
@@ -153,162 +165,267 @@ const SelectFieldInternal = React.forwardRef<HTMLDivElement, SelectFieldProps>(
     const overlay = useOverlayRegistration({
       open: isOpen,
       kind: "menu",
-      dismissOnEscape: !isControlled || Boolean(onClose),
+      dismissOnEscape,
       onDismiss: handleClose
     });
     const fallbackZIndex =
       parentLayer === undefined ? undefined : parentLayer + 1;
     const effectiveZIndex = overlay.zIndex ?? fallbackZIndex;
-    // Inside a FormField the context id wins (even over a caller `id`) so the
-    // `${controlId}-label` convention below stays aligned with FormField.
-    const selectId = formField ? formField.controlId : (id ?? autoId);
-    const labelId = `${selectId}-label`;
-    // Inside a labeled FormField, FormField renders the visible label and
-    // gives it id `${controlId}-label` (its documented convention). The
-    // combobox is a div, so htmlFor can't name it — instead we point labelId
-    // at FormField's label element and let aria-labelledby carry the name.
-    // A label-less FormField suppresses nothing: the own label renders (with
-    // the same `${selectId}-label` id, so labelId still resolves).
-    const suppressed = Boolean(formField?.labeled);
-    const showLabel = !suppressed && Boolean(label) && !hideLabel;
 
-    const handleChange = useCallback(
-      (event: SelectChangeEvent<string | number>) => {
-        onChange(String(event.target.value));
+    const handleOpenChange = useCallback(
+      (nextOpen: boolean, eventDetails: SelectRoot.OpenChangeEventDetails) => {
+        if (!nextOpen && eventDetails.reason === "escape-key" && overlay.managed) {
+          if (!overlay.isTopmost || !dismissOnEscape) {
+            eventDetails.cancel();
+            eventDetails.allowPropagation();
+            return;
+          }
+          (eventDetails.event as KeyboardEvent | undefined)?.stopImmediatePropagation?.();
+        }
+        if (nextOpen) {
+          if (!isControlled) {
+            setUncontrolledOpen(true);
+          }
+          onOpen?.();
+        } else {
+          if (!isControlled) {
+            setUncontrolledOpen(false);
+          }
+          onClose?.();
+        }
+      },
+      [dismissOnEscape, isControlled, onClose, onOpen, overlay.isTopmost, overlay.managed]
+    );
+
+    const handleOpenChangeComplete = useCallback(
+      (nextOpen: boolean) => {
+        if (!nextOpen) {
+          overlay.onExited();
+        }
+      },
+      [overlay]
+    );
+
+    const handleValueChange = useCallback(
+      (nextValue: unknown) => {
+        onChange(nextValue == null ? "" : String(nextValue));
       },
       [onChange]
     );
 
-    // An option whose value is the empty string is a choice with a label of
-    // its own — "Unspecified", "Any", "None". MUI hides the display for an
-    // empty value unless it is told not to, so that option's label never
-    // reached the screen and the field read as a blank box with an arrow.
-    const hasEmptyOption = options.some((option) => option.value === "");
+    // Flatten options + groups for label lookup and Base UI `items` metadata.
+    const allOptions = useMemo<readonly SelectOption[]>(() => {
+      if (!groups || groups.length === 0) {
+        return options;
+      }
+      const combined: SelectOption[] = [...options];
+      for (const group of groups) {
+        combined.push(...group.options);
+      }
+      return combined;
+    }, [options, groups]);
 
-    // The context also reaches menus rendered in portals.
+    const baseItems = useMemo(
+      () => allOptions.map((opt) => ({ value: opt.value, label: opt.label })),
+      [allOptions]
+    );
+
+    const selectedOption = useMemo(
+      () =>
+        allOptions.find((opt) => opt.value === value) ??
+        allOptions.find((opt) => isSelectValueEqual(opt.value, value)),
+      [allOptions, value]
+    );
+
+    // Inside a FormField the context id wins (even over a caller `id`) so the
+    // `${controlId}-label` convention stays aligned with FormField.
+    const selectId = formField ? formField.controlId : (id ?? autoId);
+    const labelId = `${selectId}-label`;
+    const suppressed = Boolean(formField?.labeled);
+    const showLabel = !suppressed && Boolean(label) && !hideLabel;
+    const hasError = Boolean(error);
+    const messageText =
+      typeof error === "string" && error.length > 0
+        ? error
+        : (description ?? helperText);
+    const messageId = messageText ? `${selectId}-description` : undefined;
+
     const density = useFieldDensity();
     const compact = appearance === "inspector" || density === "compact";
-    const valueType = compact
-      ? TYPOGRAPHY.sans.label
-      : { fontSize: FONT_SIZE_SANS.body };
-    const controlHeight =
-      compact || size === "small" ? CONTROL.height.sm : CONTROL.height.lg;
+
+    const displayContent = useMemo(() => {
+      if (renderValue) {
+        return renderValue(value);
+      }
+      if (selectedOption) {
+        return selectedOption.label;
+      }
+      if (placeholder) {
+        return <span className="nt-select-placeholder">{placeholder}</span>;
+      }
+      return null;
+    }, [placeholder, renderValue, selectedOption, value]);
+
+    const rootClassName = joinClassNames(
+      "nt-select-field",
+      fullWidth && "nt-select-field--full-width",
+      className
+    );
+
+    const triggerClassName = joinClassNames(
+      "nt-select-trigger",
+      size === "small" && "nt-select-trigger--size-small",
+      compact && "nt-select-trigger--compact",
+      variant === "standard" && "nt-select-trigger--standard",
+      hasError && "nt-select-trigger--error"
+    );
+
+    const zIndexStyle =
+      effectiveZIndex !== undefined ? { zIndex: effectiveZIndex } : undefined;
+
+    const content = (
+      <>
+        {showLabel && (
+          <Label id={labelId} disabled={disabled} error={hasError}>
+            {label}
+          </Label>
+        )}
+        <Select.Root
+          value={value}
+          onValueChange={handleValueChange}
+          open={isOpen}
+          onOpenChange={handleOpenChange}
+          onOpenChangeComplete={handleOpenChangeComplete}
+          disabled={disabled}
+          items={baseItems}
+          isItemEqualToValue={isSelectValueEqual}
+        >
+          <Select.Trigger
+            id={formField ? undefined : selectId}
+            className={triggerClassName}
+            data-nt-part="trigger"
+            data-nt-variant={variant}
+            data-nt-size={size}
+            data-nt-density={compact ? "compact" : "normal"}
+            aria-labelledby={showLabel || formField ? labelId : undefined}
+            aria-label={!showLabel && !formField && label ? label : undefined}
+            aria-describedby={messageId}
+            aria-disabled={disabled ? "true" : undefined}
+            aria-invalid={hasError ? "true" : undefined}
+          >
+            <Select.Value className="nt-select-value" data-nt-part="value">
+              {() => displayContent}
+            </Select.Value>
+            <Select.Icon className="nt-select-icon" data-nt-part="icon">
+              <ArrowDropDownIcon size="inherit" />
+            </Select.Icon>
+          </Select.Trigger>
+          <Select.Portal container={portalContainer}>
+            <Select.Backdrop
+              className="nt-select-backdrop"
+              style={zIndexStyle}
+            />
+            <Select.Positioner
+              className="nt-select-positioner"
+              alignItemWithTrigger={false}
+              side="bottom"
+              align="start"
+              sideOffset={4}
+              style={zIndexStyle}
+              onKeyDown={overlay.onKeyDown}
+            >
+              <Select.Popup
+                className="nt-select-popup"
+                data-nt-part="popup"
+                style={POPUP_ANCHOR_VARS}
+              >
+                <Select.List className="nt-select-list" data-nt-part="list">
+                  {options.map((option) => (
+                    <Select.Item
+                      key={String(option.value)}
+                      value={option.value}
+                      label={option.label}
+                      disabled={option.disabled}
+                      className="nt-select-item"
+                      data-nt-part="option"
+                    >
+                      <Select.ItemText className="nt-select-item-text">
+                        {option.label}
+                      </Select.ItemText>
+                    </Select.Item>
+                  ))}
+                  {groups?.map((group) => (
+                    <Select.Group
+                      key={group.label}
+                      className="nt-select-group"
+                      data-nt-part="group"
+                    >
+                      <Select.GroupLabel className="nt-select-group-label">
+                        {group.label}
+                      </Select.GroupLabel>
+                      {group.options.map((option) => (
+                        <Select.Item
+                          key={String(option.value)}
+                          value={option.value}
+                          label={option.label}
+                          disabled={option.disabled}
+                          className="nt-select-item"
+                          data-nt-part="option"
+                        >
+                          <Select.ItemText className="nt-select-item-text">
+                            {option.label}
+                          </Select.ItemText>
+                        </Select.Item>
+                      ))}
+                    </Select.Group>
+                  ))}
+                  {allOptions.length === 0 && emptyText ? (
+                    <div className="nt-select-empty" role="presentation">
+                      {emptyText}
+                    </div>
+                  ) : null}
+                </Select.List>
+              </Select.Popup>
+            </Select.Positioner>
+          </Select.Portal>
+        </Select.Root>
+        {messageText && (
+          <p
+            id={messageId}
+            className={joinClassNames(
+              "nt-select-description",
+              hasError && "nt-select-description--error"
+            )}
+            data-nt-part="helper"
+          >
+            {messageText}
+          </p>
+        )}
+      </>
+    );
+
+    if (sx !== undefined) {
+      return (
+        <Box
+          ref={ref}
+          className={rootClassName}
+          style={style}
+          sx={sx}
+          data-nt-part="root"
+        >
+          {content}
+        </Box>
+      );
+    }
 
     return (
-      // No baked outer margin — spacing is the parent's job (e.g. FlexColumn
-      // gap), like every other primitive. The value uses the same type as
-      // TextInput at the same density, so the two line up in a shared form;
-      // the Label above owns its 4px gap to the control.
-      <div ref={ref} className={className}>
-        <FormControl size={size} disabled={disabled} fullWidth>
-          {showLabel && (
-            <Label id={labelId} disabled={disabled}>
-              {label}
-            </Label>
-          )}
-          <Select
-            // In a FormField the id must NOT land here: MUI puts it on the
-            // hidden native input, FormField's <label htmlFor> would associate
-            // with it, and MUI appends that input to aria-labelledby — the
-            // label text would be counted twice ("Color Color"). The name
-            // flows through labelId alone.
-            id={formField ? undefined : selectId}
-            // The combobox display node takes its accessible name from the
-            // Label via aria-labelledby; with the label hidden it falls back
-            // to aria-label (inputProps reaches the display node, a top-level
-            // aria-label would land on the InputBase root).
-            labelId={showLabel || formField ? labelId : undefined}
-            inputProps={
-              !showLabel && label ? { "aria-label": label } : undefined
-            }
-            open={isControlled ? open : uncontrolledOpen}
-            onOpen={handleOpen}
-            onClose={handleClose}
-            MenuProps={{
-              container: portalContainer,
-              disableEscapeKeyDown: overlay.managed,
-              disableEnforceFocus: overlay.managed && !overlay.isTopmostModal,
-              slotProps: {
-                root: {
-                  style: effectiveZIndex !== undefined ? { zIndex: effectiveZIndex } : undefined,
-                  onKeyDown: overlay.onKeyDown
-                },
-                transition: {
-                  onExited: overlay.onExited
-                }
-              }
-            }}
-            displayEmpty={hasEmptyOption}
-            value={value}
-            onChange={handleChange}
-            variant={variant}
-            sx={{
-              minHeight: `${controlHeight}px`,
-              // Outlined only: a default field background so fields read as
-              // fields. The standard variant keeps its transparent underline
-              // look.
-              "&.MuiOutlinedInput-root": {
-                backgroundColor: compact
-                  ? theme.vars.palette.background.default : theme.vars.palette.Paper.overlay
-              },
-              // minHeight is only a floor: MUI's select display carries its own
-              // line-height minimum and vertical padding, which pushed measured
-              // heights past the token (30.6-38.6px). Zero the vertical padding,
-              // flex-center the value, and normalize line-height — MUI's
-              // 1.4375em computes against the 16px root font and inherits as a
-              // fixed ~23px into the 15px display; a unitless value tracks the
-              // actual font so the content always fits under the floor.
-              // The display stays a block so a long value ellipsizes: MUI's
-              // own `text-overflow` needs a block container, and overflow
-              // clips at the padding box, so a flex display let the text run
-              // under the dropdown arrow. The InputBase root is already a
-              // centering flex row, so nothing here has to center it.
-              "& .MuiSelect-select": {
-                ...valueType,
-                lineHeight: compact ? TYPOGRAPHY.sans.label.lineHeight : 1.4375,
-                display: "block",
-                minHeight: "0px",
-                paddingTop: "0px",
-                paddingBottom: "0px",
-                paddingLeft: compact ? theme.spacing(SPACING.md) : undefined,
-                paddingRight: compact ? theme.spacing(SPACING.xxl) : undefined,
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap"
-              },
-              "& .MuiOutlinedInput-notchedOutline": {
-                borderColor: compact ? theme.vars.palette.c_overlay : undefined,
-                borderRadius: compact ? BORDER_RADIUS.sm : undefined
-              },
-              "& .MuiSelect-icon": {
-                right: compact ? theme.spacing(SPACING.micro) : undefined
-              }
-            }}
-          >
-            {options.map((option) => (
-              <MenuItem
-                key={option.value}
-                value={option.value}
-                disabled={option.disabled}
-              >
-                {option.label}
-              </MenuItem>
-            ))}
-          </Select>
-        </FormControl>
-        {description && (
-          <Typography
-            variant="body2"
-            sx={{
-              color: theme.vars.palette.text.secondary,
-              mt: 1,
-              fontSize: theme.fontSizeSmaller,
-              lineHeight: 1.4
-            }}
-          >
-            {description}
-          </Typography>
-        )}
+      <div
+        ref={ref}
+        className={rootClassName}
+        style={style}
+        data-nt-part="root"
+      >
+        {content}
       </div>
     );
   }

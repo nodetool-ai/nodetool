@@ -1,5 +1,7 @@
 import React from "react";
-import { render, screen } from "@testing-library/react";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { act, cleanup, render, screen } from "@testing-library/react";
 import { SelectField } from "../SelectField";
 import { FormField } from "../FormField";
 import { FieldDensityContext } from "../fieldDensity";
@@ -7,7 +9,28 @@ import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
 import userEvent from "@testing-library/user-event";
 
+const selectControlsCss = readFileSync(
+  resolve(__dirname, "../../../../../packages/ui/src/styles/selectControls.css"),
+  "utf8"
+);
+const uiTokensCss = readFileSync(
+  resolve(__dirname, "../../../../../packages/ui/src/tokens.css"),
+  "utf8"
+);
+
+const cssRuleBody = (css: string, selector: string): string => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`));
+  return match?.[1] ?? "";
+};
+
 describe("SelectField", () => {
+  afterEach(async () => {
+    cleanup();
+    await act(async () => {
+      await new Promise((done) => setTimeout(done, 0));
+    });
+  });
   const renderWithTheme = (component: React.ReactElement) => {
     return render(<ThemeProvider theme={mockTheme}>{component}</ThemeProvider>);
   };
@@ -69,8 +92,9 @@ describe("SelectField", () => {
       />
     );
     const combobox = screen.getByRole("combobox");
-    expect(combobox.closest(".MuiOutlinedInput-root")).not.toBeNull();
-    expect(combobox.closest(".MuiInput-root")).toBeNull();
+    expect(combobox).toHaveAttribute("data-nt-variant", "outlined");
+    expect(combobox).toHaveClass("nt-select-trigger");
+    expect(combobox).not.toHaveClass("nt-select-trigger--standard");
   });
 
   it("still supports the standard variant as an explicit opt-in", () => {
@@ -84,8 +108,8 @@ describe("SelectField", () => {
       />
     );
     const combobox = screen.getByRole("combobox");
-    expect(combobox.closest(".MuiInput-root")).not.toBeNull();
-    expect(combobox.closest(".MuiOutlinedInput-root")).toBeNull();
+    expect(combobox).toHaveAttribute("data-nt-variant", "standard");
+    expect(combobox).toHaveClass("nt-select-trigger", "nt-select-trigger--standard");
   });
 
   it("associates the label with the combobox", () => {
@@ -232,17 +256,30 @@ describe("SelectField", () => {
         <SelectField label="Fit" value="red" onChange={jest.fn()} options={options} />
       </FieldDensityContext.Provider>
     );
-    const style = getComputedStyle(screen.getByRole("combobox"));
-    expect(style.fontSize).toBe("var(--fontSizeSmall)");
-    expect(style.fontFamily).toBe("var(--fontFamily1)");
+    const combobox = screen.getByRole("combobox");
+    expect(combobox).toHaveAttribute("data-nt-density", "compact");
+    expect(combobox).toHaveClass("nt-select-trigger", "nt-select-trigger--compact");
+    expect(cssRuleBody(selectControlsCss, ".nt-select-trigger")).toContain(
+      "font-family: var(--nt-font-sans)"
+    );
+    expect(cssRuleBody(selectControlsCss, ".nt-select-trigger--compact")).toContain(
+      "font-size: var(--nt-font-size-label)"
+    );
+    expect(uiTokensCss).toContain("--nt-font-size-label: var(--fontSizeSmall, 13px)");
   });
 
   it("uses sans control text for the inspector appearance", () => {
     renderWithTheme(
       <SelectField label="Fit" value="red" onChange={jest.fn()} options={options} appearance="inspector" />
     );
-    const style = getComputedStyle(screen.getByRole("combobox"));
-    expect(style.fontSize).toBe("var(--fontSizeSmall)");
-    expect(style.fontFamily).toBe("var(--fontFamily1)");
+    const combobox = screen.getByRole("combobox");
+    expect(combobox).toHaveAttribute("data-nt-density", "compact");
+    expect(combobox).toHaveClass("nt-select-trigger", "nt-select-trigger--compact");
+    expect(cssRuleBody(selectControlsCss, ".nt-select-trigger")).toContain(
+      "font-family: var(--nt-font-sans)"
+    );
+    expect(cssRuleBody(selectControlsCss, ".nt-select-trigger--compact")).toContain(
+      "font-size: var(--nt-font-size-label)"
+    );
   });
 });

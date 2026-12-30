@@ -43,7 +43,7 @@ describe("Slider", () => {
     const { container } = wrap(
       <Slider value={40} min={-100} max={100} origin={0} onReset={onReset} onChange={() => {}} />
     );
-    fireEvent.doubleClick(container.querySelector(".MuiSlider-root")!);
+    fireEvent.doubleClick(container.querySelector('.nt-slider[data-nt-part="root"]')!);
     expect(onReset).toHaveBeenCalledWith(0);
   });
 
@@ -52,14 +52,14 @@ describe("Slider", () => {
     const { container } = wrap(
       <Slider value={40} resetValue={100} onChange={onChange} />
     );
-    fireEvent.doubleClick(container.querySelector(".MuiSlider-root")!);
+    fireEvent.doubleClick(container.querySelector('.nt-slider[data-nt-part="root"]')!);
     expect(onChange.mock.calls[0][1]).toBe(100);
   });
 
   it("does not reset when disabled or without a target", () => {
     const onChange = jest.fn();
     const { container } = wrap(<Slider value={40} onChange={onChange} />);
-    fireEvent.doubleClick(container.querySelector(".MuiSlider-root")!);
+    fireEvent.doubleClick(container.querySelector('.nt-slider[data-nt-part="root"]')!);
     expect(onChange).not.toHaveBeenCalled();
   });
 
@@ -67,7 +67,7 @@ describe("Slider", () => {
     const { container } = wrap(
       <Slider value={50} min={-100} max={100} origin={0} onChange={() => {}} />
     );
-    const root = container.querySelector(".MuiSlider-root") as HTMLElement;
+    const root = container.querySelector('.nt-slider[data-nt-part="root"]') as HTMLElement;
     expect(root.style.getPropertyValue("--fill-lo")).toBe("50%");
     expect(root.style.getPropertyValue("--fill-hi")).toBe("75%");
     expect(root.style.getPropertyValue("--fill-show-tick")).toBe("1");
@@ -77,6 +77,6 @@ describe("Slider", () => {
 describe("NodeSlider", () => {
   it("is a Slider with the nodrag class", () => {
     const { container } = wrap(<NodeSlider value={5} onChange={() => {}} />);
-    expect(container.querySelector(".MuiSlider-root")).toHaveClass("nodrag");
+    expect(container.querySelector('.nt-slider[data-nt-part="root"]')).toHaveClass("nodrag");
   });
 });

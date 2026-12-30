@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
 import { PresetPicker } from "../PresetPicker";
@@ -39,6 +39,12 @@ const Harness: React.FC<{
 const card = (name: string) => screen.getByRole("option", { name });
 
 describe("PresetPicker", () => {
+  afterEach(async () => {
+    cleanup();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+  });
   it("selects and deselects presets", () => {
     const spy = jest.fn();
     render(<Harness spy={spy} />);

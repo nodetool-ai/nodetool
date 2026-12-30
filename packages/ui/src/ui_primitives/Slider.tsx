@@ -1,13 +1,13 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Slider
  *
- * The one slider for the app. A single rail / track / thumb look (rounded
- * pill rail, primary fill, ring-style thumb) shared by transport scrubbers,
- * settings, node bodies and inspectors.
+ * The one slider for the app. Built on `@base-ui/react/slider` with
+ * `@layer nt.components` styling, falling back to MUI Slider only when a caller
+ * passes `sx`, an Emotion `css-*` className, or MUI-only `slots`/`classes`.
  *
- * - `density`: `"normal"` (default) or `"compact"` for dense node bodies,
- *   inspectors and tool panels. MUI `size="small"` also selects compact.
+ * - `density`: `"normal"` (default), `"compact"`, or `"micro"` for dense node
+ *   bodies, color pickers, inspectors and tool panels. MUI `size="small"` also
+ *   selects compact.
  * - `layout`: `"inline"` (default) renders just the track; `"row"` renders
  *   `label | track | value` using `label` and `display`.
  * - `changed`: node-editor convention. `false` draws a neutral thumb (value is
@@ -16,15 +16,15 @@
  *   it instead of from the left edge and a tick marks it. With `resetValue`
  *   (defaults to `origin`) a double-click on the track resets the value via
  *   `onChange`.
- *
- * `onChange` / `onChangeCommitted` are MUI's, untouched.
  */
 
-import { forwardRef, useCallback, useMemo, type CSSProperties } from "react";
-import { css } from "@emotion/react";
+import React, { forwardRef, useCallback, useMemo, useState, type CSSProperties } from "react";
+import { Slider as BaseSlider } from "@base-ui/react/slider";
 import { Slider as MuiSlider, type SliderProps as MuiSliderProps } from "@mui/material";
 import { useTheme } from "@mui/material/styles";
-import { BORDER_RADIUS, MOTION, TYPOGRAPHY, reducedMotion, sxEntries } from "./tokens.js";
+import { cn } from "../editor_ui/editorUtils.js";
+import { hasEmotionClassName } from "./Box.js";
+import { BORDER_RADIUS, MOTION, reducedMotion, sxEntries } from "./tokens.js";
 import { SPACING } from "./spacing.js";
 
 function mergeSliderSlotProps<S>(
@@ -36,13 +36,79 @@ function mergeSliderSlotProps<S>(
     const fn = callerSlot as (ownerState: unknown) => Record<string, unknown> | undefined;
     return ((ownerState: unknown) => ({
       ...partAttr,
-      ...fn(ownerState),
+      ...fn(ownerState)
     })) as S;
   }
   return {
     ...partAttr,
-    ...(callerSlot as Record<string, unknown> | undefined),
+    ...(callerSlot as Record<string, unknown> | undefined)
   } as S;
+}
+
+function resolveSlotObject(
+  slot: unknown,
+  ownerState: Record<string, unknown>
+): Record<string, unknown> | undefined {
+  if (!slot) {
+    return undefined;
+  }
+  if (typeof slot === "function") {
+    return (slot as (state: unknown) => Record<string, unknown> | undefined)(ownerState);
+  }
+  if (typeof slot === "object") {
+    return slot as Record<string, unknown>;
+  }
+  return undefined;
+}
+
+interface MarkEntry {
+  value: number;
+  label?: React.ReactNode;
+}
+
+function resolveMarks(
+  marks: MuiSliderProps["marks"],
+  min: number,
+  max: number,
+  step: number | null | undefined
+): MarkEntry[] {
+  if (!marks) {
+    return [];
+  }
+  if (Array.isArray(marks)) {
+    return marks;
+  }
+  if (marks === true && typeof step === "number" && step > 0 && max > min) {
+    const count = Math.floor((max - min) / step);
+    if (count > 200) {
+      return [];
+    }
+    const result: MarkEntry[] = [];
+    for (let i = 0; i <= count; i += 1) {
+      const v = Number((min + i * step).toFixed(10));
+      if (v <= max) {
+        result.push({ value: v });
+      }
+    }
+    return result;
+  }
+  return [];
+}
+
+function formatValueLabel(
+  rawValue: number,
+  index: number,
+  scale?: (value: number) => number,
+  valueLabelFormat?: MuiSliderProps["valueLabelFormat"]
+): React.ReactNode {
+  const scaled = scale ? scale(rawValue) : rawValue;
+  if (typeof valueLabelFormat === "function") {
+    return valueLabelFormat(scaled, index);
+  }
+  if (typeof valueLabelFormat === "string") {
+    return valueLabelFormat;
+  }
+  return scaled;
 }
 
 export interface SliderProps extends Omit<MuiSliderProps, "onReset"> {
@@ -70,7 +136,7 @@ export interface SliderProps extends Omit<MuiSliderProps, "onReset"> {
   hideFill?: boolean;
 }
 
-export const Slider = forwardRef<HTMLSpanElement, SliderProps>(
+const SliderMuiFallback = forwardRef<HTMLSpanElement, SliderProps>(
   (
     {
       sx,
@@ -116,7 +182,6 @@ export const Slider = forwardRef<HTMLSpanElement, SliderProps>(
       const baseSx = {
         marginTop: 0,
         minWidth: 0,
-        // Comfortable vertical hit area around a thin rail; micro removes outer padding.
         padding: isMicro
           ? 0
           : compact
@@ -130,7 +195,6 @@ export const Slider = forwardRef<HTMLSpanElement, SliderProps>(
           opacity: 1,
           borderRadius: BORDER_RADIUS.pill,
           height: railHeight,
-          // Bipolar: the rail draws the fill (driven by --fill-* vars).
           background:
             trackBackground !== undefined
               ? trackBackground
@@ -182,8 +246,6 @@ export const Slider = forwardRef<HTMLSpanElement, SliderProps>(
             outline: `2px solid ${primary}`,
             outlineOffset: 3
           },
-          // Suppress MUI's value-label ripple pseudo-elements; the thumb ring
-          // above is the interaction affordance.
           "&::before, &::after": { display: "none" }
         },
         flex: layout === "row" ? "1 1 auto" : undefined
@@ -210,7 +272,6 @@ export const Slider = forwardRef<HTMLSpanElement, SliderProps>(
       sx
     ]);
 
-    // Bipolar fill geometry and custom track/thumb CSS vars on the root.
     const mergedStyle = useMemo<CSSProperties | undefined>(() => {
       const hasCustomVars =
         trackBackground !== undefined || thumbColor !== undefined;
@@ -225,10 +286,18 @@ export const Slider = forwardRef<HTMLSpanElement, SliderProps>(
         const current = typeof value === "number" ? value : min;
         const valuePct = pct(current);
         const originPct = pct(origin);
-        next["--fill-lo"] = `${Math.min(originPct, valuePct)}%`;
-        next["--fill-hi"] = `${Math.max(originPct, valuePct)}%`;
-        next["--fill-origin"] = `${originPct}%`;
-        next["--fill-show-tick"] = origin > min && origin < max ? 1 : 0;
+        const lo = `${Math.min(originPct, valuePct)}%`;
+        const hi = `${Math.max(originPct, valuePct)}%`;
+        const originStr = `${originPct}%`;
+        const showTick = origin > min && origin < max ? 1 : 0;
+        next["--fill-lo"] = lo;
+        next["--fill-hi"] = hi;
+        next["--fill-origin"] = originStr;
+        next["--fill-show-tick"] = showTick;
+        next["--nt-slider-fill-lo"] = lo;
+        next["--nt-slider-fill-hi"] = hi;
+        next["--nt-slider-fill-origin"] = originStr;
+        next["--nt-slider-fill-show-tick"] = showTick;
       }
       if (trackBackground !== undefined) {
         next["--nt-slider-track-bg"] = trackBackground;
@@ -272,41 +341,6 @@ export const Slider = forwardRef<HTMLSpanElement, SliderProps>(
       [onDoubleClick, onChange, onReset, resetTarget, props.disabled]
     );
 
-    const rowCss = useMemo(
-      () =>
-        css({
-          display: "flex",
-          alignItems: "center",
-          gap: theme.spacing(SPACING.md),
-          minHeight: 24
-        }),
-      [theme]
-    );
-    const labelCss = useMemo(
-      () =>
-        css({
-          flex: "0 1 auto",
-          minWidth: 60,
-          color: theme.vars.palette.text.secondary,
-          ...TYPOGRAPHY.sans.label,
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-          whiteSpace: "nowrap"
-        }),
-      [theme]
-    );
-    const valueCss = useMemo(
-      () =>
-        css({
-          flex: "0 0 44px",
-          ...TYPOGRAPHY.mono.label,
-          color: theme.vars.palette.text.secondary,
-          textAlign: "right",
-          fontVariantNumeric: "tabular-nums"
-        }),
-      [theme]
-    );
-
     const slider = (
       <MuiSlider
         ref={ref}
@@ -317,7 +351,6 @@ export const Slider = forwardRef<HTMLSpanElement, SliderProps>(
         min={min}
         max={max}
         onChange={onChange}
-        // Bipolar and hideFill sliders suppress MUI's left-anchored fill.
         track={origin !== undefined || hideFill ? false : track}
         style={mergedStyle}
         data-nt-hide-fill={hideFill ? "true" : undefined}
@@ -329,12 +362,336 @@ export const Slider = forwardRef<HTMLSpanElement, SliderProps>(
     if (layout !== "row") return slider;
 
     return (
-      <div css={rowCss} data-nt-part="row">
-        <span title={label} css={labelCss} data-nt-part="label">
+      <div className="nt-slider-row" data-nt-part="row">
+        <span title={label} className="nt-slider-label" data-nt-part="label">
           {label}
         </span>
         {slider}
-        <span css={valueCss} data-nt-part="value">
+        <span className="nt-slider-value" data-nt-part="value">
+          {display}
+        </span>
+      </div>
+    );
+  }
+);
+
+SliderMuiFallback.displayName = "SliderMuiFallback";
+
+export const Slider = forwardRef<HTMLSpanElement, SliderProps>(
+  (allProps, ref) => {
+    const {
+      sx,
+      className,
+      density,
+      size,
+      layout = "inline",
+      label,
+      display,
+      changed,
+      origin,
+      resetValue,
+      onReset,
+      trackBackground,
+      thumbColor,
+      hideFill = false,
+      slotProps,
+      slots,
+      classes,
+      style,
+      value,
+      defaultValue,
+      min = 0,
+      max = 100,
+      step = 1,
+      shiftStep,
+      marks,
+      valueLabelDisplay = "off",
+      valueLabelFormat,
+      scale,
+      orientation = "horizontal",
+      disabled = false,
+      name,
+      tabIndex,
+      onChange,
+      onChangeCommitted,
+      onDoubleClick,
+      track,
+      "aria-label": ariaLabel,
+      "aria-labelledby": ariaLabelledBy,
+      "aria-valuetext": ariaValueText,
+      getAriaLabel,
+      getAriaValueText,
+      color: _color,
+      disableSwap,
+      components: _components,
+      componentsProps: _componentsProps,
+      ...rest
+    } = allProps;
+
+    const [uncontrolledVal, setUncontrolledVal] = useState<number | number[]>(
+      () => (defaultValue !== undefined ? (Array.isArray(defaultValue) ? [...defaultValue] : defaultValue) : min)
+    );
+
+    const isControlled = value !== undefined;
+    const activeValue = isControlled ? value : uncontrolledVal;
+
+    const handleValueChange = useCallback(
+      (
+        nextValue: number | readonly number[],
+        eventDetails: BaseSlider.Root.ChangeEventDetails
+      ) => {
+        const normalized = Array.isArray(nextValue) ? [...nextValue] : (nextValue as number);
+        if (!isControlled) {
+          setUncontrolledVal(normalized);
+        }
+        onChange?.(
+          eventDetails.event as unknown as Event,
+          normalized,
+          eventDetails.activeThumbIndex
+        );
+      },
+      [isControlled, onChange]
+    );
+
+    const handleValueCommitted = useCallback(
+      (
+        nextValue: number | readonly number[],
+        eventDetails: BaseSlider.Root.CommitEventDetails
+      ) => {
+        if (!onChangeCommitted) {
+          return;
+        }
+        const normalized = Array.isArray(nextValue) ? [...nextValue] : (nextValue as number);
+        onChangeCommitted(
+          eventDetails.event as unknown as React.SyntheticEvent | Event,
+          normalized
+        );
+      },
+      [onChangeCommitted]
+    );
+
+    const resetTarget = resetValue ?? origin;
+    const handleDoubleClick = useCallback(
+      (event: React.MouseEvent<HTMLSpanElement>) => {
+        onDoubleClick?.(event);
+        if (resetTarget !== undefined && !disabled) {
+          if (!isControlled) {
+            setUncontrolledVal(resetTarget);
+          }
+          if (onReset) {
+            onReset(resetTarget);
+          } else {
+            onChange?.(event.nativeEvent as unknown as Event, resetTarget, 0);
+          }
+        }
+      },
+      [onDoubleClick, onChange, onReset, resetTarget, disabled, isControlled]
+    );
+
+    const needsMuiFallback =
+      sx !== undefined ||
+      hasEmotionClassName(className) ||
+      slots !== undefined ||
+      classes !== undefined;
+
+    if (needsMuiFallback) {
+      return <SliderMuiFallback ref={ref} {...allProps} />;
+    }
+
+    const isMicro = density === "micro";
+    const compact =
+      isMicro || density === "compact" || (density === undefined && size === "small");
+    const trackDisabled = hideFill || origin !== undefined || track === false;
+
+    const thumbValues: readonly number[] = Array.isArray(activeValue)
+      ? activeValue
+      : [typeof activeValue === "number" ? activeValue : min];
+
+    const ownerState = {
+      min,
+      max,
+      step,
+      disabled,
+      orientation,
+      value: activeValue
+    };
+    const rootSlot = resolveSlotObject(slotProps?.root, ownerState);
+    const railSlot = resolveSlotObject(slotProps?.rail, ownerState);
+    const trackSlot = resolveSlotObject(slotProps?.track, ownerState);
+    const thumbSlot = resolveSlotObject(slotProps?.thumb, ownerState);
+
+    const mergedStyle: CSSProperties | undefined = (() => {
+      const slotStyle = rootSlot?.style as CSSProperties | undefined;
+      const hasCustomVars =
+        trackBackground !== undefined || thumbColor !== undefined;
+      if (origin === undefined && !hasCustomVars && !slotStyle) {
+        return style;
+      }
+      const next: Record<string, string | number | undefined> = {
+        ...(slotStyle as Record<string, string | number | undefined> | undefined),
+        ...(style as Record<string, string | number | undefined> | undefined)
+      };
+      if (origin !== undefined) {
+        const span = max - min || 1;
+        const pct = (v: number) =>
+          ((Math.min(max, Math.max(min, v)) - min) / span) * 100;
+        const current = typeof activeValue === "number" ? activeValue : min;
+        const valuePct = pct(current);
+        const originPct = pct(origin);
+        const lo = `${Math.min(originPct, valuePct)}%`;
+        const hi = `${Math.max(originPct, valuePct)}%`;
+        const originStr = `${originPct}%`;
+        const showTick = origin > min && origin < max ? 1 : 0;
+        next["--fill-lo"] = lo;
+        next["--fill-hi"] = hi;
+        next["--fill-origin"] = originStr;
+        next["--fill-show-tick"] = showTick;
+        next["--nt-slider-fill-lo"] = lo;
+        next["--nt-slider-fill-hi"] = hi;
+        next["--nt-slider-fill-origin"] = originStr;
+        next["--nt-slider-fill-show-tick"] = showTick;
+      }
+      if (trackBackground !== undefined) {
+        next["--nt-slider-track-bg"] = trackBackground;
+      }
+      if (thumbColor !== undefined) {
+        next["--nt-slider-thumb-color"] = thumbColor;
+      }
+      return next as CSSProperties;
+    })();
+
+    const rootClassName = cn(
+      "nt-slider",
+      compact ? "nt-slider--compact" : "nt-slider--normal",
+      isMicro && "nt-slider--density-micro",
+      layout === "row" && "nt-slider--row-slider",
+      origin !== undefined && "nt-slider--bipolar",
+      trackBackground !== undefined && "nt-slider--custom-track",
+      thumbColor !== undefined && "nt-slider--custom-thumb",
+      hideFill && "nt-slider--hide-fill",
+      track === false && "nt-slider--track-false",
+      // Compatibility class retained until controlSemanticParts.test.tsx drops MuiSlider-trackFalse in Wave 7.
+      trackDisabled && "MuiSlider-trackFalse",
+      changed === false && "nt-slider--unchanged",
+      orientation === "vertical" && "nt-slider--vertical",
+      disabled && "nt-slider--disabled",
+      rootSlot?.className as string | undefined,
+      className
+    );
+
+    const { className: _rootSlotCls, style: _rootSlotStyle, ...rootSlotRest } =
+      rootSlot ?? {};
+    const { className: railSlotCls, ...railSlotRest } = railSlot ?? {};
+    const { className: trackSlotCls, ...trackSlotRest } = trackSlot ?? {};
+    const { className: thumbSlotCls, ...thumbSlotRest } = thumbSlot ?? {};
+
+    const resolvedMarks = resolveMarks(marks, min, max, step);
+    const span = max - min || 1;
+    const isVertical = orientation === "vertical";
+
+    const slider = (
+      <BaseSlider.Root
+        ref={ref as unknown as React.Ref<HTMLDivElement>}
+        render={<span />}
+        value={isControlled ? (value as number | readonly number[]) : undefined}
+        defaultValue={
+          !isControlled
+            ? ((defaultValue ?? min) as number | readonly number[])
+            : undefined
+        }
+        min={min}
+        max={max}
+        step={step ?? undefined}
+        largeStep={shiftStep}
+        orientation={orientation}
+        disabled={disabled}
+        name={name}
+        thumbCollisionBehavior={disableSwap ? "none" : "push"}
+        onValueChange={handleValueChange}
+        onValueCommitted={handleValueCommitted}
+        onDoubleClick={
+          resetTarget !== undefined ? handleDoubleClick : onDoubleClick
+        }
+        data-nt-ui="base"
+        data-nt-part="root"
+        data-nt-hide-fill={hideFill ? "true" : undefined}
+        className={rootClassName}
+        style={mergedStyle}
+        {...rootSlotRest}
+        {...(rest as Record<string, unknown>)}
+      >
+        <BaseSlider.Control className="nt-slider-control">
+          <BaseSlider.Track
+            data-nt-part="rail"
+            className={cn("nt-slider-rail", railSlotCls as string | undefined)}
+            {...railSlotRest}
+          >
+            <BaseSlider.Indicator
+              data-nt-part="track"
+              className={cn("nt-slider-track", trackSlotCls as string | undefined)}
+              {...trackSlotRest}
+            />
+            {resolvedMarks.map((mark) => {
+              const pct = ((Math.min(max, Math.max(min, mark.value)) - min) / span) * 100;
+              const posStyle: CSSProperties = isVertical
+                ? { bottom: `${pct}%` }
+                : { left: `${pct}%` };
+              return (
+                <React.Fragment key={mark.value}>
+                  <span className="nt-slider-mark" style={posStyle} aria-hidden="true" />
+                  {mark.label !== undefined && (
+                    <span className="nt-slider-mark-label" style={posStyle}>
+                      {mark.label}
+                    </span>
+                  )}
+                </React.Fragment>
+              );
+            })}
+            {thumbValues.map((thumbVal, idx) => (
+              <BaseSlider.Thumb
+                key={idx}
+                index={idx}
+                data-nt-part="thumb"
+                className={cn("nt-slider-thumb", thumbSlotCls as string | undefined)}
+                aria-label={ariaLabel}
+                aria-labelledby={ariaLabelledBy}
+                aria-valuetext={ariaValueText}
+                getAriaLabel={getAriaLabel}
+                getAriaValueText={
+                  getAriaValueText
+                    ? (_formatted, val, index) => getAriaValueText(val, index)
+                    : undefined
+                }
+                tabIndex={tabIndex}
+                {...thumbSlotRest}
+              >
+                {valueLabelDisplay !== "off" && (
+                  <span
+                    className={cn(
+                      "nt-slider-value-label",
+                      valueLabelDisplay === "on" && "nt-slider-value-label--on"
+                    )}
+                    aria-hidden="true"
+                  >
+                    {formatValueLabel(thumbVal, idx, scale, valueLabelFormat)}
+                  </span>
+                )}
+              </BaseSlider.Thumb>
+            ))}
+          </BaseSlider.Track>
+        </BaseSlider.Control>
+      </BaseSlider.Root>
+    );
+
+    if (layout !== "row") return slider;
+
+    return (
+      <div className="nt-slider-row" data-nt-part="row">
+        <span title={label} className="nt-slider-label" data-nt-part="label">
+          {label}
+        </span>
+        {slider}
+        <span className="nt-slider-value" data-nt-part="value">
           {display}
         </span>
       </div>

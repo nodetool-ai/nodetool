@@ -28,9 +28,11 @@ describe("MenuItemPrimitive", () => {
     const picked = screen.getByRole("menuitemradio", { name: "Default" });
     const other = screen.getByRole("menuitemradio", { name: "Plan" });
     expect(picked).toHaveAttribute("aria-checked", "true");
-    expect(picked).toHaveClass("Mui-selected");
+    expect(picked).toHaveClass("nt-menu-item--selected");
+    expect(picked).toHaveAttribute("data-selected");
     expect(other).toHaveAttribute("aria-checked", "false");
-    expect(other).not.toHaveClass("Mui-selected");
+    expect(other).not.toHaveClass("nt-menu-item--selected");
+    expect(other).not.toHaveAttribute("data-selected");
   });
 
   it("toggles a checkbox row without selecting it", () => {
@@ -39,7 +41,8 @@ describe("MenuItemPrimitive", () => {
     );
     const row = screen.getByRole("menuitemcheckbox", { name: /Rulers/ });
     expect(row).toHaveAttribute("aria-checked", "true");
-    expect(row).not.toHaveClass("Mui-selected");
+    expect(row).not.toHaveClass("nt-menu-item--selected");
+    expect(row).not.toHaveAttribute("data-selected");
     expect(screen.getByText("R")).toBeInTheDocument();
   });
 });

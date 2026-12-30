@@ -45,8 +45,8 @@ describe("Dialog", () => {
       </ThemeProvider>
     );
 
-    expect(document.querySelector(".MuiDialogTitle-root")).toBeInTheDocument();
-    expect(screen.getByText("My Dialog Title")).toBeInTheDocument();
+    expect(document.querySelector(".nt-dialog__title")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "My Dialog Title" })).toBeInTheDocument();
   });
 
   it("does not render title when not provided", () => {
@@ -58,7 +58,8 @@ describe("Dialog", () => {
       </ThemeProvider>
     );
 
-    expect(document.querySelector(".MuiDialogTitle-root")).not.toBeInTheDocument();
+    expect(document.querySelector(".nt-dialog__title")).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading")).not.toBeInTheDocument();
   });
 
   it("renders content from content prop", () => {
@@ -239,7 +240,7 @@ describe("Dialog", () => {
       </ThemeProvider>
     );
 
-    expect(document.querySelector(".MuiDialog-root")).toHaveClass("dialog");
+    expect(document.querySelector(".nt-dialog")).toHaveClass("dialog");
   });
 
   it("applies custom className", () => {
@@ -256,13 +257,13 @@ describe("Dialog", () => {
       </ThemeProvider>
     );
 
-    expect(document.querySelector(".MuiDialog-root")).toHaveClass(
+    expect(document.querySelector(".nt-dialog")).toHaveClass(
       "dialog",
       "custom-class"
     );
   });
 
-  it("passes additional dialog props to MUI Dialog", () => {
+  it("applies fullWidth and maxWidth sizing classes", () => {
     render(
       <ThemeProvider theme={mockTheme}>
         <Dialog
@@ -277,8 +278,9 @@ describe("Dialog", () => {
       </ThemeProvider>
     );
 
-    expect(screen.getByRole("dialog")).toBeInTheDocument();
-    expect(document.querySelector(".MuiDialog-paperFullWidth")).toBeInTheDocument();
-    expect(document.querySelector(".MuiDialog-paperWidthMd")).toBeInTheDocument();
+    const dialog = screen.getByRole("dialog");
+    expect(dialog).toBeInTheDocument();
+    expect(dialog).toHaveClass("nt-dialog__popup--full-width");
+    expect(dialog).toHaveClass("nt-dialog__popup--max-md");
   });
 });

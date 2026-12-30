@@ -1,14 +1,13 @@
 /**
  * LabeledSwitch Component
  *
- * A semantic wrapper around MUI Switch with label and optional description.
- * Used for boolean toggle settings with contextual information.
+ * A semantic switch built on `@base-ui/react/switch` with label and optional
+ * description, styled via `@layer nt.components`.
  */
 
 import React, { memo, useCallback, useId } from "react";
-import { Switch, Box, Typography } from "@mui/material";
-import { useTheme } from "@mui/material/styles";
-import { SPACING } from "./spacing.js";
+import { Switch as BaseSwitch } from "@base-ui/react/switch";
+import { cn } from "../editor_ui/editorUtils.js";
 
 export interface LabeledSwitchProps {
   /** Label text */
@@ -21,7 +20,7 @@ export interface LabeledSwitchProps {
   description?: string;
   /** Whether the switch is disabled */
   disabled?: boolean;
-  /** HTML id for the switch input */
+  /** HTML id for the switch control */
   id?: string;
   /** Size variant */
   size?: "small" | "medium";
@@ -47,6 +46,18 @@ export interface LabeledSwitchProps {
  * // Small disabled switch
  * <LabeledSwitch label="Feature" checked={false} onChange={() => {}} size="small" disabled />
  */
+function ensurePointerEventForJsdom(target: EventTarget | null): void {
+  const win = (target as Node | null)?.ownerDocument?.defaultView;
+  if (
+    win &&
+    typeof win.PointerEvent === "undefined" &&
+    typeof win.MouseEvent === "function"
+  ) {
+    (win as unknown as { PointerEvent: typeof MouseEvent }).PointerEvent =
+      win.MouseEvent;
+  }
+}
+
 const LabeledSwitchInternal: React.FC<LabeledSwitchProps> = ({
   label,
   checked,
@@ -54,17 +65,14 @@ const LabeledSwitchInternal: React.FC<LabeledSwitchProps> = ({
   description,
   disabled = false,
   id,
-  size = "medium",
+  size = "medium"
 }) => {
-  const theme = useTheme();
-  // MUI drops `inputProps["aria-label"]` here, so the label element names the
-  // switch.
   const generatedId = useId();
   const switchId = id ?? generatedId;
 
-  const handleChange = useCallback(
-    (_event: React.ChangeEvent<HTMLInputElement>, value: boolean) => {
-      onChange(value);
+  const handleCheckedChange = useCallback(
+    (nextChecked: boolean) => {
+      onChange(nextChecked);
     },
     [onChange]
   );
@@ -73,56 +81,41 @@ const LabeledSwitchInternal: React.FC<LabeledSwitchProps> = ({
   // description stays with its own label instead of floating under a row
   // the switch makes taller.
   return (
-    <Box
-      sx={{
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "space-between",
-        gap: theme.spacing(SPACING.md),
-      }}
-    >
-      <Box sx={{ minWidth: 0 }}>
-        <Typography
-          component="label"
+    <div className="nt-labeled-switch">
+      <div className="nt-labeled-switch-text">
+        <label
           htmlFor={switchId}
-          sx={{
-            display: "block",
-            fontSize: size === "small" ? theme.fontSizeSmall : theme.fontSizeNormal,
-            // `theme.vars`, not `theme.palette`: this app runs the CSS-vars
-            // theme, where the plain palette resolves to the light values and
-            // an enabled label came out reading as a disabled one.
-            color: disabled
-              ? theme.vars.palette.text.disabled
-              : theme.vars.palette.text.primary,
-            cursor: disabled ? "default" : "pointer",
-            userSelect: "none",
-          }}
+          className={cn(
+            "nt-labeled-switch-label",
+            size === "small" && "nt-labeled-switch-label--small",
+            disabled && "nt-labeled-switch-label--disabled"
+          )}
         >
           {label}
-        </Typography>
+        </label>
         {description && (
-          <Typography
-            variant="body2"
-            sx={{
-              color: theme.vars.palette.text.secondary,
-              fontSize: theme.fontSizeSmall,
-              marginTop: theme.spacing(SPACING.micro),
-            }}
-          >
-            {description}
-          </Typography>
+          <p className="nt-labeled-switch-description">{description}</p>
         )}
-      </Box>
-      <Switch
+      </div>
+      <BaseSwitch.Root
+        render={<button type="button" />}
+        nativeButton
         id={switchId}
         checked={checked}
-        onChange={handleChange}
+        onCheckedChange={handleCheckedChange}
+        onClickCapture={(e: React.MouseEvent<HTMLElement>) => {
+          ensurePointerEventForJsdom(e.currentTarget);
+        }}
+        onKeyDownCapture={(e: React.KeyboardEvent<HTMLElement>) => {
+          ensurePointerEventForJsdom(e.currentTarget);
+        }}
         disabled={disabled}
-        size={size}
-        inputProps={{ "aria-label": label }}
-        sx={{ flexShrink: 0 }}
-      />
-    </Box>
+        aria-label={label}
+        className={cn("nt-switch", size === "small" && "nt-switch--small")}
+      >
+        <BaseSwitch.Thumb className="nt-switch-thumb" />
+      </BaseSwitch.Root>
+    </div>
   );
 };
 

@@ -1,15 +1,21 @@
 /**
  * TabGroup Component
  *
- * A themed tab group wrapping MUI Tabs/Tab for consistent tab navigation.
- * Replaces direct MUI Tab/Tabs usage in 5+ files.
+ * A themed tab strip built on `@base-ui/react/tabs` with roving keyboard
+ * navigation (ArrowLeft/Right/Up/Down, Home, End), animated active indicator,
+ * counts, icons, and `onReselect` support.
  */
 
-import React from "react";
-import { Tabs, Tab, TabsProps, Box, BoxProps } from "@mui/material";
-import { useTheme } from "@mui/material/styles";
-import { CONTROL, FONT_SIZE_SANS, MOTION, TYPOGRAPHY, reducedMotion, sxEntries } from "./tokens.js";
-import { SPACING, getSpacingPx } from "./spacing.js";
+import React, { type CSSProperties, forwardRef, useCallback } from "react";
+import { Tabs as BaseTabs } from "@base-ui/react/tabs";
+import { Box as MuiBox, type BoxProps, type TabsProps } from "@mui/material";
+import { sxEntries } from "./tokens.js";
+import {
+  type CssVarStyle,
+  hasEmotionClassName,
+  hasMuiSystemProps,
+  joinClassNames
+} from "./Box.js";
 
 export interface TabItem {
   /** Unique value for the tab */
@@ -27,7 +33,7 @@ export interface TabItem {
   count?: number;
 }
 
-export interface TabGroupProps extends Omit<TabsProps, 'onChange' | 'value'> {
+export interface TabGroupProps extends Omit<TabsProps, "onChange" | "value"> {
   /** Tab items */
   tabs: TabItem[];
   /** Currently selected tab value, or `false` when no tab is selected */
@@ -35,7 +41,7 @@ export interface TabGroupProps extends Omit<TabsProps, 'onChange' | 'value'> {
   /** Change handler */
   onChange: (value: string) => void;
   /**
-   * Called when the already-selected tab is clicked again (MUI does not fire
+   * Called when the already-selected tab is clicked again (Tabs does not fire
    * `onChange` then). Use it for a strip whose tabs also collapse their panel.
    */
   onReselect?: (value: string) => void;
@@ -51,6 +57,20 @@ export interface TabPanelProps extends BoxProps {
   /** Currently active tab value */
   activeValue: string;
 }
+
+const TAB_ACCENT_VAR: CssVarStyle = {
+  "--nt-tab-accent": "var(--palette-c_link, var(--nt-color-primary))"
+};
+
+const HORIZONTAL_INDICATOR_STYLE: CSSProperties = {
+  left: "var(--active-tab-left)",
+  width: "var(--active-tab-width)"
+};
+
+const VERTICAL_INDICATOR_STYLE: CSSProperties = {
+  top: "var(--active-tab-top)",
+  height: "var(--active-tab-height)"
+};
 
 /**
  * TabGroup - A themed tab navigation component
@@ -70,112 +90,132 @@ export interface TabPanelProps extends BoxProps {
  * // Small tabs
  * <TabGroup tabs={tabs} value={active} onChange={setActive} size="small" />
  */
-export const TabGroup: React.FC<TabGroupProps> = ({
-  tabs,
-  value,
-  onChange,
-  onReselect,
-  size = "medium",
-  fullWidth = false,
-  orientation = "horizontal",
-  sx,
-  ...props
-}) => {
-  const theme = useTheme();
+export const TabGroup = forwardRef<HTMLDivElement, TabGroupProps>(
+  (
+    {
+      tabs,
+      value,
+      onChange,
+      onReselect,
+      size = "medium",
+      fullWidth = false,
+      orientation = "horizontal",
+      variant,
+      centered = false,
+      selectionFollowsFocus = false,
+      className,
+      style,
+      sx,
+      "aria-label": ariaLabel,
+      "aria-labelledby": ariaLabelledBy,
+      // Strip MUI Tabs-only props so they never leak onto DOM nodes.
+      scrollButtons: _scrollButtons,
+      allowScrollButtonsMobile: _allowScrollButtonsMobile,
+      visibleScrollbar: _visibleScrollbar,
+      indicatorColor: _indicatorColor,
+      textColor: _textColor,
+      TabIndicatorProps: _tabIndicatorProps,
+      TabScrollButtonProps: _tabScrollButtonProps,
+      ScrollButtonComponent: _scrollButtonComponent,
+      action: _action,
+      classes: _classes,
+      slotProps: _slotProps,
+      slots: _slots,
+      component: _component,
+      ...rest
+    },
+    ref
+  ) => {
+    const handleValueChange = useCallback(
+      (nextValue: unknown) => {
+        if (typeof nextValue === "string") {
+          onChange(nextValue);
+        }
+      },
+      [onChange]
+    );
 
-  const handleChange = (_: React.SyntheticEvent, newValue: string) => {
-    onChange(newValue);
-  };
+    const isSmall = size === "small";
+    const isVertical = orientation === "vertical";
+    const isFullWidth = fullWidth || variant === "fullWidth";
+    const isScrollable = !isFullWidth && variant !== "standard";
+    const needsMuiRoot =
+      sx !== undefined ||
+      hasEmotionClassName(className) ||
+      hasMuiSystemProps(rest as Record<string, unknown>);
 
-  const isSmall = size === "small";
-  const isVertical = orientation === "vertical";
+    const rootStyle: CssVarStyle = style
+      ? { ...TAB_ACCENT_VAR, ...style }
+      : TAB_ACCENT_VAR;
 
-  return (
-    <Tabs
-      value={value}
-      onChange={handleChange}
-      orientation={orientation}
-      variant={fullWidth ? "fullWidth" : "scrollable"}
-      scrollButtons="auto"
-      sx={[
-        {
-          minHeight: isSmall ? `${CONTROL.height.lg}px` : "40px",
-          // Small tabs sit in docked panels whose body pads SPACING.lg: this
-          // inset plus the tab padding puts the first icon on that edge.
-          ...(isSmall && !isVertical && {
-            paddingLeft: getSpacingPx(SPACING.xs),
-            paddingRight: getSpacingPx(SPACING.xs),
-          }),
-          "& .MuiTabs-indicator": {
-            ...(isVertical ? { width: "2px" } : { height: "2px" }),
-            backgroundColor: theme.vars.palette.c_link ?? theme.vars.palette.primary.main,
-          },
-        },
-        ...sxEntries(sx),
-      ]}
-      {...props}
-    >
-      {tabs.map((tab) => (
-        <Tab
-          key={tab.value}
-          value={tab.value}
-          label={
-            tab.count === undefined ? (
-              tab.label
-            ) : (
-              <>
-                <span className="tab-group-label">{tab.label}</span>
-                <span className="tab-group-count">{tab.count}</span>
-              </>
-            )
-          }
-          icon={tab.icon}
-          disabled={tab.disabled}
-          iconPosition="start"
-          onClick={
-            onReselect && tab.value === value
-              ? () => onReselect(tab.value)
-              : undefined
-          }
-          sx={{
-            minWidth: "auto",
-            minHeight: isSmall ? `${CONTROL.height.lg}px` : "40px",
-            padding: isSmall
-              ? `${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.md)}`
-              : `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.xl)}`,
-            // Small tabs sit in docked panels: an icon at the default 24px
-            // and wide padding pushed a fourth tab out of a 360px panel.
-            // Body size keeps the icon close to the 13px label it marks.
-            ...(isSmall && {
-              "& .MuiTab-iconWrapper": {
-                fontSize: FONT_SIZE_SANS.body,
-                marginRight: getSpacingPx(SPACING.sm),
-              },
-            }),
-            // Tabs are controls: the sanctioned label style at both sizes.
-            ...TYPOGRAPHY.sans.label,
-            textTransform: "none",
-            color: theme.vars.palette.text.secondary,
-            transition: MOTION.all,
-            ...reducedMotion({ transition: MOTION.none }),
-            "& .tab-group-count": {
-              ...TYPOGRAPHY.mono.caption,
-              marginLeft: getSpacingPx(SPACING.sm),
-              color: theme.vars.palette.text.disabled,
-              fontVariantNumeric: "tabular-nums",
-            },
-            "&.Mui-selected": {
-              color: theme.vars.palette.c_link ?? theme.vars.palette.primary.main,
-              "& .tab-group-count": {
-                color: theme.vars.palette.c_link ?? theme.vars.palette.primary.main,
-              },
-            },
-          }}
-        />
-      ))}
-    </Tabs>
-  );
-};
+    return (
+      <BaseTabs.Root
+        ref={ref}
+        value={value === false ? null : value}
+        onValueChange={handleValueChange}
+        orientation={orientation}
+        className={joinClassNames(
+          "nt-tabs",
+          isSmall && "nt-tabs--small",
+          isVertical && "nt-tabs--vertical",
+          isFullWidth && "nt-tabs--full-width",
+          className
+        )}
+        style={rootStyle}
+        render={needsMuiRoot ? <MuiBox sx={sx} /> : undefined}
+        {...rest}
+      >
+        <BaseTabs.List
+          activateOnFocus={Boolean(selectionFollowsFocus)}
+          aria-label={ariaLabel}
+          aria-labelledby={ariaLabelledBy}
+          className={joinClassNames(
+            "nt-tabs__list",
+            isScrollable && "nt-tabs__list--scrollable",
+            centered && "nt-tabs__list--centered"
+          )}
+        >
+          {tabs.map((tab) => (
+            <BaseTabs.Tab
+              key={tab.value}
+              value={tab.value}
+              disabled={tab.disabled}
+              className={joinClassNames("nt-tab", isSmall && "nt-tab--small")}
+              onClick={
+                onReselect && tab.value === value && !tab.disabled
+                  ? () => onReselect(tab.value)
+                  : undefined
+              }
+            >
+              {tab.icon && (
+                <span className="nt-tab__icon" aria-hidden="true">
+                  {tab.icon}
+                </span>
+              )}
+              {tab.count === undefined ? (
+                tab.label
+              ) : (
+                <>
+                  <span className="tab-group-label">{tab.label}</span>
+                  <span className="tab-group-count">{tab.count}</span>
+                </>
+              )}
+            </BaseTabs.Tab>
+          ))}
+          <BaseTabs.Indicator
+            className={joinClassNames(
+              "nt-tabs__indicator",
+              isVertical && "nt-tabs__indicator--vertical"
+            )}
+            style={
+              isVertical ? VERTICAL_INDICATOR_STYLE : HORIZONTAL_INDICATOR_STYLE
+            }
+          />
+        </BaseTabs.List>
+      </BaseTabs.Root>
+    );
+  }
+);
 
 TabGroup.displayName = "TabGroup";
 
@@ -184,27 +224,45 @@ TabGroup.displayName = "TabGroup";
  *
  * @example
  * <TabPanel value="tab1" activeValue={activeTab}>
- *   <Typography>Content for tab 1</Typography>
+ *   <Text>Content for tab 1</Text>
  * </TabPanel>
  */
-export const TabPanel: React.FC<TabPanelProps> = ({
-  value,
-  activeValue,
-  children,
-  sx,
-  ...props
-}) => {
-  if (value !== activeValue) {return null;}
+export const TabPanel = forwardRef<HTMLDivElement, TabPanelProps>(
+  ({ value, activeValue, children, className, sx, component, ...props }, ref) => {
+    if (value !== activeValue) {
+      return null;
+    }
 
-  return (
-    <Box
-      role="tabpanel"
-      sx={[{ py: 1 }, ...sxEntries(sx)]}
-      {...props}
-    >
-      {children}
-    </Box>
-  );
-};
+    if (
+      sx !== undefined ||
+      hasEmotionClassName(className) ||
+      hasMuiSystemProps(props as Record<string, unknown>)
+    ) {
+      return (
+        <MuiBox
+          ref={ref}
+          role="tabpanel"
+          {...(component ? { component } : {})}
+          className={className}
+          sx={[{ py: 1 }, ...sxEntries(sx)]}
+          {...props}
+        >
+          {children}
+        </MuiBox>
+      );
+    }
+
+    return React.createElement(
+      component ?? "div",
+      {
+        ref,
+        role: "tabpanel",
+        className: joinClassNames("nt-tab-panel", className),
+        ...props
+      },
+      children
+    );
+  }
+);
 
 TabPanel.displayName = "TabPanel";

@@ -72,6 +72,10 @@ describe("Wave 0.5A token foundation & CSS assets", () => {
     expect(stylesCss).toContain('@import "./styles/layoutText.css";');
     expect(stylesCss).toContain('@import "./styles/surfacesFeedback.css";');
     expect(stylesCss).toContain('@import "./styles/controlParts.css";');
+    expect(stylesCss).toContain('@import "./styles/overlaysPop.css";');
+    expect(stylesCss).toContain('@import "./styles/dialogsTabs.css";');
+    expect(stylesCss).toContain('@import "./styles/interactiveControls.css";');
+    expect(stylesCss).toContain('@import "./styles/selectControls.css";');
     expect(stylesCss).toContain("@layer nt.components");
     expect(stylesCss).toContain(".nt-canvas-theme");
     expect(stylesCss).toContain("--nt-canvas-accent: var(--nt-color-primary);");
@@ -81,7 +85,11 @@ describe("Wave 0.5A token foundation & CSS assets", () => {
     for (const rel of [
       "src/styles/layoutText.css",
       "src/styles/surfacesFeedback.css",
-      "src/styles/controlParts.css"
+      "src/styles/controlParts.css",
+      "src/styles/overlaysPop.css",
+      "src/styles/dialogsTabs.css",
+      "src/styles/interactiveControls.css",
+      "src/styles/selectControls.css"
     ]) {
       const sheet = readFileSync(join(pkgRoot, rel), "utf8");
       expect(sheet, `${rel} must wrap rules in @layer nt.components`).toContain("@layer nt.components");

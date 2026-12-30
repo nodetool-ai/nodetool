@@ -1,14 +1,21 @@
-import React from "react";
-import { useTheme } from "@mui/material/styles";
-import { Box, MenuItem, ListItemIcon, ListItemText, Divider } from "@mui/material";
+import React, { createContext, useContext } from "react";
+import { Menu as BaseMenu } from "@base-ui/react/menu";
 import { CheckIcon, KeyboardArrowRightIcon } from "../icons.js";
 import { TOOLTIP_ENTER_DELAY } from "../tooltipDelays.js";
+import { joinClassNames } from "./Box.js";
+import { Divider } from "./Divider.js";
 import { Tooltip } from "./Tooltip.js";
-import {
-  MENU_ICON_SIZE,
-  menuItemDestructiveStyles,
-  menuShortcutStyles
-} from "./menuStyles.js";
+
+/**
+ * Internal context set to `true` inside Base UI `ContextMenu` and `EditorMenu`
+ * so `MenuItemPrimitive` and `EditorMenuItem` integrate with `@base-ui/react/menu`
+ * keyboard roving/typeahead when mounted inside a Base UI menu, while remaining
+ * safe when rendered standalone (e.g. `<ul role="menu">`) or inside legacy MUI menus.
+ */
+export const BaseMenuPresenceContext = createContext(false);
+
+export const useIsInsideBaseMenu = (): boolean =>
+  useContext(BaseMenuPresenceContext);
 
 export interface MenuItemPrimitiveProps {
   /** Label text, sentence case */
@@ -21,6 +28,8 @@ export interface MenuItemPrimitiveProps {
   disabled?: boolean;
   /** Whether the item is selected/active */
   selected?: boolean;
+  /** Shorthand alias for `color="error"` */
+  destructive?: boolean;
   /**
    * A checkable row. `radio` picks one option of a group: the picked row is
    * selected and shows a check. `checkbox` toggles a setting: a checked row
@@ -50,19 +59,19 @@ export interface MenuItemPrimitiveProps {
   className?: string;
   /** Test id on the row */
   "data-testid"?: string;
-  /** Forwarded by MUI MenuList for keyboard focus management (UI-OPUS-2). */
+  /** Forwarded for keyboard focus management (UI-OPUS-2). */
   autoFocus?: boolean;
-  /** Forwarded by MUI MenuList for roving tabIndex navigation (UI-OPUS-2). */
+  /** Forwarded for roving tabIndex navigation (UI-OPUS-2). */
   tabIndex?: number;
 }
 
 /**
- * One row of a menu. The theme gives every MUI `MenuItem` the shared menu row
- * style (`menuItemStyles`), so this only lays out the icon, label, secondary
- * line, shortcut and submenu chevron.
+ * One row of a menu. Styled via `@layer nt.components` in `overlaysPop.css`
+ * and wired into `@base-ui/react/menu` when inside a `ContextMenu` or
+ * `EditorMenu`.
  *
- * It renders the row and its dividers as siblings, with no wrapper element,
- * so the menu's arrow-key navigation reaches every row.
+ * Renders the row and its dividers as siblings, with no wrapper element, so
+ * the menu's arrow-key navigation reaches every row.
  */
 export const MenuItemPrimitive = React.forwardRef<
   HTMLLIElement,
@@ -74,6 +83,7 @@ export const MenuItemPrimitive = React.forwardRef<
     onClick,
     disabled = false,
     selected = false,
+    destructive = false,
     checkable,
     checked = false,
     hasSubmenu = false,
@@ -90,66 +100,124 @@ export const MenuItemPrimitive = React.forwardRef<
   },
   ref
 ) {
-  const theme = useTheme();
+  const inBaseMenu = useIsInsideBaseMenu();
+  const resolvedColor = destructive ? "error" : color;
+  const isSelected = Boolean(selected || (checkable === "radio" && checked));
+  const role =
+    checkable === "radio"
+      ? "menuitemradio"
+      : checkable === "checkbox"
+        ? "menuitemcheckbox"
+        : "menuitem";
 
-  const menuItem = (
-    <MenuItem
-      ref={ref}
-      autoFocus={autoFocus}
-      tabIndex={tabIndex}
-      className={["menu-item-primitive", color, className]
-        .filter(Boolean)
-        .join(" ")}
-      onClick={onClick}
-      disabled={disabled}
-      selected={selected || (checkable === "radio" && checked)}
-      role={
-        checkable === "radio"
-          ? "menuitemradio"
-          : checkable === "checkbox"
-            ? "menuitemcheckbox"
-            : undefined
-      }
-      aria-checked={checkable ? checked : undefined}
-      data-testid={testId}
-      sx={[
-        color === "error" && menuItemDestructiveStyles(theme),
-        color === "primary" && {
-          color: theme.vars.palette.primary.main,
-          "& .MuiListItemIcon-root": { color: theme.vars.palette.primary.main }
-        }
-      ]}
-    >
-      {icon && <ListItemIcon>{icon}</ListItemIcon>}
-      <ListItemText primary={label} secondary={secondary} />
+  const itemClassName = joinClassNames(
+    "nt-menu-item",
+    isSelected && "nt-menu-item--selected",
+    resolvedColor === "error" && "nt-menu-item--error",
+    resolvedColor === "primary" && "nt-menu-item--primary",
+    "menu-item-primitive",
+    resolvedColor,
+    className
+  );
+
+  const handleClick = (event: React.MouseEvent<HTMLElement>) => {
+    if (disabled) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    onClick?.(event);
+  };
+
+  const handleStandaloneKeyDown = (event: React.KeyboardEvent<HTMLLIElement>) => {
+    if (disabled) {
+      return;
+    }
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      event.currentTarget.click();
+    }
+  };
+
+  const rowChildren = (
+    <>
+      {icon && <span className="nt-menu-item-icon">{icon}</span>}
+      <span className="nt-menu-item-text">
+        <span className="nt-menu-item-label">{label}</span>
+        {secondary && (
+          <span className="nt-menu-item-secondary">{secondary}</span>
+        )}
+      </span>
       {shortcut && (
-        <Box component="span" className="shortcut" sx={menuShortcutStyles(theme)}>
-          {shortcut}
-        </Box>
+        <span className="nt-menu-item-shortcut shortcut">{shortcut}</span>
       )}
       {checkable && (
         <CheckIcon
-          className="check-icon"
+          className={joinClassNames(
+            "nt-menu-item-trailing",
+            Boolean(shortcut) && "nt-menu-item-trailing--after-shortcut",
+            !checked && "nt-menu-item-check--hidden",
+            "check-icon"
+          )}
           tone="muted"
           aria-hidden
-          style={{
-            marginLeft: shortcut ? 0 : "auto",
-            fontSize: MENU_ICON_SIZE,
-            visibility: checked ? "visible" : "hidden"
-          }}
         />
       )}
       {hasSubmenu && (
         <KeyboardArrowRightIcon
-          className="submenu-icon"
+          className={joinClassNames(
+            "nt-menu-item-trailing",
+            Boolean(shortcut) && "nt-menu-item-trailing--after-shortcut",
+            "submenu-icon"
+          )}
           tone="muted"
-          style={{
-            marginLeft: shortcut ? 0 : "auto",
-            fontSize: MENU_ICON_SIZE
-          }}
+          aria-hidden
         />
       )}
-    </MenuItem>
+    </>
+  );
+
+  const explicitTabProps = tabIndex !== undefined ? { tabIndex } : undefined;
+
+  const menuItem = inBaseMenu ? (
+    <BaseMenu.Item
+      ref={ref as React.Ref<HTMLElement>}
+      render={<li />}
+      label={label}
+      disabled={disabled}
+      closeOnClick={false}
+      role={role}
+      aria-checked={checkable ? checked : undefined}
+      aria-disabled={disabled ? true : undefined}
+      data-selected={isSelected ? "" : undefined}
+      data-disabled={disabled ? "" : undefined}
+      data-color={resolvedColor !== "default" ? resolvedColor : undefined}
+      data-testid={testId}
+      className={itemClassName}
+      onClick={handleClick}
+      autoFocus={autoFocus}
+      {...explicitTabProps}
+    >
+      {rowChildren}
+    </BaseMenu.Item>
+  ) : (
+    <li
+      ref={ref}
+      role={role}
+      autoFocus={autoFocus}
+      tabIndex={tabIndex ?? (disabled ? undefined : -1)}
+      aria-checked={checkable ? checked : undefined}
+      aria-disabled={disabled ? true : undefined}
+      data-selected={isSelected ? "" : undefined}
+      data-disabled={disabled ? "" : undefined}
+      data-color={resolvedColor !== "default" ? resolvedColor : undefined}
+      data-testid={testId}
+      className={itemClassName}
+      onClick={handleClick}
+      onKeyDown={handleStandaloneKeyDown}
+    >
+      {rowChildren}
+    </li>
   );
 
   const wrappedItem = tooltip ? (

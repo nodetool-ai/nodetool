@@ -1,9 +1,8 @@
-/** @jsxImportSource @emotion/react */
 /**
  * ConfirmDialog
  *
- * Confirmation dialog built on the `Dialog` primitive. Runs `onConfirm`,
- * closes, and optionally posts a notification.
+ * Confirmation dialog built on the Base UI `Dialog` primitive. Runs
+ * `onConfirm`, closes, and optionally posts a notification.
  */
 
 import React, { useCallback, memo } from "react";
@@ -17,7 +16,11 @@ export interface ConfirmDialogProps {
   content?: React.ReactNode;
   confirmText: string;
   cancelText: string;
-  notify?: (message: { content: string; type: "success" | "error" | "info"; alert?: boolean }) => void;
+  notify?: (message: {
+    content: string;
+    type: "success" | "error" | "info";
+    alert?: boolean;
+  }) => void;
   notificationMessage?: string;
   notificationType?: "success" | "error" | "info";
   alert?: boolean;

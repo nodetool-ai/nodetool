@@ -10,6 +10,8 @@
  */
 
 import React from "react";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
 import mockTheme from "../../../__mocks__/themeMock";
@@ -17,6 +19,21 @@ import { TextInput } from "../TextInput";
 import { SelectField } from "../SelectField";
 import { CONTROL } from "../tokens";
 import { asElement } from "../../../test-utils/doubles";
+
+const selectControlsCss = readFileSync(
+  resolve(__dirname, "../../../../../packages/ui/src/styles/selectControls.css"),
+  "utf8"
+);
+const uiTokensCss = readFileSync(
+  resolve(__dirname, "../../../../../packages/ui/src/tokens.css"),
+  "utf8"
+);
+
+const cssRuleBody = (css: string, selector: string): string => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = css.match(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`));
+  return (match?.[1] ?? "").replace(/\s+/g, "");
+};
 
 const renderWithTheme = (component: React.ReactElement) => {
   return render(<ThemeProvider theme={mockTheme}>{component}</ThemeProvider>);
@@ -82,21 +99,33 @@ describe("control token heights", () => {
           variant={variant}
         />
       );
-      const root = asElement(
-        screen.getByRole("combobox").closest(".MuiInputBase-root")
-      );
-      expect(root).toHaveStyle({ minHeight: `${CONTROL.height.lg}px` });
+      const trigger = screen.getByRole("combobox");
+      expect(trigger).toHaveClass("nt-select-trigger");
+      expect(trigger).toHaveAttribute("data-nt-variant", variant);
+      expect(trigger).toHaveAttribute("data-nt-size", "medium");
+      expect(trigger).not.toHaveClass("nt-select-trigger--size-small");
+      if (variant === "standard") {
+        expect(trigger).toHaveClass("nt-select-trigger--standard");
+      } else {
+        expect(trigger).not.toHaveClass("nt-select-trigger--standard");
+      }
+      const value = trigger.querySelector('[data-nt-part="value"]');
+      expect(value).toHaveClass("nt-select-value");
+
+      expect(uiTokensCss).toContain(`--nt-control-height-lg: ${CONTROL.height.lg}px;`);
+      const triggerRules = cssRuleBody(selectControlsCss, ".nt-select-trigger");
+      expect(triggerRules).toContain("min-height:var(--nt-control-height-lg)");
+      expect(triggerRules).toContain("align-items:center");
       // Zero vertical padding keeps the display content under the minHeight
-      // floor in every variant; the InputBase root's own flex row centers it.
-      const rules = cssRulesFor(root);
-      expect(rules).toContain("align-items:center");
-      expect(rules).toContain("padding-top:0px");
-      expect(rules).toContain("padding-bottom:0px");
-      expect(rules).toContain("min-height:0px");
+      // floor in every variant; the flex trigger centers it.
+      expect(triggerRules).toMatch(/padding:0[^\s;]*0/);
       // A block display, so a value longer than the control ellipsizes
       // instead of running under the dropdown arrow.
-      expect(rules).toContain("display:block");
-      expect(rules).toContain("text-overflow:ellipsis");
+      const valueRules = cssRuleBody(selectControlsCss, ".nt-select-value");
+      expect(valueRules).toContain("display:block");
+      expect(valueRules).toContain("overflow:hidden");
+      expect(valueRules).toContain("text-overflow:ellipsis");
+      expect(valueRules).toContain("white-space:nowrap");
     }
   );
 
@@ -113,13 +142,16 @@ describe("control token heights", () => {
           size="small"
         />
       );
-      const root = asElement(
-        screen.getByRole("combobox").closest(".MuiInputBase-root")
-      );
-      expect(root).toHaveStyle({ minHeight: `${CONTROL.height.sm}px` });
-      const rules = cssRulesFor(root);
-      expect(rules).toContain("padding-top:0px");
-      expect(rules).toContain("padding-bottom:0px");
+      const trigger = screen.getByRole("combobox");
+      expect(trigger).toHaveClass("nt-select-trigger", "nt-select-trigger--size-small");
+      expect(trigger).toHaveAttribute("data-nt-variant", variant);
+      expect(trigger).toHaveAttribute("data-nt-size", "small");
+
+      expect(uiTokensCss).toContain(`--nt-control-height-sm: ${CONTROL.height.sm}px;`);
+      const smallRules = cssRuleBody(selectControlsCss, ".nt-select-trigger--size-small");
+      expect(smallRules).toContain("min-height:var(--nt-control-height-sm)");
+      const triggerRules = cssRuleBody(selectControlsCss, ".nt-select-trigger");
+      expect(triggerRules).toMatch(/padding:0[^\s;]*0/);
     }
   );
 });
