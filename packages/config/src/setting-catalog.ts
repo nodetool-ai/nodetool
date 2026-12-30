@@ -601,6 +601,11 @@ sec(
   "Sidehop API key for open and uncensored chat models through an OpenAI-compatible API. Get yours at https://sidehop.com/dashboard/settings/keys/"
 );
 sec(
+  "AIAPI_NETWORK_API_KEY",
+  "AI API (aiapi.network)",
+  "AI API (aiapi.network) key for Claude, GPT, Gemini and other chat models through an OpenAI-compatible API. Get yours at https://aiapi.network/keys"
+);
+sec(
   "ANTHROPIC_API_KEY",
   "Anthropic",
   "Anthropic API key for accessing Claude models and other Anthropic services. Get yours at https://console.anthropic.com/settings/keys"

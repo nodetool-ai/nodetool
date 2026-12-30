@@ -9788,6 +9788,10 @@
           "button": "Получить API-ключ Sidehop",
           "tooltip": "Перейти на страницу API-ключей Sidehop"
         },
+        "AIAPI_NETWORK_API_KEY": {
+          "button": "Получить ключ AI API (aiapi.network)",
+          "tooltip": "Перейти на страницу ключей AI API (aiapi.network)"
+        },
         "HF_TOKEN": {
           "button": "Получить токен Hugging Face",
           "tooltip": "Перейти на страницу токенов Hugging Face"

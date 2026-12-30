@@ -59,6 +59,7 @@ One key reaches models from many companies.
 | [TrustedRouter](#trustedrouter) | ✅ | | | | | | |
 | [AIGROW](#aigrow) | ✅ | | | | | | |
 | [Sidehop](#sidehop) | ✅ | | | | | | |
+| [AI API (aiapi.network)](#ai-api-aiapinetwork) | ✅ | | | | | | |
 | [Evolink](#evolink) | ✅ | ✅ | ✅ | | | | |
 | [AKI](#aki) | ✅ | ✅ | | | | | |
 
@@ -286,6 +287,10 @@ AIGROW is an OpenAI-compatible API at `https://aigrow.gg/v1` for Claude, GPT, Ge
 ### Sidehop
 
 [Sidehop](https://sidehop.com/) is an OpenAI-compatible API at `https://api.sidehop.com/v1` serving open and uncensored models (GLM, DeepSeek, Kimi, Qwen, gpt-oss, Gemma, and others) through one key, paid from prepaid credits. Text only. Cloud only, keyed by `SIDEHOP_API_KEY`. Get a key at [Sidehop](https://sidehop.com/dashboard/settings/keys/). See the [Sidehop docs](https://sidehop.com/docs/) and the [model list](https://sidehop.com/models/).
+
+### AI API (aiapi.network)
+
+[AI API (aiapi.network)](https://aiapi.network) is an OpenAI-compatible API at `https://api.aiapi.network/v1` for Claude, GPT, Gemini, DeepSeek, GLM, Qwen, and other chat models on one key, for example `deepseek-v4.1-flash`. Text only here. Cloud only, keyed by `AIAPI_NETWORK_API_KEY`. Get a key at [AI API (aiapi.network)](https://aiapi.network/keys). See the [docs](https://docs.aiapi.network).
 
 ### Evolink
 

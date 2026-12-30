@@ -9506,6 +9506,10 @@
           "button": "Sidehop-API-Schlüssel abrufen",
           "tooltip": "Zur Sidehop-API-Schlüsselseite"
         },
+        "AIAPI_NETWORK_API_KEY": {
+          "button": "Schlüssel für AI API (aiapi.network) abrufen",
+          "tooltip": "Zur Schlüsselseite von AI API (aiapi.network)"
+        },
         "HF_TOKEN": {
           "button": "Hugging-Face-Token abrufen",
           "tooltip": "Zur Hugging-Face-Token-Seite"

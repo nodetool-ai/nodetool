@@ -9502,6 +9502,10 @@
           "button": "Hämta Sidehop API-nyckel",
           "tooltip": "Gå till Sidehop-plattformen för att få din API-nyckel"
         },
+        "AIAPI_NETWORK_API_KEY": {
+          "button": "Hämta nyckel till AI API (aiapi.network)",
+          "tooltip": "Gå till AI API (aiapi.network) för att få din API-nyckel"
+        },
         "API_ROUTE_API_KEY": {
           "button": "Hämta API-ruttnyckel",
           "tooltip": "Gå till sidan för API Route API-nycklar"

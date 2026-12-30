@@ -410,6 +410,12 @@ registerBuiltinProvider(
   { SIDEHOP_API_KEY: "" }
 );
 registerBuiltinProvider(
+  PROVIDER_IDS.AIAPI_NETWORK,
+  () =>
+    import("./aiapi-network-provider.js").then((m) => m.AIAPINetworkProvider),
+  { AIAPI_NETWORK_API_KEY: "" }
+);
+registerBuiltinProvider(
   PROVIDER_IDS.TOGETHER,
   () => import("./together-provider.js").then((m) => m.TogetherProvider),
   { TOGETHER_API_KEY: "" }

@@ -904,6 +904,15 @@ export const PROVIDER_META: ProviderMeta[] = [
     docsUrl: "https://sidehop.com/docs/"
   },
   {
+    key: "AIAPI_NETWORK_API_KEY",
+    providerId: PROVIDER_IDS.AIAPI_NETWORK,
+    name: "AI API (aiapi.network)",
+    description: "Claude, GPT, Gemini and other chat models on one key through an OpenAI-compatible API.",
+    section: "gateways",
+    makes: ["chat"],
+    docsUrl: "https://docs.aiapi.network"
+  },
+  {
     key: "SERPAPI_API_KEY",
     name: "SerpAPI",
     description: "Web search via SerpAPI.",

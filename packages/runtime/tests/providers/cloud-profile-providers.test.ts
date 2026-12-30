@@ -24,6 +24,7 @@ const CLOUD = [
   "trustedrouter",
   "aigrow",
   "sidehop",
+  "aiapi_network",
   "fal_ai",
   "kie",
   "replicate",

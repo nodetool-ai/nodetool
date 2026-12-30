@@ -9502,6 +9502,10 @@
           "button": "Sidehop API キーを取得する",
           "tooltip": "Sidehop プラットフォームに移動して API キーを取得します"
         },
+        "AIAPI_NETWORK_API_KEY": {
+          "button": "AI API (aiapi.network) キーを取得する",
+          "tooltip": "AI API (aiapi.network) プラットフォームに移動して API キーを取得します"
+        },
         "API_ROUTE_API_KEY": {
           "button": "APIルートキーの取得",
           "tooltip": "API ルートの API キー ページに移動する"

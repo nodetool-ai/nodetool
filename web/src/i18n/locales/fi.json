@@ -9506,6 +9506,10 @@
           "button": "Hanki Sidehop API-avain",
           "tooltip": "Siirry Sidehopin API-avainsivulle"
         },
+        "AIAPI_NETWORK_API_KEY": {
+          "button": "Hanki palvelun AI API (aiapi.network) avain",
+          "tooltip": "Siirry palvelun AI API (aiapi.network) avainsivulle"
+        },
         "HF_TOKEN": {
           "button": "Hanki Hugging Face -tunnus",
           "tooltip": "Siirry Hugging Facen tunnussivulle"
