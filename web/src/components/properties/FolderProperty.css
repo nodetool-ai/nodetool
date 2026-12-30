@@ -1,0 +1,78 @@
+@layer nt.editors {
+  .nt-folder-property-dialog {
+    position: fixed;
+    background-color: transparent;
+    width: 100%;
+    height: 100%;
+    transform: translate(0, 0);
+  }
+
+  .nt-folder-property-dialog .MuiPaper-root {
+    min-width: min(320px, calc(100vw - var(--nt-space-xxxl)));
+  }
+
+  .nt-folder-property-dialog .MuiPaper-root:focus,
+  .nt-folder-property-dialog .MuiPaper-root:focus-visible {
+    outline: none;
+  }
+
+  .nt-folder-property-dialog .dialog-title {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-title);
+    font-weight: var(--nt-font-weight-semibold);
+    color: var(--nt-color-text);
+    word-spacing: normal;
+    margin: 0;
+    padding: var(--nt-space-lg) var(--nt-space-xxl);
+    border-bottom: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-folder-property-dialog .dialog-content {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-body);
+    color: var(--nt-color-text);
+    padding: var(--nt-space-xl) var(--nt-space-xxl);
+  }
+
+  .nt-folder-property-dialog .dialog-title + .dialog-content {
+    padding-top: var(--nt-space-xl);
+  }
+
+  .nt-folder-property-dialog .dialog-actions {
+    gap: var(--nt-space-md);
+    padding: var(--nt-space-lg) var(--nt-space-xxl);
+  }
+
+  .nt-folder-property-dialog .dialog-actions > :not(style) ~ :not(style) {
+    margin-left: 0;
+  }
+
+  .nt-folder-property-dialog .input-field {
+    padding: var(--nt-space-md);
+    margin-bottom: var(--nt-space-xl);
+    width: 100%;
+  }
+
+  .nt-folder-property-dialog .input-field input {
+    font-family: var(--nt-font-sans);
+    padding: var(--nt-space-md) var(--nt-space-lg);
+    transition: border-color var(--nt-motion-normal) ease;
+  }
+
+  .nt-folder-property-dialog .input-field:hover fieldset,
+  .nt-folder-property-dialog .input-field .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline {
+    border-color: var(--nt-color-text-secondary);
+  }
+
+  .nt-folder-property-dialog .input-field .Mui-focused fieldset,
+  .nt-folder-property-dialog .input-field .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline {
+    border-color: var(--nt-color-primary);
+    border-width: 2px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-folder-property-dialog .input-field input {
+      transition: none;
+    }
+  }
+}

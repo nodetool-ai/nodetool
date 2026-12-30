@@ -40,8 +40,6 @@ export const ScrollToBottomButton: React.FC<ScrollToBottomButtonProps> = ({
       isVisible={isVisible}
       opacity={isVisible ? 1 : 0}
       className="scroll-to-bottom-button nt-web-scroll-to-bottom-button-d64bcf-sx-1"
-      sx={{ boxShadow: (theme) =>
-          `0 4px 12px ${theme.vars.palette.c_scrim_soft}` }}
     />
   );
 };

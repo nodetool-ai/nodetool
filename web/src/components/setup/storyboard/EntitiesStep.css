@@ -11,8 +11,7 @@
 
   .nt-web-entities-step-c2ca19-sx-3 {
     padding: var(--nt-space-lg);
-    border: 1px solid;
-    border-color: var(--nt-color-divider);
+    border: 1px solid var(--nt-color-divider);
     border-radius: var(--nt-radius-md);
   }
 
@@ -23,6 +22,8 @@
   .nt-web-entities-step-c2ca19-sx-5 {
     flex-grow: 1;
     flex-shrink: 1;
+    flex-basis: 320px;
+    max-width: 480px;
   }
 
   .nt-web-entities-step-c2ca19-sx-6 {
@@ -31,14 +32,34 @@
     margin: 0;
     padding: 0;
     list-style: none;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
   }
 
   .nt-web-entities-step-c2ca19-sx-7 {
     min-width: 0;
     overflow: hidden;
-    border: 1px solid;
+    border: 1px solid var(--nt-color-divider);
     border-radius: var(--nt-radius-md);
+    background-color: transparent;
     transition: border-color var(--nt-motion-normal) ease;
+  }
+
+  .nt-web-entities-step-c2ca19-sx-7:hover {
+    border-color: var(--nt-color-text-disabled);
+  }
+
+  .nt-web-entities-step-c2ca19-sx-7[data-selected="true"] {
+    border-color: var(--nt-color-primary);
+    background-color: var(--nt-color-action-selected);
+  }
+
+  .nt-web-entities-step-c2ca19-sx-7[data-selected="true"]:hover {
+    border-color: var(--nt-color-primary);
+  }
+
+  .nt-web-entities-step-c2ca19-sx-7:focus-within {
+    outline: var(--nt-focus-ring);
+    outline-offset: 1px;
   }
 
   .nt-web-entities-step-c2ca19-sx-8 {
@@ -48,6 +69,7 @@
     height: auto;
     flex-shrink: 0;
     overflow: hidden;
+    aspect-ratio: 3 / 2;
   }
 
   .nt-web-entities-step-c2ca19-sx-9 {
@@ -59,6 +81,7 @@
     width: 100%;
     background-color: var(--nt-color-action-hover);
     color: var(--nt-color-text-secondary);
+    aspect-ratio: 3 / 2;
   }
 
   .nt-web-entities-step-c2ca19-sx-11 {
@@ -101,10 +124,23 @@
   .nt-web-entities-step-c2ca19-sx-18 {
     padding-inline: var(--nt-space-lg);
     padding-block: var(--nt-space-md);
+    flex-direction: column;
+    align-items: stretch;
   }
+
   .nt-web-entities-step-c2ca19-sx-18 + .nt-web-entities-step-c2ca19-sx-18 {
-    border-top: 1px solid;
-    border-color: var(--nt-color-divider);
+    border-top: 1px solid var(--nt-color-divider);
+  }
+
+  @media (min-width: 900px) {
+    .nt-web-entities-step-c2ca19-sx-18 {
+      flex-direction: row;
+      align-items: center;
+    }
+
+    .nt-entities-step-shot-title {
+      flex: 0 0 34%;
+    }
   }
 
   .nt-web-entities-step-c2ca19-sx-19 {
@@ -123,6 +159,14 @@
   .nt-web-entities-step-c2ca19-sx-21 {
     flex: 1;
     min-width: 0;
+  }
+
+  .nt-entities-step-model-field {
+    max-width: 320px;
+  }
+
+  .nt-entities-step-chip-avatar[data-included="false"] {
+    opacity: 0.5;
   }
 
   @media (prefers-reduced-motion: reduce) {

@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * ColorOverlayBody — bespoke body for `lib.image.effects.ColorOverlay`.
  *
@@ -8,11 +7,7 @@
 
 import React, { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
-import { SPACING, BORDER_RADIUS } from "../../ui_primitives";
 import HandleColumn from "../../node/HandleColumn";
 import ImagePreview from "./ImagePreview";
 import { NodeOutputs } from "../../node/NodeOutputs";
@@ -26,77 +21,16 @@ import { useLiveSliderWriter } from "../../../hooks/nodes/useLiveSliderWriter";
 import { useNodeOutput } from "../../../hooks/nodes/useNodeIO";
 import {
   AdjustmentSlider,
-  adjustmentSliderStyles,
   clamp,
   type SliderSpec
 } from "./AdjustmentSlider";
+import "./editingBodies.css";
 
 export const COLOR_OVERLAY_NODE_TYPE = "lib.image.effects.ColorOverlay";
 
 const SLIDERS: ReadonlyArray<SliderSpec> = [
   { name: "amount", label: "Amount", min: 0, max: 1, step: 0.01, default: 0.5, bipolar: false }
 ];
-
-const styles = (theme: Theme) =>
-  css({
-    "&.color-overlay-body": {
-      position: "relative",
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(SPACING.micro),
-      padding: theme.spacing(SPACING.micro),
-      minHeight: 0
-    },
-    "& > .handle-column": {
-      top: theme.spacing(SPACING.xs),
-      bottom: theme.spacing(SPACING.xs),
-      left: `calc(${theme.spacing(0)})`
-    },
-    ".preview-area": {
-      position: "relative",
-      flex: "1 1 auto",
-      minHeight: 96,
-      borderRadius: BORDER_RADIUS.sm,
-      overflow: "hidden",
-      backgroundColor: theme.vars.palette.background.default,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      "& img": {
-        display: "block",
-        maxWidth: "100%",
-        maxHeight: "100%",
-        objectFit: "contain"
-      }
-    },
-    ".color-row": {
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "space-between",
-      padding: `${theme.spacing(SPACING.micro)} ${theme.spacing(SPACING.xs)}`
-    },
-    ".color-row-label": {
-      fontSize: theme.fontSizeSmaller,
-      fontWeight: 500,
-      color: theme.vars.palette.text.secondary,
-      letterSpacing: "0.045em",
-      lineHeight: 1,
-      whiteSpace: "nowrap"
-    },
-    ".controls": {
-      display: "grid",
-      gridTemplateColumns: "minmax(0, auto) minmax(40px, 1fr) auto",
-      columnGap: theme.spacing(SPACING.xs),
-      rowGap: theme.spacing(SPACING.micro),
-      alignItems: "center",
-      padding: `${theme.spacing(SPACING.micro)} ${theme.spacing(SPACING.xs)} ${theme.spacing(SPACING.micro)}`
-    },
-    ".outputs-row": {
-      flex: "0 0 auto"
-    }
-  });
 
 interface ColorOverlayBodyProps {
   id: string;
@@ -118,11 +52,6 @@ const ColorOverlayBodyInner: React.FC<ColorOverlayBodyProps> = ({
   isOutputNode
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(
-    () => [styles(theme), adjustmentSliderStyles(theme)],
-    [theme]
-  );
 
   const properties = nodeMetadata.properties ?? [];
   const imageProperty = useMemo(
@@ -153,7 +82,7 @@ const ColorOverlayBodyInner: React.FC<ColorOverlayBodyProps> = ({
   );
 
   return (
-    <div css={cssStyles} className="color-overlay-body" data-bespoke-body="ColorOverlay">
+    <div className="nt-editing-body color-overlay-body" data-bespoke-body="ColorOverlay">
       <HandleColumn id={id} properties={imageProperty} />
       <div className="preview-area">
         <ImagePreview value={previewValue} />

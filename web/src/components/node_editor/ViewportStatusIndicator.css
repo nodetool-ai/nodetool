@@ -1,4 +1,55 @@
 @layer nt.editors {
+  .nt-viewport-status-container {
+    position: absolute;
+    bottom: var(--nt-space-xl);
+    right: var(--nt-space-xl);
+    z-index: var(--nt-z-dropdown);
+    background-color: var(--nt-color-surface);
+    backdrop-filter: blur(8px);
+    border-radius: var(--nt-radius-lg);
+    border: 1px solid var(--nt-color-divider);
+    padding: var(--nt-space-xs) var(--nt-space-md);
+    box-shadow: var(--nt-shadow-md);
+    user-select: none;
+    pointer-events: auto;
+    opacity: 1;
+    transition: opacity var(--nt-motion-normal);
+  }
+
+  .nt-viewport-status-btn {
+    padding: var(--nt-space-micro);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-viewport-status-btn:hover {
+    background-color: var(--nt-color-action-hover);
+    color: var(--nt-color-primary);
+  }
+
+  .nt-viewport-status-zoom-label {
+    background: none;
+    border: none;
+    cursor: pointer;
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-label);
+    font-weight: 500;
+    color: var(--nt-color-text-secondary);
+    min-width: 48px;
+    text-align: center;
+    padding: var(--nt-space-micro) var(--nt-space-sm);
+    border-radius: var(--nt-radius-sm);
+    transition: all var(--nt-motion-fast);
+  }
+
+  .nt-viewport-status-zoom-label[data-preset-active="true"] {
+    color: var(--nt-color-primary);
+  }
+
+  .nt-viewport-status-zoom-label:hover {
+    background-color: var(--nt-color-action-hover);
+    color: var(--nt-color-primary);
+  }
+
   .nt-web-viewport-status-indicator-5b7f45-sx-1 {
     margin-top: var(--nt-space-micro);
     font-size: var(--nt-font-size-caption);
@@ -9,5 +60,21 @@
     width: 1px;
     height: 16px;
     margin-inline: var(--nt-space-micro);
+    background-color: var(--nt-color-divider);
+  }
+
+  @media (max-width: 599.95px) {
+    .nt-viewport-status-container {
+      bottom: auto;
+      top: var(--nt-space-md);
+      right: var(--nt-space-md);
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-viewport-status-container,
+    .nt-viewport-status-zoom-label {
+      transition: none;
+    }
   }
 }

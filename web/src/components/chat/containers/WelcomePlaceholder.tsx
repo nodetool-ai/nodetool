@@ -1,121 +1,18 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { Text, Chip, FlexRow, FlexColumn, Box, EditorButton, SPACING, SPACING_PX, getSpacingPx } from "../../ui_primitives";
+import { Text, Chip, FlexRow, FlexColumn, EditorButton, SPACING } from "../../ui_primitives";
 import { AutoAwesomeIcon, KeyRoundedIcon } from "@nodetool-ai/ui/icons";
-import { memo, useCallback, useMemo } from "react";
+import { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { useLanguageModelProviders } from "../../../hooks/useProviders";
 import useAuth from "../../../stores/useAuth";
 import { openProviderOnboarding } from "../../../stores/ProviderOnboardingStore";
 import { isElectron, isLocalhost } from "../../../lib/env";
 
-import { CHAT_COLUMN_MAX_WIDTH } from "../types/chat.types";
 import { dayPartFor, firstNameOf } from "../utils/greeting";
 
 import openaiIcon from "../../../icons/providers/openai.svg";
 import anthropicIcon from "../../../icons/providers/anthropic.svg";
 import geminiColorIcon from "../../../icons/providers/gemini-color.svg";
 import "./WelcomePlaceholder.css";
-
-/** Keeps the subtitle to a readable line length on a wide column. */
-const WELCOME_TEXT_MAX_WIDTH = 520;
-
-const styles = (theme: Theme) =>
-  css({
-    flex: 1,
-    minHeight: 0,
-    width: "100%",
-    overflowY: "auto",
-    // `overflowY` alone leaves the other axis at `auto`, which lets a phone
-    // pan the welcome screen sideways.
-    overflowX: "hidden",
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    justifyContent: "center",
-    padding: `${getSpacingPx(SPACING.xxl)} ${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.xxxl)}`,
-
-    ".welcome-inner": {
-      width: "100%",
-      // The composer's column, so the welcome and the input share edges.
-      maxWidth: `${CHAT_COLUMN_MAX_WIDTH}px`,
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "stretch",
-      gap: getSpacingPx(SPACING.xxxl)
-    },
-
-    ".chat-suggestions-block": {
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "center",
-      textAlign: "center",
-      gap: getSpacingPx(SPACING.xl)
-    },
-
-    // Claude's greeting: a mark and one quiet line, larger than a heading.
-    ".welcome-greeting": {
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: getSpacingPx(SPACING.md),
-      color: theme.vars.palette.text.primary,
-      fontSize: "var(--fontSizeGiant)",
-      fontWeight: 400,
-      lineHeight: 1.3,
-      margin: 0,
-      ".welcome-icon": { opacity: 1 }
-    },
-
-    ".welcome-icon": {
-      fontSize: "var(--fontSizeBig)",
-      "--nt-icon-size": "var(--fontSizeBig)",
-      color: theme.vars.palette.primary.main,
-      opacity: 0.7
-    },
-
-    ".welcome-title": {
-      color: theme.vars.palette.text.primary,
-      fontWeight: 600,
-      fontSize: "var(--fontSizeBig)"
-    },
-
-    ".welcome-subtitle": {
-      color: theme.vars.palette.text.secondary,
-      fontSize: "var(--fontSizeNormal)",
-      lineHeight: 1.6,
-      maxWidth: WELCOME_TEXT_MAX_WIDTH
-    },
-
-    ".suggestions": {
-      display: "flex",
-      flexWrap: "wrap",
-      justifyContent: "center",
-      gap: getSpacingPx(SPACING.md),
-      marginTop: getSpacingPx(SPACING.xs),
-      // A chip's label does not wrap, so on a phone the longest opener is
-      // wider than the column and pushes the whole screen sideways.
-      maxWidth: "100%"
-    },
-
-    // Rather than ellipsing the opener away on a narrow screen, let it run
-    // onto a second line.
-    ".suggestions .MuiChip-root": {
-      height: "auto",
-      minHeight: `${SPACING_PX.xxxl}px`,
-      maxWidth: "100%"
-    },
-
-    ".suggestions .MuiChip-label": {
-      whiteSpace: "normal",
-      overflow: "visible",
-      textOverflow: "clip",
-      paddingTop: getSpacingPx(SPACING.xs),
-      paddingBottom: getSpacingPx(SPACING.xs)
-    }
-  });
 
 /**
  * Openers, not commands: clicking one drops it into the composer for the user
@@ -159,9 +56,7 @@ interface WelcomePlaceholderProps {
 const WelcomePlaceholder: React.FC<WelcomePlaceholderProps> = ({
   onSuggestionClick
 }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   const { providers, isLoading, error } = useLanguageModelProviders();
   const firstName = useAuth((state) => firstNameOf(state.user));
   const dayPart = dayPartFor(new Date().getHours());
@@ -191,7 +86,7 @@ const WelcomePlaceholder: React.FC<WelcomePlaceholderProps> = ({
   const noProvider = !isLoading && !error && providers.length === 0;
 
   return (
-    <div css={cssStyles} className="chat-welcome">
+    <div className="chat-welcome">
       <div className="welcome-inner">
         {noProvider ? (
           <FlexColumn align="center" gap={SPACING.lg} className="nt-web-welcome-placeholder-c806a8-sx-1">
@@ -210,20 +105,14 @@ const WelcomePlaceholder: React.FC<WelcomePlaceholderProps> = ({
                   key={provider.name}
                   align="center"
                   gap={SPACING.xs}
-                  sx={{ border: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.paper }} className="nt-web-welcome-placeholder-c806a8-sx-2"
+                  className="nt-web-welcome-placeholder-c806a8-sx-2"
                 >
-                  <Box
-                    component="img"
+                  <img
                     src={provider.icon}
                     alt=""
                     aria-hidden
-                    sx={{
-                      width: 16,
-                      height: 16,
-                      objectFit: "contain",
-                      ...(provider.mono &&
-                        theme.applyStyles("dark", { filter: "invert(1)" }))
-                    }}
+                    data-mono={provider.mono ? "true" : undefined}
+                    className="nt-welcome-provider-icon"
                   />
                   <Text size="small" weight={500}>
                     {provider.name}

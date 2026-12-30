@@ -15,8 +15,14 @@
   .nt-web-use-in-shot-dialog-2ef725-sx-4 {
     aspect-ratio: 16 / 9;
     width: 100%;
+    border: 1px solid var(--nt-color-divider);
+    background-color: var(--nt-color-bg);
     border-radius: var(--nt-radius-md);
     overflow: hidden;
+  }
+
+  .nt-web-use-in-shot-dialog-2ef725-sx-4[data-highlight="true"] {
+    border-color: var(--nt-color-primary);
   }
 
   .nt-web-use-in-shot-dialog-2ef725-sx-5 {

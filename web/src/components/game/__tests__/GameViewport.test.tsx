@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { createRef } from "react";
 import { createEvent, fireEvent, render, screen } from "@testing-library/react";
 import { z } from "zod";
@@ -56,8 +58,9 @@ it("draws selected outlines and handles with concrete theme colors", () => {
       onLight={jest.fn()} onCamera={jest.fn()} onViewportAspect={jest.fn()}
       onKeyDown={jest.fn()} onKeyUp={jest.fn()} onBlur={jest.fn()}
     /></ThemeProvider>);
-    expect(strokes).toContain("#d98a20");
-    expect(fills).toContain("#d98a20");
+    // GameViewport reads concrete canvas colors from useDrawPalette() (dark default: #FFB86C).
+    expect(strokes).toContain("#FFB86C");
+    expect(fills).toContain("#FFB86C");
   } finally {
     if (originalGetContext) Object.defineProperty(HTMLCanvasElement.prototype, "getContext", originalGetContext);
   }
@@ -85,19 +88,26 @@ it("pans by drag and Mac scroll while keeping wheel zoom elsewhere", () => {
     jest.spyOn(overlay, "getBoundingClientRect").mockReturnValue({
       x: 0, y: 0, left: 0, top: 0, right: 512, bottom: 288, width: 512, height: 288, toJSON: () => undefined
     });
+    const viewportCss = fs.readFileSync(
+      path.resolve(__dirname, "../viewport2d/GameViewport.css"),
+      "utf8"
+    );
+    expect(viewportCss).toMatch(/\.nt-web-game-viewport-6b6259-sx-4\[data-cursor="grab"\]\s*\{[^}]*cursor:\s*grab;/);
+    expect(viewportCss).toMatch(/\.nt-web-game-viewport-6b6259-sx-4\[data-cursor="grabbing"\]\s*\{[^}]*cursor:\s*grabbing;/);
     fireEvent.click(screen.getByRole("button", { name: "Pan" }));
-    expect(getComputedStyle(overlay).cursor).toBe("grab");
+    expect(overlay).toHaveClass("nt-web-game-viewport-6b6259-sx-4");
+    expect(overlay).toHaveAttribute("data-cursor", "grab");
     const down = createEvent.pointerDown(overlay);
     Object.defineProperties(down, { button: { value: 0 }, pointerId: { value: 1 }, clientX: { value: 256 }, clientY: { value: 144 } });
     fireEvent(overlay, down);
-    expect(getComputedStyle(overlay).cursor).toBe("grabbing");
+    expect(overlay).toHaveAttribute("data-cursor", "grabbing");
     const move = createEvent.pointerMove(overlay);
     Object.defineProperties(move, { pointerId: { value: 1 }, clientX: { value: 288 }, clientY: { value: 176 } });
     fireEvent(overlay, move);
     fireEvent.pointerUp(overlay);
     expect(onCamera).toHaveBeenCalledWith({ x: -1, y: 1, zoom: 1 });
     expect(onSelect).not.toHaveBeenCalled();
-    expect(getComputedStyle(overlay).cursor).toBe("grab");
+    expect(overlay).toHaveAttribute("data-cursor", "grab");
     fireEvent.click(screen.getByRole("button", { name: "Pan" }));
     const select = createEvent.pointerDown(overlay);
     Object.defineProperties(select, { button: { value: 0 }, pointerId: { value: 2 }, clientX: { value: 256 }, clientY: { value: 144 }, shiftKey: { value: false } });

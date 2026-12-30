@@ -1,19 +1,12 @@
 import { CheckCircleOutlineIcon, RadioButtonUncheckedIcon } from "@nodetool-ai/ui/icons";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 
 import { EditorButton } from "../editor_ui";
-import { Caption, CloseButton, FlexColumn, FlexRow, getSpacingPx, SPACING, Surface, Text } from "../ui_primitives";
+import { Caption, CloseButton, FlexColumn, FlexRow, SPACING, Surface, Text } from "../ui_primitives";
 import { useCanvasSideInsets } from "../../hooks/useCanvasSideInsets";
 import useCanvasChatDockStore from "../../stores/CanvasChatDockStore";
 import "./FirstWorkflowGuide.css";
-
-/**
- * Reading width of the guide card on a wide canvas, in px. Wide enough for
- * the three start buttons on one row in English.
- */
-const FIRST_WORKFLOW_GUIDE_MAX_WIDTH = 480;
 
 /** Gap between the canvas chat window and the canvas edge (FloatingToolBar). */
 const CHAT_WINDOW_GAP = 16;
@@ -67,8 +60,7 @@ const FirstWorkflowGuide = ({
   // On wider screens the open canvas chat window floats over the canvas's
   // right side, by default anchored there. Center the card in what is left so
   // the window does not cover it. A window dragged elsewhere is not tracked.
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const isMobile = useMediaQuery("(max-width:599.95px)");
   const chatCover = useCanvasChatDockStore((state) =>
     !isMobile &&
     !state.conversationCollapsed &&
@@ -88,7 +80,11 @@ const FirstWorkflowGuide = ({
       bordered
       elevation={3}
       padding={SPACING.xl}
-      sx={{ top: { xs: SPACING.xxl * 3, sm: SPACING.xxl }, left: `calc(${insets.left}px + (100% - ${insets.left + right}px) / 2)`, width: `calc(100% - ${insets.left + right}px - 2 * ${getSpacingPx(SPACING.lg)})`, maxWidth: FIRST_WORKFLOW_GUIDE_MAX_WIDTH }} className="nt-web-first-workflow-guide-c33ce3-sx-1"
+      style={{
+        left: `calc(${insets.left}px + (100% - ${insets.left + right}px) / 2)`,
+        width: `calc(100% - ${insets.left + right}px - 2 * var(--nt-space-lg))`
+      }}
+      className="nt-web-first-workflow-guide-c33ce3-sx-1"
     >
       <FlexColumn gap={SPACING.lg}>
         <FlexRow align="flex-start" justify="space-between" gap={SPACING.lg}>

@@ -24,4 +24,25 @@
     min-width: 0;
     color: var(--nt-color-text);
   }
+
+  .nt-game-inspector3d-header {
+    padding-block: var(--nt-space-sm);
+    min-height: var(--nt-control-height-lg);
+  }
+
+  .nt-game-inspector3d-icon {
+    --nt-icon-size: var(--nt-font-size-title);
+    color: var(--nt-color-text-secondary);
+    flex-shrink: 0;
+  }
+
+  .nt-game-inspector3d-action {
+    width: var(--nt-control-height-xs);
+    height: var(--nt-control-height-xs);
+    padding: var(--nt-space-none);
+    flex-shrink: 0;
+  }
+  .nt-game-inspector3d-action svg {
+    --nt-icon-size: 1.1em;
+  }
 }

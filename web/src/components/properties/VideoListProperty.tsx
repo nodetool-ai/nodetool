@@ -1,13 +1,8 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import { memo, useCallback, useState, useMemo, useRef, ChangeEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { PropertyProps } from "../node/PropertyInput";
 import PropertyLabel from "../node/PropertyLabel";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { listDropzoneStyles } from "./shared/listDropzoneStyles";
-import { Tooltip, CloseButton, MOTION, SPACING, BORDER_RADIUS, Z_INDEX, getSpacingPx, ICON_SIZE } from "../ui_primitives";
+import { Tooltip, CloseButton } from "../ui_primitives";
 import isEqual from "../../utils/isEqual";
 import { useAssetUpload } from "../../serverState/useAssetUpload";
 import { useNotificationStore } from "../../stores/NotificationStore";
@@ -22,83 +17,14 @@ import {
 import { useAssetGridStore } from "../../stores/AssetGridStore";
 import { mediaRefFromAsset } from "../../utils/mediaRef";
 import { ListVideoThumb } from "./PropertyListThumb";
+import "./shared/listDropzone.css";
+import "./VideoListProperty.css";
 
 interface VideoItem {
   uri: string;
   type: string;
   asset_id?: string;
 }
-
-const styles = (theme: Theme) =>
-  css({
-    ".video-list-property": {
-      width: "100%",
-      marginBottom: getSpacingPx(SPACING.md)
-    },
-    ".property-label": {
-      marginBottom: theme.spacing(SPACING.sm)
-    },
-    ".video-grid": {
-      display: "grid",
-      gridTemplateColumns: "repeat(auto-fill, minmax(120px, 1fr))",
-      gap: getSpacingPx(SPACING.md),
-      marginTop: getSpacingPx(SPACING.md)
-    },
-    ".video-item": {
-      position: "relative",
-      width: "100%",
-      paddingTop: "56.25%", // 16:9 aspect ratio
-      backgroundColor: theme.vars.palette.c_scrim_soft,
-      borderRadius: BORDER_RADIUS.md,
-      overflow: "hidden",
-      border: `1px solid ${theme.vars.palette.divider}`,
-      transition: MOTION.all,
-      "&:hover": {
-        borderColor: theme.vars.palette.grey[500],
-        ".remove-button": {
-          opacity: 1
-        }
-      }
-    },
-    ".video-content": {
-      position: "absolute",
-      top: 0,
-      left: 0,
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      overflow: "hidden"
-    },
-    ".video-content video": {
-      width: "100%",
-      height: "100%",
-      objectFit: "cover"
-    },
-    ".remove-button": {
-      position: "absolute",
-      top: getSpacingPx(SPACING.micro),
-      right: getSpacingPx(SPACING.micro),
-      opacity: 0,
-      transition: `opacity ${MOTION.normal}`,
-      backgroundColor: theme.vars.palette.c_scrim,
-      color: theme.vars.palette.common.white,
-      padding: getSpacingPx(SPACING.micro),
-      width: "20px",
-      height: "20px",
-      zIndex: Z_INDEX.raised,
-      "&:hover": {
-        backgroundColor: theme.vars.palette.error.main,
-        color: theme.vars.palette.common.white
-      }
-    },
-    ".remove-button .MuiSvgIcon-root, .remove-button .nt-icon": {
-      fontSize: ICON_SIZE.sm,
-      "--nt-icon-size": `${ICON_SIZE.sm}px`
-    },
-    ...listDropzoneStyles(theme)
-  });
 
 // Helper to flatten potentially nested arrays of items (handles constants + lists)
 const flattenVideoItems = (items: unknown): VideoItem[] => {
@@ -125,7 +51,6 @@ const flattenVideoItems = (items: unknown): VideoItem[] => {
 
 const VideoListProperty = (props: PropertyProps<VideoItem[] | null>) => {
   const { t } = useTranslation("translation", { keyPrefix: "i18n-next47" });
-  const theme = useTheme();
   const id = `video-list-${props.property.name}-${props.propertyIndex}`;
   const { uploadAsset } = useAssetUpload();
 
@@ -314,7 +239,7 @@ const VideoListProperty = (props: PropertyProps<VideoItem[] | null>) => {
   }, [handleNativeFilePicker, handleBrowserFilePicker]);
 
   return (
-    <div className="video-list-property" css={styles(theme)}>
+    <div className="video-list-property">
       <input
         ref={fileInputRef}
         type="file"

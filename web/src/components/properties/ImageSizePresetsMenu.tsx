@@ -123,7 +123,7 @@ export const ImageSizePresetsMenu: React.FC<ImageSizePresetsMenuProps> = ({
         }
       }}
     >
-      <FlexRow className="presets-search-container nt-web-image-size-presets-menu-94b519-sx-1" align="center" sx={{ backgroundColor: (theme) => theme.vars.palette.Paper.overlay }}>
+      <FlexRow className="presets-search-container nt-web-image-size-presets-menu-94b519-sx-1" align="center">
         <NodeTextField
           className="presets-search-field"
           fullWidth
@@ -133,14 +133,7 @@ export const ImageSizePresetsMenu: React.FC<ImageSizePresetsMenuProps> = ({
           onKeyDown={handleSearchKeyDown}
           autoFocus={autoFocusEnabled}
           InputProps={{
-            startAdornment: <Search size="sm" />,
-            sx: { 
-                fontSize: 'var(--fontSizeSmall)',
-                height: '32px',
-                '& .MuiInputBase-input': {
-                    py: 0
-                }
-            }
+            startAdornment: <Search size="sm" />
           }}
         />
       </FlexRow>

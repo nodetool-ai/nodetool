@@ -1,5 +1,10 @@
 @layer nt.editors {
+  .nt-entity-review-step-root {
+    max-width: 640px;
+  }
+
   .nt-web-review-step-b21318-sx-1 {
+    width: 480px;
     max-width: 100%;
     max-height: 44vh;
   }

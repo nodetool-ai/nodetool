@@ -14,7 +14,6 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { shallow } from "zustand/shallow";
-import { useTheme } from "@mui/material/styles";
 import type { codeGen } from "@nodetool-ai/protocol/api-schemas";
 
 import ErrorBanner from "../../support/ErrorBanner";
@@ -82,7 +81,6 @@ const CodeAssistantDialogInner = ({
   expectedOutput
 }: CodeAssistantDialogProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const { findNode, updateNodeData } = useNodes(
     (state) => ({
       findNode: state.findNode,
@@ -261,9 +259,7 @@ const CodeAssistantDialogInner = ({
               ports={draftOutputs}
             />
           </FlexRow>
-          <Box
-            sx={{ border: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-code-assistant-dialog-6c7652-sx-3"
-          >
+          <Box className="nt-web-code-assistant-dialog-6c7652-sx-3">
             {MonacoEditor ? (
               <MonacoEditor
                 value={draftCode}

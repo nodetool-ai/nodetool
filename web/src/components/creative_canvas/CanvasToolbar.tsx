@@ -10,10 +10,8 @@ import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasSt
 import { isImageUploadActive } from "./imageUploadState";
 import { RecoverableCompletionsControl } from "./RecoverableCompletionsControl";
 import type { CanvasTool } from "./types";
-import { Box, Divider, FlexRow, FloatingToolbar, InlineEditableText, SPACING, Text, ToolbarIconButton, UndoRedoButtons, getSpacingPx } from "../ui_primitives";
+import { Box, Divider, FlexRow, FloatingToolbar, InlineEditableText, Text, ToolbarIconButton, UndoRedoButtons } from "../ui_primitives";
 import "./CanvasToolbar.css";
-
-const EDGE = getSpacingPx(SPACING.xl);
 
 const TOOLS: { tool: CanvasTool; label: string; key: string; icon: React.ReactNode }[] = [
   { tool: "select", label: "Select", key: "V", icon: <NearMeOutlinedIcon /> },
@@ -96,9 +94,7 @@ export const CanvasToolbar = ({
 
   return (
     <>
-      <FlexRow
-        sx={{ top: EDGE, left: EDGE }} className="nt-web-canvas-toolbar-207e34-sx-1"
-      >
+      <FlexRow className="nt-web-canvas-toolbar-207e34-sx-1">
         <InlineEditableText
           value={title}
           editing={editingTitle}
@@ -115,7 +111,7 @@ export const CanvasToolbar = ({
       <FloatingToolbar
         orientation="vertical"
         aria-label="Canvas tools"
-        sx={{ left: EDGE, top: "50%" }} className="nt-web-canvas-toolbar-207e34-sx-2"
+        className="nt-web-canvas-toolbar-207e34-sx-2"
       >
         {TOOLS.map((entry) => (
           <ToolbarIconButton
@@ -163,7 +159,7 @@ export const CanvasToolbar = ({
         />
       </FloatingToolbar>
 
-      <FloatingToolbar sx={{ top: EDGE, right: EDGE }} className="nt-web-canvas-toolbar-207e34-sx-3">
+      <FloatingToolbar className="nt-web-canvas-toolbar-207e34-sx-3">
         <RecoverableCompletionsControl />
         <UndoRedoButtons
           canUndo={canUndo}

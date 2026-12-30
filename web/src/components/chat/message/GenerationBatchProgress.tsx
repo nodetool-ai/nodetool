@@ -20,7 +20,6 @@ import { formatDuration } from "../../../utils/formatUtils";
 import { isRecord } from "../../../utils/typePredicates";
 import "./GenerationBatchProgress.css";
 
-const THUMB_HEIGHT = 72;
 const TICK_MS = 1000;
 
 /** The final batch a finished call returned, or null when its result has none. */
@@ -48,7 +47,8 @@ const StatusIcon: React.FC<{ status: GenerationBatchItem["status"] }> = ({ statu
   return (
     <Icon
       aria-hidden
-      sx={{ color: status === "completed" ? "success.main" : status === "failed" ? "error.main" : "text.disabled" }} className="nt-web-generation-batch-progress-5d23a8-sx-1"
+      data-status={status}
+      className="nt-web-generation-batch-progress-5d23a8-sx-1"
     />
   );
 };
@@ -61,13 +61,13 @@ const ItemPreview: React.FC<{ item: GenerationBatchItem }> = ({ item }) => {
   }
   if (kind === "video" || item.tool === "generate_video" || item.tool === "animate_image" || item.tool === "generate_video_from_references") {
     return (
-      <Box sx={{ width: THUMB_HEIGHT * 2 }} className="nt-web-generation-batch-progress-5d23a8-sx-2">
+      <Box className="nt-web-generation-batch-progress-5d23a8-sx-2">
         <VideoPlayer locator={item.uri} label={item.label} muted loop hoverControls />
       </Box>
     );
   }
   return (
-    <Box sx={{ width: THUMB_HEIGHT, height: THUMB_HEIGHT }}>
+    <Box className="nt-generation-batch-thumb">
       <ResponsiveImage
         locator={item.uri}
         preferThumbnail
@@ -172,7 +172,7 @@ export const GenerationBatchProgress: React.FC<GenerationBatchProgressProps> = (
         aria-label={open ? t("generationBatch.hideRequests") : t("generationBatch.showRequests")}
         onClick={toggle}
         onKeyDown={onKeyDown}
-        sx={{ mx: -SPACING.xs }} className="nt-web-generation-batch-progress-5d23a8-sx-11"
+        className="nt-web-generation-batch-progress-5d23a8-sx-11"
       >
         <FlexRow gap={SPACING.sm} align="center" fullWidth>
           <Text size="small" component="span">
@@ -187,7 +187,8 @@ export const GenerationBatchProgress: React.FC<GenerationBatchProgressProps> = (
           {status ? <Caption component="span">{status}</Caption> : null}
           <ExpandMoreIcon
             aria-hidden
-            sx={{ transform: open ? "rotate(180deg)" : "none" }} className="nt-web-generation-batch-progress-5d23a8-sx-12"
+            data-open={open ? "true" : undefined}
+            className="nt-web-generation-batch-progress-5d23a8-sx-12"
           />
         </FlexRow>
         <ProgressBar

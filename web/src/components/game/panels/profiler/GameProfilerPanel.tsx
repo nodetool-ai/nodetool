@@ -1,10 +1,9 @@
-import { useMemo, useRef, useState, type ReactElement, type ReactNode } from "react";
-import { useTheme } from "@mui/material/styles";
+import { useMemo, useRef, useState, type CSSProperties, type ReactElement, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { FiberManualRecordIcon, StopRoundedIcon } from "@nodetool-ai/ui/icons";
 
 import DockPanelHeader from "../../../dock/DockPanelHeader";
-import { Box, Caption, ToolbarDivider, EditorButton, EmptyState, FlexColumn, FlexRow, getSpacingPx, ScrollArea, SPACING, Text } from "../../../ui_primitives";
+import { Box, Caption, ToolbarDivider, EditorButton, EmptyState, FlexColumn, FlexRow, ScrollArea, SPACING, Text } from "../../../ui_primitives";
 import { GAME_PROFILER_OTHER_ENTITIES, type GameProfileCapture, type GameProfiler } from "./gameProfiler";
 import {
   downloadGameProfile, formatGameProfileBytes, formatGameProfileMs, gameProfileExport, summarizeGameProfile,
@@ -41,7 +40,6 @@ function graphValues(values: Float32Array | undefined): number[] {
 
 /** A line graph of the newest values with an optional budget line. Values above the budget draw the budget line in the warning color. */
 function Sparkline({ values, budget, label }: { readonly values: readonly number[]; readonly budget?: number; readonly label: string }): ReactElement {
-  const theme = useTheme();
   let top = Math.max(budget ?? 0, Number.EPSILON);
   for (const value of values) { top = Math.max(top, value); }
   top *= 1.1;
@@ -51,11 +49,11 @@ function Sparkline({ values, budget, label }: { readonly values: readonly number
   const over = budget !== undefined && values.some((value) => value > budget);
   const budgetY = budget === undefined ? null : height - (budget / top) * height;
   return <Box component="svg" role="img" aria-label={label} viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none"
-    sx={{ backgroundColor: theme.vars.palette.action.hover }} className="nt-web-game-profiler-panel-761c4f-sx-1">
+    className="nt-web-game-profiler-panel-761c4f-sx-1">
     {budgetY !== null && <line x1={0} x2={width} y1={budgetY} y2={budgetY} vectorEffect="non-scaling-stroke" strokeDasharray="4 4"
-      stroke={over ? theme.vars.palette.warning.main : theme.vars.palette.text.disabled} strokeWidth={1} />}
+      className="nt-game-profiler-budget-line" data-over={over ? "true" : undefined} strokeWidth={1} />}
     {values.length > 1 && <polyline points={points} fill="none" vectorEffect="non-scaling-stroke" strokeWidth={1.5}
-      stroke={theme.vars.palette.primary.main} />}
+      className="nt-game-profiler-sparkline-path" />}
   </Box>;
 }
 
@@ -88,7 +86,6 @@ export default function GameProfilerPanel({ profiler, source, document }: GamePr
   const bytesStat = (stat: GameProfileStat | null): string => stat ? t("i18n-next2.profiler.bytesStat", {
     now: formatGameProfileBytes(stat.last), max: formatGameProfileBytes(stat.max)
   }) : NO_VALUE;
-  const theme = useTheme();
   const root = useRef<HTMLDivElement>(null);
   const { view, refresh } = useGameProfilerView(profiler, root);
   // The capture the user switched away from with Live. A newer capture is shown again.
@@ -127,8 +124,8 @@ export default function GameProfilerPanel({ profiler, source, document }: GamePr
       <EditorButton disabled={!profiler} onClick={toggleCapture}
         startIcon={view.capturing
           ? <StopRoundedIcon aria-hidden className="nt-web-game-profiler-panel-761c4f-sx-10" />
-          : <FiberManualRecordIcon aria-hidden sx={{ color: theme.vars.palette.error.main }} className="nt-web-game-profiler-panel-761c4f-sx-10" />}
-        sx={{ "& .MuiButton-startIcon": { mr: SPACING.xs } }} className="nt-web-game-profiler-panel-761c4f-sx-9">
+          : <FiberManualRecordIcon aria-hidden className="nt-web-game-profiler-panel-761c4f-sx-10 nt-game-profiler-record-icon" />}
+        className="nt-web-game-profiler-panel-761c4f-sx-9">
         {view.capturing ? t("i18n-next2.profiler.stop") : t("i18n-next2.profiler.record")}
       </EditorButton>
       {viewingCapture && <EditorButton onClick={() => setLiveOver(capture)} className="nt-web-game-profiler-panel-761c4f-sx-11">{t("i18n-next2.profiler.live")}</EditorButton>}
@@ -141,7 +138,7 @@ export default function GameProfilerPanel({ profiler, source, document }: GamePr
       {empty || !summary || !metrics
         ? <EmptyState variant="no-data" size="small" title={t("i18n-next2.profiler.noSamples")}
           description={t("i18n-next2.profiler.noSamplesDescription")} />
-        : <Box sx={{ gridTemplateColumns: `repeat(auto-fill, minmax(${getSpacingPx(SPACING.xxl * 10)}, 1fr))` }} className="nt-web-game-profiler-panel-761c4f-sx-14">
+        : <Box className="nt-web-game-profiler-panel-761c4f-sx-14">
           <Section title={t("i18n-next2.profiler.frameTime")}>
             <Sparkline values={frameValues} budget={tickBudgetMs}
               label={t("i18n-next2.profiler.frameSparkline", { stats: msStat(metrics.frameMs), budget: formatGameProfileMs(tickBudgetMs) })} />
@@ -153,7 +150,7 @@ export default function GameProfilerPanel({ profiler, source, document }: GamePr
             <Row label={t("i18n-next2.profiler.step")}>{msStat(metrics.stepMs)}</Row>
             {summary.systems.map((system) => <FlexColumn key={system.system} gap={SPACING.micro}>
               <Row label={system.system}>{t("i18n-next2.profiler.averageMaximum", { avg: formatGameProfileMs(system.avgMs), max: formatGameProfileMs(system.maxMs) })}</Row>
-              <Box aria-hidden sx={{ backgroundColor: theme.vars.palette.primary.main, width: `${Math.max(1, (system.avgMs / slowestSystem) * 100)}%` }} className="nt-web-game-profiler-panel-761c4f-sx-15" />
+              <Box aria-hidden style={{ "--nt-profiler-bar-width": `${Math.max(1, (system.avgMs / slowestSystem) * 100)}%` } as CSSProperties} className="nt-web-game-profiler-panel-761c4f-sx-15" />
             </FlexColumn>)}
           </Section>
           <Section title={t("i18n-next2.profiler.scripts")}>

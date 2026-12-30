@@ -1,0 +1,71 @@
+@layer nt.editors {
+  .audio-list-property .dropzone,
+  .image-list-property .dropzone,
+  .text-list-property .dropzone,
+  .video-list-property .dropzone {
+    position: relative;
+    min-height: 80px;
+    width: 100%;
+    border: 0;
+    max-width: none;
+    text-align: center;
+    transition: all var(--nt-motion-normal) ease;
+    outline: 1px dashed var(--nt-color-divider);
+    background-color: var(--nt-color-surface-overlay);
+    border-radius: var(--nt-radius-md);
+    margin: var(--nt-space-sm) 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+
+  .audio-list-property .dropzone:hover,
+  .image-list-property .dropzone:hover,
+  .text-list-property .dropzone:hover,
+  .video-list-property .dropzone:hover {
+    outline: 1px dashed var(--nt-color-text-secondary);
+    background-color: var(--nt-color-action-selected);
+  }
+
+  .audio-list-property .dropzone.drag-over,
+  .image-list-property .dropzone.drag-over,
+  .text-list-property .dropzone.drag-over,
+  .video-list-property .dropzone.drag-over {
+    outline: 2px dashed var(--nt-color-primary);
+    outline-offset: -2px;
+    background-color: var(--nt-color-action-selected);
+  }
+
+  .audio-list-property .dropzone.drop-reject,
+  .image-list-property .dropzone.drop-reject,
+  .text-list-property .dropzone.drop-reject,
+  .video-list-property .dropzone.drop-reject {
+    outline: 2px dashed var(--nt-color-error);
+    outline-offset: -2px;
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .audio-list-property .dropzone p,
+  .image-list-property .dropzone p,
+  .text-list-property .dropzone p,
+  .video-list-property .dropzone p {
+    text-align: center;
+    font-family: var(--nt-font-mono);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-secondary);
+    margin: var(--nt-space-xl);
+    line-height: 1.1em;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .audio-list-property .dropzone,
+    .image-list-property .dropzone,
+    .text-list-property .dropzone,
+    .video-list-property .dropzone {
+      transition: none;
+    }
+  }
+}

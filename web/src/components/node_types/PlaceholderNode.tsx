@@ -1,8 +1,4 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { memo, useMemo, useCallback, useEffect, useState } from "react";
 import { Node, NodeProps } from "@xyflow/react";
 import isEqual from "../../utils/isEqual";
@@ -23,15 +19,8 @@ import {
   Box,
   EditorButton,
   FlexColumn,
-  MOTION,
-  reducedMotion,
   Text,
-  Tooltip,
-  BORDER_RADIUS,
-  FONT_WEIGHT,
-  SPACING,
-  getSpacingPx,
-  shadowColor
+  Tooltip
 } from "../ui_primitives";
 import {
   isBoolean,
@@ -60,77 +49,6 @@ interface PlaceholderNodeData extends Node<NodeData> {
   };
 }
 
-const styles = (theme: Theme) =>
-  css({
-    "&": {
-      outline: "2px solid",
-      outlineColor: theme.vars.palette.error.main
-    },
-    ".node-header ": {
-      minWidth: "50px",
-      backgroundColor: theme.vars.palette.error.main
-    },
-    ".node-property": {
-      width: "100%",
-      textAlign: "left",
-      paddingLeft: getSpacingPx(SPACING.md),
-      marginBottom: getSpacingPx(SPACING.micro)
-    },
-    ".missing-node-text": {
-      fontWeight: FONT_WEIGHT.semibold,
-      textAlign: "center",
-      color: theme.vars.palette.error.main,
-      padding: 0,
-      margin: `${getSpacingPx(SPACING.md)} 0 0`
-    },
-    ".search-button": {
-      fontSize: "var(--fontSizeSmaller)",
-      lineHeight: "1.1em",
-      minWidth: "unset"
-    },
-    ".install-button": {
-      position: "relative",
-      fontSize: "var(--fontSizeSmaller)",
-      lineHeight: "1.1em",
-      minWidth: "unset",
-      padding: `${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.lg)}`,
-      borderRadius: BORDER_RADIUS.md,
-      color:
-        theme.vars?.palette?.primary?.contrastText ||
-        "var(--palette-text-primary)",
-      backgroundImage: `linear-gradient(135deg, ${theme.vars.palette.primary.main}, ${theme.vars.palette.secondary.main})`,
-      backgroundSize: "200% 200%",
-      border: `1px solid ${theme.vars.palette.action.selected}`,
-      boxShadow: `0 6px 18px ${shadowColor(theme, 0.3)}`,
-      transition: `${MOTION.transform}, ${MOTION.shadow}, background-position ${MOTION.slow}`,
-      ...reducedMotion({ transition: MOTION.none }),
-      overflow: "hidden",
-      "&::before": {
-        content: "''",
-        position: "absolute",
-        top: 0,
-        left: "-150%",
-        width: "50%",
-        height: "100%",
-        background: `linear-gradient(120deg, transparent, ${theme.vars.palette.c_overlay_strong}, transparent)`,
-        transform: "skewX(-20deg)",
-        transition: `left ${MOTION.slow}`,
-        ...reducedMotion({ transition: MOTION.none })
-      },
-      "&:hover": {
-        transform: "translateY(-1px)",
-        boxShadow: `0 10px 24px ${shadowColor(theme, 0.3)}`,
-        backgroundPosition: "100% 0"
-      },
-      "&:hover::before": {
-        left: "150%"
-      },
-      "&:active": {
-        transform: "translateY(0) scale(0.99)"
-      }
-    }
-  });
-
 const typeForValue = (value: unknown) => {
   if (isString(value)) {
     return { type: "string", optional: true, type_args: [] };
@@ -156,9 +74,7 @@ const typeForValue = (value: unknown) => {
 };
 
 const PlaceholderNode = (props: NodeProps<PlaceholderNodeData>) => {
-  const theme = useTheme();
   const { t } = useTranslation();
-  const placeholderStyles = useMemo(() => styles(theme), [theme]);
   const nodeType = props.type;
   const nodeData = props.data;
   const nodeTitle = humanizeType(nodeType?.split(".").pop() || "");
@@ -309,20 +225,14 @@ const PlaceholderNode = (props: NodeProps<PlaceholderNodeData>) => {
   );
   const className = useMemo(
     () =>
-      `node-body ${props.data.collapsed ? "collapsed" : ""}
+      `node-body nt-placeholder-node ${props.data.collapsed ? "collapsed" : ""}
       ${hasParent ? "has-parent" : ""}`
         .replace(/\s+/g, " ")
         .trim(),
     [props.data.collapsed, hasParent]
   );
   return (
-    <Box
-      css={placeholderStyles}
-      className={className}
-      sx={{
-        backgroundColor: theme.vars.palette.c_node_bg
-      }}
-    >
+    <Box className={className}>
       <NodeHeader
         id={props.id}
         metadataTitle={computedHeaderTitle || nodeTitle || t("i18n-next64.placeholderNode.missingNodeExclamation")}

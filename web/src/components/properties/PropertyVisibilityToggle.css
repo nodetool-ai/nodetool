@@ -1,0 +1,33 @@
+@layer nt.editors {
+  .property-visibility-toggle {
+    color: var(--nt-color-primary);
+  }
+
+  .property-visibility-toggle[data-placement="none"] {
+    color: var(--nt-color-text);
+  }
+
+  .property-visibility-toggle:hover {
+    color: var(--nt-color-primary);
+  }
+
+  .property-visibility-toggle svg {
+    --nt-icon-size: var(--nt-icon-size-sm);
+    transform: none;
+    transition: transform var(--nt-motion-normal) ease;
+  }
+
+  .property-visibility-toggle.placement-handle svg {
+    transform: rotate(-45deg);
+  }
+
+  .property-visibility-toggle.placement-labeled svg {
+    transform: rotate(45deg);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .property-visibility-toggle svg {
+      transition: none;
+    }
+  }
+}

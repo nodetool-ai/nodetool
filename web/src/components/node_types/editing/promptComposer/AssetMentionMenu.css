@@ -1,0 +1,60 @@
+@layer nt.editors {
+  .asset-mention-menu {
+    width: 380px;
+    max-height: 320px;
+    display: flex;
+    flex-direction: column;
+    background-color: var(--nt-color-surface-overlay);
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-lg);
+    box-shadow: var(--nt-shadow-lg);
+    z-index: var(--nt-z-tooltip);
+    overflow: hidden;
+  }
+
+  .asset-mention-menu .mention-tabs {
+    flex: 0 0 auto;
+    border-bottom: 1px solid var(--nt-color-divider);
+  }
+
+  .asset-mention-menu .mention-grid {
+    flex: 1 1 auto;
+    overflow-y: auto;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--nt-space-micro);
+    padding: var(--nt-space-xs);
+    align-content: flex-start;
+  }
+
+  .asset-mention-menu .mention-empty {
+    padding: var(--nt-space-md);
+    width: 100%;
+    text-align: center;
+    color: var(--nt-color-text-secondary);
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+  }
+
+  .asset-mention-menu .mention-entities {
+    flex: 0 0 auto;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--nt-space-micro);
+    padding: var(--nt-space-xs);
+    max-height: 96px;
+    overflow-y: auto;
+    border-bottom: 1px solid var(--nt-color-divider);
+  }
+
+  .asset-mention-menu .mention-entities-label {
+    flex: 0 0 100%;
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-semibold);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--nt-color-text-secondary);
+    padding: 0 var(--nt-space-micro);
+  }
+}

@@ -1,11 +1,10 @@
-/** @jsxImportSource @emotion/react */
-import { useTheme } from "@mui/material/styles";
-
 import {
   TextInput,
   Popover,
   LoadingSpinner,
-  ToolbarIconButton
+  ToolbarIconButton,
+  FlexRow,
+  DialogActionButtons
 } from "../ui_primitives";
 import ErrorBanner from "../support/ErrorBanner";
 import { CreateNewFolderIcon } from "@nodetool-ai/ui/icons";
@@ -17,14 +16,13 @@ import { useQuery } from "@tanstack/react-query";
 import { PropertyProps } from "../node/PropertyInput";
 import { memo, useState, useRef, useEffect, useMemo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import dialogStyles from "../../styles/DialogStyles";
 import isEqual from "../../utils/isEqual";
 import Select from "../inputs/Select";
-import { FlexRow, DialogActionButtons } from "../ui_primitives";
 import {
   LOOSE_PROJECT_ID,
   useWorkspaceTabsStore
 } from "../../stores/WorkspaceTabsStore";
+import "./FolderProperty.css";
 
 interface FolderValue {
   type: "folder";
@@ -140,7 +138,6 @@ const FolderProperty = (props: PropertyProps<FolderValue | null>) => {
     [data?.assets]
   );
 
-  const theme = useTheme();
   return (
     <>
       <PropertyLabel
@@ -176,8 +173,7 @@ const FolderProperty = (props: PropertyProps<FolderValue | null>) => {
         />
       </FlexRow>
       <Popover
-        css={dialogStyles(theme)}
-        className="dialog"
+        className="dialog nt-folder-property-dialog"
         open={Boolean(anchorEl)}
         anchorEl={anchorEl}
         onClose={handleCloseMenu}

@@ -9,7 +9,6 @@
  */
 import { memo, useCallback, useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import ErrorBanner from "../support/ErrorBanner";
 import { Dialog, FlexColumn, FlexRow, Text, Chip, LoadingSpinner, AlertBanner, SPACING } from "../ui_primitives";
 import { DownloadOutlinedIcon, CheckCircleOutlineIcon, ErrorOutlineIcon } from "@nodetool-ai/ui/icons";
@@ -89,7 +88,6 @@ const RuntimeInstallDialog: React.FC<RuntimeInstallDialogProps> = ({
   onClose,
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const openPackageManager = useOpenPackageManager();
   const [installing, setInstalling] = useState(false);
   const [rowStates, setRowStates] = useState<Record<string, RuntimeRowState>>(
@@ -190,7 +188,7 @@ const RuntimeInstallDialog: React.FC<RuntimeInstallDialogProps> = ({
 
         <FlexColumn
           gap={SPACING.micro}
-          sx={{ backgroundColor: theme.vars.palette.action.disabledBackground }} className="nt-web-runtime-install-dialog-bd1fbb-sx-1"
+          className="nt-web-runtime-install-dialog-bd1fbb-sx-1"
         >
           {missing.map((rt) => {
             const state = rowStates[rt.id] ?? { status: "pending" };
@@ -217,7 +215,8 @@ const RuntimeInstallDialog: React.FC<RuntimeInstallDialogProps> = ({
             size="smaller"
             color="primary"
             onClick={installing ? undefined : handleOpenPackageManager}
-            sx={{ cursor: installing ? "default" : "pointer", opacity: installing ? 0.5 : 1 }} className="nt-web-runtime-install-dialog-bd1fbb-sx-2"
+            data-installing={installing ? "true" : undefined}
+            className="nt-web-runtime-install-dialog-bd1fbb-sx-2"
           >
             {t("i18n-next32.runtimeInstall.openPackageManager")}
           </Text>

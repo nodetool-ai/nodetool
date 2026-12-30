@@ -1,5 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import React from "react";
 
 
@@ -19,7 +17,6 @@ import elevenlabsIcon from "../../icons/providers/elevenlabs.svg";
 
 import { type IconComponent, HomeIcon, SearchIcon, ExtensionIcon, MemoryIcon, HubIcon, AutoAwesomeIcon, ScatterPlotIcon, ChatIcon, BoltIcon, MovieFilterIcon, ApiIcon, StarIcon } from "@nodetool-ai/ui/icons";
 import { useIsDarkMode } from "../../hooks/useIsDarkMode";
-import { ICON_SIZE } from "../ui_primitives";
 import "./NamespaceIcon.css";
 
 type SvgEntry = {
@@ -75,25 +72,6 @@ const FALLBACK_ENTRY: MuiEntry = { kind: "mui", Component: ApiIcon };
 
 const HOME_ENTRY: MuiEntry = { kind: "mui", Component: HomeIcon };
 
-const iconBoxStyles = css({
-  display: "inline-flex",
-  alignItems: "center",
-  justifyContent: "center",
-  width: 16,
-  height: 16,
-  flexShrink: 0,
-  lineHeight: 0,
-  "& img": {
-    width: "100%",
-    height: "100%",
-    objectFit: "contain"
-  },
-  "& .MuiSvgIcon-root, & .nt-icon": {
-    fontSize: ICON_SIZE.sm,
-    "--nt-icon-size": `${ICON_SIZE.sm}px`
-  }
-});
-
 // Rounded badge that frames the real provider/namespace icon, giving the
 // sidebar a consistent app-launcher look regardless of icon shape.
 interface NamespaceIconProps {
@@ -116,7 +94,7 @@ const NamespaceBadge: React.FC<{ entry: IconEntry }> = ({ entry }) => {
   const isDarkMode = useIsDarkMode();
   return (
     <span className="namespace-icon nt-web-namespace-icon-c078ea-badge-styles">
-      <span css={iconBoxStyles} className="namespace-icon-glyph">
+      <span className="namespace-icon-glyph">
         {renderEntry(entry, isDarkMode)}
       </span>
     </span>

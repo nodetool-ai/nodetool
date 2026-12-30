@@ -9,6 +9,7 @@
     min-height: var(--nt-control-height-md);
     box-sizing: border-box;
     padding-inline: var(--nt-space-sm);
+    border-bottom: 1px solid var(--nt-color-divider);
   }
 
   .nt-web-game-hierarchy3-d-3a94cb-sx-3 {
@@ -16,8 +17,13 @@
     min-width: 0;
   }
 
+  .nt-web-game-hierarchy3-d-3a94cb-sx-4 .MuiInputBase-input {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.4;
+  }
   .nt-web-game-hierarchy3-d-3a94cb-sx-4 .search-icon, .nt-web-game-hierarchy3-d-3a94cb-sx-4 .clear-button svg {
-    font-size: var(--nt-font-size-body);
     --nt-icon-size: var(--nt-font-size-body);
   }
 
@@ -47,6 +53,12 @@
     min-height: var(--nt-control-height-xs);
     gap: var(--nt-space-micro);
   }
+  .nt-web-game-hierarchy3-d-3a94cb-sx-8:focus-within {
+    background-color: var(--nt-color-action-hover);
+  }
+  .nt-web-game-hierarchy3-d-3a94cb-sx-8[data-selected="true"]:focus-within {
+    background-color: var(--nt-color-action-selected);
+  }
 
   .nt-web-game-hierarchy3-d-3a94cb-sx-9 {
     flex-shrink: 0;
@@ -71,7 +83,7 @@
   }
 
   .nt-web-game-hierarchy3-d-3a94cb-sx-10 {
-    font-size: var(--nt-font-size-body);
+    --nt-icon-size: var(--nt-font-size-body);
   }
 
   .nt-web-game-hierarchy3-d-3a94cb-sx-11 {
@@ -99,6 +111,9 @@
     min-width: 0;
     color: inherit;
   }
+  .nt-web-game-hierarchy3-d-3a94cb-sx-13[data-template-only="true"] {
+    opacity: 0.6;
+  }
 
   .nt-web-game-hierarchy3-d-3a94cb-sx-14 {
     flex-shrink: 0;
@@ -112,5 +127,17 @@
     border-top: 1px solid;
     border-color: var(--nt-color-divider);
     padding-inline: var(--nt-space-sm);
+  }
+
+  .nt-game-hierarchy3d-icon {
+    --nt-icon-size: var(--nt-font-size-body);
+    flex-shrink: 0;
+    color: var(--nt-color-text-secondary);
+  }
+  .nt-game-hierarchy3d-icon--warning {
+    color: var(--nt-color-warning);
+  }
+  .nt-game-hierarchy3d-icon--info {
+    color: var(--nt-color-info);
   }
 }

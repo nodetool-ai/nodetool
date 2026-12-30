@@ -1,7 +1,6 @@
 import { memo, useMemo, useState, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { MiniMap, Node } from "@xyflow/react";
-import { useTheme } from "@mui/material/styles";
 import { useIsDarkMode } from "../../hooks/useIsDarkMode";
 import { useMiniMapStore } from "../../stores/MiniMapStore";
 import {
@@ -10,13 +9,12 @@ import {
   getNodeCategoryColor
 } from "../../utils/ColorUtils";
 
-import { Caption, ContextMenu, Text, ToolbarIconButton, FlexColumn, FlexRow, MenuItemPrimitive, Popover, BORDER_RADIUS, SPACING, ICON_SIZE } from "../ui_primitives";
+import { Caption, ContextMenu, Text, ToolbarIconButton, FlexColumn, FlexRow, MenuItemPrimitive, Popover, BORDER_RADIUS, SPACING } from "../ui_primitives";
 import { PaletteIcon, LegendToggleIcon } from "@nodetool-ai/ui/icons";
 import "./MiniMapNavigator.css";
 
 const MiniMapNavigator: React.FC = () => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const isDarkMode = useIsDarkMode();
   const visible = useMiniMapStore((state) => state.visible);
   const colorMode = useMiniMapStore((state) => state.colorMode);
@@ -30,20 +28,14 @@ const MiniMapNavigator: React.FC = () => {
     return createMinimapNodeColorFn(
       isDarkMode,
       colorMode === "type",
-      theme.vars.palette.primary.main
+      "var(--nt-color-primary)"
     );
-  }, [theme, isDarkMode, colorMode]);
+  }, [isDarkMode, colorMode]);
 
   const maskColor = useMemo(() => {
     return isDarkMode
       ? "rgba(0, 0, 0, 0.6)"
       : "rgba(255, 255, 255, 0.6)";
-  }, [isDarkMode]);
-
-  const borderColor = useMemo(() => {
-    return isDarkMode
-      ? "rgba(255, 255, 255, 0.2)"
-      : "rgba(0, 0, 0, 0.1)";
   }, [isDarkMode]);
 
   const handleOpenSettings = useCallback(
@@ -81,15 +73,11 @@ const MiniMapNavigator: React.FC = () => {
   const nodeStrokeColor = useCallback(
     (node: Node) => {
       if (node.selected) {
-        return theme.vars.palette.primary.main;
+        return "var(--nt-color-primary)";
       }
-      // Mid-tone stroke in dark mode, light stroke in light mode (the light
-      // palette's grey scale is inverted, so 600 is the lighter shade there).
-      return isDarkMode
-        ? theme.vars.palette.grey[500]
-        : theme.vars.palette.grey[600];
+      return "var(--nt-color-text-secondary)";
     },
-    [theme.vars.palette.primary.main, theme.vars.palette.grey, isDarkMode]
+    []
   );
 
   const legendItems = useMemo(
@@ -150,10 +138,8 @@ const MiniMapNavigator: React.FC = () => {
             zoomable
             pannable
             style={{
-              backgroundColor: isDarkMode
-                ? theme.vars.palette.grey[900]
-                : theme.vars.palette.grey[100],
-              border: `1px solid ${borderColor}`,
+              backgroundColor: "var(--nt-color-surface)",
+              border: "1px solid var(--nt-color-divider)",
               borderRadius: BORDER_RADIUS.lg
             }}
           />
@@ -167,9 +153,7 @@ const MiniMapNavigator: React.FC = () => {
                 title={t("i18n-next66.node.miniMapNavigator.nodeTypeLegend")}
                 size="small"
                 onClick={handleOpenLegend}
-                sx={{ backgroundColor: theme.vars.palette.background.paper, border: `1px solid ${borderColor}`, "&:hover": {
-                    backgroundColor: theme.vars.palette.action.hover
-                  } }} className="nt-web-mini-map-navigator-f16469-sx-2"
+                className="nt-web-mini-map-navigator-f16469-sx-2"
               >
                 <LegendToggleIcon size="sm" />
               </ToolbarIconButton>
@@ -178,9 +162,7 @@ const MiniMapNavigator: React.FC = () => {
               title={t("i18n-next66.node.miniMapNavigator.colorModeSettings")}
               size="small"
               onClick={handleOpenSettings}
-              sx={{ backgroundColor: theme.vars.palette.background.paper, border: `1px solid ${borderColor}`, "&:hover": {
-                  backgroundColor: theme.vars.palette.action.hover
-                } }} className="nt-web-mini-map-navigator-f16469-sx-2"
+              className="nt-web-mini-map-navigator-f16469-sx-2"
             >
               <PaletteIcon size="sm" />
             </ToolbarIconButton>

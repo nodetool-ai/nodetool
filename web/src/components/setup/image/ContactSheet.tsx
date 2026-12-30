@@ -402,7 +402,7 @@ const ContactSheetInternal: React.FC<ContactSheetProps> = ({
               // A click on the still picks it, the same as `Sketch editor`
               // beneath it, which stays the keyboard route.
               onClick={tile.assetId ? () => pick(tile.layerId) : undefined}
-              sx={{ cursor: tile.assetId ? "pointer" : "default" }}
+              data-pickable={tile.assetId ? "true" : undefined}
             >
               {tile.assetId ? (
                 <>

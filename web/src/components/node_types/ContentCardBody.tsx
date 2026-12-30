@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * ContentCardBody
  *
@@ -20,21 +19,13 @@
 
 import React, { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { ImageIcon, MovieIcon, AudiotrackIcon, TextFieldsIcon, ViewInArIcon, LayersIcon, DownloadIcon, AddOutlinedIcon as AddIcon } from "@nodetool-ai/ui/icons";
 import {
-  BORDER_RADIUS,
   CheckerDropzone,
   DynamicInputButton,
   FlexColumn,
-  MOTION,
-  reducedMotion,
-  SPACING,
   ToolbarIconButton,
-  VideoPlayer,
-  Z_INDEX
+  VideoPlayer
 } from "../ui_primitives";
 import { NodeInputs } from "../node/NodeInputs";
 import AddDynamicOutputButton from "../node/AddDynamicOutputButton";
@@ -89,232 +80,7 @@ import {
 } from "../../utils/typePredicates";
 import { resolveInlineMediaSource } from "../../utils/resolveMediaUri";
 import type { ResolvedMediaUrl } from "../../utils/resolveMediaUri";
-
-const styles = (theme: Theme) =>
-  css({
-    "&.content-card-body": {
-      position: "relative",
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(0.5),
-      padding: `${theme.spacing(1)} ${theme.spacing(0.5)} ${theme.spacing(0.5)}`,
-      minHeight: 0
-    },
-    // Inputs sit inside this body's own padding as well as the node's, so the
-    // handle steps back past both to center on the node edge.
-    "&.content-card-body .react-flow__handle-left": {
-      left: `calc(-6px - var(--node-body-padding, 0px) - ${theme.spacing(0.5)})`
-    },
-    // Text variant inherits the node body color instead of the dark media
-    // backdrop — keeps text content visually flush with the rest of the
-    // node and matches the PreviewNode look.
-    "&[data-content-card-variant=\"text\"] .preview-area": {
-      backgroundColor: "transparent"
-    },
-    // Cap the text preview height ONLY while it is actively streaming and the
-    // node is still auto-sized, so a long generation scrolls inside the card
-    // instead of growing the node unbounded line-by-line during the run. Once
-    // the generation completes (or the user resizes the node), the cap lifts
-    // and the preview grows to fit / fills the available height
-    // (`.preview-area` is flex: 1 1 auto). The "expand" button still opens the
-    // full text in a popup for very long results.
-    "&[data-content-card-variant=\"text\"][data-streaming]:not([data-node-sized]) .preview-area":
-      {
-        maxHeight: theme.spacing(30)
-      },
-    // Preview keeps a minimum strip when the node is resized very small;
-    // params (flex-shrink: 0) clip at the bottom via node-content-container.
-    ".preview-area": {
-      position: "relative",
-      flex: "1 1 auto",
-      minHeight: theme.spacing(6),
-      borderRadius: BORDER_RADIUS.sm,
-      // Allow the handle column to extend past the preview's left edge so
-      // the handle dots align with the card's outer edge (compensates for
-      // the body's padding).
-      overflow: "visible",
-      backgroundColor: theme.vars.palette.background.default,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      // Scope the handle column to the preview area's vertical bounds so
-      // handles for `exposedInputs` never overlap inline-field rows below.
-      "& > .handle-column": {
-        top: 0,
-        bottom: 0,
-        left: `calc(${theme.spacing(0)})`
-      },
-      // Video preview fills the area; its action overlay (download / save to
-      // assets) reveals on hover, top-right, clear of the player's bottom bar.
-      ".video-preview": {
-        position: "relative",
-        width: "100%",
-        height: "100%"
-      },
-      ".video-preview-actions": {
-        position: "absolute",
-        top: theme.spacing(0.5),
-        right: theme.spacing(0.5),
-        zIndex: Z_INDEX.dropdown,
-        display: "flex",
-        gap: theme.spacing(0.5),
-        opacity: 0,
-        transition: MOTION.opacity,
-        ...reducedMotion({ transition: MOTION.none })
-      },
-      ".video-preview:hover .video-preview-actions": {
-        opacity: 1
-      },
-      // Touch devices have no hover; keep the video preview actions reachable.
-      "@media (pointer: coarse)": {
-        ".video-preview-actions": { opacity: 1 }
-      },
-      ".video-preview-actions button": {
-        width: 24,
-        height: 24,
-        padding: theme.spacing(SPACING.micro),
-        backgroundColor: theme.vars.palette.c_scrim,
-        color: theme.vars.palette.common.white,
-        borderRadius: BORDER_RADIUS.sm,
-        "&:hover": {
-          backgroundColor: theme.vars.palette.c_scrim_strong
-        },
-        "& svg": {
-          fontSize: 14,
-          "--nt-icon-size": "14px"
-        }
-      },
-      ".image-grid-preview": {
-        width: "100%",
-        height: "100%",
-        display: "grid",
-        gridTemplateColumns: "repeat(auto-fill, minmax(96px, 1fr))",
-        gap: theme.spacing(1),
-        padding: theme.spacing(1),
-        overflow: "auto",
-        alignContent: "start"
-      },
-      ".image-grid-tile": {
-        aspectRatio: "1 / 1",
-        minHeight: theme.spacing(8),
-        borderRadius: BORDER_RADIUS.sm,
-        overflow: "hidden"
-      },
-      ".image-grid-tile .image-output": {
-        minHeight: 0,
-        height: "100%"
-      },
-      "& img": {
-        display: "block",
-        width: "100%",
-        height: "100%",
-        objectFit: "contain"
-      },
-      ".text-preview": {
-        width: "100%",
-        height: "100%",
-        overflow: "auto",
-        padding: theme.spacing(0.5),
-        background: "transparent",
-        fontSize: "var(--fontSizeSmaller)",
-        // PreviewNode forces `.output` to fontSizeSmaller. Without the same
-        // size here, TextRenderer (fontSizeSmall) and `.markdown-body`
-        // (fontSizeNormal) render larger than the output node preview.
-        "& .output, & .markdown-body": {
-          fontSize: "var(--fontSizeSmaller) !important"
-        },
-        "& > .output": {
-          height: "100%"
-        }
-      },
-      ".mask-empty": {
-        width: "100%",
-        height: "100%",
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: theme.spacing(0.5),
-        background: theme.vars.palette.common.black,
-        color: theme.vars.palette.common.white,
-        opacity: 0.85,
-        fontFamily: theme.fontFamily1,
-        fontSize: theme.fontSizeSmall,
-        ".mask-icon": { fontSize: 36, "--nt-icon-size": "36px", opacity: 0.85 }
-      },
-      ".mask-on-checker": {
-        width: "100%",
-        height: "100%",
-        backgroundColor: theme.vars.palette.background.default,
-        backgroundImage: `
-          linear-gradient(45deg, ${theme.vars.palette.grey[800]} 25%, transparent 25%),
-          linear-gradient(-45deg, ${theme.vars.palette.grey[800]} 25%, transparent 25%),
-          linear-gradient(45deg, transparent 75%, ${theme.vars.palette.grey[800]} 75%),
-          linear-gradient(-45deg, transparent 75%, ${theme.vars.palette.grey[800]} 75%)
-        `,
-        backgroundSize: "24px 24px",
-        backgroundPosition: "0 0, 0 12px, 12px -12px, -12px 0px"
-      },
-      ".model-3d-thumb": {
-        width: "100%",
-        height: "100%",
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: theme.spacing(0.5),
-        color: theme.vars.palette.grey[300],
-        fontFamily: theme.fontFamily1,
-        fontSize: theme.fontSizeSmall,
-        padding: theme.spacing(1),
-        ".model-3d-icon": { fontSize: 48, "--nt-icon-size": "48px", opacity: 0.7 },
-        ".model-3d-name": {
-          maxWidth: "100%",
-          overflow: "hidden",
-          textOverflow: "ellipsis",
-          whiteSpace: "nowrap"
-        }
-      }
-    },
-    // Inline fields render in normal flow with visible labels and editors
-    ".inline-fields": {
-      flex: "0 0 auto",
-      paddingTop: theme.spacing(0.5)
-    },
-    // Dynamic inputs (user-added) render below inline fields. The inner
-    // NodeInputs supplies its own margins, so reset them to keep the
-    // dynamic rows flush with the rest of the card body.
-    ".dynamic-inputs": {
-      flex: "0 0 auto",
-      "& .node-inputs": {
-        marginTop: 0,
-        marginBottom: 0
-      }
-    },
-    ".exposed-labeled-inputs": {
-      flex: "0 0 auto",
-      paddingTop: theme.spacing(0.5),
-      "& .node-inputs": {
-        marginTop: 0,
-        marginBottom: 0
-      }
-    },
-    // Input handles are rendered by <HandleColumn /> — see HandleColumn.tsx
-    // for the left-edge absolute positioning.
-    ".outputs-row": {
-      flex: "0 0 auto"
-    },
-    ".footer-strip": {
-      flex: "0 0 auto",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "space-between",
-      gap: theme.spacing(1),
-      paddingTop: theme.spacing(0.5)
-    }
-  });
+import "./ContentCardBody.css";
 
 export interface ContentCardBodyProps {
   id: string;
@@ -722,9 +488,6 @@ const ContentCardBodyInner: React.FC<ContentCardBodyProps> = ({
   const connectedEdgesSelector = useConnectedEdgesSelector(id);
   const connectedEdges = useNodes(connectedEdgesSelector);
 
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
-
   const primaryOutput = useMemo(
     () => getPrimaryOutput(nodeMetadata),
     [nodeMetadata]
@@ -831,7 +594,6 @@ const ContentCardBodyInner: React.FC<ContentCardBodyProps> = ({
 
   return (
     <div
-      css={cssStyles}
       className="content-card-body node-drag-handle"
       data-content-card-variant={variant}
       data-node-sized={isNodeSized ? "true" : undefined}
@@ -840,7 +602,7 @@ const ContentCardBodyInner: React.FC<ContentCardBodyProps> = ({
       <div
         className="preview-area"
         style={{
-          minHeight: `max(${theme.spacing(6)}, ${handleColumnHeight(handleProps.length)}px)`
+          minHeight: `max(var(--nt-space-xxl), ${handleColumnHeight(handleProps.length)}px)`
         }}
       >
         {usesHistoryNavigator ? (

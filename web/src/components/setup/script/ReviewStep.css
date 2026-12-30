@@ -1,7 +1,8 @@
 @layer nt.editors {
   .nt-web-review-step-192ef5-sx-1 {
     display: grid;
-    column-gap: var(--nt-space-lg)px;
+    grid-template-columns: 112px minmax(0, 1fr) auto;
+    column-gap: var(--nt-space-lg);
     row-gap: var(--nt-space-sm);
     align-items: start;
     padding-inline: var(--nt-space-md);
@@ -9,20 +10,82 @@
     border-radius: var(--nt-radius-sm);
     transition: background-color var(--nt-motion-medium) ease;
   }
-  @media (prefers-reduced-motion: reduce) {
-    .nt-web-review-step-192ef5-sx-1 {
-      transition: none;
-    }
-  }
+
   .nt-web-review-step-192ef5-sx-1:hover {
     background-color: var(--nt-color-action-hover);
   }
+
+  .nt-web-review-step-192ef5-sx-1:hover .MuiOutlinedInput-notchedOutline {
+    border-color: var(--nt-color-divider);
+  }
+
   .nt-web-review-step-192ef5-sx-1 .review-line-actions {
     opacity: 0;
     transition: opacity var(--nt-motion-medium) ease;
   }
-  .nt-web-review-step-192ef5-sx-1:hover .review-line-actions, .nt-web-review-step-192ef5-sx-1:focus-within .review-line-actions {
+
+  .nt-web-review-step-192ef5-sx-1:hover .review-line-actions,
+  .nt-web-review-step-192ef5-sx-1:focus-within .review-line-actions {
     opacity: 1;
+  }
+
+  @container script-review (max-width: 560px) {
+    .nt-web-review-step-192ef5-sx-1 {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+
+    .nt-web-review-step-192ef5-sx-1 > .review-line-speaker {
+      grid-column: 1 / 2;
+    }
+
+    .nt-web-review-step-192ef5-sx-1 > .review-line-words {
+      grid-column: 1 / 3;
+    }
+
+    .nt-web-review-step-192ef5-sx-1 > .review-line-actions {
+      grid-column: 2 / 3;
+      grid-row: 1;
+    }
+  }
+
+  .nt-script-review-quiet .MuiOutlinedInput-root.MuiInputBase-root {
+    background-color: transparent;
+  }
+
+  .nt-script-review-quiet
+    .MuiOutlinedInput-root.MuiInputBase-root
+    .MuiOutlinedInput-notchedOutline {
+    border-color: transparent;
+    transition: border-color var(--nt-motion-fast) ease;
+  }
+
+  .nt-script-review-quiet
+    .MuiOutlinedInput-root.MuiInputBase-root:hover
+    .MuiOutlinedInput-notchedOutline {
+    border-color: var(--nt-color-divider);
+  }
+
+  .nt-script-review-quiet
+    .MuiOutlinedInput-root.MuiInputBase-root.Mui-focused
+    .MuiOutlinedInput-notchedOutline {
+    border-color: var(--nt-color-primary);
+  }
+
+  .nt-script-review-direction .MuiOutlinedInput-input {
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    font-family: var(--nt-font-sans);
+    line-height: 1.35;
+    font-style: italic;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-script-review-line .MuiOutlinedInput-input {
+    font-size: var(--nt-font-size-body);
+    font-weight: var(--nt-font-weight-normal);
+    font-family: var(--nt-font-sans);
+    line-height: 1.45;
+    color: var(--nt-color-text);
   }
 
   .nt-web-review-step-192ef5-sx-2 {
@@ -55,14 +118,23 @@
 
   .nt-web-review-step-192ef5-sx-8 {
     width: 100%;
+    max-width: 880px;
   }
 
   .nt-web-review-step-192ef5-sx-9 {
     padding-inline: var(--nt-space-md);
   }
 
+  .nt-script-review-model-picker {
+    width: 240px;
+  }
+
   @media (prefers-reduced-motion: reduce) {
-    .nt-web-review-step-192ef5-sx-1 .review-line-actions {
+    .nt-web-review-step-192ef5-sx-1,
+    .nt-web-review-step-192ef5-sx-1 .review-line-actions,
+    .nt-script-review-quiet
+      .MuiOutlinedInput-root.MuiInputBase-root
+      .MuiOutlinedInput-notchedOutline {
       transition: none;
     }
   }

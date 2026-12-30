@@ -5,6 +5,7 @@
     z-index: var(--nt-z-sticky);
     overflow: hidden;
     outline: none;
+    background-color: var(--nt-color-bg);
   }
 
   .nt-web-image-setup-overlay-d3abef-sx-2 {

@@ -10,4 +10,10 @@
     flex-shrink: 0;
     border-color: var(--nt-color-overlay-strong);
   }
+
+  .nt-quick-access-tooltip-label {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+  }
 }

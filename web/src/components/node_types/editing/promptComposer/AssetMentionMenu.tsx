@@ -1,16 +1,8 @@
-/** @jsxImportSource @emotion/react */
-import React, { useCallback, useMemo } from "react";
+import React, { useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
 import {
-  EYEBROW,
-  SPACING,
   TabGroup,
-  Z_INDEX,
-  menuPaperStyles,
   type TabItem
 } from "../../../ui_primitives";
 import type { Asset } from "../../../../stores/ApiTypes";
@@ -18,56 +10,7 @@ import type { Entity } from "@nodetool-ai/protocol";
 import { MentionAssetTile } from "./MentionAssetTile";
 import { MentionEntityTile } from "./MentionEntityTile";
 import type { MentionTab } from "./useAssetMentionSearch";
-
-const assetMentionMenuStyles = (theme: Theme) =>
-  css({
-    width: 380,
-    maxHeight: 320,
-    display: "flex",
-    flexDirection: "column",
-    // Not an MUI Menu, so it takes the shared menu surface explicitly.
-    ...menuPaperStyles(theme),
-    zIndex: Z_INDEX.tooltip,
-    overflow: "hidden",
-    ".mention-tabs": {
-      flex: "0 0 auto",
-      borderBottom: `1px solid ${theme.vars.palette.divider}`
-    },
-    ".mention-grid": {
-      flex: "1 1 auto",
-      overflowY: "auto",
-      display: "flex",
-      flexWrap: "wrap",
-      gap: theme.spacing(0.5),
-      padding: theme.spacing(1),
-      alignContent: "flex-start"
-    },
-    ".mention-empty": {
-      padding: theme.spacing(2),
-      width: "100%",
-      textAlign: "center",
-      color: theme.vars.palette.text.secondary,
-      fontFamily: theme.fontFamily1,
-      fontSize: theme.fontSizeSmall
-    },
-    ".mention-entities": {
-      flex: "0 0 auto",
-      display: "flex",
-      flexWrap: "wrap",
-      alignItems: "center",
-      gap: theme.spacing(0.5),
-      padding: theme.spacing(SPACING.xs),
-      maxHeight: 96,
-      overflowY: "auto",
-      borderBottom: `1px solid ${theme.vars.palette.divider}`
-    },
-    ".mention-entities-label": {
-      flex: "0 0 100%",
-      ...EYEBROW,
-      color: theme.vars.palette.text.secondary,
-      padding: `0 ${theme.spacing(0.5)}`
-    }
-  });
+import "./AssetMentionMenu.css";
 
 export interface AssetMentionMenuProps {
   activeTab: MentionTab;
@@ -186,8 +129,6 @@ export const AssetMentionMenu: React.FC<AssetMentionMenuProps> = ({
   className
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const menuStyles = useMemo(() => assetMentionMenuStyles(theme), [theme]);
   const mentionTabs: TabItem[] = [
     { value: "recent", label: t("i18n-next34.assetMention.recent") },
     { value: "saved", label: t("i18n-next34.assetMention.saved") }
@@ -220,7 +161,6 @@ export const AssetMentionMenu: React.FC<AssetMentionMenuProps> = ({
 
   return (
     <div
-      css={menuStyles}
       className={`asset-mention-menu nowheel${className ? ` ${className}` : ""}`}
     >
       {entityCount > 0 && (

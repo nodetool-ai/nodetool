@@ -1,0 +1,5 @@
+@layer nt.editors {
+  .node-editor {
+    background-color: var(--nt-color-bg);
+  }
+}

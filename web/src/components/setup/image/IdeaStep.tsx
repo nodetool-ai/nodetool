@@ -27,7 +27,6 @@ import {
   FlexRow,
   GAP,
   ResponsiveImage,
-  SPACING_PX,
   Text,
   TextArea
 } from "../../ui_primitives";
@@ -56,9 +55,6 @@ const INSPIRATIONS: readonly string[] = [
 ];
 
 export const IMAGE_ACCEPT = "image/png,image/jpeg,image/webp,image/gif";
-
-/** Reference thumbnail edge — 96px, big enough to recognise a picture. */
-const REFERENCE_THUMBNAIL = SPACING_PX.xxxl * 3;
 
 export interface IdeaStepProps {
   /** Opens the editor on a blank canvas — the flow's escape hatch. */
@@ -135,12 +131,7 @@ const IdeaStepInternal: React.FC<IdeaStepProps> = ({
   );
 
   return (
-    <Box
-      sx={{ gridTemplateColumns: {
-          xs: "1fr",
-          md: "minmax(0, 2fr) minmax(240px, 1fr)"
-        } }} className="nt-web-idea-step-f86020-sx-1"
-    >
+    <Box className="nt-web-idea-step-f86020-sx-1">
       <FlexColumn gap={GAP.comfortable}>
         <FlexColumn gap={GAP.tight}>
           <Text size="big" component="h2">
@@ -205,7 +196,7 @@ const IdeaStepInternal: React.FC<IdeaStepProps> = ({
                   <FlexColumn
                     key={reference.uri}
                     gap={GAP.tight}
-                    sx={{ width: REFERENCE_THUMBNAIL }}
+                    className="nt-image-idea-ref-thumb"
                   >
                     <GalleryFrame
                       locator={reference.uri}

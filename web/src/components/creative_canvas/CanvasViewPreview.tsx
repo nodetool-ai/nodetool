@@ -4,7 +4,6 @@
  */
 
 import { useEffect, useMemo, useState } from "react";
-import { useTheme } from "@mui/material/styles";
 import { VisibilityOutlinedIcon, VisibilityOffOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
@@ -20,7 +19,6 @@ const THUMBNAIL_EDGE = 320;
 const REDRAW_MS = 250;
 
 export const CanvasViewPreview = (): React.ReactElement => {
-  const theme = useTheme();
   const store = useCreativeCanvasStoreApi();
   const items = useCreativeCanvas((state) => state.items);
   const relationships = useCreativeCanvas((state) => state.relationships);
@@ -97,7 +95,7 @@ export const CanvasViewPreview = (): React.ReactElement => {
           type="button"
           aria-label="Show what the agent gets"
           onClick={openFull}
-          sx={{ border: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-canvas-view-preview-6a72c0-sx-1"
+          className="nt-web-canvas-view-preview-6a72c0-sx-1"
         >
           <ResponsiveImage
             src={asResolvedMediaUrl(thumbnail) ?? ""}

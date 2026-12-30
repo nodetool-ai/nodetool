@@ -7,7 +7,6 @@
 
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import type { StageSlotContext } from "@nodetool-ai/canvas-stage";
-import { useTheme } from "@mui/material/styles";
 import { NearMeIcon } from "@nodetool-ai/ui/icons";
 
 import { useCanvasStageHandleRef } from "./CanvasStageContext";
@@ -15,7 +14,7 @@ import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasSt
 import { FRAME_HEADER, absoluteRect, boundsOf, placeGroupBeside, type Rect } from "./layout";
 import { isThreadBusy, useAgentActivity } from "./useAgentActivity";
 import { useThreadRuntime } from "../../stores/GlobalChatStore";
-import { BORDER_RADIUS, Box, FlexRow, MagicGenerationFill, SPACING, ShimmerText, Text, Z_INDEX, getSpacingPx } from "../ui_primitives";
+import { BORDER_RADIUS, Box, FlexRow, MagicGenerationFill, ShimmerText, Text, Z_INDEX } from "../ui_primitives";
 import "./AgentPresenceLayer.css";
 
 const GHOST_SIZE = { width: 300, height: 200 };
@@ -27,7 +26,6 @@ const MIN_FOLLOW_ZOOM = 0.1;
 /** Clears the toolbar on the left and the cursor label on the right. */
 const VIEW_MARGIN = 80;
 const LABEL_MAX_WIDTH = 260;
-const ICON_SIZE = 20;
 
 const isVisualPrediction = (capability: string): boolean =>
   capability.includes("image") || capability.includes("video");
@@ -223,12 +221,10 @@ const AgentPresenceLabel = ({
   needsInput: boolean;
   headline: string;
 }): React.ReactElement => {
-  const theme = useTheme();
   return (
     <FlexRow
-      sx={{ maxWidth: LABEL_MAX_WIDTH, bgcolor: needsInput ? theme.vars.palette.warning.main : theme.vars.palette.primary.main, color: needsInput
-          ? theme.vars.palette.warning.contrastText
-          : theme.vars.palette.primary.contrastText, boxShadow: theme.shadows[4] }} className="nt-web-agent-presence-layer-aff575-sx-1"
+      data-needs-input={needsInput ? "true" : undefined}
+      className="nt-web-agent-presence-layer-aff575-sx-1"
     >
       <Text size="smaller" weight={600} color="inherit" lineClamp={1}>
         {headline}
@@ -242,13 +238,12 @@ const AgentPresenceCanvasActive = ({
 }: {
   slot?: StageSlotContext;
 }): React.ReactElement | null => {
-  const theme = useTheme();
   const data = useAgentPresenceData(slot, true);
   if (!data.isWorking || !data.rect || !data.tip) {
     return null;
   }
 
-  const agentColor = theme.vars.palette.primary.main;
+  const agentColor = "var(--nt-color-primary)";
   const inverse = 1 / data.zoom;
   const labelFlips = data.tip.x * data.zoom + data.x > data.width - LABEL_MAX_WIDTH;
 
@@ -275,7 +270,8 @@ const AgentPresenceCanvasActive = ({
         <Box
           key={index}
           aria-hidden
-          sx={{ left: ghost.x, top: ghost.y, width: ghost.width, height: ghost.height, border: `1px dashed ${agentColor}`, bgcolor: theme.vars.palette.background.paper }} className="nt-web-agent-presence-layer-aff575-sx-2"
+          style={{ left: ghost.x, top: ghost.y, width: ghost.width, height: ghost.height }}
+          className="nt-web-agent-presence-layer-aff575-sx-2"
         >
           <MagicGenerationFill borderRadius={BORDER_RADIUS.sm} />
           <Box className="nt-web-agent-presence-layer-aff575-sx-3">
@@ -293,11 +289,10 @@ const AgentPresenceCanvasActive = ({
         >
           {/* Counter-scaled, so the cursor stays readable at any zoom. */}
           <div style={{ transform: `scale(${inverse})`, transformOrigin: "0 0" }}>
-            <NearMeIcon
-              sx={{ fontSize: ICON_SIZE, color: agentColor }} className="nt-web-agent-presence-layer-aff575-sx-4"
-            />
+            <NearMeIcon className="nt-web-agent-presence-layer-aff575-sx-4" />
             <Box
-              sx={{ transform: labelFlips ? "translateX(-100%)" : "none" }} className="nt-web-agent-presence-layer-aff575-sx-5"
+              data-flipped={labelFlips ? "true" : undefined}
+              className="nt-web-agent-presence-layer-aff575-sx-5"
             >
               <AgentPresenceLabel needsInput={data.needsInput} headline={data.headline} />
             </Box>
@@ -313,14 +308,12 @@ const AgentPresenceChipActive = ({
 }: {
   slot?: StageSlotContext;
 }): React.ReactElement | null => {
-  const theme = useTheme();
   const store = useCreativeCanvasStoreApi();
   const data = useAgentPresenceData(slot, false);
   if (!data.isWorking || !data.rect || !data.outside || !data.screen) {
     return null;
   }
 
-  const agentColor = theme.vars.palette.primary.main;
   const centerX = (data.screen.left + data.screen.right) / 2;
   const chipSide =
     centerX > data.width
@@ -339,31 +332,19 @@ const AgentPresenceChipActive = ({
         store.getState().setFollowAgent(true);
         data.goTo(data.rect!);
       }}
-      sx={{
-        position: "absolute",
+      className="nt-web-agent-presence-layer-chip"
+      style={{
         ...chipSide,
         top: Math.min(
           Math.max((data.screen.top + data.screen.bottom) / 2, EDGE_INSET),
           data.usableHeight - EDGE_INSET / 2
-        ),
-        transform: "translateY(-50%)",
-        zIndex: Z_INDEX.sticky,
-        pointerEvents: "auto",
-        display: "inline-flex",
-        alignItems: "center",
-        gap: getSpacingPx(SPACING.sm),
-        p: 0,
-        border: "none",
-        background: "transparent",
-        font: "inherit",
-        cursor: "pointer"
+        )
       }}
     >
       <NearMeIcon
         aria-hidden
-        sx={{
-          fontSize: ICON_SIZE,
-          color: agentColor,
+        className="nt-web-agent-presence-layer-chip-icon"
+        style={{
           transform: `rotate(${
             Math.atan2(
               (data.screen.top + data.screen.bottom) / 2 - data.usableHeight / 2,

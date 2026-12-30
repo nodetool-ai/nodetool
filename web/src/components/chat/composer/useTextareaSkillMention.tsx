@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 import React, {
   useCallback,
   useEffect,
@@ -12,8 +11,7 @@ import { createPortal } from "react-dom";
 
 import type { RouterOutputs } from "../../../trpc/client";
 import { useSkills } from "../../../hooks/skills/useSkills";
-import { useTheme } from "@mui/material/styles";
-import { Text, menuItemStyles, menuListStyles, menuPaperStyles } from "../../ui_primitives";
+import { Text } from "../../ui_primitives";
 import {
   MENTION_MENU_MAX_HEIGHT,
   mentionMenuPosition
@@ -87,40 +85,38 @@ interface SkillMentionMenuProps {
  * this is a listbox rather than an MUI Menu; it borrows the shared menu
  * surface and row styles so it reads as one with every other menu.
  */
+const SKILL_MENU_MAX_HEIGHT_STYLE = {
+  "--nt-skill-menu-max-height": `${MENTION_MENU_MAX_HEIGHT}px`
+} as React.CSSProperties;
+
 const SkillMentionMenu: React.FC<SkillMentionMenuProps> = ({
   entries,
   selectedIndex,
   onSelect,
   onHighlight
 }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
   return (
     <div
       role="listbox"
       aria-label={t("i18n-next54.composer.skills")}
-      css={[
-        menuPaperStyles(theme),
-        menuListStyles(theme),
-        {
-          minWidth: 280,
-          maxWidth: 420,
-          maxHeight: MENTION_MENU_MAX_HEIGHT,
-          overflowY: "auto"
-        }
-      ]}
+      className="skill-mention-menu"
+      style={SKILL_MENU_MAX_HEIGHT_STYLE}
     >
       {entries.map((entry, index) => (
         <div
           key={entry.key}
           role="option"
-          className={index === selectedIndex ? "Mui-selected" : undefined}
+          className={
+            index === selectedIndex
+              ? "skill-mention-option Mui-selected"
+              : "skill-mention-option"
+          }
           aria-selected={index === selectedIndex}
           data-testid={`skill-option-${entry.name}`}
           onMouseDown={(event) => event.preventDefault()}
           onMouseEnter={() => onHighlight(index)}
           onClick={() => onSelect(index)}
-          css={[menuItemStyles(theme), { display: "block", cursor: "pointer" }]}
         >
           <div>/{entry.name}</div>
           {entry.description && (

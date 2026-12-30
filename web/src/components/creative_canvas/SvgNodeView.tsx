@@ -7,7 +7,6 @@
 
 import { memo, useMemo } from "react";
 import DOMPurify from "dompurify";
-import { useTheme } from "@mui/material/styles";
 
 import type { CanvasNodeProps } from "./CanvasNodes";
 import type { SvgItem } from "./types";
@@ -117,7 +116,6 @@ export const sanitizeSvg = (raw: string): string => {
 
 const SvgNodeViewComponent = ({ data }: CanvasNodeProps): React.ReactElement => {
   const item = data.item as SvgItem;
-  const theme = useTheme();
   const sanitized = useMemo(() => sanitizeSvg(item.svg), [item.svg]);
 
   const setAside = item.status === "set_aside";
@@ -128,15 +126,12 @@ const SvgNodeViewComponent = ({ data }: CanvasNodeProps): React.ReactElement => 
     <Box className="nt-web-svg-node-view-ca7dd1-sx-1">
 
       <FlexColumn
-        sx={{ bgcolor: theme.vars.palette.background.paper, border: `1px solid ${theme.vars.palette.divider}`, outline:
-            picked || approved
-              ? `3px solid ${theme.vars.palette.success.main}`
-              : "none", outlineOffset: 3, opacity: setAside ? 0.32 : 1, filter: setAside ? "grayscale(0.9)" : "none" }} className="nt-web-svg-node-view-ca7dd1-sx-2"
+        data-highlighted={picked || approved ? "true" : undefined}
+        data-set-aside={setAside ? "true" : undefined}
+        className="nt-web-svg-node-view-ca7dd1-sx-2"
       >
         {item.title && (
-          <FlexRow
-            sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-svg-node-view-ca7dd1-sx-3"
-          >
+          <FlexRow className="nt-web-svg-node-view-ca7dd1-sx-3">
             <Text size="small" weight={600} lineClamp={1} title={item.title}>
               {item.title}
             </Text>
@@ -152,13 +147,8 @@ const SvgNodeViewComponent = ({ data }: CanvasNodeProps): React.ReactElement => 
 
       {(picked || approved || setAside) && (
         <Box
-          sx={{ bgcolor:
-              picked || approved
-                ? theme.vars.palette.success.main
-                : theme.vars.palette.grey[700], color:
-              picked || approved
-                ? theme.vars.palette.success.contrastText
-                : theme.vars.palette.text.primary }} className="nt-web-svg-node-view-ca7dd1-sx-5"
+          data-highlighted={picked || approved ? "true" : undefined}
+          className="nt-web-svg-node-view-ca7dd1-sx-5"
         >
           <Text size="smaller" weight={600} color="inherit">
             {approved ? "Approved" : picked ? "Picked" : "Set aside"}
@@ -168,7 +158,8 @@ const SvgNodeViewComponent = ({ data }: CanvasNodeProps): React.ReactElement => 
 
       {(item.caption || item.reason) && (
         <FlexColumn
-          sx={{ opacity: setAside ? 0.5 : 1 }} className="nt-web-svg-node-view-ca7dd1-sx-6"
+          data-set-aside={setAside ? "true" : undefined}
+          className="nt-web-svg-node-view-ca7dd1-sx-6"
         >
           {item.caption && (
             <Text size="small" color="secondary" lineClamp={2}>
@@ -176,7 +167,7 @@ const SvgNodeViewComponent = ({ data }: CanvasNodeProps): React.ReactElement => 
             </Text>
           )}
           {item.reason && (
-            <Text size="small" color={theme.vars.palette.success.main} lineClamp={3}>
+            <Text size="small" color="inherit" lineClamp={3} className="nt-web-svg-node-view-reason">
               {`Why: ${item.reason}`}
             </Text>
           )}

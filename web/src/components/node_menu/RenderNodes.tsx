@@ -1,7 +1,6 @@
 import { memo, useCallback, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import { useShallow } from "zustand/react/shallow";
-import { useTheme } from "@mui/material/styles";
 import { useVirtualizer } from "@tanstack/react-virtual";
 // store
 import { NodeMetadata } from "../../stores/ApiTypes";
@@ -43,6 +42,7 @@ const getServiceFromNamespace = (namespace: string): string => {
 const NODE_ROW_HEIGHT = 32;
 const NAMESPACE_ROW_HEIGHT = 28;
 const API_VALIDATION_ROW_HEIGHT = 36;
+const VIRTUAL_OVERSCAN_LARGE = 15;
 
 const NODES_CONTAINER_STYLE: React.CSSProperties = { height: "100%", overflow: "hidden" };
 const SCROLL_CONTAINER_STYLE: React.CSSProperties = {
@@ -82,7 +82,6 @@ const RenderNodes: React.FC<RenderNodesProps> = ({
   showFavoriteButton = true
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const { setDragToCreate, groupedSearchResults, searchTerm } =
     useNodeMenuStore(
       useShallow((state) => ({
@@ -209,7 +208,7 @@ const RenderNodes: React.FC<RenderNodesProps> = ({
     count: virtualRows.length,
     getScrollElement: () => scrollRef.current,
     estimateSize,
-    overscan: theme.virtualScroll.overscan.large,
+    overscan: VIRTUAL_OVERSCAN_LARGE,
     getItemKey: (index) => virtualRows[index]?.key ?? index,
   });
 

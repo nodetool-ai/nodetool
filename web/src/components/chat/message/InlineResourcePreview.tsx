@@ -16,7 +16,6 @@ import { useTranslation } from "react-i18next";
 import { parseResourceUri, type ResourceKind } from "@nodetool-ai/protocol";
 
 import {
-  BORDER_RADIUS,
   Box,
   Caption,
   FlexColumn,
@@ -59,17 +58,6 @@ export const isInlinePreviewUri = (uri: string): boolean => {
   return ref !== null && PREVIEW_KINDS.includes(ref.kind);
 };
 
-const PREVIEW_HEIGHT = 280;
-/** The player's control row sits above a 16:9 canvas. */
-const GAME_PREVIEW_HEIGHT = 360;
-
-const frameSx = {
-  width: "100%",
-  height: PREVIEW_HEIGHT,
-  overflow: "hidden",
-  borderRadius: BORDER_RADIUS.md
-} as const;
-
 const SketchPreview: React.FC<{ id: string }> = ({ id }) => {
   const { t } = useTranslation();
   const query = trpc.sketch.get.useQuery({ id }, { staleTime: 30_000 });
@@ -80,7 +68,7 @@ const SketchPreview: React.FC<{ id: string }> = ({ id }) => {
 
   if (document) {
     return (
-      <Box sx={frameSx}>
+      <Box className="nt-inline-resource-frame">
         <React.Suspense
           fallback={<LoadingSpinner size="small" text={t("i18n-next54.message.loadingPreview")} />}
         >
@@ -112,7 +100,7 @@ const TimelinePreview: React.FC<{ id: string }> = ({ id }) => {
 
   if (sequence) {
     return (
-      <Box sx={frameSx}>
+      <Box className="nt-inline-resource-frame">
         <React.Suspense
           fallback={<LoadingSpinner size="small" text={t("i18n-next54.message.loadingPreview")} />}
         >
@@ -141,7 +129,7 @@ const Model3DPreview: React.FC<{ id: string }> = ({ id }) => {
 
   if (url) {
     return (
-      <Box sx={frameSx} data-testid="model3d-preview">
+      <Box className="nt-inline-resource-frame" data-testid="model3d-preview">
         <LazyModel3DViewer url={url} compact />
       </Box>
     );
@@ -157,7 +145,8 @@ const GamePreview: React.FC<{ id: string }> = ({ id }) => {
   const { t } = useTranslation();
   return (
   <Box
-    sx={{ ...frameSx, height: GAME_PREVIEW_HEIGHT }}
+    className="nt-inline-resource-frame"
+    data-kind="game"
     data-testid="game-preview"
   >
     <React.Suspense fallback={<LoadingSpinner size="small" text={t("i18n-next54.message.loadingGame")} />}>

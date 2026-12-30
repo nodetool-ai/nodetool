@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * MaskBody — bespoke body for `lib.image.Mask`.
  *
@@ -9,15 +8,13 @@
 
 import React, { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
-import { SPACING,
+import {
   FlexColumn,
   FlexRow,
   ToggleGroup,
-  ToggleOption, BORDER_RADIUS } from "../../ui_primitives";
+  ToggleOption
+} from "../../ui_primitives";
 import HandleColumn from "../../node/HandleColumn";
 import ImagePreview from "./ImagePreview";
 import { NodeOutputs } from "../../node/NodeOutputs";
@@ -30,61 +27,9 @@ import {
   useUpstreamValue
 } from "../../../hooks/nodes/useNodeIO";
 import { MASK_NODE_TYPE } from "../../../constants/nodeTypes";
+import "./editingBodies.css";
 
 type MaskTab = "image1" | "image2" | "mask" | "result";
-
-const styles = (theme: Theme) =>
-  css({
-    "&.mask-body": {
-      position: "relative",
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(SPACING.micro),
-      padding: theme.spacing(SPACING.micro),
-      minHeight: 0
-    },
-    "& > .handle-column": {
-      top: theme.spacing(SPACING.xs),
-      bottom: theme.spacing(SPACING.xs),
-      left: `calc(${theme.spacing(0)})`
-    },
-    ".preview-area": {
-      position: "relative",
-      flex: "1 1 auto",
-      minHeight: 96,
-      borderRadius: BORDER_RADIUS.sm,
-      overflow: "hidden",
-      backgroundColor: theme.vars.palette.background.default,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      "& img": {
-        display: "block",
-        maxWidth: "100%",
-        maxHeight: "100%",
-        objectFit: "contain"
-      }
-    },
-    ".tab-toggle": {
-      width: "100%",
-      ".MuiToggleButton-root": {
-        flex: "1 1 auto",
-        padding: `${theme.spacing(SPACING.micro)} ${theme.spacing(SPACING.micro)}`,
-        fontSize: theme.fontSizeSmaller,
-        fontFamily: theme.fontFamily2,
-        textTransform: "none",
-        minWidth: 0
-      }
-    },
-    ".controls": {
-      flex: "0 0 auto"
-    },
-    ".outputs-row": {
-      flex: "0 0 auto"
-    }
-  });
 
 interface MaskBodyProps {
   id: string;
@@ -104,9 +49,7 @@ const MaskBodyInner: React.FC<MaskBodyProps> = ({
   status,
   isOutputNode
 }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
 
   const [tab, setTab] = useState<MaskTab>("result");
 
@@ -154,7 +97,7 @@ const MaskBodyInner: React.FC<MaskBodyProps> = ({
   );
 
   return (
-    <div css={cssStyles} className="mask-body" data-bespoke-body="Mask">
+    <div className="nt-editing-body mask-body" data-bespoke-body="Mask">
       <HandleColumn id={id} properties={imageHandles} />
       <div className="preview-area">
         <ImagePreview value={tabValue} message={t(`screen_editor.nodeEditing.mask.placeholders.${tab}`)} />

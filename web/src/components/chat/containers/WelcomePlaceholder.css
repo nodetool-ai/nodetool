@@ -1,4 +1,93 @@
 @layer nt.editors {
+  .chat-welcome {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    overflow-y: auto;
+    overflow-x: hidden;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: var(--nt-space-xxl) var(--nt-space-xl) var(--nt-space-xxxl);
+  }
+
+  .chat-welcome .welcome-inner {
+    width: 100%;
+    max-width: 800px;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--nt-space-xxxl);
+  }
+
+  .chat-welcome .chat-suggestions-block {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: var(--nt-space-xl);
+  }
+
+  .chat-welcome .welcome-greeting {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: var(--nt-space-md);
+    color: var(--nt-color-text);
+    font-size: var(--nt-font-size-display);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.3;
+    margin: 0;
+  }
+
+  .chat-welcome .welcome-greeting .welcome-icon {
+    opacity: 1;
+  }
+
+  .chat-welcome .welcome-icon {
+    font-size: var(--nt-font-size-title);
+    --nt-icon-size: var(--nt-font-size-title);
+    color: var(--nt-color-primary);
+    opacity: 0.7;
+  }
+
+  .chat-welcome .welcome-title {
+    color: var(--nt-color-text);
+    font-weight: var(--nt-font-weight-semibold);
+    font-size: var(--nt-font-size-title);
+  }
+
+  .chat-welcome .welcome-subtitle {
+    color: var(--nt-color-text-secondary);
+    font-size: var(--nt-font-size-body);
+    line-height: 1.6;
+    max-width: 520px;
+  }
+
+  .chat-welcome .suggestions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: var(--nt-space-md);
+    margin-top: var(--nt-space-xs);
+    max-width: 100%;
+  }
+
+  .chat-welcome .suggestions .MuiChip-root {
+    height: auto;
+    min-height: var(--nt-space-xxxl);
+    max-width: 100%;
+  }
+
+  .chat-welcome .suggestions .MuiChip-label {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+    padding-top: var(--nt-space-xs);
+    padding-bottom: var(--nt-space-xs);
+  }
+
   .nt-web-welcome-placeholder-c806a8-sx-1 {
     text-align: center;
   }
@@ -7,6 +96,19 @@
     padding-inline: var(--nt-space-sm);
     padding-block: var(--nt-space-micro);
     border-radius: var(--nt-radius-pill);
+    border: 1px solid var(--nt-color-divider);
+    background-color: var(--nt-color-surface);
+  }
+
+  .nt-welcome-provider-icon {
+    width: 16px;
+    height: 16px;
+    object-fit: contain;
+  }
+
+  .dark .nt-welcome-provider-icon[data-mono="true"],
+  [data-nt-scheme="dark"] .nt-welcome-provider-icon[data-mono="true"] {
+    filter: invert(1);
   }
 
   .nt-web-welcome-placeholder-c806a8-sx-3 {

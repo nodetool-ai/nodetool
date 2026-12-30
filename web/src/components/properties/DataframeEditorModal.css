@@ -1,0 +1,414 @@
+@layer nt.editors {
+  .dataframe-editor-modal .modal-overlay {
+    position: fixed;
+    top: 72px;
+    left: var(--nt-toolbar-offset, 51px);
+    width: calc(100vw - var(--nt-toolbar-offset, 51px));
+    height: fit-content;
+    padding: var(--nt-space-md) var(--nt-space-md) 0 var(--nt-space-md);
+    background-color: color-mix(in srgb, var(--nt-color-bg) 60%, transparent);
+    backdrop-filter: blur(8px);
+    z-index: var(--nt-z-modal);
+    display: flex;
+    justify-content: center;
+    align-items: flex-start;
+    transition: all var(--nt-motion-normal) ease;
+  }
+
+  .dataframe-editor-modal .modal-overlay.fullscreen {
+    top: 0;
+    left: 0;
+    width: 100vw;
+    height: 100vh;
+    padding: 0;
+    background-color: color-mix(in srgb, var(--nt-color-bg) 80%, transparent);
+  }
+
+  .dataframe-editor-modal .modal-content {
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--nt-color-surface) 95%, transparent),
+      color-mix(in srgb, var(--nt-color-bg) 98%, transparent)
+    );
+    backdrop-filter: blur(24px) saturate(180%);
+    -webkit-backdrop-filter: blur(24px) saturate(180%);
+    color: var(--nt-color-text);
+    font-size: var(--nt-font-size-title);
+    width: 92%;
+    max-width: 2400px;
+    height: 100%;
+    margin: auto;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-dialog);
+    box-shadow: var(--nt-shadow-xl), 0 0 0 1px var(--nt-color-overlay) inset;
+    overflow: hidden;
+    transition: all var(--nt-motion-normal) ease;
+  }
+
+  .dataframe-editor-modal .modal-content.fullscreen {
+    width: 100%;
+    max-width: 100%;
+    height: 100%;
+    border-radius: 0;
+    border: none;
+    background: var(--nt-color-bg);
+  }
+
+  .dataframe-editor-modal .modal-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: var(--nt-space-xl) var(--nt-space-xxl);
+    min-height: 4em;
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--nt-color-bg) 40%, transparent) 0%,
+      transparent 100%
+    );
+    border-bottom: 1px solid var(--nt-color-divider);
+    z-index: var(--nt-z-raised);
+  }
+
+  .dataframe-editor-modal .modal-header h4 {
+    cursor: default;
+    font-weight: var(--nt-font-weight-semibold);
+    margin: 0;
+    font-size: var(--nt-font-size-title);
+    letter-spacing: -0.01em;
+    color: var(--nt-color-text);
+    background: linear-gradient(to right, var(--nt-color-text), var(--nt-color-text-secondary));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    filter: drop-shadow(0 2px 4px var(--nt-color-scrim-soft));
+  }
+
+  .dataframe-editor-modal .title-and-description {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--nt-space-xs);
+    overflow: hidden;
+  }
+
+  .dataframe-editor-modal .description {
+    font-size: var(--nt-font-size-body);
+    color: var(--nt-color-text-secondary);
+    line-height: 1.4;
+    max-width: 600px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .dataframe-editor-modal .toolbar-group {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-md);
+    background-color: color-mix(in srgb, var(--nt-color-surface) 40%, transparent);
+    padding: var(--nt-space-xs) var(--nt-space-md);
+    border-radius: var(--nt-radius-lg);
+    border: 1px solid var(--nt-color-overlay-subtle);
+  }
+
+  .dataframe-editor-modal .toolbar-group + .toolbar-group {
+    margin-left: var(--nt-space-md);
+  }
+
+  .dataframe-editor-modal .actions {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-md);
+  }
+
+  .dataframe-editor-modal .button {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--nt-control-height-md);
+    height: var(--nt-control-height-md);
+    min-width: var(--nt-control-height-md);
+    padding: 0;
+    border: none;
+    border-radius: var(--nt-radius-lg);
+    background-color: transparent;
+    color: var(--nt-color-text-secondary);
+    cursor: pointer;
+    transition: all var(--nt-motion-normal) ease;
+  }
+
+  .dataframe-editor-modal .button:hover {
+    background-color: var(--nt-color-overlay);
+    color: var(--nt-color-text);
+    transform: scale(1.05);
+  }
+
+  .dataframe-editor-modal .button:active {
+    transform: scale(0.95);
+  }
+
+  .dataframe-editor-modal .button svg {
+    width: var(--nt-icon-size-md);
+    height: var(--nt-icon-size-md);
+    --nt-icon-size: var(--nt-icon-size-md);
+  }
+
+  .dataframe-editor-modal .button-close:hover {
+    background-color: color-mix(in srgb, var(--nt-color-error) 20%, transparent);
+    color: var(--nt-color-error);
+  }
+
+  .dataframe-editor-modal .modal-body {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    overflow: hidden;
+    padding: var(--nt-space-xl) var(--nt-space-xxl);
+  }
+
+  .dataframe-editor-modal .editor-content {
+    display: flex;
+    flex-direction: row;
+    flex: 1;
+    overflow: hidden;
+    gap: var(--nt-space-xxl);
+  }
+
+  .dataframe-editor-modal .columns-section {
+    flex-shrink: 0;
+    width: 320px;
+    min-width: 280px;
+    max-width: 400px;
+    overflow: auto;
+    padding-right: var(--nt-space-xl);
+    border-right: 1px solid var(--nt-color-overlay);
+  }
+
+  .dataframe-editor-modal .columns-section .MuiGrid-root {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-xs);
+  }
+
+  .dataframe-editor-modal .columns-section .labels {
+    display: flex;
+    flex-direction: row;
+    gap: var(--nt-space-md);
+    margin-bottom: var(--nt-space-xs);
+    padding-left: var(--nt-space-xs);
+  }
+
+  .dataframe-editor-modal .columns-section .label-name {
+    width: auto;
+    min-width: 120px;
+    flex-grow: 1;
+    font-size: var(--nt-font-size-label);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .dataframe-editor-modal .columns-section .label-datatype {
+    width: auto;
+    min-width: 80px;
+    flex-grow: 0;
+    font-size: var(--nt-font-size-label);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .dataframe-editor-modal .columns-section .column {
+    gap: var(--nt-space-md);
+    margin-bottom: var(--nt-space-micro);
+  }
+
+  .dataframe-editor-modal .columns-section .item-name {
+    width: auto;
+    min-width: 120px;
+    flex-grow: 1;
+  }
+
+  .dataframe-editor-modal .columns-section .item-name .textfield {
+    height: 2.25em;
+  }
+
+  .dataframe-editor-modal .columns-section .item-name .textfield input {
+    font-size: var(--nt-font-size-body);
+    padding: var(--nt-space-sm) var(--nt-space-md);
+  }
+
+  .dataframe-editor-modal .columns-section .item-datatype {
+    width: auto;
+    min-width: 80px;
+    flex-grow: 0;
+  }
+
+  .dataframe-editor-modal .columns-section .item-datatype .select {
+    min-width: 75px;
+  }
+
+  .dataframe-editor-modal .columns-section .item-datatype .select .MuiSelect-select {
+    font-size: var(--nt-font-size-body);
+    padding: var(--nt-space-sm) var(--nt-space-md);
+    height: auto;
+    min-height: 1.5em;
+  }
+
+  .dataframe-editor-modal .columns-section .delete-button {
+    padding: var(--nt-space-xs);
+  }
+
+  .dataframe-editor-modal .columns-section .delete-button svg {
+    --nt-icon-size: var(--nt-icon-size-sm);
+  }
+
+  .dataframe-editor-modal .table-section {
+    flex: 1;
+    overflow: hidden;
+    min-height: 200px;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .dataframe-editor-modal .table-section .datatable {
+    flex: 1;
+    height: 100%;
+  }
+
+  .dataframe-editor-modal .table-section .tabulator {
+    height: 100% !important;
+  }
+
+  .dataframe-editor-modal .table-section .table-actions {
+    gap: var(--nt-space-xs);
+    height: 2.5em;
+    margin-bottom: var(--nt-space-md);
+  }
+
+  .dataframe-editor-modal .table-section .table-actions button {
+    padding: var(--nt-space-sm);
+    width: 1.5em;
+    height: 1.5em;
+  }
+
+  .dataframe-editor-modal .table-section .table-actions button svg {
+    --nt-icon-size: var(--nt-icon-size-sm);
+  }
+
+  .dataframe-editor-modal .table-section .tabulator-row,
+  .dataframe-editor-modal .table-section .tabulator-row-even {
+    background-color: var(--nt-color-surface);
+  }
+
+  .dataframe-editor-modal .table-section .tabulator-row:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .dataframe-editor-modal .search-bar {
+    display: flex;
+    align-items: center;
+    margin-bottom: var(--nt-space-lg);
+  }
+
+  .dataframe-editor-modal .search-bar .MuiTextField-root {
+    max-width: 300px;
+  }
+
+  .dataframe-editor-modal .search-bar .MuiInputBase-root {
+    height: 2.25em;
+    font-size: var(--nt-font-size-body);
+    background-color: color-mix(in srgb, var(--nt-color-surface) 50%, transparent);
+    border-radius: var(--nt-radius-md);
+  }
+
+  .dataframe-editor-modal .search-bar .MuiInputBase-input {
+    padding: var(--nt-space-sm) var(--nt-space-md);
+  }
+
+  .dataframe-editor-modal .search-bar .MuiInputAdornment-root {
+    margin-right: var(--nt-space-xs);
+  }
+
+  .dataframe-editor-modal .search-bar svg {
+    --nt-icon-size: var(--nt-icon-size-sm);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .dataframe-editor-modal .add-column-group {
+    display: flex;
+    margin-bottom: var(--nt-space-lg);
+  }
+
+  .dataframe-editor-modal .add-column-group button {
+    font-size: var(--nt-font-size-body);
+    font-family: var(--nt-font-mono);
+    font-weight: var(--nt-font-weight-medium);
+    word-spacing: -0.1em;
+    background-color: var(--nt-color-action-selected);
+    border: 0;
+    color: var(--nt-color-text) !important;
+    display: flex;
+    align-items: center;
+    margin: 0;
+    gap: var(--nt-space-sm);
+    padding: var(--nt-space-md) var(--nt-space-xl) var(--nt-space-md) var(--nt-space-lg);
+    border-radius: var(--nt-radius-md);
+    transition: all var(--nt-motion-normal) ease;
+  }
+
+  .dataframe-editor-modal .add-column-group button:hover {
+    background-color: var(--nt-color-overlay-strong);
+    color: var(--nt-color-text) !important;
+  }
+
+  .dataframe-editor-modal .add-column-group button svg {
+    --nt-icon-size: var(--nt-icon-size-sm);
+    margin-right: var(--nt-space-sm);
+  }
+
+  @media (max-width: 1200px) {
+    .dataframe-editor-modal .modal-content {
+      width: 96%;
+    }
+  }
+
+  @media (max-width: 900px) {
+    .dataframe-editor-modal .title-and-description {
+      gap: var(--nt-space-xs);
+    }
+
+    .dataframe-editor-modal .description {
+      display: block;
+      font-size: var(--nt-font-size-label);
+    }
+
+    .dataframe-editor-modal .button {
+      min-width: var(--nt-control-height-lg);
+      min-height: var(--nt-control-height-lg);
+    }
+
+    .dataframe-editor-modal .editor-content {
+      flex-direction: column;
+      gap: var(--nt-space-xl);
+    }
+
+    .dataframe-editor-modal .columns-section {
+      width: 100%;
+      max-width: none;
+      border-right: none;
+      border-bottom: 1px solid var(--nt-color-overlay);
+      padding-right: 0;
+      padding-bottom: var(--nt-space-xl);
+      overflow: visible;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .dataframe-editor-modal .modal-overlay,
+    .dataframe-editor-modal .modal-content,
+    .dataframe-editor-modal .button,
+    .dataframe-editor-modal .add-column-group button {
+      transition: none;
+    }
+  }
+}

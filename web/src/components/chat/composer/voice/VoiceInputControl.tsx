@@ -1,14 +1,8 @@
 import React, { memo, useEffect, useRef, useState } from "react";
-import { keyframes } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
 import { useTranslation } from "react-i18next";
 import { createPortal } from "react-dom";
 import { MicNoneRoundedIcon } from "@nodetool-ai/ui/icons";
-import {
-  MOTION,
-  ToolbarIconButton,
-  reducedMotion
-} from "../../../ui_primitives";
+import { ToolbarIconButton } from "../../../ui_primitives";
 import ASRModelMenuDialog from "../../../model_menu/ASRModelMenuDialog";
 import { VoiceRecordingBar } from "./VoiceRecordingBar";
 import {
@@ -19,15 +13,7 @@ import {
   VOICE_DICTATION_SHORTCUT,
   registerVoiceShortcutTarget
 } from "./voiceShortcut";
-
-const recordingPulse = keyframes`
-  0%, 100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.65;
-  }
-`;
+import "./VoiceInputControl.css";
 
 export interface VoiceInputControlProps {
   /** Called with the transcript once a recording is accepted (uncontrolled mode). */
@@ -77,7 +63,6 @@ const VoiceInputControlView = memo(function VoiceInputControlView({
   renderBar,
   disabled
 }: VoiceInputControlViewProps) {
-  const theme = useTheme();
   const { t } = useTranslation();
   const micRef = useRef<HTMLButtonElement>(null);
   // Read after mount: refs are still null on the first render pass, and the
@@ -146,6 +131,7 @@ const VoiceInputControlView = memo(function VoiceInputControlView({
       <ToolbarIconButton
         ref={micRef}
         className="voice-input-button"
+        data-recording={isRecording ? "true" : undefined}
         aria-label={micLabel}
         tooltip={micLabel}
         shortcut={VOICE_DICTATION_SHORTCUT}
@@ -155,21 +141,6 @@ const VoiceInputControlView = memo(function VoiceInputControlView({
         onClick={voice.toggleRecording}
         disabled={disabled || isTranscribing}
         nodrag={false}
-        sx={
-          isRecording
-            ? {
-                backgroundColor: "rgba(var(--palette-error-mainChannel) / 0.16)",
-                color: theme.vars.palette.error.main,
-                animation: `${recordingPulse} ${MOTION.pulse} infinite`,
-                ...reducedMotion({ animation: "none" }),
-                "&:hover": {
-                  backgroundColor:
-                    "rgba(var(--palette-error-mainChannel) / 0.24)",
-                  color: theme.vars.palette.error.main
-                }
-              }
-            : undefined
-        }
       />
       {voice.isConfigOpen && (
         <ASRModelMenuDialog

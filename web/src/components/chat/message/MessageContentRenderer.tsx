@@ -1,21 +1,11 @@
-/** @jsxImportSource @emotion/react */
 import React, { useCallback, useRef, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
 import { AddPhotoAlternateIcon as AddToCanvasIcon } from "@nodetool-ai/ui/icons";
 import { MessageContent } from "../../../stores/ApiTypes";
 import ImageView from "../../node/ImageView";
 import AudioPlayer from "../../audio/AudioPlayer";
 import { MessageDocumentAttachment } from "./MessageDocumentAttachment";
-import {
-  BORDER_RADIUS,
-  MOTION,
-  SPACING,
-  ToolbarIconButton,
-  Z_INDEX,
-  getSpacingPx,
-  ICON_SIZE
-} from "../../ui_primitives";
+import { ToolbarIconButton } from "../../ui_primitives";
 import {
   useAddMediaToCanvas,
   type MediaContentBlock
@@ -30,45 +20,13 @@ import {
 import { isString } from "../../../utils/typePredicates";
 import { resolveInlineMediaSource } from "../../../utils/resolveMediaUri";
 import type { ResolvedMediaUrl } from "../../../utils/resolveMediaUri";
+import "./MessageContentRenderer.css";
 
 interface MessageContentRendererProps {
   content: MessageContent;
   renderTextContent: (text: string, index: number) => React.ReactNode;
   index: number;
 }
-
-const wrapperStyles = css({
-  position: "relative",
-  ".add-to-canvas-button": {
-    position: "absolute",
-    top: getSpacingPx(SPACING.xs),
-    left: getSpacingPx(SPACING.xs),
-    zIndex: Z_INDEX.dropdown,
-    opacity: 0,
-    transition: `opacity ${MOTION.normal}`,
-    backgroundColor: "var(--palette-c_scrim)",
-    color: "var(--palette-grey-0)",
-    borderRadius: BORDER_RADIUS.sm,
-    width: 24,
-    height: 24,
-    padding: getSpacingPx(SPACING.xs),
-    "&:hover": {
-      backgroundColor: "var(--palette-c_scrim_strong)"
-    },
-    "& svg": {
-      fontSize: ICON_SIZE.xs,
-      "--nt-icon-size": `${ICON_SIZE.xs}px`
-    }
-  },
-  "&:hover .add-to-canvas-button": {
-    opacity: 1
-  },
-  // No hover on touch, so the button would stay invisible while still
-  // catching taps over the media.
-  "@media (hover: none)": {
-    ".add-to-canvas-button": { opacity: 1 }
-  }
-});
 
 export const MessageContentRenderer: React.FC<MessageContentRendererProps> = React.memo(({
   content,
@@ -212,7 +170,7 @@ export const MessageContentRenderer: React.FC<MessageContentRendererProps> = Rea
       }
 
       return (
-        <div css={wrapperStyles} {...dragProps}>
+        <div className="nt-message-media-wrapper" {...dragProps}>
           <ImageView source={imageSource} />
           {addButton}
         </div>
@@ -220,7 +178,7 @@ export const MessageContentRenderer: React.FC<MessageContentRendererProps> = Rea
     }
     case "audio":
       return (
-        <div css={wrapperStyles} {...dragProps}>
+        <div className="nt-message-media-wrapper" {...dragProps}>
           <AudioPlayer
             source={
               content.audio?.uri || content.audio?.asset_id
@@ -233,7 +191,7 @@ export const MessageContentRenderer: React.FC<MessageContentRendererProps> = Rea
       );
     case "video": {
       return (
-        <div css={wrapperStyles} {...dragProps}>
+        <div className="nt-message-media-wrapper" {...dragProps}>
           <video
             ref={videoRef}
             controls

@@ -2,6 +2,21 @@
   .nt-web-workflow-node-85de66-sx-1 {
     min-height: 100px;
     padding: 0 !important;
+    border: 1px solid color-mix(in srgb, var(--node-primary-color) 25%, transparent);
+    border-radius: var(--nt-radius-node);
+    background-color: var(--c_node_bg);
+    box-shadow: none;
+    outline: none;
+    outline-offset: -2px;
+  }
+
+  .nt-web-workflow-node-85de66-sx-1[data-focused="true"] {
+    box-shadow: 0 0 0 2px var(--nt-color-warning);
+    outline: 2px dashed var(--nt-color-warning);
+  }
+
+  .nt-web-workflow-node-85de66-sx-1[data-selected="true"] {
+    box-shadow: 0 0 0 2px var(--node-primary-color), 0 1px 10px var(--nt-color-scrim);
   }
 
   .nt-web-workflow-node-85de66-sx-2 {

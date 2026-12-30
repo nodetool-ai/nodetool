@@ -4,5 +4,19 @@
     max-width: 100%;
     margin: 0 var(--nt-space-micro);
     border-radius: var(--nt-radius-pill);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    cursor: default;
+  }
+
+  .nt-web-resource-chip-4449b4-sx-1[data-navigable="true"] {
+    cursor: pointer;
+  }
+
+  .nt-web-resource-chip-4449b4-sx-1 .MuiChip-icon {
+    margin-left: var(--nt-space-sm);
+    margin-right: calc(-1 * var(--nt-space-micro));
+    font-size: var(--nt-font-size-body);
+    --nt-icon-size: var(--nt-font-size-body);
   }
 }

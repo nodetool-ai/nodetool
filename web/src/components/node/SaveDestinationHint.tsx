@@ -45,7 +45,6 @@ const SaveDestinationHint: React.FC<SaveDestinationHintProps> = React.memo(
         className="save-destination-hint nt-web-save-destination-hint-25f8a2-sx-1"
         align="center"
         gap={SPACING.xs}
-        sx={{ color: "var(--palette-grey-400)" }}
       >
         <FolderIcon className="nt-web-save-destination-hint-25f8a2-sx-2" />
         <Caption

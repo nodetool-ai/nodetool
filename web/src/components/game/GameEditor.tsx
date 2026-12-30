@@ -2,7 +2,6 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import { useTranslation } from "react-i18next";
 import { useMediaQuery } from "../../hooks/useMediaQuery";
 import { useStore } from "zustand";
-import { useTheme } from "@mui/material/styles";
 import type { GameDocument, GameEntity } from "@nodetool-ai/protocol/game.js";
 import { createScriptedGameSession, validateGame, type AnyGameDocumentOp as GameDocumentOp } from "@nodetool-ai/game-runtime";
 
@@ -86,8 +85,7 @@ const LegacyGameEditor = ({ refId, active, documentBar }: GameEditorProps) => {
   const saveStatus = useGameDraft(refId, (state) => state.saveStatus);
   const draftError = useGameDraft(refId, (state) => state.error);
   const conflicts = useDocumentConflicts("game", refId);
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
+  const isMobile = useMediaQuery((theme) => theme.breakpoints.down("sm"));
   const editorSceneId = useGameDraft(refId, (state) => state.selectedSceneId);
   const activeSceneId = document?.scenes.some((scene) => scene.id === editorSceneId)
     ? editorSceneId : document?.entrySceneId ?? null;

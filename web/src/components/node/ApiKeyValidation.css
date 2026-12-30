@@ -13,6 +13,7 @@
     height: 1.8em;
     line-height: 1.2em;
     background-color: var(--nt-color-warning);
+    color: var(--nt-color-bg);
     font-size: var(--nt-font-size-caption);
     border-radius: var(--nt-radius-xs);
   }

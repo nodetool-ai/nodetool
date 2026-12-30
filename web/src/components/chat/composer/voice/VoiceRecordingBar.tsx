@@ -1,6 +1,5 @@
 import type React from "react";
 import { memo } from "react";
-import { useTheme } from "@mui/material/styles";
 import { useTranslation } from "react-i18next";
 import { CloseOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { FlexRow, LoadingSpinner, SPACING, StatusDot, Text, ToolbarIconButton } from "../../../ui_primitives";
@@ -34,7 +33,6 @@ export const VoiceRecordingBar = memo(function VoiceRecordingBar({
   pendingSend = false,
   onCancel
 }: VoiceRecordingBarProps) {
-  const theme = useTheme();
   const { t } = useTranslation();
 
   const cancelLabel = isTranscribing
@@ -62,7 +60,6 @@ export const VoiceRecordingBar = memo(function VoiceRecordingBar({
       }
       align="center"
       gap={SPACING.sm}
-      sx={{ backgroundColor: theme.vars.palette.c_overlay, border: `1px solid ${theme.vars.palette.divider}` }}
     >
       <ToolbarIconButton
         className="voice-cancel"

@@ -1,10 +1,9 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { AddOutlinedIcon as AddIcon, CameraAltOutlinedIcon, CategoryOutlinedIcon, ChevronRightIcon, CircleOutlinedIcon, CropSquareIcon, DirectionsRunIcon, ExpandMoreIcon, LightModeOutlinedIcon, ViewInArOutlinedIcon } from "@nodetool-ai/ui/icons";
 import type { GameDocument3D, GameEntity3D, GameScene3D } from "@nodetool-ai/protocol";
 
-import { Box, Caption, EditorMenu, FlexColumn, FlexRow, FONT_SIZE_SANS, InspectorSelect, MenuItemPrimitive, SearchInput, SPACING, Text, ToolbarIconButton, TreeRow, TYPOGRAPHY } from "../../../ui_primitives";
+import { Box, Caption, EditorMenu, FlexColumn, FlexRow, InspectorSelect, MenuItemPrimitive, SearchInput, SPACING, Text, ToolbarIconButton, TreeRow } from "../../../ui_primitives";
 import "./GameHierarchy3D.css";
 
 type AddKind = "box" | "sphere" | "light";
@@ -27,19 +26,18 @@ interface TreeRowData {
   readonly hasChildren: boolean;
 }
 
-const ICON_SX = { fontSize: FONT_SIZE_SANS.body, flexShrink: 0, color: "text.secondary" } as const;
 const ADD_ITEMS: readonly { kind: AddKind; labelKey: string; icon: ReactNode }[] = [
-  { kind: "box", labelKey: "box", icon: <CropSquareIcon sx={ICON_SX} /> },
-  { kind: "sphere", labelKey: "sphere", icon: <CircleOutlinedIcon sx={ICON_SX} /> },
-  { kind: "light", labelKey: "light", icon: <LightModeOutlinedIcon sx={ICON_SX} /> }
+  { kind: "box", labelKey: "box", icon: <CropSquareIcon className="nt-game-hierarchy3d-icon" /> },
+  { kind: "sphere", labelKey: "sphere", icon: <CircleOutlinedIcon className="nt-game-hierarchy3d-icon" /> },
+  { kind: "light", labelKey: "light", icon: <LightModeOutlinedIcon className="nt-game-hierarchy3d-icon" /> }
 ];
 
 function entityIcon(entity: GameEntity3D): ReactNode {
-  if (entity.camera3d) { return <CameraAltOutlinedIcon sx={ICON_SX} />; }
-  if (entity.light3d) { return <LightModeOutlinedIcon sx={{ ...ICON_SX, color: "warning.main" }} />; }
-  if (entity.character3d) { return <DirectionsRunIcon sx={{ ...ICON_SX, color: "info.main" }} />; }
-  if (entity.model || entity.primitive) { return <ViewInArOutlinedIcon sx={ICON_SX} />; }
-  return <CategoryOutlinedIcon sx={ICON_SX} />;
+  if (entity.camera3d) { return <CameraAltOutlinedIcon className="nt-game-hierarchy3d-icon" />; }
+  if (entity.light3d) { return <LightModeOutlinedIcon className="nt-game-hierarchy3d-icon nt-game-hierarchy3d-icon--warning" />; }
+  if (entity.character3d) { return <DirectionsRunIcon className="nt-game-hierarchy3d-icon nt-game-hierarchy3d-icon--info" />; }
+  if (entity.model || entity.primitive) { return <ViewInArOutlinedIcon className="nt-game-hierarchy3d-icon" />; }
+  return <CategoryOutlinedIcon className="nt-game-hierarchy3d-icon" />;
 }
 
 function entityKind(entity: GameEntity3D): string | null {
@@ -91,7 +89,6 @@ function treeRows(entities: readonly GameEntity3D[], collapsed: ReadonlySet<stri
 /** Scene hierarchy panel for the 3D game editor. */
 export default function GameHierarchy3D({ document, scene, selectedIds, onSelect, onSelectScene, onAdd, footer }: GameHierarchy3DProps) {
   const { t } = useTranslation();
-  const theme = useTheme();
   const [search, setSearch] = useState("");
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [addAnchor, setAddAnchor] = useState<HTMLElement | null>(null);
@@ -105,12 +102,12 @@ export default function GameHierarchy3D({ document, scene, selectedIds, onSelect
   });
 
   return <FlexColumn className="nt-web-game-hierarchy3-d-3a94cb-sx-1">
-    <FlexRow role="toolbar" aria-label={t("screen_game.hierarchy.toolbar")} align="center" gap={SPACING.xs} sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-game-hierarchy3-d-3a94cb-sx-2">
+    <FlexRow role="toolbar" aria-label={t("screen_game.hierarchy.toolbar")} align="center" gap={SPACING.xs} className="nt-web-game-hierarchy3-d-3a94cb-sx-2">
       <ToolbarIconButton icon={<AddIcon fontSize="small" />} tooltip={t("screen_game.hierarchy.addEntity")} aria-haspopup="menu"
         aria-expanded={Boolean(addAnchor)} onClick={(event) => setAddAnchor(event.currentTarget)} />
       <Box className="nt-web-game-hierarchy3-d-3a94cb-sx-3">
         <SearchInput value={search} onChange={setSearch} placeholder={t("screen_game.hierarchy.searchPlaceholder")} ariaLabel={t("screen_game.hierarchy.searchEntities")} size="small" fullWidth
-          sx={{ "&& .MuiInputBase-input": TYPOGRAPHY.sans.label }} className="nt-web-game-hierarchy3-d-3a94cb-sx-4" />
+          className="nt-web-game-hierarchy3-d-3a94cb-sx-4" />
       </Box>
     </FlexRow>
     <EditorMenu anchorEl={addAnchor} open={Boolean(addAnchor)} onClose={() => setAddAnchor(null)}
@@ -133,7 +130,7 @@ export default function GameHierarchy3D({ document, scene, selectedIds, onSelect
         const name = entity.name || entity.id;
         return <TreeRow key={entity.id} role="listitem" interactive selected={selected} depth={depth}
           baseIndent={SPACING.none} indentStep={SPACING.xl} onClick={(event) => onSelect(entity.id, event.shiftKey || event.ctrlKey || event.metaKey)}
-          sx={{ "&:focus-within": { bgcolor: selected ? "action.selected" : "action.hover" } }} className="nt-web-game-hierarchy3-d-3a94cb-sx-8">
+          data-selected={selected ? "true" : undefined} className="nt-web-game-hierarchy3-d-3a94cb-sx-8">
           {hasChildren
             ? <FlexRow component="button" aria-label={t(expanded ? "screen_game.hierarchy.collapse" : "screen_game.hierarchy.expand", { name })}
               aria-expanded={expanded} aria-disabled={needle !== ""} align="center" justify="center"
@@ -146,7 +143,7 @@ export default function GameHierarchy3D({ document, scene, selectedIds, onSelect
           <FlexRow component="button" aria-pressed={selected} aria-label={name} align="center" gap={SPACING.xs}
             className="nt-web-game-hierarchy3-d-3a94cb-sx-12">
             {entityIcon(entity)}
-            <Text size="small" weight={400} truncate sx={{ opacity: entity.templateOnly ? 0.6 : 1 }} className="nt-web-game-hierarchy3-d-3a94cb-sx-13">
+            <Text size="small" weight={400} truncate data-template-only={entity.templateOnly ? "true" : undefined} className="nt-web-game-hierarchy3-d-3a94cb-sx-13">
               {name}
             </Text>
             {kind && <Caption className="nt-web-game-hierarchy3-d-3a94cb-sx-14">{t(`screen_game.hierarchy.entityKinds.${kind.toLowerCase()}`)}</Caption>}

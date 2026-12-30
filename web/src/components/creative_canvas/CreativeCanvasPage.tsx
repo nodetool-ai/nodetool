@@ -5,7 +5,6 @@
 
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
-import { useTheme } from "@mui/material/styles";
 import type { StoreApi } from "zustand";
 
 import {
@@ -38,15 +37,12 @@ import { isPermanentSaveError } from "../../utils/saveErrors";
 import ErrorBanner from "../support/ErrorBanner";
 import {
   AlertBanner,
-  BORDER_RADIUS,
   Box,
   EditorButton,
   FlexColumn,
   FlexRow,
   LoadingSpinner,
-  SPACING,
-  Z_INDEX,
-  getSpacingPx
+  SPACING
 } from "../ui_primitives";
 import "./CreativeCanvasPage.css";
 
@@ -54,8 +50,6 @@ const CanvasAgentPanel = lazy(() => import("./CanvasAgentPanel"));
 
 const SAVE_DELAY_MS = 400;
 const SAVE_RETRY_DELAYS_MS = [2_000, 5_000, 10_000] as const;
-const AGENT_PANEL_WIDTH = 380;
-const EDGE = getSpacingPx(SPACING.xl);
 
 interface LoadedSession {
   store: StoreApi<CreativeCanvasState>;
@@ -68,28 +62,11 @@ interface CopySavedSnapshot {
 }
 
 const AgentDock = (): React.ReactElement => {
-  const theme = useTheme();
   const open = useCreativeCanvas((state) => state.agentOpen);
   return (
     <FlexColumn
-      sx={[
-        {
-          position: "absolute",
-          top: 64,
-          right: EDGE,
-          bottom: EDGE,
-          width: AGENT_PANEL_WIDTH,
-          maxWidth: "calc(100% - 32px)",
-          zIndex: Z_INDEX.sticky,
-          borderRadius: BORDER_RADIUS.lg,
-          border: `1px solid ${theme.vars.palette.divider}`,
-          bgcolor: theme.vars.palette.background.paper,
-          boxShadow: theme.shadows[8],
-          overflow: "hidden",
-          minHeight: 0
-        },
-        !open && { display: "none" }
-      ]}
+      className="nt-web-creative-canvas-page-agent-dock"
+      data-open={open ? "true" : "false"}
     >
       <Suspense fallback={null}>
         <CanvasAgentPanel />

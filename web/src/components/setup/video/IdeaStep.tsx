@@ -36,7 +36,6 @@ import {
   FlexColumn,
   FlexRow,
   GAP,
-  getSpacingPx,
   ResponsiveImage,
   Text,
   TextArea
@@ -56,9 +55,6 @@ import type { AlternativeEntry } from "../AlternativesColumn";
 import { useVideoSetupContext } from "./setupContext";
 import CreativeContextFields from "./CreativeContextFields";
 import "./IdeaStep.css";
-
-/** How wide a carried reference thumbnail is drawn. */
-const REFERENCE_THUMBNAIL = getSpacingPx(12);
 
 /** How many example loglines are offered as inspiration (PRD § 8.1). */
 const INSPIRATION_COUNT = 3;
@@ -293,10 +289,7 @@ const IdeaStepInternal: React.FC<IdeaStepProps> = ({
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      sx={{ gridTemplateColumns: {
-          xs: "1fr",
-          md: `minmax(0, 2fr) minmax(${getSpacingPx(60)}, 1fr)`
-        } }} className="nt-web-idea-step-b8bb98-sx-1"
+      className="nt-web-idea-step-b8bb98-sx-1"
     >
       <FlexColumn gap={GAP.comfortable}>
         <FlexColumn gap={GAP.tight}>
@@ -443,10 +436,7 @@ const IdeaStepInternal: React.FC<IdeaStepProps> = ({
                           fit="cover"
                           borderRadius={BORDER_RADIUS.sm}
                           showErrorFallback
-                          sx={{
-                            width: REFERENCE_THUMBNAIL,
-                            height: REFERENCE_THUMBNAIL
-                          }}
+                          className="nt-video-idea-ref-thumb"
                         />
                       </GalleryFrame>
                       <Caption color="secondary">

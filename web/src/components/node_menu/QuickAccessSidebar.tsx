@@ -2,7 +2,7 @@ import { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 
-import { Box, Caption, Divider, FlexColumn, RailButton, SPACING, Text, Tooltip, TYPOGRAPHY } from "../ui_primitives";
+import { Box, Caption, Divider, FlexColumn, RailButton, SPACING, Text, Tooltip } from "../ui_primitives";
 import {
   isMorePanelView,
   LEFT_PANEL_CATEGORY_TRANSLATION_KEYS,
@@ -84,7 +84,7 @@ const QuickAccessButton = ({
       describeChild
       title={
         <FlexColumn gap={SPACING.micro}>
-          <Text component="span" sx={TYPOGRAPHY.sans.label}>
+          <Text component="span" className="nt-quick-access-tooltip-label">
             {fullLabel}
           </Text>
           <Caption component="span" color="secondary">

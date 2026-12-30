@@ -1,25 +1,13 @@
-/** @jsxImportSource @emotion/react */
 import { memo, useCallback, useState, useMemo, type Ref } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import {
   Text,
   Box,
   Collapse,
-  MOTION,
   BORDER_RADIUS,
-  FONT_WEIGHT,
-  Z_INDEX,
   SPACING,
-  TYPOGRAPHY,
-  focusRing,
   getSpacingPx,
-  selectedRowStyles,
-  Tooltip,
-  EYEBROW,
-  shadowColor
+  Tooltip
 } from "../ui_primitives";
 import { ExpandMoreIcon } from "@nodetool-ai/ui/icons";
 import { NodeMetadata } from "../../stores/ApiTypes";
@@ -34,16 +22,34 @@ import { useNotificationStore } from "../../stores/NotificationStore";
 import { FavoriteButton } from "../ui_primitives";
 import { NOTIFICATION_TIMEOUT_SHORT } from "../../config/constants";
 import { getBasicNode } from "../../config/basicNodes";
+import "./SearchResultItem.css";
 
 const COMPACT_SVG_PROPS = { width: "14px", height: "14px" } as const;
 const EXPANDED_SVG_PROPS = { width: "16px", height: "16px" } as const;
-const COMPACT_TITLE_SX = {
-  flex: 1,
-  minWidth: 0,
-  whiteSpace: "nowrap",
-  overflow: "hidden",
-  textOverflow: "ellipsis"
-} as const;
+
+const COMPACT_BG_STYLE: React.CSSProperties = {
+  backgroundColor: "var(--nt-color-bg)",
+  width: "18px",
+  height: "18px",
+  margin: 0,
+  padding: getSpacingPx(SPACING.micro),
+  borderRadius: BORDER_RADIUS.sm
+};
+
+const EXPANDED_CONTAINER_STYLE: React.CSSProperties = {
+  marginLeft: "0",
+  marginTop: "0"
+};
+
+const EXPANDED_BG_STYLE: React.CSSProperties = {
+  backgroundColor: "var(--nt-color-action-hover)",
+  border: "1px solid var(--nt-color-divider)",
+  margin: "0",
+  padding: getSpacingPx(SPACING.xs),
+  borderRadius: BORDER_RADIUS.md,
+  width: "28px",
+  height: "28px"
+};
 
 interface SearchResultItemProps {
   node: NodeMetadata;
@@ -63,177 +69,6 @@ interface SearchResultItemProps {
   ref?: Ref<HTMLDivElement>;
 }
 
-const searchResultStyles = (theme: Theme, compact: boolean) =>
-  css({
-    "&.search-result-item": {
-      display: "flex",
-      flexDirection: compact ? "row" : "column",
-      alignItems: compact ? "center" : "stretch",
-      gap: compact ? theme.spacing(1) : 0,
-      padding: compact ? theme.spacing(1, 1) : theme.spacing(3, 3),
-      margin: compact ? theme.spacing(0.5, 0) : theme.spacing(0.5, 0),
-      borderRadius: BORDER_RADIUS.md,
-      cursor: "pointer",
-      transition: MOTION.all,
-      border: "1px solid transparent",
-      backgroundColor: "transparent",
-      position: "relative",
-      zIndex: Z_INDEX.raised,
-      "&:hover": {
-        backgroundColor: theme.vars.palette.action.hover,
-        border: `1px solid ${theme.vars.palette.divider}`
-      },
-      "&.expanded": {
-        backgroundColor: theme.vars.palette.action.hover,
-        border: `1px solid ${theme.vars.palette.divider}`,
-        zIndex: Z_INDEX.dropdown
-      },
-      "&:focus-visible": focusRing(theme),
-      "&.keyboard-selected": selectedRowStyles(theme),
-      ".result-header": {
-        display: "flex",
-        alignItems: "flex-start",
-        justifyContent: "space-between",
-        gap: theme.spacing(2)
-      },
-      ".result-header-right": {
-        display: "flex",
-        alignItems: "center",
-        gap: theme.spacing(1.5)
-      },
-      ".result-main": {
-        flex: 1,
-        minWidth: 0
-      },
-      ".result-title-row": {
-        display: "flex",
-        alignItems: "center",
-        gap: theme.spacing(2)
-      },
-      ".result-title": {
-        fontSize: "var(--fontSizeNormal)",
-        fontWeight: FONT_WEIGHT.normal,
-        color: theme.vars.palette.text.primary,
-        lineHeight: 1.3,
-        "& .highlight": {
-          color: "var(--palette-primary-main)"
-        }
-      },
-      ".result-namespace": {
-        fontFamily: theme.fontFamily2,
-        fontSize: "var(--fontSizeSmaller)",
-        color: theme.vars.palette.text.secondary,
-        textTransform: "uppercase",
-        letterSpacing: "0.5px",
-        "& .highlight": {
-          color: "var(--palette-primary-main)"
-        }
-      },
-      ".result-description": {
-        ...TYPOGRAPHY.sans.caption,
-        color: theme.vars.palette.text.secondary,
-        marginTop: theme.spacing(1),
-        whiteSpace: "nowrap",
-        overflow: "hidden",
-        textOverflow: "ellipsis",
-        "& .highlight": {
-          color: "var(--palette-primary-main)"
-        }
-      },
-      ".expand-indicator": {
-        display: "flex",
-        alignItems: "center",
-        justifyContent: "center",
-        width: "20px",
-        height: "20px",
-        borderRadius: BORDER_RADIUS.sm,
-        color: theme.vars.palette.text.secondary,
-        transition: `${MOTION.transform}, color ${MOTION.fast}`,
-        "&:focus-visible": focusRing(theme),
-        "&.expanded": {
-          transform: "rotate(180deg)",
-          color: "var(--palette-primary-main)"
-        },
-        "& svg": {
-          fontSize: "var(--fontSizeNormal)",
-          "--nt-icon-size": "var(--fontSizeNormal)"
-        }
-      },
-      ".matched-tags-inline": {
-        display: "flex",
-        gap: theme.spacing(1),
-        marginLeft: theme.spacing(1)
-      },
-      ".result-tags": {
-        display: "flex",
-        flexWrap: "wrap",
-        gap: theme.spacing(1),
-        marginTop: theme.spacing(1.5)
-      },
-      ".result-tag": {
-        fontSize: "var(--fontSizeSmaller)",
-        padding: theme.spacing(0.5, 1.5),
-        borderRadius: BORDER_RADIUS.lg,
-        backgroundColor: theme.vars.palette.action.selected,
-        color: theme.vars.palette.text.secondary,
-        letterSpacing: "0.3px"
-      },
-      ".basic-tag": {
-        marginLeft: theme.spacing(1),
-        color: theme.vars.palette.primary.main
-      },
-      ".provider-tag": {
-        fontSize: "var(--fontSizeSmaller)",
-        padding: `${theme.spacing(0.5)} ${theme.spacing(1.5)}`,
-        borderRadius: BORDER_RADIUS.md,
-        letterSpacing: "0.3px",
-        opacity: 1,
-        border: "none"
-      },
-      ".io-info-wrapper": {
-        position: "absolute",
-        left: 0,
-        right: 0,
-        top: "100%",
-        zIndex: Z_INDEX.overlay,
-        padding: theme.spacing(0, 3, 3, 3)
-      },
-      ".io-info": {
-        padding: theme.spacing(2),
-        backgroundColor: theme.vars.palette.background.paper,
-        border: `1px solid ${theme.vars.palette.divider}`,
-        borderRadius: `0 0 ${BORDER_RADIUS.md} ${BORDER_RADIUS.md}`,
-        display: "flex",
-        flexDirection: "column",
-        gap: theme.spacing(1),
-        boxShadow: `0 4px 12px ${shadowColor(theme, 0.3)}`
-      },
-      ".io-row": {
-        display: "flex",
-        alignItems: "center",
-        gap: theme.spacing(2),
-        fontSize: "var(--fontSizeSmaller)"
-      },
-      ".io-label": {
-        color: theme.vars.palette.text.secondary,
-        minWidth: "45px",
-        ...EYEBROW,
-      },
-      ".io-items": {
-        display: "flex",
-        flexWrap: "wrap",
-        gap: theme.spacing(1)
-      },
-      ".io-item": {
-        padding: theme.spacing(0.5, 1),
-        borderRadius: BORDER_RADIUS.sm,
-        fontSize: "var(--fontSizeSmaller)",
-        borderLeft: "2px solid",
-        backgroundColor: theme.vars.palette.action.hover
-      }
-    }
-  });
-
 const SearchResultItem = memo(function SearchResultItem({
   node,
   onDragStart,
@@ -244,7 +79,6 @@ const SearchResultItem = memo(function SearchResultItem({
   ref
 }: SearchResultItemProps) {
   const { t } = useTranslation();
-  const theme = useTheme();
   const outputType = node.outputs.length > 0 ? node.outputs[0].type.type : "";
   const providerKind = getProviderKindForNamespace(node.namespace);
   const basic = node.searchInfo?.pinnedAsBasic
@@ -334,64 +168,12 @@ const SearchResultItem = memo(function SearchResultItem({
     [onDragStart, node]
   );
 
-  const compactBgStyle = useMemo(
-    () => ({
-      backgroundColor: theme.vars.palette.background.default,
-      width: "18px",
-      height: "18px",
-      margin: 0,
-      padding: getSpacingPx(SPACING.micro),
-      borderRadius: BORDER_RADIUS.sm
-    }),
-    [theme.vars.palette.grey[900]]
-  );
-
-  const expandedContainerStyle = useMemo(
-    () => ({
-      marginLeft: "0",
-      marginTop: "0"
-    }),
-    []
-  );
-
-  const expandedBgStyle = useMemo(
-    () => ({
-      backgroundColor: theme.vars.palette.action.hover,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      margin: "0",
-      padding: getSpacingPx(SPACING.xs),
-      borderRadius: BORDER_RADIUS.md,
-      width: "28px",
-      height: "28px"
-    }),
-    [theme.vars.palette.action.hover, theme.vars.palette.divider]
-  );
-
-  const cssStyles = useMemo(
-    () => searchResultStyles(theme, compact),
-    [theme, compact]
-  );
-
-  const providerTagStyle = useMemo(
-    () => ({
-      color:
-        providerKind === "api"
-          ? theme.vars.palette.c_provider_api
-          : theme.vars.palette.c_provider_local
-    }),
-    [
-      providerKind,
-      theme.vars.palette.c_provider_api,
-      theme.vars.palette.c_provider_local
-    ]
-  );
-
   if (compact) {
     return (
       <div
         ref={ref}
         className={`search-result-item ${isKeyboardSelected ? "keyboard-selected" : ""}`}
-        css={cssStyles}
+        data-compact="true"
         role="button"
         tabIndex={0}
         draggable
@@ -402,10 +184,10 @@ const SearchResultItem = memo(function SearchResultItem({
       >
         <IconForType
           iconName={outputType}
-          bgStyle={compactBgStyle}
+          bgStyle={COMPACT_BG_STYLE}
           svgProps={COMPACT_SVG_PROPS}
         />
-        <Text className="result-title" component="div" sx={COMPACT_TITLE_SX}>
+        <Text className="result-title" component="div">
           <HighlightText
             text={title}
             query={searchTerm}
@@ -417,7 +199,7 @@ const SearchResultItem = memo(function SearchResultItem({
             {basicTag}
           </span>
         )}
-        <span className="provider-tag" style={providerTagStyle}>
+        <span className="provider-tag" data-provider-kind={providerKind}>
           {providerKind === "api" ? "API" : t("i18n-next50-node-menu.search.local")}
         </span>
         <FavoriteButton
@@ -433,7 +215,6 @@ const SearchResultItem = memo(function SearchResultItem({
     <div
       ref={ref}
       className={`search-result-item ${isExpanded ? "expanded" : ""} ${isKeyboardSelected ? "keyboard-selected" : ""}`}
-      css={cssStyles}
       role="button"
       tabIndex={0}
       draggable
@@ -447,8 +228,8 @@ const SearchResultItem = memo(function SearchResultItem({
           <div className="result-title-row">
             <IconForType
               iconName={outputType}
-              containerStyle={expandedContainerStyle}
-              bgStyle={expandedBgStyle}
+              containerStyle={EXPANDED_CONTAINER_STYLE}
+              bgStyle={EXPANDED_BG_STYLE}
               svgProps={EXPANDED_SVG_PROPS}
             />
             <Text className="result-title" component="div">
@@ -475,7 +256,7 @@ const SearchResultItem = memo(function SearchResultItem({
                 ))}
               </div>
             )}
-            <span className="provider-tag" style={providerTagStyle}>
+            <span className="provider-tag" data-provider-kind={providerKind}>
               {providerKind === "api" ? "API" : t("i18n-next50-node-menu.search.local")}
             </span>
           </div>

@@ -1,5 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import React, { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import ReactMarkdown, { defaultUrlTransform, type Options } from "react-markdown";
@@ -14,7 +12,6 @@ import { Box, Caption, FlexColumn, SPACING } from "../../ui_primitives";
 import LazyModel3DViewer from "../../asset_viewer/LazyModel3DViewer";
 import { CodeBlock } from "./markdown_elements/CodeBlock";
 import { PreRenderer } from "./markdown_elements/PreRenderer";
-import { BORDER_RADIUS } from "../../ui_primitives";
 import { packageAssetHttpPath } from "@nodetool-ai/protocol";
 import { BASE_URL } from "../../../stores/BASE_URL";
 import { trpc } from "../../../trpc/client";
@@ -123,14 +120,6 @@ const linkText = (node: React.ReactNode): string => {
   }
   return "";
 };
-
-const imageCss = css({ maxWidth: "100%", height: "auto", borderRadius: BORDER_RADIUS.md });
-const model3dFrameSx = {
-  width: "100%",
-  height: 280,
-  overflow: "hidden",
-  borderRadius: BORDER_RADIUS.md
-} as const;
 
 const extractStorageKey = (uri: string | null | undefined): string | null => {
   if (!uri) return null;
@@ -314,7 +303,7 @@ const ChatMarkdownMedia: React.FC<{
       );
     }
     return (
-      <Box sx={model3dFrameSx}>
+      <Box className="nt-chat-markdown-model3d-frame">
         <LazyModel3DViewer url={resolvedSrc} compact />
       </Box>
     );
@@ -347,7 +336,7 @@ const ChatMarkdownMedia: React.FC<{
       {...imgProps}
       src={resolvedSrc}
       alt={label}
-      css={imageCss}
+      className="nt-chat-markdown-image"
       loading="lazy"
     />
   );
@@ -422,7 +411,7 @@ const ChatMarkdownImageLink: React.FC<{ href: string; children: React.ReactNode 
   const { resolvedSrc } = useChatAsset(href);
   return (
     <a href={resolvedSrc} target="_blank" rel="noopener noreferrer">
-      <img src={resolvedSrc} alt={String(children ?? "")} css={imageCss} loading="lazy" />
+      <img src={resolvedSrc} alt={String(children ?? "")} className="nt-chat-markdown-image" loading="lazy" />
     </a>
   );
 };

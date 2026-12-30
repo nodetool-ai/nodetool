@@ -1,0 +1,28 @@
+@layer nt.editors {
+  @keyframes voice-recording-pulse {
+    0%,
+    100% {
+      opacity: 1;
+    }
+    50% {
+      opacity: 0.65;
+    }
+  }
+
+  .voice-input-button[data-recording="true"] {
+    background-color: color-mix(in srgb, var(--nt-color-error) 16%, transparent);
+    color: var(--nt-color-error);
+    animation: voice-recording-pulse var(--nt-motion-pulse) infinite;
+  }
+
+  .voice-input-button[data-recording="true"]:hover {
+    background-color: color-mix(in srgb, var(--nt-color-error) 24%, transparent);
+    color: var(--nt-color-error);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .voice-input-button[data-recording="true"] {
+      animation: none;
+    }
+  }
+}

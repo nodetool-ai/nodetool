@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * OffsetBody — bespoke body for `lib.image.warp.Offset`.
  *
@@ -8,17 +7,10 @@
 
 import React, { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
 import {
-  BORDER_RADIUS,
-  SPACING,
-  getSpacingPx,
   ToggleOption,
-  ToggleGroup,
-  EYEBROW
+  ToggleGroup
 } from "../../ui_primitives";
 import HandleColumn from "../../node/HandleColumn";
 import ImagePreview from "./ImagePreview";
@@ -31,10 +23,10 @@ import { useLiveSliderWriter } from "../../../hooks/nodes/useLiveSliderWriter";
 import { useNodeOutput } from "../../../hooks/nodes/useNodeIO";
 import {
   AdjustmentSlider,
-  adjustmentSliderStyles,
   clamp,
   type SliderSpec
 } from "./AdjustmentSlider";
+import "./editingBodies.css";
 
 export const OFFSET_NODE_TYPE = "lib.image.warp.Offset";
 
@@ -44,72 +36,6 @@ const SLIDERS: ReadonlyArray<SliderSpec> = [
 ];
 
 const WRAP_LABELS = ["Clamp", "Repeat", "Mirror"] as const;
-
-const styles = (theme: Theme) =>
-  css({
-    "&.offset-body": {
-      position: "relative",
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(SPACING.micro),
-      padding: theme.spacing(SPACING.micro),
-      minHeight: 0
-    },
-    "& > .handle-column": {
-      top: theme.spacing(SPACING.xs),
-      bottom: theme.spacing(SPACING.xs),
-      left: `calc(${theme.spacing(0)})`
-    },
-    ".preview-area": {
-      position: "relative",
-      flex: "1 1 auto",
-      minHeight: 96,
-      borderRadius: BORDER_RADIUS.sm,
-      overflow: "hidden",
-      backgroundColor: theme.vars.palette.background.default,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      "& img": {
-        display: "block",
-        maxWidth: "100%",
-        maxHeight: "100%",
-        objectFit: "contain"
-      }
-    },
-    ".controls": {
-      flex: "0 0 auto",
-      display: "grid",
-      gridTemplateColumns: "minmax(0, 1fr) minmax(48px, 1.4fr) auto",
-      columnGap: theme.spacing(SPACING.xs),
-      rowGap: theme.spacing(SPACING.micro),
-      alignItems: "center",
-      padding: `${theme.spacing(SPACING.micro)} ${theme.spacing(SPACING.xs)} ${theme.spacing(SPACING.micro)}`
-    },
-    ".wrap-row": {
-      gridColumn: "1 / -1",
-      display: "flex",
-      alignItems: "center",
-      gap: theme.spacing(SPACING.xs),
-      paddingTop: theme.spacing(SPACING.micro)
-    },
-    ".wrap-label": {
-      ...EYEBROW,
-      color: theme.vars.palette.text.secondary,
-      whiteSpace: "nowrap",
-      minWidth: "minmax(52px, auto)"
-    },
-    ".wrap-row .MuiToggleButton-root": {
-      fontSize: theme.fontSizeSmaller,
-      padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.md)}`,
-      textTransform: "none"
-    },
-    ".outputs-row": {
-      flex: "0 0 auto"
-    }
-  });
 
 interface OffsetBodyProps {
   id: string;
@@ -131,11 +57,6 @@ const OffsetBodyInner: React.FC<OffsetBodyProps> = ({
   isOutputNode
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(
-    () => [styles(theme), adjustmentSliderStyles(theme)],
-    [theme]
-  );
 
   const properties = nodeMetadata.properties ?? [];
   const imageProperty = useMemo(
@@ -173,7 +94,7 @@ const OffsetBodyInner: React.FC<OffsetBodyProps> = ({
   );
 
   return (
-    <div css={cssStyles} className="offset-body" data-bespoke-body="Offset">
+    <div className="nt-editing-body offset-body" data-bespoke-body="Offset">
       <HandleColumn id={id} properties={imageProperty} />
       <div className="preview-area">
         <ImagePreview value={previewValue} />

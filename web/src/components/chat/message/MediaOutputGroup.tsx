@@ -1,25 +1,16 @@
-/** @jsxImportSource @emotion/react */
 import React, { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { CropOriginalIcon as AspectRatioIcon, AppsIcon, AccessTimeIcon, AutoAwesomeIcon, TvIcon, RecordVoiceOverIcon, SpeedIcon, TuneIcon, LayersIcon, AddPhotoAlternateIcon as AddToCanvasIcon, AutoAwesomeMotionOutlinedIcon } from "@nodetool-ai/ui/icons";
 import {
-  BORDER_RADIUS,
   FlexColumn,
   FlexRow,
   MagicGenerationFill,
-  MOTION,
   Text,
   ToolbarIconButton,
   SPACING,
-  Z_INDEX,
-  getSpacingPx,
   AudioPlayback,
   VideoPlayer,
-  Chip,
-  ICON_SIZE
+  Chip
 } from "../../ui_primitives";
 import ImageRefPreview from "../../node/ImageRefPreview";
 import type {
@@ -42,11 +33,6 @@ import { useNotificationStore } from "../../../stores/NotificationStore";
 import { creationProjectId } from "../../../stores/WorkspaceTabsStore";
 import { createSeedFromMedia, openCreateSession } from "../../create/openCreateSession";
 import "./MediaOutputGroup.css";
-
-/** Edge length of a generated-media thumbnail tile (px). */
-const THUMBNAIL_SIZE = 120;
-
-const AUDIO_SX = { width: "100%", padding: getSpacingPx(SPACING.lg) } as const;
 
 type ChatMessageWithMedia = Message & {
   media_generation?: MediaGenerationRequest | null;
@@ -91,155 +77,6 @@ function pendingTiles(gen: MediaGenerationRequest | null) {
 }
 
 
-const styles = (theme: Theme) =>
-  css({
-    width: "100%",
-    borderRadius: BORDER_RADIUS.xl,
-    backgroundColor: theme.vars.palette.background.paper,
-    border: `1px solid ${theme.vars.palette.divider}`,
-    padding: 8,
-    display: "flex",
-    flexDirection: "column",
-    gap: 8,
-
-    ".media-output-header": {
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "space-between",
-      gap: 8,
-      flexWrap: "wrap",
-      color: theme.vars.palette.text.secondary
-    },
-
-    ".media-output-meta": {
-      display: "flex",
-      alignItems: "center",
-      gap: 8,
-      flexWrap: "wrap"
-    },
-
-    ".media-grid": {
-      display: "grid",
-      gap: 8,
-      width: "100%",
-      gridTemplateColumns: `repeat(auto-fill, ${THUMBNAIL_SIZE}px)`,
-      justifyContent: "start"
-    },
-
-    ".media-grid > *": {
-      position: "relative",
-      width: THUMBNAIL_SIZE,
-      height: THUMBNAIL_SIZE,
-      borderRadius: BORDER_RADIUS.lg,
-      overflow: "hidden",
-      background: theme.vars.palette.background.default,
-      cursor: "grab"
-    },
-
-    ".media-grid > *:active": {
-      cursor: "grabbing"
-    },
-
-    // A video keeps the shape it was generated in: fixed height, width from
-    // the aspect ratio. That needs a track wider than one thumbnail column, so
-    // the tile spans the row and sits at its start.
-    ".media-grid > .video-tile": {
-      gridColumn: "1 / -1",
-      justifySelf: "start",
-      width: "auto",
-      height: THUMBNAIL_SIZE
-    },
-
-    ".media-grid > .video-tile video": {
-      objectFit: "contain"
-    },
-
-    // Audio has no meaningful thumbnail — let its player span the full row.
-    ".media-grid > .audio-tile": {
-      gridColumn: "1 / -1",
-      width: "100%",
-      height: "auto"
-    },
-
-    ".media-grid img, .media-grid video": {
-      width: "100%",
-      height: "100%",
-      display: "block",
-      objectFit: "cover"
-    },
-
-    // A thumbnail tile is too narrow for the player's full control bar — keep
-    // play, seek and fullscreen, drop the readouts.
-    ".media-grid .video-player .timestamp, .media-grid .video-player .speed-select": {
-      display: "none"
-    },
-
-    // The tile crops to a square; the fullscreen view shows the whole frame.
-    ".media-grid .video-player:fullscreen video": {
-      objectFit: "contain"
-    },
-
-    ".media-grid .video-player:fullscreen .timestamp, .media-grid .video-player:fullscreen .speed-select": {
-      display: "revert"
-    },
-
-    // A pending tile: a positioned box `MagicGenerationFill` covers edge to
-    // edge until the media arrives.
-    ".media-tile-shimmer": {
-      position: "relative",
-      minHeight: 96,
-      overflow: "hidden",
-      backgroundColor: theme.vars.palette.c_overlay_subtle
-    },
-
-    ".media-tile-shimmer.audio-shimmer": {
-      minHeight: 54,
-      borderRadius: BORDER_RADIUS.lg
-    },
-
-    ".add-to-canvas-button": {
-      position: "absolute",
-      top: getSpacingPx(SPACING.xs),
-      left: getSpacingPx(SPACING.xs),
-      zIndex: Z_INDEX.dropdown,
-      opacity: 0,
-      transition: `opacity ${MOTION.normal}`,
-      backgroundColor: "var(--palette-c_scrim)",
-      color: "var(--palette-grey-0)",
-      borderRadius: BORDER_RADIUS.sm,
-      width: 24,
-      height: 24,
-      padding: getSpacingPx(SPACING.xs),
-      "&:hover": {
-        backgroundColor: "var(--palette-c_scrim_strong)"
-      },
-      "& svg": {
-        fontSize: ICON_SIZE.xs,
-        "--nt-icon-size": `${ICON_SIZE.xs}px`
-      }
-    },
-
-    ".media-grid > *:hover .add-to-canvas-button": {
-      opacity: 1
-    },
-
-    ".media-output-header:hover .add-all-button, .media-output-group:hover .add-all-button": {
-      opacity: 1
-    },
-
-    ".add-all-button": {
-      opacity: 0.6,
-      transition: `opacity ${MOTION.normal}`
-    },
-
-    // No hover on touch, so these would stay invisible while still catching
-    // taps over the media tiles.
-    "@media (hover: none)": {
-      ".add-to-canvas-button": { opacity: 1 },
-      ".add-all-button": { opacity: 1 }
-    }
-  });
-
 function titleFromPrompt(prompt: string | null | undefined): string {
   if (!prompt) return "";
   const words = prompt.trim().split(/\s+/).slice(0, 4).join(" ");
@@ -256,9 +93,7 @@ const MediaOutputGroup: React.FC<MediaOutputGroupProps> = ({
   mediaContents,
   isPending = false
 }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   const gen = message.media_generation ?? null;
   const { isCanvasAvailable, addBlocksToCanvas } = useAddMediaToCanvas();
 
@@ -329,7 +164,7 @@ const MediaOutputGroup: React.FC<MediaOutputGroupProps> = ({
   const videoAspectRatio = cssAspectRatio(gen?.aspect_ratio);
 
   return (
-    <div css={cssStyles} className="media-output-group">
+    <div className="media-output-group">
       <div className="media-output-header">
         <FlexColumn gap={0.5} className="nt-web-media-output-group-f8877c-sx-1">
           <Text size="normal" weight={600} truncate>
@@ -511,7 +346,7 @@ const MediaOutputGroup: React.FC<MediaOutputGroupProps> = ({
                 <AudioPlayback
                   locator={c.audio}
                   label={t("i18n-next54.message.generatedAudio")}
-                  sx={AUDIO_SX}
+                  className="media-output-audio"
                 />
                 {isCanvasAvailable && (
                   <ToolbarIconButton

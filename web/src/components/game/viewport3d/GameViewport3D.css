@@ -37,4 +37,9 @@
     opacity: 0.85;
     pointer-events: none;
   }
+
+  .nt-game-viewport3d-header-icon {
+    --nt-icon-size: var(--nt-font-size-body);
+    color: var(--nt-color-text-secondary);
+  }
 }

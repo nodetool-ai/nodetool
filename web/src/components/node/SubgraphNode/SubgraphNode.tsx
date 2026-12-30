@@ -1,7 +1,6 @@
 import React, { memo, useMemo } from "react";
 import { Node, NodeProps } from "@xyflow/react";
 import { Box, FlexColumn } from "../../ui_primitives";
-import { useTheme } from "@mui/material/styles";
 import { NodeData } from "../../../stores/NodeData";
 import { NodeHeader } from "../NodeHeader";
 import { NodeErrors } from "../NodeErrors";
@@ -22,7 +21,6 @@ import "./SubgraphNode.css";
  * `data.properties.graph`. Double-click opens the subgraph in a new tab.
  */
 const SubgraphNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
-  const theme = useTheme();
   const { id, type, data, selected, parentId, dragging } = props;
   const workflow_id = data.workflow_id ?? "";
   const isFocused = useNodeFocusStore((state) => state.focusedNodeId === id);
@@ -49,13 +47,9 @@ const SubgraphNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
   return (
     <FlexColumn
       className="subgraph-node nt-web-subgraph-node-b84113-sx-1"
-      sx={{ border: `1px solid ${SUBGRAPH_ACCENT_COLOR}40`, borderRadius: theme.rounded.node, backgroundColor: theme.vars.palette.c_node_bg, boxShadow: selected
-          ? `0 0 0 2px ${SUBGRAPH_ACCENT_COLOR}, 0 1px 10px rgba(0,0,0,0.5)`
-          : isFocused
-          ? `0 0 0 2px ${theme.vars.palette.warning.main}`
-          : "none", outline: isFocused
-          ? `2px dashed ${theme.vars.palette.warning.main}`
-          : "none", outlineOffset: "-2px", "--node-primary-color": SUBGRAPH_ACCENT_COLOR }}
+      data-selected={selected ? "true" : undefined}
+      data-focused={isFocused ? "true" : undefined}
+      style={{ "--node-primary-color": SUBGRAPH_ACCENT_COLOR } as React.CSSProperties}
     >
       {selected && (
         <NodeSelectionToolbar

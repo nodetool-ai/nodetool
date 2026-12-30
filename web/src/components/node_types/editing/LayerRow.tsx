@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * LayerRow — single row in CompositorBody's layer list.
  *
@@ -13,12 +12,9 @@
 
 import React, { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { VisibilityIcon, VisibilityOffIcon, DeleteOutlineIcon, ImageIcon } from "@nodetool-ai/ui/icons";
 
-import { SelectField, StateIconButton, MOTION, reducedMotion, BORDER_RADIUS, ICON_SIZE } from "../../ui_primitives";
+import { SelectField, StateIconButton } from "../../ui_primitives";
 import NumberInput from "../../inputs/NumberInput";
 
 import {
@@ -26,79 +22,7 @@ import {
   type CompositorBlendMode,
   type CompositorLayerState
 } from "./CompositorBody";
-
-const styles = (theme: Theme) =>
-  css({
-    "&.layer-row": {
-      display: "grid",
-      gridTemplateColumns: "40px minmax(0, 1fr) 96px 28px 28px",
-      alignItems: "center",
-      gap: theme.spacing(1),
-      minHeight: 46,
-      padding: `${theme.spacing(0.5)} ${theme.spacing(1)}`,
-      borderRadius: BORDER_RADIUS.sm,
-      background: theme.vars.palette.background.paper,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      transition: `background ${MOTION.fast}, border-color ${MOTION.fast}`,
-      ...reducedMotion({ transition: MOTION.none }),
-      "&:hover": {
-        background: theme.vars.palette.action.hover
-      },
-      "&.is-hidden": {
-        opacity: 0.5
-      }
-    },
-    ".thumb": {
-      width: 40,
-      height: 40,
-      borderRadius: BORDER_RADIUS.sm,
-      background: theme.vars.palette.background.default,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      overflow: "hidden",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      color: theme.vars.palette.text.disabled,
-      "& img": {
-        width: "100%",
-        height: "100%",
-        objectFit: "cover",
-        display: "block"
-      }
-    },
-    ".opacity": {
-      minWidth: 0,
-      "& .number-input": { width: "100%" }
-    },
-    ".blend": {
-      minWidth: 0,
-      justifySelf: "stretch"
-    },
-    ".blend-select": {
-      marginBottom: "0 !important",
-      "& .MuiSelect-select": {
-        fontSize: theme.fontSizeSmall,
-        padding: `${theme.spacing(0.5)} ${theme.spacing(4)} ${theme.spacing(
-          0.5
-        )} ${theme.spacing(0.5)}`,
-        minHeight: "unset"
-      },
-      "& .MuiInput-root": { marginTop: 0 },
-      "--nt-icon-size": `${ICON_SIZE.sm}px`,
-      "& .MuiSvgIcon-root, & .nt-icon": { fontSize: ICON_SIZE.sm, right: 0 }
-    },
-    ".vis-btn, .del-btn": {
-      justifySelf: "center",
-      padding: theme.spacing(1),
-      "& svg": {
-        fontSize: 18,
-        "--nt-icon-size": "18px"
-      }
-    },
-    ".del-btn:hover": {
-      color: theme.vars.palette.error.main
-    }
-  });
+import "./LayerRow.css";
 
 export interface LayerRowProps {
   /** Positional index of this layer in CompositorBody's sorted list. */
@@ -127,8 +51,6 @@ const LayerRowImpl: React.FC<LayerRowProps> = ({
   onDelete
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   const blendOptions = useMemo(
     () =>
       BLEND_MODES.map((option) => ({
@@ -158,7 +80,6 @@ const LayerRowImpl: React.FC<LayerRowProps> = ({
 
   return (
     <div
-      css={cssStyles}
       className={`layer-row ${state.visible ? "" : "is-hidden"}`}
       data-layer-key={propertyKey}
     >

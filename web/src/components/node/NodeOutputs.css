@@ -1,0 +1,32 @@
+@layer nt.editors {
+  .output-handle-column {
+    position: absolute;
+    /* Same offset as the input column, so the first output faces the first input row. */
+    top: var(--nt-space-xs);
+    right: 0;
+    width: 0;
+    pointer-events: none;
+    z-index: var(--nt-z-raised);
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    gap: var(--nt-space-micro);
+  }
+
+  .output-handle-column .output-handle-container {
+    position: relative;
+    top: auto;
+    right: auto;
+    bottom: auto;
+    left: auto;
+    width: auto;
+    height: 18px;
+    flex: 0 0 auto;
+    margin-bottom: var(--nt-space-md);
+    pointer-events: auto;
+  }
+
+  .output-handle-column .output-handle-container:last-child {
+    margin-bottom: var(--nt-space-none);
+  }
+}

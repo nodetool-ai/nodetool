@@ -1,4 +1,8 @@
 @layer nt.editors {
+  .composer-attach-panel {
+    height: var(--nt-attach-panel-height, 360px);
+  }
+
   .nt-web-composer-attach-dialog-f6555b-sx-1 {
     min-width: 0;
   }

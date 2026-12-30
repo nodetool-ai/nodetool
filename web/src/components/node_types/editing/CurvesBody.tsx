@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * CurvesBody — bespoke body for `lib.image.color_grading.Curves`.
  *
@@ -10,16 +9,9 @@
 
 import React, { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { RestartAltIcon } from "@nodetool-ai/ui/icons";
 
-import { SPACING,
-  FlexRow,
-  StateIconButton, BORDER_RADIUS,
-  EYEBROW
-} from "../../ui_primitives";
+import { FlexRow, StateIconButton } from "../../ui_primitives";
 import HandleColumn from "../../node/HandleColumn";
 import ImagePreview from "./ImagePreview";
 import { NodeOutputs } from "../../node/NodeOutputs";
@@ -32,10 +24,10 @@ import { useNodeOutput } from "../../../hooks/nodes/useNodeIO";
 import { CURVES_NODE_TYPE } from "../../../constants/nodeTypes";
 import {
   AdjustmentSlider,
-  adjustmentSliderStyles,
   clamp,
   type SliderSpec
 } from "./AdjustmentSlider";
+import "./editingBodies.css";
 
 const TONAL_SLIDERS: ReadonlyArray<SliderSpec> = [
   { name: "black_point", label: "Black point", min: 0, max: 0.5, step: 0.01, default: 0, bipolar: false },
@@ -52,73 +44,6 @@ const RGB_SLIDERS: ReadonlyArray<SliderSpec> = [
 ];
 
 const ALL_SLIDERS: ReadonlyArray<SliderSpec> = [...TONAL_SLIDERS, ...RGB_SLIDERS];
-
-const styles = (theme: Theme) =>
-  css({
-    "&.curves-body": {
-      position: "relative",
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(SPACING.micro),
-      padding: theme.spacing(SPACING.micro),
-      minHeight: 0
-    },
-    "& > .handle-column": {
-      top: theme.spacing(SPACING.xs),
-      bottom: theme.spacing(SPACING.xs),
-      left: `calc(${theme.spacing(0)})`
-    },
-    ".preview-area": {
-      position: "relative",
-      flex: "1 1 auto",
-      minHeight: 96,
-      borderRadius: BORDER_RADIUS.sm,
-      overflow: "hidden",
-      backgroundColor: theme.vars.palette.background.default,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      "& img": {
-        display: "block",
-        maxWidth: "100%",
-        maxHeight: "100%",
-        objectFit: "contain"
-      }
-    },
-    ".section": {
-      flex: "0 0 auto",
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(SPACING.micro)
-    },
-    ".section-header": {
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "space-between",
-      padding: `${theme.spacing(SPACING.micro)} ${theme.spacing(SPACING.xs)}`
-    },
-    ".section-title": {
-      ...EYEBROW,
-      color: theme.vars.palette.text.secondary,
-    },
-    ".controls": {
-      display: "grid",
-      gridTemplateColumns: "minmax(0, auto) minmax(40px, 1fr) auto",
-      columnGap: theme.spacing(SPACING.xs),
-      rowGap: theme.spacing(SPACING.micro),
-      alignItems: "center",
-      padding: `${theme.spacing(SPACING.micro)} ${theme.spacing(SPACING.xs)} ${theme.spacing(SPACING.micro)}`
-    },
-    // Channel tints layered over the shared `.ctrl-label` styles.
-    ".ctrl-label.red": { color: theme.vars.palette.error.main },
-    ".ctrl-label.green": { color: theme.vars.palette.success.main },
-    ".ctrl-label.blue": { color: theme.vars.palette.info.main },
-    ".outputs-row": {
-      flex: "0 0 auto"
-    }
-  });
 
 const channelClass = (name: string): string => {
   if (name === "red_midtones") return "red";
@@ -147,11 +72,6 @@ const CurvesBodyInner: React.FC<CurvesBodyProps> = ({
   isOutputNode
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(
-    () => [styles(theme), adjustmentSliderStyles(theme)],
-    [theme]
-  );
 
   const properties = nodeMetadata.properties ?? [];
   const imageProperty = useMemo(
@@ -182,7 +102,7 @@ const CurvesBodyInner: React.FC<CurvesBodyProps> = ({
   }, [setProperties, setPropertyComplete]);
 
   return (
-    <div css={cssStyles} className="curves-body" data-bespoke-body="Curves">
+    <div className="nt-editing-body curves-body" data-bespoke-body="Curves">
       <HandleColumn id={id} properties={imageProperty} />
       <div className="preview-area">
         <ImagePreview value={previewValue} />

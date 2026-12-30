@@ -10,4 +10,230 @@
   .nt-web-type-filter-chips-c26763-sx-3 {
     margin-bottom: var(--nt-space-xs);
   }
+
+  .nt-type-filter-popover {
+    overflow: visible;
+  }
+
+  .nt-type-filter-autocomplete-popper {
+    z-index: var(--nt-z-tooltip);
+  }
+
+  .type-filter-chips {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-end;
+    width: 100%;
+    flex: 1 1 100%;
+    gap: var(--nt-space-md);
+    min-width: 0;
+  }
+
+  .type-filter-chips .quick-filters {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-md);
+    min-width: 0;
+    flex: 0 1 auto;
+    margin-left: auto;
+    overflow: visible;
+  }
+
+  .type-filter-chips .provider-quick {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-micro);
+    padding-right: var(--nt-space-md);
+    border-right: 1px solid var(--nt-color-divider);
+  }
+
+  .type-filter-chips .provider-quick-chip {
+    height: var(--nt-control-height-sm);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    border-radius: var(--nt-radius-md);
+    border: 1px solid transparent;
+    background-color: transparent;
+    color: var(--nt-color-text-secondary);
+    transition: all var(--nt-motion-fast) ease;
+  }
+
+  .type-filter-chips .provider-quick-chip .MuiChip-label {
+    padding-inline: var(--nt-space-md);
+  }
+
+  .type-filter-chips .provider-quick-chip:hover {
+    background-color: var(--nt-color-action-hover);
+    color: var(--nt-color-text);
+  }
+
+  .type-filter-chips .provider-quick-chip.selected {
+    background-color: color-mix(in srgb, var(--nt-color-primary) 15%, transparent);
+    color: var(--nt-color-primary);
+  }
+
+  .type-filter-chips .quick-label {
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-semibold);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--nt-color-text-secondary);
+    white-space: nowrap;
+    margin-left: var(--nt-space-xs);
+  }
+
+  .type-filter-chips .filter-section {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-micro);
+    flex-wrap: nowrap;
+  }
+
+  .type-filter-chips .filter-label {
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-secondary);
+    text-transform: uppercase;
+    padding: var(--nt-space-md) 0;
+    margin-bottom: var(--nt-space-xl);
+    font-weight: var(--nt-font-weight-medium);
+  }
+
+  .type-filter-chips .type-chips {
+    display: flex;
+    flex-wrap: nowrap;
+  }
+
+  .type-filter-chips .type-chip {
+    height: var(--nt-control-height-sm);
+    padding: 0;
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    border-radius: var(--nt-radius-md);
+    background-color: transparent;
+    border: 1px solid transparent;
+    color: var(--nt-color-text-secondary);
+    cursor: pointer;
+    transition: all var(--nt-motion-fast) ease;
+  }
+
+  .type-filter-chips .type-chip .MuiChip-label {
+    padding-left: var(--nt-space-xs);
+    padding-right: var(--nt-space-sm);
+  }
+
+  .type-filter-chips .type-chip .MuiChip-icon {
+    margin-left: var(--nt-space-sm);
+    margin-right: 0;
+    color: inherit;
+    display: inline-flex;
+    align-items: center;
+  }
+
+  .type-filter-chips .type-chip:hover {
+    background-color: var(--nt-color-action-hover);
+    color: var(--nt-color-text);
+  }
+
+  .type-filter-chips .type-chip.selected {
+    background-color: color-mix(in srgb, var(--nt-color-primary) 15%, transparent);
+    color: var(--nt-color-primary);
+  }
+
+  .type-filter-chips .filter-actions {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-md);
+    padding-left: var(--nt-space-md);
+    border-left: 1px solid var(--nt-color-divider);
+    flex-shrink: 0;
+  }
+
+  .type-filter-chips .node-count {
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-secondary);
+    white-space: nowrap;
+    user-select: none;
+  }
+
+  .type-filter-chips .more-filters-button {
+    text-transform: none;
+    height: var(--nt-control-height-sm);
+    border-radius: var(--nt-radius-md);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    line-height: 1.2;
+    padding: 0 var(--nt-space-md);
+    min-width: unset;
+    color: var(--nt-color-text-secondary);
+    border-color: var(--nt-color-divider);
+  }
+
+  .type-filter-chips .more-filters-button .MuiButton-startIcon {
+    margin-right: var(--nt-space-xs);
+  }
+
+  .type-filter-chips .more-filters-button .MuiButton-startIcon svg {
+    --nt-icon-size: var(--nt-icon-size-sm);
+  }
+
+  .type-filter-chips .more-filters-button:hover {
+    background-color: var(--nt-color-action-hover);
+    border-color: var(--nt-color-text-secondary);
+    color: var(--nt-color-text);
+  }
+
+  .filter-menu-content {
+    min-width: min(390px, calc(100vw - 32px));
+    max-width: 480px;
+    padding: var(--nt-space-xl);
+  }
+
+  .filter-menu-content .menu-header {
+    margin-bottom: var(--nt-space-lg);
+  }
+
+  .filter-menu-content .menu-title {
+    font-size: var(--nt-font-size-label);
+    color: var(--nt-color-text);
+    font-weight: var(--nt-font-weight-semibold);
+    margin-bottom: var(--nt-space-xs);
+  }
+
+  .filter-menu-content .menu-section-title {
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-semibold);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--nt-color-text-secondary);
+    margin-bottom: var(--nt-space-md);
+  }
+
+  .filter-menu-content .filter-select {
+    width: 100%;
+    margin-bottom: var(--nt-space-lg);
+  }
+
+  .filter-menu-content .filter-select .MuiInputBase-root {
+    font-size: var(--nt-font-size-caption);
+    padding: var(--nt-space-md) var(--nt-space-lg);
+  }
+
+  .filter-menu-content .filter-select .MuiOutlinedInput-notchedOutline {
+    border-color: var(--nt-color-divider);
+  }
+
+  .filter-menu-content .filter-select .MuiAutocomplete-option {
+    min-height: 30px;
+    padding-top: var(--nt-space-micro);
+    padding-bottom: var(--nt-space-micro);
+    font-size: var(--nt-font-size-caption);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .type-filter-chips .provider-quick-chip,
+    .type-filter-chips .type-chip {
+      transition: none;
+    }
+  }
 }

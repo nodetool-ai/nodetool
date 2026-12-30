@@ -1,17 +1,13 @@
-/** @jsxImportSource @emotion/react */
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { createStyles } from "./ThreadList.styles";
 import { ThreadItem } from "./ThreadItem";
 import { EmptyThreadList } from "./EmptyThreadList";
-import { ConfirmDialog } from "../../ui_primitives";
-import { MOTION } from "../../ui_primitives";
+import { ConfirmDialog, MOTION } from "../../ui_primitives";
 import type { ThreadListProps } from "../types/thread.types";
 import { sortThreadsByDate } from "../utils/threadUtils";
 import { groupByDate } from "../../../utils/groupByDate";
 import { formatDayMonth } from "../../../utils/formatUtils";
+import "./ThreadList.css";
 
 export type { ThreadInfo } from "../types/thread.types";
 
@@ -31,9 +27,7 @@ const ThreadList: React.FC<ThreadListProps> = ({
   getThreadPreview,
   isFiltered = false
 }) => {
-  const theme = useTheme<Theme>();
   const { t } = useTranslation();
-  const componentStyles = useMemo(() => createStyles(theme), [theme]);
   // The row whose deletion is awaiting confirmation, and the row currently
   // animating out. One dialog for the whole list, not one per row.
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
@@ -159,7 +153,7 @@ const ThreadList: React.FC<ThreadListProps> = ({
   ]);
 
   return (
-    <div className="thread-list-container" css={componentStyles}>
+    <div className="thread-list-container">
       <ul className="thread-list">
         {!threads || Object.keys(threads).length === 0 || listElements.length === 0 ? (
           <EmptyThreadList isFiltered={isFiltered} />

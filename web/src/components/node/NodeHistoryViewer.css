@@ -142,7 +142,7 @@
     right: 4px;
     font-size: var(--nt-font-size-caption);
     color: white;
-    text-shadow: 0 0 2px rgba(0,0,0,0.8);
+    text-shadow: 0 0 2px var(--nt-color-scrim-strong);
   }
   .nt-web-node-history-viewer-723471-styles .thumb.selected {
     border-color: var(--nt-color-primary);
@@ -172,6 +172,26 @@
     border-radius: var(--nt-radius-sm);
     background-color: var(--nt-color-secondary);
     color: var(--nt-color-primary-contrast);
+  }
+
+  .nt-web-node-history-viewer-723471-styles .thumb-fallback {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--nt-color-text-secondary);
+    font-size: var(--nt-font-size-caption);
+  }
+  .nt-web-node-history-viewer-723471-styles .pick-badge {
+    position: absolute;
+    top: var(--nt-space-micro);
+    left: var(--nt-space-micro);
+  }
+  .nt-web-node-history-viewer-723471-styles .overlay-bottom-left .info-pill {
+    padding: var(--nt-space-micro) var(--nt-space-sm);
+    border-radius: var(--nt-radius-sm);
+    background-color: var(--nt-color-scrim);
   }
 
   @media (prefers-reduced-motion: reduce) {

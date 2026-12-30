@@ -201,7 +201,7 @@ const ToolsListProperty = (props: PropertyProps<Tool[]>) => {
               data-tool={entry.id}
             >
               <span className="nt-menu-item__icon">{entry.icon}</span>
-              <Text size="small" component="span" sx={{ flex: 1 }}>
+              <Text size="small" component="span" className="nt-tools-list-item-label">
                 {entry.description}
               </Text>
               <Checkbox

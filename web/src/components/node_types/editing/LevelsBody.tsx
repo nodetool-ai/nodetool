@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * LevelsBody — bespoke body for `nodetool.image.Levels`.
  *
@@ -22,10 +21,7 @@ import React, {
   useState
 } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { SPACING, ToggleGroup, ToggleOption, BORDER_RADIUS } from "../../ui_primitives";
+import { ToggleGroup, ToggleOption } from "../../ui_primitives";
 import { RestartAltIcon } from "@nodetool-ai/ui/icons";
 
 import {
@@ -51,6 +47,7 @@ import {
   isObjectLike,
   isString
 } from "../../../utils/typePredicates";
+import "./editingBodies.css";
 
 type ChannelKey = "r" | "g" | "b";
 type HistogramView = "r" | "g" | "b" | "luminance";
@@ -70,98 +67,6 @@ const HIST_VIEW_OPTIONS: ReadonlyArray<{ value: HistogramView; label: string; la
 
 const HIST_HEIGHT = 56;
 const HIST_DPR_CAP = 2;
-
-const styles = (theme: Theme) =>
-  css({
-    "&.levels-body": {
-      position: "relative",
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(SPACING.micro),
-      padding: theme.spacing(SPACING.micro),
-      minHeight: 0
-    },
-    "& > .handle-column": {
-      top: theme.spacing(SPACING.xs),
-      bottom: theme.spacing(SPACING.xs),
-      left: `calc(${theme.spacing(0)})`
-    },
-    ".preview-area": {
-      position: "relative",
-      flex: "1 1 auto",
-      minHeight: 96,
-      borderRadius: BORDER_RADIUS.sm,
-      overflow: "hidden",
-      backgroundColor: theme.vars.palette.background.default,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      "& img": {
-        display: "block",
-        maxWidth: "100%",
-        maxHeight: "100%",
-        objectFit: "contain"
-      }
-    },
-    ".histogram-area": {
-      flex: "0 0 auto",
-      position: "relative",
-      backgroundColor: theme.vars.palette.background.default,
-      borderRadius: BORDER_RADIUS.sm,
-      padding: theme.spacing(SPACING.micro),
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(SPACING.micro)
-    },
-    ".histogram-canvas": {
-      width: "100%",
-      height: HIST_HEIGHT,
-      display: "block"
-    },
-    ".controls": {
-      flex: "0 0 auto"
-    },
-    ".channel-toggle, .hist-toggle": {
-      width: "100%",
-      ".MuiToggleButton-root": {
-        flex: "1 1 auto",
-        padding: `${theme.spacing(SPACING.micro)} ${theme.spacing(SPACING.micro)}`,
-        fontSize: theme.fontSizeSmaller,
-        fontFamily: theme.fontFamily2,
-        textTransform: "none",
-        minWidth: 0
-      }
-    },
-    ".slider-row": {
-      paddingLeft: theme.spacing(SPACING.micro),
-      paddingRight: theme.spacing(SPACING.micro)
-    },
-    ".slider-label": {
-      flex: "0 0 auto",
-      minWidth: 48,
-      fontFamily: theme.fontFamily2,
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.text.secondary
-    },
-    ".slider-readout": {
-      flex: "0 0 auto",
-      minWidth: 36,
-      fontFamily: theme.fontFamily2,
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.text.secondary,
-      textAlign: "right"
-    },
-    ".action-row": {
-      paddingTop: theme.spacing(SPACING.micro),
-      display: "flex",
-      justifyContent: "flex-end"
-    },
-    ".outputs-row": {
-      flex: "0 0 auto"
-    }
-  });
 
 interface ImageRefLike {
   uri?: string;
@@ -268,9 +173,7 @@ const LevelsBodyInner: React.FC<LevelsBodyProps> = ({
   status,
   isOutputNode
 }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
 
   const properties = nodeMetadata.properties ?? [];
   const imageProperty = useMemo(
@@ -461,8 +364,7 @@ const LevelsBodyInner: React.FC<LevelsBodyProps> = ({
 
   return (
     <div
-      css={cssStyles}
-      className="levels-body"
+      className="nt-editing-body levels-body"
       data-bespoke-body="Levels"
     >
       <HandleColumn id={id} properties={imageProperty} />

@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import React from "react";
 import { act, render, waitFor } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -328,7 +330,14 @@ describe("CreativeCanvas drag picture to storyboard shot (F4 & F2)", () => {
     );
     expect(view.getByText("Replace still")).toBeInTheDocument();
     const imgTile = view.container.querySelector('[data-stage-item-id="img-1"]');
-    expect(getComputedStyle(imgTile!).opacity).toBe("0.55");
+    expect(imgTile).toHaveAttribute("data-dimmed", "true");
+    const canvasCss = fs.readFileSync(
+      path.resolve(__dirname, "../CreativeCanvas.css"),
+      "utf8"
+    );
+    expect(canvasCss).toMatch(
+      /\.nt-creative-canvas-stage \.nt-stage-tile\[data-dimmed="true"\]\s*\{[^}]*opacity:\s*0\.55;/
+    );
 
     // 3. Drag away from shot -> highlight and dimming clear.
     act(() => {
@@ -345,6 +354,7 @@ describe("CreativeCanvas drag picture to storyboard shot (F4 & F2)", () => {
     expect(view.getByTestId("storyboard-shot-node-shot-2")).not.toHaveAttribute(
       "data-drop-target"
     );
+    expect(imgTile).not.toHaveAttribute("data-dimmed");
 
     // 4. Drag back onto shot-2 and release -> returns "consumed" so stage rolls back preview.
     let commitResult: string | undefined;

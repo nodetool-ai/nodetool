@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * WaveformSelector — icon toggle row for an oscillator/LFO waveform enum.
  * One small SVG glyph per waveform; the active one lights in the module's
@@ -7,10 +6,8 @@
 
 import React, { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import type { Theme } from "@mui/material/styles";
 
-import { BORDER_RADIUS, Tooltip } from "../../ui_primitives";
+import { Tooltip } from "../../ui_primitives";
 const GLYPH_W = 18;
 const GLYPH_H = 10;
 
@@ -22,38 +19,6 @@ const WAVE_PATHS: Readonly<Record<string, string>> = {
   triangle: "M0,9 L4.5,1 L13.5,9 L18,1",
   noise: "M0,5 L2,2 L4,8 L6,3 L8,7 L10,1 L12,9 L14,4 L16,6 L18,5"
 };
-
-export const waveformSelectorStyles = (theme: Theme) =>
-  css({
-    ".waveform-row": {
-      display: "flex",
-      justifyContent: "center",
-      gap: 2
-    },
-    ".waveform-btn": {
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      width: 26,
-      height: 24,
-      padding: 0,
-      border: "none",
-      borderRadius: BORDER_RADIUS.sm,
-      backgroundColor: "transparent",
-      color: theme.vars.palette.text.secondary,
-      cursor: "pointer",
-      "&:hover": {
-        backgroundColor: theme.vars.palette.action.hover
-      },
-      "&.active": {
-        backgroundColor: theme.vars.palette.action.selected
-      },
-      "&:focus-visible": {
-        outline: `2px solid ${theme.vars.palette.primary.main}`,
-        outlineOffset: 2
-      }
-    }
-  });
 
 interface WaveformSelectorProps {
   options: readonly string[];

@@ -1,9 +1,7 @@
-/** @jsxImportSource @emotion/react */
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { MaybeMarkdown } from "./markdown";
-import { outputStyles } from "./styles";
+import { outputClassName } from "./styles";
 
 export type Email = {
   sender: string;
@@ -15,9 +13,8 @@ export type Email = {
 
 export const EmailRenderer: React.FC<{ value: Email }> = ({ value }) => {
   const { t } = useTranslation("translation", { keyPrefix: "i18n-next106" });
-  const theme = useTheme();
   return (
-    <div css={outputStyles(theme)}>
+    <div className={outputClassName()}>
       <div className="email-header">
         <p>
           <strong>{t("email.from")}:</strong> {value.sender}

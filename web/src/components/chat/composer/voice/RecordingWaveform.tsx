@@ -1,5 +1,5 @@
 import React, { memo, useEffect, useRef } from "react";
-import { useTheme } from "@mui/material/styles";
+import { useDrawPalette } from "@nodetool-ai/ui";
 import { LEVEL_BUFFER_SIZE } from "../../../../hooks/browser/useMicrophoneRecorder";
 
 interface RecordingWaveformProps {
@@ -22,8 +22,8 @@ export const RecordingWaveform = memo(function RecordingWaveform({
 }: RecordingWaveformProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const frameRef = useRef<number | null>(null);
-  const theme = useTheme();
-  const barColor = theme.vars.palette.primary.main;
+  const palette = useDrawPalette();
+  const barColor = palette.primary;
 
   useEffect(() => {
     const canvas = canvasRef.current;

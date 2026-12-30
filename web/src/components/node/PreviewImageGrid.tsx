@@ -1,9 +1,5 @@
-/** @jsxImportSource @emotion/react */
-import React, { useRef, useEffect, useState, useCallback, useMemo, memo } from "react";
+import React, { useRef, useEffect, useState, useCallback, memo } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { CompareIcon, ClearIcon, CheckBoxOutlineBlankIcon, CheckBoxIcon, DownloadIcon, OpenInNewIcon } from "@nodetool-ai/ui/icons";
 import { ImageComparer } from "../widgets";
 import AssetViewer from "../assets/AssetViewer";
@@ -15,17 +11,8 @@ import {
   Tooltip,
   EditorButton,
   ToolbarIconButton,
-  Box,
-  MOTION,
-  BORDER_RADIUS,
-  SPACING,
-  getSpacingPx,
-  Z_INDEX,
-  reducedMotion,
-  selectableTileStyles,
-  selectedTileStyles
+  Box
 } from "../ui_primitives";
-import { alphaSurfaceBg } from "../../styles/AlphaSurface";
 import { isString } from "../../utils/typePredicates";
 import "./PreviewImageGrid.css";
 
@@ -158,162 +145,6 @@ interface PreviewImageGridProps {
   showActions?: boolean; // show copy/download/open buttons on hover
 }
 
-const styles = (theme: Theme, gap: number) =>
-  css({
-    "&": {
-      position: "relative",
-      width: "100%",
-      height: "100%",
-      overflow: "auto"
-    },
-    ".grid": {
-      padding: `${gap}px`,
-      alignContent: "start"
-    },
-    ".tile": {
-      position: "relative",
-      width: "100%",
-      aspectRatio: "1 / 1",
-      overflow: "hidden",
-      ...alphaSurfaceBg,
-      cursor: "pointer",
-      ...selectableTileStyles(theme)
-    },
-    ".img": {
-      width: "100%",
-      height: "100%",
-      objectFit: "cover" as const,
-      display: "block"
-    },
-    ".kind-badge": {
-      position: "absolute",
-      top: getSpacingPx(SPACING.sm),
-      left: getSpacingPx(SPACING.sm),
-      padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.sm)}`,
-      fontSize: "var(--fontSizeSmaller)",
-      borderRadius: BORDER_RADIUS.sm,
-      background: `rgba(${theme.vars.palette.background.defaultChannel} / 0.5)`,
-      color: "var(--palette-text-primary)",
-      userSelect: "none" as const
-    },
-    ".name": {
-      position: "absolute",
-      left: 0,
-      right: 0,
-      bottom: 0,
-      padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.sm)}`,
-      fontSize: "var(--fontSizeSmaller)",
-      color: theme.vars.palette.text.primary,
-      background:
-        `linear-gradient(180deg, transparent 0%, ${theme.vars.palette.c_scrim} 100%)`,
-      WebkitLineClamp: 1,
-      display: "-webkit-box",
-      WebkitBoxOrient: "vertical" as const,
-      overflow: "hidden",
-      textOverflow: "ellipsis"
-    },
-    ".placeholder": {
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      fontSize: "var(--fontSizeSmall)",
-      color: theme.vars.palette.text.secondary,
-      background: theme.vars.palette.background.default
-    },
-    ".tile.selected": selectedTileStyles(theme),
-    ".tile-actions": {
-      position: "absolute",
-      top: getSpacingPx(SPACING.xs),
-      right: getSpacingPx(SPACING.xs),
-      display: "flex",
-      gap: getSpacingPx(SPACING.micro),
-      zIndex: Z_INDEX.raised,
-      opacity: 0,
-      transition: MOTION.opacity,
-      ...reducedMotion({ transition: MOTION.none })
-    },
-    ".tile:focus-within .tile-actions": {
-      opacity: 1
-    },
-    ".tile:hover .tile-actions": {
-      opacity: 1
-    },
-    // Touch devices have no hover; keep the per-tile actions reachable.
-    "@media (pointer: coarse)": {
-      ".tile-actions": { opacity: 1 }
-    },
-    ".tile-action-btn": {
-      width: 24,
-      height: 24,
-      padding: getSpacingPx(SPACING.xs),
-      backgroundColor: theme.vars.palette.c_scrim,
-      color: theme.vars.palette.common.white,
-      borderRadius: BORDER_RADIUS.sm,
-      "&:hover": {
-        backgroundColor: theme.vars.palette.c_scrim_strong
-      },
-      "& svg": {
-        fontSize: "var(--fontSizeSmall)",
-        "--nt-icon-size": "var(--fontSizeSmall)"
-      }
-    },
-    ".tile .select-checkbox": {
-      position: "absolute",
-      top: getSpacingPx(SPACING.xs),
-      right: getSpacingPx(SPACING.xs),
-      zIndex: Z_INDEX.raised,
-      padding: getSpacingPx(SPACING.micro),
-      backgroundColor: `rgba(${theme.vars.palette.common.blackChannel} / 0.5)`,
-      borderRadius: BORDER_RADIUS.sm,
-      color: theme.vars.palette.common.white,
-      "&:hover": {
-        backgroundColor: `rgba(${theme.vars.palette.common.blackChannel} / 0.7)`
-      }
-    },
-    ".action-bar": {
-      position: "absolute",
-      bottom: getSpacingPx(SPACING.xl),
-      left: "50%",
-      transform: "translateX(-50%)",
-      display: "flex",
-      gap: getSpacingPx(SPACING.md),
-      padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.xl)}`,
-      backgroundColor: theme.vars.palette.c_scrim_strong,
-      borderRadius: BORDER_RADIUS.lg,
-      zIndex: Z_INDEX.overlay,
-      alignItems: "center"
-    },
-    ".action-bar .action-button": {
-      color: theme.vars.palette.common.white,
-      fontSize: "var(--fontSizeSmall)",
-      textTransform: "none"
-    },
-    ".select-mode-toggle": {
-      position: "absolute",
-      top: getSpacingPx(SPACING.micro),
-      right: getSpacingPx(SPACING.xs),
-      zIndex: Z_INDEX.sticky,
-      backgroundColor: theme.vars.palette.c_scrim,
-      color: theme.vars.palette.common.white,
-      fontSize: "var(--fontSizeSmaller)",
-      textTransform: "none",
-      padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.md)}`,
-      minWidth: "unset",
-      "&:hover": {
-        backgroundColor: `rgba(${theme.vars.palette.common.blackChannel} / 0.8)`
-      }
-    },
-    ".compare-dialog .MuiPaper-root": {
-      maxWidth: "90vw",
-      maxHeight: "90vh",
-      width: "90vw",
-      height: "90vh",
-      overflow: "hidden"
-    }
-  });
-
 function toArrayBuffer(view: Uint8Array): ArrayBuffer {
   const buffer = view.buffer as ArrayBuffer;
   if (view.byteOffset === 0 && view.byteLength === buffer.byteLength) {
@@ -332,13 +163,7 @@ const PreviewImageGrid: React.FC<PreviewImageGridProps> = ({
   showActions = true
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const containerRef = useRef<HTMLDivElement>(null);
-
-  // Memoize Emotion CSS object — styles() traverses the theme and builds a large
-  // object; skipping that work on state-driven re-renders (selection, viewer, etc.)
-  // avoids unnecessary hash computation inside Emotion's cache lookup.
-  const gridCss = useMemo(() => styles(theme, gap), [theme, gap]);
 
   // Selection state
   const [selectionMode, setSelectionMode] = useState(false);
@@ -512,7 +337,11 @@ const PreviewImageGrid: React.FC<PreviewImageGridProps> = ({
   }, [images]);
 
   return (
-    <div className="preview-image-grid" css={gridCss} ref={containerRef}>
+    <div
+      className="preview-image-grid"
+      style={{ "--nt-preview-grid-gap": `${gap}px` } as React.CSSProperties}
+      ref={containerRef}
+    >
       {/* Selection mode toggle button */}
       {showSelectionFeatures && (
         <EditorButton
@@ -572,7 +401,7 @@ const PreviewImageGrid: React.FC<PreviewImageGridProps> = ({
             title={t("i18n-next66.node.previewImageGrid.clearSelection")}
             size="small"
             onClick={clearSelection}
-            sx={{ color: theme.vars.palette.common.white }}
+            className="nt-preview-clear-btn"
           >
             <ClearIcon fontSize="small" />
           </ToolbarIconButton>
@@ -597,7 +426,7 @@ const PreviewImageGrid: React.FC<PreviewImageGridProps> = ({
             <ToolbarIconButton
               title={t("i18n-next66.node.previewImageGrid.closeComparison")}
               onClick={handleCloseCompare}
-              sx={{ backgroundColor: theme.vars.palette.c_scrim, color: theme.vars.palette.common.white, "&:hover": { backgroundColor: `rgba(${theme.vars.palette.common.blackChannel} / 0.8)` } }} className="nt-web-preview-image-grid-4491a3-sx-4"
+              className="nt-web-preview-image-grid-4491a3-sx-4"
             >
               <ClearIcon />
             </ToolbarIconButton>

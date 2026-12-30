@@ -1,4 +1,24 @@
 @layer nt.editors {
+  .select-model-button {
+    width: 100%;
+    min-height: var(--nt-control-height-sm);
+    height: auto;
+    justify-content: space-between;
+    gap: var(--nt-space-sm);
+    padding: var(--nt-space-xs) var(--nt-space-md);
+    text-transform: none;
+    color: var(--nt-color-text);
+    background-color: var(--nt-color-surface-overlay);
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-sm);
+    transition: all var(--nt-motion-normal) ease;
+  }
+
+  .select-model-button:hover {
+    background-color: var(--nt-color-action-hover);
+    border-color: var(--nt-color-text-secondary);
+  }
+
   .nt-web-model-select-button-ae592a-sx-1 {
     color: var(--nt-color-warning);
   }
@@ -17,6 +37,11 @@
   .nt-web-model-select-button-ae592a-sx-4 {
     flex-shrink: 1;
     min-width: 0;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-web-model-select-button-ae592a-sx-4[data-active="true"] {
+    color: var(--nt-color-text);
   }
 
   .nt-web-model-select-button-ae592a-sx-5 {
@@ -33,5 +58,11 @@
   .nt-web-model-select-button-ae592a-sx-7 {
     color: var(--nt-color-text-secondary);
     flex-shrink: 0;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .select-model-button {
+      transition: none;
+    }
   }
 }

@@ -1,0 +1,98 @@
+@layer nt.editors {
+  .nt-output-surface {
+    position: relative;
+    background-color: transparent;
+    height: calc(100% - 43px);
+    width: 100%;
+    padding: var(--nt-space-xs);
+    overflow: auto;
+    font-size: var(--nt-font-size-label);
+    user-select: text;
+    cursor: text;
+  }
+
+  .nt-output-surface--no-actions {
+    height: 100%;
+  }
+
+  .nt-output-surface:hover .actions {
+    opacity: 1;
+  }
+
+  @media (pointer: coarse) {
+    .nt-output-surface .actions {
+      opacity: 1;
+    }
+  }
+
+  .nt-output-surface .content {
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+
+  .nt-output-surface p {
+    margin: 0;
+    padding: var(--nt-space-xs);
+    word-wrap: break-word;
+    overflow-wrap: break-word;
+  }
+
+  .nt-output-surface p.nt-output-value-text {
+    padding: var(--nt-space-xl);
+    color: inherit;
+  }
+
+  .nt-output-surface ul {
+    margin: 0;
+    padding: var(--nt-space-micro) var(--nt-space-xxl);
+    list-style-type: square;
+  }
+
+  .nt-output-surface li {
+    margin: 0;
+    padding: var(--nt-space-micro) var(--nt-space-xs);
+  }
+
+  .nt-output-surface pre {
+    margin: 0;
+    padding: var(--nt-space-xs);
+    background-color: var(--nt-color-bg);
+    width: 100%;
+    overflow-x: scroll;
+  }
+
+  .nt-output-surface code {
+    font-family: var(--nt-font-mono);
+  }
+
+  .nt-output-surface .actions {
+    position: absolute;
+    right: 0.5em;
+    top: 0.25em;
+    padding: 0;
+    margin: 0;
+    display: flex;
+    flex-direction: row;
+    gap: var(--nt-space-md);
+    z-index: var(--nt-z-dropdown);
+    opacity: 0;
+    transition: opacity var(--nt-motion-normal) ease;
+  }
+
+  .nt-output-surface .actions button {
+    min-width: unset;
+    width: auto;
+    line-height: 1.5em;
+    padding: var(--nt-space-xs) var(--nt-space-xs) 0 var(--nt-space-xs);
+    color: var(--nt-color-text);
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-label);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-output-surface .actions {
+      transition: none;
+    }
+  }
+}

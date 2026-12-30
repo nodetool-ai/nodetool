@@ -6,7 +6,7 @@ import { filterGameAssetCatalog, gameAssetCatalog, gameAssetSiblingRebinds, type
 import type { AnyGameDocumentOp } from "@nodetool-ai/game-runtime";
 
 import { trpc, trpcClient } from "../../../../trpc/client";
-import { AutoGrid, Box, Caption, Chip, CONTROL, Dialog, Divider, EditorButton, FieldDensityContext, FlexColumn, FlexRow, InspectorFieldRow, InspectorSection, LoadingSpinner, ScrollArea, SearchInput, selectableRowStyles, selectableTileStyles, SelectField, SPACING, Text, TextArea, ToggleGroup, ToggleOption, ToolbarIconButton, TruncatedText, TYPOGRAPHY } from "../../../ui_primitives";
+import { AutoGrid, Box, Caption, Chip, Dialog, Divider, EditorButton, FieldDensityContext, FlexColumn, FlexRow, InspectorFieldRow, InspectorSection, LoadingSpinner, ScrollArea, SearchInput, SelectField, SPACING, Text, TextArea, ToggleGroup, ToggleOption, ToolbarIconButton, TruncatedText } from "../../../ui_primitives";
 import ErrorBanner from "../../../support/ErrorBanner";
 import GameAssetThumbnail from "./GameAssetThumbnail";
 import { GAME_ASSET_KIND_FILTERS, candidatesForSlot, panelGenerationKind, shortDigest, type GameAssetBrowserTab,
@@ -36,9 +36,6 @@ type ViewMode = "grid" | "list";
 const TABS = ["assets", "prefabs", "scenes"] as const satisfies readonly GameAssetBrowserTab[];
 /** Grid tiles stay wide enough for a short slot name under the thumbnail. */
 const TILE_MIN_WIDTH = 88;
-/** The detail pane sits beside the list when the panel is at least this wide, and under it otherwise. */
-const SIDE_BY_SIDE_MIN_WIDTH = 560;
-const STACKED = `@container asset-browser (max-width: ${SIDE_BY_SIDE_MIN_WIDTH - 1}px)`;
 
 /** Renders a flex primitive as a native button, so rows and tiles get keyboard activation for free. */
 const BUTTON_ELEMENT = { component: "button", type: "button" } as const;
@@ -67,13 +64,9 @@ function ItemRow({ selected, onClick, ariaLabel, leading, label, meta }: {
   return <FlexRow {...(onClick ? BUTTON_ELEMENT : {})} onClick={onClick}
     aria-label={ariaLabel} aria-pressed={onClick && selected !== undefined ? selected : undefined}
     gap={SPACING.sm} align="center" fullWidth
-    sx={(theme) => {
-      const row = {
-        minWidth: 0, minHeight: CONTROL.height.sm, px: SPACING.sm, py: SPACING.micro, border: 0, bgcolor: onClick ? undefined : "transparent",
-        color: "text.primary", textAlign: "left", font: "inherit", cursor: onClick ? "pointer" : "default"
-      } as const;
-      return onClick ? { ...selectableRowStyles(theme, { selected }), ...row } : row;
-    }}>
+    className="nt-game-asset-browser-item-row"
+    data-clickable={onClick ? "true" : undefined}
+    data-selected={selected ? "true" : undefined}>
     {leading}
     <Box className="nt-web-game-asset-browser-bbfffd-sx-1"><TruncatedText variant="inherit">{label}</TruncatedText></Box>
     {meta && <FlexRow gap={SPACING.sm} align="center" className="nt-web-game-asset-browser-bbfffd-sx-2">
@@ -120,7 +113,7 @@ function DetailHeader({ preview, title, subtitle, badge }: {
 }
 
 function KindIcon({ kind }: { readonly kind: "prefab" | "scene" }): ReactElement {
-  return <FlexRow align="center" justify="center" aria-hidden="true" sx={{ "& svg": { fontSize: TYPOGRAPHY.sans.body.fontSize, "--nt-icon-size": TYPOGRAPHY.sans.body.fontSize } }} className="nt-web-game-asset-browser-bbfffd-sx-6">
+  return <FlexRow align="center" justify="center" aria-hidden="true" className="nt-web-game-asset-browser-bbfffd-sx-6">
     {kind === "prefab" ? <AccountTreeOutlinedIcon /> : <LayersOutlinedIcon />}
   </FlexRow>;
 }
@@ -292,8 +285,7 @@ export default function GameAssetBrowser({ gameId, document, runServerEdit, onOp
         ariaLabel={t("i18n-cont-game-06.assets.assetAria", { slot: entry.slot })} leading={thumbnailOf(entry.slot, "row")} label={entry.slot} meta={assetMeta(entry)} />
       : <FlexColumn key={entry.slot} {...BUTTON_ELEMENT} aria-label={t("i18n-cont-game-06.assets.assetAria", { slot: entry.slot })} aria-pressed={entry.slot === selected?.slot}
         title={entry.slot} onClick={() => setSelectedSlot(entry.slot)} gap={SPACING.xs}
-        sx={(theme) => ({ ...selectableTileStyles(theme, { selected: entry.slot === selected?.slot }), minWidth: 0, p: SPACING.xs,
-          bgcolor: "transparent", color: "text.primary", font: "inherit", textAlign: "left", cursor: "pointer" })}>
+        className="nt-game-asset-browser-tile" data-selected={entry.slot === selected?.slot ? "true" : undefined}>
         {thumbnailOf(entry.slot, "tile")}
         <FlexColumn className="nt-web-game-asset-browser-bbfffd-sx-13">
           <Box className="nt-web-game-asset-browser-bbfffd-sx-9"><TruncatedText variant="inherit">{entry.slot}</TruncatedText></Box>
@@ -322,8 +314,8 @@ export default function GameAssetBrowser({ gameId, document, runServerEdit, onOp
             {tabLabels[value]}<Box component="span" className="nt-web-game-asset-browser-bbfffd-sx-18">{counts[value]}</Box>
           </ToggleOption>)}
         </ToggleGroup>
-        <Divider orientation="vertical" flexItem sx={{ [STACKED]: { display: "none" } }} />
-        <FlexRow gap={SPACING.sm} align="center" sx={{ [STACKED]: { order: 2, flexBasis: "100%" } }} className="nt-web-game-asset-browser-bbfffd-sx-19">
+        <Divider orientation="vertical" flexItem className="nt-game-asset-browser-stacked-hide" />
+        <FlexRow gap={SPACING.sm} align="center" className="nt-web-game-asset-browser-bbfffd-sx-19 nt-game-asset-browser-search-row">
           <SearchInput value={query} onChange={setQuery} placeholder={t("i18n-cont-game-06.assets.search")} ariaLabel={t("i18n-cont-game-06.assets.searchAssets")} size="small"
             className="nt-web-game-asset-browser-bbfffd-sx-19" />
           <Box className="nt-web-game-asset-browser-bbfffd-sx-20">
@@ -331,7 +323,7 @@ export default function GameAssetBrowser({ gameId, document, runServerEdit, onOp
               options={[{ value: "all", label: t("i18n-cont-game-06.assets.allTypes") }, ...GAME_ASSET_KIND_FILTERS[dimension].map((value) => ({ value, label: kindPlural(value) }))]} />
           </Box>
         </FlexRow>
-        <FlexRow gap={SPACING.micro} align="center" sx={{ [STACKED]: { order: 1, ml: "auto" } }} className="nt-web-game-asset-browser-bbfffd-sx-16">
+        <FlexRow gap={SPACING.micro} align="center" className="nt-web-game-asset-browser-bbfffd-sx-16 nt-game-asset-browser-view-toggle">
           <ToolbarIconButton icon={<ViewListOutlinedIcon fontSize="small" />} tooltip={t("i18n-cont-game-06.assets.listView")} ariaLabel={t("i18n-cont-game-06.assets.listView")}
             active={view === "list"} disabled={tab !== "assets"} onClick={() => setView("list")} />
           <ToolbarIconButton icon={<GridViewOutlinedIcon fontSize="small" />} tooltip={t("i18n-cont-game-06.assets.gridView")} ariaLabel={t("i18n-cont-game-06.assets.gridView")}
@@ -342,7 +334,7 @@ export default function GameAssetBrowser({ gameId, document, runServerEdit, onOp
         report={{ source: "panel-crash", summary: t("i18n-cont-game-06.assets.actionFailedSummary"), errorText: error }}>
         {error}
       </ErrorBanner>}
-      <FlexRow sx={{ [STACKED]: { flexDirection: "column" } }} className="nt-web-game-asset-browser-bbfffd-sx-22">
+      <FlexRow className="nt-web-game-asset-browser-bbfffd-sx-22">
         <ScrollArea thin aria-label={t("i18n-cont-game-06.assets.listAria", { tab: tabLabels[tab] })} className="nt-web-game-asset-browser-bbfffd-sx-23">
           {items.length === 0
             ? <FlexColumn gap={SPACING.micro} align="center" className="nt-web-game-asset-browser-bbfffd-sx-24">
@@ -352,7 +344,7 @@ export default function GameAssetBrowser({ gameId, document, runServerEdit, onOp
             : grid ? <AutoGrid minItemWidth={TILE_MIN_WIDTH} gap={SPACING.xs}>{items}</AutoGrid>
             : <FlexColumn gap={SPACING.none}>{items}</FlexColumn>}
         </ScrollArea>
-        {detail && <ScrollArea thin aria-label={t("i18n-cont-game-06.assets.detailsAria")} sx={{ [STACKED]: { flex: "0 1 auto", maxHeight: "50%", minWidth: 0, maxWidth: "none", borderLeft: 0, borderTop: 1 } }} className="nt-web-game-asset-browser-bbfffd-sx-25">
+        {detail && <ScrollArea thin aria-label={t("i18n-cont-game-06.assets.detailsAria")} className="nt-web-game-asset-browser-bbfffd-sx-25">
           {detail}
         </ScrollArea>}
       </FlexRow>

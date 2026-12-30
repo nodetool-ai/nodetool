@@ -1,42 +1,12 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { memo, useMemo, type ReactNode } from "react";
-import { CONTROL } from "../../ui_primitives";
+import { memo, type ReactNode } from "react";
 import MediaChatComposer from "../composer/MediaChatComposer";
 import { LanguageModel, MessageContent } from "../../../stores/ApiTypes";
 import {
-  CHAT_COLUMN_MAX_WIDTH,
   type ChatCommand,
   type ChatStatus
 } from "../types/chat.types";
 import type { MediaGenerationRequest } from "../types/media.types";
-
-const styles = (_theme: Theme) =>
-  css({
-    width: "100%",
-    // Match the message column (`chatMessagesList`) so the composer and the
-    // thread share the same left/right edges.
-    maxWidth: `${CHAT_COLUMN_MAX_WIDTH}px`,
-    display: "flex",
-    flexDirection: "column",
-    justifyContent: "center",
-    alignItems: "center",
-    backgroundColor: "transparent",
-    padding: "0",
-    margin: "auto auto 0 auto", // Center horizontally, push to bottom
-    flexShrink: 0,
-
-    ".chat-composer-wrapper": {
-      flex: 1,
-      minWidth: 0,
-      width: "100%",
-      minHeight: CONTROL.height.xl,
-      display: "flex",
-      flexDirection: "column"
-    }
-  });
+import "./ChatInputSection.css";
 
 type ChatInputSectionProps = {
   status: ChatStatus;
@@ -77,10 +47,8 @@ const ChatInputSection = ({
 }: ChatInputSectionProps) => {
   const isLoading = status === "loading";
   const isStreaming = status === "streaming";
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   return (
-    <div className="chat-input-section" css={cssStyles}>
+    <div className="chat-input-section">
       {aboveComposer}
       <div className="chat-composer-wrapper">
         <MediaChatComposer

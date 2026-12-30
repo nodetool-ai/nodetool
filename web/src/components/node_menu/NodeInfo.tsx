@@ -1,4 +1,3 @@
-import { useTheme } from "@mui/material/styles";
 import React, { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { Tooltip, Text, Divider } from "../ui_primitives";
@@ -80,7 +79,6 @@ const NodeInfo: React.FC<NodeInfoProps> = ({
     });
   };
 
-  const theme = useTheme();
   return (
     <div className="nt-web-node-info-af462f-node-info-styles" style={{ width: menuWidth }}>
       <div className="title-container">
@@ -125,9 +123,8 @@ const NodeInfo: React.FC<NodeInfoProps> = ({
           <Text
             size="small"
             weight={600}
-            sx={{ color: isFalVagueBillingSummary(nodeMetadata.fal_unit_pricing)
-                ? theme.vars.palette.warning.main
-                : theme.vars.palette.success.main }} className="nt-web-node-info-af462f-sx-3"
+            data-vague={isFalVagueBillingSummary(nodeMetadata.fal_unit_pricing) ? "true" : undefined}
+            className="nt-web-node-info-af462f-sx-3"
           >
             FAL: {formatFalUnitPricingShort(nodeMetadata.fal_unit_pricing)}
           </Text>
@@ -146,9 +143,8 @@ const NodeInfo: React.FC<NodeInfoProps> = ({
           <Text
             size="small"
             weight={600}
-            sx={{ color: isKieVagueBillingSummary(nodeMetadata.kie_unit_pricing)
-                ? theme.vars.palette.warning.main
-                : theme.vars.palette.success.main }} className="nt-web-node-info-af462f-sx-3"
+            data-vague={isKieVagueBillingSummary(nodeMetadata.kie_unit_pricing) ? "true" : undefined}
+            className="nt-web-node-info-af462f-sx-3"
           >
             KIE: {formatKieUnitPricingShort(nodeMetadata.kie_unit_pricing)}
           </Text>

@@ -6,4 +6,15 @@
   .nt-web-inspector-add-menu-9a159f-sx-1:hover {
     color: var(--nt-color-text);
   }
+
+  .nt-inspector-add-menu-icon {
+    width: var(--nt-control-height-xs);
+    height: var(--nt-control-height-xs);
+    padding: var(--nt-space-none);
+    flex-shrink: 0;
+    color: var(--nt-color-text-secondary);
+  }
+  .nt-inspector-add-menu-icon svg {
+    --nt-icon-size: 1.1em;
+  }
 }

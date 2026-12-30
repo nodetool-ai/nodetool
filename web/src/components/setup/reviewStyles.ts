@@ -17,7 +17,7 @@
  * they did, and the review looked like two different products.
  */
 
-import { BORDER_RADIUS, MOTION, SPACING, reducedMotion } from "../ui_primitives";
+import "./reviewStyles.css";
 
 /** The review reads as prose, so the column stops well before the viewport. */
 export const REVIEW_CONTENT_WIDTH = 720;
@@ -71,53 +71,7 @@ export const REVIEW_FLEX_MIN_WIDTH = 220;
  * what says where the item starts and stops; a numbered heading alone left the
  * items reading as one long column of fields.
  */
-export const REVIEW_BLOCK = {
-  border: "1px solid",
-  borderRadius: BORDER_RADIUS.sm,
-  padding: SPACING.lg,
-  borderColor: "divider",
-  backgroundColor: "background.default",
-  transition: MOTION.border,
-  ...reducedMotion({ transition: MOTION.none }),
-  "&:hover": { borderColor: "text.disabled" }
-} as const;
-
-/**
- * A scene: the container that holds a rail of scene fields and the shots that
- * belong to it. It is a surface of its own, one level above its shots, because
- * a header alone did not say where one scene ended and the next began.
- */
-export const REVIEW_SCENE = {
-  border: "1px solid",
-  borderColor: "divider",
-  borderRadius: BORDER_RADIUS.md,
-  backgroundColor: "background.paper",
-  overflow: "hidden"
-} as const;
-
-/**
- * The scene rail — its number, its size, its slugline and lighting. It sits
- * beside the shots on a wide viewport and above them on a narrow one, so the
- * divider moves from the right edge to the bottom.
- */
-export const REVIEW_SCENE_RAIL = {
-  flex: {
-    xs: "1 1 100%",
-    md: `0 0 ${REVIEW_RAIL_WIDTH}px`
-  },
-  minWidth: 0,
-  borderBottom: { xs: "1px solid", md: "none" },
-  borderRight: { xs: "none", md: "1px solid" },
-  borderColor: { xs: "divider", md: "divider" }
-} as const;
-
-/**
- * The rail's fields. They hold their place at the top of the viewport while
- * the scene's shots scroll, and fall back to the normal flow once the rail
- * stacks above the shots on a narrow viewport.
- */
-export const REVIEW_SCENE_RAIL_CONTENT = {
-  padding: SPACING.lg,
-  position: { xs: "static", md: "sticky" },
-  top: 0
-} as const;
+export const REVIEW_BLOCK_CLASS = "nt-setup-review-block";
+export const REVIEW_SCENE_CLASS = "nt-setup-review-scene";
+export const REVIEW_SCENE_RAIL_CLASS = "nt-setup-review-scene-rail";
+export const REVIEW_SCENE_RAIL_CONTENT_CLASS = "nt-setup-review-scene-rail-content";

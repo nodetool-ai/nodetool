@@ -14,6 +14,21 @@
     padding-inline: var(--nt-space-sm);
     gap: var(--nt-space-xs);
     font-variant-numeric: tabular-nums;
+    color: var(--nt-color-text-disabled);
+    background-color: transparent;
+  }
+  .nt-web-game-console-panel-072121-sx-3[data-active="true"] {
+    color: var(--nt-color-text);
+    background-color: var(--nt-color-action-selected);
+  }
+  .nt-web-game-console-panel-072121-sx-3:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+  .nt-web-game-console-panel-072121-sx-3[data-active="true"]:hover {
+    background-color: var(--nt-color-action-selected);
+  }
+  .nt-web-game-console-panel-072121-sx-3 .MuiButton-startIcon {
+    margin: 0;
   }
 
   .nt-web-game-console-panel-072121-sx-4 {
@@ -43,6 +58,10 @@
     box-sizing: border-box;
     padding-inline: var(--nt-space-md);
     padding-block: var(--nt-space-xs);
+    border-bottom: 1px solid var(--nt-color-divider);
+  }
+  .nt-web-game-console-panel-072121-sx-8:hover {
+    background-color: var(--nt-color-action-hover);
   }
   .nt-web-game-console-panel-072121-sx-8 .console-ask {
     opacity: 0;
@@ -86,6 +105,7 @@
     padding-inline: var(--nt-space-xs);
     border-radius: var(--nt-radius-pill);
     font-variant-numeric: tabular-nums;
+    background-color: var(--nt-color-action-selected);
   }
 
   .nt-web-game-console-panel-072121-sx-13 {
@@ -94,9 +114,25 @@
 
   .nt-web-game-console-panel-072121-sx-14 {
     padding: var(--nt-space-micro);
+    margin-block: calc(var(--nt-space-micro) * -1);
   }
 
   .nt-web-game-console-panel-072121-sx-15 {
-    font-size: var(--nt-font-size-body);
+    --nt-icon-size: var(--nt-font-size-body);
+  }
+
+  .nt-game-console-level-icon {
+    --nt-icon-size: var(--nt-font-size-body);
+    flex-shrink: 0;
+    color: var(--nt-color-text-secondary);
+  }
+  .nt-game-console-level-icon[data-level="error"] {
+    color: var(--nt-color-error);
+  }
+  .nt-game-console-level-icon[data-level="warning"] {
+    color: var(--nt-color-warning);
+  }
+  .nt-game-console-level-icon[data-level="muted"] {
+    color: var(--nt-color-text-disabled);
   }
 }

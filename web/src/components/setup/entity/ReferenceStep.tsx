@@ -14,7 +14,6 @@ import {
   ResponsiveImage,
   Text
 } from "../../ui_primitives";
-import { SETUP_CONTENT_WIDTH, SETUP_MEDIA_WIDTH } from "../layout";
 import { GalleryFrame } from "../MediaGallery";
 import "./ReferenceStep.css";
 
@@ -49,7 +48,7 @@ export const ReferenceStep = ({
   const [generatorOpen, setGeneratorOpen] = useState(false);
 
   return (
-    <FlexColumn gap={GAP.spacious} sx={{ maxWidth: SETUP_CONTENT_WIDTH }}>
+    <FlexColumn gap={GAP.spacious} className="nt-entity-ref-step-root">
       <FlexColumn gap={GAP.tight}>
         <Text size="big" component="h2">
           {t("i18n-cont-setup-05.entity.reference.title")}
@@ -81,7 +80,7 @@ export const ReferenceStep = ({
             fit="contain"
             borderRadius={BORDER_RADIUS.md}
             showErrorFallback
-            sx={{ width: SETUP_MEDIA_WIDTH }} className="nt-web-reference-step-acf78c-sx-1"
+            className="nt-web-reference-step-acf78c-sx-1"
           />
         </GalleryFrame>
       ) : null}

@@ -4,9 +4,19 @@
     position: sticky;
     top: 0;
     z-index: var(--nt-z-sticky);
-    border-bottom: 1px solid;
-    border-color: var(--nt-color-divider);
+    background-color: var(--nt-color-surface-overlay);
+    border-bottom: 1px solid var(--nt-color-divider);
     height: 48px;
     box-sizing: border-box;
+  }
+
+  .presets-search-field .MuiInputBase-root {
+    font-size: var(--nt-font-size-label);
+    height: var(--nt-control-height-md);
+  }
+
+  .presets-search-field .MuiInputBase-input {
+    padding-top: 0;
+    padding-bottom: 0;
   }
 }

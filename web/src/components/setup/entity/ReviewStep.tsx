@@ -15,7 +15,6 @@ import {
 } from "../../ui_primitives";
 import { ENTITY_KIND_COLOR } from "../../entities/entityKind";
 import { GalleryFrame } from "../MediaGallery";
-import { SETUP_CONTENT_WIDTH, SETUP_MEDIA_WIDTH } from "../layout";
 import "./ReviewStep.css";
 
 interface ReviewStepProps {
@@ -35,7 +34,7 @@ export const ReviewStep = ({
 }: ReviewStepProps) => {
   const { t } = useTranslation();
   return (
-    <FlexColumn gap={GAP.spacious} sx={{ maxWidth: SETUP_CONTENT_WIDTH }}>
+    <FlexColumn gap={GAP.spacious} className="nt-entity-review-step-root">
       <FlexColumn gap={GAP.tight}>
         <Text size="big" component="h2">
           {t("pass3_5.entity.review.title")}
@@ -55,7 +54,7 @@ export const ReviewStep = ({
           fit="contain"
           borderRadius={BORDER_RADIUS.md}
           showErrorFallback
-          sx={{ width: SETUP_MEDIA_WIDTH }} className="nt-web-review-step-b21318-sx-1"
+          className="nt-web-review-step-b21318-sx-1"
         />
       </GalleryFrame>
       <FlexRow gap={GAP.normal} align="center" wrap>

@@ -1,0 +1,27 @@
+@layer nt.editors {
+  @keyframes nt-property-field-highlight-blink {
+    0%,
+    100% {
+      outline-color: var(--nt-color-primary);
+      box-shadow: 0 0 18px 4px color-mix(in srgb, var(--nt-color-primary) 85%, transparent);
+    }
+    50% {
+      outline-color: transparent;
+      box-shadow: 0 0 18px 4px transparent;
+    }
+  }
+
+  /* Blink the outline + glow fully on and off to draw the eye to an unset model. */
+  .node-property.is-highlighted {
+    border-radius: var(--nt-radius-sm);
+    outline: 2px solid var(--nt-color-primary);
+    outline-offset: var(--nt-focus-ring-offset);
+    animation: nt-property-field-highlight-blink var(--nt-motion-pulse) infinite;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .node-property.is-highlighted {
+      animation: none;
+    }
+  }
+}

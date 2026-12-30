@@ -2,7 +2,7 @@ import { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNodes } from "../../contexts/NodeContext";
 import { CloseOutlinedIcon as CloseIcon } from "@nodetool-ai/ui/icons";
-import { CountBadge, SPACING, Tooltip } from "../ui_primitives";
+import { CountBadge, Tooltip } from "../ui_primitives";
 import { isImeComposing } from "../../utils/ime";
 import "./EditableTitle.css";
 
@@ -25,13 +25,6 @@ const EMOJI_SPLIT = new RegExp(`(${EMOJI.source})`, "gu");
 // and * keycaps are not numbers and stay emoji.
 const KEYCAP = /^[0-9]\uFE0F?\u20E3$/u;
 
-// A neutral index, not an alert: the note's own muted colors.
-const STEP_BADGE_SX = {
-  mr: SPACING.sm,
-  bgcolor: "grey.700",
-  color: "grey.100"
-} as const;
-
 // Split the title into runs: keycap markers become crisp step badges, other
 // emoji are desaturated so their native colors don't clash, and plain text is
 // left untouched. Keeps notes legible and on-theme.
@@ -50,7 +43,6 @@ function renderTitleText(title: string, stepLabel: (step: number) => string) {
             showZero
             size="small"
             ariaLabel={stepLabel(step)}
-            sx={STEP_BADGE_SX}
           />
         );
       }

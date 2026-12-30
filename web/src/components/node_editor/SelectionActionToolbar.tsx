@@ -23,17 +23,6 @@ interface ToolbarAction {
   disabled?: boolean;
 }
 
-const actionButtonSx = {
-  width: 32,
-  height: 32,
-  "&.Mui-disabled": {
-    opacity: 0.4
-  }
-} as const;
-
-const CAPTION_SX = { textTransform: "uppercase", letterSpacing: "0.08em" } as const;
-const ARRANGE_BUTTON_SX = { ...actionButtonSx, width: "auto", px: 0.5 } as const;
-
 // getShortcutTooltip returns the raw slug when no shortcut is registered for it
 // (e.g. runSelected, distributeVertical). Fall back to the human-readable label
 // so a tooltip never surfaces an internal slug like "runSelected".
@@ -58,7 +47,7 @@ const ActionButton: React.FC<{
     size="small"
     nodrag
     tooltipPlacement={placement}
-    sx={actionButtonSx}
+    className="nt-selection-toolbar-btn"
   />
 );
 
@@ -259,7 +248,7 @@ const SelectionActionToolbar: React.FC<SelectionActionToolbarProps> = memo(
           tooltipPlacement="top"
           aria-haspopup="true"
           aria-expanded={arrangeOpen}
-          sx={ARRANGE_BUTTON_SX}
+          className="nt-selection-toolbar-arrange-btn"
         />
 
         <ToolbarDivider />
@@ -277,13 +266,13 @@ const SelectionActionToolbar: React.FC<SelectionActionToolbarProps> = memo(
           anchorEl={arrangeAnchor}
           onClose={closeArrange}
           placement="bottom-center"
-          paperSx={{ mt: 0.5 }}
+          paperClassName="nt-selection-toolbar-popover"
         >
           <FlexColumn gap={1} padding={1.5}>
             <Caption
               size="smaller"
               color="muted"
-              sx={CAPTION_SX}
+              className="nt-selection-toolbar-caption"
             >
               {t("i18n-next32.selectionToolbar.align")}
             </Caption>
@@ -308,7 +297,7 @@ const SelectionActionToolbar: React.FC<SelectionActionToolbarProps> = memo(
             <Caption
               size="smaller"
               color="muted"
-              sx={CAPTION_SX}
+              className="nt-selection-toolbar-caption"
             >
               {t("i18n-next32.selectionToolbar.distribute")}
             </Caption>

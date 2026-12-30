@@ -1,15 +1,9 @@
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
-import {
-  Box,
-  StatusPill,
-  BORDER_RADIUS,
-  SPACING,
-  getSpacingPx,
-  Z_INDEX
-} from "../ui_primitives";
+import { Box, StatusPill } from "../ui_primitives";
 import isEqual from "../../utils/isEqual";
 import { useNodeExecutionDuration } from "../../hooks/nodes/useNodeExecState";
+import "./NodeExecutionTime.css";
 
 interface NodeExecutionTimeProps {
   nodeId: string;
@@ -37,17 +31,6 @@ const formatDuration = (ms: number): string => {
   return `${minutes}m ${remainderSeconds}s`;
 };
 
-// The pill tint is translucent, so it sits on the node surface to stay
-// readable over canvas grid lines and edges.
-const ROW_SX = {
-  position: "absolute" as const,
-  bottom: `calc(100% + ${getSpacingPx(SPACING.xs)})`,
-  right: getSpacingPx(SPACING.md),
-  borderRadius: BORDER_RADIUS.pill,
-  backgroundColor: "var(--c_node_bg)",
-  zIndex: Z_INDEX.toast
-};
-
 const NodeExecutionTime: React.FC<NodeExecutionTimeProps> = ({
   nodeId,
   workflowId,
@@ -65,7 +48,7 @@ const NodeExecutionTime: React.FC<NodeExecutionTimeProps> = ({
   const isError = status === "error";
 
   return (
-    <Box className="node-execution-indicator" sx={ROW_SX}>
+    <Box className="node-execution-indicator">
       <StatusPill tone={isError ? "failed" : "done"}>
         {isError
           ? t("i18n-next66.node.nodeExecutionTime.failedIn")

@@ -1,15 +1,11 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import type { Theme } from "@mui/material/styles";
 import { memo, useCallback, useMemo, useState, useRef, ChangeEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { Asset } from "../../stores/ApiTypes";
 import { useFileDrop } from "../../hooks/handlers/useFileDrop";
 import { useDragOverState } from "../../hooks/handlers/useDragOverState";
-import { Tooltip, ToolbarIconButton, MOTION, SPACING, BORDER_RADIUS, Z_INDEX, getSpacingPx, dropZoneSurfaceStyle } from "../ui_primitives";
+import { Tooltip, ToolbarIconButton } from "../ui_primitives";
 import { FolderOpenIcon } from "@nodetool-ai/ui/icons";
 import ImageDimensions from "../node/ImageDimensions";
-import { useTheme } from "@mui/material/styles";
 import AssetViewer from "../assets/AssetViewer";
 import WaveRecorder from "../audio/WaveRecorder";
 import AudioPlayer from "../audio/AudioPlayer";
@@ -20,7 +16,6 @@ import { isElectron } from "../../utils/browser";
 import { useAssetUpload } from "../../serverState/useAssetUpload";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { CopyAssetButton } from "../common/CopyAssetButton";
-import { alphaSurfaceBg } from "../../styles/AlphaSurface";
 import { mediaRefFromAsset } from "../../utils/mediaRef";
 import { useImageThumbnail } from "../../hooks/useImageThumbnail";
 import {
@@ -69,7 +64,6 @@ const PropertyDropzone = ({
   busy = false
 }: PropertyDropzoneProps) => {
   const { t } = useTranslation("translation", { keyPrefix: "i18n-next9" });
-  const theme = useTheme();
   const emitRef = useCallback(
     (next: Asset) => {
       if (onAssetSelected) {
@@ -123,105 +117,6 @@ const PropertyDropzone = ({
       : null;
   }, [asset?.metadata]);
   const shownDimensions = showingThumbnail ? storedDimensions : imageDimensions;
-
-  const styles = (theme: Theme) =>
-    css({
-      ".drop-container": {
-        position: "relative",
-        width: "100%",
-        marginTop: `-${getSpacingPx(SPACING.xs)}`, // was -3px
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "normal",
-        gap: "0"
-      },
-      ".dropzone": {
-        position: "relative",
-        minHeight: "30px",
-        width: "100%",
-        border: "0",
-        maxWidth: "none",
-        textAlign: "left",
-        ...dropZoneSurfaceStyle(theme),
-        margin: `${theme.spacing(SPACING.sm)} 0`
-      },
-      ".dropzone.dropped": {
-        width: "100%",
-        border: "0",
-        maxWidth: "none",
-        outline: `1px solid ${theme.vars.palette.divider}`,
-        backgroundColor: "transparent",
-        padding: getSpacingPx(SPACING.xs)
-      },
-      ".dropzone p": {
-        textAlign: "left"
-      },
-      ".dropzone p.centered": {
-        margin: "auto",
-        textAlign: "left",
-        padding: getSpacingPx(SPACING.xl),
-        minWidth: "60px",
-        minHeight: "14px",
-        lineHeight: "1.1em",
-        fontFamily: theme.fontFamily2,
-        textTransform: "uppercase",
-        letterSpacing: "1px",
-        fontSize: "var(--fontSizeSmaller)",
-        color: theme.vars.palette.grey[500]
-      },
-      ".dropzone .image-preview-surface": {
-        ...alphaSurfaceBg,
-        borderRadius: BORDER_RADIUS.sm,
-        overflow: "hidden"
-      },
-      ".dropzone img": {
-        width: "100%",
-        height: "auto",
-        maxHeight: "200px",
-        objectFit: "contain",
-        display: "block",
-        borderRadius: BORDER_RADIUS.sm
-      },
-      ".prop-drop": {
-        fontSize: theme.fontSizeSmaller,
-        lineHeight: "1.1em"
-      },
-      ".image-dimensions": {
-        opacity: 0,
-        transition: `opacity ${MOTION.normal}`
-      },
-      "&:hover .image-dimensions": {
-        opacity: 1
-      },
-      ".asset-actions": {
-        position: "absolute",
-        top: "4px",
-        right: "4px",
-        display: "flex",
-        gap: getSpacingPx(SPACING.xs),
-        opacity: 0,
-        transition: `opacity ${MOTION.normal}`,
-        zIndex: Z_INDEX.dropdown
-      },
-      ".dropzone:hover .asset-actions": {
-        opacity: 1
-      },
-      // Touch devices have no hover; keep the asset actions reachable.
-      "@media (pointer: coarse)": {
-        ".asset-actions": { opacity: 1 }
-      },
-      ".asset-action-button": {
-        backgroundColor: theme.vars.palette.c_scrim,
-        color: theme.vars.palette.common.white,
-        padding: getSpacingPx(SPACING.xs),
-        width: "28px",
-        height: "28px",
-        "&:hover": {
-          backgroundColor: theme.vars.palette.primary.main,
-          color: theme.vars.palette.common.white
-        }
-      }
-    });
 
   const {
     isOver: isDragOver,
@@ -528,7 +423,7 @@ const PropertyDropzone = ({
   }, [contentType, uri, openViewer, asset, id, filename, handleImageLoad, handleImageError, imageError, handleDoubleClick, handleCloseViewer, imageSource, shownDimensions, handleVolumeChange, isBusy, t]);
 
   return (
-    <div css={styles(theme)}>
+    <div className="nt-property-dropzone">
       <input
         ref={fileInputRef}
         type="file"

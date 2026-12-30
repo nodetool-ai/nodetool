@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import {
   Background, BackgroundVariant, ReactFlow, type Connection, type Edge, type EdgeChange, type NodeChange, type NodeTypes
 } from "@xyflow/react";
-import { useTheme } from "@mui/material/styles";
+import { useDrawPalette } from "@nodetool-ai/ui";
 import { AddOutlinedIcon as AddIcon, DeleteOutlineIcon, LayersOutlinedIcon } from "@nodetool-ai/ui/icons";
 import type { GameAnimationGraph3D, GameDiagnostic, GameDocument3D, GameEntity3D, GameInspection3D } from "@nodetool-ai/protocol";
 import type { GameDocumentOp3D } from "@nodetool-ai/game-runtime";
@@ -29,7 +29,6 @@ import {
 import "./AnimationGraphPanel.css";
 
 const NODE_TYPES: NodeTypes = { [ANIMATION_STATE_NODE_TYPE]: AnimationStateNode };
-const SIDE_COLUMN_WIDTH = 260;
 const FIT_VIEW_OPTIONS = { padding: 0.2 };
 const NO_POSITIONS: Readonly<Record<string, AnimationGraphPosition>> = {};
 type Size = { readonly width: number; readonly height: number };
@@ -67,7 +66,7 @@ function clipOptions(document: GameDocument3D, graphId: string, graph: GameAnima
 /** Bottom-dock editor for document animation graphs: states and transitions on a canvas, parameters, an inspector, and the live state while a session plays. */
 export default function AnimationGraphPanel({ document, diagnostics: documentDiagnostics, sceneId, selectedEntityId, inspection, onOps }: AnimationGraphPanelProps) {
   const { t } = useTranslation();
-  const theme = useTheme();
+  const palette = useDrawPalette();
   const dark = useIsDarkMode();
   const graphs = useMemo(() => document.animationGraphs ?? {}, [document.animationGraphs]);
   const graphIds = Object.keys(graphs);
@@ -271,7 +270,7 @@ export default function AnimationGraphPanel({ document, diagnostics: documentDia
 
   return <FlexColumn className="nt-web-animation-graph-panel-aacd1f-sx-1">
     <DockPanelHeader title={t("i18n-cont-game-06.animation.title")} fill>
-      <Box sx={{ width: SIDE_COLUMN_WIDTH }} className="nt-web-animation-graph-panel-aacd1f-sx-3">
+      <Box className="nt-web-animation-graph-panel-aacd1f-sx-3 nt-animation-graph-side-column">
         <InspectorSelect grow label={t("i18n-cont-game-06.animation.graphLabel")} value={graphId} options={graphIds.map((id) => ({ value: id, label: id }))} onChange={selectGraph} />
       </Box>
       <ToolbarIconButton icon={<AddIcon />} tooltip={t("i18n-cont-game-06.animation.newGraph")} ariaLabel={t("i18n-cont-game-06.animation.newGraphAria")} onClick={newGraph} />
@@ -293,13 +292,13 @@ export default function AnimationGraphPanel({ document, diagnostics: documentDia
       report={{ source: "operation-failure", summary: graphId, errorText: error }}>{error}</ErrorBanner>}
     {notice && <AlertBanner severity="warning" role="note" compact className="nt-web-animation-graph-panel-aacd1f-sx-5">{notice}</AlertBanner>}
     <FlexRow className="nt-web-animation-graph-panel-aacd1f-sx-6">
-      <ScrollArea role="region" aria-label={t("i18n-cont-game-06.animation.parametersRegion")} sx={{ width: SIDE_COLUMN_WIDTH }} className="nt-web-animation-graph-panel-aacd1f-sx-7">
+      <ScrollArea role="region" aria-label={t("i18n-cont-game-06.animation.parametersRegion")} className="nt-web-animation-graph-panel-aacd1f-sx-7 nt-animation-graph-side-column">
         <Label className="nt-web-animation-graph-panel-aacd1f-sx-8">{t("i18n-cont-game-06.animation.parameters")}</Label>
         <AnimationParameterList graph={graph} live={live?.parameters ?? null} commit={commit}
           onRenamed={(from, to) => setNotice(t("i18n-cont-game-06.animation.parameterRenamedNotice", { from, to, call: `setAnimParam("${from}", …)` }))} />
       </ScrollArea>
       {/* Delete and Backspace remove the selected state or transition while focus is on the canvas. */}
-      <Box role="group" onKeyDown={onKeyDown} aria-label={t("i18n-cont-game-06.animation.stateGraphAria")} sx={{ "& .animation-transition-live .react-flow__edge-path": { stroke: theme.vars.palette.success.main } }} className="nt-web-animation-graph-panel-aacd1f-sx-9">
+      <Box role="group" onKeyDown={onKeyDown} aria-label={t("i18n-cont-game-06.animation.stateGraphAria")} className="nt-web-animation-graph-panel-aacd1f-sx-9">
         <ReactFlow<AnimationStateFlowNode, Edge> key={positionKey} nodes={nodes} edges={edges} nodeTypes={NODE_TYPES}
           onNodesChange={onNodesChange} onEdgesChange={onEdgesChange} onConnect={onConnect}
           isValidConnection={(connection) => connection.target !== ANY_ANIMATION_STATE && connection.source !== connection.target}
@@ -308,11 +307,11 @@ export default function AnimationGraphPanel({ document, diagnostics: documentDia
           onPaneClick={() => setSelection(null)}
           fitView fitViewOptions={FIT_VIEW_OPTIONS} minZoom={0.2} maxZoom={1.5} deleteKeyCode={null} zoomOnDoubleClick={false}
           proOptions={{ hideAttribution: true }} colorMode={dark ? "dark" : "light"}>
-          <Background gap={25} offset={1} size={3} color={theme.vars.palette.c_editor_grid_color} lineWidth={1}
-            style={{ backgroundColor: theme.vars.palette.c_editor_bg_color }} variant={BackgroundVariant.Cross} />
+          <Background gap={25} offset={1} size={3} color={palette.editorGrid} lineWidth={1}
+            style={{ backgroundColor: palette.editorBg }} variant={BackgroundVariant.Cross} />
         </ReactFlow>
       </Box>
-      <ScrollArea role="region" aria-label={t("i18n-cont-game-06.animation.inspectorRegion")} sx={{ width: SIDE_COLUMN_WIDTH }} className="nt-web-animation-graph-panel-aacd1f-sx-10">
+      <ScrollArea role="region" aria-label={t("i18n-cont-game-06.animation.inspectorRegion")} className="nt-web-animation-graph-panel-aacd1f-sx-10 nt-animation-graph-side-column">
         <FlexColumn gap={SPACING.sm}>
           {inspector}
           {diagnostics.length > 0 && <AlertBanner severity="error" role="group" compact>

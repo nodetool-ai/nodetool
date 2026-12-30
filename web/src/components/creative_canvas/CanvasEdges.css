@@ -8,6 +8,14 @@
     padding-inline: var(--nt-space-sm);
     padding-block: var(--nt-space-micro);
     border-radius: var(--nt-radius-sm);
+    background-color: var(--nt-color-surface);
+    border: 1px solid var(--nt-edge-stroke, var(--nt-color-divider));
+    color: var(--nt-color-text);
+  }
+
+  .nt-web-canvas-edges-06ebe6-sx-1[data-variant="history"] {
+    border-color: var(--nt-color-divider);
+    color: var(--nt-color-text-secondary);
   }
 
   .nt-web-canvas-edges-06ebe6-sx-2 {
@@ -31,6 +39,30 @@
     font: inherit;
     min-width: var(--nt-space-xl);
     min-height: var(--nt-space-xl);
+    padding-inline: var(--nt-space-xs);
+    padding-block: var(--nt-space-micro);
     border-radius: var(--nt-radius-sm);
+    background-color: var(--nt-color-surface);
+    border: 1px solid var(--nt-edge-stroke, var(--nt-color-divider));
+    color: var(--nt-color-text-secondary);
+    pointer-events: none;
+    opacity: 0;
+  }
+
+  .nt-web-canvas-edges-06ebe6-sx-3[data-visible="true"] {
+    pointer-events: auto;
+    padding-inline: var(--nt-space-sm);
+    opacity: 1;
+  }
+
+  .nt-web-canvas-edges-06ebe6-sx-3[data-has-label="true"] {
+    color: var(--nt-color-text);
+  }
+
+  .nt-web-canvas-edges-06ebe6-sx-3:focus-visible {
+    opacity: 1;
+    pointer-events: auto;
+    outline: 2px solid var(--nt-color-primary);
+    outline-offset: 2px;
   }
 }

@@ -7,4 +7,8 @@
     justify-content: flex-start;
     width: 100%;
   }
+
+  .nt-web-keyboard-connection-picker-list {
+    max-height: calc(var(--nt-control-height-xl) * 8);
+  }
 }

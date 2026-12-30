@@ -11,7 +11,6 @@ import React, {
   useRef,
   useState
 } from "react";
-import { useTheme } from "@mui/material/styles";
 import { useTranslation } from "react-i18next";
 import { BrushOutlinedIcon as BrushIcon, CheckIcon, CloseOutlinedIcon as CloseIcon, DeleteOutlineIcon, PauseIcon, PlayArrowIcon, TextFieldsIcon } from "@nodetool-ai/ui/icons";
 import {
@@ -222,13 +221,14 @@ const TakeBody = ({
       <Box
         {...{ [TAKE_PICTURE_ATTRIBUTE]: item.id }}
         data-stage-interactive={tool ? "drag select" : undefined}
+        data-tool={tool ? "true" : undefined}
         // The picture alone, so a stroke is measured on it and not on the card.
-        sx={{
-          width: "100%",
-          maxWidth: `calc(56vh * ${measured?.aspect ?? aspectOf(aspectRatio)})`,
-          marginInline: "auto",
-          cursor: tool ? "crosshair" : "pointer"
-        }}
+        className="nt-web-take-node-picture"
+        style={
+          {
+            "--nt-take-aspect": measured?.aspect ?? aspectOf(aspectRatio)
+          } as React.CSSProperties
+        }
         onClick={() => {
           if (!tool) {
             togglePlay();
@@ -419,7 +419,6 @@ const MissingTake = ({
   item: TakeItem;
   aspectRatio: string | undefined;
 }): React.ReactElement => {
-  const theme = useTheme();
   const { useGenerateShot, cancelShotGeneration } = useCreativeCanvasHost();
   const job = useTakeJob(item);
   const { retryFailedRequest } = useGenerateShot();
@@ -449,7 +448,8 @@ const MissingTake = ({
   }
   return (
     <FlexColumn
-      sx={{ aspectRatio: String(aspectOf(aspectRatio)), bgcolor: theme.vars.palette.action.hover }} className="nt-web-take-node-a9d8dd-sx-6"
+      style={{ aspectRatio: String(aspectOf(aspectRatio)) }}
+      className="nt-web-take-node-a9d8dd-sx-6"
     >
       {running ? (
         <>
@@ -484,7 +484,6 @@ const TakeNodeInner = ({
   selected
 }: CanvasNodeProps): React.ReactElement => {
   const item = data.item as TakeItem;
-  const theme = useTheme();
   const { pickTake } = useCreativeCanvasHost();
   const store = useCreativeCanvasStoreApi();
   const { board, loading, loadError } = useCanvasBoard(item.storyboardId);
@@ -543,13 +542,10 @@ const TakeNodeInner = ({
       className="nt-web-take-node-a9d8dd-sx-7"
     >
       <FlexColumn
-        sx={{ bgcolor: theme.vars.palette.background.paper, border: `1px solid ${
-            selected
-              ? theme.vars.palette.primary.main
-              : shown?.inFilm
-                ? theme.vars.palette.success.main
-                : theme.vars.palette.divider
-          }`, boxShadow: theme.shadows[4] }} className="nt-web-take-node-a9d8dd-sx-8"
+        data-border-state={
+          selected ? "selected" : shown?.inFilm ? "in-film" : undefined
+        }
+        className="nt-web-take-node-a9d8dd-sx-8"
       >
         <FlexRow align="center" gap={SPACING.sm}>
           <Text size="normal" weight={600}>
@@ -559,9 +555,7 @@ const TakeNodeInner = ({
             {shotLabel}
           </Caption>
           {shown?.inFilm ? (
-            <FlexRow
-              sx={{ color: theme.vars.palette.success.main }} className="nt-web-take-node-a9d8dd-sx-9"
-            >
+            <FlexRow className="nt-web-take-node-a9d8dd-sx-9">
               <CheckIcon fontSize="small" />
               <Text size="small" weight={500} color="inherit">
                 In the film

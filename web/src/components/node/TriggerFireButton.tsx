@@ -2,22 +2,18 @@ import React, { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNodeStoreRef } from "../../contexts/NodeContext";
 import { useWebsocketRunner } from "../../stores/WorkflowRunner";
-import { FlexRow, RunModelButton, SPACING } from "../ui_primitives";
+import { FlexRow, RunModelButton } from "../ui_primitives";
 import TriggerTestDialog, {
   triggerTestKindForNodeType,
   type TriggerTestPayload
 } from "./TriggerTestDialog";
+import "./TriggerFireButton.css";
 
 interface TriggerFireButtonProps {
   id: string;
   nodeType: string;
   status?: string;
 }
-
-const ACTION_ROW_SX = {
-  paddingTop: SPACING.xs,
-  paddingBottom: SPACING.xs
-} as const;
 
 const TriggerFireButtonInner: React.FC<TriggerFireButtonProps> = ({
   id,
@@ -87,7 +83,7 @@ const TriggerFireButtonInner: React.FC<TriggerFireButtonProps> = ({
 
   return (
     <>
-      <FlexRow align="center" sx={ACTION_ROW_SX}>
+      <FlexRow align="center" className="nt-web-trigger-fire-button-row">
         <RunModelButton
           label={t("i18n-next5.triggers.fireNow")}
           isRunning={isRunning}

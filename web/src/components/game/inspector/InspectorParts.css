@@ -10,4 +10,34 @@
     min-width: 0;
     color: var(--nt-color-text);
   }
+
+  .nt-inspector-parts-field-width {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .nt-inspector-parts-field-group-body {
+    width: 100%;
+    min-width: 0;
+    padding-bottom: var(--nt-space-xs);
+  }
+
+  .nt-inspector-parts-action {
+    width: var(--nt-control-height-xs);
+    height: var(--nt-control-height-xs);
+    padding: var(--nt-space-none);
+    flex-shrink: 0;
+    color: var(--nt-color-text-secondary);
+  }
+  .nt-inspector-parts-action svg {
+    --nt-icon-size: 1.1em;
+  }
+
+  .nt-inspector-parts-add-button {
+    align-self: flex-start;
+    color: var(--nt-color-text-secondary);
+  }
+  .nt-inspector-parts-add-button:hover {
+    color: var(--nt-color-text);
+  }
 }

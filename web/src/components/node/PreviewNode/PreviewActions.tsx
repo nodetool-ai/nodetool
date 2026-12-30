@@ -1,6 +1,5 @@
 import React, { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import type { Theme } from "@mui/material/styles";
 import { Tooltip, EditorButton, FlexRow } from "../../ui_primitives";
 import { AddOutlinedIcon as AddIcon, FileDownloadIcon } from "@nodetool-ai/ui/icons";
 import { CopyButton } from "../../ui_primitives";
@@ -46,26 +45,6 @@ const getAssetInfo = (
 
   return null;
 };
-
-const COPY_BUTTON_SX = {
-  width: "17px",
-  height: "17px",
-  minWidth: "unset",
-  padding: 0,
-  margin: 0,
-  marginLeft: "0 !important",
-  borderRadius: ".1em",
-  backgroundColor: (theme: Theme) => theme.vars.palette.grey[600],
-  color: (theme: Theme) => theme.vars.palette.grey[200],
-  "&:hover": {
-    color: "var(--palette-primary-main)"
-  },
-  "& svg": {
-    width: "100%",
-    height: "100%",
-    "--nt-icon-size": "17px"
-  }
-} as const;
 
 const PreviewActions: React.FC<PreviewActionsProps> = memo(({
   onDownload,
@@ -116,16 +95,14 @@ const PreviewActions: React.FC<PreviewActionsProps> = memo(({
           contentType={assetInfo.contentType}
           url={assetInfo.url}
           onCopyError={handleCopyError}
-          className="action-button copy"
-          sx={COPY_BUTTON_SX}
+          className="action-button copy nt-web-preview-actions-copy"
           aria-label={t("i18n-next37.previewActions.copyAsset")}
         />
       ) : (
         <CopyButton
           value={copyValue}
           onCopyError={handleCopyError}
-          className="action-button copy"
-          sx={COPY_BUTTON_SX}
+          className="action-button copy nt-web-preview-actions-copy"
           aria-label={t("i18n-next37.previewActions.copyOutput")}
         />
       )}

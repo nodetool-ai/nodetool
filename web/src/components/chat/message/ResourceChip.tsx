@@ -12,7 +12,7 @@ import React, { useMemo } from "react";
 import { type IconComponent as SvgIconComponent, AccountTreeOutlinedIcon, AppsOutlinedIcon, BrushOutlinedIcon, AudiotrackOutlinedIcon, ChatBubbleOutlineRoundedIcon, CodeOutlinedIcon, DescriptionOutlinedIcon, ImageOutlinedIcon, InsertDriveFileOutlinedIcon, MovieOutlinedIcon, PictureAsPdfOutlinedIcon, SportsEsportsOutlinedIcon, StorageRoundedIcon, ViewCarouselOutlinedIcon, ViewInArOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { parseResourceUri, type ResourceKind, type ResourceUri } from "@nodetool-ai/protocol";
 
-import { BORDER_RADIUS, Chip, SPACING, TYPOGRAPHY, getSpacingPx, Tooltip } from "../../ui_primitives";
+import { BORDER_RADIUS, Chip, Tooltip } from "../../ui_primitives";
 import { useResolvedThumbnailUri } from "../../../hooks/useResolvedMediaUri";
 import { canOpenResource, openResource } from "../../../lib/chat/openResource";
 import "./ResourceChip.css";
@@ -131,11 +131,8 @@ const ResourceChip: React.FC<ResourceChipProps> = ({ uri, label }) => {
           )
         }
         onClick={navigable ? () => { void openResource(ref); } : undefined}
-        sx={{ fontSize: TYPOGRAPHY.sans.label.fontSize, fontWeight: TYPOGRAPHY.sans.label.fontWeight, cursor: navigable ? "pointer" : "default", "& .MuiChip-icon": {
-            marginLeft: getSpacingPx(SPACING.sm),
-            marginRight: `-${getSpacingPx(SPACING.micro)}`,
-            fontSize: TYPOGRAPHY.sans.body.fontSize
-          } }} className="nt-web-resource-chip-4449b4-sx-1"
+        data-navigable={navigable ? "true" : undefined}
+        className="nt-web-resource-chip-4449b4-sx-1"
       />
     </Tooltip>
   );

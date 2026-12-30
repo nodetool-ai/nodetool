@@ -7,6 +7,7 @@
     overflow: hidden;
     cursor: zoom-in;
     background-color: transparent;
+    border: 1px solid var(--nt-color-divider);
     border-radius: var(--nt-radius-sm);
   }
 

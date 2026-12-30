@@ -1,0 +1,16 @@
+@layer nt.editors {
+  .nt-text-think-block {
+    margin: var(--nt-space-md) 0;
+    border-radius: var(--nt-radius-xs);
+    overflow: hidden;
+  }
+
+  .nt-text-reasoning-content {
+    padding: 0 var(--nt-space-md);
+    margin: 0;
+    line-height: 1.2;
+    font-size: var(--nt-font-size-caption);
+    font-family: var(--nt-font-mono);
+    color: var(--nt-color-text-secondary);
+  }
+}

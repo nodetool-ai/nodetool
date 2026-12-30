@@ -56,7 +56,7 @@ import type { TTSModelValue } from "../../../stores/ApiTypes";
 import { getModelUnitPrice } from "../../../utils/modelUnitPricing";
 import type { BugReportContext } from "../../../utils/bugReportBundle";
 import ReportBugButton from "../../support/ReportBugButton";
-import { REVIEW_BLOCK, REVIEW_CONTENT_WIDTH } from "../reviewStyles";
+import { REVIEW_BLOCK_CLASS } from "../reviewStyles";
 import { useSetupVoices } from "./useSetupVoices";
 import type { SetupVoice } from "./useSetupVoices";
 import "./VoicesStep.css";
@@ -278,7 +278,7 @@ const SpeakerVoiceRow: React.FC<SpeakerVoiceRowProps> = ({
       gap={GAP.normal}
       component="section"
       aria-label={speaker.name}
-      sx={REVIEW_BLOCK}
+      className={REVIEW_BLOCK_CLASS}
     >
       {/* The portrait and colour the editor gives this speaker, so the card
           reads as the same person the review's gutter named. */}
@@ -416,7 +416,7 @@ const VoicesStepInternal: React.FC<VoicesStepProps> = ({
   return (
     <FlexColumn
       gap={GAP.spacious}
-      sx={{ maxWidth: REVIEW_CONTENT_WIDTH }} className="nt-web-voices-step-0578cb-sx-2"
+      className="nt-web-voices-step-0578cb-sx-2"
     >
       <FlexColumn gap={GAP.tight}>
         <Text size="big" component="h2">

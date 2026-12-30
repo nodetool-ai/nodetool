@@ -10,4 +10,63 @@
     gap: var(--nt-space-md);
     pointer-events: auto;
   }
+
+  @keyframes canvas-item-in {
+    from {
+      opacity: 0;
+      transform: scale(0.94) translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  @keyframes canvas-ink-in {
+    from {
+      stroke-dashoffset: 1;
+    }
+    to {
+      stroke-dashoffset: 0;
+    }
+  }
+
+  .nt-creative-canvas-stage {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    background-color: var(--nt-color-bg);
+    outline: none;
+    outline-offset: -4px;
+  }
+
+  .nt-creative-canvas-stage[data-drag-over="true"] {
+    outline: 2px dashed var(--nt-color-primary);
+  }
+
+  .nt-creative-canvas-stage .nt-stage-tile[data-dimmed="true"] {
+    opacity: 0.55;
+  }
+
+  .nt-creative-canvas-stage .nt-stage-tile:not([data-kind="ink"]) .agent-fresh > * {
+    animation: canvas-item-in var(--nt-motion-slow) both;
+    animation-delay: var(--fresh-delay);
+  }
+
+  .nt-creative-canvas-stage .nt-stage-tile[data-kind="ink"] .agent-fresh path.nt-stage-stroke-path {
+    stroke-dasharray: 1;
+    animation: canvas-ink-in var(--nt-motion-slow) both;
+    animation-delay: var(--fresh-delay);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-creative-canvas-stage .nt-stage-tile:not([data-kind="ink"]) .agent-fresh > * {
+      animation: none;
+    }
+
+    .nt-creative-canvas-stage .nt-stage-tile[data-kind="ink"] .agent-fresh path.nt-stage-stroke-path {
+      animation: none;
+      stroke-dasharray: none;
+    }
+  }
 }

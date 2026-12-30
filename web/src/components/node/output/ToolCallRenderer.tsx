@@ -1,6 +1,5 @@
 import React, { memo, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import Prism from "../../../prismCore";
 import "prismjs/components/prism-json";
 import DOMPurify from "dompurify";
@@ -30,7 +29,6 @@ const summarizeArgs = (args: unknown): string => {
 
 export const ToolCallRenderer: React.FC<Props> = memo(({ chunk }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const [open, setOpen] = useState(false);
 
   const meta = chunk.content_metadata ?? {};
@@ -72,7 +70,7 @@ export const ToolCallRenderer: React.FC<Props> = memo(({ chunk }) => {
         <span className="badge">{t("i18n-next37.toolCallRenderer.tool")}</span>
         <span className="name">{toolName}</span>
         {!open && (
-          <span style={{ color: theme.vars.palette.grey[400] }}>
+          <span className="args-summary">
             {summarizeArgs(args)}
           </span>
         )}

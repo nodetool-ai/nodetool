@@ -1,6 +1,5 @@
 import { memo, useCallback, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { NodeMetadata } from "../../stores/ApiTypes";
 import useNodeMenuStore from "../../stores/NodeMenuStore";
@@ -21,13 +20,13 @@ interface SearchResultsPanelProps {
 
 const ROW_HEIGHT = 72;
 const ROW_HEIGHT_COMPACT = 36;
+const VIRTUAL_OVERSCAN_SMALL = 5;
 
 const SearchResultsPanel: React.FC<SearchResultsPanelProps> = ({
   searchNodes,
   compact = false
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   // Route click-to-add via PendingNodeCreateStore (safe outside the editor's
   // ReactFlowProvider, e.g. inside the left-panel Search view).
   const requestCreate = usePendingNodeCreateStore((s) => s.requestCreate);
@@ -41,7 +40,7 @@ const SearchResultsPanel: React.FC<SearchResultsPanelProps> = ({
     count: searchNodes.length,
     getScrollElement: () => scrollRef.current,
     estimateSize: () => (compact ? ROW_HEIGHT_COMPACT : ROW_HEIGHT),
-    overscan: theme.virtualScroll.overscan.small,
+    overscan: VIRTUAL_OVERSCAN_SMALL,
   });
 
   useEffect(() => {

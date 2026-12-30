@@ -6,7 +6,7 @@ import { GameOpError, gameDocumentOp3D, trackGameAuthoringEdits, validateGame3D,
 import { gameScene3D, gameEntity3D, type GameDocument3D } from "@nodetool-ai/protocol";
 import { CloseOutlinedIcon as CloseIcon, CodeIcon, DeleteOutlineIcon, PublicOutlinedIcon, ViewInArOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { diffGameDocuments3D } from "../../../../stores/game/diffGameDocuments3D";
-import { Box, Caption, CONTROL, FieldDensityContext, FlexColumn, FlexRow, FONT_SIZE_SANS, InspectorFieldRow, InspectorSection, InspectorValueInput, Label, SPACING, Text, TextInput, ToolbarIconButton } from "../../../ui_primitives";
+import { Box, Caption, CONTROL, FieldDensityContext, FlexColumn, FlexRow, InspectorFieldRow, InspectorSection, InspectorValueInput, Label, SPACING, Text, TextInput, ToolbarIconButton } from "../../../ui_primitives";
 import ErrorBanner from "../../../support/ErrorBanner";
 import SchemaFields from "../../inspector/SchemaFields";
 import { GAME_COMPONENT_EDITORS } from "../../inspector/componentEditors";
@@ -31,9 +31,6 @@ interface GameInspector3DProps {
 
 const ENTITY_FIELDS = gameSchemaFields(gameEntity3D.omit({ id: true, name: true, transform3d: true, behaviors: true, decal3d: true }));
 const SCENE_FIELDS = gameSchemaFields(gameScene3D.omit({ id: true, entities: true }));
-const ICON_SX = { fontSize: FONT_SIZE_SANS.title, color: "text.secondary", flexShrink: 0 } as const;
-const ACTION_SX = { width: CONTROL.height.xs, height: CONTROL.height.xs, p: SPACING.none, flexShrink: 0, "& svg": { fontSize: "1.1em", "--nt-icon-size": "1.1em" } } as const;
-const HEADER_SX = { py: SPACING.sm, minHeight: CONTROL.height.lg } as const;
 
 export default function GameInspector3D({ document, sceneId, entityId, onOps, onOperationError, onScript }: GameInspector3DProps) {
   const { t } = useTranslation();
@@ -61,8 +58,8 @@ export default function GameInspector3D({ document, sceneId, entityId, onOps, on
   if (!entity) {
     const { id: _sceneId, entities: _entities, ...settings } = scene ?? {};
     return <FlexColumn className="nt-web-game-inspector3-d-859b91-sx-1">
-      <FlexRow gap={SPACING.sm} align="center" sx={HEADER_SX}>
-        <PublicOutlinedIcon sx={ICON_SX} />
+      <FlexRow gap={SPACING.sm} align="center" className="nt-game-inspector3d-header">
+        <PublicOutlinedIcon className="nt-game-inspector3d-icon" />
         <FlexColumn className="nt-web-game-inspector3-d-859b91-sx-2">
           <Text weight={500} truncate>{scene?.name ?? t("i18n-next2.gameInspector3d.scene")}</Text>
           <Caption>{t("i18n-next2.gameInspector3d.sceneHelp")}</Caption>
@@ -114,13 +111,13 @@ export default function GameInspector3D({ document, sceneId, entityId, onOps, on
     </InspectorFieldRow>;
   const { id: _id, name: _name, transform3d: _transform, behaviors: _behaviors, ...components } = entity;
   return <FlexColumn className="nt-web-game-inspector3-d-859b91-sx-1">
-    <FlexRow gap={SPACING.sm} align="center" sx={HEADER_SX}>
-      <ViewInArOutlinedIcon sx={ICON_SX} />
+    <FlexRow gap={SPACING.sm} align="center" className="nt-game-inspector3d-header">
+      <ViewInArOutlinedIcon className="nt-game-inspector3d-icon" />
       <FieldDensityContext.Provider value="compact">
         <TextInput label={t("i18n-next2.gameInspector3d.name")} hideLabel compact value={entity.name} placeholder={entity.id} title={t("i18n-next2.gameInspector3d.id", { id: entity.id })} className="nt-web-game-inspector3-d-859b91-sx-2"
           onChange={(event) => replaceEntity({ ...entity, name: event.target.value }, t("i18n-next2.gameInspector3d.renameEntity"))} />
       </FieldDensityContext.Provider>
-      <ToolbarIconButton icon={<DeleteOutlineIcon fontSize="small" />} tooltip={t("i18n-next2.gameInspector3d.deleteEntity")} variant="error" sx={ACTION_SX}
+      <ToolbarIconButton icon={<DeleteOutlineIcon fontSize="small" />} tooltip={t("i18n-next2.gameInspector3d.deleteEntity")} variant="error" className="nt-game-inspector3d-action"
         onClick={() => onOps([{ op: "remove_entity", scene_id: sceneId, entity_id: entity.id }])} />
     </FlexRow>
     <GameOverrideFields document={document} sceneId={sceneId} entityId={entity.id} onOps={onOps} />

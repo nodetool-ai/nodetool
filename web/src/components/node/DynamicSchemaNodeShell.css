@@ -2,6 +2,21 @@
   .nt-web-dynamic-schema-node-shell-13d844-sx-1 {
     min-height: 100px;
     padding: 0 !important;
+    border: 1px solid color-mix(in srgb, var(--node-primary-color) 25%, transparent);
+    border-radius: var(--nt-radius-node);
+    background-color: var(--c_node_bg, var(--nt-color-surface));
+    box-shadow: none;
+    outline: none;
+    outline-offset: -2px;
+  }
+
+  .nt-web-dynamic-schema-node-shell-13d844-sx-1[data-focused="true"] {
+    box-shadow: 0 0 0 2px var(--nt-color-warning);
+    outline: 2px dashed var(--nt-color-warning);
+  }
+
+  .nt-web-dynamic-schema-node-shell-13d844-sx-1[data-selected="true"] {
+    box-shadow: 0 0 0 2px var(--node-primary-color), var(--nt-shadow-md);
   }
 
   .nt-web-dynamic-schema-node-shell-13d844-sx-2 {

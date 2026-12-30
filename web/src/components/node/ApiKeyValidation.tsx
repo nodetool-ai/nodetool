@@ -49,7 +49,6 @@ const ApiKeyValidation: React.FC<ApiKeyValidationProps> = React.memo(
             color="primary"
             size="small"
             onClick={handleConnectProvider}
-            sx={{ color: "var(--palette-grey-1000)" }}
           >
             {t("i18n-next61.apiKeyValidation.connectProvider")}
           </EditorButton>

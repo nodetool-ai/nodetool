@@ -1,11 +1,24 @@
 @layer nt.editors {
   .nt-web-generation-batch-progress-5d23a8-sx-1 {
     font-size: inherit;
+    color: var(--nt-color-text-disabled);
+  }
+  .nt-web-generation-batch-progress-5d23a8-sx-1[data-status="completed"] {
+    color: var(--nt-color-success);
+  }
+  .nt-web-generation-batch-progress-5d23a8-sx-1[data-status="failed"] {
+    color: var(--nt-color-error);
   }
 
   .nt-web-generation-batch-progress-5d23a8-sx-2 {
     border-radius: var(--nt-radius-sm);
     overflow: hidden;
+    width: 144px;
+  }
+
+  .nt-generation-batch-thumb {
+    width: 72px;
+    height: 72px;
   }
 
   .nt-web-generation-batch-progress-5d23a8-sx-3 {
@@ -46,6 +59,7 @@
     cursor: pointer;
     border-radius: var(--nt-radius-sm);
     padding: var(--nt-space-xs);
+    margin-inline: calc(-1 * var(--nt-space-xs));
   }
   .nt-web-generation-batch-progress-5d23a8-sx-11:hover {
     background-color: var(--nt-color-action-hover);
@@ -59,6 +73,9 @@
     font-size: inherit;
     color: var(--nt-color-text-disabled);
     transition: transform var(--nt-motion-fast) ease;
+  }
+  .nt-web-generation-batch-progress-5d23a8-sx-12[data-open="true"] {
+    transform: rotate(180deg);
   }
   @media (prefers-reduced-motion: reduce) {
     .nt-web-generation-batch-progress-5d23a8-sx-12 {

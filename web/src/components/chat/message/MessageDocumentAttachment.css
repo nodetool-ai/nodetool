@@ -1,10 +1,74 @@
 @layer nt.editors {
+  .nt-message-doc-attachment {
+    appearance: none;
+    font: inherit;
+    color: var(--nt-color-text);
+    text-align: left;
+    width: 100%;
+    max-width: 320px;
+    padding: var(--nt-space-sm);
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-lg);
+    background-color: var(--nt-color-surface);
+    cursor: pointer;
+    transition: border-color var(--nt-motion-fast) ease, background-color var(--nt-motion-fast) ease;
+  }
+
+  .nt-message-doc-attachment:hover:not(:disabled) {
+    border-color: var(--nt-color-text-disabled);
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-message-doc-attachment:disabled {
+    cursor: default;
+  }
+
+  .nt-message-doc-attachment:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: var(--nt-focus-ring-offset);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-message-doc-attachment {
+      transition: none;
+    }
+  }
+
+  .nt-message-doc-icon-tile {
+    flex-shrink: 0;
+    width: 36px;
+    height: 36px;
+    border-radius: var(--nt-radius-md);
+    color: var(--nt-color-text-secondary);
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-message-doc-icon-tile[data-tone="error"] {
+    color: var(--nt-color-error);
+    background-color: color-mix(in srgb, var(--nt-color-error) 12%, transparent);
+  }
+
+  .nt-message-doc-icon-tile[data-tone="info"] {
+    color: var(--nt-color-info);
+    background-color: color-mix(in srgb, var(--nt-color-info) 12%, transparent);
+  }
+
+  .nt-message-doc-icon-tile[data-tone="success"] {
+    color: var(--nt-color-success);
+    background-color: color-mix(in srgb, var(--nt-color-success) 12%, transparent);
+  }
+
+  .nt-message-doc-icon-tile[data-tone="warning"] {
+    color: var(--nt-color-warning);
+    background-color: color-mix(in srgb, var(--nt-color-warning) 12%, transparent);
+  }
+
   .nt-web-message-document-attachment-6f9fcf-sx-1 {
     min-width: 0;
   }
 
   .nt-web-message-document-attachment-6f9fcf-sx-2 {
-    font-size: var(--nt-icon-size-lg);
+    --nt-icon-size: var(--nt-icon-size-lg);
   }
 
   .nt-web-message-document-attachment-6f9fcf-sx-3 {

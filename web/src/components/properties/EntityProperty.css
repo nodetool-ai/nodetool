@@ -1,0 +1,36 @@
+@layer nt.editors {
+  .nt-entity-property-chip {
+    background-color: transparent;
+    color: var(--nt-color-text-secondary);
+    border-color: var(--nt-color-divider);
+  }
+
+  .nt-entity-property-chip .MuiChip-icon {
+    margin-left: var(--nt-space-sm);
+    margin-right: calc(-1 * var(--nt-space-micro));
+  }
+
+  .nt-entity-property-dot {
+    width: var(--nt-space-sm);
+    height: var(--nt-space-sm);
+    border-radius: var(--nt-radius-circle);
+    flex-shrink: 0;
+    border: none;
+  }
+
+  .nt-entity-property-dot[data-kind="character"] {
+    background-color: var(--nt-color-primary);
+  }
+
+  .nt-entity-property-dot[data-kind="location"] {
+    background-color: var(--nt-color-info);
+  }
+
+  .nt-entity-property-dot[data-kind="style"] {
+    background-color: var(--nt-color-secondary);
+  }
+
+  .nt-entity-property-dot[data-kind="prop"] {
+    background-color: var(--nt-color-success);
+  }
+}

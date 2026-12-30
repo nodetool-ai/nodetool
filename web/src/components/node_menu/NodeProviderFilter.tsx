@@ -70,12 +70,6 @@ const NodeProviderFilterImpl: React.FC<NodeProviderFilterProps> = ({
         aria-haspopup="menu"
         aria-expanded={anchorEl !== null}
         onClick={handleOpen}
-        sx={{ "& .MuiChip-label": {
-            display: "inline-flex",
-            alignItems: "center",
-            minWidth: 0,
-            paddingRight: 0
-          }, "& .MuiSvgIcon-root, & .nt-icon": { fontSize: "var(--fontSizeBig)" } }}
       />
       <ContextMenu
         open={anchorEl !== null}

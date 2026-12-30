@@ -1,8 +1,4 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-
-import { useColorScheme, useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
+import { useDrawPalette } from "@nodetool-ai/ui";
 import {
   memo,
   useCallback,
@@ -36,7 +32,6 @@ import {
 } from "../../utils/colorMath";
 import { hexToRgba } from "../../utils/ColorUtils";
 import { groupZoomScale } from "../../utils/groupZoomScale";
-import { TOOLTIP_DESCRIPTION_DELAY } from "../../config/constants";
 import { useWebsocketRunner } from "../../stores/WorkflowRunner";
 import { useRunSelectedNodes } from "../../hooks/nodes/useRunSelectedNodes";
 import ColorPicker from "../inputs/ColorPicker";
@@ -50,9 +45,9 @@ import BypassGroupButton from "./BypassGroupButton";
 import { MoreVertIcon } from "@nodetool-ai/ui/icons";
 import {
   Tooltip, ToolbarIconButton, Popover, FlexRow, FlexColumn,
-  MOTION, BORDER_RADIUS, SPACING, SPACING_PX, CONTROL, ICON_SIZE,
-  getSpacingPx, Z_INDEX, SHADOW, reducedMotion
+  SPACING, SPACING_PX, CONTROL
 } from "../ui_primitives";
+import "./GroupNode.css";
 
 const MIN_WIDTH = 200;
 const MIN_HEIGHT = 200;
@@ -69,155 +64,16 @@ const resolveGroupHex = (raw: string | null | undefined, fallback: string): stri
   }
 };
 
-const styles = (theme: Theme, minWidth: number, minHeight: number) =>
-  css({
-    "&": {
-      position: "relative",
-      boxShadow: "none",
-      minWidth: minWidth + "px",
-      minHeight: minHeight + "px",
-      width: "100%",
-      height: "100%"
-    },
-    height: "100%",
-    borderRadius: BORDER_RADIUS.sm,
-    // Header strip — transparent wrapper that holds the label and actions
-    // and acts as a single hover hit region. Positioned just above the
-    // group body so it never interferes with click-through to child nodes.
-    ".group-header": {
-      position: "absolute",
-      left: 0,
-      right: 0,
-      pointerEvents: "auto",
-      zIndex: Z_INDEX.dropdown
-    },
-    // Header label: plain title text in the group color, flush at the top-left edge.
-    // Scales inversely with zoom so it appears the same size on screen.
-    ".group-label": {
-      position: "absolute",
-      left: 0,
-      height: `${HEADER_HEIGHT}px`,
-      alignItems: "center",
-      padding: 0,
-      transition: `max-width ${MOTION.fast}`,
-      ...reducedMotion({ transition: MOTION.none }),
-      ".title-sizer": {
-        position: "absolute",
-        visibility: "hidden",
-        whiteSpace: "pre",
-        pointerEvents: "none",
-        fontFamily: theme.fontFamily1,
-        fontSize: "var(--fontSizeNormal)",
-        fontWeight: 500,
-        letterSpacing: "0.02em"
-      },
-      transformOrigin: "bottom left",
-      zIndex: Z_INDEX.dropdown,
-      cursor: "move",
-      userSelect: "none",
-      pointerEvents: "auto",
-      input: {
-        boxSizing: "content-box",
-        minWidth: "1ch",
-        maxWidth: "unset",
-        backgroundColor: "transparent",
-        outline: "none",
-        border: 0,
-        padding: 0,
-        margin: 0,
-        fontFamily: theme.fontFamily1,
-        fontSize: "var(--fontSizeNormal)",
-        fontWeight: 500,
-        letterSpacing: "0.02em",
-        pointerEvents: "none",
-        "&:focus": {
-          pointerEvents: "all"
-        }
-      }
-    },
-    // Action buttons — flush at the top-right edge. Scaled inversely with zoom.
-    ".group-actions": {
-      position: "absolute",
-      right: 0,
-      height: `${HEADER_HEIGHT}px`,
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.sm),
-      transition: MOTION.opacity,
-      ...reducedMotion({ transition: MOTION.none }),
-      padding: `0 ${getSpacingPx(SPACING.sm)}`,
-      transformOrigin: "bottom right",
-      zIndex: Z_INDEX.dropdown,
-      pointerEvents: "auto",
-      ".bypass-button, .menu-button": {
-        border: "none",
-        backgroundColor: theme.vars.palette.c_overlay,
-        borderRadius: BORDER_RADIUS.circle,
-        color: theme.vars.palette.c_white,
-        width: `${CONTROL.height.sm}px`,
-        height: `${CONTROL.height.sm}px`,
-        padding: 0,
-        "&:hover": {
-          backgroundColor: theme.vars.palette.c_overlay_strong,
-          color: theme.vars.palette.c_white
-        },
-        "& svg": {
-          fontSize: ICON_SIZE.lg,
-          "--nt-icon-size": `${ICON_SIZE.lg}px`
-        }
-      },
-      ".run-button": {
-        width: `${CONTROL.height.sm}px`,
-        height: `${CONTROL.height.sm}px`,
-        boxShadow: SHADOW(theme).sm,
-        "& svg": {
-          fontSize: "var(--fontSizeBig)",
-          "--nt-icon-size": "var(--fontSizeBig)"
-        }
-      }
-    },
-    // help text
-    ".help-text": {
-      position: "absolute",
-      bottom: `calc(100% + ${getSpacingPx(SPACING.xxxl)})`,
-      left: "50%",
-      transform: "translateX(-50%)",
-      color: "var(--palette-grey-50)",
-      backgroundColor: "var(--palette-grey-900)",
-      boxShadow: SHADOW(theme).sm,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      padding: `${getSpacingPx(SPACING.lg)} ${getSpacingPx(SPACING.xl)}`,
-      borderRadius: BORDER_RADIUS.sm,
-      fontSize: theme.fontSizeSmall,
-      whiteSpace: "nowrap",
-      zIndex: Z_INDEX.overlay,
-      opacity: 0,
-      visibility: "hidden",
-      transition: `opacity ${MOTION.normal} ${TOOLTIP_DESCRIPTION_DELAY}ms, visibility ${MOTION.normal} ${TOOLTIP_DESCRIPTION_DELAY}ms`,
-      ...reducedMotion({ transition: MOTION.none })
-    },
-    ".help-text ul": {
-      listStyleType: "square",
-      padding: `0 0 0 ${getSpacingPx(SPACING.md)}`,
-      margin: `0 0 0 ${getSpacingPx(SPACING.xl)}`
-    },
-    ".help-text li": {
-      padding: 0,
-      margin: 0
-    },
-    ".help-text.visible": {
-      opacity: 1,
-      visibility: "visible"
-    }
-  });
+const GROUP_MENU_TEXT_STYLE: React.CSSProperties = {
+  fontFamily: "var(--nt-font-sans)",
+  fontSize: "var(--nt-font-size-label)",
+  color: "var(--nt-color-text)"
+};
 
 const GroupNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const { mode, systemMode } = useColorScheme();
-  const activeMode = (mode === "system" ? systemMode : mode) ?? "dark";
-  const palette = theme.colorSchemes?.[activeMode]?.palette ?? theme.palette;
-  const groupFallbackColor = palette.grey[400];
-  const cssStyles = useMemo(() => styles(theme, MIN_WIDTH, MIN_HEIGHT), [theme]);
+  const drawPalette = useDrawPalette();
+  const groupFallbackColor = drawPalette.grey[400];
   const altKeyPressed = useKeyPressed((state) => state.isKeyPressed("alt"));
 
   const nodeRef = useRef<HTMLDivElement>(null);
@@ -366,7 +222,7 @@ const GroupNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
   );
 
   const [color, setColor] = useState<string | null>(
-    (props.data.properties.group_color as string) || theme.vars.palette.c_bg_group || null
+    (props.data.properties.group_color as string) || "var(--palette-c_bg_group)"
   );
   const propsDataRef = useRef(props.data);
   propsDataRef.current = props.data;
@@ -505,9 +361,9 @@ const GroupNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
   // hover recolor it. An inset shadow draws it without changing the box.
   const rootStyle = useMemo<React.CSSProperties>(() => {
     const outlineColor = props.selected
-      ? theme.vars.palette.primary.main
+      ? "var(--nt-color-primary)"
       : nodeHovered
-        ? `color-mix(in srgb, ${theme.vars.palette.primary.main} 60%, transparent)`
+        ? "color-mix(in srgb, var(--nt-color-primary) 60%, transparent)"
         : subtleOutline;
     return {
       border: "none",
@@ -516,7 +372,7 @@ const GroupNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
       pointerEvents: modifierActive ? "all" : "none",
       backgroundColor: bodyBg
     };
-  }, [props.selected, nodeHovered, theme.vars.palette.primary.main, subtleOutline, outlineWidthPx, modifierActive, bodyBg]);
+  }, [props.selected, nodeHovered, subtleOutline, outlineWidthPx, modifierActive, bodyBg]);
 
   const headerStyle = useMemo<React.CSSProperties>(() => ({
     bottom: `calc(100% + ${screenGapPx}px)`,
@@ -546,17 +402,12 @@ const GroupNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
     pointerEvents: actionsVisible ? ("auto" as const) : ("none" as const)
   }), [actionsScale, actionsVisible]);
 
-  const menuTextStyle = useMemo<React.CSSProperties>(() => ({
-    fontFamily: theme.fontFamily1,
-    fontSize: theme.fontSizeSmall,
-    color: theme.vars.palette.grey[200]
-  }), [theme.fontFamily1, theme.fontSizeSmall, theme.vars.palette.grey]);
+  const menuTextStyle = GROUP_MENU_TEXT_STYLE;
 
   return (
     <FlexRow
-      css={cssStyles}
       ref={nodeRef}
-      className={`group-node ${nodeHovered ? "hovered" : ""} ${props.selected ? "selected" : ""}`}
+      className={`nt-web-group-node group-node ${nodeHovered ? "hovered" : ""} ${props.selected ? "selected" : ""}`}
       style={rootStyle}
     >
       <div

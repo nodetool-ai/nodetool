@@ -27,10 +27,6 @@ interface CodeNodeScriptLinkProps {
   nodeType: string;
 }
 
-// EditorButton pins its height, so a label that wraps spills over the toolbar
-// below it. The row wraps instead; each button stays one line.
-const BUTTON_SX = { whiteSpace: "nowrap", flex: "0 0 auto" } as const;
-
 const CodeNodeScriptLinkInner: React.FC<CodeNodeScriptLinkProps> = ({
   id,
   data,
@@ -114,7 +110,7 @@ const CodeNodeScriptLinkInner: React.FC<CodeNodeScriptLinkProps> = ({
           <EditorButton
             density="compact"
             disabled={busy}
-            sx={BUTTON_SX}
+            className="nt-code-node-script-link-btn"
             tooltip={t("i18n-next64.codeNodeScriptLink.updateTooltip")}
             onClick={() => void guard(t("i18n-next64.codeNodeScriptLink.updateErrorAction"), updateToLatest)}
           >
@@ -123,7 +119,7 @@ const CodeNodeScriptLinkInner: React.FC<CodeNodeScriptLinkProps> = ({
           <EditorButton
             density="compact"
             disabled={busy}
-            sx={BUTTON_SX}
+            className="nt-code-node-script-link-btn"
             onClick={() => setSaveOpen(true)}
           >
             {t("i18n-next64.codeNodeScriptLink.addToMyNodes")}
@@ -131,7 +127,7 @@ const CodeNodeScriptLinkInner: React.FC<CodeNodeScriptLinkProps> = ({
           <EditorButton
             density="compact"
             disabled={busy}
-            sx={BUTTON_SX}
+            className="nt-code-node-script-link-btn"
             onClick={detach}
           >
             {t("i18n-next64.codeNodeScriptLink.detach")}
@@ -166,7 +162,7 @@ const CodeNodeScriptLinkInner: React.FC<CodeNodeScriptLinkProps> = ({
       <EditorButton
         density="compact"
         disabled={busy}
-        sx={BUTTON_SX}
+        className="nt-code-node-script-link-btn"
         tooltip={t("i18n-next64.codeNodeScriptLink.extractTooltip")}
         onClick={() =>
           void guard(t("i18n-next64.codeNodeScriptLink.extractErrorAction"), () => extractToScript(newScriptName))
@@ -177,7 +173,7 @@ const CodeNodeScriptLinkInner: React.FC<CodeNodeScriptLinkProps> = ({
       <EditorButton
         density="compact"
         disabled={busy}
-        sx={BUTTON_SX}
+        className="nt-code-node-script-link-btn"
         onClick={() => setSaveOpen(true)}
       >
         {t("i18n-next64.codeNodeScriptLink.saveToMyNodes")}

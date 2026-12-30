@@ -44,11 +44,18 @@
     min-width: 0;
     position: relative;
   }
+  .nt-web-animation-graph-panel-aacd1f-sx-9 .animation-transition-live .react-flow__edge-path {
+    stroke: var(--nt-color-success);
+  }
 
   .nt-web-animation-graph-panel-aacd1f-sx-10 {
     flex-shrink: 0;
     border-left: 1px solid;
     border-color: var(--nt-color-divider);
     padding: var(--nt-space-sm);
+  }
+
+  .nt-animation-graph-side-column {
+    width: 260px;
   }
 }

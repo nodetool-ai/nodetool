@@ -6,7 +6,6 @@
 
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { StageSlotContext } from "@nodetool-ai/canvas-stage";
-import { useTheme } from "@mui/material/styles";
 import { CropOriginalIcon as AspectRatioIcon, AutoAwesomeIcon, CheckCircleOutlineIcon, BlockIcon, BrushIcon, CompareIcon, DeleteOutlineIcon, DisplaySettingsIcon, EditOutlinedIcon, ImageOutlinedIcon, MergeTypeIcon, MovieOutlinedIcon, OpenInNewIcon, SelectAllIcon, ShuffleIcon, StopRoundedIcon, VideoLibraryOutlinedIcon as VideoLibraryIcon, ArrowUpwardIcon, ForumOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
@@ -70,7 +69,7 @@ import {
   type SvgItem
 } from "./types";
 import { EditorButton } from "../editor_ui";
-import { Box, Divider, FlexColumn, FlexRow, FloatingToolbar, ResponsiveImage, SPACING, Text, ToolbarIconButton, getSpacingPx } from "../ui_primitives";
+import { Box, Divider, FlexColumn, FlexRow, FloatingToolbar, ResponsiveImage, SPACING, Text, ToolbarIconButton } from "../ui_primitives";
 import { asResolvedMediaUrl } from "../../utils/resolveMediaUri";
 import { assetLocator } from "../../utils/mediaRef";
 import type { ImageModel } from "../../stores/ApiTypes";
@@ -475,7 +474,8 @@ const ActiveSelectionBar = ({
       {canSeedIllustrate && <CanvasImageModelSeeder hasVisualInputs={false} />}
       <Box
         data-stage-interactive="drag select wheel keys"
-        sx={{ transform: `translate(${Math.round(barLeft)}px, ${Math.round(barTop)}px) translate(-50%, -100%)` }} className="nt-web-canvas-selection-ui-7ab27a-sx-1"
+        style={{ transform: `translate(${Math.round(barLeft)}px, ${Math.round(barTop)}px) translate(-50%, -100%)` }}
+        className="nt-web-canvas-selection-ui-7ab27a-sx-1"
       >
       <FloatingToolbar aria-label="Selection actions">
         <ToolbarIconButton
@@ -811,7 +811,6 @@ const ReasonField = ({
   item: ImageItem | SvgItem;
 }): React.ReactElement => {
   const store = useCreativeCanvasStoreApi();
-  const theme = useTheme();
   const [draft, setDraft] = useState(item.reason ?? "");
   useEffect(() => setDraft(item.reason ?? ""), [item.reason]);
   const commit = (): void => {
@@ -834,7 +833,7 @@ const ReasonField = ({
           (event.target as HTMLInputElement).blur();
         }
       }}
-      sx={{ border: `1px solid ${theme.vars.palette.divider}`, bgcolor: theme.vars.palette.background.paper, color: theme.vars.palette.text.primary }} className="nt-web-canvas-selection-ui-7ab27a-sx-2"
+      className="nt-web-canvas-selection-ui-7ab27a-sx-2"
     />
   );
 };
@@ -850,7 +849,6 @@ const InputChip = ({
   role: ReferenceRole;
   onCycle: () => void;
 }): React.ReactElement => {
-  const theme = useTheme();
   // The same number as on the canvas, so both name one picture one way.
   const tag = useCreativeCanvas((state) => state.tags[item.id]);
   const url = useMediaUrl(item.type === "image" ? item.mediaKey : undefined);
@@ -870,7 +868,8 @@ const InputChip = ({
     <FlexColumn className="nt-web-canvas-selection-ui-7ab27a-sx-3">
       <Box
         title={shotInfo?.label}
-        sx={{ bgcolor: theme.vars.palette.background.default, p: hasVisualFill ? 0 : SPACING.xs, pt: hasVisualFill ? 0 : SPACING.xl }} className="nt-web-canvas-selection-ui-7ab27a-sx-4"
+        data-visual-fill={hasVisualFill ? "true" : undefined}
+        className="nt-web-canvas-selection-ui-7ab27a-sx-4"
       >
         {url ? (
           <ResponsiveImage src={asResolvedMediaUrl(url) ?? ""} alt="" fit="cover" className="nt-web-canvas-selection-ui-7ab27a-sx-5" />
@@ -899,9 +898,7 @@ const InputChip = ({
                     : ""}
           </Text>
         )}
-        <Box
-          sx={{ bgcolor: theme.vars.palette.background.default }} className="nt-web-canvas-selection-ui-7ab27a-sx-6"
-        >
+        <Box className="nt-web-canvas-selection-ui-7ab27a-sx-6">
           <Text size="smaller" weight={600}>
             {tag}
           </Text>
@@ -912,7 +909,7 @@ const InputChip = ({
         type="button"
         onClick={onCycle}
         title="Click to change what this input contributes"
-        sx={{ border: `1px solid ${theme.vars.palette.divider}`, color: theme.vars.palette.primary.main }} className="nt-web-canvas-selection-ui-7ab27a-sx-7"
+        className="nt-web-canvas-selection-ui-7ab27a-sx-7"
       >
         {role}
       </Box>
@@ -928,7 +925,6 @@ interface ComposerProps {
 
 const ComposerBody = ({ prefill, onClose, selection }: ComposerProps & { selection: CanvasItem[] }): React.ReactElement => {
   const store = useCreativeCanvasStoreApi();
-  const theme = useTheme();
   const [prompt, setPrompt] = useState(prefill?.prompt ?? "");
   const [count, setCount] = useState(prefill?.count ?? 3);
   const [roles, setRoles] = useState<ReferenceRole[]>(() =>
@@ -993,7 +989,7 @@ const ComposerBody = ({ prefill, onClose, selection }: ComposerProps & { selecti
   return (
     <FlexColumn
       data-stage-interactive="drag select wheel keys"
-      sx={{ bgcolor: theme.vars.palette.background.paper, border: `1px solid ${theme.vars.palette.divider}`, boxShadow: theme.shadows[8] }} className="nt-web-canvas-selection-ui-7ab27a-sx-8"
+      className="nt-web-canvas-selection-ui-7ab27a-sx-8"
       onKeyDown={(event: React.KeyboardEvent) => event.stopPropagation()}
     >
       {thread.length > 0 && (
@@ -1048,7 +1044,7 @@ const ComposerBody = ({ prefill, onClose, selection }: ComposerProps & { selecti
             onClose();
           }
         }}
-        sx={{ color: theme.vars.palette.text.primary }} className="nt-web-canvas-selection-ui-7ab27a-sx-9"
+        className="nt-web-canvas-selection-ui-7ab27a-sx-9"
       />
       <FlexRow align="center" gap={SPACING.xs} wrap>
         <ModelChip
@@ -1092,7 +1088,7 @@ const ComposerBody = ({ prefill, onClose, selection }: ComposerProps & { selecti
               aria-label={`${n} still${n > 1 ? "s" : ""}`}
               aria-pressed={n === count}
               onClick={() => setCount(n)}
-              sx={{ border: `1px solid ${n === count ? theme.vars.palette.primary.main : theme.vars.palette.divider}`, bgcolor: n === count ? `rgb(${theme.vars.palette.primary.mainChannel} / 0.16)` : "transparent", color: theme.vars.palette.text.primary, "&:hover": { borderColor: theme.vars.palette.primary.main } }} className="nt-web-canvas-selection-ui-7ab27a-sx-10"
+              className="nt-web-canvas-selection-ui-7ab27a-sx-10"
             >
               {n}
             </Box>
@@ -1181,7 +1177,8 @@ const AnchoredComposer = ({
     <Box
       ref={ref}
       data-stage-interactive="drag select wheel keys"
-      sx={{ opacity: at ? 1 : 0 }} className="nt-web-canvas-selection-ui-7ab27a-sx-12"
+      data-ready={at ? "true" : undefined}
+      className="nt-web-canvas-selection-ui-7ab27a-sx-12"
       style={{ transform: at ? `translate(${Math.round(at.x)}px, ${Math.round(at.y)}px)` : undefined }}
     >
       {children}
@@ -1221,11 +1218,8 @@ export const PromptComposer = memo(({ prefill, onClose, slot }: ComposerProps): 
 });
 PromptComposer.displayName = "PromptComposer";
 
-const BOTTOM_EDGE = getSpacingPx(SPACING.xl);
-
 /** Compact floating bottom composer bar anchored at bottom-center. */
 export const CanvasBottomComposer = memo((): React.ReactElement | null => {
-  const theme = useTheme();
   const store = useCreativeCanvasStoreApi();
   const composerOpen = useCreativeCanvas((state) => state.composerOpen);
   const agentOpen = useCreativeCanvas((state) => state.agentOpen);
@@ -1267,7 +1261,7 @@ export const CanvasBottomComposer = memo((): React.ReactElement | null => {
   return (
     <FlexColumn
       data-stage-interactive="drag select wheel keys"
-      sx={{ bottom: BOTTOM_EDGE }} className="nt-web-canvas-selection-ui-7ab27a-sx-14"
+      className="nt-web-canvas-selection-ui-7ab27a-sx-14"
       onKeyDown={(event: React.KeyboardEvent) => event.stopPropagation()}
       onFocus={() => store.getState().setComposerFocused(true)}
       onBlur={(event: React.FocusEvent) => {
@@ -1278,9 +1272,7 @@ export const CanvasBottomComposer = memo((): React.ReactElement | null => {
     >
       <CanvasAgentAlerts />
       {/* One surface: the agent's status line above the input it answers to. */}
-      <FlexColumn
-        sx={{ bgcolor: theme.vars.palette.background.paper, border: `1px solid ${theme.vars.palette.divider}`, boxShadow: theme.shadows[8] }} className="nt-web-canvas-selection-ui-7ab27a-sx-15"
-      >
+      <FlexColumn className="nt-web-canvas-selection-ui-7ab27a-sx-15">
       <CanvasAgentStatus />
       {!composerOpen && (focused || draft.trim() !== "") && (
         <Box className="nt-web-canvas-selection-ui-7ab27a-sx-16">
@@ -1291,9 +1283,7 @@ export const CanvasBottomComposer = memo((): React.ReactElement | null => {
         className="nt-web-canvas-selection-ui-7ab27a-sx-17"
       >
         {selectionCount > 0 && (
-          <Box
-            sx={{ bgcolor: `rgb(${theme.vars.palette.primary.mainChannel} / 0.16)`, color: theme.vars.palette.primary.main }} className="nt-web-canvas-selection-ui-7ab27a-sx-18"
-          >
+          <Box className="nt-web-canvas-selection-ui-7ab27a-sx-18">
             <Text size="smaller" weight={500} color="inherit">
               {`${selectionCount} selected`}
             </Text>
@@ -1317,7 +1307,7 @@ export const CanvasBottomComposer = memo((): React.ReactElement | null => {
               (event.target as HTMLInputElement).blur();
             }
           }}
-          sx={{ color: theme.vars.palette.text.primary }} className="nt-web-canvas-selection-ui-7ab27a-sx-19"
+          className="nt-web-canvas-selection-ui-7ab27a-sx-19"
         />
         {!hideModelPicker && (
           <FlexRow

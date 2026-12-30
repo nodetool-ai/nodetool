@@ -1,13 +1,11 @@
-import { memo, useState, type ReactNode } from "react";
+import { memo, useState, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { GameDocument3D, GameEntity3D } from "@nodetool-ai/protocol";
 import { DeleteOutlineIcon } from "@nodetool-ai/ui/icons";
 
-import { Box, Caption, Checkbox, CONTROL, FieldError, FlexColumn, FlexRow, InspectorValueInput, ScrollArea, SPACING, ToolbarIconButton, TruncatedText } from "../../../ui_primitives";
+import { Box, Caption, Checkbox, FieldError, FlexColumn, FlexRow, InspectorValueInput, ScrollArea, SPACING, ToolbarIconButton, TruncatedText } from "../../../ui_primitives";
 import { AddButton } from "../InspectorParts";
 import "./CollisionMatrixEditor.css";
-
-const ACTION_SX = { width: CONTROL.height.xs, height: CONTROL.height.xs, p: SPACING.none, flexShrink: 0 } as const;
 
 /** The most named collision layers a 3D document declares, one per filter bit. */
 export const MAX_COLLISION_LAYERS_3D = 16;
@@ -89,13 +87,13 @@ function CollisionMatrixEditor({ document, onDocument }: CollisionMatrixEditorPr
     {layers.map((layer, index) => <FlexRow key={`${index}:${layer}`} gap={SPACING.sm} align="center" className="nt-web-collision-matrix-editor-4bbd8e-sx-3">
       <Caption className="nt-web-collision-matrix-editor-4bbd8e-sx-4">{index + 1}</Caption>
       <InspectorValueInput grow ariaLabel={t("game.collision.accessibility.layerName", { index: index + 1 })} value={layer} onCommit={(raw) => rename(layer, raw)} />
-      <ToolbarIconButton icon={<DeleteOutlineIcon fontSize="small" />} tooltip={t("game.collision.actions.removeLayer", { name: layer })} sx={ACTION_SX}
+      <ToolbarIconButton icon={<DeleteOutlineIcon fontSize="small" />} tooltip={t("game.collision.actions.removeLayer", { name: layer })} className="nt-collision-matrix-action"
         onClick={() => onDocument(removeCollisionLayer3D(document, layer), t("game.collision.actions.removeLayerLabel"))} />
     </FlexRow>)}
     {renameError && <FieldError alert>{renameError}</FieldError>}
     <AddButton disabled={layers.length >= MAX_COLLISION_LAYERS_3D} onClick={addLayer}>{t("game.collision.actions.addLayerButton")}</AddButton>
     {layers.length > 0 && <ScrollArea direction="horizontal" thin>
-      <Box role="group" aria-label={t("game.collision.accessibility.matrix")} sx={{ gridTemplateColumns: `minmax(0, max-content) repeat(${layers.length}, max-content)` }} className="nt-web-collision-matrix-editor-4bbd8e-sx-5">{cells}</Box>
+      <Box role="group" aria-label={t("game.collision.accessibility.matrix")} style={{ "--nt-collision-layer-count": layers.length } as CSSProperties} className="nt-web-collision-matrix-editor-4bbd8e-sx-5">{cells}</Box>
     </ScrollArea>}
   </FlexColumn>;
 }

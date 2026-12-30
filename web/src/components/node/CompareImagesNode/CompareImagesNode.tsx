@@ -1,18 +1,13 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-
 import React, { memo, useMemo, useRef } from "react";
 import { Handle, NodeProps, Position } from "@xyflow/react";
-import { Box, CheckerDropzone, Z_INDEX, BORDER_RADIUS } from "../../ui_primitives";
+import { Box, CheckerDropzone } from "../../ui_primitives";
 import { CompareIcon } from "@nodetool-ai/ui/icons";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import isEqual from "../../../utils/isEqual";
 
 import { NodeData } from "../../../stores/NodeData";
 import { useNodeArtifacts } from "../../../hooks/nodes/useNodeExecState";
 import useMetadataStore from "../../../stores/MetadataStore";
-import { NodeHeader, NODE_HEADER_MIN_HEIGHT } from "../NodeHeader";
+import { NodeHeader } from "../NodeHeader";
 import { NodeOutputs } from "../NodeOutputs";
 import NodeResizeHandle from "../NodeResizeHandle";
 import NodeResizer from "../NodeResizer";
@@ -22,73 +17,7 @@ import HandleTooltip from "../../HandleTooltip";
 import { Slugify } from "../../../utils/TypeHandler";
 import { createImageUrl, ImageData } from "../../../utils/imageUtils";
 import { isObjectLike } from "../../../utils/typePredicates";
-
-const styles = (theme: Theme) =>
-  css({
-    "&.compare-images-node": {
-      display: "block",
-      overflow: "visible",
-      padding: 0,
-      width: "100%",
-      height: "100%",
-      minWidth: "300px",
-      maxWidth: "unset",
-      minHeight: "250px",
-      borderRadius: theme.rounded.node,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      backgroundColor: theme.vars.palette.c_node_bg,
-      position: "relative",
-      // The body padding of every other node; handles step back by it.
-      "--node-body-padding": "8px"
-    },
-    "&.compare-images-node.selected": {
-      borderColor: theme.vars.palette.grey[100]
-    },
-    ".compare-node-content": {
-      position: "absolute",
-      inset: "var(--node-body-padding)",
-      backgroundColor: "transparent",
-      overflow: "visible"
-    },
-    ".content": {
-      position: "absolute",
-      top: NODE_HEADER_MIN_HEIGHT + 4,
-      left: 0,
-      right: 0,
-      bottom: 0,
-      overflow: "hidden",
-      borderRadius: BORDER_RADIUS.sm
-    },
-    ".node-header": {
-      width: "100%",
-      flexShrink: 0,
-      margin: 0,
-      border: 0
-    },
-    // Resize handle - corner icon
-    ".node-resize-handle": {
-      position: "absolute",
-      right: 0,
-      bottom: 0,
-      zIndex: Z_INDEX.overlay
-    },
-    // Handle positioning - use fixed pixel values for consistent spacing
-    // Input rows start under the header on the 28px handle pitch, level
-    // with the outputs.
-    ".handle-popup": {
-      position: "absolute",
-      left: 0
-    },
-    ".handle-popup.image_a": {
-      top: NODE_HEADER_MIN_HEIGHT + 4
-    },
-    ".handle-popup.image_b": {
-      top: NODE_HEADER_MIN_HEIGHT + 4 + 28
-    },
-    ".output-handle-column.output-handle-column": {
-      top: NODE_HEADER_MIN_HEIGHT + 4
-    }
-  });
+import "./CompareImagesNode.css";
 
 const imageTypeMetadata = {
   type: "image",
@@ -111,8 +40,6 @@ interface CompareImagesNodeProps extends NodeProps {
 }
 
 const CompareImagesNode: React.FC<CompareImagesNodeProps> = (props) => {
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   const hasParent = props.parentId !== undefined;
   const nodeMetadata = useMetadataStore((state) =>
     state.getMetadata(props.type)
@@ -178,8 +105,7 @@ const CompareImagesNode: React.FC<CompareImagesNodeProps> = (props) => {
 
   return (
     <Box
-      css={cssStyles}
-      className={`compare-images-node nopan node-drag-handle ${
+      className={`nt-web-compare-images-node compare-images-node nopan node-drag-handle ${
         hasParent ? "hasParent" : ""
       }${props.selected ? " selected" : ""}`}
     >
@@ -229,7 +155,7 @@ const CompareImagesNode: React.FC<CompareImagesNodeProps> = (props) => {
           metadataTitle="Compare Images"
           selected={props.selected}
           iconType="image"
-          iconBaseColor={theme.vars.palette.primary.main}
+          iconBaseColor="var(--nt-color-primary)"
           workflowId={props.data.workflow_id}
         />
 

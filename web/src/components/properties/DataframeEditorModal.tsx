@@ -1,21 +1,16 @@
-/** @jsxImportSource @emotion/react */
-
 import ReactDOM from "react-dom";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { css } from "@emotion/react";
 import { CloseOutlinedIcon as CloseIcon, FullscreenIcon, FullscreenExitIcon, TableRowsIcon, SearchIcon } from "@nodetool-ai/ui/icons";
 
 import {
   Tooltip,
-  MOTION,
-  BORDER_RADIUS,
   SPACING,
-  Z_INDEX,
-  getSpacingPx,
   ResizeHandle,
-  shadowColor
+  NavButton,
+  NodeTextField,
+  CloseButton as CloseButtonPrimitive
 } from "../ui_primitives";
 import isEqual from "../../utils/isEqual";
 import { removeDataframeColumn } from "../../utils/csvDataframe";
@@ -23,14 +18,12 @@ import { TOOLBAR_WIDTH } from "../../config/constants";
 import Markdown from "react-markdown";
 
 import { useCombo } from "../../stores/KeyPressedStore";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { useFullscreenMode } from "../../hooks/editor/useFullscreenMode";
 import { useModalResize } from "../../hooks/editor/useModalResize";
 import { ColumnDef, DataframeRef } from "../../stores/ApiTypes";
 import DataTable from "../node/DataTable/DataTable";
 import ColumnsManager from "../node/ColumnsManager";
-import { NavButton, NodeTextField, CloseButton as CloseButtonPrimitive } from "../ui_primitives";
+import "./DataframeEditorModal.css";
 
 interface DataframeEditorModalProps {
   value: DataframeRef;
@@ -41,366 +34,6 @@ interface DataframeEditorModalProps {
   readOnly?: boolean;
 }
 
-const styles = (theme: Theme) =>
-  css({
-    ".modal-overlay": {
-      position: "fixed",
-      top: "72px",
-      // Beside the left rail and its 1px border.
-      left: `${TOOLBAR_WIDTH + 1}px`,
-      width: `calc(100vw - ${TOOLBAR_WIDTH + 1}px)`,
-      height: "fit-content",
-      padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.md)} 0 ${getSpacingPx(SPACING.md)}`,
-      backgroundColor: `rgba(${theme.vars.palette.background.defaultChannel} / 0.6)`,
-      backdropFilter: "blur(8px)",
-      zIndex: theme.zIndex.popover,
-      display: "flex",
-      justifyContent: "center",
-      alignItems: "flex-start",
-      transition: MOTION.all
-    },
-    ".modal-overlay.fullscreen": {
-      top: 0,
-      left: 0,
-      width: "100vw",
-      height: "100vh",
-      padding: 0,
-      backgroundColor: `rgba(${theme.vars.palette.background.defaultChannel} / 0.8)`
-    },
-    ".modal-content": {
-      background: `linear-gradient(135deg, 
-        rgba(${theme.vars.palette.background.paperChannel} / 0.95), 
-        rgba(${theme.vars.palette.background.defaultChannel} / 0.98))`,
-      backdropFilter: "blur(24px) saturate(180%)",
-      WebkitBackdropFilter: "blur(24px) saturate(180%)",
-      color: theme.vars.palette.text.primary,
-      fontSize: "var(--fontSizeBig)",
-      width: "92%",
-      maxWidth: "2400px",
-      height: "100%",
-      margin: "auto",
-      display: "flex",
-      flexDirection: "column",
-      position: "relative",
-      border: `1px solid rgba(${theme.vars.palette.common.whiteChannel} / 0.08)`,
-      borderRadius: theme.vars.rounded.dialog,
-      boxShadow: `0 40px 80px -20px ${shadowColor(theme, 0.6)}, 0 0 0 1px ${theme.vars.palette.c_overlay} inset`,
-      overflow: "hidden",
-      transition: MOTION.all
-    },
-    ".modal-content.fullscreen": {
-      width: "100%",
-      maxWidth: "100%",
-      height: "100%",
-      borderRadius: 0,
-      border: "none",
-      background: theme.vars.palette.background.default
-    },
-    ".modal-header": {
-      display: "flex",
-      justifyContent: "space-between",
-      alignItems: "center",
-      padding: `${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.xxl)}`,
-      minHeight: "4em",
-      background: `linear-gradient(90deg, 
-        rgba(${theme.vars.palette.background.defaultChannel} / 0.4) 0%, 
-        transparent 100%)`,
-      borderBottom: `1px solid rgba(${theme.vars.palette.common.whiteChannel} / 0.05)`,
-      zIndex: Z_INDEX.raised,
-      h4: {
-        cursor: "default",
-        fontWeight: 600,
-        margin: "0",
-        fontSize: "var(--fontSizeBig)",
-        letterSpacing: "-0.01em",
-        color: theme.vars.palette.text.primary,
-        background: `linear-gradient(to right, ${theme.vars.palette.text.primary}, ${theme.vars.palette.grey[400]})`,
-        WebkitBackgroundClip: "text",
-        WebkitTextFillColor: "transparent",
-        filter: `drop-shadow(0 2px 4px ${shadowColor(theme, 0.3)})`
-      }
-    },
-    ".title-and-description": {
-      flex: 1,
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "flex-start",
-      gap: getSpacingPx(SPACING.xs),
-      overflow: "hidden"
-    },
-    ".description": {
-      fontSize: "var(--fontSizeNormal)",
-      color: theme.vars.palette.grey[400],
-      lineHeight: 1.4,
-      maxWidth: "600px",
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap"
-    },
-    ".toolbar-group": {
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.md),
-      backgroundColor: `rgba(${theme.vars.palette.background.paperChannel} / 0.4)`,
-      padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.md)}`,
-      borderRadius: BORDER_RADIUS.lg,
-      border: `1px solid rgba(${theme.vars.palette.common.whiteChannel} / 0.04)`,
-      "& + .toolbar-group": {
-        marginLeft: getSpacingPx(SPACING.md)
-      }
-    },
-    ".actions": {
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.md)
-    },
-    ".button": {
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      width: "32px",
-      height: "32px",
-      minWidth: "32px",
-      padding: 0,
-      border: "none",
-      borderRadius: BORDER_RADIUS.lg,
-      backgroundColor: "transparent",
-      color: theme.vars.palette.grey[300],
-      cursor: "pointer",
-      transition: MOTION.all,
-      "&:hover": {
-        backgroundColor: `rgba(${theme.vars.palette.common.whiteChannel} / 0.1)`,
-        color: theme.vars.palette.common.white,
-        transform: "scale(1.05)"
-      },
-      "&:active": {
-        transform: "scale(0.95)"
-      },
-      "& svg": {
-        width: "18px",
-        height: "18px",
-        "--nt-icon-size": "18px"
-      }
-    },
-    ".button-close": {
-      "&:hover": {
-        backgroundColor: `rgba(${theme.vars.palette.error.mainChannel} / 0.2)`,
-        color: theme.vars.palette.error.light
-      }
-    },
-    ".modal-body": {
-      display: "flex",
-      flexDirection: "column",
-      flex: 1,
-      overflow: "hidden",
-      padding: `${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.xxl)}`
-    },
-    ".editor-content": {
-      display: "flex",
-      flexDirection: "row",
-      flex: 1,
-      overflow: "hidden",
-      gap: getSpacingPx(SPACING.xxl)
-    },
-    ".columns-section": {
-      flexShrink: 0,
-      width: "320px",
-      minWidth: "280px",
-      maxWidth: "400px",
-      overflow: "auto",
-      paddingRight: getSpacingPx(SPACING.xl),
-      borderRight: `1px solid rgba(${theme.vars.palette.common.whiteChannel} / 0.06)`,
-      // Override ColumnsManager styles for modal context
-      "& .MuiGrid-root": {
-        display: "flex",
-        flexDirection: "column",
-        gap: getSpacingPx(SPACING.xs)
-      },
-      "& .labels": {
-        display: "flex",
-        flexDirection: "row",
-        gap: getSpacingPx(SPACING.md),
-        marginBottom: getSpacingPx(SPACING.xs),
-        paddingLeft: getSpacingPx(SPACING.xs)
-      },
-      "& .label-name": {
-        width: "auto",
-        minWidth: "120px",
-        flexGrow: 1,
-        fontSize: "var(--fontSizeSmall)",
-        color: theme.vars.palette.grey[400]
-      },
-      "& .label-datatype": {
-        width: "auto",
-        minWidth: "80px",
-        flexGrow: 0,
-        fontSize: "var(--fontSizeSmall)",
-        color: theme.vars.palette.grey[400]
-      },
-      "& .column": {
-        gap: getSpacingPx(SPACING.md),
-        marginBottom: getSpacingPx(SPACING.micro)
-      },
-      "& .item-name": {
-        width: "auto",
-        minWidth: "120px",
-        flexGrow: 1
-      },
-      "& .item-name .textfield": {
-        height: "2.25em"
-      },
-      "& .item-name .textfield input": {
-        fontSize: "var(--fontSizeNormal)",
-        padding: `${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.md)}`
-      },
-      "& .item-datatype": {
-        width: "auto",
-        minWidth: "80px",
-        flexGrow: 0
-      },
-      "& .item-datatype .select": {
-        minWidth: "75px"
-      },
-      "& .item-datatype .select .MuiSelect-select": {
-        fontSize: "var(--fontSizeNormal)",
-        padding: `${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.md)}`,
-        height: "auto",
-        minHeight: "1.5em"
-      },
-      "& .delete-button": {
-        padding: getSpacingPx(SPACING.xs),
-        "& svg": {
-          fontSize: "var(--fontSizeNormal)",
-          "--nt-icon-size": "var(--fontSizeNormal)"
-        }
-      }
-    },
-    ".table-section": {
-      flex: 1,
-      overflow: "hidden",
-      minHeight: "200px",
-      display: "flex",
-      flexDirection: "column",
-      "& .datatable": {
-        flex: 1,
-        height: "100%"
-      },
-      "& .tabulator": {
-        height: "100% !important"
-      },
-      // Bigger action buttons in modal
-      "& .table-actions": {
-        gap: getSpacingPx(SPACING.xs),
-        height: "2.5em",
-        marginBottom: getSpacingPx(SPACING.md)
-      },
-      "& .table-actions button": {
-        padding: getSpacingPx(SPACING.sm),
-        width: "1.5em",
-        height: "1.5em"
-      },
-      "& .table-actions button svg": {
-        fontSize: "var(--fontSizeNormal)",
-        "--nt-icon-size": "var(--fontSizeNormal)"
-      },
-      // Softer row contrast - less difference between odd/even
-      "& .tabulator-row": {
-        backgroundColor: theme.vars.palette.background.paper
-      },
-      "& .tabulator-row-even": {
-        backgroundColor: theme.vars.palette.background.paper
-      },
-      "& .tabulator-row:hover": {
-        backgroundColor: theme.vars.palette.action.hover
-      }
-    },
-    ".search-bar": {
-      display: "flex",
-      alignItems: "center",
-      marginBottom: getSpacingPx(SPACING.lg),
-      "& .MuiTextField-root": {
-        maxWidth: "300px"
-      },
-      "& .MuiInputBase-root": {
-        height: "2.25em",
-        fontSize: "var(--fontSizeNormal)",
-        backgroundColor: `rgba(${theme.vars.palette.background.paperChannel} / 0.5)`,
-        borderRadius: BORDER_RADIUS.md
-      },
-      "& .MuiInputBase-input": {
-        padding: `${getSpacingPx(SPACING.sm)} ${getSpacingPx(SPACING.md)}`
-      },
-      "& .MuiInputAdornment-root": {
-        marginRight: getSpacingPx(SPACING.xs)
-      },
-      "& svg": {
-        fontSize: "var(--fontSizeNormal)",
-        "--nt-icon-size": "var(--fontSizeNormal)",
-        color: theme.vars.palette.grey[500]
-      }
-    },
-    ".add-column-group": {
-      display: "flex",
-      marginBottom: getSpacingPx(SPACING.lg)
-    },
-    ".add-column-group button": {
-      fontSize: "var(--fontSizeNormal)",
-      fontFamily: theme.fontFamily2,
-      fontWeight: 500,
-      wordSpacing: "-0.1em",
-      backgroundColor: theme.vars.palette.action.selected,
-      border: 0,
-      color: theme.vars.palette.grey[100] + " !important",
-      display: "flex",
-      alignItems: "center",
-      margin: 0,
-      gap: getSpacingPx(SPACING.sm),
-      padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.lg)}`,
-      borderRadius: BORDER_RADIUS.md,
-      transition: MOTION.all,
-      "&:hover": {
-        backgroundColor: theme.vars.palette.grey[600],
-        color: theme.vars.palette.grey[0] + " !important"
-      }
-    },
-    ".add-column-group button svg": {
-      fontSize: "var(--fontSizeNormal)",
-      "--nt-icon-size": "var(--fontSizeNormal)",
-      marginRight: getSpacingPx(SPACING.sm)
-    },
-    "@media (max-width: 1200px)": {
-      ".modal-content": {
-        width: "96%"
-      }
-    },
-    "@media (max-width: 900px)": {
-      ".title-and-description": {
-        gap: getSpacingPx(SPACING.xs)
-      },
-      ".description": {
-        display: "block",
-        fontSize: "var(--fontSizeSmall)"
-      },
-      ".button": {
-        minWidth: "36px",
-        minHeight: "36px"
-      },
-      ".editor-content": {
-        flexDirection: "column",
-        gap: getSpacingPx(SPACING.xl)
-      },
-      ".columns-section": {
-        width: "100%",
-        maxWidth: "none",
-        borderRight: "none",
-        borderBottom: `1px solid ${theme.vars.palette.c_overlay}`,
-        paddingRight: 0,
-        paddingBottom: getSpacingPx(SPACING.xl),
-        overflow: "visible"
-      }
-    }
-  });
-
 const DataframeEditorModal = ({
   value,
   onChange,
@@ -410,8 +43,6 @@ const DataframeEditorModal = ({
   readOnly = false
 }: DataframeEditorModalProps) => {
   const { t } = useTranslation("translation", { keyPrefix: "i18n-next40" });
-  const theme = useTheme();
-  const modalStyles = useMemo(() => styles(theme), [theme]);
   const modalOverlayRef = useRef<HTMLDivElement>(null);
 
   const { isFullscreen, toggleFullscreen } = useFullscreenMode({
@@ -509,7 +140,14 @@ const DataframeEditorModal = ({
   }, []);
 
   const content = (
-    <div className="dataframe-editor-modal" css={modalStyles}>
+    <div
+      className="dataframe-editor-modal"
+      style={
+        {
+          "--nt-toolbar-offset": `${TOOLBAR_WIDTH + 1}px`
+        } as React.CSSProperties
+      }
+    >
       <div
         className={`modal-overlay ${isFullscreen ? "fullscreen" : ""}`}
         role="presentation"

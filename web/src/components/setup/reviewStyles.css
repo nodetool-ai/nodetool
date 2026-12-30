@@ -1,0 +1,51 @@
+@layer nt.editors {
+  .nt-setup-review-block {
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-sm);
+    padding: var(--nt-space-lg);
+    background-color: var(--nt-color-bg);
+    transition: border-color var(--nt-motion-fast) ease;
+  }
+
+  .nt-setup-review-block:hover {
+    border-color: var(--nt-color-text-disabled);
+  }
+
+  .nt-setup-review-scene {
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-md);
+    background-color: var(--nt-color-surface);
+    overflow: hidden;
+  }
+
+  .nt-setup-review-scene-rail {
+    flex: 1 1 100%;
+    min-width: 0;
+    border-bottom: 1px solid var(--nt-color-divider);
+    border-right: none;
+  }
+
+  .nt-setup-review-scene-rail-content {
+    padding: var(--nt-space-lg);
+    position: static;
+    top: 0;
+  }
+
+  @media (min-width: 900px) {
+    .nt-setup-review-scene-rail {
+      flex: 0 0 300px;
+      border-bottom: none;
+      border-right: 1px solid var(--nt-color-divider);
+    }
+
+    .nt-setup-review-scene-rail-content {
+      position: sticky;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-setup-review-block {
+      transition: none;
+    }
+  }
+}

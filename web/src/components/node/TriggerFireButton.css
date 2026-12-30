@@ -1,0 +1,6 @@
+@layer nt.editors {
+  .nt-web-trigger-fire-button-row {
+    padding-top: var(--nt-space-xs);
+    padding-bottom: var(--nt-space-xs);
+  }
+}

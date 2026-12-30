@@ -1,13 +1,8 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import { memo, useCallback, useState, useMemo, useRef, ChangeEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { PropertyProps } from "../node/PropertyInput";
 import PropertyLabel from "../node/PropertyLabel";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { listDropzoneStyles } from "./shared/listDropzoneStyles";
-import { Tooltip, Text, CloseButton, MOTION, SPACING, BORDER_RADIUS, getSpacingPx, ICON_SIZE } from "../ui_primitives";
+import { Tooltip, Text, CloseButton } from "../ui_primitives";
 import { AudioFileIcon } from "@nodetool-ai/ui/icons";
 import isEqual from "../../utils/isEqual";
 import { useAssetUpload } from "../../serverState/useAssetUpload";
@@ -23,91 +18,14 @@ import {
 import { useAssetGridStore } from "../../stores/AssetGridStore";
 import { mediaRefFromAsset } from "../../utils/mediaRef";
 import { ListAudioThumb } from "./PropertyListThumb";
+import "./shared/listDropzone.css";
+import "./AudioListProperty.css";
 
 interface AudioItem {
   uri: string;
   type: string;
   asset_id?: string;
 }
-
-const styles = (theme: Theme) =>
-  css({
-    ".audio-list-property": {
-      width: "100%",
-      marginBottom: getSpacingPx(SPACING.md)
-    },
-    ".property-label": {
-      marginBottom: theme.spacing(SPACING.sm)
-    },
-    ".audio-grid": {
-      display: "flex",
-      flexDirection: "column",
-      gap: getSpacingPx(SPACING.md),
-      marginTop: getSpacingPx(SPACING.md)
-    },
-    ".audio-item": {
-      position: "relative",
-      width: "100%",
-      backgroundColor: `rgba(0, 0, 0, 0.2)`,
-      borderRadius: BORDER_RADIUS.md,
-      overflow: "hidden",
-      border: `1px solid ${theme.vars.palette.divider}`,
-      transition: MOTION.all,
-      padding: getSpacingPx(SPACING.md),
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.md),
-      "&:hover": {
-        borderColor: theme.vars.palette.grey[500],
-        ".remove-button": {
-          opacity: 1
-        }
-      }
-    },
-    ".audio-icon": {
-      color: theme.vars.palette.grey[400],
-      fontSize: "var(--fontSizeBig)",
-      "--nt-icon-size": "var(--fontSizeBig)"
-    },
-    ".audio-content": {
-      flex: 1,
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.md),
-      minWidth: 0
-    },
-    ".audio-content audio": {
-      width: "100%",
-      height: "32px"
-    },
-    ".audio-filename": {
-      fontSize: "var(--fontSizeSmaller)",
-      color: theme.vars.palette.grey[400],
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap",
-      maxWidth: "150px"
-    },
-    ".remove-button": {
-      opacity: 0,
-      transition: `opacity ${MOTION.normal}`,
-      backgroundColor: `rgba(0, 0, 0, 0.7)`,
-      color: theme.vars.palette.grey[100],
-      padding: getSpacingPx(SPACING.micro),
-      width: "20px",
-      height: "20px",
-      flexShrink: 0,
-      "&:hover": {
-        backgroundColor: theme.vars.palette.error.main,
-        color: theme.vars.palette.common.white
-      }
-    },
-    ".remove-button .MuiSvgIcon-root, .remove-button .nt-icon": {
-      fontSize: ICON_SIZE.sm,
-      "--nt-icon-size": `${ICON_SIZE.sm}px`
-    },
-    ...listDropzoneStyles(theme)
-  });
 
 // Helper to flatten potentially nested arrays of items (handles constants + lists)
 const flattenAudioItems = (items: unknown): AudioItem[] => {
@@ -134,7 +52,6 @@ const flattenAudioItems = (items: unknown): AudioItem[] => {
 
 const AudioListProperty = (props: PropertyProps<AudioItem[] | null>) => {
   const { t } = useTranslation("translation", { keyPrefix: "i18n-next47" });
-  const theme = useTheme();
   const id = `audio-list-${props.property.name}-${props.propertyIndex}`;
   const { uploadAsset } = useAssetUpload();
 
@@ -343,7 +260,7 @@ const AudioListProperty = (props: PropertyProps<AudioItem[] | null>) => {
   }, [handleNativeFilePicker, handleBrowserFilePicker]);
 
   return (
-    <div className="audio-list-property" css={styles(theme)}>
+    <div className="audio-list-property">
       {/* Hidden file input for browser fallback */}
       <input
         ref={fileInputRef}

@@ -24,7 +24,6 @@ import GenerationSummary, {
 } from "../GenerationSummary";
 import { PlanReview } from "../PlanReview";
 import type { PlanReviewGroup, PlanReviewSection } from "../PlanReview";
-import { REVIEW_CONTENT_WIDTH } from "../reviewStyles";
 import ErrorBanner from "../../support/ErrorBanner";
 import type { AppSpec } from "../../../utils/applicationBuild";
 import {
@@ -209,7 +208,7 @@ const ReviewStepInternal: React.FC<AppReviewStepProps> = ({
           gap={GAP.tight}
           component="section"
           aria-label={t("appSetup.review.testsHeading")}
-          sx={{ maxWidth: REVIEW_CONTENT_WIDTH }}
+          className="nt-app-review-step-tests"
         >
           <Text size="normal" component="h3">
             {t("appSetup.review.testsHeading")}

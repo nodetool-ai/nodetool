@@ -1,0 +1,9 @@
+@layer nt.editors {
+  .nt-script-format-length-card {
+    width: 96px;
+  }
+
+  .nt-script-format-custom-field {
+    width: 200px;
+  }
+}

@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * CollectionBody — bespoke body for `nodetool.control.Collection`.
  *
@@ -14,21 +13,12 @@
 import React, { memo, useCallback, useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { shallow } from "zustand/shallow";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { CollectionsBookmarkRoundedIcon, CloseOutlinedIcon, ClearAllRoundedIcon } from "@nodetool-ai/ui/icons";
 
 import {
   FlexColumn,
   FlexRow,
-  ToolbarIconButton,
-  BORDER_RADIUS,
-  MOTION,
-  reducedMotion,
-  SPACING,
-  thinScrollbarStyles,
-  ICON_SIZE
+  ToolbarIconButton
 } from "../../ui_primitives";
 import { NodeOutputs } from "../../node/NodeOutputs";
 import NodeProgress from "../../node/NodeProgress";
@@ -51,123 +41,9 @@ import {
 } from "../../../utils/collectionItems";
 import { COLLECTION_NODE_TYPE } from "../../../constants/nodeTypes";
 import type { BespokeBodyProps } from "./bespokeRegistry";
+import "./CollectionBody.css";
 
 export { COLLECTION_NODE_TYPE };
-
-const styles = (theme: Theme) =>
-  css({
-    position: "relative",
-    minHeight: 0,
-    height: "100%",
-    width: "100%",
-    display: "flex",
-    flexDirection: "column",
-    gap: theme.spacing(SPACING.sm),
-    padding: theme.spacing(SPACING.md),
-
-    ".col-header": {
-      display: "flex",
-      alignItems: "center",
-      gap: theme.spacing(SPACING.sm),
-      color: theme.vars.palette.text.secondary,
-      fontSize: theme.fontSizeSmaller
-    },
-    ".col-header .spacer": { flex: 1 },
-    ".col-type": {
-      letterSpacing: "normal",
-      color: theme.vars.palette.primary.main
-    },
-    ".col-grid": {
-      flex: "1 1 auto",
-      minHeight: 0,
-      overflowY: "auto",
-      overflowX: "hidden",
-      display: "grid",
-      gridTemplateColumns: "repeat(auto-fill, minmax(64px, 1fr))",
-      gap: theme.spacing(SPACING.sm),
-      alignContent: "start",
-      borderRadius: BORDER_RADIUS.sm,
-      transition: MOTION.background,
-      ...reducedMotion({ transition: MOTION.none }),
-      ...thinScrollbarStyles(theme)
-    },
-    "&.drag-over .col-grid": {
-      outline: `2px dashed ${theme.vars.palette.primary.main}`,
-      outlineOffset: -2,
-      backgroundColor: theme.vars.palette.action.hover
-    },
-    ".col-tile": {
-      position: "relative",
-      aspectRatio: "1 / 1",
-      borderRadius: BORDER_RADIUS.sm,
-      overflow: "hidden",
-      backgroundColor: theme.vars.palette.background.default,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      "& img, & video": {
-        width: "100%",
-        height: "100%",
-        objectFit: "cover",
-        display: "block"
-      }
-    },
-    ".col-fallback": {
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.text.disabled,
-      textAlign: "center",
-      padding: theme.spacing(SPACING.xs),
-      wordBreak: "break-word"
-    },
-    ".col-index": {
-      position: "absolute",
-      top: 2,
-      left: 2,
-      minWidth: 16,
-      height: 16,
-      padding: `0 ${theme.spacing(SPACING.xs)}`,
-      borderRadius: BORDER_RADIUS.pill,
-      backgroundColor: theme.vars.palette.secondary.main,
-      color: theme.vars.palette.secondary.contrastText,
-      fontSize: theme.fontSizeSmaller,
-      display: "inline-flex",
-      alignItems: "center",
-      justifyContent: "center"
-    },
-    ".col-remove": {
-      position: "absolute",
-      top: 2,
-      right: 2,
-      opacity: 0,
-      transition: MOTION.opacity,
-      ...reducedMotion({ transition: MOTION.none })
-    },
-    ".col-tile:hover .col-remove, .col-tile:focus-within .col-remove": {
-      opacity: 1
-    },
-    // Touch devices have no hover; keep the remove button reachable.
-    "@media (pointer: coarse)": {
-      ".col-remove": { opacity: 1 }
-    },
-    ".col-empty": {
-      gridColumn: "1 / -1",
-      flex: 1,
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "center",
-      justifyContent: "center",
-      gap: theme.spacing(SPACING.sm),
-      textAlign: "center",
-      color: theme.vars.palette.text.disabled,
-      fontSize: theme.fontSizeSmaller,
-      padding: theme.spacing(SPACING.lg),
-      border: `1px dashed ${theme.vars.palette.divider}`,
-      borderRadius: BORDER_RADIUS.sm
-    }
-  });
 
 const Thumb: React.FC<{ item: CollectionItem }> = ({ item }) => {
   const resolvedUri = useResolvedMediaUri(item);
@@ -200,8 +76,6 @@ const CollectionBodyInner: React.FC<BespokeBodyProps> = ({
   isOutputNode
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const bodyStyles = useMemo(() => styles(theme), [theme]);
   const isRunning = status === "running";
 
   const storeRef = useNodeStoreRef();
@@ -311,7 +185,7 @@ const CollectionBodyInner: React.FC<BespokeBodyProps> = ({
   });
 
   return (
-    <div css={bodyStyles} className={`nodrag ${dropProps.className ?? ""}`}>
+    <div className={`nt-collection-body nodrag ${dropProps.className ?? ""}`}>
       <div className="col-header">
         <CollectionsBookmarkRoundedIcon
           size="xs"

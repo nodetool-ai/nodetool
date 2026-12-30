@@ -1,3 +1,5 @@
+import fs from "node:fs";
+import path from "node:path";
 import { createEvent, fireEvent, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ThemeProvider } from "@mui/material/styles";
@@ -55,11 +57,19 @@ describe("GameSceneTree", () => {
     const parentIndent = parseFloat(getComputedStyle(parent.parentElement!).paddingLeft);
     const childIndent = parseFloat(getComputedStyle(child.parentElement!).paddingLeft);
 
-    expect(parent).toHaveStyle({ fontSize: "var(--fontSizeSmall)" });
+    const treeCss = fs.readFileSync(
+      path.resolve(__dirname, "../panels/hierarchy/GameSceneTree.css"),
+      "utf8"
+    );
+    expect(parent).toHaveClass("nt-game-scene-tree-row-button");
+    expect(treeCss).toMatch(/\.nt-game-scene-tree-row-button\s*\{[^}]*font-size:\s*var\(--nt-font-size-label\);/);
     expect(parentIndent).toBeGreaterThan(groupIndent);
     expect(childIndent).toBeGreaterThan(parentIndent);
-    expect(parent.querySelector("svg")).toHaveStyle({ fontSize: "var(--fontSizeNormal)" });
-    expect(screen.getByRole("textbox", { name: "Search entities" })).toHaveStyle({ fontSize: "var(--fontSizeSmall)" });
+    expect(parent.querySelector("svg")).toHaveClass("nt-game-scene-tree-icon");
+    expect(treeCss).toMatch(/\.nt-game-scene-tree-icon\s*\{[^}]*--nt-icon-size:\s*var\(--nt-font-size-body\);/);
+    const searchInput = screen.getByRole("textbox", { name: "Search entities" });
+    expect(searchInput.closest(".nt-game-scene-tree-search")).toBeTruthy();
+    expect(treeCss).toMatch(/\.nt-game-scene-tree-search \.MuiInputBase-input\s*\{[^}]*font-size:\s*var\(--nt-font-size-label\);/);
   });
 
   it("selects a scene without collapsing it and marks the active scene", async () => {

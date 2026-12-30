@@ -1,6 +1,189 @@
 @layer nt.editors {
+  .nt-web-sketch-node.sketch-node {
+    display: block;
+    overflow: visible;
+    padding: 0;
+    width: 100%;
+    height: 100%;
+    min-width: 250px;
+    max-width: unset;
+    min-height: 200px;
+    border-radius: var(--nt-radius-node);
+    border: 1px solid var(--nt-color-divider);
+    background-color: var(--c_node_bg);
+    position: relative;
+    transition: border-color var(--nt-motion-fast) ease, box-shadow var(--nt-motion-fast) ease;
+    box-shadow: none;
+    --node-primary-color: var(--nt-color-success);
+    --node-body-padding: var(--nt-space-md);
+  }
+
+  .nt-web-sketch-node.sketch-node.sketch-node--selected {
+    border-color: color-mix(in srgb, var(--node-primary-color) 82%, white 18%);
+    box-shadow: var(--nt-shadow-sm);
+  }
+
+  .nt-web-sketch-node.sketch-node[data-focused="true"] {
+    border: 1px dashed var(--nt-color-warning);
+  }
+
+  .nt-web-sketch-node .sketch-node-content {
+    position: absolute;
+    inset: var(--node-body-padding);
+    background-color: transparent;
+    overflow: visible;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .nt-web-sketch-node .sketch-node-stack {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    overflow: visible;
+  }
+
+  .nt-web-sketch-node .node-header {
+    width: 100%;
+    margin: 0;
+    border: 0;
+  }
+
+  .nt-web-sketch-node .sketch-main {
+    position: relative;
+    flex: 1 1 auto;
+    margin-top: var(--nt-space-xs);
+    min-height: 0;
+    min-width: 0;
+    overflow: visible;
+    border-radius: var(--nt-radius-sm);
+    --sketch-handle-stack-gap: 10px;
+  }
+
+  .nt-web-sketch-node .sketch-input-handles {
+    position: absolute;
+    left: 0;
+    top: 0;
+    z-index: var(--nt-z-raised);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: var(--sketch-handle-stack-gap);
+  }
+
+  .nt-web-sketch-node .sketch-output-handles {
+    position: absolute;
+    right: 0;
+    top: 0;
+    z-index: var(--nt-z-raised);
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: var(--sketch-handle-stack-gap);
+  }
+
+  .nt-web-sketch-node .sketch-preview-wrap {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    cursor: pointer;
+  }
+
+  .nt-web-sketch-node .sketch-preview-wrap:hover .edit-overlay {
+    opacity: 1;
+  }
+
+  .nt-web-sketch-node .content {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+  }
+
+  .nt-web-sketch-node .content:hover .edit-overlay {
+    opacity: 1;
+  }
+
+  .nt-web-sketch-node .preview-image {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  .nt-web-sketch-node .edit-overlay {
+    position: absolute;
+    top: 0;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-xs);
+    align-items: center;
+    justify-content: center;
+    background-color: var(--nt-color-scrim);
+    opacity: 0;
+    transition: opacity var(--nt-motion-normal) ease;
+  }
+
+  .nt-web-sketch-node .edit-overlay-label {
+    font-size: var(--nt-font-size-caption);
+    font-weight: 500;
+    color: var(--nt-color-primary-contrast);
+    letter-spacing: 0.02em;
+  }
+
+  .nt-web-sketch-node .sketch-output-handles .output-handle-container {
+    position: relative;
+    top: auto;
+    right: auto;
+    bottom: auto;
+    left: auto;
+    width: auto;
+    height: 18px;
+    text-align: right;
+  }
+
+  .nt-web-sketch-node .sketch-input-handles .handle-tooltip-wrapper {
+    position: relative;
+    flex-shrink: 0;
+    width: 18px;
+    height: 18px;
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+  }
+
+  .nt-web-sketch-node .sketch-input-handles .react-flow__handle.react-flow__handle-left {
+    position: absolute;
+    left: calc(-6px - var(--node-body-padding));
+    top: 50%;
+    bottom: auto;
+    transform: translate(0, -50%);
+    transform-origin: center;
+  }
+
+  .nt-web-sketch-node .sketch-input-handles .react-flow__handle.react-flow__handle-left:hover {
+    transform: translate(0, -50%) scale(1.3);
+  }
+
   .nt-web-sketch-node-da25e0-sx-1 {
-    font-size: var(--nt-space-xxxl);
+    color: var(--nt-color-primary-contrast);
     --nt-icon-size: var(--nt-space-xxxl);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-sketch-node.sketch-node,
+    .nt-web-sketch-node .edit-overlay {
+      transition: none;
+    }
   }
 }

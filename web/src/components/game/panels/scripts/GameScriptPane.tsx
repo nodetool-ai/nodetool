@@ -28,8 +28,6 @@ interface GameScriptPaneProps {
   onClose: () => void;
 }
 
-const NOTICE_SX = { flexShrink: 0, mx: SPACING.md, my: SPACING.xs };
-
 export default function GameScriptPane({ dimension = "2d", entityId, entityName, behaviorIndex, behavior, error, onReplay, onAskAssistant, onRunTenSeconds,
   runningTenSeconds, runSummary, runEntityStats = [], onChange, onClose }: GameScriptPaneProps) {
   const { t } = useTranslation();
@@ -67,12 +65,12 @@ export default function GameScriptPane({ dimension = "2d", entityId, entityName,
         {onRunTenSeconds && <ToolbarDivider />}
         <ToolbarIconButton icon={<CloseIcon fontSize="small" />} tooltip={t("i18n-next26.game.close")} onClick={onClose} />
       </DockPanelHeader>
-      {conflict && <AlertBanner severity="warning" compact sx={NOTICE_SX} action={<FlexRow gap={SPACING.xs}>
+      {conflict && <AlertBanner severity="warning" compact className="nt-game-script-pane-notice" action={<FlexRow gap={SPACING.xs}>
         <EditorButton onClick={() => { sourceRef.current = behavior.source; setSource(behavior.source); setConflict(false); }}>{t("i18n-next26.game.useDraftVersion")}</EditorButton>
         <EditorButton onClick={() => { setConflict(false); onChange(sourceRef.current); }}>{t("i18n-next26.game.keepMyVersion")}</EditorButton>
       </FlexRow>}>{t("i18n-next26.game.scriptConflict")}</AlertBanner>}
       {/* The user's own script failed: no Report, it is not a NodeTool fault. */}
-      {error && <AlertBanner severity="error" compact sx={NOTICE_SX} action={<FlexRow gap={SPACING.xs}>
+      {error && <AlertBanner severity="error" compact className="nt-game-script-pane-notice" action={<FlexRow gap={SPACING.xs}>
         {onReplay && error.tick > 0 && <EditorButton onClick={onReplay}>{t("i18n-next26.game.replayToTick", { tick: error.tick - 1 })}</EditorButton>}
         {onAskAssistant && <EditorButton onClick={onAskAssistant}>{t("i18n-next26.game.askAssistant")}</EditorButton>}
       </FlexRow>}><Box component="span" className="nt-web-game-script-pane-53fa52-sx-3">{t("i18n-next101.game.script.tickError", { tick: error.tick, message: error.message })}</Box></AlertBanner>}

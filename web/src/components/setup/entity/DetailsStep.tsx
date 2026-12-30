@@ -86,13 +86,8 @@ export const DetailsStep = ({
   });
   return (
     <Box
-      sx={{ gridTemplateColumns:
-          onStartBlank === undefined
-            ? "1fr"
-            : {
-                xs: "1fr",
-                md: "minmax(0, 2fr) minmax(240px, 1fr)"
-              } }} className="nt-web-details-step-2d01b7-sx-1"
+      data-has-sidebar={onStartBlank !== undefined ? "true" : undefined}
+      className="nt-web-details-step-2d01b7-sx-1"
     >
       <FlexColumn gap={GAP.comfortable}>
         <FlexColumn gap={GAP.tight}>

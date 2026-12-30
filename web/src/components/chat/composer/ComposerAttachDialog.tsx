@@ -65,6 +65,9 @@ interface ComposerAttachDialogProps {
 
 /** Fixed so switching tabs never resizes the dialog. */
 const PANEL_HEIGHT = 360;
+const PANEL_HEIGHT_STYLE = {
+  "--nt-attach-panel-height": `${PANEL_HEIGHT}px`
+} as React.CSSProperties;
 
 type DocumentIndexEntry = documentSchemas.DocumentIndexEntry;
 type DocumentEntry = DocumentIndexEntry & {
@@ -114,7 +117,11 @@ const AssetsTab: React.FC<{
     );
   }
   return (
-    <ScrollArea sx={{ height: PANEL_HEIGHT }} onScroll={handleScroll}>
+    <ScrollArea
+      className="composer-attach-panel"
+      style={PANEL_HEIGHT_STYLE}
+      onScroll={handleScroll}
+    >
       <FlexRow wrap gap={SPACING.xs} role="listbox" aria-label={t("i18n-next18.chat.composer.attach.assetsTab")}>
         {displayedAssets.map((asset) => (
           <MentionAssetTile
@@ -190,7 +197,7 @@ const DocumentsTab: React.FC<{
     );
   }
   return (
-    <ScrollArea sx={{ height: PANEL_HEIGHT }}>
+    <ScrollArea className="composer-attach-panel" style={PANEL_HEIGHT_STYLE}>
           <FlexColumn gap={SPACING.xs} aria-label={t("i18n-next18.chat.composer.attach.documentsTab")}>
         {documents.map((entry) => {
           const name = entry.name || t("i18n-next18.chat.composer.attach.untitled");
@@ -210,7 +217,7 @@ const DocumentsTab: React.FC<{
                 <Box
                   component="span"
                   aria-hidden
-                  sx={{ color: TYPE_COLOR[entry.type] }}
+                  style={{ color: TYPE_COLOR[entry.type] }}
                 >
                   {TYPE_GLYPH[entry.type]}
                 </Box>
@@ -235,7 +242,7 @@ const UploadTab: React.FC<{ onUpload: (files: File[]) => void }> = ({
 }) => {
   const { t } = useTranslation();
   return (
-  <Box sx={{ height: PANEL_HEIGHT }}>
+  <Box className="composer-attach-panel" style={PANEL_HEIGHT_STYLE}>
     <CheckerDropzone message={t("i18n-next18.chat.composer.attach.dropFilesHere")} onDrop={onUpload}>
       <FlexColumn align="center" gap={SPACING.sm}>
         <Caption color="secondary">

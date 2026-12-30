@@ -1,4 +1,15 @@
 @layer nt.editors {
+  .create-mode-row {
+    min-height: var(--nt-control-height-md);
+    flex-wrap: nowrap;
+    row-gap: 0;
+  }
+
+  .create-mode-row[data-compact="true"] {
+    flex-wrap: wrap;
+    row-gap: var(--nt-space-xs);
+  }
+
   .nt-web-prompt-mode-switch-b8dce7-sx-1 {
     flex-shrink: 0;
     max-width: 100%;
@@ -12,12 +23,38 @@
     flex-shrink: 0;
     white-space: nowrap;
   }
+
+  .prompt-mode-switch-submodes {
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+    flex-basis: auto;
+  }
+  .prompt-mode-switch-submodes::-webkit-scrollbar {
+    display: none;
+  }
+  .prompt-mode-switch-submodes > * {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+  .prompt-mode-switch-submodes[data-compact="true"] {
+    flex-basis: 100%;
+  }
+
   @media (max-width: 599.95px) {
+    .create-mode-row {
+      flex-wrap: wrap;
+      row-gap: var(--nt-space-xs);
+    }
     .nt-web-prompt-mode-switch-b8dce7-sx-1 {
       flex-basis: 100%;
     }
     .nt-web-prompt-mode-switch-b8dce7-sx-1 > * {
       flex: 1 0 auto;
+    }
+    .prompt-mode-switch-submodes {
+      flex-basis: 100%;
     }
   }
 }

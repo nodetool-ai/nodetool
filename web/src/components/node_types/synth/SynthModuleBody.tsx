@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * SynthModuleBody — shared bespoke body for the modular-synthesis audio
  * nodes. Renders a Eurorack-style faceplate: input jacks on the left
@@ -9,11 +8,8 @@
 
 import React, { memo, useCallback, useEffect, useMemo, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
-import { SPACING, ToggleGroup, ToggleOption, BORDER_RADIUS, FONT_WEIGHT, EYEBROW } from "../../ui_primitives";
+import { ToggleGroup, ToggleOption } from "../../ui_primitives";
 import HandleColumn from "../../node/HandleColumn";
 import { NodeOutputs } from "../../node/NodeOutputs";
 import NodeProgress from "../../node/NodeProgress";
@@ -23,107 +19,14 @@ import type { NodeData } from "../../../stores/NodeData";
 import { useBespokePropertyWriter } from "../../../hooks/nodes/useBespokePropertyWriter";
 import { useWebsocketRunner } from "../../../stores/WorkflowRunner";
 import AdsrPreview from "./AdsrPreview";
-import SynthKnob, { synthKnobStyles } from "./SynthKnob";
+import SynthKnob from "./SynthKnob";
 import {
   SYNTH_MODULE_CONFIGS,
   type SynthAccent
 } from "./synthModules";
 import { AUDIO_EFFECT_CONFIGS } from "./audioEffectModules";
-import WaveformSelector, {
-  waveformSelectorStyles
-} from "./WaveformSelector";
-
-const styles = (theme: Theme) =>
-  css({
-    "&.synth-module-body": {
-      position: "relative",
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(SPACING.xs),
-      padding: theme.spacing(SPACING.xs),
-      minHeight: 0,
-      borderRadius: BORDER_RADIUS.sm
-    },
-    "& > .handle-column": {
-      top: theme.spacing(SPACING.xs),
-      bottom: theme.spacing(SPACING.xs),
-      left: 0
-    },
-    ".module-label": {
-      alignSelf: "center",
-      fontFamily: theme.fontFamily2,
-      fontSize: theme.fontSizeSmaller,
-      fontWeight: FONT_WEIGHT.semibold,
-      letterSpacing: "0.04em",
-      textTransform: "uppercase",
-      lineHeight: 1,
-      color: theme.vars.palette.text.secondary,
-      padding: `2px ${theme.spacing(SPACING.xs)}`,
-      borderRadius: BORDER_RADIUS.sm
-    },
-    ".adsr-preview": {
-      padding: `0 ${theme.spacing(SPACING.micro)}`
-    },
-    ".mode-toggle": {
-      alignSelf: "center",
-      ".MuiToggleButton-root": {
-        padding: `2px ${theme.spacing(SPACING.sm)}`,
-        fontSize: theme.fontSizeSmaller,
-        fontFamily: theme.fontFamily2,
-        lineHeight: 1.4,
-        minWidth: 0
-      }
-    },
-    ".knob-grid": {
-      flex: "1 1 auto",
-      display: "flex",
-      flexWrap: "wrap",
-      justifyContent: "center",
-      alignItems: "flex-start",
-      alignContent: "center",
-      columnGap: theme.spacing(SPACING.micro),
-      rowGap: theme.spacing(SPACING.xs),
-      minHeight: 0
-    },
-    ".jack-labels": {
-      display: "flex",
-      flexDirection: "column",
-      gap: 2,
-      position: "absolute",
-      left: theme.spacing(1.25),
-      top: theme.spacing(SPACING.xs),
-      pointerEvents: "none"
-    },
-    ".jack-label": {
-      ...EYEBROW,
-      color: theme.vars.palette.text.secondary,
-      height: 18,
-      marginBottom: theme.spacing(SPACING.md),
-      "&:last-child": { marginBottom: 0 }
-    },
-    ".outputs-row": {
-      flex: "0 0 auto"
-    },
-    /* Collapsed: hide the faceplate, keep handles. */
-    ".node-body.collapsed &.synth-module-body": {
-      padding: 0,
-      gap: 0,
-      minHeight: 0,
-      height: 0,
-      overflow: "visible",
-      "& > .module-label, & > .adsr-preview, & > .mode-toggle, & > .knob-grid, & > .waveform-row, & > .jack-labels":
-        {
-          display: "none"
-        },
-      "& > .outputs-row": {
-        height: 0,
-        minHeight: 0,
-        padding: 0
-      }
-    }
-  });
+import WaveformSelector from "./WaveformSelector";
+import "./SynthModuleBody.css";
 
 const ACCENT_FALLBACK: SynthAccent = "primary";
 
@@ -146,16 +49,10 @@ const SynthModuleBodyInner: React.FC<SynthModuleBodyProps> = ({
   status,
   isOutputNode
 }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
-  const cssStyles = useMemo(
-    () => [styles(theme), synthKnobStyles(theme), waveformSelectorStyles(theme)],
-    [theme]
-  );
 
   const config = SYNTH_MODULE_CONFIGS[nodeType] ?? AUDIO_EFFECT_CONFIGS[nodeType];
-  const accentColor =
-    theme.vars.palette[config?.accent ?? ACCENT_FALLBACK].main;
+  const accentColor = `var(--nt-color-${config?.accent ?? ACCENT_FALLBACK})`;
 
   const inputProperties = useMemo(() => {
     const names = new Set(config?.inputs ?? []);
@@ -252,7 +149,6 @@ const SynthModuleBodyInner: React.FC<SynthModuleBodyProps> = ({
 
   return (
     <div
-      css={cssStyles}
       className="synth-module-body"
       data-bespoke-body="SynthModule"
     >

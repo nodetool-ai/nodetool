@@ -1,4 +1,3 @@
-import { useTheme } from "@mui/material/styles";
 import { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -33,7 +32,6 @@ interface NodeLibraryRowProps {
 const NodeLibraryRow = memo<NodeLibraryRowProps>(
   ({ node, onDragStart, onDragEnd, onClick, onHover }) => {
     const { t } = useTranslation();
-    const theme = useTheme();
     const outputType =
       node.outputs.length > 0 ? node.outputs[0].type.type : "";
     const typeColor = outputType ? colorForType(outputType) : null;
@@ -64,13 +62,13 @@ const NodeLibraryRow = memo<NodeLibraryRowProps>(
       [onClick, node]
     );
 
-    const tileColor = typeColor ?? theme.vars.palette.text.secondary;
+    const tileColor = typeColor ?? "var(--nt-color-text-secondary)";
     const tileBg = typeColor
       ? `color-mix(in srgb, ${typeColor} 8%, transparent)`
-      : theme.vars.palette.action.hover;
+      : "var(--nt-color-action-hover)";
     const tileBorder = typeColor
       ? `1px solid color-mix(in srgb, ${typeColor} 14%, transparent)`
-      : `1px solid ${theme.vars.palette.divider}`;
+      : "1px solid var(--nt-color-divider)";
 
     const replacementTitle = node.replaced_by
       ? nodeTypeDisplayName(node.replaced_by)

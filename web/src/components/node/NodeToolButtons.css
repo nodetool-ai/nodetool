@@ -2,4 +2,34 @@
   .nt-web-node-tool-buttons-6122b4-sx-1 {
     margin-bottom: var(--nt-space-md);
   }
+
+  .nt-web-node-tool-buttons-btn {
+    width: var(--nt-control-height-sm);
+    height: var(--nt-control-height-sm);
+    border-radius: var(--nt-radius-control);
+  }
+
+  .nt-web-node-tool-buttons-btn svg {
+    --nt-icon-size: var(--nt-icon-size-md);
+  }
+
+  .nt-web-node-tool-buttons-run {
+    background-color: var(--nt-color-primary);
+    color: var(--nt-color-primary-contrast);
+  }
+
+  .nt-web-node-tool-buttons-run:hover {
+    background-color: color-mix(in srgb, var(--nt-color-primary) 85%, var(--nt-color-text));
+    color: var(--nt-color-primary-contrast);
+  }
+
+  .nt-web-node-tool-buttons-run:disabled,
+  .nt-web-node-tool-buttons-run.Mui-disabled {
+    background-color: var(--nt-color-surface);
+    color: var(--nt-color-text-disabled);
+  }
+
+  .nt-web-node-tool-buttons-bypass[data-bypassed="true"] {
+    color: var(--nt-color-warning);
+  }
 }

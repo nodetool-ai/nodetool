@@ -7,7 +7,6 @@ import React, {
   useRef,
   useState
 } from "react";
-import { useTheme } from "@mui/material/styles";
 import { CropSquareIcon, GridViewIcon, KeyboardArrowLeftIcon, KeyboardArrowRightIcon, OpenInFullIcon, DownloadIcon } from "@nodetool-ai/ui/icons";
 
 import { isBitmapImage } from "@nodetool-ai/protocol";
@@ -24,15 +23,8 @@ import type { NodeStoreState } from "../../stores/NodeStore";
 import type { Edge } from "@xyflow/react";
 import { serializeDragData } from "../../lib/dragdrop/serialization";
 import { useDragDropStore } from "../../lib/dragdrop/store";
-import { CopyButton, CountBadge, Dialog, ScrollArea, StatusIndicator, ToolbarIconButton, BORDER_RADIUS, SPACING, getSpacingPx } from "../ui_primitives";
+import { CopyButton, CountBadge, Dialog, ScrollArea, StatusIndicator, ToolbarIconButton } from "../ui_primitives";
 import type { StatusType } from "../ui_primitives";
-
-/** Pins the pick-order badge to the tile's top-left corner. */
-const PICK_BADGE_SX = {
-  position: "absolute",
-  top: getSpacingPx(SPACING.micro),
-  left: getSpacingPx(SPACING.micro)
-} as const;
 import { relativeTime } from "../../utils/formatDateAndTime";
 import { MediaOverlaySuppressProvider } from "./MediaOverlayContext";
 import OutputQuickActionButtons from "./OutputQuickActionButtons";
@@ -189,7 +181,6 @@ const NodeHistoryViewerInternal: React.FC<NodeHistoryViewerProps> = ({
   output
 }) => {
   const { t } = useTranslation("translation", { keyPrefix: "i18n-next9" });
-  const theme = useTheme();
   // Generation timeline drives selection (oldest→newest, current = selected ?? latest).
   // `runs` groups variants by job; `currentRun` is the selected variant's run.
   // `selectedIds` is the ordered multi-select export set fed downstream as a stream.
@@ -532,19 +523,6 @@ const NodeHistoryViewerInternal: React.FC<NodeHistoryViewerProps> = ({
     [flatTiles, hasDownstream, select, toggleSelected, focusTile]
   );
 
-  const fallbackThumbStyle = useMemo<React.CSSProperties>(
-    () => ({
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      color: theme.vars.palette.text.secondary,
-      fontSize: theme.fontSizeSmaller
-    }),
-    [theme.vars.palette.text.secondary, theme.fontSizeSmaller]
-  );
-
   const handleDownload = useCallback(async () => {
     if (!currentAsset) return;
     const url = currentAsset.get_url;
@@ -664,7 +642,7 @@ const NodeHistoryViewerInternal: React.FC<NodeHistoryViewerProps> = ({
             alt={alt}
           />
         ) : (
-          <div style={fallbackThumbStyle}>{kind || "asset"}</div>
+          <div className="thumb-fallback">{kind || "asset"}</div>
         )}
         {label ? <span className="thumb-label">{label}</span> : null}
         {inSet ? (
@@ -676,7 +654,6 @@ const NodeHistoryViewerInternal: React.FC<NodeHistoryViewerProps> = ({
             size="small"
             color="secondary"
             ariaLabel={t("nodeHistory.pick", { count: pick })}
-            sx={PICK_BADGE_SX}
           />
         ) : null}
       </div>
@@ -820,11 +797,7 @@ const NodeHistoryViewerInternal: React.FC<NodeHistoryViewerProps> = ({
       {/* bottom-left: run context / dimensions / duration / Live */}
       {showInfoBadge && infoText ? (
         <div className="node-history-overlay overlay-bottom-left">
-          <span style={{
-            padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.sm)}`,
-            borderRadius: BORDER_RADIUS.sm,
-            backgroundColor: "var(--palette-c_scrim)"
-          }}>
+          <span className="info-pill">
             {infoText}
           </span>
         </div>

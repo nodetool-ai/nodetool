@@ -19,7 +19,28 @@
 
   .nt-web-schema-fields-891ce4-sx-5 {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(68pxpx, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(68px, 1fr));
     column-gap: var(--nt-space-xs);
+  }
+
+  .nt-schema-fields-full-width {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .nt-schema-fields-grow {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .nt-schema-fields-checkbox {
+    margin-left: calc(var(--nt-space-micro) * -1);
+  }
+
+  .nt-schema-fields-add-component-row {
+    width: 100%;
+    padding-top: var(--nt-space-sm);
+    padding-bottom: var(--nt-space-md);
+    border-top: 1px solid var(--nt-color-divider);
   }
 }

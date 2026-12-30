@@ -50,7 +50,12 @@ export function SetupFooterField({
       >
         {translatedLabel}
       </Caption>
-      <Box sx={{ width }} className="nt-web-setup-footer-field-e30088-sx-2">{children}</Box>
+      <Box
+        style={{ "--nt-setup-footer-field-width": `${width}px` } as React.CSSProperties}
+        className="nt-web-setup-footer-field-e30088-sx-2"
+      >
+        {children}
+      </Box>
     </FlexRow>
   );
 }

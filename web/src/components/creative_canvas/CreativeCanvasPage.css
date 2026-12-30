@@ -19,4 +19,24 @@
     height: 100%;
     min-height: 0;
   }
+
+  .nt-web-creative-canvas-page-agent-dock {
+    position: absolute;
+    top: 64px;
+    right: var(--nt-space-xl);
+    bottom: var(--nt-space-xl);
+    width: 380px;
+    max-width: calc(100% - 32px);
+    z-index: var(--nt-z-sticky);
+    border-radius: var(--nt-radius-lg);
+    border: 1px solid var(--nt-color-divider);
+    background-color: var(--nt-color-surface);
+    box-shadow: var(--nt-shadow-lg);
+    overflow: hidden;
+    min-height: 0;
+  }
+
+  .nt-web-creative-canvas-page-agent-dock[data-open="false"] {
+    display: none;
+  }
 }

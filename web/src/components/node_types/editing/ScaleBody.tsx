@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * ScaleBody — bespoke body for `nodetool.image.Scale`.
  *
@@ -9,14 +8,10 @@
 
 import React, { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
-import { SPACING, MediaLabel, NodeSlider, BORDER_RADIUS } from "../../ui_primitives";
+import { MediaLabel, NodeSlider } from "../../ui_primitives";
 import HandleColumn from "../../node/HandleColumn";
 import ImagePreview from "./ImagePreview";
-import { controlGridStyles } from "./bodyControlStyles";
 import { NodeOutputs } from "../../node/NodeOutputs";
 import NodeProgress from "../../node/NodeProgress";
 
@@ -30,46 +25,7 @@ import {
   isObjectLike,
   isString
 } from "../../../utils/typePredicates";
-
-const styles = (theme: Theme) =>
-  css({
-    "&.scale-body": {
-      position: "relative",
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(SPACING.micro),
-      padding: theme.spacing(SPACING.micro),
-      minHeight: 0
-    },
-    "& > .handle-column": {
-      top: theme.spacing(SPACING.xs),
-      bottom: theme.spacing(SPACING.xs),
-      left: `calc(${theme.spacing(0)})`
-    },
-    ".preview-area": {
-      position: "relative",
-      flex: "1 1 auto",
-      minHeight: 96,
-      borderRadius: BORDER_RADIUS.sm,
-      overflow: "hidden",
-      backgroundColor: theme.vars.palette.background.default,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      "& img": {
-        display: "block",
-        maxWidth: "100%",
-        maxHeight: "100%",
-        objectFit: "contain"
-      }
-    },
-    ...controlGridStyles(theme, "xs", 32),
-    ".outputs-row": {
-      flex: "0 0 auto"
-    }
-  });
+import "./editingBodies.css";
 
 const extractImageRef = (
   value: unknown
@@ -109,8 +65,6 @@ const ScaleBodyInner: React.FC<ScaleBodyProps> = ({
   isOutputNode
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
 
   const properties = nodeMetadata.properties ?? [];
   const imageProperty = useMemo(
@@ -146,7 +100,12 @@ const ScaleBodyInner: React.FC<ScaleBodyProps> = ({
   );
 
   return (
-    <div css={cssStyles} className="scale-body" data-bespoke-body="Scale">
+    <div
+      className="nt-editing-body scale-body"
+      data-control-gap="xs"
+      style={{ "--nt-ctrl-value-min-width": "32px" } as React.CSSProperties}
+      data-bespoke-body="Scale"
+    >
       <HandleColumn id={id} properties={imageProperty} />
       <div className="preview-area">
         <ImagePreview value={previewValue} />

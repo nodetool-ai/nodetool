@@ -1,7 +1,6 @@
-import type { Theme } from "@mui/material/styles";
-import type { CSSObject } from "@mui/system";
+import type React from "react";
 import { NODE_COLLAPSED_BASE_NODE_SX } from "../../styles/collapsedNodeTokens";
-import { MOTION, SHADOW, reducedMotion } from "../ui_primitives";
+import { MOTION } from "../ui_primitives";
 
 type BaseNodeSelectionStyleArgs = {
   selected: boolean;
@@ -13,7 +12,7 @@ type BaseNodeSelectionStyleArgs = {
   hasToggleableResult: boolean;
   baseColor: string | undefined;
   parentColor: string | null;
-  theme: Theme;
+  theme?: unknown;
   minHeight: number;
   /** Header-only layout; must override `height: 100%` so global `.node-body.collapsed` can take effect visually */
   collapsed?: boolean;
@@ -25,51 +24,65 @@ const CRISP_NO_BLUR_STYLES = {
   filter: "none"
 } as const;
 
-export const getPreviewNodeSelectionSx = (theme: Theme, selected: boolean) => ({
-  display: "flex" as const,
-  border: `1px solid ${
-    selected ? theme.vars.palette.grey[100] : theme.vars.palette.divider
-  }`,
-  boxShadow: SHADOW(theme).sm,
-  backgroundColor: theme.vars.palette.c_node_bg,
-  ...CRISP_NO_BLUR_STYLES
-});
+export const getPreviewNodeSelectionSx = (
+  _themeOrSelected: unknown,
+  selected?: boolean
+): React.CSSProperties => {
+  const isSelected =
+    typeof _themeOrSelected === "boolean" ? _themeOrSelected : Boolean(selected);
+  return {
+    display: "flex",
+    border: `1px solid ${
+      isSelected
+        ? "var(--palette-grey-100, var(--nt-color-text))"
+        : "var(--nt-color-divider)"
+    }`,
+    boxShadow: "var(--nt-shadow-sm)",
+    backgroundColor: "var(--c_node_bg)",
+    ...CRISP_NO_BLUR_STYLES
+  };
+};
 
-export const getOutputNodeSelectionSx = (theme: Theme, selected: boolean) => ({
-  display: "flex" as const,
-  border: `1px solid ${
-    selected
-      ? `color-mix(in srgb, ${theme.vars.palette.info.main} 82%, white 18%)`
-      : theme.vars.palette.divider
-  }`,
-  boxShadow: SHADOW(theme).sm,
-  backgroundColor: theme.vars.palette.c_node_bg,
-  ...CRISP_NO_BLUR_STYLES
-});
+export const getOutputNodeSelectionSx = (
+  _themeOrSelected: unknown,
+  selected?: boolean
+): React.CSSProperties => {
+  const isSelected =
+    typeof _themeOrSelected === "boolean" ? _themeOrSelected : Boolean(selected);
+  return {
+    display: "flex",
+    border: `1px solid ${
+      isSelected
+        ? "color-mix(in srgb, var(--nt-color-info) 82%, white 18%)"
+        : "var(--nt-color-divider)"
+    }`,
+    boxShadow: "var(--nt-shadow-sm)",
+    backgroundColor: "var(--c_node_bg)",
+    ...CRISP_NO_BLUR_STYLES
+  };
+};
 
 export const getBaseNodeSelectionStyles = ({
   selected,
   isFocused,
   isLoading,
   hasParent,
-  hasToggleableResult,
   baseColor,
   parentColor,
-  theme,
   minHeight,
   collapsed = false
-}: BaseNodeSelectionStyleArgs) => {
-  const resolvedBaseColor = baseColor || theme.vars.palette.primary.main;
+}: BaseNodeSelectionStyleArgs): React.CSSProperties & Record<string, unknown> => {
+  const resolvedBaseColor = baseColor || "var(--nt-color-primary)";
   // One 1px hairline marks the node edge in every state, so the box and the
   // handle positions never shift. Selection and focus only recolor it. The
   // run rings paint outside the node and keep the edge free.
   const borderColor = isFocused
-    ? theme.vars.palette.warning.main
+    ? "var(--nt-color-warning)"
     : selected
       ? resolvedBaseColor
       : hasParent
-        ? `color-mix(in srgb, var(--c_node_header_bg_group) 82%, ${theme.vars.palette.primary.main} 18%)`
-        : theme.vars.palette.divider;
+        ? "color-mix(in srgb, var(--c_node_header_bg_group) 82%, var(--nt-color-primary) 18%)"
+        : "var(--nt-color-divider)";
 
   const sizeStyles = collapsed
     ? NODE_COLLAPSED_BASE_NODE_SX
@@ -79,35 +92,20 @@ export const getBaseNodeSelectionStyles = ({
         overflow: "visible" as const
       };
 
-  const resizeHandleSx: CSSObject = {};
-  if (hasToggleableResult) {
-    resizeHandleSx["& .react-flow__resize-control.nodrag.bottom.right.handle"] =
-      {
-        opacity: 0,
-        position: "absolute",
-        right: "-8px",
-        bottom: "-9px",
-        transition: `opacity ${MOTION.normal}`
-      };
-    resizeHandleSx[
-      "&:hover .react-flow__resize-control.nodrag.bottom.right.handle"
-    ] = { opacity: 1 };
-  }
-
   return {
-    display: "flex" as const,
+    display: "flex",
     ...sizeStyles,
     border: `1px ${isFocused ? "dashed" : "solid"} ${borderColor}`,
-    boxShadow: selected ? SHADOW(theme).sm : "none",
+    boxShadow: selected ? "var(--nt-shadow-sm)" : "none",
     outline: "none",
     backgroundColor:
-      hasParent && !isLoading ? parentColor : theme.vars.palette.c_node_bg,
+      hasParent && !isLoading
+        ? (parentColor ?? undefined)
+        : "var(--c_node_bg)",
     backgroundImage: "none",
-    borderRadius: theme.rounded.node,
+    borderRadius: "var(--nt-radius-node)",
     transition: `${MOTION.shadow}, ${MOTION.border}`,
-    ...reducedMotion({ transition: MOTION.none }),
     "--node-primary-color": resolvedBaseColor,
-    ...resizeHandleSx,
     ...CRISP_NO_BLUR_STYLES
   };
 };

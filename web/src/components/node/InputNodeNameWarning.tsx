@@ -2,7 +2,7 @@ import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { WarningAmberOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { useNodes } from "../../contexts/NodeContext";
-import { Text, Tooltip, ICON_SIZE } from "../ui_primitives";
+import { Text, Tooltip } from "../ui_primitives";
 import "./InputNodeNameWarning.css";
 
 const INPUT_PREFIX = "nodetool.input.";
@@ -53,7 +53,6 @@ const InputNodeNameWarning: React.FC<InputNodeNameWarningProps> = ({
       <Text
         className="input-name-warning nodrag nt-web-input-node-name-warning-720418-sx-1"
         size="smaller"
-        sx={{ backgroundColor: "rgba(var(--palette-warning-mainChannel) / 0.1)" }}
       >
         <WarningAmberOutlinedIcon size="xs" />
         {isMissing

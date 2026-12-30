@@ -35,8 +35,10 @@ describe("game inspector edits", () => {
   it("aligns fields with their eyebrow section headings", () => {
     render(<Fixture onDocument={() => undefined} selectedIds={[]} />);
     const music = screen.getByRole("button", { name: "Music" });
-    expect(getComputedStyle(screen.getByText("Music").parentElement!).textTransform).toBe("uppercase");
-    const body = music.parentElement?.querySelector(".MuiCollapse-wrapperInner > div");
+    expect(screen.getByText("Music").parentElement).toHaveClass("nt-inspector-section-title");
+    const body =
+      music.parentElement?.querySelector(".nt-inspector-section__body") ??
+      music.parentElement?.querySelector(".MuiCollapse-wrapperInner > div");
     expect(body).toBeTruthy();
     expect(getComputedStyle(body!).paddingLeft).not.toBe(mockTheme.spacing(SPACING.xxxl));
   });

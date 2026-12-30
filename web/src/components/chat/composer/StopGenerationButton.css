@@ -1,0 +1,30 @@
+@layer nt.editors {
+  .stop-generation-button {
+    width: var(--nt-send-button-size, 32px);
+    height: var(--nt-send-button-size, 32px);
+    padding: 0;
+    border-radius: var(--nt-radius-circle);
+    background-color: var(--nt-color-scroll-hover);
+    color: var(--nt-color-text);
+    transition: background-color var(--nt-motion-medium) ease, transform var(--nt-motion-medium) ease;
+    box-shadow: none;
+  }
+
+  .stop-generation-button:hover {
+    background-color: var(--nt-color-scroll-hover);
+  }
+
+  .stop-generation-button:active {
+    transform: translateY(1px);
+  }
+
+  .stop-generation-button:disabled {
+    opacity: 0.5;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .stop-generation-button {
+      transition: none;
+    }
+  }
+}

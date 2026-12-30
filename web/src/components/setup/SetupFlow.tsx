@@ -20,11 +20,10 @@ import React, {
   useState
 } from "react";
 import { useTranslation } from "react-i18next";
-import { useMediaQuery } from "../../hooks/useMediaQuery";
-import { useTheme } from "@mui/material/styles";
+import { mediaQueryDown, useMediaQuery } from "../../hooks/useMediaQuery";
 import { CheckIcon } from "@nodetool-ai/ui/icons";
 
-import { AlertBanner, Box, Caption, Dialog, EditorButton, FlexColumn, FlexRow, GAP, PADDING, ScrollArea, SPACING, Text, ThinkingIndicator } from "../ui_primitives";
+import { AlertBanner, Box, Caption, Dialog, EditorButton, FlexColumn, FlexRow, GAP, PADDING, ScrollArea, Text, ThinkingIndicator } from "../ui_primitives";
 import ReportBugButton from "../support/ReportBugButton";
 import { MediaGalleryProvider } from "./MediaGallery";
 import type {
@@ -33,7 +32,6 @@ import type {
   SetupStep
 } from "./types";
 import { refusalText } from "./refusalText";
-import { SETUP_FLOW_MAX_WIDTH } from "./layout";
 import "./SetupFlow.css";
 
 const GenerationEstimateLine = lazy(() =>
@@ -137,8 +135,7 @@ export function SetupFlow<Stage extends string>({
   const blockedReasonId = useId();
   // A phone cannot fit the controls, the estimate and the buttons on one
   // row, so the footer stacks there.
-  const theme = useTheme();
-  const narrow = useMediaQuery(theme.breakpoints.down("sm"));
+  const narrow = useMediaQuery(mediaQueryDown("sm"));
 
   const currentIndex = steps.findIndex((step) => step.stage === stage);
   const entries = useMemo(() => stepperEntries(steps), [steps]);
@@ -587,7 +584,7 @@ export function SetupFlow<Stage extends string>({
       padding={narrow ? PADDING.spacious : PADDING.section}
       // A wide window does not stretch a brief field or a row of cards edge
       // to edge: the flow keeps a reading width and centers in the rest.
-      sx={{ maxWidth: SETUP_FLOW_MAX_WIDTH, marginX: "auto" }} className="nt-web-setup-flow-16a89c-sx-1"
+      className="nt-web-setup-flow-16a89c-sx-1"
     >
       {/* The flow's name is an eyebrow on the stepper's row, not a heading:
           every host already names the document above this panel, and the
@@ -630,7 +627,8 @@ export function SetupFlow<Stage extends string>({
                   {index > 0 ? (
                     <Box
                       aria-hidden
-                      sx={{ backgroundColor: done || current ? "primary.main" : "divider" }} className="nt-web-setup-flow-16a89c-sx-3"
+                      data-active={done || current ? "true" : undefined}
+                      className="nt-web-setup-flow-16a89c-sx-3"
                     />
                   ) : null}
                   {done ? (
@@ -653,11 +651,10 @@ export function SetupFlow<Stage extends string>({
                     <Text
                       size="normal"
                       component="span"
-                      color={current ? theme.vars.palette.text.primary : "secondary"}
+                      color={current ? undefined : "secondary"}
                       aria-current={current ? "step" : undefined}
-                      sx={{ fontWeight: current ? 500 : 400, backgroundColor: current
-                          ? "action.selected"
-                          : "transparent" }} className="nt-web-setup-flow-16a89c-sx-6"
+                      data-current={current ? "true" : undefined}
+                      className="nt-web-setup-flow-16a89c-sx-6"
                     >
                       {text}
                     </Text>
@@ -888,7 +885,8 @@ export function SetupFlow<Stage extends string>({
                       action: primaryText
                     }
                   )}
-                  sx={{ paddingX: narrow ? SPACING.xl : SPACING.xxl }} className="nt-web-setup-flow-16a89c-sx-13"
+                  data-narrow={narrow ? "true" : undefined}
+                  className="nt-web-setup-flow-16a89c-sx-13"
                 >
                   {primaryText}
                 </EditorButton>

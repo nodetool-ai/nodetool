@@ -1,8 +1,4 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { memo, useMemo, useEffect, useState, useCallback } from "react";
+import { memo, useEffect, useState, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 
 import TypeFilterChips from "./TypeFilterChips";
@@ -23,106 +19,14 @@ import {
   FlexColumn,
   FlexRow,
   Box,
-  BORDER_RADIUS,
-  MOTION,
   SPACING,
-  Z_INDEX,
   getSpacingPx,
-  SHADOW,
   ResizeHandle
 } from "../ui_primitives";
 import { useShallow } from "zustand/react/shallow";
 import { COMFY_NODE_PREFIX, COMFY_RUN_MODE } from "@nodetool-ai/protocol";
 import { useNodes } from "../../contexts/NodeContext";
 import "./NodeMenu.css";
-
-const treeStyles = (theme: Theme) =>
-  css({
-    "&": {
-      height: "auto",
-      maxHeight: "90vh",
-      minHeight: "35vh",
-      top: 0,
-      left: 0,
-      position: "absolute",
-      overflow: "hidden",
-      zIndex: theme.zIndex.floatingPanel,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      borderRadius: BORDER_RADIUS.xxl,
-      boxShadow: SHADOW(theme).lg,
-      backgroundColor: theme.vars.palette.background.paper,
-      backdropFilter: theme.vars.palette.glass.blur,
-      transition: `background-color ${MOTION.fast}, box-shadow ${MOTION.fast}, border-color ${MOTION.normal}`,
-      animation: `fadeIn ${MOTION.fast} forwards`
-    },
-    "@keyframes fadeIn": {
-      "0%": { opacity: 0 },
-      "100%": { opacity: 1 }
-    },
-    ".draggable-header": {
-      borderRadius: `${BORDER_RADIUS.xxl} ${BORDER_RADIUS.xxl} 0 0`,
-      backgroundColor: theme.vars.palette.background.paper,
-      width: "100%",
-      minHeight: "1.5em",
-      cursor: "grab",
-      userSelect: "none"
-    },
-    ".draggable-header:active": {
-      cursor: "grabbing"
-    },
-    // Resize corner (top-left anchored). The edges use ResizeHandle.
-    ".nm-resize": {
-      position: "absolute",
-      zIndex: Z_INDEX.sticky,
-      touchAction: "none"
-    },
-    ".nm-resize-corner": {
-      right: 0,
-      bottom: 0,
-      width: "16px",
-      height: "16px",
-      cursor: "nwse-resize"
-    },
-    ".node-menu-container": {
-      borderRadius: `0 0 ${BORDER_RADIUS.xxl} ${BORDER_RADIUS.xxl}`,
-      padding: `${getSpacingPx(SPACING.md)} 0 ${getSpacingPx(SPACING.lg)} ${getSpacingPx(SPACING.lg)}`,
-      width: "100%",
-      maxHeight: "77vh",
-      flexGrow: 1
-    },
-    ".search-input-container": {
-      minWidth: 0,
-      flexGrow: 0
-    },
-    "& .MuiPaper-root.MuiAccordion-root": {
-      backgroundColor: "transparent !important",
-      boxShadow: "none !important",
-      "--Paper-overlay": "0 !important",
-      "&:before": {
-        display: "none"
-      },
-      "& .MuiAccordionDetails-root": {
-        backgroundColor: "transparent !important",
-        padding: `0 0 ${getSpacingPx(SPACING.xl)} 0`
-      },
-      "& .MuiPaper-elevation, .MuiPaper-elevation1": {
-        backgroundColor: "transparent !important"
-      },
-      "& .Mui-expanded": {
-        backgroundColor: "transparent !important"
-      },
-      "& .MuiAccordion-rounded": {
-        backgroundColor: "transparent !important"
-      }
-    },
-    ".MuiAccordionSummary-root": {
-      padding: 0,
-      minHeight: "unset",
-      "& .MuiAccordionSummary-content": {
-        margin: 0
-      }
-    }
-  });
 
 type NodeMenuProps = {
   focusSearchInput?: boolean;
@@ -210,8 +114,6 @@ const NodeMenu = ({ focusSearchInput = false }: NodeMenuProps) => {
   const namespaceTree = useNamespaceTree(isComfyWorkflow);
   const { needsMissingKey, showNodesWithoutKey } = useNodeProviderFilter();
   const setNodeFilter = useNodeMenuStore((state) => state.setNodeFilter);
-  const theme = useTheme();
-  const memoizedStyles = useMemo(() => treeStyles(theme), [theme]);
 
   // Hook for creating nodes
   const handleCreateNode = useCreateNode();
@@ -322,9 +224,12 @@ const NodeMenu = ({ focusSearchInput = false }: NodeMenuProps) => {
   return (
     <FlexColumn
       ref={nodeRef}
-      sx={{ width: menuUserSize?.width ?? 980, height: menuUserSize?.height, maxHeight: menuUserSize ? undefined : menuHeight }}
+      style={{
+        width: menuUserSize?.width ?? 980,
+        height: menuUserSize?.height,
+        maxHeight: menuUserSize ? undefined : menuHeight
+      }}
       className="floating-node-menu nt-web-node-menu-527c84-sx-1"
-      css={memoizedStyles}
     >
       <FlexRow
         className="draggable-header"
@@ -380,7 +285,7 @@ const NodeMenu = ({ focusSearchInput = false }: NodeMenuProps) => {
         edge="end"
         invisible
         ariaLabel={t("i18n-next50-node-menu.menu.resizeWidth")}
-        sx={{ top: "40px", bottom: "12px", zIndex: Z_INDEX.sticky }}
+        className="nm-resize-right"
         {...edgeResize.right}
       />
       <ResizeHandle
@@ -388,7 +293,7 @@ const NodeMenu = ({ focusSearchInput = false }: NodeMenuProps) => {
         edge="end"
         invisible
         ariaLabel={t("i18n-next50-node-menu.menu.resizeHeight")}
-        sx={{ left: 0, right: "12px", zIndex: Z_INDEX.sticky }}
+        className="nm-resize-bottom"
         {...edgeResize.bottom}
       />
       <div

@@ -7,10 +7,16 @@
 
   .nt-web-contact-sheet-d0c948-sx-2 {
     position: relative;
-    aspect-ratio: 1/1;
+    aspect-ratio: 1 / 1;
     overflow: hidden;
     border-radius: var(--nt-radius-sm);
+    cursor: default;
   }
+
+  .nt-web-contact-sheet-d0c948-sx-2[data-pickable="true"] {
+    cursor: pointer;
+  }
+
   .nt-web-contact-sheet-d0c948-sx-2 img {
     pointer-events: none;
     user-select: none;
@@ -21,8 +27,7 @@
     display: grid;
     place-items: center;
     border-radius: var(--nt-radius-sm);
-    border: 1px solid;
-    border-color: var(--nt-color-divider);
+    border: 1px solid var(--nt-color-divider);
   }
 
   .nt-web-contact-sheet-d0c948-sx-4 {

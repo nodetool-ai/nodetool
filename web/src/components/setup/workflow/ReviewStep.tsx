@@ -43,7 +43,7 @@ import useMetadataStore from "../../../stores/MetadataStore";
 import { openProviderOnboarding } from "../../../stores/ProviderOnboardingStore";
 import ReportBugButton from "../../support/ReportBugButton";
 import { PlanReview, PlanReviewHeading } from "../PlanReview";
-import { REVIEW_BLOCK, REVIEW_CONTENT_WIDTH } from "../reviewStyles";
+import { REVIEW_BLOCK_CLASS } from "../reviewStyles";
 import type { PlanReviewSection } from "../PlanReview";
 import { MODEL_ROLE_ONBOARDING } from "./modelRoles";
 import "./ReviewStep.css";
@@ -277,7 +277,7 @@ const ReviewStepInternal: React.FC<WorkflowReviewStepProps> = ({
       <FlexColumn
         ref={rootRef}
         gap={GAP.spacious}
-        sx={{ maxWidth: REVIEW_CONTENT_WIDTH }} className="nt-web-review-step-073d21-sx-1"
+        className="nt-web-review-step-073d21-sx-1"
       >
         {/* Re-plan replaces the whole plan, so it sits with the plan's heading,
           not under the last section. */}
@@ -404,7 +404,7 @@ const ReviewStepInternal: React.FC<WorkflowReviewStepProps> = ({
             className="nt-web-review-step-073d21-sx-4"
           >
             {resolved.steps.map((entry, index) => (
-              <Box component="li" key={entry.step.id} sx={REVIEW_BLOCK}>
+              <Box component="li" key={entry.step.id} className={REVIEW_BLOCK_CLASS}>
                 <StepRow
                   entry={entry}
                   nodeTitle={
@@ -518,9 +518,7 @@ const StepRow: React.FC<StepRowProps> = ({
         <FlexRow gap={GAP.normal} align="center">
           {/* The title is the step's name, so it carries the weight the
               description does not. */}
-          <Box
-            sx={{ "& .MuiInputBase-input": { fontWeight: 500 } }} className="nt-web-review-step-073d21-sx-8"
-          >
+          <Box className="nt-web-review-step-073d21-sx-8">
             <TextInput
               compact
               label={t("pass3_14.workflowSetup.review.stepTitleLabel", {
@@ -647,7 +645,8 @@ const StepRow: React.FC<StepRowProps> = ({
                     setPicking(!picking);
                   }
                 }}
-                sx={{ color: picking ? "primary.main" : "text.disabled", textDecoration: picking ? "underline" : "none" }} className="nt-web-review-step-073d21-sx-9"
+                data-picking={picking ? "true" : undefined}
+                className="nt-web-review-step-073d21-sx-9"
               >
                 {/* The name says what the step runs; the type id stays for the
                     creator who knows the registry. */}

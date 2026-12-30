@@ -19,7 +19,6 @@ import {
   FlexRow,
   FormField,
   GAP,
-  SPACING_PX,
   Text
 } from "../../ui_primitives";
 import { useSketchStore } from "../../../editor_host/sketch/stores/SketchInstance";
@@ -30,12 +29,10 @@ import { PlanReview, type PlanReviewSection } from "../PlanReview";
 import { SetupCardButton, useRovingRadioGroup } from "../SetupCardButton";
 import BriefModelSelect from "./BriefModelSelect";
 import ReportBugButton from "../../support/ReportBugButton";
+import "./ReviewStep.css";
 
 /** The counts the flow offers (PRD § 10.2). */
 export const VARIATION_COUNTS: readonly number[] = [1, 2, 4];
-
-/** One count card. Wide enough for a digit and its focus ring. */
-const COUNT_CARD_WIDTH = SPACING_PX.xxxl * 2;
 
 /** The counts as the radio group reads them: an id per option. */
 const COUNT_OPTIONS = VARIATION_COUNTS.map((count) => ({ id: String(count) }));
@@ -174,7 +171,7 @@ const ReviewStepInternal: React.FC<ReviewStepProps> = ({
           wrap
         >
           {COUNT_OPTIONS.map((option) => (
-            <Box key={option.id} sx={{ width: COUNT_CARD_WIDTH }}>
+            <Box key={option.id} className="nt-image-review-count-card">
               <SetupCardButton
                 {...countRadio(option)}
                 disabled={readOnly}

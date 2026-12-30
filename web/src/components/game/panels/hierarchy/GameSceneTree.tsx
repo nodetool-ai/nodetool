@@ -1,6 +1,5 @@
 import { useState, type DragEvent, type KeyboardEvent, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { AddOutlinedIcon as AddIcon, CameraAltOutlinedIcon, ChevronRightIcon, CropSquareIcon, ErrorOutlineIcon, ExpandMoreIcon, FolderOpenOutlinedIcon, HelpOutlineIcon, ImageOutlinedIcon, LightModeOutlinedIcon, SensorsOutlinedIcon, StarOutlineIcon, ViewInArOutlinedIcon } from "@nodetool-ai/ui/icons";
 import type { GameDocument, GameEntity, GameScene } from "@nodetool-ai/protocol/game.js";
 import type { GameDocumentOp, GameValidationIssue } from "@nodetool-ai/game-runtime";
@@ -8,8 +7,8 @@ import type { GameDocumentOp, GameValidationIssue } from "@nodetool-ai/game-runt
 import type { GameEntityTarget } from "../../../../stores/game/GameDraftStore";
 
 import {
-  BORDER_RADIUS, Box, Caption, CONTROL, EditorMenu, FlexColumn, FlexRow, focusRing, FONT_SIZE_SANS, getSpacingPx, MenuItemPrimitive,
-  SearchInput, SPACING, ToolbarIconButton, Tooltip, TreeRow, TYPOGRAPHY
+  Box, Caption, EditorMenu, FlexColumn, FlexRow, MenuItemPrimitive,
+  SearchInput, SPACING, ToolbarIconButton, Tooltip, TreeRow
 } from "../../../ui_primitives";
 
 import { reparentTransform } from "../../viewport2d/viewportGeometry";
@@ -28,24 +27,14 @@ interface GameSceneTreeProps {
 
 type Preset = "sprite" | "wall" | "collectible" | "trigger" | "camera" | "empty";
 type DropPosition = "before" | "inside" | "after";
-const TREE_ICON_SX = { fontSize: FONT_SIZE_SANS.body } as const;
-const MENU_ICON_SX = { ...TREE_ICON_SX, color: "text.secondary" } as const;
 const PRESETS: readonly { kind: Preset; labelKey: string; icon: ReactNode }[] = [
-  { kind: "sprite", labelKey: "sprite", icon: <ImageOutlinedIcon sx={MENU_ICON_SX} /> },
-  { kind: "wall", labelKey: "staticWall", icon: <CropSquareIcon sx={MENU_ICON_SX} /> },
-  { kind: "collectible", labelKey: "collectible", icon: <StarOutlineIcon sx={MENU_ICON_SX} /> },
-  { kind: "trigger", labelKey: "trigger", icon: <SensorsOutlinedIcon sx={MENU_ICON_SX} /> },
-  { kind: "camera", labelKey: "camera", icon: <CameraAltOutlinedIcon sx={MENU_ICON_SX} /> },
-  { kind: "empty", labelKey: "empty", icon: <ViewInArOutlinedIcon sx={MENU_ICON_SX} /> }
+  { kind: "sprite", labelKey: "sprite", icon: <ImageOutlinedIcon className="nt-game-scene-tree-menu-icon" /> },
+  { kind: "wall", labelKey: "staticWall", icon: <CropSquareIcon className="nt-game-scene-tree-menu-icon" /> },
+  { kind: "collectible", labelKey: "collectible", icon: <StarOutlineIcon className="nt-game-scene-tree-menu-icon" /> },
+  { kind: "trigger", labelKey: "trigger", icon: <SensorsOutlinedIcon className="nt-game-scene-tree-menu-icon" /> },
+  { kind: "camera", labelKey: "camera", icon: <CameraAltOutlinedIcon className="nt-game-scene-tree-menu-icon" /> },
+  { kind: "empty", labelKey: "empty", icon: <ViewInArOutlinedIcon className="nt-game-scene-tree-menu-icon" /> }
 ];
-/** Width of the expand chevron column; one indent step, so children line up under their parent's icon. */
-const CHEVRON_SLOT = getSpacingPx(SPACING.xl);
-const ROW_SX = { minHeight: CONTROL.height.xs, pr: SPACING.sm, py: SPACING.none, gap: SPACING.micro } as const;
-const ROW_BUTTON_SX = {
-  flex: 1, minWidth: 0, p: SPACING.none, border: 0, bgcolor: "transparent", cursor: "pointer", textAlign: "left",
-  ...TYPOGRAPHY.sans.label, "&:focus-visible": { outline: "none" }
-} as const;
-const TRUNCATE_SX = { flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" } as const;
 
 function presetEntity(kind: Preset, id: string, imageSlot: string | undefined, label: string): Extract<GameDocumentOp, { op: "add_entity" }>["entity"] {
   const entity: Extract<GameDocumentOp, { op: "add_entity" }>["entity"] = {
@@ -157,10 +146,10 @@ function dropPosition(event: DragEvent<HTMLElement>): DropPosition {
 }
 
 function entityIcon(entity: GameEntity) {
-  if (entity.camera2d) return <CameraAltOutlinedIcon sx={TREE_ICON_SX} />;
-  if (entity.light2d) return <LightModeOutlinedIcon sx={TREE_ICON_SX} />;
-  if (entity.sprite || entity.tilemap) return <ImageOutlinedIcon sx={TREE_ICON_SX} />;
-  return <ViewInArOutlinedIcon sx={TREE_ICON_SX} />;
+  if (entity.camera2d) return <CameraAltOutlinedIcon className="nt-game-scene-tree-icon" />;
+  if (entity.light2d) return <LightModeOutlinedIcon className="nt-game-scene-tree-icon" />;
+  if (entity.sprite || entity.tilemap) return <ImageOutlinedIcon className="nt-game-scene-tree-icon" />;
+  return <ViewInArOutlinedIcon className="nt-game-scene-tree-icon" />;
 }
 
 export default function GameSceneTree({ document, activeSceneId, selectedIds, issues = [], scriptErrorEntityId, onSelect, onSelectScene, onOps }: GameSceneTreeProps) {
@@ -175,7 +164,6 @@ export default function GameSceneTree({ document, activeSceneId, selectedIds, is
   const [searchCollapsedScenes, setSearchCollapsedScenes] = useState<Set<string>>(() => new Set());
   const [searchCollapsedGroups, setSearchCollapsedGroups] = useState<Set<string>>(() => new Set());
   const [collapsedEntities, setCollapsedEntities] = useState<Set<string>>(() => new Set());
-  const theme = useTheme();
   const activeScene = document.scenes.find((scene) => scene.id === activeSceneId) ?? document.scenes[0];
   const needle = search.trim().toLowerCase();
   const imageSlot = Object.entries(document.assets).find(([, binding]) => binding.mediaKind === "image")?.[0];
@@ -221,21 +209,19 @@ export default function GameSceneTree({ document, activeSceneId, selectedIds, is
   };
 
   const chevron = (expanded: boolean) => expanded
-    ? <ExpandMoreIcon sx={TREE_ICON_SX} aria-hidden="true" />
-    : <ChevronRightIcon sx={TREE_ICON_SX} aria-hidden="true" />;
+    ? <ExpandMoreIcon className="nt-game-scene-tree-icon" aria-hidden="true" />
+    : <ChevronRightIcon className="nt-game-scene-tree-icon" aria-hidden="true" />;
   const toggleButton = (label: string, expanded: boolean, onToggle: () => void, disabled = false) => (
     <FlexRow component="button" align="center" justify="center" aria-label={t(expanded ? "screen_game.hierarchy.collapse" : "screen_game.hierarchy.expand", { name: label })}
       aria-expanded={expanded} aria-disabled={disabled} onClick={(event) => { event.stopPropagation(); if (!disabled) onToggle(); }}
-      sx={{ ...ROW_BUTTON_SX, width: CHEVRON_SLOT, height: CHEVRON_SLOT, flex: "0 0 auto", justifyContent: "center",
-        color: "text.secondary", borderRadius: BORDER_RADIUS.sm, "&:hover": { color: "text.primary" },
-        "&[aria-disabled='true']": { cursor: "default" }, "&:focus-visible": focusRing(theme) }}>
+      className="nt-game-scene-tree-row-button nt-game-scene-tree-toggle-button">
       {chevron(expanded)}
     </FlexRow>
   );
 
   return (
     <FlexColumn className="nt-web-game-scene-tree-4c6405-sx-1">
-      <FlexRow role="toolbar" aria-label={t("screen_game.hierarchy.toolbar")} align="center" gap={SPACING.xs} sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-game-scene-tree-4c6405-sx-2">
+      <FlexRow role="toolbar" aria-label={t("screen_game.hierarchy.toolbar")} align="center" gap={SPACING.xs} className="nt-web-game-scene-tree-4c6405-sx-2">
         <ToolbarIconButton icon={<AddIcon fontSize="small" />} tooltip={t("screen_game.hierarchy.addEntityToScene", { scene: activeScene?.name ?? t("screen_game.hierarchy.scene") })}
           aria-haspopup="menu" aria-expanded={Boolean(addSceneId)} disabled={!activeScene}
           onClick={(event) => { if (!activeScene) return; setAnchor(event.currentTarget); setAddSceneId(activeScene.id); }} />
@@ -244,7 +230,7 @@ export default function GameSceneTree({ document, activeSceneId, selectedIds, is
           setSearchCollapsedScenes(new Set());
           setSearchCollapsedGroups(new Set());
         }} placeholder={t("screen_game.hierarchy.searchPlaceholder")} ariaLabel={t("screen_game.hierarchy.searchEntities")} size="small" fullWidth
-          sx={{ "&& .MuiInputBase-input": TYPOGRAPHY.sans.label, "& .search-icon, & .clear-button svg": TREE_ICON_SX }} /></Box>
+          className="nt-game-scene-tree-search" /></Box>
         <Tooltip title={t("screen_game.hierarchy.keyboardHelp")}>
           <Box
             component="span"
@@ -253,7 +239,7 @@ export default function GameSceneTree({ document, activeSceneId, selectedIds, is
             aria-label={t("screen_game.hierarchy.keyboardHelpLabel")}
             className="nt-web-game-scene-tree-4c6405-sx-4"
           >
-            <HelpOutlineIcon sx={TREE_ICON_SX} />
+            <HelpOutlineIcon className="nt-game-scene-tree-icon" />
           </Box>
         </Tooltip>
       </FlexRow>
@@ -263,14 +249,13 @@ export default function GameSceneTree({ document, activeSceneId, selectedIds, is
         const isActive = activeSceneId === scene.id;
         return (
         <FlexColumn key={scene.id}>
-          <TreeRow depth={0} baseIndent={SPACING.none} sx={ROW_SX}>
+          <TreeRow depth={0} baseIndent={SPACING.none} className="nt-game-scene-tree-row">
             {toggleButton(scene.name, sceneExpanded, () => toggleCollapsed(scene.id, needle ? setSearchCollapsedScenes : setCollapsedScenes))}
             <FlexRow component="button" align="center" gap={SPACING.xs} aria-label={t("screen_game.hierarchy.sceneLabel", { name: scene.name })} aria-pressed={isActive}
               onClick={() => onSelectScene(scene.id)}
-              sx={{ ...ROW_BUTTON_SX, color: isActive ? "text.primary" : "text.secondary", fontWeight: isActive ? 600 : 500,
-                "&:hover": { color: "text.primary" } }}>
-              <FolderOpenOutlinedIcon sx={{ ...TREE_ICON_SX, color: isActive ? "primary.main" : "text.secondary" }} />
-              <Box component="span" sx={TRUNCATE_SX}>{scene.name}</Box>
+              className="nt-game-scene-tree-row-button nt-game-scene-tree-scene-button" data-active={isActive ? "true" : undefined}>
+              <FolderOpenOutlinedIcon className="nt-game-scene-tree-icon nt-game-scene-tree-folder-icon" data-active={isActive ? "true" : undefined} />
+              <Box component="span" className="nt-game-scene-tree-truncate">{scene.name}</Box>
             </FlexRow>
           </TreeRow>
           {sceneExpanded && ([false, true] as const).map((prefabs) => {
@@ -284,11 +269,11 @@ export default function GameSceneTree({ document, activeSceneId, selectedIds, is
                 <TreeRow depth={1} baseIndent={SPACING.none} indentStep={SPACING.xl}
                   onDragOver={(event) => { if (dragged?.sceneId === scene.id) event.preventDefault(); }}
                   onDrop={(event) => { event.preventDefault(); drop(scene, null, "inside", prefabs); }}
-                  sx={{ ...ROW_SX, mt: prefabs ? SPACING.xs : SPACING.none }}>
+                  className="nt-game-scene-tree-row" data-prefabs={prefabs ? "true" : undefined}>
                   <FlexRow component="button" align="center" gap={SPACING.xs} aria-label={t("screen_game.hierarchy.groupInScene", { group: groupName, scene: scene.name })}
                     aria-expanded={groupExpanded}
                     onClick={() => toggleCollapsed(groupKey, needle ? setSearchCollapsedGroups : setCollapsedGroups)}
-                    sx={{ ...ROW_BUTTON_SX, color: "text.secondary", "&:hover": { color: "text.primary" } }}>
+                    className="nt-game-scene-tree-row-button nt-game-scene-tree-group-button">
                     {chevron(groupExpanded)}
                     <Caption component="span" className="nt-web-game-scene-tree-4c6405-sx-6">{groupName}</Caption>
                   </FlexRow>
@@ -302,12 +287,12 @@ export default function GameSceneTree({ document, activeSceneId, selectedIds, is
                   return (
                     <TreeRow key={entity.id} interactive selected={selected} depth={depth + 2} baseIndent={SPACING.none}
                       indentStep={SPACING.xl}
-                      sx={{ ...ROW_SX, color: hasIssue ? "error.main" : undefined,
-                        outline: dropTarget === entity.id ? "1px solid" : undefined, outlineColor: "primary.main",
-                        "&:has(button:focus-visible)": { outline: "2px solid", outlineColor: "primary.main", outlineOffset: -2 } }}>
+                      className="nt-game-scene-tree-row nt-game-scene-tree-entity-row"
+                      data-has-issue={hasIssue ? "true" : undefined}
+                      data-drop-target={dropTarget === entity.id ? "true" : undefined}>
                       {hasChildren
                         ? toggleButton(name, expanded, () => toggleCollapsed(entity.id, setCollapsedEntities), needle !== "")
-                        : <Box aria-hidden="true" sx={{ width: CHEVRON_SLOT }} className="nt-web-game-scene-tree-4c6405-sx-7" />}
+                        : <Box aria-hidden="true" className="nt-web-game-scene-tree-4c6405-sx-7 nt-game-scene-tree-chevron-spacer" />}
                       <FlexRow component="button" draggable align="center" gap={SPACING.xs}
                         aria-label={hasIssue ? t("screen_game.hierarchy.entityHasErrors", { name }) : name}
                         aria-pressed={selected}
@@ -323,10 +308,10 @@ export default function GameSceneTree({ document, activeSceneId, selectedIds, is
                         onDragOver={(event) => { if (dragged?.sceneId !== scene.id) return; event.preventDefault(); setDropTarget(entity.id); }}
                         onDragLeave={() => setDropTarget((current) => current === entity.id ? null : current)}
                         onDrop={(event) => { event.preventDefault(); drop(scene, entity.id, dropPosition(event)); }}
-                        sx={{ ...ROW_BUTTON_SX, alignSelf: "stretch", color: "inherit", opacity: prefabs ? 0.8 : 1 }}>
-                        <FlexRow component="span" align="center" sx={{ color: hasIssue ? "inherit" : "text.secondary" }} className="nt-web-game-scene-tree-4c6405-sx-7">{entityIcon(entity)}</FlexRow>
-                        <Box component="span" sx={TRUNCATE_SX}>{name}</Box>
-                        {hasIssue && <ErrorOutlineIcon sx={{ ...TREE_ICON_SX, flexShrink: 0 }} aria-hidden="true" />}
+                        className="nt-game-scene-tree-row-button nt-game-scene-tree-entity-button" data-prefabs={prefabs ? "true" : undefined}>
+                        <FlexRow component="span" align="center" className="nt-web-game-scene-tree-4c6405-sx-7 nt-game-scene-tree-entity-icon-wrap" data-has-issue={hasIssue ? "true" : undefined}>{entityIcon(entity)}</FlexRow>
+                        <Box component="span" className="nt-game-scene-tree-truncate">{name}</Box>
+                        {hasIssue && <ErrorOutlineIcon className="nt-game-scene-tree-icon nt-game-scene-tree-error-icon" aria-hidden="true" />}
                       </FlexRow>
                     </TreeRow>
                   );

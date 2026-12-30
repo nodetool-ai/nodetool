@@ -1,0 +1,75 @@
+@layer nt.editors {
+  .json-property .property-row {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-xs);
+  }
+
+  .json-property .value-container {
+    width: 100%;
+    position: relative;
+  }
+
+  .json-property .json-action-buttons {
+    position: absolute;
+    right: 0;
+    top: calc(-1 * var(--nt-space-micro));
+    opacity: 0.8;
+    z-index: var(--nt-z-dropdown);
+  }
+
+  .json-property .json-action-buttons .MuiIconButton-root {
+    margin: 0 0 0 var(--nt-space-sm);
+    padding: 0;
+  }
+
+  .json-property .json-action-buttons .MuiIconButton-root svg {
+    --nt-icon-size: var(--nt-icon-size-xs);
+  }
+
+  .json-property .editor-wrapper {
+    position: relative;
+    height: 120px;
+    overflow: hidden;
+    background-color: var(--nt-color-surface-overlay);
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-sm);
+  }
+
+  .json-property .editor-wrapper:focus-within {
+    border-color: var(--nt-color-text-secondary);
+  }
+
+  .json-property .editor-loading,
+  .json-property .editor-error,
+  .json-property .editor-placeholder {
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .json-property .editor-placeholder {
+    padding: var(--nt-space-sm) var(--nt-space-md) 0 var(--nt-space-md);
+    font-family: var(--nt-font-mono);
+    white-space: pre-wrap;
+    overflow: hidden;
+    align-items: flex-start;
+    cursor: text;
+  }
+
+  .json-property .error-message {
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-error);
+  }
+
+  .nt-json-inspector-action {
+    color: var(--nt-color-text);
+  }
+
+  .nt-json-inspector-action svg {
+    --nt-icon-size: var(--nt-icon-size-sm);
+  }
+}

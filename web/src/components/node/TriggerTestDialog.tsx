@@ -12,6 +12,7 @@ import {
   TextInput,
   type SelectOption
 } from "../ui_primitives";
+import "./TriggerTestDialog.css";
 
 export type TriggerTestKind = "webhook" | "email" | "file_watch";
 
@@ -108,24 +109,6 @@ const FILE_EVENT_OPTIONS: readonly SelectOption[] = [
   { value: "deleted", label: "deleted" },
   { value: "moved", label: "moved" }
 ];
-
-const MONO_INPUT_SX = {
-  "& textarea": { fontFamily: "var(--fontFamilyMono, monospace)" }
-} as const;
-
-const METHOD_FIELD_SX = {
-  minWidth: 112,
-  flexShrink: 0
-} as const;
-
-const GROW_SX = {
-  flex: 1,
-  minWidth: 0
-} as const;
-
-const DIALOG_CONTENT_SX = {
-  paddingTop: SPACING.sm
-} as const;
 
 /** Remember the last test payload per trigger node across dialog opens. */
 const draftsByNodeId = new Map<string, TriggerTestDraft>();
@@ -369,11 +352,11 @@ const TriggerTestDialogInner: React.FC<TriggerTestDialogProps> = ({
       maxWidth="sm"
       fullWidth
     >
-      <FlexColumn gap={SPACING.md} sx={DIALOG_CONTENT_SX}>
+      <FlexColumn gap={SPACING.md} className="nt-web-trigger-test-dialog-content">
         {kind === "webhook" && (
           <>
             <FlexRow gap={SPACING.md} align="flex-start">
-              <div style={METHOD_FIELD_SX}>
+              <div className="nt-web-trigger-test-dialog-method">
                 <SelectField
                   label="Method"
                   value={draft.method}
@@ -382,7 +365,7 @@ const TriggerTestDialogInner: React.FC<TriggerTestDialogProps> = ({
                   size="small"
                 />
               </div>
-              <div style={GROW_SX}>
+              <div className="nt-web-trigger-test-dialog-grow">
                 <TextInput
                   label="Path"
                   value={draft.path}
@@ -402,11 +385,11 @@ const TriggerTestDialogInner: React.FC<TriggerTestDialogProps> = ({
               assist={false}
               placeholder='{"event": "test"}'
               fullWidth
-              sx={MONO_INPUT_SX}
+              className="nt-web-trigger-test-dialog-mono"
             />
 
             <FlexRow gap={SPACING.md} align="flex-start">
-              <div style={GROW_SX}>
+              <div className="nt-web-trigger-test-dialog-grow">
                 <TextArea
                   label="Headers (JSON)"
                   value={draft.headers}
@@ -416,10 +399,10 @@ const TriggerTestDialogInner: React.FC<TriggerTestDialogProps> = ({
                   assist={false}
                   placeholder='{"content-type": "application/json"}'
                   fullWidth
-                  sx={MONO_INPUT_SX}
+                  className="nt-web-trigger-test-dialog-mono"
                 />
               </div>
-              <div style={GROW_SX}>
+              <div className="nt-web-trigger-test-dialog-grow">
                 <TextArea
                   label="Query (JSON)"
                   value={draft.query}
@@ -429,7 +412,7 @@ const TriggerTestDialogInner: React.FC<TriggerTestDialogProps> = ({
                   assist={false}
                   placeholder="{}"
                   fullWidth
-                  sx={MONO_INPUT_SX}
+                  className="nt-web-trigger-test-dialog-mono"
                 />
               </div>
             </FlexRow>
@@ -439,7 +422,7 @@ const TriggerTestDialogInner: React.FC<TriggerTestDialogProps> = ({
         {kind === "email" && (
           <>
             <FlexRow gap={SPACING.md} align="flex-start">
-              <div style={GROW_SX}>
+              <div className="nt-web-trigger-test-dialog-grow">
                 <TextInput
                   label="From"
                   value={draft.emailFrom}
@@ -448,7 +431,7 @@ const TriggerTestDialogInner: React.FC<TriggerTestDialogProps> = ({
                   fullWidth
                 />
               </div>
-              <div style={GROW_SX}>
+              <div className="nt-web-trigger-test-dialog-grow">
                 <TextInput
                   label="Message ID (optional)"
                   value={draft.emailMessageId}

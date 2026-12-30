@@ -1,7 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { memo, useCallback, useState, DragEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { PropertyProps } from "../node/PropertyInput";
@@ -9,7 +5,7 @@ import { ColumnDef, DataframeRef } from "../../stores/ApiTypes";
 import DataTable from "../node/DataTable/DataTable";
 import ColumnsManager from "../node/ColumnsManager";
 import DataframeEditorModal from "./DataframeEditorModal";
-import { ToolbarIconButton, EditorButton, ButtonGroup, SPACING, Z_INDEX, getSpacingPx, dropZoneSurfaceStyle } from "../ui_primitives";
+import { ToolbarIconButton, EditorButton, ButtonGroup } from "../ui_primitives";
 import { TableRowsIcon, OpenInFullIcon, UploadFileIcon } from "@nodetool-ai/ui/icons";
 import isEqual from "../../utils/isEqual";
 import { removeDataframeColumn } from "../../utils/csvDataframe";
@@ -18,108 +14,7 @@ import {
   isSupportedDataframeFile
 } from "../../utils/dataframeParsers";
 import { useNotificationStore } from "../../stores/NotificationStore";
-
-const styles = (theme: Theme) =>
-  css({
-    display: "flex",
-    flexDirection: "column",
-    gap: getSpacingPx(SPACING.md),
-    padding: "0",
-    marginBottom: getSpacingPx(SPACING.md),
-    backgroundColor: "transparent",
-    overflow: "hidden",
-    position: "relative",
-    ".property-header": {
-      display: "flex",
-      justifyContent: "space-between",
-      alignItems: "center",
-      position: "relative"
-    },
-    ".dataframe-action-buttons": {
-      position: "absolute",
-      right: "1.5em",
-      top: "-2px",
-      zIndex: Z_INDEX.dropdown
-    },
-    ".dataframe-action-buttons .MuiIconButton-root": {
-      margin: `0 0 0 ${theme.spacing(SPACING.sm)}`,
-      padding: getSpacingPx(SPACING.xs),
-      color: theme.vars.palette.primary.main,
-      "&:hover": {
-        color: theme.vars.palette.primary.light,
-        backgroundColor: `rgba(${theme.vars.palette.primary.mainChannel} / 0.1)`
-      }
-    },
-    ".dataframe-action-buttons .MuiIconButton-root svg": {
-      fontSize: "var(--fontSizeNormal)",
-      "--nt-icon-size": "var(--fontSizeNormal)"
-    },
-    ".button-group": {
-      display: "flex",
-      marginBottom: getSpacingPx(SPACING.md)
-    },
-    ".button-group button": {
-      fontSize: theme.fontSizeSmall,
-      fontFamily: theme.fontFamily2,
-      wordSpacing: "-0.1em",
-      backgroundColor: theme.vars.palette.grey[600],
-      border: 0,
-      color: theme.vars.palette.grey[100] + " !important",
-      display: "flex",
-      alignItems: "center",
-      margin: 0,
-      gap: getSpacingPx(SPACING.xs),
-      padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.xl)} 0 ${getSpacingPx(SPACING.md)}`,
-      borderRadius: "0"
-    },
-    "button.add-column:hover": {
-      color: theme.vars.palette.grey[0] + " !important"
-    },
-    "button.add-column svg": {
-      fontSize: theme.fontSizeSmall,
-      "--nt-icon-size": theme.fontSizeSmall,
-      marginRight: getSpacingPx(SPACING.md)
-    },
-    ".dropzone": {
-      position: "relative",
-      minHeight: "50px",
-      width: "100%",
-      border: "0",
-      textAlign: "center",
-      ...dropZoneSurfaceStyle(theme),
-      margin: `${theme.spacing(SPACING.sm)} 0`,
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "center",
-      justifyContent: "center",
-      cursor: "pointer"
-    },
-    ".dropzone-content": {
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.xs),
-      padding: getSpacingPx(SPACING.xl)
-    },
-    ".dropzone-content svg": {
-      fontSize: "var(--fontSizeBig)",
-      "--nt-icon-size": "var(--fontSizeBig)",
-      color: theme.vars.palette.grey[400]
-    },
-    ".dropzone-text": {
-      fontSize: theme.fontSizeSmaller,
-      fontFamily: theme.fontFamily2,
-      textTransform: "uppercase",
-      letterSpacing: "1px",
-      color: theme.vars.palette.grey[500],
-      lineHeight: "1.2"
-    },
-    ".dropzone-subtext": {
-      fontSize: "var(--fontSizeSmaller)",
-      fontFamily: theme.fontFamily2,
-      color: theme.vars.palette.grey[600]
-    }
-  });
+import "./DataframeProperty.css";
 
 const DataframeProperty = ({
   value = { type: "dataframe" as const, uri: "" },
@@ -128,7 +23,6 @@ const DataframeProperty = ({
   property
 }: PropertyProps) => {
   const { t } = useTranslation("translation", { keyPrefix: "i18n-next40" });
-  const theme = useTheme();
   const [isExpanded, setIsExpanded] = useState(false);
   const [isHovered, setIsHovered] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
@@ -248,7 +142,6 @@ const DataframeProperty = ({
   return (
     <div
       className="dataframe-editor"
-      css={styles(theme)}
       onMouseEnter={() => setIsHovered(true)}
       onMouseLeave={() => setIsHovered(false)}
     >

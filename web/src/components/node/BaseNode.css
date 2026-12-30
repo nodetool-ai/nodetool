@@ -1,0 +1,131 @@
+@layer nt.editors {
+  @keyframes nt-base-node-ambient-pulse {
+    0% {
+      opacity: 0.9;
+      transform: scale(1);
+    }
+    50% {
+      opacity: 0.4;
+      transform: scale(1.015);
+    }
+    100% {
+      opacity: 0.9;
+      transform: scale(1);
+    }
+  }
+
+  .nt-web-base-node::before {
+    display: none;
+  }
+
+  .nt-web-base-node.loading {
+    position: relative;
+    --glow-offset: -4px;
+    --ring: 3px;
+  }
+
+  .nt-web-base-node.loading::before {
+    opacity: 0;
+    content: "";
+    display: block;
+    position: absolute;
+    top: var(--glow-offset);
+    left: var(--glow-offset);
+    right: var(--glow-offset);
+    bottom: var(--glow-offset);
+    background: var(--nt-running-gradient, none);
+    border-radius: var(--nt-radius-lg);
+    z-index: -20;
+    pointer-events: none;
+    -webkit-mask: linear-gradient(var(--nt-color-bg) 0 0) content-box, linear-gradient(var(--nt-color-bg) 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    padding: var(--ring);
+    background-clip: border-box;
+    animation: nt-running-gradient var(--nt-motion-pulse) infinite;
+    transition: opacity var(--nt-motion-fast) ease;
+  }
+
+  .nt-web-base-node.is-loading::before {
+    opacity: 1;
+    border-radius: var(--nt-radius-xl);
+  }
+
+  .nt-web-base-node .tool-call-container {
+    margin: var(--nt-space-md) var(--nt-space-xl);
+    padding: var(--nt-space-md);
+    background: color-mix(in srgb, var(--nt-color-info) 10%, transparent);
+    border-radius: var(--nt-radius-sm);
+    border: 1px solid color-mix(in srgb, var(--nt-color-primary) 20%, transparent);
+    font-size: 0.75em;
+    color: var(--nt-color-primary);
+    word-break: break-word;
+  }
+
+  .nt-web-base-node .node-ambient-ring {
+    position: absolute;
+    inset: 0;
+    border-radius: var(--nt-radius-lg);
+    pointer-events: none;
+    z-index: var(--nt-z-base);
+    box-shadow: 0 0 0 2px var(--nt-color-secondary), 0 0 16px 2px color-mix(in srgb, var(--nt-color-secondary) 55%, transparent);
+    animation: nt-base-node-ambient-pulse var(--nt-motion-pulse) infinite;
+  }
+
+  .nt-web-base-node .nt-base-node-ambient-badge {
+    position: absolute;
+    top: -8px;
+    right: -8px;
+    min-width: 16px;
+    height: 16px;
+    box-sizing: border-box;
+    padding: 0 var(--nt-space-xs);
+    display: grid;
+    place-items: center;
+    border-radius: var(--nt-radius-lg);
+    background-color: var(--nt-color-secondary);
+    color: var(--nt-color-primary-contrast);
+    border: 1px solid var(--c_node_bg);
+    font-size: var(--nt-font-size-caption);
+    font-weight: 600;
+    line-height: 1;
+    z-index: var(--nt-z-sticky);
+    pointer-events: none;
+  }
+
+  .nt-web-base-node .nt-base-node-focused-indicator {
+    position: absolute;
+    top: -20px;
+    left: 50%;
+    transform: translateX(-50%);
+    background-color: var(--nt-color-warning);
+    color: var(--nt-color-bg);
+    padding: var(--nt-space-micro) var(--nt-space-md);
+    border-radius: var(--nt-radius-sm);
+    font-size: var(--nt-font-size-caption);
+    font-weight: 600;
+    z-index: var(--nt-z-toast);
+  }
+
+  .nt-web-base-node.has-toggleable-result .react-flow__resize-control.nodrag.bottom.right.handle {
+    opacity: 0;
+    position: absolute;
+    right: -8px;
+    bottom: -9px;
+    transition: opacity var(--nt-motion-normal) ease;
+  }
+
+  .nt-web-base-node.has-toggleable-result:hover .react-flow__resize-control.nodrag.bottom.right.handle {
+    opacity: 1;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-base-node,
+    .nt-web-base-node.loading::before,
+    .nt-web-base-node .node-ambient-ring,
+    .nt-web-base-node.has-toggleable-result .react-flow__resize-control.nodrag.bottom.right.handle {
+      animation: none;
+      transition: none;
+    }
+  }
+}

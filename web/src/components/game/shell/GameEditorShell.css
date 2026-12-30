@@ -43,4 +43,17 @@
   .nt-web-game-editor-shell-48c19c-sx-7:empty {
     display: none;
   }
+
+  .nt-game-editor-root {
+    height: 100%;
+    min-height: 0;
+    background-color: var(--nt-color-bg);
+  }
+  .nt-game-editor-root input,
+  .nt-game-editor-root textarea,
+  .nt-game-editor-root .MuiInputBase-root .MuiSelect-select {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    font-variant-numeric: tabular-nums;
+  }
 }

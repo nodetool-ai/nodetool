@@ -8,6 +8,12 @@
   .nt-web-mini-map-navigator-f16469-sx-2 {
     padding: var(--nt-space-micro);
     border-radius: var(--nt-radius-sm);
+    background-color: var(--nt-color-surface);
+    border: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-web-mini-map-navigator-f16469-sx-2:hover {
+    background-color: var(--nt-color-action-hover);
   }
 
   .nt-web-mini-map-navigator-f16469-sx-3 {

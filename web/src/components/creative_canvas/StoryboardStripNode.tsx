@@ -16,7 +16,6 @@ import React, {
   useMemo,
   useState
 } from "react";
-import { useTheme } from "@mui/material/styles";
 import { AddOutlinedIcon as AddIcon, ExpandLessIcon, ExpandMoreIcon, MovieOutlinedIcon, OpenInNewIcon, WbSunnyOutlinedIcon } from "@nodetool-ai/ui/icons";
 
 import { useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
@@ -257,7 +256,6 @@ const SceneLaneHeader = memo(
     onAddShotToScene,
     brackets
   }: SceneLaneHeaderProps): React.ReactElement => {
-    const theme = useTheme();
     const { SceneClipBracket, SceneClipGroupHint, SceneClipStage } =
       useCreativeCanvasHost();
     const [editingSlugline, setEditingSlugline] = useState(false);
@@ -270,11 +268,14 @@ const SceneLaneHeader = memo(
     return (
       <FlexColumn
         data-testid={`scene-strip-${sceneKey}`}
-        sx={{ height: scene.height, border: `1px solid ${theme.vars.palette.divider}`, bgcolor: `rgb(${theme.vars.palette.common.onBackgroundChannel} / 0.025)` }} className="nt-web-storyboard-strip-node-2ab78b-sx-1"
+        style={{ height: scene.height }}
+        className="nt-web-storyboard-strip-node-2ab78b-sx-1"
       >
         <FlexRow
           data-stage-interactive="drag select"
-          sx={{ height: SCENE_HEADER_HEIGHT, borderBottom: collapsed ? "none" : `1px solid ${theme.vars.palette.divider}`, bgcolor: `rgb(${theme.vars.palette.common.onBackgroundChannel} / 0.03)` }} className="nt-web-storyboard-strip-node-2ab78b-sx-2"
+          data-collapsed={collapsed ? "true" : undefined}
+          style={{ height: SCENE_HEADER_HEIGHT }}
+          className="nt-web-storyboard-strip-node-2ab78b-sx-2"
         >
           <ToolbarIconButton
             icon={collapsed ? <ExpandMoreIcon /> : <ExpandLessIcon />}
@@ -304,12 +305,9 @@ const SceneLaneHeader = memo(
                   ariaLabel={`Scene ${sceneNumber} slugline`}
                   className="nodrag nopan nt-web-storyboard-strip-node-2ab78b-sx-5"
                   displayAsInput
-                  sx={{ color: theme.vars.palette.text.primary }}
                 />
               </Box>
-              <FlexRow
-                sx={{ color: theme.vars.palette.text.secondary }} className="nt-web-storyboard-strip-node-2ab78b-sx-6"
-              >
+              <FlexRow className="nt-web-storyboard-strip-node-2ab78b-sx-6">
                 <WbSunnyOutlinedIcon className="nt-web-storyboard-strip-node-2ab78b-sx-7" />
                 <InlineEditableText
                   value={lighting}
@@ -321,7 +319,6 @@ const SceneLaneHeader = memo(
                   ariaLabel={`Scene ${sceneNumber} lighting`}
                   className="nodrag nopan nt-web-storyboard-strip-node-2ab78b-sx-8"
                   displayAsInput
-                  sx={{ color: theme.vars.palette.text.secondary }}
                 />
               </FlexRow>
             </>
@@ -348,7 +345,8 @@ const SceneLaneHeader = memo(
 
         {!collapsed && (
           <Box
-            sx={{ height: scene.laneHeight }} className="nt-web-storyboard-strip-node-2ab78b-sx-10"
+            style={{ height: scene.laneHeight }}
+            className="nt-web-storyboard-strip-node-2ab78b-sx-10"
           >
             {group.shots.map((shot, col) => {
               const cell = brackets.cells.get(shot.id);
@@ -359,9 +357,10 @@ const SceneLaneHeader = memo(
                 <React.Fragment key={shot.id}>
                   {(cell || groupShot) && (
                     <Box
-                    data-bracket-shot-id={shot.id}
-                    data-stage-interactive="drag select"
-                    sx={{ left, top: SCENE_LANE_PADDING_Y + SHOT_HEIGHT, width: SHOT_WIDTH }} className="nt-web-storyboard-strip-node-2ab78b-sx-11"
+                      data-bracket-shot-id={shot.id}
+                      data-stage-interactive="drag select"
+                      style={{ left, top: SCENE_LANE_PADDING_Y + SHOT_HEIGHT, width: SHOT_WIDTH }}
+                      className="nt-web-storyboard-strip-node-2ab78b-sx-11"
                     >
                       {cell ? (
                         <SceneClipBracket cell={cell} overhang={SHOT_GAP / 2} />
@@ -380,13 +379,19 @@ const SceneLaneHeader = memo(
                 // Under the shot node, which clears its still while this plays.
                 <Box
                   key="scene-clip-stage"
-                  sx={{ left:
+                  style={{
+                    left:
                       SCENE_LANE_PADDING_X -
                       LANE_BORDER_OFFSET +
                       group.shots.findIndex(
                         (shot) => shot.id === brackets.stage?.currentShotId
                       ) *
-                        SHOT_PITCH, top: SCENE_LANE_PADDING_Y - LANE_BORDER_OFFSET, width: SHOT_WIDTH, height: SHOT_STILL_HEIGHT }} className="nt-web-storyboard-strip-node-2ab78b-sx-11"
+                        SHOT_PITCH,
+                    top: SCENE_LANE_PADDING_Y - LANE_BORDER_OFFSET,
+                    width: SHOT_WIDTH,
+                    height: SHOT_STILL_HEIGHT
+                  }}
+                  className="nt-web-storyboard-strip-node-2ab78b-sx-11"
                 >
                   <SceneClipStage {...brackets.stage} />
                 </Box>
@@ -406,7 +411,6 @@ const StoryboardStripNodeInner = ({
   selected
 }: CanvasNodeProps): React.ReactElement => {
   const item = data.item as StoryboardStripItem;
-  const theme = useTheme();
   const { storyboardStore, useSceneClipBrackets, SceneClipDialog } =
     useCreativeCanvasHost();
   const canvasStore = useCreativeCanvasStoreApi();
@@ -531,15 +535,15 @@ const StoryboardStripNodeInner = ({
       className="nt-web-storyboard-strip-node-2ab78b-sx-12"
     >
       <FlexColumn
-        sx={{ bgcolor: theme.vars.palette.background.paper, border: `1px solid ${
-            selected ? theme.vars.palette.primary.main : theme.vars.palette.divider
-          }`, boxShadow: theme.shadows[4] }} className="nt-web-storyboard-strip-node-2ab78b-sx-13"
+        data-selected={selected ? "true" : undefined}
+        className="nt-web-storyboard-strip-node-2ab78b-sx-13"
       >
         {/* Strip header bar */}
         <FlexRow
-          sx={{ height: STRIP_HEADER_HEIGHT, borderBottom: `1px solid ${theme.vars.palette.divider}`, bgcolor: `rgb(${theme.vars.palette.common.onBackgroundChannel} / 0.03)` }} className="nt-web-storyboard-strip-node-2ab78b-sx-14"
+          style={{ height: STRIP_HEADER_HEIGHT }}
+          className="nt-web-storyboard-strip-node-2ab78b-sx-14"
         >
-          <MovieOutlinedIcon sx={{ color: theme.vars.palette.primary.main }} className="nt-web-storyboard-strip-node-2ab78b-sx-15" />
+          <MovieOutlinedIcon className="nt-web-storyboard-strip-node-2ab78b-sx-15" />
           <Text size="normal" weight={600} lineClamp={1} className="nt-web-storyboard-strip-node-2ab78b-sx-9">
             {board?.title || "Storyboard"}
           </Text>
@@ -555,10 +559,7 @@ const StoryboardStripNodeInner = ({
                   event.stopPropagation();
                   handleAddScene();
                 }}
-                sx={{ border: `1px solid ${theme.vars.palette.divider}`, color: theme.vars.palette.text.secondary, "&:hover": {
-                    color: theme.vars.palette.text.primary,
-                    borderColor: theme.vars.palette.primary.main
-                  } }} className="nt-web-storyboard-strip-node-2ab78b-sx-16"
+                className="nt-web-storyboard-strip-node-2ab78b-sx-16"
               >
                 + Scene
               </Box>
@@ -572,10 +573,7 @@ const StoryboardStripNodeInner = ({
                   layout.scenes[layout.scenes.length - 1]?.group.shots.slice(-1)[0]?.id ?? null
                 );
               }}
-              sx={{ border: `1px solid ${theme.vars.palette.divider}`, color: theme.vars.palette.text.secondary, "&:hover": {
-                  color: theme.vars.palette.text.primary,
-                  borderColor: theme.vars.palette.primary.main
-                } }} className="nt-web-storyboard-strip-node-2ab78b-sx-16"
+              className="nt-web-storyboard-strip-node-2ab78b-sx-16"
             >
               + Shot
             </Box>

@@ -1,10 +1,157 @@
 @layer nt.editors {
+  .nt-property-dropzone .drop-container {
+    position: relative;
+    width: 100%;
+    margin-top: calc(-1 * var(--nt-space-xs));
+    display: flex;
+    flex-direction: column;
+    align-items: normal;
+    gap: 0;
+  }
+
+  .nt-property-dropzone .dropzone {
+    position: relative;
+    min-height: 30px;
+    width: 100%;
+    border: 0;
+    max-width: none;
+    text-align: left;
+    transition: all var(--nt-motion-normal) ease;
+    outline: 1px dashed var(--nt-color-divider);
+    background-color: var(--nt-color-surface-overlay);
+    border-radius: var(--nt-radius-md);
+    margin: var(--nt-space-sm) 0;
+  }
+
+  .nt-property-dropzone .dropzone:hover {
+    outline: 1px dashed var(--nt-color-text-secondary);
+    background-color: var(--nt-color-action-selected);
+  }
+
+  .nt-property-dropzone .dropzone.drag-over {
+    outline: 2px dashed var(--nt-color-primary);
+    outline-offset: -2px;
+    background-color: var(--nt-color-action-selected);
+  }
+
+  .nt-property-dropzone .dropzone.drop-reject {
+    outline: 2px dashed var(--nt-color-error);
+    outline-offset: -2px;
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-property-dropzone .dropzone.dropped {
+    width: 100%;
+    border: 0;
+    max-width: none;
+    outline: 1px solid var(--nt-color-divider);
+    background-color: transparent;
+    padding: var(--nt-space-xs);
+  }
+
+  .nt-property-dropzone .dropzone p {
+    text-align: left;
+  }
+
+  .nt-property-dropzone .dropzone p.centered {
+    margin: auto;
+    text-align: left;
+    padding: var(--nt-space-xl);
+    min-width: 60px;
+    min-height: 14px;
+    line-height: 1.1em;
+    font-family: var(--nt-font-mono);
+    text-transform: uppercase;
+    letter-spacing: 1px;
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-property-dropzone .dropzone .image-preview-surface {
+    background-color: var(--nt-color-bg);
+    background-image:
+      linear-gradient(45deg, var(--nt-color-overlay) 25%, transparent 25%),
+      linear-gradient(-45deg, var(--nt-color-overlay) 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, var(--nt-color-overlay) 75%),
+      linear-gradient(-45deg, transparent 75%, var(--nt-color-overlay) 75%);
+    background-size: 12px 12px;
+    background-position: 0 0, 0 6px, 6px -6px, -6px 0;
+    border-radius: var(--nt-radius-sm);
+    overflow: hidden;
+  }
+
+  .nt-property-dropzone .dropzone img {
+    width: 100%;
+    height: auto;
+    max-height: 200px;
+    object-fit: contain;
+    display: block;
+    border-radius: var(--nt-radius-sm);
+  }
+
+  .nt-property-dropzone .prop-drop {
+    font-size: var(--nt-font-size-caption);
+    line-height: 1.1em;
+  }
+
+  .nt-property-dropzone .image-dimensions {
+    opacity: 0;
+    transition: opacity var(--nt-motion-normal) ease;
+  }
+
+  .nt-property-dropzone:hover .image-dimensions {
+    opacity: 1;
+  }
+
+  .nt-property-dropzone .asset-actions {
+    position: absolute;
+    top: var(--nt-space-xs);
+    right: var(--nt-space-xs);
+    display: flex;
+    gap: var(--nt-space-xs);
+    opacity: 0;
+    transition: opacity var(--nt-motion-normal) ease;
+    z-index: var(--nt-z-dropdown);
+  }
+
+  .nt-property-dropzone .dropzone:hover .asset-actions {
+    opacity: 1;
+  }
+
+  @media (pointer: coarse) {
+    .nt-property-dropzone .asset-actions {
+      opacity: 1;
+    }
+  }
+
+  .nt-property-dropzone .asset-action-button {
+    background-color: var(--nt-color-scrim);
+    color: var(--nt-color-primary-contrast);
+    padding: var(--nt-space-xs);
+    width: var(--nt-control-height-sm);
+    height: var(--nt-control-height-sm);
+  }
+
+  .nt-property-dropzone .asset-action-button:hover {
+    background-color: var(--nt-color-primary);
+    color: var(--nt-color-primary-contrast);
+  }
+
   .nt-web-property-dropzone-8a79a7-sx-1 {
     background-color: var(--nt-color-scrim);
-    width: 28px;
-    height: 28px;
+    width: var(--nt-control-height-sm);
+    height: var(--nt-control-height-sm);
   }
+
   .nt-web-property-dropzone-8a79a7-sx-1:hover {
     background-color: var(--nt-color-scrim-strong);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-property-dropzone .dropzone,
+    .nt-property-dropzone .image-dimensions,
+    .nt-property-dropzone .asset-actions {
+      transition: none;
+    }
   }
 }

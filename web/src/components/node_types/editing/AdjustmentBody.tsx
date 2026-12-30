@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * AdjustmentBody — generic bespoke body for slider-only image adjustment nodes
  * (Brightness/Contrast, HSB, Saturation/Vibrance, Color Balance, Vignette,
@@ -17,11 +16,7 @@
  */
 
 import React, { memo, useCallback, useMemo } from "react";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
-import { SPACING, BORDER_RADIUS } from "../../ui_primitives";
 import HandleColumn from "../../node/HandleColumn";
 import ImagePreview from "./ImagePreview";
 import { NodeOutputs } from "../../node/NodeOutputs";
@@ -33,58 +28,10 @@ import { useLiveSliderWriter } from "../../../hooks/nodes/useLiveSliderWriter";
 import { useNodeOutput } from "../../../hooks/nodes/useNodeIO";
 import {
   AdjustmentSlider,
-  adjustmentSliderStyles,
   clamp,
   type SliderSpec
 } from "./AdjustmentSlider";
-
-const styles = (theme: Theme) =>
-  css({
-    "&.adjustment-body": {
-      position: "relative",
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(SPACING.micro),
-      padding: theme.spacing(SPACING.micro),
-      minHeight: 0
-    },
-    "& > .handle-column": {
-      top: theme.spacing(SPACING.xs),
-      bottom: theme.spacing(SPACING.xs),
-      left: `calc(${theme.spacing(0)})`
-    },
-    ".preview-area": {
-      position: "relative",
-      flex: "1 1 auto",
-      minHeight: 96,
-      borderRadius: BORDER_RADIUS.sm,
-      overflow: "hidden",
-      backgroundColor: theme.vars.palette.background.default,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      "& img": {
-        display: "block",
-        maxWidth: "100%",
-        maxHeight: "100%",
-        objectFit: "contain"
-      }
-    },
-    ".controls": {
-      flex: "0 0 auto",
-      display: "grid",
-      gridTemplateColumns: "minmax(0, 1fr) minmax(48px, 1.4fr) auto",
-      alignItems: "center",
-      columnGap: theme.spacing(SPACING.sm),
-      rowGap: theme.spacing(SPACING.xs),
-      padding: `${theme.spacing(SPACING.xs)} ${theme.spacing(SPACING.xs)} ${theme.spacing(SPACING.xs)}`
-    },
-    ".outputs-row": {
-      flex: "0 0 auto"
-    }
-  });
+import "./editingBodies.css";
 
 const humanize = (name: string): string =>
   name.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
@@ -135,12 +82,6 @@ const AdjustmentBodyInner: React.FC<AdjustmentBodyProps> = ({
   status,
   isOutputNode
 }) => {
-  const theme = useTheme();
-  const cssStyles = useMemo(
-    () => [styles(theme), adjustmentSliderStyles(theme)],
-    [theme]
-  );
-
   const properties = nodeMetadata.properties ?? [];
   const imageProps = useMemo(
     () =>
@@ -169,7 +110,7 @@ const AdjustmentBodyInner: React.FC<AdjustmentBodyProps> = ({
   );
 
   return (
-    <div css={cssStyles} className="adjustment-body" data-bespoke-body="Adjustment">
+    <div className="nt-editing-body adjustment-body" data-bespoke-body="Adjustment">
       <HandleColumn id={id} properties={imageProps} />
       <div className="preview-area">
         <ImagePreview value={previewValue} />

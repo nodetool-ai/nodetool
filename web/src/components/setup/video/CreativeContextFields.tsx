@@ -20,7 +20,6 @@ import {
   TextArea,
   TextInput
 } from "../../ui_primitives";
-import { SETUP_FIELD_WIDTH } from "../layout";
 import { GalleryFrame } from "../MediaGallery";
 import "./CreativeContextFields.css";
 
@@ -268,7 +267,7 @@ export default function CreativeContextFields({
                   `pass3_12.video.creativeContext.referenceKinds.${reference.kind}`
                 )
               })}
-              sx={{ maxWidth: SETUP_FIELD_WIDTH }} className="nt-web-creative-context-fields-db9fb8-sx-1"
+              className="nt-web-creative-context-fields-db9fb8-sx-1"
             >
               <ResponsiveImage
                 locator={`asset://${reference.asset_id}`}

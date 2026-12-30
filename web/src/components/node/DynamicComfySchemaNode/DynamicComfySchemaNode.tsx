@@ -1,6 +1,5 @@
 import React, { memo, useMemo } from "react";
 import { Node, NodeProps } from "@xyflow/react";
-import { useTheme } from "@mui/material/styles";
 import { FlexColumn, Box } from "../../ui_primitives";
 import { NodeData } from "../../../stores/NodeData";
 import { NodeHeader } from "../NodeHeader";
@@ -27,7 +26,6 @@ const COMFY_HEADER_COLOR = "#1F9E89";
  * Runner-specific static props stay in the Inspector.
  */
 const DynamicComfySchemaNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
-  const theme = useTheme();
   const { id, type, data, selected, parentId, dragging } = props;
   const { workflow_id } = data;
   const isFocused = useNodeFocusStore((state) => state.focusedNodeId === id);
@@ -54,13 +52,9 @@ const DynamicComfySchemaNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
     <FlexColumn
       className="dynamic-comfy-schema-node nt-web-dynamic-comfy-schema-node-a994ae-sx-1"
       fullHeight
-      sx={{ border: `1px solid ${COMFY_HEADER_COLOR}40`, borderRadius: theme.rounded.node, backgroundColor: theme.vars.palette.c_node_bg, boxShadow: selected
-          ? `0 0 0 2px ${COMFY_HEADER_COLOR}, 0 1px 10px rgba(0,0,0,0.5)`
-          : isFocused
-            ? `0 0 0 2px ${theme.vars.palette.warning.main}`
-            : "none", outline: isFocused
-          ? `2px dashed ${theme.vars.palette.warning.main}`
-          : "none", outlineOffset: "-2px", "--node-primary-color": COMFY_HEADER_COLOR }}
+      data-selected={selected ? "true" : undefined}
+      data-focused={isFocused ? "true" : undefined}
+      style={{ "--node-primary-color": COMFY_HEADER_COLOR } as React.CSSProperties}
     >
       {selected && (
         <NodeSelectionToolbar

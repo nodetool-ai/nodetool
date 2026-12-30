@@ -16,4 +16,9 @@
     min-width: 96px;
     max-width: 160px;
   }
+
+  .nt-code-node-script-link-btn {
+    white-space: nowrap;
+    flex: 0 0 auto;
+  }
 }

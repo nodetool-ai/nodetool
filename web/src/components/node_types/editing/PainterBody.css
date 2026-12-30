@@ -1,0 +1,194 @@
+@layer nt.editors {
+  .painter-body {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-micro);
+    padding: var(--nt-space-micro);
+    min-height: 0;
+  }
+
+  .painter-body .paint-row {
+    flex: 1 1 auto;
+    min-height: 96px;
+    display: flex;
+    gap: var(--nt-space-micro);
+    width: 100%;
+    position: relative;
+  }
+
+  .painter-body .paint-row > .handle-column {
+    top: 0;
+    bottom: 0;
+    left: 0;
+  }
+
+  .painter-body .paint-area {
+    flex: 1 1 auto;
+    min-width: 0;
+    min-height: 0;
+    position: relative;
+    border-radius: var(--nt-radius-sm);
+    overflow: hidden;
+    background-color: var(--nt-color-surface);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    container-type: size;
+  }
+
+  .painter-body .paint-stage {
+    position: relative;
+    display: block;
+    min-width: 0;
+    min-height: 0;
+    background-color: var(--nt-color-bg);
+    background-image:
+      linear-gradient(45deg, var(--nt-color-surface-overlay) 25%, transparent 25%),
+      linear-gradient(-45deg, var(--nt-color-surface-overlay) 25%, transparent 25%),
+      linear-gradient(45deg, transparent 75%, var(--nt-color-surface-overlay) 75%),
+      linear-gradient(-45deg, transparent 75%, var(--nt-color-surface-overlay) 75%);
+    background-size: 12px 12px;
+    background-position: 0 0, 0 6px, 6px -6px, -6px 0;
+  }
+
+  .painter-body .paint-stage img.source {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    user-select: none;
+    pointer-events: none;
+  }
+
+  .painter-body .paint-stage canvas.paint {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    pointer-events: none;
+    touch-action: none;
+  }
+
+  .painter-body .paint-stage canvas.paint-buffer {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    cursor: none;
+    touch-action: none;
+    pointer-events: auto;
+  }
+
+  .painter-body .paint-stage .brush-cursor {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 0;
+    height: 0;
+    border-radius: var(--nt-radius-circle);
+    border: 1px solid var(--nt-color-primary-contrast);
+    outline: 1px solid var(--nt-color-scrim-strong);
+    transform: translate(0, 0) translate(-50%, -50%);
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity var(--nt-motion-normal);
+    will-change: transform;
+    z-index: calc(var(--nt-z-raised) + 1);
+  }
+
+  .painter-body .bottom-toolbar {
+    flex: 0 0 auto;
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-xs);
+    padding: var(--nt-space-xs);
+    margin: var(--nt-space-micro) 0;
+    border-radius: var(--nt-radius-sm);
+    border-top: 1px solid var(--nt-color-divider);
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+  }
+
+  .painter-body .bottom-row {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-micro);
+  }
+
+  .painter-body .sliders-row .slider-field,
+  .painter-body .canvas-row .dim-field {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .painter-body .tools-row .row-spacer {
+    flex: 1 1 auto;
+  }
+
+  .painter-body .color-input {
+    width: 36px;
+    height: 36px;
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-sm);
+    padding: 0;
+    background: transparent;
+    cursor: pointer;
+    flex: 0 0 auto;
+  }
+
+  .painter-body .tool-toggle .MuiToggleButton-root {
+    padding: var(--nt-space-micro) var(--nt-space-xs);
+  }
+
+  .painter-body .tool-toggle .MuiToggleButton-root svg {
+    --nt-icon-size: 22px;
+  }
+
+  .painter-body .tools-row .toolbar-icon-button {
+    background-color: transparent;
+    border-radius: var(--nt-radius-sm);
+  }
+
+  .painter-body .tools-row .toolbar-icon-button:hover {
+    background-color: var(--nt-color-action-selected);
+  }
+
+  .painter-body .outputs-row {
+    flex: 0 0 auto;
+  }
+
+  .node-body.collapsed .painter-body {
+    height: 0;
+    min-height: 0;
+    padding: 0;
+    margin: 0;
+    gap: 0;
+    overflow: visible;
+  }
+
+  .node-body.collapsed .painter-body > .bottom-toolbar,
+  .node-body.collapsed .painter-body .paint-stage {
+    display: none;
+  }
+
+  .node-body.collapsed .painter-body .paint-row,
+  .node-body.collapsed .painter-body .paint-area {
+    height: 0;
+    min-height: 0;
+    padding: 0;
+    margin: 0;
+    background: none;
+    border: none;
+    overflow: visible;
+    flex: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .painter-body .paint-stage .brush-cursor {
+      transition: none;
+    }
+  }
+}

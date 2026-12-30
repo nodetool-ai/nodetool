@@ -6,7 +6,6 @@
  */
 
 import { useEffect, useState } from "react";
-import { useTheme } from "@mui/material/styles";
 import { CheckCircleOutlineIcon, CloseOutlinedIcon as CloseIcon, ErrorOutlineIcon, ExpandLessIcon, RadioButtonUncheckedIcon } from "@nodetool-ai/ui/icons";
 
 import { latestThought, type AgentStep } from "./agentActivity";
@@ -26,7 +25,6 @@ import "./CanvasAgentOverlay.css";
 
 const NO_TODOS: TodoItem[] = [];
 const STATUS_ICON_SIZE = 16;
-const ACTIVE_DOT_SIZE = 8;
 /** Short waits need no clock; past this a counter shows the work is alive. */
 const ELAPSED_AFTER_S = 3;
 
@@ -48,27 +46,27 @@ const Elapsed = ({ since }: { since: number }): React.ReactElement | null => {
 };
 
 const StatusIcon = ({ status }: { status: AgentStep["status"] | "pending" }): React.ReactElement => {
-  const theme = useTheme();
   if (status === "running") {
     return <LoadingSpinner inline size={STATUS_ICON_SIZE} />;
   }
   if (status === "pending") {
     return (
       <RadioButtonUncheckedIcon
-        sx={{ fontSize: STATUS_ICON_SIZE, color: theme.vars.palette.text.disabled }} className="nt-web-canvas-agent-overlay-35a850-sx-2"
+        data-status="pending"
+        className="nt-web-canvas-agent-overlay-35a850-sx-2"
       />
     );
   }
   const Icon = status === "error" ? ErrorOutlineIcon : CheckCircleOutlineIcon;
   return (
     <Icon
-      sx={{ fontSize: STATUS_ICON_SIZE, color: theme.vars.palette[status === "error" ? "error" : "success"].main }} className="nt-web-canvas-agent-overlay-35a850-sx-2"
+      data-status={status === "error" ? "error" : "done"}
+      className="nt-web-canvas-agent-overlay-35a850-sx-2"
     />
   );
 };
 
 const StepRow = ({ step }: { step: AgentStep }): React.ReactElement => {
-  const theme = useTheme();
   const stageRef = useCanvasStageHandleRef();
   const store = useCreativeCanvasStoreApi();
   const locatable = step.itemIds.length > 0;
@@ -77,12 +75,13 @@ const StepRow = ({ step }: { step: AgentStep }): React.ReactElement => {
       component="button"
       type="button"
       disabled={!locatable}
+      data-locatable={locatable ? "true" : undefined}
       title={locatable ? "Show on the board" : undefined}
       onClick={() => {
         store.getState().setFollowAgent(false);
         stageRef?.current?.fitView({ ids: step.itemIds, duration: 400, padding: 0.4, maxZoom: 1 });
       }}
-      sx={{ cursor: locatable ? "pointer" : "default", "&:hover:not(:disabled)": { bgcolor: theme.vars.palette.action.hover }, "&:focus-visible": { outline: `2px solid ${theme.vars.palette.primary.main}` } }} className="nt-web-canvas-agent-overlay-35a850-sx-3"
+      className="nt-web-canvas-agent-overlay-35a850-sx-3"
     >
       <RowIcon status={step.status} />
       <Text
@@ -137,17 +136,12 @@ const PendingInput = ({ threadId }: { threadId: string }): React.ReactElement | 
 
 /** List rows mark the active entry with a dot; the status line has the spinner. */
 const RowIcon = ({ status }: { status: AgentStep["status"] | "pending" }): React.ReactElement => {
-  const theme = useTheme();
   if (status !== "running") {
     return <StatusIcon status={status} />;
   }
   return (
-    <FlexRow
-      sx={{ width: STATUS_ICON_SIZE, height: STATUS_ICON_SIZE }} className="nt-web-canvas-agent-overlay-35a850-sx-4"
-    >
-      <Box
-        sx={{ width: ACTIVE_DOT_SIZE, height: ACTIVE_DOT_SIZE, bgcolor: theme.vars.palette.primary.main }} className="nt-web-canvas-agent-overlay-35a850-sx-5"
-      />
+    <FlexRow className="nt-web-canvas-agent-overlay-35a850-sx-4">
+      <Box className="nt-web-canvas-agent-overlay-35a850-sx-5" />
     </FlexRow>
   );
 };
@@ -202,11 +196,8 @@ const QueuedRequests = (): React.ReactElement | null => {
   );
 };
 
-const PROGRESS_HEIGHT = 2;
-
 /** The status line of the composer surface, and the detail it unfolds. */
 export const CanvasAgentStatus = (): React.ReactElement | null => {
-  const theme = useTheme();
   const store = useCreativeCanvasStoreApi();
   const { threadId, turn, runtime, activity, isWorking, headline } = useAgentActivity();
   const agentOpen = useCreativeCanvas((state) => state.agentOpen);
@@ -270,7 +261,7 @@ export const CanvasAgentStatus = (): React.ReactElement | null => {
         <StatusIcon status={isWorking ? "running" : "done"} />
         {isWorking ? (
           <Text size="small" color="secondary" lineClamp={1} className="nt-web-canvas-agent-overlay-35a850-sx-9">
-            <Box component="span" role="status" sx={{ color: theme.vars.palette.text.primary }}>
+            <Box component="span" role="status" className="nt-web-canvas-agent-overlay-status-text">
               <ShimmerText>{headline}</ShimmerText>
             </Box>
             {context && !expanded && <Box component="span" className="nt-web-canvas-agent-overlay-35a850-sx-13">{context}</Box>}
@@ -292,7 +283,8 @@ export const CanvasAgentStatus = (): React.ReactElement | null => {
           <ToolbarIconButton
             icon={
               <ExpandLessIcon
-                sx={{ transform: expanded ? "rotate(180deg)" : "none" }} className="nt-web-canvas-agent-overlay-35a850-sx-15"
+                data-expanded={expanded ? "true" : undefined}
+                className="nt-web-canvas-agent-overlay-35a850-sx-15"
               />
             }
             tooltip={expanded ? "Hide details" : "Show details"}
@@ -311,10 +303,11 @@ export const CanvasAgentStatus = (): React.ReactElement | null => {
       </FlexRow>
       <QueuedRequests />
       {/* The rule between status and input doubles as the plan's progress. */}
-      <Box aria-hidden sx={{ height: PROGRESS_HEIGHT, bgcolor: theme.vars.palette.divider }}>
+      <Box aria-hidden className="nt-web-canvas-agent-overlay-progress-track">
         {showPlan && (
           <Box
-            sx={{ width: `${Math.round((completed / plan.length) * 100)}%`, bgcolor: theme.vars.palette.primary.main }} className="nt-web-canvas-agent-overlay-35a850-sx-16"
+            style={{ width: `${Math.round((completed / plan.length) * 100)}%` }}
+            className="nt-web-canvas-agent-overlay-35a850-sx-16"
           />
         )}
       </Box>

@@ -9,9 +9,6 @@ import {
 import type { SearchResultItem } from "./parseSearchResults";
 import "./SearchResults.css";
 
-/** Edge of the preview an image search result renders, in px. */
-const THUMBNAIL_SIZE = 56;
-
 interface SearchResultsProps {
   items: SearchResultItem[];
 }
@@ -42,7 +39,6 @@ const SearchResultsBase: React.FC<SearchResultsProps> = ({ items }) => (
             fit="cover"
             borderRadius={BORDER_RADIUS.sm}
             className="tool-search-thumbnail nt-web-search-results-ecfd98-sx-3"
-            sx={{ width: THUMBNAIL_SIZE }}
           />
         )}
         <FlexColumn gap={0.5} className="nt-web-search-results-ecfd98-sx-4">

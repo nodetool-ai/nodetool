@@ -1,0 +1,331 @@
+@layer nt.editors {
+  @keyframes nt-namespace-fade-in {
+    from {
+      visibility: visible;
+      display: flex;
+      max-width: 400px;
+      opacity: 0;
+    }
+    to {
+      visibility: visible;
+      display: flex;
+      max-width: 400px;
+      opacity: 1;
+    }
+  }
+
+  .nt-namespace-list-root {
+    margin: var(--nt-space-xxl) 0 var(--nt-space-xl) 0;
+    height: 60vh;
+    display: flex;
+    flex-direction: column;
+    overflow: auto;
+  }
+
+  .nt-namespace-list-root h4 {
+    font-size: var(--nt-font-size-label);
+    color: var(--nt-color-primary);
+  }
+
+  .nt-namespace-list-root .info-box {
+    flex: 0 0 auto;
+    align-self: flex-end;
+    margin: 0 var(--nt-space-xl) var(--nt-space-md);
+  }
+
+  .nt-namespace-list-root .missing-key-notice {
+    justify-content: flex-end;
+    margin-top: var(--nt-space-xs);
+  }
+
+  .nt-namespace-list-root .node-packs-info {
+    text-align: right;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    width: 100%;
+  }
+
+  .nt-namespace-list-root .list-box {
+    display: flex;
+    flex-direction: row;
+    align-items: stretch;
+    margin: 0;
+    width: 100%;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  .nt-namespace-list-root .node-list {
+    height: 100%;
+    max-height: 750px;
+    flex: 1 1 0;
+    min-width: 320px;
+    background-color: transparent;
+    transition:
+      max-width var(--nt-motion-slow),
+      width var(--nt-motion-slow);
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding: 0 var(--nt-space-sm);
+    scrollbar-width: thin;
+    scrollbar-color: var(--nt-color-scroll-thumb) transparent;
+  }
+
+  .nt-namespace-list-root .node-list.expanded {
+    width: 100%;
+    max-width: none;
+  }
+
+  .nt-namespace-list-root .no-selection {
+    max-width: 200px;
+    flex-direction: column;
+    color: var(--nt-color-text);
+    font-family: var(--nt-font-sans);
+    word-spacing: 0;
+    padding: 0 var(--nt-space-xl);
+    margin: 0;
+    align-items: stretch;
+    gap: var(--nt-space-xl);
+    opacity: 0;
+    animation: nt-namespace-fade-in var(--nt-motion-slow) forwards;
+    animation-delay: var(--nt-motion-slow);
+    visibility: hidden;
+    overflow: hidden;
+  }
+
+  .nt-namespace-list-root.home-layout .no-selection {
+    display: none;
+  }
+
+  .nt-namespace-list-root.home-layout .quick-action-tiles-container {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
+  .nt-namespace-list-root .explanation {
+    overflow-y: scroll;
+    font-family: var(--nt-font-sans);
+    color: var(--nt-color-text-secondary);
+    font-weight: 400;
+    margin: 0;
+    padding: 0 var(--nt-space-xxxl) var(--nt-space-xxxl) 0;
+  }
+
+  .nt-namespace-list-root .explanation h5 {
+    color: var(--nt-color-primary);
+    margin: 0 0 var(--nt-space-xs);
+    padding: 0;
+    font-weight: 400;
+  }
+
+  .nt-namespace-list-root .explanation ul {
+    list-style-type: square;
+    padding-inline-start: var(--nt-space-xl);
+    margin: 0;
+  }
+
+  .nt-namespace-list-root .explanation ul li {
+    margin: var(--nt-space-xs) 0;
+    padding: 0;
+  }
+
+  .nt-namespace-list-root .result-info {
+    color: var(--nt-color-text);
+    cursor: default;
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-xs);
+    font-size: var(--nt-font-size-body);
+    padding: var(--nt-space-xs) var(--nt-space-sm);
+    border-radius: var(--nt-radius-md);
+    background-color: var(--nt-color-action-hover);
+    margin: var(--nt-space-sm) 0 0 0;
+    border: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-namespace-list-root .result-info span {
+    color: var(--nt-color-primary);
+    font-weight: 500;
+  }
+
+  .nt-namespace-list-root .result-label {
+    color: var(--nt-color-text-secondary);
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    font-weight: 400;
+    margin-left: var(--nt-space-md);
+    user-select: none;
+  }
+
+  .nt-namespace-list-root .no-selection p {
+    margin: 0;
+    padding: 0 0 var(--nt-space-md) 0;
+  }
+
+  .nt-namespace-list-root .no-results {
+    padding: 0 0 0 var(--nt-space-xxxl);
+    margin: 0;
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-namespace-list-root h6 {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-namespace-list-root .highlighted {
+    padding-left: var(--nt-space-xs);
+    margin-left: var(--nt-space-micro);
+    border-left: 1px solid var(--nt-color-primary);
+  }
+
+  .nt-namespace-list-root .highlighted-text {
+    color: var(--nt-color-primary);
+  }
+
+  .nt-namespace-list-root .nodes {
+    display: flex;
+    flex-direction: column;
+    min-width: 200px;
+    background-color: transparent;
+    padding: 0;
+  }
+
+  .nt-namespace-list-root .node {
+    display: flex;
+    align-items: center;
+    margin: var(--nt-space-micro) 0;
+    padding: 0;
+    border-radius: var(--nt-radius-lg);
+    cursor: pointer;
+    transition: all var(--nt-motion-fast) ease;
+    border: 1px solid transparent;
+  }
+
+  .nt-namespace-list-root .node .node-button {
+    padding: var(--nt-space-micro) var(--nt-space-xs);
+    flex-grow: 1;
+    border-radius: var(--nt-radius-md);
+    min-height: 24px;
+  }
+
+  .nt-namespace-list-root .node .node-button:hover {
+    background-color: transparent;
+  }
+
+  .nt-namespace-list-root .node .node-button .MuiTypography-root {
+    font-size: var(--nt-font-size-body);
+    font-weight: 500;
+    line-height: 1.2;
+    color: var(--nt-color-text);
+  }
+
+  .nt-namespace-list-root .node .icon-bg {
+    background-color: transparent;
+  }
+
+  .nt-namespace-list-root .node .icon-bg svg {
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-namespace-list-root .node:hover {
+    background-color: var(--nt-color-action-hover);
+    border: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-namespace-list-root .node.focused {
+    background-color: var(--nt-color-action-selected);
+    border: 1px solid var(--nt-color-primary);
+  }
+
+  .nt-namespace-list-root .namespace-text {
+    color: var(--nt-color-text-secondary);
+    font-weight: 400;
+    font-size: var(--nt-font-size-label);
+    line-height: 1.15;
+    padding: var(--nt-space-sm) 0 0 0;
+    margin: var(--nt-space-md) 0 0 0;
+    word-break: break-word;
+    user-select: none;
+    pointer-events: none;
+    text-transform: uppercase;
+  }
+
+  .nt-namespace-list-root .info-button {
+    margin-left: auto;
+  }
+
+  .nt-namespace-list-root .node-info {
+    cursor: pointer;
+    margin-left: auto;
+    display: flex;
+    align-items: center;
+  }
+
+  .nt-namespace-list-root .node-info:hover {
+    color: var(--nt-color-primary);
+  }
+
+  .nt-namespace-list-root .api-key-warning {
+    color: var(--nt-color-text-secondary);
+    font-size: var(--nt-font-size-label);
+    margin: var(--nt-space-md) 0;
+  }
+
+  .nt-namespace-list-root.has-search-results .namespace-list-enabled .no-highlight .namespace-item {
+    color: var(--nt-color-text-disabled);
+  }
+
+  .nt-namespace-list-root.has-search-results .no-highlight {
+    pointer-events: none;
+  }
+
+  .nt-namespace-list-root .node-info-container {
+    flex: 0 0 36%;
+    width: 36%;
+    min-width: 340px;
+    max-width: 560px;
+    background-color: transparent;
+    border-left: 1px solid var(--nt-color-divider);
+    padding-left: var(--nt-space-md);
+    overflow: hidden;
+  }
+
+  .nt-namespace-list-root .node-packs-info .MuiButton-root {
+    text-transform: none;
+    border-radius: var(--nt-radius-lg);
+    padding: var(--nt-space-sm) var(--nt-space-lg);
+    border-color: var(--nt-color-divider);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-namespace-list-root .node-packs-info .MuiButton-root:hover {
+    background-color: var(--nt-color-action-hover);
+    border-color: var(--nt-color-text-secondary);
+  }
+
+  .nt-namespace-list-root .quick-action-tiles-container {
+    flex: 1 1 auto;
+    min-width: 300px;
+    background-color: transparent;
+    border-left: 1px solid var(--nt-color-divider);
+    margin-left: var(--nt-space-md);
+    overflow-y: auto;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-namespace-list-root .node-list,
+    .nt-namespace-list-root .node {
+      transition: none;
+    }
+
+    .nt-namespace-list-root .no-selection {
+      animation: none;
+      opacity: 1;
+      visibility: visible;
+    }
+  }
+}

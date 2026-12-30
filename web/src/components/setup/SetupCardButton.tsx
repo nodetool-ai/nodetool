@@ -15,15 +15,13 @@
  */
 
 import React, { memo, useCallback, useRef } from "react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
 import {
   Box,
   PADDING,
-  Tooltip,
-  selectableTileStyles
+  Tooltip
 } from "../ui_primitives";
+import "./SetupCardButton.css";
 
 export interface SetupCardFrameOptions {
   selected?: boolean;
@@ -43,40 +41,74 @@ export interface SetupCardFrameOptions {
  */
 export type SetupCardRole = "radio" | "toggle" | "navigation";
 
+type SetupCardPaddingToken =
+  | "none"
+  | "micro"
+  | "compact"
+  | "normal"
+  | "comfortable"
+  | "spacious"
+  | "section";
+
+const resolvePaddingToken = (
+  padding: number
+): SetupCardPaddingToken | undefined => {
+  switch (padding) {
+    case PADDING.none:
+      return "none";
+    case PADDING.micro:
+      return "micro";
+    case PADDING.compact:
+      return "compact";
+    case PADDING.normal:
+      return "normal";
+    case PADDING.comfortable:
+      return "comfortable";
+    case PADDING.spacious:
+      return "spacious";
+    case PADDING.section:
+      return "section";
+    default:
+      return undefined;
+  }
+};
+
+export interface SetupCardFrameProps {
+  className: string;
+  "data-selected"?: "true";
+  "data-disabled"?: "true";
+  "data-padding"?: SetupCardPaddingToken;
+  style?: React.CSSProperties;
+}
+
 /**
- * The card frame, shared so a tile whose media carries its own controls can
- * wear the same box without nesting one button inside another. Such a frame
+ * The card frame props, shared so a tile whose media carries its own controls
+ * can wear the same box without nesting one button inside another. Such a frame
  * takes the click itself and skips the ones {@link isNestedControlClick}
  * reports.
  */
-export const setupCardSx = (
-  theme: Theme,
+export const setupCardFrameProps = (
   {
     selected = false,
     disabled = false,
     padding = PADDING.comfortable
-  }: SetupCardFrameOptions
-) => ({
-  appearance: "none",
-  textAlign: "left" as const,
-  width: "100%",
-  padding,
-  // The shared tile frame: a picked card doubles its primary edge with a ring
-  // and tints, so it reads as picked across a grid of identical neighbours.
-  ...selectableTileStyles(theme, { selected, disabled }),
-  backgroundColor: selected
-    ? theme.vars.palette.action.selected
-    : theme.vars.palette.background.paper,
-  color: theme.vars.palette.text.primary,
-  font: "inherit",
-  overflow: "hidden",
-  opacity: disabled ? 0.5 : 1,
-  cursor: disabled ? "not-allowed" : "pointer",
-  // A card's art is part of its click target. A native image drag starts on
-  // the smallest pointer movement and swallows the click, so a press on the
-  // picture would do nothing while the same press on the title picks it.
-  "& img": { pointerEvents: "none", userSelect: "none" }
-});
+  }: SetupCardFrameOptions,
+  extraClassName?: string
+): SetupCardFrameProps => {
+  const paddingToken = resolvePaddingToken(padding);
+  return {
+    className: ["nt-setup-card", extraClassName].filter(Boolean).join(" "),
+    "data-selected": selected ? "true" : undefined,
+    "data-disabled": disabled ? "true" : undefined,
+    "data-padding": paddingToken,
+    style:
+      paddingToken === undefined
+        ? ({
+            "--nt-setup-card-padding": `calc(${padding} * var(--nt-space-md))`
+          } as React.CSSProperties)
+        : undefined
+  };
+};
 
 /** Controls a card may hold that answer a click themselves. */
 const NESTED_CONTROL_SELECTOR =
@@ -144,25 +176,28 @@ const SetupCardButtonInternal: React.FC<SetupCardButtonProps> = ({
   ref,
   className
 }) => {
-  const theme = useTheme();
   const handleClick = useCallback(() => {
     if (!disabled) {
       onSelect();
     }
   }, [disabled, onSelect]);
 
+  const frameProps = setupCardFrameProps(
+    { selected, disabled, padding },
+    className
+  );
+
   const button = (
     <Box
       component="button"
       type="button"
       ref={ref}
-      className={className}
       aria-disabled={disabled || undefined}
       {...setupCardRoleProps(role, selected)}
       tabIndex={tabIndex}
       onKeyDown={onKeyDown}
       onClick={handleClick}
-      sx={setupCardSx(theme, { selected, disabled, padding })}
+      {...frameProps}
     >
       {children}
     </Box>

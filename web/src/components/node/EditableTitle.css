@@ -83,6 +83,11 @@
   .nt-web-editable-title-4d9236-styles .note-emoji {
     filter: grayscale(1) brightness(0.6);
   }
+  .nt-web-editable-title-4d9236-styles .step-badge {
+    margin-right: var(--nt-space-sm);
+    background-color: var(--nt-color-surface-overlay);
+    color: var(--nt-color-text);
+  }
   .nt-web-editable-title-4d9236-styles .remove-title {
     display: inline-flex;
     align-items: center;

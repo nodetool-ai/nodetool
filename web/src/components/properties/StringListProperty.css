@@ -1,0 +1,56 @@
+@layer nt.editors {
+  .nt-string-list-property {
+    margin-bottom: var(--nt-space-xs);
+    width: 100%;
+  }
+
+  .nt-string-list-autocomplete .MuiInputBase-root {
+    padding: var(--nt-space-micro) var(--nt-space-sm);
+    min-height: var(--nt-control-height-md);
+    background-color: var(--nt-color-action-disabled-bg);
+    border-radius: var(--nt-radius-md);
+    border: 1px solid var(--nt-color-divider);
+    color: var(--nt-color-text);
+    font-size: var(--nt-font-size-label);
+    transition: all var(--nt-motion-normal) ease;
+  }
+
+  .nt-string-list-autocomplete .MuiInputBase-root:hover {
+    border-color: var(--nt-color-text-disabled);
+    background-color: color-mix(in srgb, var(--nt-color-bg) 30%, transparent);
+  }
+
+  .nt-string-list-autocomplete .MuiInputBase-root.Mui-focused {
+    border-color: var(--nt-color-text-secondary);
+    background-color: color-mix(in srgb, var(--nt-color-bg) 40%, transparent);
+  }
+
+  .nt-string-list-autocomplete .MuiInputBase-root.Mui-focused .MuiOutlinedInput-notchedOutline {
+    border-width: 0;
+  }
+
+  .nt-string-list-autocomplete .MuiOutlinedInput-notchedOutline {
+    border: none;
+  }
+
+  .nt-string-list-autocomplete .MuiAutocomplete-tag {
+    margin: var(--nt-space-micro);
+  }
+
+  .nt-string-list-textfield .MuiInputBase-input {
+    padding: var(--nt-space-micro) var(--nt-space-xs) !important;
+    font-size: var(--nt-font-size-label);
+    color: var(--nt-color-text);
+  }
+
+  .nt-string-list-textfield .MuiInputBase-input::placeholder {
+    color: var(--nt-color-text-secondary);
+    opacity: 1;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-string-list-autocomplete .MuiInputBase-root {
+      transition: none;
+    }
+  }
+}

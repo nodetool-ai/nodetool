@@ -199,20 +199,16 @@ describe('RerouteNode Performance', () => {
 
     const body = container.querySelector('.reroute-node');
     expect(body).not.toBeNull();
-    const emotionClasses = [...body!.classList].filter((cls) => cls.startsWith('css-'));
-    expect(emotionClasses.length).toBeGreaterThan(0);
-    const styleText = [...document.head.querySelectorAll('style[data-emotion]')]
-      .flatMap((el) => {
-        const sheetRules = Array.from((el as HTMLStyleElement).sheet?.cssRules ?? []).map(
-          (rule) => rule.cssText
-        );
-        return [el.textContent ?? '', ...sheetRules];
-      })
-      .join('\n');
-    const matchingRules = emotionClasses
-      .flatMap((cls) => styleText.match(new RegExp(`\\.${cls}\\b[^{]*\\{[^}]*\\}`, 'g')) ?? [])
-      .join('\n');
-    expect(matchingRules).toMatch(/border-radius:\s*var\(--rounded-lg\)/);
-    expect(matchingRules).not.toMatch(/border-radius:\s*50%/);
+    expect(body!.classList.contains('nt-web-reroute-node')).toBe(true);
+    const fs = require('fs');
+    const path = require('path');
+    const cssText = fs.readFileSync(
+      path.resolve(__dirname, '../RerouteNode.css'),
+      'utf8'
+    );
+    const pillRuleMatch = cssText.match(/\.nt-web-reroute-node\s*\{[^}]*\}/);
+    expect(pillRuleMatch).not.toBeNull();
+    expect(pillRuleMatch![0]).toMatch(/border-radius:\s*var\(--nt-radius-lg\)/);
+    expect(pillRuleMatch![0]).not.toMatch(/border-radius:\s*50%/);
   });
 });

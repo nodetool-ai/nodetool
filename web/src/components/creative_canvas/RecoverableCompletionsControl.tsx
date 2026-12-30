@@ -6,7 +6,6 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { useTheme } from "@mui/material/styles";
 import { AutoAwesomeIcon } from "@nodetool-ai/ui/icons";
 
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
@@ -17,8 +16,6 @@ import { asResolvedMediaUrl } from "../../utils/resolveMediaUri";
 import { Box, Caption, Divider, EditorButton, FlexColumn, FlexRow, Popover, ResponsiveImage, SPACING, ScrollArea, Text } from "../ui_primitives";
 import "./RecoverableCompletionsControl.css";
 
-const THUMB_SIZE = 56;
-
 const RecoverableCompletionRow = ({
   entry,
   onPlace,
@@ -28,7 +25,6 @@ const RecoverableCompletionRow = ({
   onPlace: (slotId: string) => void;
   onDismiss: (slotId: string) => void;
 }): React.ReactElement => {
-  const theme = useTheme();
   const localUrl = useMediaUrl(entry.mediaKey || undefined);
   const label = entry.prompt || entry.caption || "Finished generation";
 
@@ -36,9 +32,7 @@ const RecoverableCompletionRow = ({
     <FlexRow
       align="flex-start" gap={SPACING.md} padding={SPACING.md}
     >
-      <Box
-        sx={{ width: THUMB_SIZE, height: THUMB_SIZE, bgcolor: theme.vars.palette.background.default, border: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-recoverable-completions-control-9e2ca8-sx-1"
-      >
+      <Box className="nt-web-recoverable-completions-control-9e2ca8-sx-1">
         {localUrl ? (
           <ResponsiveImage
             src={asResolvedMediaUrl(localUrl) ?? ""}

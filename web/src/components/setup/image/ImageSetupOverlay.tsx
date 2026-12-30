@@ -22,7 +22,6 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 
 import { Box, ScrollArea } from "../../ui_primitives";
 import { useSketchStore } from "../../../editor_host/sketch/stores/SketchInstance";
@@ -52,7 +51,6 @@ export const ImageSetupOverlay: React.FC<ImageSetupOverlayProps> = ({
   onCoveringChange
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const createWorkflow = useWorkflowManager((state) => state.create);
   const [batch, setBatch] = useState<readonly string[]>([]);
   // Every variation layer this session generated, across batches. `Back to
@@ -279,7 +277,7 @@ export const ImageSetupOverlay: React.FC<ImageSetupOverlayProps> = ({
       ref={surfaceRef}
       tabIndex={-1}
       data-image-setup
-      sx={{ backgroundColor: theme.vars.palette.background.default }} className="nt-web-image-setup-overlay-d3abef-sx-1"
+      className="nt-web-image-setup-overlay-d3abef-sx-1"
     >
       <ScrollArea fullHeight>
         {batch.length > 0 ? (

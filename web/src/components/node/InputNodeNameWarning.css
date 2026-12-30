@@ -10,6 +10,7 @@
     padding: var(--nt-space-md) !important;
     margin-bottom: 0;
     color: var(--nt-color-warning);
+    background-color: color-mix(in srgb, var(--nt-color-warning) 10%, transparent);
     cursor: help;
   }
 }

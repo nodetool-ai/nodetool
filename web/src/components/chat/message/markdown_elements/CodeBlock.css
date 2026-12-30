@@ -41,4 +41,91 @@
     color: var(--nt-color-text-secondary);
     text-transform: lowercase;
   }
+
+  .nt-web-code-block-da02cb-css-styles .code-block-content {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-label);
+    padding: var(--nt-space-xl);
+    margin: 0;
+    box-sizing: border-box;
+    background-color: var(--nt-code-bg);
+    color: var(--nt-code-fg);
+    white-space: pre-wrap;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+    overflow: auto;
+    max-height: 40vh;
+    line-height: 1.5;
+    tab-size: 2;
+  }
+
+  .nt-web-code-block-da02cb-css-styles .code-block-content code,
+  .nt-web-code-block-da02cb-css-styles .code-block-content code[class*="language-"] {
+    font-family: inherit;
+    background: none;
+    color: inherit;
+    white-space: inherit;
+  }
+
+  .nt-web-code-block-da02cb-css-styles .code-block-content .token.comment,
+  .nt-web-code-block-da02cb-css-styles .code-block-content .token.prolog,
+  .nt-web-code-block-da02cb-css-styles .code-block-content .token.cdata {
+    color: var(--nt-code-comment);
+    font-style: italic;
+  }
+
+  .nt-web-code-block-da02cb-css-styles .code-block-content .token.doctype,
+  .nt-web-code-block-da02cb-css-styles .code-block-content .token.punctuation,
+  .nt-web-code-block-da02cb-css-styles .code-block-content .token.entity {
+    color: var(--nt-code-fg);
+  }
+
+  .nt-web-code-block-da02cb-css-styles .code-block-content .token.keyword,
+  .nt-web-code-block-da02cb-css-styles .code-block-content .token.atrule {
+    color: var(--nt-code-keyword);
+  }
+
+  .nt-web-code-block-da02cb-css-styles .code-block-content .token.property,
+  .nt-web-code-block-da02cb-css-styles .code-block-content .token.tag,
+  .nt-web-code-block-da02cb-css-styles .code-block-content .token.symbol,
+  .nt-web-code-block-da02cb-css-styles .code-block-content .token.deleted,
+  .nt-web-code-block-da02cb-css-styles .code-block-content .token.important {
+    color: var(--nt-code-tag);
+  }
+
+  .nt-web-code-block-da02cb-css-styles .code-block-content .token.selector,
+  .nt-web-code-block-da02cb-css-styles .code-block-content .token.string,
+  .nt-web-code-block-da02cb-css-styles .code-block-content .token.char,
+  .nt-web-code-block-da02cb-css-styles .code-block-content .token.builtin,
+  .nt-web-code-block-da02cb-css-styles .code-block-content .token.inserted,
+  .nt-web-code-block-da02cb-css-styles .code-block-content .token.regex,
+  .nt-web-code-block-da02cb-css-styles .code-block-content .token.attr-value {
+    color: var(--nt-code-string);
+  }
+
+  .nt-web-code-block-da02cb-css-styles .code-block-content .token.attr-name,
+  .nt-web-code-block-da02cb-css-styles .code-block-content .token.class-name,
+  .nt-web-code-block-da02cb-css-styles .code-block-content .token.boolean,
+  .nt-web-code-block-da02cb-css-styles .code-block-content .token.constant,
+  .nt-web-code-block-da02cb-css-styles .code-block-content .token.number {
+    color: var(--nt-code-number);
+  }
+
+  .nt-web-code-block-da02cb-css-styles .code-block-content .token.variable,
+  .nt-web-code-block-da02cb-css-styles .code-block-content .token.operator,
+  .nt-web-code-block-da02cb-css-styles .code-block-content .token.function {
+    color: var(--nt-code-function);
+  }
+
+  .nt-web-code-block-da02cb-css-styles .code-block-content .token.url {
+    color: var(--nt-code-url);
+  }
+
+  .nt-web-code-block-da02cb-css-styles .code-block-content .token.bold {
+    font-weight: var(--nt-font-weight-semibold);
+  }
+
+  .nt-web-code-block-da02cb-css-styles .code-block-content .token.italic {
+    font-style: italic;
+  }
 }

@@ -5,7 +5,6 @@ import {
   Chip,
   ContextMenu,
   MenuItemPrimitive,
-  TYPOGRAPHY,
   Tooltip
 } from "../ui_primitives";
 import type { NodeMetadata, TypeMetadata } from "../../stores/ApiTypes";
@@ -15,6 +14,7 @@ import {
   slotTypeKey,
   slotTypeLabel
 } from "../../utils/dynamicSlotTypes";
+import "./DynamicSlotTypePicker.css";
 
 interface DynamicSlotTypePickerProps {
   /** Name of the dynamic slot being typed. */
@@ -84,7 +84,6 @@ const DynamicSlotTypePickerImpl: React.FC<DynamicSlotTypePickerProps> = ({
           aria-haspopup="menu"
           onClick={handleOpen}
           accent={color}
-          sx={TYPOGRAPHY.mono.caption}
         />
       </Tooltip>
       <ContextMenu

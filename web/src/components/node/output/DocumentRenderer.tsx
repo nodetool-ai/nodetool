@@ -1,10 +1,8 @@
-/** @jsxImportSource @emotion/react */
 /**
  * Renders a `document` value directly inside a workflow node (`OutputRenderer`)
  * with pinned document commands and independent scrolling (`nodrag nopan nowheel`)
  * so reading, selecting text, and scrolling never drag or zoom the canvas.
  */
-import { css } from "@emotion/react";
 import React, {
   memo,
   useCallback,
@@ -18,7 +16,6 @@ import React, {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
-import { useTheme, type Theme } from "@mui/material/styles";
 import { useInRouterContext, useLocation, useNavigate } from "react-router-dom";
 import ReactMarkdown, { defaultUrlTransform, type Options } from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -39,25 +36,16 @@ import { isSpreadsheetAsset, isTextAsset } from "../../../utils/assetLanguage";
 import isEqual from "../../../utils/isEqual";
 import { isString } from "../../../utils/typePredicates";
 import {
-  BORDER_RADIUS,
-  Box,
   CopyButton,
   Dialog,
   EditorMenu,
   EmptyState,
   FlexRow,
-  FONT_SIZE_MONO,
-  FONT_SIZE_SANS,
-  FONT_WEIGHT,
   GAP,
   LoadingSpinner,
   MenuItemPrimitive,
-  SPACING,
   ToolbarIconButton,
-  TruncatedText,
-  TYPOGRAPHY,
-  getSpacingPx,
-  scrollbarStyles
+  TruncatedText
 } from "../../ui_primitives";
 import { getMimeTypeFromUri, useSignedUrl } from "./hooks";
 import { documentBytes, isPdfBytes } from "../outputRendererModel";
@@ -71,6 +59,7 @@ import {
 } from "../../../editor_host/document/documentEditorContext";
 import "../../../styles/markdown/github-markdown.css";
 import "../../../styles/markdown/nodetool-markdown.css";
+import "./DocumentRenderer.css";
 
 const REMARK_PLUGINS: Options["remarkPlugins"] = [remarkGfm];
 const SCROLL_KEYS = new Set([
@@ -175,191 +164,6 @@ const stopScrollKeys = (event: KeyboardEvent): void => {
     event.stopPropagation();
   }
 };
-
-const sp = getSpacingPx;
-
-const documentRendererStyles = (theme: Theme) =>
-  css({
-    "&.doc-output-renderer": {
-      width: "100%",
-      height: "100%",
-      minHeight: 0,
-      display: "flex",
-      flexDirection: "column",
-      overflow: "hidden",
-      borderRadius: BORDER_RADIUS.sm,
-      border: `1px solid ${theme.vars.palette.divider}`,
-      backgroundColor: theme.vars.palette.background.paper
-    },
-    ".doc-output-header": {
-      flexShrink: 0,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "space-between",
-      gap: sp(SPACING.sm),
-      padding: `${sp(SPACING.xs)} ${sp(SPACING.sm)}`,
-      borderBottom: `1px solid ${theme.vars.palette.divider}`,
-      backgroundColor: theme.vars.palette.background.default
-    },
-    ".doc-output-title-group": {
-      display: "flex",
-      alignItems: "center",
-      gap: sp(SPACING.xs),
-      minWidth: 0,
-      flex: 1,
-      color: theme.vars.palette.text.secondary
-    },
-    ".doc-output-title": {
-      ...TYPOGRAPHY.sans.caption,
-      fontWeight: FONT_WEIGHT.medium,
-      color: theme.vars.palette.text.primary
-    },
-    ".doc-output-actions": {
-      display: "flex",
-      alignItems: "center",
-      gap: sp(SPACING.micro),
-      flexShrink: 0
-    },
-    ".doc-output-scroll": {
-      flex: "1 1 auto",
-      minHeight: 0,
-      overflowY: "auto",
-      overflowX: "hidden",
-      overscrollBehavior: "contain",
-      userSelect: "text",
-      cursor: "text",
-      outline: "none",
-      ...scrollbarStyles(theme),
-      "&:focus-visible": {
-        boxShadow: `inset 0 0 0 1px ${theme.vars.palette.primary.main}`
-      }
-    },
-    ".doc-output-center": {
-      height: "100%",
-      width: "100%",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      padding: sp(SPACING.lg)
-    },
-    ".doc-output-pdf": {
-      flex: "1 1 auto",
-      minHeight: 0,
-      width: "100%",
-      border: "none",
-      backgroundColor: theme.vars.palette.background.default
-    },
-    ".doc-output-source": {
-      margin: 0,
-      padding: sp(SPACING.md),
-      ...TYPOGRAPHY.mono.code,
-      fontSize: FONT_SIZE_MONO.code,
-      lineHeight: 1.5,
-      color: theme.vars.palette.text.primary,
-      whiteSpace: "pre-wrap",
-      wordBreak: "break-word"
-    },
-    ".doc-output-markdown": {
-      padding: `${sp(SPACING.md)} ${sp(SPACING.lg)} ${sp(SPACING.xl)}`,
-      color: theme.vars.palette.text.primary,
-      ...TYPOGRAPHY.sans.body,
-      fontSize: FONT_SIZE_SANS.body,
-      lineHeight: 1.55,
-      backgroundColor: "transparent",
-      "& > *:first-of-type": {
-        marginTop: 0
-      },
-      "& > *:last-child": {
-        marginBottom: 0
-      },
-      "h1, h2, h3, h4, h5, h6": {
-        color: theme.vars.palette.text.primary,
-        fontWeight: FONT_WEIGHT.semibold,
-        lineHeight: 1.3,
-        margin: `${sp(SPACING.lg)} 0 ${sp(SPACING.sm)}`,
-        borderBottom: "none",
-        paddingBottom: 0
-      },
-      h1: { fontSize: `calc(${FONT_SIZE_SANS.title} * 1.2)` },
-      h2: { fontSize: FONT_SIZE_SANS.title },
-      h3: { fontSize: `calc(${FONT_SIZE_SANS.body} * 1.05)` },
-      "h4, h5, h6": { fontSize: FONT_SIZE_SANS.body },
-      p: {
-        margin: `0 0 ${sp(SPACING.md)}`,
-        overflowWrap: "anywhere"
-      },
-      "ul, ol": {
-        margin: `0 0 ${sp(SPACING.md)}`,
-        paddingLeft: sp(SPACING.xl)
-      },
-      li: {
-        margin: `${sp(SPACING.micro)} 0`
-      },
-      blockquote: {
-        margin: `0 0 ${sp(SPACING.md)}`,
-        padding: `0 0 0 ${sp(SPACING.md)}`,
-        borderLeft: `2px solid ${theme.vars.palette.divider}`,
-        color: theme.vars.palette.text.secondary
-      },
-      code: {
-        ...TYPOGRAPHY.mono.code,
-        fontSize: FONT_SIZE_MONO.code,
-        backgroundColor: theme.vars.palette.action.selected,
-        padding: `${sp(SPACING.micro)} ${sp(SPACING.xs)}`,
-        borderRadius: BORDER_RADIUS.xs
-      },
-      pre: {
-        margin: `0 0 ${sp(SPACING.md)}`,
-        padding: sp(SPACING.md),
-        borderRadius: BORDER_RADIUS.sm,
-        backgroundColor: theme.vars.palette.background.default,
-        overflowX: "auto",
-        code: {
-          backgroundColor: "transparent",
-          padding: 0
-        }
-      },
-      table: {
-        borderCollapse: "collapse",
-        margin: `0 0 ${sp(SPACING.md)}`,
-        width: "100%"
-      },
-      "th, td": {
-        border: `1px solid ${theme.vars.palette.divider}`,
-        padding: `${sp(SPACING.xs)} ${sp(SPACING.sm)}`,
-        textAlign: "left"
-      },
-      th: {
-        fontWeight: FONT_WEIGHT.semibold,
-        backgroundColor: theme.vars.palette.action.hover
-      },
-      hr: {
-        border: "none",
-        borderTop: `1px solid ${theme.vars.palette.divider}`,
-        margin: `${sp(SPACING.lg)} 0`
-      },
-      a: {
-        color: theme.vars.palette.c_link,
-        textDecoration: "underline"
-      }
-    }
-  });
-
-const fullscreenBodyStyles = (theme: Theme) =>
-  css({
-    width: "100%",
-    height: "100%",
-    overflowY: "auto",
-    overflowX: "hidden",
-    userSelect: "text",
-    cursor: "text",
-    ...scrollbarStyles(theme),
-    ".doc-output-fullscreen-inner": {
-      maxWidth: "48rem",
-      margin: "0 auto",
-      padding: `${sp(SPACING.xl)} ${sp(SPACING.xxl)} ${sp(SPACING.xxxl)}`
-    }
-  });
 
 const MarkdownContent = memo(function MarkdownContent({
   content,
@@ -543,9 +347,6 @@ export interface DocumentRendererProps {
 export const DocumentRenderer: React.FC<DocumentRendererProps> = memo(
   ({ value, showActions = true }) => {
     const { t } = useTranslation();
-    const theme = useTheme();
-    const styles = useMemo(() => documentRendererStyles(theme), [theme]);
-    const fullscreenStyles = useMemo(() => fullscreenBodyStyles(theme), [theme]);
     const openTab = useWorkspaceTabsStore((state) => state.openForegroundTab);
     const activeProjectId = useWorkspaceTabsStore(
       (state) => state.activeProjectId
@@ -882,7 +683,7 @@ export const DocumentRenderer: React.FC<DocumentRendererProps> = memo(
 
     return (
       <>
-        <div className="doc-output-renderer" css={styles}>
+        <div className="doc-output-renderer">
           <div
             className="doc-output-header nodrag nopan"
             onPointerDown={stopPointer}
@@ -925,16 +726,15 @@ export const DocumentRenderer: React.FC<DocumentRendererProps> = memo(
           {isPdf && pdfUrl ? (
             <iframe
               src={pdfUrl}
-              className="doc-output-pdf"
-              style={{ width: "100%", height: "100%", border: "none" }}
+              className="doc-output-pdf doc-output-pdf--fullscreen"
               title={displayTitle || t("output.pdfOutput")}
             />
           ) : (
-            <Box css={fullscreenStyles}>
+            <div className="doc-output-fullscreen-body">
               <div className="doc-output-fullscreen-inner">
                 {renderDocumentBody()}
               </div>
-            </Box>
+            </div>
           )}
         </Dialog>
       </>

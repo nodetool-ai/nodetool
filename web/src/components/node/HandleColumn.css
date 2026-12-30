@@ -1,0 +1,52 @@
+@layer nt.editors {
+  .handle-column {
+    position: absolute;
+    top: var(--nt-space-xs);
+    left: 0;
+    width: 0;
+    pointer-events: none;
+    z-index: var(--nt-z-raised);
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+    /* Row margin + this gap = HANDLE_ROW_SPACING (10px). */
+    gap: var(--nt-space-micro);
+  }
+
+  /* Stacked (in-flow) variant: reserves a band above sibling inline-field rows. */
+  .handle-column.handle-column--stacked {
+    position: relative;
+    top: auto;
+    z-index: auto;
+    margin-top: var(--nt-space-xs);
+    margin-bottom: var(--nt-space-xs);
+  }
+
+  /* Header-aligned variant: centers the first handle row on the 24px header. */
+  .handle-column.handle-column--header {
+    top: 3px;
+  }
+
+  .handle-column .handle-only {
+    position: relative;
+    height: 18px;
+    flex: 0 0 auto;
+    margin-bottom: var(--nt-space-md);
+    pointer-events: auto;
+  }
+
+  .handle-column .handle-only:last-child {
+    margin-bottom: var(--nt-space-none);
+  }
+
+  .handle-column .handle-only .react-flow__handle.react-flow__handle-left {
+    top: 50%;
+    bottom: auto;
+    transform: translate(0, -50%);
+    transform-origin: center;
+  }
+
+  .handle-column .handle-only .react-flow__handle.react-flow__handle-left:hover {
+    transform: translate(0, -50%) scale(1.3);
+  }
+}

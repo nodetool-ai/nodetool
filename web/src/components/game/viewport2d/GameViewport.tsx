@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type Dispatch, type KeyboardEvent, type PointerEvent, type ReactNode, type RefObject, type SetStateAction } from "react";
 import { useTranslation } from "react-i18next";
-import { useColorScheme, useTheme } from "@mui/material/styles";
+import { useDrawPalette } from "@nodetool-ai/ui";
 import type { GameDocument, GameRenderFrame } from "@nodetool-ai/protocol/game.js";
 import { projectedCamera } from "@nodetool-ai/game-renderer";
 
 import { VideocamOutlinedIcon as CameraOutlinedIcon, CropFreeIcon, Grid4x4Icon, GridOnIcon, GridViewOutlinedIcon, HighlightAltIcon, LightModeOutlinedIcon, PanToolOutlinedIcon, SportsEsportsOutlinedIcon, WallpaperIcon } from "@nodetool-ai/ui/icons";
 
-import { Box, ToolbarDivider, FlexColumn, FlexRow, FONT_SIZE_SANS, SPACING, ToolbarIconButton } from "../../ui_primitives";
+import { Box, ToolbarDivider, FlexColumn, FlexRow, SPACING, ToolbarIconButton } from "../../ui_primitives";
 import DockPanelHeader from "../../dock/DockPanelHeader";
 import { isMac } from "../../../utils/platform";
 import { useGameCommandHandlers, useGameCommandShortcut } from "../shell/useGameCommands";
@@ -23,7 +23,6 @@ const OVERLAY_TOGGLES: readonly { key: OverlayKey; labelKey: string; icon: React
   { key: "backgrounds", labelKey: "backgrounds", icon: <WallpaperIcon fontSize="small" /> },
   { key: "camera", labelKey: "camera", icon: <CameraOutlinedIcon fontSize="small" /> }
 ];
-const HEADER_ICON_SX = { fontSize: FONT_SIZE_SANS.body, color: "text.secondary" } as const;
 
 interface GameViewportProps {
   canvasRef: RefObject<HTMLCanvasElement | null>;
@@ -97,11 +96,8 @@ export default function GameViewport({ canvasRef, frame, document, sceneId, play
     gestureEndRef.current = undefined;
     if (id !== null) { finish?.(id); }
   };
-  const theme = useTheme();
+  const palette = useDrawPalette();
   const mac = isMac();
-  const { mode, systemMode } = useColorScheme();
-  const colorMode = mode === "dark" || (mode === "system" && systemMode === "dark") ? "dark" : "light";
-  const palette = theme.colorSchemes?.[colorMode]?.palette ?? theme.palette;
   const [showGrid, setShowGrid] = useState(false);
   const [snapToGrid, setSnapToGrid] = useState(true);
   useGameCommandHandlers({ "view.toggleSnap": { run: () => setSnapToGrid((value) => !value), enabled: !playing } });
@@ -172,8 +168,8 @@ export default function GameViewport({ canvasRef, frame, document, sceneId, play
       for (const entity of scene.entities) {
         if (!entity.collider2d) continue;
         const category = Math.log2(entity.collider2d.category & -entity.collider2d.category);
-        const colors = [palette.info.main, palette.warning.main,
-          palette.success.main, palette.error.main];
+        const colors = [palette.info, palette.warning,
+          palette.success, palette.error];
         context.strokeStyle = colors[(Number.isFinite(category) ? category : 0) % colors.length];
         const transform = transforms.get(entity.id);
         if (!transform) continue;
@@ -187,17 +183,17 @@ export default function GameViewport({ canvasRef, frame, document, sceneId, play
       }
     }
     if (scene && showLights) {
-      context.strokeStyle = palette.warning.main;
+      context.strokeStyle = palette.warning;
       for (const [index, original] of (scene.lighting?.points ?? []).entries()) {
         const light = lightPreviewRef.current?.sceneId === scene.id && lightPreviewRef.current.index === index
           ? lightPreviewRef.current : original;
         const center = project(light.x, light.y);
         context.beginPath(); context.arc(center.x, center.y, light.radius * scale, 0, Math.PI * 2); context.stroke();
-        context.beginPath(); context.arc(center.x, center.y, 4, 0, Math.PI * 2); context.fillStyle = palette.warning.main; context.fill();
+        context.beginPath(); context.arc(center.x, center.y, 4, 0, Math.PI * 2); context.fillStyle = palette.warning; context.fill();
       }
     }
     if (scene && showBackgrounds) {
-      context.strokeStyle = palette.secondary.main;
+      context.strokeStyle = palette.secondary;
       for (const background of scene.backgrounds ?? []) {
         const origin = project(background.origin.x, background.origin.y);
         context.beginPath(); context.moveTo(origin.x - 6, origin.y); context.lineTo(origin.x + 6, origin.y);
@@ -205,7 +201,7 @@ export default function GameViewport({ canvasRef, frame, document, sceneId, play
       }
     }
     if (scene && showCameraBounds) {
-      context.strokeStyle = palette.success.main;
+      context.strokeStyle = palette.success;
       for (const entity of scene.entities) {
         if (!entity.camera2d) continue;
         const transform = transforms.get(entity.id);
@@ -222,7 +218,7 @@ export default function GameViewport({ canvasRef, frame, document, sceneId, play
         const transform = transforms.get(entity.id);
         if (!transform) continue;
         const center = project(transform.x, transform.y);
-        context.fillStyle = selectedIds.includes(entity.id) ? palette.warning.main : palette.text.secondary;
+        context.fillStyle = selectedIds.includes(entity.id) ? palette.warning : palette.textSecondary;
         context.fillRect(center.x - 4, center.y - 4, 8, 8);
       }
     }
@@ -232,7 +228,7 @@ export default function GameViewport({ canvasRef, frame, document, sceneId, play
       ? selectionDescendants(scene, moveDrag.entities.map(entity => entity.id)) : new Set<string>();
     if (showSelection) for (const sprite of frame.sprites) {
       if (!selectedIds.includes(sprite.entityId) && !highlightedIds.includes(sprite.entityId)) continue;
-      context.strokeStyle = selectedIds.includes(sprite.entityId) ? palette.warning.main : palette.info.main;
+      context.strokeStyle = selectedIds.includes(sprite.entityId) ? palette.warning : palette.info;
       const drag = dragRef.current;
       const movePreview = previewRef.current;
       const moving = drag?.kind === "move" && movePreview?.x !== undefined && movePreview.y !== undefined && movedIds.has(sprite.entityId);
@@ -255,7 +251,7 @@ export default function GameViewport({ canvasRef, frame, document, sceneId, play
         const cornerY = height / 2 - (corner.y - frame.camera.y) * scale;
         const rotateX = width / 2 + (rotate.x - frame.camera.x) * scale;
         const rotateY = height / 2 - (rotate.y - frame.camera.y) * scale;
-        context.fillStyle = palette.warning.main;
+        context.fillStyle = palette.warning;
         context.fillRect(cornerX - 5, cornerY - 5, 10, 10);
         context.beginPath();
         context.arc(rotateX, rotateY, 5, 0, Math.PI * 2);
@@ -265,7 +261,7 @@ export default function GameViewport({ canvasRef, frame, document, sceneId, play
     if (marqueeRef.current) {
       const start = project(marqueeRef.current.startX, marqueeRef.current.startY);
       const end = project(marqueeRef.current.endX, marqueeRef.current.endY);
-      context.strokeStyle = palette.info.main;
+      context.strokeStyle = palette.info;
       context.strokeRect(Math.min(start.x, end.x), Math.min(start.y, end.y), Math.abs(start.x - end.x), Math.abs(start.y - end.y));
     }
   }, [frame, scene, selectedIds, highlightedIds, showGrid, showColliders, showLights, showCameraBounds,
@@ -484,7 +480,7 @@ export default function GameViewport({ canvasRef, frame, document, sceneId, play
   return (
     <FlexColumn className="nt-web-game-viewport-6b6259-sx-1">
       <DockPanelHeader title={t("screen_game.viewport.viewport")} label={playing ? t("screen_game.viewport.game") : t("screen_game.viewport.scene")}
-        icon={playing ? <SportsEsportsOutlinedIcon sx={HEADER_ICON_SX} /> : <GridViewOutlinedIcon sx={HEADER_ICON_SX} />}>
+        icon={playing ? <SportsEsportsOutlinedIcon className="nt-game-viewport-header-icon" /> : <GridViewOutlinedIcon className="nt-game-viewport-header-icon" />}>
         {!playing && <>
           <ToolbarIconButton icon={<PanToolOutlinedIcon fontSize="small" />} ariaLabel={t("screen_game.viewport.pan")}
             tooltip={mac ? t("screen_game.viewport.panMacHelp") : t("screen_game.viewport.panHelp")}
@@ -540,7 +536,7 @@ export default function GameViewport({ canvasRef, frame, document, sceneId, play
             onCamera({ x: before.x - (pixel.x - canvas.width / 2) / (zoom * frame.pixelsPerUnit),
               y: before.y + (pixel.y - canvas.height / 2) / (zoom * frame.pixelsPerUnit), zoom });
           }}
-          sx={{ cursor: isPanning ? "grabbing" : panTool ? "grab" : undefined }} className="nt-web-game-viewport-6b6259-sx-4" />}
+          data-cursor={isPanning ? "grabbing" : panTool ? "grab" : undefined} className="nt-web-game-viewport-6b6259-sx-4" />}
       </Box>
     </FlexColumn>
   );

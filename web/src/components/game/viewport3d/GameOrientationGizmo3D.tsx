@@ -3,7 +3,7 @@ import { useTranslation } from "react-i18next";
 import { Quaternion, Vector3 } from "three";
 import { ThreeDRotationOutlinedIcon, ViewInArOutlinedIcon } from "@nodetool-ai/ui/icons";
 import type { GameAxisView3D } from "../../../stores/game/gameGizmo3D";
-import { Box, CONTROL, FlexColumn, SPACING, ToolbarIconButton, TYPOGRAPHY } from "../../ui_primitives";
+import { Box, CONTROL, FlexColumn, SPACING, ToolbarIconButton } from "../../ui_primitives";
 import "./GameOrientationGizmo3D.css";
 
 /** The editor camera's orientation, published outside React so orbiting does not re-render the viewport. */
@@ -65,14 +65,7 @@ export default function GameOrientationGizmo3D({ orientation, orthographic, onVi
   const size = CONTROL.height.xl * 2;
   return <FlexColumn align="center" gap={SPACING.micro} className="nt-web-game-orientation-gizmo3-d-974aa6-sx-1">
     <Box component="svg" role="group" aria-label={t("screen_game.viewport.sceneOrientation")} viewBox="-40 -40 80 80" width={size} height={size}
-      sx={(theme) => ({ display: "block", overflow: "visible",
-        "& text": { ...TYPOGRAPHY.sans.caption, pointerEvents: "none", userSelect: "none" },
-        // Each label uses its palette colour's contrast text, so it stays readable on the axis colour in both themes.
-        "& .axis-x": { color: theme.vars.palette.error.main, "& text": { fill: theme.vars.palette.error.contrastText } },
-        "& .axis-y": { color: theme.vars.palette.success.main, "& text": { fill: theme.vars.palette.success.contrastText } },
-        "& .axis-z": { color: theme.vars.palette.info.main, "& text": { fill: theme.vars.palette.info.contrastText } },
-        "& [role=button]": { cursor: "pointer", outline: "none" },
-        "& [role=button]:focus-visible circle": { stroke: theme.vars.palette.text.primary, strokeWidth: 2 } })}>
+      className="nt-game-orientation-gizmo-svg">
       {ends.map((end) => <g key={end.view} className={end.className} role="button" tabIndex={0} aria-label={t(`screen_game.viewport.views.${VIEW_NAMES[end.view]}`)}
         onClick={() => onView(end.view)} onKeyDown={activate(end.view)}>
         {end.positive && <line x1={0} y1={0} x2={end.x} y2={end.y} stroke="currentColor" strokeWidth={2} />}

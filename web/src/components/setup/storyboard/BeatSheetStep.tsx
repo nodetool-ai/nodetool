@@ -25,7 +25,6 @@ import {
   TextInput
 } from "../../ui_primitives";
 import type { GenerationModel } from "../generationEstimate";
-import { REVIEW_CONTENT_WIDTH } from "../reviewStyles";
 import "./BeatSheetStep.css";
 
 // The estimate pulls in the provider price tables, so it loads on its own.
@@ -179,7 +178,7 @@ const BeatSheetStepInternal: React.FC<BeatSheetStepProps> = ({
         </AlertBanner>
       ) : null}
 
-      <Box sx={{ maxWidth: REVIEW_CONTENT_WIDTH }} className="nt-web-beat-sheet-step-06714c-sx-1">
+      <Box className="nt-web-beat-sheet-step-06714c-sx-1">
         <TextInput
           label={t("screens4_20.storyboardBoard.titleLabel", {
             defaultValue: "Title"

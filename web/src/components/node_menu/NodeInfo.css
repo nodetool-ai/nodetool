@@ -10,6 +10,11 @@
 
   .nt-web-node-info-af462f-sx-3 {
     cursor: default;
+    color: var(--nt-color-success);
+  }
+
+  .nt-web-node-info-af462f-sx-3[data-vague="true"] {
+    color: var(--nt-color-warning);
   }
 }
 
@@ -51,10 +56,10 @@
     height: 1.5em;
   }
   .nt-web-node-info-af462f-node-info-styles .replicate-status.online {
-    background-color: success.main;
+    background-color: var(--nt-color-success);
   }
   .nt-web-node-info-af462f-node-info-styles .replicate-status.offline {
-    background-color: error.main;
+    background-color: var(--nt-color-error);
   }
   .nt-web-node-info-af462f-node-info-styles .node-description {
     font-weight: var(--nt-font-weight-normal);

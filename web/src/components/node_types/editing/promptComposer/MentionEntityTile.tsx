@@ -7,10 +7,9 @@
  */
 import React from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import type { Entity } from "@nodetool-ai/protocol";
 
-import { BORDER_RADIUS, ResponsiveImage, SPACING, Tooltip } from "../../../ui_primitives";
+import { BORDER_RADIUS, ResponsiveImage, Tooltip } from "../../../ui_primitives";
 import { ENTITY_KIND_COLOR, ENTITY_KIND_ICON } from "../../../entities/entityKind";
 import "./MentionEntityTile.css";
 
@@ -28,7 +27,6 @@ export const MentionEntityTile: React.FC<MentionEntityTileProps> = React.memo(({
   onMouseEnter
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   // An `asset://` reference, not a URL: ResponsiveImage resolves it.
   const thumb = entity.reference_images?.[0];
   const Icon = ENTITY_KIND_ICON[entity.kind];
@@ -65,7 +63,7 @@ export const MentionEntityTile: React.FC<MentionEntityTileProps> = React.memo(({
         <span className="entity-name">{entity.name || entity.id}</span>
         <span
           className="entity-kind"
-          style={{ color: theme.vars.palette[kindPaletteKey].main }}
+          style={{ color: `var(--nt-color-${kindPaletteKey})` }}
         >
           {t(`i18n-next34.assetMention.entityKind.${entity.kind}`)}
         </span>

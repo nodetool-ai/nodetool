@@ -1,4 +1,25 @@
 @layer nt.editors {
+  .nt-node-item-desc-popper {
+    z-index: var(--nt-z-modal);
+  }
+
+  .nt-node-item-desc-tooltip {
+    background-color: var(--nt-color-surface-overlay);
+    color: var(--nt-color-text);
+    max-width: 350px;
+    padding: var(--nt-space-xl);
+  }
+
+  .nt-node-item-runtime-popper {
+    z-index: var(--nt-z-tooltip);
+  }
+
+  .nt-node-item-runtime-tooltip {
+    background-color: var(--nt-color-surface-overlay);
+    color: var(--nt-color-text);
+    font-size: var(--nt-font-size-caption);
+  }
+
   .nt-web-node-item-b18c7d-sx-1 {
     max-width: 300px;
   }
@@ -15,15 +36,15 @@
     font-size: var(--nt-font-size-caption);
     font-weight: var(--nt-font-weight-medium);
     text-transform: uppercase;
-    background-color: grey.700;
-    color: grey.300;
+    background-color: var(--nt-color-overlay);
+    color: var(--nt-color-text-secondary);
     padding-inline: var(--nt-space-xs);
     padding-block: var(--nt-space-micro);
     border-radius: var(--nt-radius-sm);
   }
 
   .nt-web-node-item-b18c7d-sx-5 {
-    color: grey.400;
+    color: var(--nt-color-text-secondary);
     text-transform: uppercase;
     margin-bottom: var(--nt-space-micro);
   }
@@ -32,7 +53,7 @@
     margin: 0;
     padding-left: var(--nt-space-md);
     font-size: var(--nt-font-size-label);
-    color: grey.300;
+    color: var(--nt-color-text-secondary);
   }
 
   .nt-web-node-item-b18c7d-sx-7 {
@@ -43,8 +64,9 @@
   }
 
   .nt-web-node-item-b18c7d-sx-8 {
-    font-size: var(--nt-icon-size-md);
+    --nt-icon-size: var(--nt-icon-size-md);
     padding: var(--nt-space-micro);
+    color: var(--nt-color-primary);
   }
 
   .nt-web-node-item-b18c7d-sx-9 {
@@ -56,6 +78,8 @@
     border-radius: var(--nt-radius-sm);
     white-space: nowrap;
     flex-shrink: 0;
+    background-color: color-mix(in srgb, var(--nt-color-warning) 20%, transparent);
+    color: var(--nt-color-warning);
   }
 
   .nt-web-node-item-b18c7d-sx-10 {
@@ -68,5 +92,24 @@
     border-radius: var(--nt-radius-sm);
     white-space: nowrap;
     flex-shrink: 0;
+    background-color: color-mix(in srgb, var(--nt-color-info) 18%, transparent);
+    color: var(--nt-color-info);
+  }
+
+  .nt-node-item-fav-btn {
+    padding: var(--nt-space-micro);
+    margin-left: auto;
+    opacity: 0.5;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-node-item-fav-btn[data-favorite="true"] {
+    opacity: 1;
+    color: var(--nt-color-warning);
+  }
+
+  .nt-node-item-fav-btn:hover {
+    background-color: var(--nt-color-action-hover);
+    opacity: 1;
   }
 }

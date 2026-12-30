@@ -5,6 +5,7 @@
 
   .nt-web-assistant-chat-panel-747046-sx-2 {
     opacity: 0.75;
+    color: var(--nt-color-primary);
   }
 
   .nt-web-assistant-chat-panel-747046-sx-3 {
@@ -29,10 +30,17 @@
     width: 100%;
     padding-inline: var(--nt-space-md);
     padding-block: var(--nt-space-sm);
+    border: 1px solid var(--nt-color-divider);
     border-radius: var(--nt-radius-md);
+    background-color: var(--nt-color-surface);
+    color: var(--nt-color-text);
     text-align: left;
     cursor: pointer;
     transition: background-color var(--nt-motion-medium) ease, border-color var(--nt-motion-normal) ease;
+  }
+  .nt-web-assistant-chat-panel-747046-sx-6:hover {
+    background-color: var(--nt-color-action-hover);
+    border-color: var(--nt-color-text-secondary);
   }
   .nt-web-assistant-chat-panel-747046-sx-6:focus-visible {
     outline: var(--nt-focus-ring);
@@ -43,6 +51,7 @@
     display: inline-flex;
     align-items: center;
     flex-shrink: 0;
+    color: var(--nt-color-text-secondary);
   }
 
   @media (prefers-reduced-motion: reduce) {

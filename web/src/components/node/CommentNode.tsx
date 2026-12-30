@@ -5,7 +5,6 @@ import isEqual from "../../utils/isEqual";
 import { Container, getSpacingPx, SPACING } from "../ui_primitives";
 import { NodeData } from "../../stores/NodeData";
 import { hexToRgba } from "../../utils/ColorUtils";
-import { useTheme } from "@mui/material/styles";
 import ColorPicker from "../inputs/ColorPicker";
 import NodeResizeHandle from "./NodeResizeHandle";
 import { useNodes } from "../../contexts/NodeContext";
@@ -148,7 +147,6 @@ const ExternalCommentSync = ({
 };
 
 const CommentNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
-  const theme = useTheme();
   const { updateNodeData, updateNode } = useNodes(
     (state) => ({
       updateNodeData: state.updateNodeData,
@@ -159,8 +157,7 @@ const CommentNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
   // Derived from props so undo/redo of a color change shows up.
   const color =
     (props.data.properties.comment_color as string) ||
-    theme.vars.palette.c_bg_comment ||
-    "#ffffff";
+    "var(--palette-c_bg_comment)";
   const containerRef = useRef<HTMLDivElement>(null);
   const editorRef = useRef<HTMLDivElement>(null);
   const contentOnFocusRef = useRef<EditorState | null>(null);
@@ -198,10 +195,10 @@ const CommentNode: React.FC<NodeProps<Node<NodeData>>> = (props) => {
 
   const textColor = useMemo(() => {
     if (color.trim().startsWith("var(")) {
-      return theme.vars.palette.text?.primary || "#000000";
+      return "var(--nt-color-text)";
     }
     return getContrastTextColor(color);
-  }, [color, theme]);
+  }, [color]);
 
   // The stored comment the editor last wrote or loaded, and the editor JSON
   // that matches the store. Together they tell an outside write apart from

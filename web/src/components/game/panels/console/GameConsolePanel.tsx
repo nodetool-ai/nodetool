@@ -1,12 +1,11 @@
 import { useId, useMemo, useState, type ReactElement, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme, type Theme } from "@mui/material/styles";
 import { useStore } from "zustand";
 import { AutoAwesomeOutlinedIcon, ErrorRoundedIcon, InfoOutlinedIcon, WarningRoundedIcon } from "@nodetool-ai/ui/icons";
 
 import { getGameConsoleStore } from "../../../../stores/game/GameConsoleStore";
 import DockPanelHeader from "../../../dock/DockPanelHeader";
-import { Box, Caption, ToolbarDivider, EditorButton, FieldDensityContext, FlexColumn, FlexRow, FONT_SIZE_SANS, ScrollArea, SearchInput, SPACING, TextLink, Tooltip, ToolbarIconButton } from "../../../ui_primitives";
+import { Box, Caption, ToolbarDivider, EditorButton, FieldDensityContext, FlexColumn, FlexRow, ScrollArea, SearchInput, SPACING, TextLink, Tooltip, ToolbarIconButton } from "../../../ui_primitives";
 import { gameConsolePrompt } from "../../gameAssistantPrompt";
 import {
   countGameConsoleLevels, filterGameConsoleGroups, GAME_CONSOLE_LEVELS, gameConsoleEntityScene,
@@ -30,17 +29,11 @@ interface GameConsolePanelProps {
 
 const NO_ENTRIES: readonly GameConsoleEntry[] = [];
 
-function levelColor(theme: Theme, level: GameConsoleLevel): string {
-  if (level === "error") { return theme.vars.palette.error.main; }
-  if (level === "warning") { return theme.vars.palette.warning.main; }
-  return theme.vars.palette.text.secondary;
-}
-
-function LevelIcon({ level, color }: { readonly level: GameConsoleLevel; readonly color: string }): ReactNode {
-  const sx = { fontSize: FONT_SIZE_SANS.body, color, flexShrink: 0 };
-  if (level === "error") { return <ErrorRoundedIcon aria-hidden sx={sx} />; }
-  if (level === "warning") { return <WarningRoundedIcon aria-hidden sx={sx} />; }
-  return <InfoOutlinedIcon aria-hidden sx={sx} />;
+function LevelIcon({ level, muted = false }: { readonly level: GameConsoleLevel; readonly muted?: boolean }): ReactNode {
+  const tone = muted ? "muted" : level;
+  if (level === "error") { return <ErrorRoundedIcon aria-hidden className="nt-game-console-level-icon" data-level={tone} />; }
+  if (level === "warning") { return <WarningRoundedIcon aria-hidden className="nt-game-console-level-icon" data-level={tone} />; }
+  return <InfoOutlinedIcon aria-hidden className="nt-game-console-level-icon" data-level={tone} />;
 }
 
 /** Width of the search field in the toolbar: seven control heights, on the 4px grid. */
@@ -54,7 +47,6 @@ function tickLabel(group: GameConsoleGroup, t: ReturnType<typeof useTranslation>
 /** Errors, warnings and script log lines from the play session, with filters, entity links and an assistant hand-off per line. */
 export default function GameConsolePanel({ gameId, document, liveEntries = NO_ENTRIES, onSelectEntity, onAskAssistant }: GameConsolePanelProps): ReactElement {
   const { t } = useTranslation();
-  const theme = useTheme();
   const store = getGameConsoleStore(gameId);
   const lineId = useId();
   const stored = useStore(store, (state) => state.groups);
@@ -87,8 +79,8 @@ export default function GameConsolePanel({ gameId, document, liveEntries = NO_EN
         const label = t(`screen_game.console.levels.${level}`);
         return <Tooltip key={level} title={on ? t("screen_game.console.hideLevel", { level: label }) : t("screen_game.console.showLevel", { level: label })}>
           <EditorButton aria-pressed={on} aria-label={t("screen_game.console.levelCount", { level: label, count: counts[level] })} onClick={() => toggle(level)}
-            startIcon={<LevelIcon level={level} color={on ? levelColor(theme, level) : theme.vars.palette.text.disabled} />}
-            sx={{ color: on ? "text.primary" : "text.disabled", backgroundColor: on ? theme.vars.palette.action.selected : "transparent", "& .MuiButton-startIcon": { m: 0 }, "&:hover": { backgroundColor: on ? theme.vars.palette.action.selected : theme.vars.palette.action.hover } }} className="nt-web-game-console-panel-072121-sx-3">{counts[level]}</EditorButton>
+            startIcon={<LevelIcon level={level} muted={!on} />}
+            data-active={on ? "true" : "false"} className="nt-web-game-console-panel-072121-sx-3">{counts[level]}</EditorButton>
         </Tooltip>;
       })}
       <ToolbarDivider />
@@ -107,14 +99,14 @@ export default function GameConsolePanel({ gameId, document, liveEntries = NO_EN
             const sceneId = group.entityId ? gameConsoleEntityScene(document, group.entityId, group.sceneId) : undefined;
             const ticks = tickLabel(group, t);
             return <FlexRow key={group.id} component="li" gap={SPACING.sm} align="flex-start" data-level={group.level}
-              sx={{ borderBottom: `1px solid ${theme.vars.palette.divider}`, "&:hover": { backgroundColor: theme.vars.palette.action.hover } }} className="nt-web-game-console-panel-072121-sx-8">
+              className="nt-web-game-console-panel-072121-sx-8">
               <Box component="span" role="img" aria-label={t(`screen_game.console.levels.${group.level}`)}
                 className="nt-web-game-console-panel-072121-sx-9">
-                <LevelIcon level={group.level} color={levelColor(theme, group.level)} />
+                <LevelIcon level={group.level} />
               </Box>
               <Box component="span" id={`${lineId}-${group.id}`} className="nt-web-game-console-panel-072121-sx-10">{group.message}</Box>
               <FlexRow gap={SPACING.sm} align="center" className="nt-web-game-console-panel-072121-sx-11">
-                {group.count > 1 && <Caption component="span" color="secondary" aria-label={t("screen_game.console.repeated", { count: group.count })} sx={{ backgroundColor: theme.vars.palette.action.selected }} className="nt-web-game-console-panel-072121-sx-12">{`×${group.count}`}</Caption>}
+                {group.count > 1 && <Caption component="span" color="secondary" aria-label={t("screen_game.console.repeated", { count: group.count })} className="nt-web-game-console-panel-072121-sx-12">{`×${group.count}`}</Caption>}
                 {group.entityId && (sceneId
                   ? <TextLink asButton onClick={() => onSelectEntity(sceneId, group.entityId ?? "")} aria-label={t("screen_game.console.selectEntity", { name: name || group.entityId })}>
                     <Caption component="span" color="inherit">{name || group.entityId}</Caption></TextLink>
@@ -122,8 +114,7 @@ export default function GameConsolePanel({ gameId, document, liveEntries = NO_EN
                 {ticks && <Caption component="span" color="muted" className="nt-web-game-console-panel-072121-sx-13">{ticks}</Caption>}
                 <ToolbarIconButton className="console-ask nt-web-game-console-panel-072121-sx-14" icon={<AutoAwesomeOutlinedIcon className="nt-web-game-console-panel-072121-sx-15" />}
                   tooltip={t("screen_game.console.askAssistant")} aria-describedby={`${lineId}-${group.id}`}
-                  onClick={() => onAskAssistant(gameConsolePrompt(group, name))}
-                  sx={{ my: -SPACING.micro }} />
+                  onClick={() => onAskAssistant(gameConsolePrompt(group, name))} />
               </FlexRow>
             </FlexRow>;
           })}

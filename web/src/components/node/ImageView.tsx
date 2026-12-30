@@ -1,9 +1,6 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-
 import React, { useMemo, useRef, useCallback, useState, useEffect } from "react";
 import { useTranslation } from "react-i18next";
-import { Text, ToolbarIconButton, MOTION, BORDER_RADIUS, SPACING, getSpacingPx, Z_INDEX } from "../ui_primitives";
+import { Text, ToolbarIconButton } from "../ui_primitives";
 import { DownloadIcon, OpenInNewIcon } from "@nodetool-ai/ui/icons";
 import AssetViewer from "../assets/AssetViewer";
 import { createImageUrl } from "../../utils/imageUtils";
@@ -11,54 +8,10 @@ import { fileUriToHttpUrl } from "../../utils/localFile";
 import BitmapCanvas from "./BitmapCanvas";
 import ImageDimensions from "./ImageDimensions";
 import { CopyAssetButton } from "../common/CopyAssetButton";
-import { alphaSurfaceBg } from "../../styles/AlphaSurface";
 import { useMediaOverlay } from "./MediaOverlayContext";
 import { isString } from "../../utils/typePredicates";
 import type { ResolvedMediaUrl } from "../../utils/resolveMediaUri";
-
-const hoverStyles = css({
-  position: "relative",
-  display: "flex",
-  justifyContent: "center",
-  alignItems: "center",
-  width: "100%",
-  height: "100%",
-  minHeight: "80px",
-  borderRadius: BORDER_RADIUS.sm,
-  overflow: "hidden",
-  ...alphaSurfaceBg,
-  ".image-dimensions": {
-    opacity: 0,
-    transition: `opacity ${MOTION.normal}`
-  },
-  "&:hover .image-dimensions": {
-    opacity: 1
-  },
-  ".image-view-actions": {
-    position: "absolute",
-    top: 4,
-    right: 40, // Leave space for history button in parent ResultOverlay
-    zIndex: Z_INDEX.dropdown,
-    display: "flex",
-    gap: getSpacingPx(SPACING.xs),
-    opacity: 0,
-    transition: `opacity ${MOTION.normal}`
-  },
-  "&:hover .image-view-actions": {
-    opacity: 1
-  },
-  // Touch devices have no hover; keep the copy/download/viewer buttons reachable.
-  "@media (pointer: coarse)": {
-    ".image-view-actions": { opacity: 1 }
-  },
-  "& > img, & > canvas": {
-    width: "100%",
-    height: "100%",
-    objectFit: "contain",
-    borderRadius: BORDER_RADIUS.sm,
-    cursor: "pointer"
-  }
-});
+import "./ImageView.css";
 
 interface ImageViewProps {
   /**
@@ -282,22 +235,6 @@ const ImageView: React.FC<ImageViewProps> = ({
     ? { width: bitmap.width, height: bitmap.height }
     : imgNaturalDimensions;
 
-  const iconButtonStyle = useMemo(() => ({
-    width: 24,
-    height: 24,
-    padding: getSpacingPx(SPACING.xs),
-    backgroundColor: "var(--palette-c_scrim)",
-    color: "var(--palette-grey-0)",
-    borderRadius: BORDER_RADIUS.sm,
-    "&:hover": {
-      backgroundColor: "var(--palette-c_scrim_strong)"
-    },
-    "& svg": {
-      fontSize: 14,
-      "--nt-icon-size": "14px"
-    }
-  }), []);
-
   const handleCloseViewer = useCallback(() => {
     setOpenViewer(false);
   }, []);
@@ -365,10 +302,7 @@ const ImageView: React.FC<ImageViewProps> = ({
   }
 
   return (
-    <div
-      css={hoverStyles}
-      className="image-output"
-    >
+    <div className="image-output nt-image-view">
       {!onRequestOpenViewer && actionUrl && (
         <AssetViewer
           contentType="image/*"
@@ -387,7 +321,7 @@ const ImageView: React.FC<ImageViewProps> = ({
             title={t("i18n-next66.node.imageView.download")}
             size="small"
             onClick={handleDownload}
-            sx={iconButtonStyle}
+            className="nt-image-view-action-btn"
           >
             <DownloadIcon />
           </ToolbarIconButton>
@@ -395,7 +329,7 @@ const ImageView: React.FC<ImageViewProps> = ({
             title={t("i18n-next66.node.imageView.openInViewer")}
             size="small"
             onClick={handleDoubleClick}
-            sx={iconButtonStyle}
+            className="nt-image-view-action-btn"
           >
             <OpenInNewIcon />
           </ToolbarIconButton>

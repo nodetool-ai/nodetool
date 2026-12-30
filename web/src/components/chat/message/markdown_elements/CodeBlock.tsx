@@ -1,11 +1,9 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import React, { useCallback, useMemo, memo } from "react";
 import { useTranslation } from "react-i18next";
 import Prism from "../../../../prismCore";
 import "../../../../prismGlobal";
 import DOMPurify from "dompurify";
-import { CopyButton, FlexRow, FONT_SIZE_MONO, FONT_WEIGHT, SPACING, getSpacingPx, EditorButton } from "../../../ui_primitives";
+import { CopyButton, FlexRow, SPACING, EditorButton } from "../../../ui_primitives";
 import { useIsDarkMode } from "../../../../hooks/useIsDarkMode";
 import {
   CodeThemeColors,
@@ -24,69 +22,21 @@ export interface CodeBlockProps
   onInsert?: (text: string, language?: string) => void;
 }
 
-// One bordered card: the header and the code share an edge and a radius.
-const contentStyles = (colors: CodeThemeColors) =>
-  css({
-    fontFamily: "var(--fontFamily2)",
-    fontSize: FONT_SIZE_MONO.code,
-    padding: getSpacingPx(SPACING.xl),
-    margin: 0,
-    boxSizing: "border-box",
-    backgroundColor: colors.background,
-    color: colors.foreground,
-    whiteSpace: "pre-wrap",
-    wordBreak: "break-word",
-    overflowWrap: "anywhere",
-    overflow: "auto",
-    maxHeight: "40vh",
-    lineHeight: 1.5,
-    tabSize: 2,
-    // Prism's theme gives a `code[class*="language-"]` outside a <pre>
-    // `white-space: normal`, which folds every line of the block into one.
-    "& code, & code[class*=\"language-\"]": {
-      fontFamily: "inherit",
-      background: "none",
-      color: "inherit",
-      whiteSpace: "inherit"
-    },
-    ".token.comment, .token.prolog, .token.cdata": {
-      color: colors.comment,
-      fontStyle: "italic"
-    },
-    ".token.doctype, .token.punctuation, .token.entity": {
-      color: colors.foreground
-    },
-    ".token.keyword, .token.atrule": {
-      color: colors.keyword
-    },
-    ".token.property, .token.tag, .token.symbol, .token.deleted, .token.important":
-      {
-        color: colors.tag
-      },
-    ".token.selector, .token.string, .token.char, .token.builtin, .token.inserted, .token.regex, .token.attr-value":
-      {
-        color: colors.string
-      },
-    ".token.attr-name, .token.class-name, .token.boolean, .token.constant, .token.number":
-      {
-        color: colors.number
-      },
-    ".token.variable, .token.operator, .token.function": {
-      color: colors.function
-    },
-    ".token.url": {
-      color: colors.url
-    },
-    ".token.bold": {
-      fontWeight: FONT_WEIGHT.semibold
-    },
-    ".token.italic": {
-      fontStyle: "italic"
-    }
-  });
+const codeThemeVars = (colors: CodeThemeColors): React.CSSProperties =>
+  ({
+    "--nt-code-bg": colors.background,
+    "--nt-code-fg": colors.foreground,
+    "--nt-code-comment": colors.comment,
+    "--nt-code-keyword": colors.keyword,
+    "--nt-code-tag": colors.tag,
+    "--nt-code-string": colors.string,
+    "--nt-code-number": colors.number,
+    "--nt-code-function": colors.function,
+    "--nt-code-url": colors.url
+  }) as React.CSSProperties;
 
-const darkContentStyles = contentStyles(oneDarkColors);
-const lightContentStyles = contentStyles(oneLightColors);
+const darkContentStyle = codeThemeVars(oneDarkColors);
+const lightContentStyle = codeThemeVars(oneLightColors);
 
 /** Languages that may carry a whole SVG document as the block body. */
 const SVG_BLOCK_LANGUAGES = new Set(["svg", "xml", "html", "plaintext"]);
@@ -269,9 +219,9 @@ export const CodeBlock: React.FC<CodeBlockProps> = memo(({
           />
         ) : (
           <div
-            className="code-block-content"
-            css={isDarkMode ? darkContentStyles : lightContentStyles}
             {...props}
+            className="code-block-content"
+            style={{ ...(isDarkMode ? darkContentStyle : lightContentStyle), ...props.style }}
           >
             {highlightedHtml !== null ? (
               <code

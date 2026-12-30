@@ -33,8 +33,8 @@ import {
   SelectField,
   Text
 } from "../../ui_primitives";
-import { SETUP_FIELD_WIDTH } from "../layout";
 import { ASPECT_OPTIONS, aspectOf } from "../../../editor_host/storyboard/aspectOptions";
+import "./LookStep.css";
 import { PresetTileGrid, type PresetTile } from "../PresetTileGrid";
 import ReportBugButton from "../../support/ReportBugButton";
 import VideoModelSelect from "../../properties/VideoModelSelect";
@@ -754,7 +754,7 @@ const LookStepInternal: React.FC<LookStepProps> = ({
         </AlertBanner>
       ) : null}
 
-      <Box sx={{ maxWidth: SETUP_FIELD_WIDTH }}>
+      <Box className="nt-video-look-step-field">
         <SelectField
           label={t("pass3_13.video.look.fields.aspectRatio")}
           value={aspectOf(width, height)}
@@ -796,7 +796,7 @@ const LookStepInternal: React.FC<LookStepProps> = ({
           ) : clipModels.reported.length > 0 ? (
             <FormField
               helperText={t("pass3_13.video.look.fields.videoModelHelp")}
-              sx={{ maxWidth: SETUP_FIELD_WIDTH }}
+              className="nt-video-look-step-field"
             >
               <VideoModelSelect
                 value={settings.video?.model ?? ""}
@@ -853,7 +853,7 @@ const LookStepInternal: React.FC<LookStepProps> = ({
             <FormField
               label={t("pass3_13.video.look.fields.voiceModel")}
               helperText={t("pass3_13.video.look.fields.voiceModelHelp")}
-              sx={{ maxWidth: SETUP_FIELD_WIDTH }}
+              className="nt-video-look-step-field"
             >
               <TTSModelSelect
                 value={voiceValue}

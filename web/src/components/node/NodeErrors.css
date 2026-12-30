@@ -1,0 +1,48 @@
+@layer nt.editors {
+  .node-error {
+    position: relative;
+    background-color: color-mix(in srgb, var(--nt-color-error) 12%, transparent);
+    border: 1px solid color-mix(in srgb, var(--nt-color-error) 50%, transparent);
+    border-radius: var(--nt-radius-lg);
+    padding: var(--nt-space-md);
+    transition: background-color var(--nt-motion-normal) ease;
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-md);
+    width: 100%;
+    max-width: 100%;
+  }
+
+  .node-error .error-text {
+    width: 100%;
+    max-height: 18em;
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    color: var(--nt-color-text);
+    cursor: auto;
+    user-select: text;
+    line-height: 1.35;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    word-break: break-word;
+    overflow-y: auto;
+  }
+
+  .node-error .error-task-link {
+    padding-right: calc(var(--nt-space-xxl) * 3);
+  }
+
+  /* In the flow below the text so buttons do not cover the first line on a narrow node. */
+  .node-error .error-actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--nt-space-xs);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .node-error {
+      transition: none;
+    }
+  }
+}

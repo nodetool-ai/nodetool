@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * HSLAdjustBody — bespoke body for `lib.image.color_grading.HSLAdjust`.
  *
@@ -9,20 +8,15 @@
 
 import React, { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
-import { SPACING,
+import {
   NodeSlider,
-  BORDER_RADIUS,
   NodeSelect,
   NodeMenuItem,
   type SelectChangeEvent
 } from "../../ui_primitives";
 import HandleColumn from "../../node/HandleColumn";
 import ImagePreview from "./ImagePreview";
-import { controlGridStyles } from "./bodyControlStyles";
 import { NodeOutputs } from "../../node/NodeOutputs";
 import NodeProgress from "../../node/NodeProgress";
 
@@ -31,6 +25,7 @@ import type { NodeData } from "../../../stores/NodeData";
 import { useLiveSliderWriter } from "../../../hooks/nodes/useLiveSliderWriter";
 import { useNodeOutput } from "../../../hooks/nodes/useNodeIO";
 import { HSL_ADJUST_NODE_TYPE } from "../../../constants/nodeTypes";
+import "./editingBodies.css";
 
 const COLOR_RANGES = [
   "all",
@@ -56,50 +51,6 @@ const SLIDERS: ReadonlyArray<SliderSpec> = [
   { name: "luminance", label: "Lum" }
 ];
 
-const styles = (theme: Theme) =>
-  css({
-    "&.hsl-adjust-body": {
-      position: "relative",
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(SPACING.micro),
-      padding: theme.spacing(SPACING.micro),
-      minHeight: 0
-    },
-    "& > .handle-column": {
-      top: theme.spacing(SPACING.xs),
-      bottom: theme.spacing(SPACING.xs),
-      left: `calc(${theme.spacing(0)})`
-    },
-    ".preview-area": {
-      position: "relative",
-      flex: "1 1 auto",
-      minHeight: 96,
-      borderRadius: BORDER_RADIUS.sm,
-      overflow: "hidden",
-      backgroundColor: theme.vars.palette.background.default,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      "& img": {
-        display: "block",
-        maxWidth: "100%",
-        maxHeight: "100%",
-        objectFit: "contain"
-      }
-    },
-    ...controlGridStyles(theme, "micro", 36),
-    ".range-select": {
-      gridColumn: "2 / span 2",
-      width: "100%"
-    },
-    ".outputs-row": {
-      flex: "0 0 auto"
-    }
-  });
-
 interface HSLAdjustBodyProps {
   id: string;
   nodeType: string;
@@ -122,8 +73,6 @@ const HSLAdjustBodyInner: React.FC<HSLAdjustBodyProps> = ({
   isOutputNode
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
 
   const properties = nodeMetadata.properties ?? [];
   const imageProperty = useMemo(
@@ -163,8 +112,8 @@ const HSLAdjustBodyInner: React.FC<HSLAdjustBodyProps> = ({
 
   return (
     <div
-      css={cssStyles}
-      className="hsl-adjust-body"
+      className="nt-editing-body hsl-adjust-body"
+      style={{ "--nt-ctrl-value-min-width": "36px" } as React.CSSProperties}
       data-bespoke-body="HSLAdjust"
     >
       <HandleColumn id={id} properties={imageProperty} />

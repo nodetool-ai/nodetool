@@ -1,8 +1,16 @@
 @layer nt.editors {
   .nt-web-first-workflow-guide-c33ce3-sx-1 {
     position: absolute;
+    top: var(--nt-space-xxl);
+    max-width: 480px;
     transform: translateX(-50%);
     z-index: var(--nt-z-overlay);
+  }
+
+  @media (max-width: 599.95px) {
+    .nt-web-first-workflow-guide-c33ce3-sx-1 {
+      top: calc(var(--nt-space-xxl) * 3);
+    }
   }
 
   .nt-web-first-workflow-guide-c33ce3-sx-2 {

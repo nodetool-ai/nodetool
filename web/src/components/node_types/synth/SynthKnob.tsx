@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * SynthKnob — rotary knob for the synth module bodies. 270° sweep, SVG arc
  * with a pointer line; drag vertically to adjust (Shift = fine), double-click
@@ -9,10 +8,6 @@
 
 import React, { memo, useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import { BORDER_RADIUS, FONT_WEIGHT } from "../../ui_primitives";
 
 import {
   clamp,
@@ -46,46 +41,6 @@ const arcPath = (fromDeg: number, toDeg: number): string => {
   return `M ${start.x} ${start.y} A ${ARC_RADIUS} ${ARC_RADIUS} 0 ${largeArc} 1 ${end.x} ${end.y}`;
 };
 
-export const synthKnobStyles = (theme: Theme) =>
-  css({
-    ".knob": {
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "center",
-      gap: 2,
-      width: KNOB_SIZE + 12,
-      outline: "none",
-      "&:focus-visible .knob-face": {
-        outline: `2px solid ${theme.vars.palette.primary.main}`,
-        outlineOffset: 3
-      }
-    },
-    ".knob-face": {
-      width: KNOB_SIZE,
-      height: KNOB_SIZE,
-      borderRadius: BORDER_RADIUS.circle,
-      cursor: "ns-resize",
-      touchAction: "none",
-      backgroundColor: theme.vars.palette.action.hover
-    },
-    ".knob-label": {
-      fontSize: theme.fontSizeSmaller,
-      fontWeight: FONT_WEIGHT.medium,
-      color: theme.vars.palette.text.secondary,
-      letterSpacing: "normal",
-      lineHeight: 1,
-      whiteSpace: "nowrap"
-    },
-    ".knob-value": {
-      fontFamily: theme.fontFamily2,
-      fontSize: theme.fontSizeSmaller,
-      fontVariantNumeric: "tabular-nums",
-      color: theme.vars.palette.text.primary,
-      lineHeight: 1,
-      whiteSpace: "nowrap"
-    }
-  });
-
 interface SynthKnobProps {
   spec: KnobSpec;
   value: number;
@@ -115,7 +70,6 @@ const SynthKnobInner: React.FC<SynthKnobProps> = ({
   onChange,
   onCommit
 }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
   const label = t(`i18n-next64.synth.knobLabels.${spec.name}`, {
     defaultValue: spec.label
@@ -227,7 +181,7 @@ const SynthKnobInner: React.FC<SynthKnobProps> = ({
           <path
             d={arcPath(START_DEG, START_DEG + SWEEP_DEG)}
             fill="none"
-            stroke={theme.vars.palette.grey[600]}
+            stroke="var(--nt-color-divider)"
             strokeWidth={ARC_STROKE}
             strokeLinecap="round"
           />
@@ -245,7 +199,7 @@ const SynthKnobInner: React.FC<SynthKnobProps> = ({
             y1={pointerBase.y}
             x2={pointerTip.x}
             y2={pointerTip.y}
-            stroke={theme.vars.palette.text.primary}
+            stroke="var(--nt-color-text)"
             strokeWidth={2}
             strokeLinecap="round"
           />

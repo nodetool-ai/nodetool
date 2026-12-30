@@ -1,7 +1,5 @@
-/** @jsxImportSource @emotion/react */
 import React, { useRef, useCallback, useEffect, useMemo, useState, memo } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { Caption, EditorButton, FlexColumn, FlexRow, SPACING, ShimmerText, Text } from "../../ui_primitives";
 import {
   Message,
@@ -20,7 +18,6 @@ import ToolApprovalCard from "../message/ToolApprovalCard";
 import PlanApprovalCard from "../message/PlanApprovalCard";
 import SecretRequestCard from "../message/SecretRequestCard";
 import { ScrollToBottomButton } from "../controls/ScrollToBottomButton";
-import { createStyles } from "./ChatThreadView.styles";
 import PlanningUpdateDisplay from "../../node/PlanningUpdateDisplay";
 import TaskUpdateDisplay from "../../node/TaskUpdateDisplay";
 import useGlobalChatStore from "../../../stores/GlobalChatStore";
@@ -271,7 +268,6 @@ const ChatThreadView: React.FC<ChatThreadViewProps> = ({
   versionNavByMessageId
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
 
   // Pending tool-approval prompts for the active thread, rendered inline at the
   // bottom of the thread. Resolving one sends the decision and removes it.
@@ -362,8 +358,6 @@ const ChatThreadView: React.FC<ChatThreadViewProps> = ({
   const expandedThoughtsRef = useRef<Record<string, boolean>>({});
   const executionMessagesByIdRef = useRef(new Map<string, Message[]>());
   const toolResultsByCallIdRef = useRef<Record<string, ToolResultSummary>>({});
-
-  const componentStyles = useMemo(() => createStyles(theme), [theme]);
 
   const executionMessagesById = useMemo(() => {
     const next = new Map<string, Message[]>();
@@ -514,7 +508,7 @@ const ChatThreadView: React.FC<ChatThreadViewProps> = ({
     filteredMessages,
     lastUserMessageIndex,
     status,
-    overscan: theme.virtualScroll.overscan.small,
+    overscan: 10,
     loadOlderMessages: olderCursor ? loadOlderMessages : undefined,
     externalScroll
   });
@@ -559,18 +553,13 @@ const ChatThreadView: React.FC<ChatThreadViewProps> = ({
   const virtualItems = virtualizer.getVirtualItems();
 
   return (
-    <div
-      css={componentStyles.chatThreadViewRoot}
-      className="chat-thread-view-root"
-    >
+    <div className="chat-thread-view-root">
       <div
         ref={handleScrollRef}
-        css={componentStyles.messageWrapper}
         className="scrollable-message-wrapper"
         tabIndex={0}
       >
         <div
-          css={componentStyles.chatMessagesList}
           className="chat-messages-list"
           role="log"
           aria-live="polite"

@@ -11,8 +11,6 @@
  * - Persists sketch document state for reopen/edit/continue
  */
 
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import React, {
   memo,
   useMemo,
@@ -23,10 +21,8 @@ import React, {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { Handle, NodeProps, Position } from "@xyflow/react";
-import { Box, CheckerDropzone, MOTION, SPACING, SHADOW, BORDER_RADIUS, getSpacingPx, Z_INDEX } from "../../ui_primitives";
+import { Box, CheckerDropzone } from "../../ui_primitives";
 import { useNavigate } from "react-router-dom";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { EditOutlinedIcon as EditIcon, BrushIcon } from "@nodetool-ai/ui/icons";
 import isEqual from "../../../utils/isEqual";
 import { NodeData } from "../../../stores/NodeData";
@@ -103,179 +99,6 @@ const SKETCH_LAYERS_OUTPUT = {
   type: sketchNodeOutputImageListTypeMetadata,
   stream: false
 } as const;
-
-type SketchNodeStyleOptions = {
-  selected: boolean;
-  isFocused: boolean;
-  baseColor: string;
-};
-
-const styles = (theme: Theme, opts: SketchNodeStyleOptions) =>
-  css({
-    "&.sketch-node": {
-      display: "block",
-      overflow: "visible",
-      padding: 0,
-      width: "100%",
-      height: "100%",
-      minWidth: "250px",
-      maxWidth: "unset",
-      minHeight: "200px",
-      borderRadius: theme.rounded.node,
-      // One 1px edge, recolored by selection and focus, as on every node.
-      border: `1px ${opts.isFocused ? "dashed" : "solid"} ${
-        opts.isFocused
-          ? theme.vars.palette.warning.main
-          : opts.selected
-            ? `color-mix(in srgb, ${opts.baseColor} 82%, white 18%)`
-            : theme.vars.palette.divider
-      }`,
-      backgroundColor: theme.vars.palette.c_node_bg,
-      position: "relative",
-      transition: `border-color ${MOTION.fast}, box-shadow ${MOTION.fast}`,
-      boxShadow: opts.selected ? SHADOW(theme).sm : "none",
-      "--node-primary-color": opts.baseColor,
-      "--node-body-padding": "8px"
-    },
-    ".sketch-node-content": {
-      position: "absolute",
-      inset: "var(--node-body-padding)",
-      backgroundColor: "transparent",
-      overflow: "visible",
-      display: "flex",
-      flexDirection: "column",
-      minHeight: 0
-    },
-    ".sketch-node-stack": {
-      flex: "1 1 auto",
-      display: "flex",
-      flexDirection: "column",
-      minHeight: 0,
-      overflow: "visible"
-    },
-    ".node-header": {
-      width: "100%",
-      margin: 0,
-      border: 0
-    },
-    // Preview + handles: main fills space below header only (inputs start
-    // under header). Rows are 18px on the 28px handle pitch of other nodes.
-    ".sketch-main": {
-      position: "relative",
-      flex: "1 1 auto",
-      marginTop: getSpacingPx(SPACING.xs),
-      minHeight: 0,
-      minWidth: 0,
-      overflow: "visible",
-      borderRadius: BORDER_RADIUS.sm,
-      "--sketch-handle-stack-gap": "10px"
-    },
-    ".sketch-input-handles": {
-      position: "absolute",
-      left: 0,
-      top: 0,
-      zIndex: Z_INDEX.raised,
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "flex-start",
-      gap: "var(--sketch-handle-stack-gap)"
-    },
-    ".sketch-output-handles": {
-      position: "absolute",
-      right: 0,
-      top: 0,
-      zIndex: Z_INDEX.raised,
-      display: "flex",
-      flexDirection: "column",
-      alignItems: "flex-end",
-      gap: "var(--sketch-handle-stack-gap)"
-    },
-    ".sketch-preview-wrap": {
-      position: "absolute",
-      inset: 0,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      overflow: "hidden",
-      cursor: "pointer",
-      "&:hover .edit-overlay": {
-        opacity: 1
-      }
-    },
-    ".content": {
-      position: "absolute",
-      inset: 0,
-      overflow: "hidden",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      cursor: "pointer",
-      "&:hover .edit-overlay": {
-        opacity: 1
-      }
-    },
-    ".preview-image": {
-      width: "100%",
-      height: "100%",
-      objectFit: "contain"
-    },
-    ".edit-overlay": {
-      position: "absolute",
-      top: 0,
-      left: 0,
-      right: 0,
-      bottom: 0,
-      display: "flex",
-      flexDirection: "column",
-      gap: getSpacingPx(SPACING.xs),
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: theme.vars.palette.c_scrim,
-      opacity: 0,
-      transition: `opacity ${MOTION.normal}`
-    },
-    ".edit-overlay-label": {
-      fontSize: "var(--fontSizeSmaller)",
-      fontWeight: 500,
-      color: theme.vars.palette.c_white,
-      letterSpacing: "0.02em"
-    },
-    // Per-output wrapper in vertical stack (overrides global full-height output rail)
-    "& .sketch-output-handles .output-handle-container": {
-      position: "relative",
-      top: "auto",
-      right: "auto",
-      bottom: "auto",
-      left: "auto",
-      width: "auto",
-      height: 18,
-      textAlign: "right"
-    },
-    // Global handle CSS pins every .react-flow__handle-left to top: 5px on the whole
-    // node, so multiple targets stack. Anchor each handle inside its own relative box
-    // (same idea as sketch-output-handles).
-    "& .sketch-input-handles .handle-tooltip-wrapper": {
-      position: "relative",
-      flexShrink: 0,
-      width: 18,
-      height: 18,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "flex-start"
-    },
-    "& .sketch-input-handles .react-flow__handle.react-flow__handle-left": {
-      position: "absolute",
-      left: "calc(-6px - var(--node-body-padding))",
-      top: "50%",
-      bottom: "auto",
-      transform: "translate(0, -50%)",
-      transformOrigin: "center"
-    },
-    "& .sketch-input-handles .react-flow__handle.react-flow__handle-left:hover":
-      {
-        transform: "translate(0, -50%) scale(1.3)"
-      }
-  });
 
 const EMPTY_ASSETS: Asset[] = [];
 
@@ -458,21 +281,11 @@ interface SketchNodeProps extends NodeProps {
 
 const SketchNode: React.FC<SketchNodeProps> = (props) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const hasParent = props.parentId !== undefined;
   const isFocused = useNodeFocusStore(
     (state) => state.focusedNodeId === props.id
   );
-  const inputAccentColor = theme.vars.palette.success.main;
-  const sketchCss = useMemo(
-    () =>
-      styles(theme, {
-        selected: Boolean(props.selected),
-        isFocused,
-        baseColor: inputAccentColor
-      }),
-    [theme, props.selected, isFocused, inputAccentColor]
-  );
+  const inputAccentColor = "var(--nt-color-success)";
   const [isModalOpen, setIsModalOpen] = useState(false);
   const isModalOpenRef = useRef(false);
   useEffect(() => {
@@ -1303,10 +1116,10 @@ const SketchNode: React.FC<SketchNodeProps> = (props) => {
 
   return (
     <Box
-      css={sketchCss}
-      className={`sketch-node nopan node-drag-handle${props.selected ? " sketch-node--selected" : ""}${
+      className={`nt-web-sketch-node sketch-node nopan node-drag-handle${props.selected ? " sketch-node--selected" : ""}${
         hasParent ? " hasParent" : ""
       }`}
+      data-focused={isFocused ? "true" : undefined}
     >
       {props.selected && (
         <NodeSelectionToolbar
@@ -1346,9 +1159,7 @@ const SketchNode: React.FC<SketchNodeProps> = (props) => {
                       alt={t("i18n-next82.node.sketch.previewAlt")}
                     />
                     <div className="edit-overlay">
-                      <EditIcon
-                        sx={{ color: theme.vars.palette.common.white }} className="nt-web-sketch-node-da25e0-sx-1"
-                      />
+                      <EditIcon className="nt-web-sketch-node-da25e0-sx-1" />
                       <span className="edit-overlay-label">
                         {t("i18n-next82.node.sketch.edit")}
                       </span>

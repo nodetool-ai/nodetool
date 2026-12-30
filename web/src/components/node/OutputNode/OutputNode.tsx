@@ -1,14 +1,9 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-
 import React, { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { NodeProps } from "@xyflow/react";
 import { getCopySource, getOutputFromResult } from "../outputResult";
-import { Container, CheckerDropzone, MOTION, BORDER_RADIUS, Z_INDEX, getSpacingPx, SPACING } from "../../ui_primitives";
+import { Container, CheckerDropzone } from "../../ui_primitives";
 import { OutputIcon } from "@nodetool-ai/ui/icons";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import isEqual from "../../../utils/isEqual";
 
 import { NodeData } from "../../../stores/NodeData";
@@ -20,10 +15,9 @@ import { useAssetStore } from "../../../stores/AssetStore";
 import { useNotificationStore } from "../../../stores/NotificationStore";
 
 import { createAssetFile } from "../../../utils/createAssetFile";
-import { tableStyles } from "../../../styles/TableStyles";
 import OutputRenderer from "../OutputRenderer";
 import { getOutputNodeSelectionSx } from "../selectionStyles";
-import { NodeHeader, NODE_HEADER_MIN_HEIGHT } from "../NodeHeader";
+import { NodeHeader } from "../NodeHeader";
 import NodeResizeHandle from "../NodeResizeHandle";
 import { NodeInputs } from "../NodeInputs";
 import HandleColumn from "../HandleColumn";
@@ -31,189 +25,9 @@ import PreviewActions from "../PreviewNode/PreviewActions";
 import { downloadPreviewAssets } from "../../../utils/downloadPreviewAssets";
 import { useSyncEdgeSelection } from "../../../hooks/nodes/useSyncEdgeSelection";
 import useMetadataStore from "../../../stores/MetadataStore";
-import { NODE_COLLAPSED_LAYOUT } from "../../../styles/collapsedNodeTokens";
 import { isObjectLike } from "../../../utils/typePredicates";
-
-const styles = (theme: Theme) =>
-  css([
-    {
-      "&": {
-        display: "flex",
-        flexDirection: "column",
-        overflow: "visible",
-        width: "100%",
-        height: "100%",
-        minWidth: "150px",
-        maxWidth: "unset",
-        minHeight: "150px",
-        borderRadius: theme.rounded.node,
-        border: `1px solid ${theme.vars.palette.divider}`
-      },
-      // The body padding of every other node, so the header and the content
-      // sit where they do on a base node. `.react-flow__node .node-body`
-      // (nodes.base.css) resets the padding at equal specificity and loads
-      // later, so the class is doubled to outrank it.
-      ".react-flow__node &&": {
-        "--node-body-padding": "8px",
-        padding: "var(--node-body-padding)"
-      },
-      "&.output-node": {
-        margin: 0,
-        "&.collapsed": {
-          ...NODE_COLLAPSED_LAYOUT,
-          "--node-body-padding": "0px",
-          padding: "0 !important"
-        },
-        "&.collapsed .node-header ~ *": {
-          display: "none !important"
-        },
-        label: {
-          display: "none"
-        }
-      },
-      // Fills the body: `height: 100%` alone resolves to auto while the node
-      // has no explicit height, which left the empty state short.
-      ".output-node-content": {
-        flex: "1 1 auto",
-        minHeight: 0,
-        height: "100%",
-        width: "100%",
-        backgroundColor: "transparent",
-        display: "flex",
-        position: "relative",
-        overflow: "visible",
-        flexDirection: "column"
-      },
-      ".output-node-content .content": {
-        flex: "1 1 auto",
-        minHeight: 0,
-        overflow: "hidden"
-      },
-      ".output-node-content > .output": {
-        flex: 1,
-        minHeight: 0,
-        height: 0,
-        overflow: "hidden"
-      },
-      ".output-node-content .content .output": {
-        fontSize: theme.vars.fontSizeSmaller + " !important"
-      },
-      ".output-node-content > .content.scrollable": {
-        overflowY: "auto",
-        overflowX: "hidden"
-      },
-      ".output-node-content > .content.scrollable::-webkit-scrollbar": {
-        width: "6px"
-      },
-      ".output-node-content > .content.scrollable::-webkit-scrollbar-thumb": {
-        backgroundColor: theme.vars.palette.grey[500],
-        borderRadius: BORDER_RADIUS.md
-      },
-      ".output-node-content > .content.scrollable::-webkit-scrollbar-track": {
-        backgroundColor: "transparent"
-      },
-      // table
-      ".output-node-content .content .tabulator-cell": {
-        fontSize: theme.vars.fontSizeSmaller + " !important"
-      },
-      ".output-node-content .content .tabulator-col-resize-handle,.output-node-content .content .tabulator-row":
-      {
-        height: "fit-content !important"
-      },
-      // The same header as every other node; the input handle sits on the
-      // first row below it, as a node's first input does.
-      ".node-header": {
-        width: "100%",
-        margin: 0,
-        border: 0
-      },
-      ".handle-column.handle-column--header": {
-        top: `calc(${NODE_HEADER_MIN_HEIGHT}px + ${getSpacingPx(SPACING.xs)})`
-      },
-      // Without inline fields the inputs row is empty; its margins would
-      // push the output down from the header.
-      ".output-node-content > .node-inputs:empty": {
-        display: "none"
-      },
-      ".output-node-content > .content": {
-        marginTop: getSpacingPx(SPACING.xs)
-      },
-      ".media-aspect-resize-handle .resize-grip": {
-        opacity: 0,
-        transition: `opacity ${MOTION.normal}`
-      },
-      "&:hover .media-aspect-resize-handle .resize-grip": {
-        opacity: 0.6
-      },
-      ".media-aspect-resize-handle .resize-grip:hover, .media-aspect-resize-handle .resize-grip:active":
-        {
-          opacity: 1
-        },
-      "&:hover .actions": {
-        opacity: 1
-      },
-      ".actions": {
-        opacity: 0,
-        position: "absolute",
-        display: "flex",
-        gap: getSpacingPx(SPACING.md),
-        top: "unset",
-        bottom: ".1em",
-        left: "1em",
-        width: "calc(100% - 2em)",
-        zIndex: Z_INDEX.dropdown,
-        transition: `opacity ${MOTION.normal}`
-      },
-      ".actions .action-button.copy": {
-        marginLeft: "auto"
-      },
-      ".output-node-content > .actions button": {
-        color: theme.vars.palette.grey[200],
-        borderRadius: ".1em",
-        backgroundColor: theme.vars.palette.grey[600],
-        width: "17px",
-        height: "17px",
-        margin: 0,
-        padding: 0,
-        minWidth: "unset",
-        "&:hover": {
-          color: "var(--palette-primary-main)"
-        },
-        "& svg": {
-          width: "100%",
-          height: "100%",
-          "--nt-icon-size": "17px"
-        }
-      },
-      "& .tensor": {
-        width: "100%",
-        maxHeight: "500px",
-        overflowY: "auto",
-        padding: getSpacingPx(SPACING.xl)
-      },
-      // Ensure image action buttons show on hover
-      "&:hover .image-view-actions": {
-        opacity: 1
-      },
-      "&:hover .tile-actions": {
-        opacity: 1
-      },
-      "& .image-output:hover .image-view-actions": {
-        opacity: 1
-      },
-      "& .tile:hover .tile-actions": {
-        opacity: 1
-      },
-      // Touch devices have no hover; keep the output action buttons reachable.
-      "@media (pointer: coarse)": {
-        ".actions": { opacity: 1 },
-        ".image-view-actions": { opacity: 1 },
-        ".tile-actions": { opacity: 1 },
-        ".media-aspect-resize-handle .resize-grip": { opacity: 0.6 }
-      }
-    },
-    tableStyles(theme)
-  ]);
+import "../nodeTableStyles.css";
+import "./OutputNode.css";
 
 interface OutputNodeProps extends NodeProps {
   data: NodeData;
@@ -234,8 +48,6 @@ const CONTENT_DIV_STYLE = {
  */
 const OutputNode: React.FC<OutputNodeProps> = (props) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   const addNotification = useNotificationStore(
     (state) => state.addNotification
   );
@@ -387,11 +199,15 @@ const OutputNode: React.FC<OutputNodeProps> = (props) => {
 
   useSyncEdgeSelection(props.id, Boolean(props.selected));
 
+  const selectionStyle = useMemo(
+    () => getOutputNodeSelectionSx(Boolean(props.selected)),
+    [props.selected]
+  );
+
   return (
     <Container
-      css={cssStyles}
-      sx={getOutputNodeSelectionSx(theme, Boolean(props.selected))}
-      className={`output-node nopan node-drag-handle node-body ${
+      style={selectionStyle}
+      className={`nt-web-output-node nt-node-table-host output-node nopan node-drag-handle node-body ${
         hasParent ? "hasParent " : ""
       }${props.data.collapsed ? "collapsed " : ""}`}
     >
@@ -409,9 +225,9 @@ const OutputNode: React.FC<OutputNodeProps> = (props) => {
             hasParent={hasParent}
             metadataTitle={t("i18n-next37.outputNode.metadataTitle")}
             selected={props.selected}
-            backgroundColor={theme.vars.palette.info.main}
+            backgroundColor="var(--nt-color-info)"
             iconType={nodeMetadata?.properties?.[0]?.type?.type ?? "any"}
-            iconBaseColor={theme.vars.palette.info.main}
+            iconBaseColor="var(--nt-color-info)"
             workflowId={props.data.workflow_id}
             hideLogs={true}
           />

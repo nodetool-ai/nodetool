@@ -7,7 +7,6 @@
  */
 
 import React, { Suspense, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useTheme } from "@mui/material/styles";
 import { AddOutlinedIcon as AddIcon, DeleteOutlineIcon, LinkIcon, OpenInNewIcon, CheckIcon, CloseOutlinedIcon as CloseIcon } from "@nodetool-ai/ui/icons";
 import type { Shot } from "@nodetool-ai/protocol";
 import { embedKindFromContentType } from "@nodetool-ai/protocol";
@@ -125,7 +124,6 @@ const LiveTextDocumentBody = ({
   editing: boolean;
   onDoneEditing: () => void;
 }): React.ReactElement => {
-  const theme = useTheme();
   const [loadState, setLoadState] = useState<TextLoadState>("loading");
   const [loadError, setLoadError] = useState<string | null>(null);
   const [content, setContent] = useState<string | null>(null);
@@ -258,7 +256,8 @@ const LiveTextDocumentBody = ({
 
   return (
     <FlexColumn
-      sx={{ bgcolor: theme.vars.palette.background.paper, border: `1px solid ${isEditing ? theme.vars.palette.primary.main : theme.vars.palette.divider}` }} className="nt-web-linked-node-view-ed4ccc-sx-1"
+      data-editing={isEditing ? "true" : undefined}
+      className="nt-web-linked-node-view-ed4ccc-sx-1"
     >
       <FlexRow align="center" justify="space-between" gap={SPACING.sm}>
         <Text size="normal" weight={600} lineClamp={1}>
@@ -334,16 +333,14 @@ const LiveTextDocumentBody = ({
               void handleSave();
             }
           }}
-          sx={{ color: theme.vars.palette.text.primary }} className="nt-web-linked-node-view-ed4ccc-sx-2"
+          className="nt-web-linked-node-view-ed4ccc-sx-2"
         />
       ) : loadState === "loading" || content === null ? (
         <FlexRow className="nt-web-linked-node-view-ed4ccc-sx-3">
           <LoadingSpinner size="small" />
         </FlexRow>
       ) : (
-        <Box
-          sx={{ color: theme.vars.palette.text.secondary }} className="nt-web-linked-node-view-ed4ccc-sx-4"
-        >
+        <Box className="nt-web-linked-node-view-ed4ccc-sx-4">
           {content.slice(0, 1200) || "(Empty document)"}
         </Box>
       )}
@@ -362,7 +359,6 @@ const LinkedAssetBody = ({
   onDoneEditing: () => void;
   onTitle: (title: string) => void;
 }): React.ReactElement => {
-  const theme = useTheme();
   const {
     data: asset,
     isLoading: assetLoading,
@@ -403,7 +399,7 @@ const LinkedAssetBody = ({
   }
   if (mediaKind === "video") {
     return (
-      <Box data-stage-interactive="drag" sx={{ bgcolor: theme.vars.palette.background.paper }} className="nt-web-linked-node-view-ed4ccc-sx-6">
+      <Box data-stage-interactive="drag" className="nt-web-linked-node-view-ed4ccc-sx-6">
         <VideoPlayer locator={locator} label={liveTitle} />
       </Box>
     );
@@ -412,7 +408,7 @@ const LinkedAssetBody = ({
     return (
       <FlexColumn
         data-stage-interactive="drag"
-        sx={{ bgcolor: theme.vars.palette.background.paper, border: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-linked-node-view-ed4ccc-sx-7"
+        className="nt-web-linked-node-view-ed4ccc-sx-7"
       >
         <Text size="small" weight={600} lineClamp={1}>
           {liveTitle}
@@ -423,7 +419,7 @@ const LinkedAssetBody = ({
   }
   if (mediaKind === "model3d") {
     return (
-      <Box data-stage-interactive="drag wheel" sx={{ bgcolor: theme.vars.palette.background.paper }} className="nt-web-linked-node-view-ed4ccc-sx-6">
+      <Box data-stage-interactive="drag wheel" className="nt-web-linked-node-view-ed4ccc-sx-6">
         {resolved.url ? <LazyModel3DViewer url={resolved.url} compact /> : <LoadingSpinner size="small" />}
       </Box>
     );
@@ -447,9 +443,7 @@ const LinkedAssetBody = ({
   }
 
   return (
-    <FlexColumn
-      sx={{ bgcolor: theme.vars.palette.background.paper, border: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-linked-node-view-ed4ccc-sx-8"
-    >
+    <FlexColumn className="nt-web-linked-node-view-ed4ccc-sx-8">
       <Text size="normal" weight={600} lineClamp={2}>
         {liveTitle}
       </Text>
@@ -465,7 +459,6 @@ const LinkedSketchBody = ({
   item: LinkedItem;
   onTitle: (title: string) => void;
 }): React.ReactElement => {
-  const theme = useTheme();
   const { SketchRenderer } = useCreativeCanvasHost();
   const query = trpc.sketch.get.useQuery({ id: item.refId }, { staleTime: 5_000 });
   const document = useMemo(() => resolveSketchDocument(query.data), [query.data]);
@@ -479,7 +472,7 @@ const LinkedSketchBody = ({
 
   if (document) {
     return (
-      <Box sx={{ bgcolor: theme.vars.palette.background.paper }} className="nt-web-linked-node-view-ed4ccc-sx-5">
+      <Box data-surface="true" className="nt-web-linked-node-view-ed4ccc-sx-5">
         <Suspense fallback={<LoadingSpinner size="small" />}>
           <SketchRenderer document={document} ariaLabel={item.title ?? "Sketch"} />
         </Suspense>
@@ -487,9 +480,7 @@ const LinkedSketchBody = ({
     );
   }
   return (
-    <FlexColumn
-      sx={{ bgcolor: theme.vars.palette.background.paper, border: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-linked-node-view-ed4ccc-sx-9"
-    >
+    <FlexColumn className="nt-web-linked-node-view-ed4ccc-sx-9">
       {query.isLoading ? <LoadingSpinner size="small" /> : <Caption color="secondary">Sketch unavailable</Caption>}
     </FlexColumn>
   );
@@ -502,7 +493,6 @@ const LinkedTimelineBody = ({
   item: LinkedItem;
   onTitle: (title: string) => void;
 }): React.ReactElement => {
-  const theme = useTheme();
   const { TimelineRenderer } = useCreativeCanvasHost();
   const query = trpc.timeline.get.useQuery({ id: item.refId }, { staleTime: 5_000 });
   const sequence = useMemo(() => resolveTimelineSequence(query.data), [query.data]);
@@ -516,7 +506,7 @@ const LinkedTimelineBody = ({
 
   if (sequence) {
     return (
-      <Box sx={{ bgcolor: theme.vars.palette.background.paper }} className="nt-web-linked-node-view-ed4ccc-sx-10">
+      <Box className="nt-web-linked-node-view-ed4ccc-sx-10">
         <Suspense fallback={<LoadingSpinner size="small" />}>
           <TimelineRenderer sequence={sequence} ariaLabel={item.title ?? "Timeline"} showMetadata />
         </Suspense>
@@ -524,9 +514,7 @@ const LinkedTimelineBody = ({
     );
   }
   return (
-    <FlexColumn
-      sx={{ bgcolor: theme.vars.palette.background.paper, border: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-linked-node-view-ed4ccc-sx-9"
-    >
+    <FlexColumn className="nt-web-linked-node-view-ed4ccc-sx-9">
       {query.isLoading ? <LoadingSpinner size="small" /> : <Caption color="secondary">Timeline unavailable</Caption>}
     </FlexColumn>
   );
@@ -557,7 +545,6 @@ const LinkedStoryboardBody = ({
   item: LinkedItem;
   onTitle: (title: string) => void;
 }): React.ReactElement => {
-  const theme = useTheme();
   const { data: board, isLoading } = trpc.storyboards.get.useQuery({ id: item.refId }, { staleTime: 5_000 });
   const shots = (board?.document.shots ?? []) as Shot[];
 
@@ -575,7 +562,7 @@ const LinkedStoryboardBody = ({
     const media = shot ? shotMediaLocator(shot) : null;
     if (media?.isVideo) {
       return (
-        <Box data-stage-interactive="drag" sx={{ bgcolor: theme.vars.palette.background.paper }} className="nt-web-linked-node-view-ed4ccc-sx-6">
+        <Box data-stage-interactive="drag" className="nt-web-linked-node-view-ed4ccc-sx-6">
           <VideoPlayer locator={media.locator} label={shotTitle} />
         </Box>
       );
@@ -593,9 +580,7 @@ const LinkedStoryboardBody = ({
   }
 
   return (
-    <FlexColumn
-      sx={{ bgcolor: theme.vars.palette.background.paper, border: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-linked-node-view-ed4ccc-sx-11"
-    >
+    <FlexColumn className="nt-web-linked-node-view-ed4ccc-sx-11">
       <FlexRow align="baseline" justify="space-between" gap={SPACING.sm}>
         <Text size="normal" weight={600} lineClamp={1}>
           {board?.name || item.title || "Storyboard"}
@@ -615,7 +600,7 @@ const LinkedStoryboardBody = ({
                 key={shot.id}
                 align="center"
                 justify="center"
-                sx={{ bgcolor: theme.vars.palette.background.default }} className="nt-web-linked-node-view-ed4ccc-sx-13"
+                className="nt-web-linked-node-view-ed4ccc-sx-13"
               >
                 {media && !media.isVideo ? (
                   <ResponsiveImage
@@ -697,7 +682,6 @@ const LinkedScriptBody = ({
   onDoneEditing: () => void;
   onTitle: (title: string) => void;
 }): React.ReactElement => {
-  const theme = useTheme();
   const utils = trpc.useUtils();
   const {
     data: script,
@@ -881,7 +865,8 @@ const LinkedScriptBody = ({
 
   return (
     <FlexColumn
-      sx={{ bgcolor: theme.vars.palette.background.paper, border: `1px solid ${isEditing ? theme.vars.palette.primary.main : theme.vars.palette.divider}` }} className="nt-web-linked-node-view-ed4ccc-sx-1"
+      data-editing={isEditing ? "true" : undefined}
+      className="nt-web-linked-node-view-ed4ccc-sx-1"
     >
       <FlexRow align="center" justify="space-between" gap={SPACING.sm}>
         <Text size="normal" weight={600} lineClamp={1}>
@@ -1054,7 +1039,6 @@ const LinkedWorkflowBody = ({
   item: LinkedItem;
   onTitle: (title: string) => void;
 }): React.ReactElement => {
-  const theme = useTheme();
   const { data: workflow, isLoading } = trpc.workflows.get.useQuery({ id: item.refId }, { staleTime: 5_000 });
   const nodeCount = workflow?.graph?.nodes?.length ?? 0;
 
@@ -1065,9 +1049,7 @@ const LinkedWorkflowBody = ({
   }, [workflow?.name, onTitle]);
 
   return (
-    <FlexColumn
-      sx={{ bgcolor: theme.vars.palette.background.paper, border: `1px solid ${theme.vars.palette.divider}` }} className="nt-web-linked-node-view-ed4ccc-sx-1"
-    >
+    <FlexColumn className="nt-web-linked-node-view-ed4ccc-sx-1">
       <Text size="normal" weight={600} lineClamp={1}>
         {workflow?.name || item.title || "Workflow"}
       </Text>
@@ -1091,7 +1073,6 @@ const LinkedWorkflowBody = ({
 
 const LinkedNodeViewInner = ({ id, data, selected }: CanvasNodeProps): React.ReactElement => {
   const item = data.item as LinkedItem;
-  const theme = useTheme();
   const store = useCreativeCanvasStoreApi();
   const editing = useCreativeCanvas((state) => state.editingId === id);
   const [liveTitle, setLiveTitle] = useState(item.title ?? KIND_LABELS[item.kind]);
@@ -1171,7 +1152,9 @@ const LinkedNodeViewInner = ({ id, data, selected }: CanvasNodeProps): React.Rea
   return (
     <Box className="nt-web-linked-node-view-ed4ccc-sx-17">
       <Box
-        sx={{ outline: picked ? `3px solid ${theme.vars.palette.success.main}` : "none", outlineOffset: 3, opacity: setAside ? 0.32 : 1, filter: setAside ? "grayscale(0.9)" : "none" }} className="nt-web-linked-node-view-ed4ccc-sx-18"
+        data-picked={picked ? "true" : undefined}
+        data-set-aside={setAside ? "true" : undefined}
+        className="nt-web-linked-node-view-ed4ccc-sx-18"
       >
         {body()}
       </Box>
@@ -1179,7 +1162,8 @@ const LinkedNodeViewInner = ({ id, data, selected }: CanvasNodeProps): React.Rea
       {/* Live link badge (hidden while editing inline so Save/Cancel stay clear) */}
       {!editing && (
       <FlexRow
-        sx={{ bgcolor: `rgb(${theme.vars.palette.background.defaultChannel} / 0.78)`, color: theme.vars.palette.text.secondary, pointerEvents: selected ? "auto" : "none" }} className="nt-web-linked-node-view-ed4ccc-sx-19"
+        data-selected={selected ? "true" : undefined}
+        className="nt-web-linked-node-view-ed4ccc-sx-19"
       >
         <LinkIcon size="xs" />
         <Text size="smaller" color="inherit">
@@ -1202,7 +1186,8 @@ const LinkedNodeViewInner = ({ id, data, selected }: CanvasNodeProps): React.Rea
 
       {(picked || setAside) && (
         <Box
-          sx={{ bgcolor: picked ? theme.vars.palette.success.main : theme.vars.palette.background.paper, color: picked ? theme.vars.palette.success.contrastText : theme.vars.palette.text.primary }} className="nt-web-linked-node-view-ed4ccc-sx-20"
+          data-picked={picked ? "true" : undefined}
+          className="nt-web-linked-node-view-ed4ccc-sx-20"
         >
           <Text size="smaller" weight={600} color="inherit">
             {picked ? "Picked" : "Set aside"}
@@ -1212,7 +1197,8 @@ const LinkedNodeViewInner = ({ id, data, selected }: CanvasNodeProps): React.Rea
 
       <FlexColumn
         data-stage-interactive="drag select keys"
-        sx={{ opacity: setAside ? 0.5 : 1 }} className="nt-web-linked-node-view-ed4ccc-sx-21"
+        data-set-aside={setAside ? "true" : undefined}
+        className="nt-web-linked-node-view-ed4ccc-sx-21"
       >
         <InlineEditableText
           value={liveTitle}
@@ -1223,7 +1209,7 @@ const LinkedNodeViewInner = ({ id, data, selected }: CanvasNodeProps): React.Rea
           stopPropagation
         />
         {item.reason && (
-          <Text size="small" color={theme.vars.palette.success.main} lineClamp={2}>
+          <Text size="small" color="inherit" lineClamp={2} className="nt-web-linked-node-view-reason">
             {`Why: ${item.reason}`}
           </Text>
         )}

@@ -13,7 +13,6 @@ import {
   useRef,
   useState
 } from "react";
-import { useTheme } from "@mui/material/styles";
 import { useTranslation } from "react-i18next";
 import { AddPhotoAlternateOutlinedIcon, AutoAwesomeOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { formatUsd } from "@nodetool-ai/model-pricing";
@@ -60,10 +59,6 @@ import {
   useEntityFindRunning,
   useEntitySuggestions
 } from "./setupChoices";
-import {
-  SETUP_FIELD_WIDTH,
-  SETUP_MEDIA_WIDTH
-} from "../layout";
 import "./EntitiesStep.css";
 
 // The estimate pulls in the provider price tables, as on the review step.
@@ -97,8 +92,6 @@ interface EntitiesStepProps {
 }
 
 const EMPTY_ENTITY_IDS: string[] = [];
-/** Five tiles fit the step on a laptop, and a name still fits one. */
-const ENTITY_TILE_MIN_WIDTH = 180;
 const ENTITY_TILE_ASPECT = "3/2";
 const ENTITY_GROUPS = [
   { kind: "character", labelKey: "characters" },
@@ -149,7 +142,6 @@ export const EntitiesStep = ({
     }
     return t("pass3_10.storyboard.entities.referenceModelHelper");
   };
-  const theme = useTheme();
   const {
     data: entities,
     isLoading,
@@ -656,7 +648,7 @@ export const EntitiesStep = ({
               <FormField
                 label={t("pass3_10.storyboard.entities.referenceImageModel")}
                 helperText={referenceModelHelperText(referenceModel)}
-                sx={{ maxWidth: SETUP_FIELD_WIDTH }}
+                className="nt-entities-step-model-field"
               >
                 <ImageModelSelect
                   value={board?.imageModel?.id ?? ""}
@@ -810,9 +802,7 @@ export const EntitiesStep = ({
       ) : (
         <FlexColumn gap={SPACING.xl}>
           <FlexRow gap={SPACING.md} wrap align="center">
-            <FlexColumn
-              sx={{ flexBasis: SETUP_FIELD_WIDTH, maxWidth: SETUP_MEDIA_WIDTH }} className="nt-web-entities-step-c2ca19-sx-5"
-            >
+            <FlexColumn className="nt-web-entities-step-c2ca19-sx-5">
               <SearchInput
                 value={search}
                 onChange={setSearch}
@@ -874,7 +864,7 @@ export const EntitiesStep = ({
                           step. */}
                       <FlexColumn
                         component="ul"
-                        sx={{ gridTemplateColumns: `repeat(auto-fill, minmax(${ENTITY_TILE_MIN_WIDTH}px, 1fr))` }} className="nt-web-entities-step-c2ca19-sx-6"
+                        className="nt-web-entities-step-c2ca19-sx-6"
                       >
                         {group.map((entity) => {
                           const selected = selectedSet.has(entity.id);
@@ -883,18 +873,8 @@ export const EntitiesStep = ({
                             <FlexColumn
                               key={entity.id}
                               component="li"
-                              sx={{ borderColor: selected
-                                  ? theme.vars.palette.primary.main
-                                  : theme.vars.palette.divider, backgroundColor: selected
-                                  ? theme.vars.palette.action.selected
-                                  : "transparent", "&:hover": {
-                                  borderColor: selected
-                                    ? theme.vars.palette.primary.main
-                                    : theme.vars.palette.text.disabled
-                                }, "&:focus-within": {
-                                  outline: `2px solid ${theme.vars.palette.primary.main}`,
-                                  outlineOffset: 1
-                                } }} className="nt-web-entities-step-c2ca19-sx-7"
+                              data-selected={selected ? "true" : undefined}
+                              className="nt-web-entities-step-c2ca19-sx-7"
                             >
                               {reference ? (
                                 <EditorButton
@@ -904,7 +884,7 @@ export const EntitiesStep = ({
                                     { name: entity.name }
                                   )}
                                   onClick={() => openGallery?.(reference)}
-                                  sx={{ aspectRatio: ENTITY_TILE_ASPECT }} className="nt-web-entities-step-c2ca19-sx-8"
+                                  className="nt-web-entities-step-c2ca19-sx-8"
                                 >
                                   <ResponsiveImage
                                     locator={reference}
@@ -930,7 +910,7 @@ export const EntitiesStep = ({
                                   aria-hidden
                                   justify="center"
                                   align="center"
-                                  sx={{ aspectRatio: ENTITY_TILE_ASPECT }} className="nt-web-entities-step-c2ca19-sx-10"
+                                  className="nt-web-entities-step-c2ca19-sx-10"
                                 >
                                   <AddPhotoAlternateOutlinedIcon />
                                 </FlexRow>
@@ -1055,13 +1035,13 @@ export const EntitiesStep = ({
                   })}
                   gap={SPACING.lg}
                   align="center"
-                  sx={{ flexDirection: { xs: "column", md: "row" }, alignItems: { xs: "stretch", md: "center" } }} className="nt-web-entities-step-c2ca19-sx-18"
+                  className="nt-web-entities-step-c2ca19-sx-18"
                 >
                   {/* The number once, beside the shot's own title. */}
                   <FlexRow
                     gap={SPACING.sm}
                     align="baseline"
-                    sx={{ flex: { md: "0 0 34%" } }} className="nt-web-entities-step-c2ca19-sx-13"
+                    className="nt-web-entities-step-c2ca19-sx-13 nt-entities-step-shot-title"
                   >
                     <Caption
                       aria-hidden
@@ -1106,7 +1086,8 @@ export const EntitiesStep = ({
                                 alt=""
                                 aspectRatio="1/1"
                                 borderRadius={BORDER_RADIUS.circle}
-                                sx={{ opacity: included ? 1 : 0.5 }}
+                                className="nt-entities-step-chip-avatar"
+                                data-included={included ? "true" : "false"}
                               />
                             ) : undefined
                           }

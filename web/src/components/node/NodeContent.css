@@ -1,0 +1,6 @@
+@layer nt.editors {
+  .nt-node-content-body {
+    position: relative;
+    min-height: 0;
+  }
+}

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -242,7 +244,10 @@ describe("ViewportStatusIndicator", () => {
     renderWithTheme(<ViewportStatusIndicator />);
     
     const panel = screen.getByTestId("viewport-status-indicator");
-    expect(panel).toHaveStyle({ opacity: "1", pointerEvents: "auto" });
+    expect(panel).toHaveClass("nt-viewport-status-container");
+    const css = readFileSync(join(__dirname, "../ViewportStatusIndicator.css"), "utf8");
+    expect(css).toMatch(/\.nt-viewport-status-container\s*\{[^}]*opacity:\s*1;/);
+    expect(css).toMatch(/\.nt-viewport-status-container\s*\{[^}]*pointer-events:\s*auto;/);
   });
 
   it("names every zoom button and toggles the mini map", async () => {

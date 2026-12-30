@@ -9,7 +9,6 @@
  */
 
 import React, { memo, useMemo, useState } from "react";
-import { useTheme } from "@mui/material/styles";
 import type { Shot } from "@nodetool-ai/protocol";
 
 import { useCreativeCanvas } from "./CreativeCanvasStore";
@@ -46,7 +45,6 @@ const StoryboardShotNodeInner = ({
   selected
 }: CanvasNodeProps): React.ReactElement => {
   const item = data.item as StoryboardShotItem;
-  const theme = useTheme();
   const [dragOver, setDragOver] = useState(false);
 
   const canvasDropTarget = useCreativeCanvas((state) => state.dropTargetShotId === id);
@@ -142,15 +140,15 @@ const StoryboardShotNodeInner = ({
     }
   };
 
-  const outlineColor = isDropTarget
-    ? theme.vars.palette.primary.main
+  const outlineState = isDropTarget
+    ? "drop"
     : picked || approved
-      ? theme.vars.palette.success.main
+      ? "picked"
       : selected
-        ? theme.vars.palette.primary.main
+        ? "selected"
         : focused
-          ? `rgb(${theme.vars.palette.primary.mainChannel} / 0.65)`
-          : "transparent";
+          ? "focused"
+          : undefined;
 
   return (
     <Box
@@ -164,26 +162,19 @@ const StoryboardShotNodeInner = ({
       className="nt-web-storyboard-shot-node-8ee86f-sx-1"
     >
       <FlexColumn
-        sx={{ bgcolor: playing
-            ? "transparent"
-            : theme.vars.palette.background.default, border: `1px solid ${
-            isDropTarget || selected
-              ? theme.vars.palette.primary.main
-              : theme.vars.palette.divider
-          }`, outline:
-            outlineColor !== "transparent"
-              ? `${isDropTarget || picked || approved ? 3 : 2}px solid ${outlineColor}`
-              : "none", outlineOffset: isDropTarget ? 2 : picked || approved ? 3 : 1, boxShadow: isDropTarget
-            ? `0 0 0 4px rgb(${theme.vars.palette.primary.mainChannel} / 0.28)`
-            : "none", opacity: setAside && !isDropTarget ? 0.32 : 1, filter: setAside && !isDropTarget ? "grayscale(0.9)" : "none" }} className="nt-web-storyboard-shot-node-8ee86f-sx-2"
+        data-playing={playing ? "true" : undefined}
+        data-outline={outlineState}
+        data-selected={selected ? "true" : undefined}
+        data-set-aside={setAside && !isDropTarget ? "true" : undefined}
+        className="nt-web-storyboard-shot-node-8ee86f-sx-2"
       >
         <FlexRow
           align="center"
           justify="center"
           onClick={togglePlayingClip}
-          sx={{ height: SHOT_STILL_HEIGHT, bgcolor: playing
-              ? "transparent"
-              : theme.vars.palette.background.paper, cursor: playing ? "pointer" : undefined }} className="nt-web-storyboard-shot-node-8ee86f-sx-3"
+          data-playing={playing ? "true" : undefined}
+          style={{ height: SHOT_STILL_HEIGHT }}
+          className="nt-web-storyboard-shot-node-8ee86f-sx-3"
         >
           {playing ? null : locator ? (
             <ResponsiveImage
@@ -201,11 +192,9 @@ const StoryboardShotNodeInner = ({
             <FlexRow
               align="center"
               justify="center"
-              sx={{ bgcolor: `rgb(${theme.vars.palette.primary.mainChannel} / 0.24)` }} className="nt-web-storyboard-shot-node-8ee86f-sx-5"
+              className="nt-web-storyboard-shot-node-8ee86f-sx-5"
             >
-              <Box
-                sx={{ bgcolor: theme.vars.palette.primary.main, color: theme.vars.palette.primary.contrastText }} className="nt-web-storyboard-shot-node-8ee86f-sx-6"
-              >
+              <Box className="nt-web-storyboard-shot-node-8ee86f-sx-6">
                 <Text size="smaller" weight={600} color="inherit">
                   {locator ? "Replace still" : "Place still"}
                 </Text>
@@ -214,9 +203,7 @@ const StoryboardShotNodeInner = ({
           )}
 
           {/* Shot index badge */}
-          <Box
-            sx={{ bgcolor: `rgb(${theme.vars.palette.background.defaultChannel} / 0.84)` }} className="nt-web-storyboard-shot-node-8ee86f-sx-7"
-          >
+          <Box className="nt-web-storyboard-shot-node-8ee86f-sx-7">
             <Text size="smaller" weight={600}>
               {badge}
             </Text>
@@ -225,22 +212,15 @@ const StoryboardShotNodeInner = ({
           {/* Decision or focus badge */}
           {(picked || approved || setAside) ? (
             <Box
-              sx={{ bgcolor:
-                  picked || approved
-                    ? theme.vars.palette.success.main
-                    : theme.vars.palette.background.paper, color:
-                  picked || approved
-                    ? theme.vars.palette.success.contrastText
-                    : theme.vars.palette.text.primary }} className="nt-web-storyboard-shot-node-8ee86f-sx-8"
+              data-highlighted={picked || approved ? "true" : undefined}
+              className="nt-web-storyboard-shot-node-8ee86f-sx-8"
             >
               <Text size="smaller" weight={600} color="inherit">
                 {approved ? "Approved" : picked ? "Picked" : "Set aside"}
               </Text>
             </Box>
           ) : focused ? (
-            <Box
-              sx={{ bgcolor: theme.vars.palette.primary.main, color: theme.vars.palette.primary.contrastText }} className="nt-web-storyboard-shot-node-8ee86f-sx-9"
-            >
+            <Box className="nt-web-storyboard-shot-node-8ee86f-sx-9">
               <Text size="smaller" weight={600} color="inherit">
                 Focus
               </Text>
@@ -257,9 +237,10 @@ const StoryboardShotNodeInner = ({
 
       {item.reason && (
         <Box
-          sx={{ opacity: setAside ? 0.5 : 1 }} className="nt-web-storyboard-shot-node-8ee86f-sx-11"
+          data-set-aside={setAside ? "true" : undefined}
+          className="nt-web-storyboard-shot-node-8ee86f-sx-11"
         >
-          <Text size="smaller" color={theme.vars.palette.success.main} lineClamp={2}>
+          <Text size="smaller" color="inherit" lineClamp={2}>
             {`Why: ${item.reason}`}
           </Text>
         </Box>

@@ -13,7 +13,6 @@ import {
   useInternalNode,
   type InternalNode
 } from "@xyflow/react";
-import { useTheme } from "@mui/material/styles";
 import { shallow } from "zustand/shallow";
 import type { GraphLink } from "@nodetool-ai/protocol";
 import { useNodeStoreRef, useNodes } from "../../contexts/NodeContext";
@@ -100,7 +99,6 @@ interface LinkPathProps {
 const LinkPath: React.FC<LinkPathProps> = memo(
   ({ link, selected, onSelect, onDelete }) => {
     const { t } = useTranslation();
-    const theme = useTheme();
     const openContextMenu = useContextMenuStore(
       (state) => state.openContextMenu
     );
@@ -156,8 +154,8 @@ const LinkPath: React.FC<LinkPathProps> = memo(
     }
     const [path, labelX, labelY] = getBezierPath(linkAnchors(source, target));
     const color = selected
-      ? theme.vars.palette.primary.main
-      : theme.vars.palette.text.secondary;
+      ? "var(--nt-color-primary)"
+      : "var(--nt-color-text-secondary)";
     const name = link.label
       ? t("i18n-next32.linkLayer.namedLink", { label: link.label })
       : t("i18n-next32.linkLayer.lineageLink");

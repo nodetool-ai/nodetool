@@ -1,6 +1,5 @@
 import React, { useMemo } from "react";
 import { Node, NodeProps } from "@xyflow/react";
-import { useTheme } from "@mui/material/styles";
 import { FlexColumn, Box } from "../ui_primitives";
 import { NodeData } from "../../stores/NodeData";
 import { NodeHeader } from "./NodeHeader";
@@ -57,7 +56,6 @@ export const DynamicSchemaNodeShell: React.FC<DynamicSchemaNodeShellProps> = ({
   Loader,
   Content
 }) => {
-  const theme = useTheme();
   const { id, type, data, selected, parentId, dragging } = nodeProps;
   const { workflow_id } = data;
   const isFocused = useNodeFocusStore((state) => state.focusedNodeId === id);
@@ -84,13 +82,9 @@ export const DynamicSchemaNodeShell: React.FC<DynamicSchemaNodeShellProps> = ({
     <FlexColumn
       className={[className, "nt-web-dynamic-schema-node-shell-13d844-sx-1"].filter(Boolean).join(" ")}
       fullHeight
-      sx={{ border: `1px solid ${accentColor}40`, borderRadius: theme.rounded.node, backgroundColor: theme.vars.palette.c_node_bg, boxShadow: selected
-          ? `0 0 0 2px ${accentColor}, 0 1px 10px rgba(0,0,0,0.5)`
-          : isFocused
-          ? `0 0 0 2px ${theme.vars.palette.warning.main}`
-          : "none", outline: isFocused
-          ? `2px dashed ${theme.vars.palette.warning.main}`
-          : "none", outlineOffset: "-2px", "--node-primary-color": accentColor }}
+      data-selected={selected ? "true" : undefined}
+      data-focused={isFocused ? "true" : undefined}
+      style={{ "--node-primary-color": accentColor } as React.CSSProperties}
     >
       {selected && (
         <NodeSelectionToolbar

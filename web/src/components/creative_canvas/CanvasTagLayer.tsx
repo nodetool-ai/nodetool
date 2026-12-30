@@ -6,7 +6,6 @@
 
 import { memo, useMemo } from "react";
 import type { StageSlotContext } from "@nodetool-ai/canvas-stage";
-import { useTheme } from "@mui/material/styles";
 
 import { isCanvasItemHidden, useCreativeCanvas } from "./CreativeCanvasStore";
 import { layoutTags, tagAnchors } from "./tagLayout";
@@ -60,7 +59,6 @@ const CanvasTagOverlay = ({
   writing: boolean;
   slot?: StageSlotContext;
 }): React.ReactElement | null => {
-  const theme = useTheme();
   const storeViewport = useCreativeCanvas((state) => state.viewport);
   const items = useCreativeCanvas((state) => state.items);
   const itemsById = useCreativeCanvas((state) => state.itemsById);
@@ -153,13 +151,15 @@ const CanvasTagOverlay = ({
           key={placed.id}
           aria-hidden
           data-testid={`canvas-tag-${placed.tag}`}
+          data-selected={selected.has(placed.id) ? "true" : undefined}
           align="center"
           justify="center"
-          sx={{ transform: `translate(${region.x + placed.x / zoom}px, ${region.y + placed.y / zoom}px) scale(${1 / zoom})`, width: placed.width, height: placed.height, bgcolor: selected.has(placed.id)
-              ? theme.vars.palette.primary.main
-              : theme.vars.palette.background.paper, color: selected.has(placed.id)
-              ? theme.vars.palette.primary.contrastText
-              : theme.vars.palette.text.primary, border: `1px solid ${selected.has(placed.id) ? theme.vars.palette.primary.main : theme.vars.palette.divider}` }} className="nt-web-canvas-tag-layer-cf838c-sx-1"
+          style={{
+            transform: `translate(${region.x + placed.x / zoom}px, ${region.y + placed.y / zoom}px) scale(${1 / zoom})`,
+            width: placed.width,
+            height: placed.height
+          }}
+          className="nt-web-canvas-tag-layer-cf838c-sx-1"
         >
           <Text size="smaller" weight={600} color="inherit">
             {placed.tag}

@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * ChromaKeyBody — bespoke body for `lib.image.keyer.ChromaKey`.
  *
@@ -8,11 +7,7 @@
 
 import React, { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
-import { SPACING, BORDER_RADIUS } from "../../ui_primitives";
 import HandleColumn from "../../node/HandleColumn";
 import ImagePreview from "./ImagePreview";
 import { NodeOutputs } from "../../node/NodeOutputs";
@@ -26,10 +21,10 @@ import { useLiveSliderWriter } from "../../../hooks/nodes/useLiveSliderWriter";
 import { useNodeOutput } from "../../../hooks/nodes/useNodeIO";
 import {
   AdjustmentSlider,
-  adjustmentSliderStyles,
   clamp,
   type SliderSpec
 } from "./AdjustmentSlider";
+import "./editingBodies.css";
 
 export const CHROMA_KEY_NODE_TYPE = "lib.image.keyer.ChromaKey";
 
@@ -38,56 +33,6 @@ const SLIDERS: ReadonlyArray<SliderSpec> = [
   { name: "softness",  label: "Softness",  min: 0, max: 1, step: 0.01, default: 0.05, bipolar: false },
   { name: "spill",     label: "Spill",     min: 0, max: 1, step: 0.01, default: 0.5,  bipolar: false }
 ];
-
-const styles = (theme: Theme) =>
-  css({
-    "&.chroma-key-body": {
-      position: "relative",
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      flexDirection: "column",
-      gap: theme.spacing(SPACING.micro),
-      padding: theme.spacing(SPACING.micro),
-      minHeight: 0
-    },
-    "& > .handle-column": {
-      top: theme.spacing(SPACING.xs),
-      bottom: theme.spacing(SPACING.xs),
-      left: `calc(${theme.spacing(0)})`
-    },
-    ".preview-area": {
-      position: "relative",
-      flex: "1 1 auto",
-      minHeight: 96,
-      borderRadius: BORDER_RADIUS.sm,
-      overflow: "hidden",
-      backgroundColor: theme.vars.palette.background.default,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      "& img": {
-        display: "block",
-        maxWidth: "100%",
-        maxHeight: "100%",
-        objectFit: "contain"
-      }
-    },
-    ".controls": {
-      display: "grid",
-      gridTemplateColumns: "minmax(0, auto) minmax(40px, 1fr) auto",
-      columnGap: theme.spacing(SPACING.xs),
-      rowGap: theme.spacing(SPACING.micro),
-      alignItems: "center",
-      padding: `${theme.spacing(SPACING.micro)} ${theme.spacing(SPACING.xs)} ${theme.spacing(SPACING.micro)}`
-    },
-    ".color-row": {
-      display: "contents"
-    },
-    ".outputs-row": {
-      flex: "0 0 auto"
-    }
-  });
 
 interface ChromaKeyBodyProps {
   id: string;
@@ -109,11 +54,6 @@ const ChromaKeyBodyInner: React.FC<ChromaKeyBodyProps> = ({
   isOutputNode
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(
-    () => [styles(theme), adjustmentSliderStyles(theme)],
-    [theme]
-  );
 
   const properties = nodeMetadata.properties ?? [];
   const imageProperty = useMemo(
@@ -147,7 +87,7 @@ const ChromaKeyBodyInner: React.FC<ChromaKeyBodyProps> = ({
   );
 
   return (
-    <div css={cssStyles} className="chroma-key-body" data-bespoke-body="ChromaKey">
+    <div className="nt-editing-body chroma-key-body" data-bespoke-body="ChromaKey">
       <HandleColumn id={id} properties={imageProperty} />
       <div className="preview-area">
         <ImagePreview value={previewValue} />

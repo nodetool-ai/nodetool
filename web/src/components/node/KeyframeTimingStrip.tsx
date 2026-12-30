@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * KeyframeTimingStrip
  *
@@ -9,9 +8,6 @@
  */
 
 import React, { memo, useCallback, useMemo, useRef, useState } from "react";
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 
 import { useNodes } from "../../contexts/NodeContext";
 import type { NodeMetadata } from "../../stores/ApiTypes";
@@ -20,16 +16,12 @@ import { useNodeResultValue } from "../../hooks/nodes/useNodeExecState";
 import { edgesTargeting } from "../../hooks/nodes/edgeIndex";
 import type { MediaLocator } from "../../hooks/useResolvedMediaUri";
 import {
-  BORDER_RADIUS,
-  CONTROL,
   Caption,
   FlexColumn,
   FlexRow,
-  MOTION,
   ResponsiveImage,
   SPACING,
-  Tooltip,
-  Z_INDEX
+  Tooltip
 } from "../ui_primitives";
 import {
   KEYFRAME_NODE_TYPE,
@@ -39,63 +31,7 @@ import {
   stripDuration,
   timeAtPosition
 } from "../../utils/keyframeTiming";
-
-const THUMB = CONTROL.height.md;
-
-const styles = (theme: Theme) =>
-  css({
-    "&.keyframe-strip": {
-      width: "100%",
-      padding: theme.spacing(SPACING.xs, SPACING.md)
-    },
-    ".keyframe-track": {
-      position: "relative",
-      width: "100%",
-      height: CONTROL.height.xl,
-      borderRadius: BORDER_RADIUS.sm,
-      backgroundColor: theme.vars.palette.action.hover,
-      touchAction: "none"
-    },
-    // Markers are centred on their time, so the rail they move along is
-    // inset by half a thumbnail: one at 0 s or at the end stays inside.
-    ".keyframe-rail": {
-      position: "absolute",
-      top: 0,
-      bottom: 0,
-      left: THUMB / 2,
-      right: THUMB / 2
-    },
-    ".keyframe-marker": {
-      position: "absolute",
-      top: "50%",
-      width: THUMB,
-      height: THUMB,
-      transform: "translate(-50%, -50%)",
-      borderRadius: BORDER_RADIUS.xs,
-      overflow: "hidden",
-      cursor: "grab",
-      border: `1px solid ${theme.vars.palette.divider}`,
-      backgroundColor: theme.vars.palette.background.paper,
-      zIndex: Z_INDEX.raised,
-      transition: MOTION.border,
-      "&:hover, &.dragging": {
-        borderColor: theme.vars.palette.primary.main
-      },
-      "&.dragging": {
-        cursor: "grabbing"
-      },
-      img: {
-        width: "100%",
-        height: "100%",
-        objectFit: "cover",
-        pointerEvents: "none"
-      }
-    },
-    ".keyframe-marker-empty": {
-      width: "100%",
-      height: "100%"
-    }
-  });
+import "./KeyframeTimingStrip.css";
 
 /** The image a Keyframe node will pass on: its own, or what its upstream made. */
 function useKeyframeImage(
@@ -247,8 +183,6 @@ const KeyframeTimingStripImpl: React.FC<KeyframeTimingStripProps> = ({
   nodeMetadata,
   data
 }) => {
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   const trackRef = useRef<HTMLDivElement>(null);
   const property = useMemo(() => keyframeProperty(nodeMetadata), [nodeMetadata]);
   const durationProperty = useMemo(
@@ -286,7 +220,6 @@ const KeyframeTimingStripImpl: React.FC<KeyframeTimingStripProps> = ({
 
   return (
     <FlexColumn
-      css={cssStyles}
       className="keyframe-strip nodrag"
       gap={SPACING.micro}
       data-testid="keyframe-timing-strip"

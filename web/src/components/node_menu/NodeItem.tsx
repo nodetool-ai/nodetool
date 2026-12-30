@@ -1,6 +1,5 @@
 import { memo, useCallback, useMemo, type Ref } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { Tooltip, Text, ToolbarIconButton, FlexRow, Box, BORDER_RADIUS, FONT_WEIGHT, SPACING, getSpacingPx } from "../ui_primitives";
 import { StarIcon, StarBorderIcon, CheckIcon } from "@nodetool-ai/ui/icons";
 import { NodeMetadata } from "../../stores/ApiTypes";
@@ -31,6 +30,16 @@ interface NodeItemProps {
   ref?: Ref<HTMLDivElement>;
 }
 
+const DESCRIPTION_TOOLTIP_SLOT_PROPS = {
+  popper: { className: "nt-node-item-desc-popper" },
+  tooltip: { className: "nt-node-item-desc-tooltip" }
+} as const;
+
+const RUNTIME_TOOLTIP_SLOT_PROPS = {
+  popper: { className: "nt-node-item-runtime-popper" },
+  tooltip: { className: "nt-node-item-runtime-tooltip" }
+} as const;
+
 const NodeItem = memo(function NodeItem({
   node,
   onDragStart,
@@ -44,36 +53,6 @@ const NodeItem = memo(function NodeItem({
   ref
 }: NodeItemProps) {
   const { t } = useTranslation();
-  const theme = useTheme();
-  // Rows re-render on every keystroke in the node search; a fresh slotProps
-  // object per row would defeat the memo on Tooltip and re-serialize its sx.
-  const descriptionTooltipSlotProps = useMemo(
-    () => ({
-      popper: { sx: { zIndex: theme.zIndex.commandMenu } },
-      tooltip: {
-        sx: {
-          bgcolor: "grey.800",
-          color: "grey.100",
-          maxWidth: 350,
-          padding: getSpacingPx(SPACING.xl)
-        }
-      }
-    }),
-    [theme.zIndex.commandMenu]
-  );
-  const runtimeTooltipSlotProps = useMemo(
-    () => ({
-      popper: { sx: { zIndex: theme.zIndex.tooltip } },
-      tooltip: {
-        sx: {
-          bgcolor: "grey.800",
-          color: "grey.100",
-          fontSize: "var(--fontSizeSmaller)"
-        }
-      }
-    }),
-    [theme.zIndex.tooltip]
-  );
   const outputType = node.outputs.length > 0 ? node.outputs[0].type.type : "";
   const hasRuntimeDeps =
     node.required_runtimes && node.required_runtimes.length > 0;
@@ -237,34 +216,20 @@ const NodeItem = memo(function NodeItem({
 
   const iconForTypeBgStyle = useMemo(
     () => ({
-      backgroundColor: theme.vars.palette.background.default,
+      backgroundColor: "var(--nt-color-bg)",
       margin: "0",
       padding: getSpacingPx(SPACING.micro), // was 1px
       borderRadius: `0 0 ${BORDER_RADIUS.xs} 0`,
-      boxShadow: `inset 1px 1px 2px ${theme.vars.palette.action.disabledBackground}`,
+      boxShadow: "inset 1px 1px 2px var(--nt-color-action-disabled-bg)",
       width: "20px",
       height: "20px"
     }),
-    [theme.vars.palette.grey, theme.vars.palette.action.disabledBackground]
+    []
   );
 
   const iconForTypeSvgProps = useMemo(
     () => ({ width: "15px", height: "15px" }),
     []
-  );
-
-  const favoriteButtonSx = useMemo(
-    () => ({
-      padding: getSpacingPx(SPACING.micro),
-      marginLeft: "auto",
-      opacity: isFavorite ? 1 : 0.5,
-      color: isFavorite ? "warning.main" : "text.secondary",
-      "&:hover": {
-        backgroundColor: "action.hover",
-        opacity: 1
-      }
-    }),
-    [isFavorite]
   );
 
   const iconWithText = (
@@ -319,9 +284,7 @@ const NodeItem = memo(function NodeItem({
         {showCheckbox && (
           <div style={checkboxContainerStyle}>
             {isSelected && (
-              <CheckIcon
-                sx={{ color: theme.vars.palette.primary.main }} className="nt-web-node-item-b18c7d-sx-8"
-              />
+              <CheckIcon className="nt-web-node-item-b18c7d-sx-8" />
             )}
           </div>
         )}
@@ -329,7 +292,7 @@ const NodeItem = memo(function NodeItem({
           <Tooltip
             title={tooltipContent}
             placement="right"
-            slotProps={descriptionTooltipSlotProps}
+            slotProps={DESCRIPTION_TOOLTIP_SLOT_PROPS}
           >
             <div style={iconContainerStyle}>{iconWithText}</div>
           </Tooltip>
@@ -342,11 +305,11 @@ const NodeItem = memo(function NodeItem({
               runtimes: node.required_runtimes!.join(", ")
             })}
             placement="top"
-            slotProps={runtimeTooltipSlotProps}
+            slotProps={RUNTIME_TOOLTIP_SLOT_PROPS}
           >
             <Box
               component="span"
-              sx={{ bgcolor: `color-mix(in srgb, ${theme.vars.palette.warning.main} 20%, transparent)`, color: theme.vars.palette.warning.main }} className="nt-web-node-item-b18c7d-sx-9"
+              className="nt-web-node-item-b18c7d-sx-9"
             >
               {node.required_runtimes!.join(", ")}
             </Box>
@@ -355,7 +318,7 @@ const NodeItem = memo(function NodeItem({
         {isSnippet && (
           <Box
             component="span"
-            sx={{ bgcolor: `color-mix(in srgb, ${theme.vars.palette.info.main} 18%, transparent)`, color: theme.vars.palette.info.main }} className="nt-web-node-item-b18c7d-sx-10"
+            className="nt-web-node-item-b18c7d-sx-10"
           >
             JS
           </Box>
@@ -373,7 +336,8 @@ const NodeItem = memo(function NodeItem({
             tooltipPlacement="top"
             size="small"
             onClick={handleFavoriteClick}
-            sx={favoriteButtonSx}
+            data-favorite={isFavorite ? "true" : undefined}
+            className="nt-node-item-fav-btn"
             aria-label={
               isFavorite
                 ? t("i18n-next50-node-menu.favorites.remove", { name: node.title })

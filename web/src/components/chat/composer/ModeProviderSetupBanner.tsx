@@ -1,8 +1,7 @@
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 import { KeyRoundedIcon } from "@nodetool-ai/ui/icons";
-import { AlertBanner, EditorButton, SPACING } from "../../ui_primitives";
+import { AlertBanner, EditorButton } from "../../ui_primitives";
 import "./ModeProviderSetupBanner.css";
 
 interface ModeProviderSetupBannerProps {
@@ -20,7 +19,6 @@ const ModeProviderSetupBanner: React.FC<ModeProviderSetupBannerProps> = ({
   onConnect
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   return (
     <AlertBanner
       severity="info"
@@ -37,17 +35,7 @@ const ModeProviderSetupBanner: React.FC<ModeProviderSetupBannerProps> = ({
           {t("i18n-next18.chat.composer.connectProvider")}
         </EditorButton>
       }
-      sx={{ [theme.breakpoints.down("sm")]: {
-          flexWrap: "wrap",
-          "& .MuiAlert-message": { flex: "1 1 0", minWidth: 0 },
-          "& .MuiAlert-action": {
-            flexBasis: "100%",
-            justifyContent: "flex-end",
-            ml: 0,
-            pt: 0,
-            pb: SPACING.xs
-          }
-        } }} className="nt-web-mode-provider-setup-banner-f64e39-sx-1"
+      className="nt-web-mode-provider-setup-banner-f64e39-sx-1"
     >
       {reason}
     </AlertBanner>

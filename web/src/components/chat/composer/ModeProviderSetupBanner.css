@@ -8,4 +8,21 @@
   .nt-web-mode-provider-setup-banner-f64e39-sx-2 {
     white-space: nowrap;
   }
+
+  @media (max-width: 599.95px) {
+    .nt-web-mode-provider-setup-banner-f64e39-sx-1 {
+      flex-wrap: wrap;
+    }
+    .nt-web-mode-provider-setup-banner-f64e39-sx-1 .MuiAlert-message {
+      flex: 1 1 0;
+      min-width: 0;
+    }
+    .nt-web-mode-provider-setup-banner-f64e39-sx-1 .MuiAlert-action {
+      flex-basis: 100%;
+      justify-content: flex-end;
+      margin-left: 0;
+      padding-top: 0;
+      padding-bottom: var(--nt-space-xs);
+    }
+  }
 }

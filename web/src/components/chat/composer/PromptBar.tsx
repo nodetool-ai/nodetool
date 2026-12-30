@@ -1,4 +1,3 @@
-/** @jsxImportSource @emotion/react */
 /**
  * PromptBar — the one shared prompt box used by Home, Create, Chat and every
  * editor assistant.
@@ -17,8 +16,7 @@ import React, {
   useState
 } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import useMediaQuery from "../../../hooks/useMediaQuery";
+import useMediaQuery, { mediaQueryDown } from "../../../hooks/useMediaQuery";
 import { AddOutlinedIcon as AddIcon, AppsIcon, ArrowUpwardIcon, AttachFileOutlinedIcon, AutoAwesomeIcon } from "@nodetool-ai/ui/icons";
 import { isModelSelected, type Entity } from "@nodetool-ai/protocol";
 
@@ -70,7 +68,6 @@ import {
 } from "./ComposerAttachDialog";
 import { FilePreview } from "./FilePreview";
 import { insertPromptReference } from "./insertPromptReference";
-import { createMediaComposerStyles } from "./MediaChatComposer.styles";
 import MediaControlChip from "./MediaControlChip";
 import MediaCostEstimate from "./MediaCostEstimate";
 import { buildMediaGenerationRequest } from "./mediaGenerationRequest";
@@ -110,6 +107,7 @@ import { useTextareaSkillMention } from "./useTextareaSkillMention";
 import { useVoiceInput } from "./voice/useVoiceInput";
 import { VoiceInputControl } from "./voice/VoiceInputControl";
 import { VoiceRecordingBar } from "./voice/VoiceRecordingBar";
+import "./MediaChatComposer.css";
 import "./PromptBar.css";
 
 export type { PromptAttachment } from "./promptAttachment";
@@ -378,9 +376,7 @@ const PromptBar: React.FC<PromptBarProps> = ({
   containerClassName
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down("sm"));
-  const styles = useMemo(() => createMediaComposerStyles(theme), [theme]);
+  const isMobile = useMediaQuery(mediaQueryDown("sm"));
   const autoFocusEnabled = useAutoFocusEnabled();
 
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -1673,7 +1669,7 @@ const PromptBar: React.FC<PromptBarProps> = ({
     .join(" ");
 
   return (
-    <div css={styles} className="media-chat-composer">
+    <div className="media-chat-composer">
       {allowChat && <ChatFirstRunSeeder />}
       {mediaMode && <MediaDefaultsSeeder mode={mediaMode} />}
 
@@ -1782,7 +1778,11 @@ const PromptBar: React.FC<PromptBarProps> = ({
         )}
 
         {blocker === "no-prompt" && (
-          <Caption color="error" sx={{ px: surface === "embedded" ? 0 : SPACING.xs }}>
+          <Caption
+            color="error"
+            className="prompt-bar-no-prompt"
+            data-embedded={surface === "embedded" ? "true" : undefined}
+          >
             {t("create_view.blocker.noPrompt")}
           </Caption>
         )}
@@ -1933,43 +1933,33 @@ const PromptBar: React.FC<PromptBarProps> = ({
                 <li className="nt-menu-group-header" role="presentation">
                   {t("i18n-next22.chat.composer.permission.permissionMode")}
                 </li>
-                {PERMISSION_MODE_OPTIONS.map((option) => {
-                  const dotColor =
-                    option.tone === "info"
-                      ? theme.vars.palette.grey[500]
-                      : option.tone === "success"
-                        ? theme.vars.palette.grey[200]
-                        : theme.vars.palette.grey[400];
-                  return (
-                    <MenuItemPrimitive
-                      key={option.id}
-                      label={t(
-                        `i18n-next22.chat.composer.permission.modes.${option.labelKey}`
-                      )}
-                      secondary={t(
-                        `i18n-next22.chat.composer.permission.modes.${option.descriptionKey}`
-                      )}
-                      icon={
-                        <StatusDot
-                          size="medium"
-                          sx={{
-                            bgcolor: dotColor,
-                            boxShadow: `0 0 6px ${dotColor}`
-                          }}
-                        />
-                      }
-                      checkable="radio"
-                      checked={permissionMode === option.id}
-                      onClick={() => {
-                        setPermissionMode?.(
-                          threadId ?? currentThreadId,
-                          option.id
-                        );
-                        closeAttachMenu();
-                      }}
-                    />
-                  );
-                })}
+                {PERMISSION_MODE_OPTIONS.map((option) => (
+                  <MenuItemPrimitive
+                    key={option.id}
+                    label={t(
+                      `i18n-next22.chat.composer.permission.modes.${option.labelKey}`
+                    )}
+                    secondary={t(
+                      `i18n-next22.chat.composer.permission.modes.${option.descriptionKey}`
+                    )}
+                    icon={
+                      <StatusDot
+                        size="medium"
+                        className="prompt-bar-permission-dot"
+                        data-tone={option.tone}
+                      />
+                    }
+                    checkable="radio"
+                    checked={permissionMode === option.id}
+                    onClick={() => {
+                      setPermissionMode?.(
+                        threadId ?? currentThreadId,
+                        option.id
+                      );
+                      closeAttachMenu();
+                    }}
+                  />
+                ))}
               </ContextMenu>
             )}
 

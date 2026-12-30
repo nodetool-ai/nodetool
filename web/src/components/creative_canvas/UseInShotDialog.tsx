@@ -8,7 +8,6 @@
  */
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { useTheme } from "@mui/material/styles";
 import type { Shot } from "@nodetool-ai/protocol";
 
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
@@ -45,7 +44,6 @@ export const UseInShotDialog: React.FC<UseInShotDialogProps> = ({
   image,
   onClose
 }) => {
-  const theme = useTheme();
   const canvasStore = useCreativeCanvasStoreApi();
   const items = useCreativeCanvas((state) => state.items);
   const projectId = useCreativeCanvas((state) => state.projectId);
@@ -357,7 +355,7 @@ export const UseInShotDialog: React.FC<UseInShotDialogProps> = ({
               <FlexRow
                 align="center"
                 justify="center"
-                sx={{ border: `1px solid ${theme.vars.palette.divider}`, bgcolor: theme.vars.palette.background.default }} className="nt-web-use-in-shot-dialog-2ef725-sx-4"
+                className="nt-web-use-in-shot-dialog-2ef725-sx-4"
               >
                 {selectedShot?.keyframe ? (
                   <ResponsiveImage
@@ -379,7 +377,8 @@ export const UseInShotDialog: React.FC<UseInShotDialogProps> = ({
               <FlexRow
                 align="center"
                 justify="center"
-                sx={{ border: `1px solid ${theme.vars.palette.primary.main}`, bgcolor: theme.vars.palette.background.default }} className="nt-web-use-in-shot-dialog-2ef725-sx-4"
+                data-highlight="true"
+                className="nt-web-use-in-shot-dialog-2ef725-sx-4"
               >
                 {image.assetId ? (
                   <ResponsiveImage

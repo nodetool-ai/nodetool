@@ -1,0 +1,184 @@
+@layer nt.editors {
+  .mention-asset-tile {
+    width: 112px;
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-xs);
+    padding: var(--nt-space-micro);
+    border-radius: var(--nt-radius-md);
+    border: 1px solid transparent;
+    background: transparent;
+    cursor: pointer;
+    transition:
+      border-color var(--nt-motion-fast) ease,
+      background-color var(--nt-motion-fast) ease,
+      box-shadow var(--nt-motion-fast) ease;
+  }
+
+  .mention-asset-tile:hover {
+    border-color: var(--nt-color-divider);
+    background: var(--nt-color-action-hover);
+  }
+
+  .mention-asset-tile:hover .thumb img {
+    transform: scale(1.06);
+  }
+
+  .mention-asset-tile:hover .rename-button,
+  .mention-asset-tile.selected .rename-button {
+    opacity: 1;
+  }
+
+  @media (pointer: coarse) {
+    .mention-asset-tile .rename-button {
+      opacity: 1;
+    }
+  }
+
+  .mention-asset-tile:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: var(--nt-focus-ring-offset);
+  }
+
+  .mention-asset-tile.selected {
+    border-color: var(--nt-color-primary);
+    background: color-mix(in srgb, var(--nt-color-primary) 12%, transparent);
+    box-shadow: 0 6px 16px -6px color-mix(in srgb, var(--nt-color-primary) 45%, transparent);
+  }
+
+  .mention-asset-tile .thumb {
+    position: relative;
+    width: 100%;
+    height: 96px;
+    border-radius: var(--nt-radius-sm);
+    overflow: hidden;
+    background: var(--nt-color-surface);
+    box-shadow: inset 0 0 0 1px var(--nt-color-divider);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .mention-asset-tile .thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+    transition: transform var(--nt-motion-fast) ease;
+  }
+
+  .mention-asset-tile .media-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 40px;
+    height: 40px;
+    border-radius: var(--nt-radius-circle);
+    background: var(--nt-color-action-selected);
+    color: var(--nt-color-text-secondary);
+  }
+
+  .mention-asset-tile .media-icon svg {
+    --nt-icon-size: var(--nt-icon-size-lg);
+  }
+
+  .mention-asset-tile .badge {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 20px;
+    height: 20px;
+    border-radius: var(--nt-radius-sm);
+    background: var(--nt-color-surface);
+    border: 1px solid var(--nt-color-divider);
+    color: var(--nt-color-text);
+  }
+
+  .mention-asset-tile .badge svg {
+    --nt-icon-size: var(--nt-icon-size-xs);
+  }
+
+  .mention-asset-tile .rename-button {
+    position: absolute;
+    bottom: 4px;
+    right: 4px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border-radius: var(--nt-radius-sm);
+    border: 1px solid var(--nt-color-divider);
+    background: var(--nt-color-surface);
+    color: var(--nt-color-text-secondary);
+    cursor: pointer;
+    opacity: 0;
+    transition:
+      opacity var(--nt-motion-fast) ease,
+      background-color var(--nt-motion-fast) ease,
+      border-color var(--nt-motion-fast) ease;
+  }
+
+  .mention-asset-tile .rename-button:hover {
+    color: var(--nt-color-text);
+    border-color: var(--nt-color-primary);
+    background: color-mix(in srgb, var(--nt-color-primary) 12%, transparent);
+  }
+
+  .mention-asset-tile .rename-button svg {
+    --nt-icon-size: var(--nt-icon-size-xs);
+  }
+
+  .mention-asset-tile .name-row {
+    display: flex;
+    align-items: flex-start;
+    min-height: 30px;
+    padding-inline: var(--nt-space-micro);
+  }
+
+  .mention-asset-tile .name {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    word-break: break-word;
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    line-height: 1.35;
+    color: var(--nt-color-text);
+  }
+
+  .mention-asset-tile .name-input {
+    flex: 1 1 auto;
+    min-width: 0;
+    width: 100%;
+    box-sizing: border-box;
+    padding: var(--nt-space-micro) var(--nt-space-xs);
+    border-radius: var(--nt-radius-sm);
+    border: 1px solid var(--nt-color-primary);
+    background: var(--nt-color-surface);
+    color: var(--nt-color-text);
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    line-height: 1.35;
+    outline: none;
+  }
+
+  .mention-asset-tile .name-input.error {
+    border-color: var(--nt-color-error);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .mention-asset-tile,
+    .mention-asset-tile .thumb img,
+    .mention-asset-tile .rename-button {
+      transition: none;
+    }
+  }
+}

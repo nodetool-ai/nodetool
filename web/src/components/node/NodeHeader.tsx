@@ -1,5 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import { useContextMenuActions } from "../../stores/ContextMenuStore";
 import useLogsStore, { nodeLogKey } from "../../stores/LogStore";
 import { shallow } from "zustand/shallow";
@@ -11,7 +9,7 @@ import { useNodes } from "../../contexts/NodeContext";
 import { IconForType } from "../../config/IconForType";
 import { ListAltIcon, OpenInNewIcon as OpenInNew } from "@nodetool-ai/ui/icons";
 import { NodeLogsDialog } from "./NodeLogs";
-import { BORDER_RADIUS, Chip, FlexRow, Tooltip, ToolbarIconButton, MOTION, SPACING, getSpacingPx, ICON_SIZE } from "../ui_primitives";
+import { Chip, FlexRow, Tooltip, ToolbarIconButton } from "../ui_primitives";
 import "./NodeHeader.css";
 
 interface NodeHeaderProps {
@@ -39,81 +37,6 @@ const ICON_BACKGROUND_STYLE = { background: "transparent" };
 
 /** Height of the header row. Handle columns align their first dot to it. */
 export const NODE_HEADER_MIN_HEIGHT = 24;
-
-const headerCss = css({
-  width: "100%",
-  minHeight: `${NODE_HEADER_MIN_HEIGHT}px`,
-  backgroundColor: "transparent",
-  color: "var(--palette-text-secondary)",
-  margin: 0,
-  padding: 0,
-  borderRadius: `calc(${BORDER_RADIUS.lg} - 1px) calc(${BORDER_RADIUS.lg} - 1px) 0 0`,
-  borderBottom: "none",
-  transition: `background-color ${MOTION.normal}, opacity ${MOTION.fast}`,
-  ".header-left": {
-    padding: 0,
-    flex: 1,
-    minWidth: 0
-  },
-  ".header-right": {
-    display: "flex",
-    alignItems: "center",
-    gap: getSpacingPx(SPACING.xs),
-    padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.micro)}`,
-    flexShrink: 0
-  },
-  ".node-icon": {
-    width: "20px",
-    minWidth: "20px",
-    height: "20px",
-    borderRadius: BORDER_RADIUS.sm,
-    display: "grid",
-    placeItems: "center",
-    marginRight: getSpacingPx(SPACING.xs),
-    flexShrink: 0,
-    opacity: 0.65,
-    // Hit target must be this div (not nested SVG), otherwise React Flow / d3-drag may not
-    // treat the gesture as starting on `.node-drag-handle` in some browsers.
-    "& *": {
-      pointerEvents: "none"
-    },
-    "& svg": {
-      transform: "scale(0.8)"
-    }
-  },
-  ".node-title": {
-    display: "inline-flex",
-    flexDirection: "row",
-    alignItems: "center",
-    gap: getSpacingPx(SPACING.sm),
-    flexGrow: 1,
-    minWidth: 0,
-    textAlign: "left",
-    wordWrap: "break-word",
-    lineHeight: "1.2em",
-    fontSize: "var(--fontSizeSmall)",
-    fontWeight: 500,
-    letterSpacing: "0.01em",
-    padding: `${getSpacingPx(SPACING.micro)} 0`,
-    color: "var(--palette-text-primary)"
-  },
-  ".node-title-text": {
-    minWidth: 0,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap"
-  },
-  ".node-title-input": {
-    width: "100%",
-    background: "transparent",
-    border: "none",
-    outline: "none",
-    color: "inherit",
-    font: "inherit",
-    padding: 0,
-    margin: 0
-  }
-});
 
 const NodeHeaderImpl: React.FC<NodeHeaderProps> = ({
   id,
@@ -248,7 +171,6 @@ const NodeHeaderImpl: React.FC<NodeHeaderProps> = ({
     <FlexRow
       className={`node-drag-handle node-header ${hasParent ? "has-parent" : ""
         }`}
-      css={headerCss}
       gap={1}
       justify="space-between"
       align="center"

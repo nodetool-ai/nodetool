@@ -117,12 +117,7 @@ const IdeaStepInternal: React.FC<GameIdeaStepProps> = ({
   }, [onStartAlternative, readOnly, startingAlternative, t]);
 
   return (
-    <Box
-      sx={{ gridTemplateColumns: {
-          xs: "1fr",
-          md: "minmax(0, 2fr) minmax(240px, 1fr)"
-        } }} className="nt-web-idea-step-7cd465-sx-1"
-    >
+    <Box className="nt-web-idea-step-7cd465-sx-1">
       <FlexColumn gap={GAP.comfortable}>
         <FlexColumn gap={GAP.tight}>
           <Text size="big" component="h2">

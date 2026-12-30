@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { useStore } from "zustand";
-import { useTheme } from "@mui/material/styles";
+import { useDrawPalette } from "@nodetool-ai/ui";
 import { BoxHelper, Box3, GridHelper, Matrix4, Object3D, OrthographicCamera, PerspectiveCamera, Raycaster, Vector2, Vector3 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { FlyControls } from "three/addons/controls/FlyControls.js";
@@ -12,7 +12,7 @@ import type { GameDocumentOp3D } from "@nodetool-ai/game-runtime";
 import type { GameRenderer3D } from "@nodetool-ai/game-renderer/browser3d";
 import { CenterFocusStrongOutlinedIcon, FlightOutlinedIcon, GridOnIcon, GridViewOutlinedIcon, LayersOutlinedIcon, MyLocationOutlinedIcon, OpenInFullIcon, OpenWithIcon, PublicOutlinedIcon, SportsEsportsOutlinedIcon, ThreeSixtyIcon, TuneOutlinedIcon, VerticalAlignBottomOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { useGameViewportSettings3DStore, GAME_SNAP_LIMITS_3D } from "../../../stores/game/GameViewportSettings3DStore";
-import { Box, Caption, ToolbarDivider, FlexColumn, FlexRow, FONT_SIZE_SANS, LabeledSwitch, Label, NumericField, Popover, SPACING, ToggleGroup, ToggleOption, ToolbarIconButton } from "../../ui_primitives";
+import { Box, Caption, ToolbarDivider, FlexColumn, FlexRow, LabeledSwitch, Label, NumericField, Popover, SPACING, ToggleGroup, ToggleOption, ToolbarIconButton } from "../../ui_primitives";
 import DockPanelHeader from "../../dock/DockPanelHeader";
 import { useGameCommandHandlers, useGameCommandShortcut } from "../shell/useGameCommands";
 import {
@@ -39,7 +39,6 @@ const AXIS_VIEWS: readonly { readonly view: GameAxisView3D; readonly command: st
   { view: "front", command: "view.front" }, { view: "back", command: "view.back" }, { view: "right", command: "view.right" },
   { view: "left", command: "view.left" }, { view: "top", command: "view.top" }, { view: "bottom", command: "view.bottom" }
 ];
-const HEADER_ICON_SX = { fontSize: FONT_SIZE_SANS.body, color: "text.secondary" } as const;
 const FIELD_OF_VIEW = 60;
 const NO_IDS: readonly string[] = [];
 
@@ -114,7 +113,7 @@ function staticObjects(renderer: GameRenderer3D, frame: GameRenderFrame3D, movin
 export default function GameViewport3D({ document, host, selectedIds = NO_IDS, highlightedIds = NO_IDS, sceneId, onSelect, onSelectMany, onOps,
   onGestureStart, onGestureEnd, playerOnly = false }: GameViewport3DProps) {
   const { t } = useTranslation();
-  const theme = useTheme();
+  const palette = useDrawPalette();
   const settingsStore = useGameViewportSettings3DStore();
   const space = useStore(settingsStore, (state) => state.space);
   const pivot = useStore(settingsStore, (state) => state.pivot);
@@ -406,8 +405,8 @@ export default function GameViewport3D({ document, host, selectedIds = NO_IDS, h
     const renderer = host.rendererRef.current;
     if (!renderer || host.playDocument || playerOnly) { return; }
     // A multi-selection outlines every selected entity, because the one gizmo does not show which entities it moves.
-    const outlined = [...highlightedIds.map((id) => ({ id, color: theme.palette.primary.main })),
-      ...(sceneSelection.length > 1 ? sceneSelection.map((id) => ({ id, color: theme.palette.primary.light })) : [])];
+    const outlined = [...highlightedIds.map((id) => ({ id, color: palette.primary })),
+      ...(sceneSelection.length > 1 ? sceneSelection.map((id) => ({ id, color: palette.primaryLight })) : [])];
     const helpers = outlined.flatMap(({ id, color }) => {
       const object = renderer.getEntityObject(id);
       return object ? [new BoxHelper(object, color)] : [];
@@ -415,8 +414,8 @@ export default function GameViewport3D({ document, host, selectedIds = NO_IDS, h
     if (helpers.length > 0) { renderer.getScene().add(...helpers); }
     if (host.frame) { void renderer.render(host.frame, 1).catch(() => undefined); }
     return () => { for (const helper of helpers) { helper.removeFromParent(); helper.dispose(); } };
-  }, [highlightedIds, sceneSelection, host.backend, host.frame, host.playDocument, host.rendererRef, playerOnly, theme.palette.primary.main,
-    theme.palette.primary.light]);
+  }, [highlightedIds, sceneSelection, host.backend, host.frame, host.playDocument, host.rendererRef, playerOnly, palette.primary,
+    palette.primaryLight]);
 
   useEffect(() => {
     const canvas = host.canvasRef.current;
@@ -524,7 +523,7 @@ export default function GameViewport3D({ document, host, selectedIds = NO_IDS, h
       : t("screen_game.viewport.orbitHelp");
   return <FlexColumn className="nt-web-game-viewport3-d-22168b-sx-1">
     {!playerOnly && <DockPanelHeader title={t("screen_game.viewport.viewport")} label={host.playDocument ? t("screen_game.viewport.game") : t("screen_game.viewport.scene")}
-      icon={host.playDocument ? <SportsEsportsOutlinedIcon sx={HEADER_ICON_SX} /> : <GridViewOutlinedIcon sx={HEADER_ICON_SX} />}>
+      icon={host.playDocument ? <SportsEsportsOutlinedIcon className="nt-game-viewport3d-header-icon" /> : <GridViewOutlinedIcon className="nt-game-viewport3d-header-icon" />}>
       {editing && <>
         <FlexRow gap={SPACING.micro} align="center" role="group" aria-label={t("screen_game.viewport.transformMode")}>
           {TOOLS.map((tool) => <ToolbarIconButton key={tool.mode} icon={tool.icon} tooltip={t(`screen_game.viewport.tools.${tool.label}`)} shortcut={toolShortcuts[tool.command]}

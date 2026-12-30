@@ -19,7 +19,6 @@ import {
   Text,
   TextInput
 } from "../../ui_primitives";
-import { SETUP_FIELD_WIDTH } from "../layout";
 import type {
   AppBuildProgress,
   AppSpec
@@ -97,7 +96,7 @@ const BuildStepInternal: React.FC<AppBuildStepProps> = ({
         </Text>
       </FlexColumn>
 
-      <Box sx={{ maxWidth: SETUP_FIELD_WIDTH }}>
+      <Box className="nt-app-build-step-field">
         <TextInput
           label={t("appSetup.build.nameLabel")}
           value={name}

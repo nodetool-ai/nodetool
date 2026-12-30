@@ -1,7 +1,5 @@
 import React, { memo, useCallback, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import {
   ContextMenu,
   MenuItemPrimitive,
@@ -10,6 +8,7 @@ import {
 import MediaControlChip from "./MediaControlChip";
 import useGlobalChatStore from "../../../stores/GlobalChatStore";
 import type { PermissionMode } from "../../../stores/ApiTypes";
+import "./PermissionSelector.css";
 
 interface ModeItem {
   id: PermissionMode;
@@ -40,16 +39,11 @@ const MODES: ModeItem[] = [
   }
 ];
 
-const dotColor = (theme: Theme, tone: ModeItem["tone"]): string => {
-  if (tone === "info") return theme.vars.palette.grey[500];
-  if (tone === "success") return theme.vars.palette.grey[200];
-  return theme.vars.palette.grey[400];
-};
-
-const ModeDot = ({ color }: { color: string }) => (
+const ModeDot = ({ tone }: { tone: ModeItem["tone"] }) => (
   <StatusDot
     size="medium"
-    sx={{ bgcolor: color, boxShadow: `0 0 6px ${color}` }}
+    className="permission-mode-dot"
+    data-tone={tone}
   />
 );
 
@@ -71,7 +65,6 @@ const PermissionSelector: React.FC<PermissionSelectorProps> = ({
   compact = false
 }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
   const buttonRef = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false);
 
@@ -95,7 +88,7 @@ const PermissionSelector: React.FC<PermissionSelectorProps> = ({
       <MediaControlChip
         ref={buttonRef}
         className="permission-selector-trigger"
-        icon={<ModeDot color={dotColor(theme, activeMode.tone)} />}
+        icon={<ModeDot tone={activeMode.tone} />}
         label={compact ? undefined : t(`i18n-next22.chat.composer.permission.modes.${activeMode.labelKey}`)}
         title={t("i18n-next22.chat.composer.permission.activeModeTitle", {
           mode: t(`i18n-next22.chat.composer.permission.modes.${activeMode.labelKey}`),
@@ -123,7 +116,7 @@ const PermissionSelector: React.FC<PermissionSelectorProps> = ({
               key={m.id}
               label={t(`i18n-next22.chat.composer.permission.modes.${m.labelKey}`)}
               secondary={t(`i18n-next22.chat.composer.permission.modes.${m.descriptionKey}`)}
-              icon={<ModeDot color={dotColor(theme, m.tone)} />}
+              icon={<ModeDot tone={m.tone} />}
               checkable="radio"
               checked={selected}
               onClick={() => handleSelect(m.id)}

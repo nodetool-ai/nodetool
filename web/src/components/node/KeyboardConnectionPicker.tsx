@@ -61,7 +61,6 @@ interface NewPortOption {
 type PortOption = ExistingPortOption | NewPortOption;
 
 const PORT_OPTION_HEIGHT = CONTROL.height.md;
-const PORT_OPTIONS_MAX_HEIGHT = CONTROL.height.xl * 8;
 
 const titleize = (value: string): string =>
   value
@@ -298,7 +297,7 @@ export const KeyboardConnectionPicker = ({
             getItemKey={(option) => option.key}
             ariaLabel={t("i18n-next36.nodeEditor.keyboardConnectionPicker.compatiblePorts")}
             scrollToIndex={boundedActiveIndex}
-            sx={{ maxHeight: PORT_OPTIONS_MAX_HEIGHT }}
+            className="nt-web-keyboard-connection-picker-list"
             getItemProps={(_option, index) => ({
               role: "listitem",
               "aria-posinset": index + 1,

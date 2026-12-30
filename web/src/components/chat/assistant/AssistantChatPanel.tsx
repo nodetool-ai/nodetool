@@ -1,4 +1,3 @@
-import { useTheme } from "@mui/material/styles";
 import { memo, useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { useTranslation } from "react-i18next";
@@ -107,7 +106,6 @@ const AssistantChatPanel = ({
   headerActions,
   autoSend
 }: AssistantChatPanelProps) => {
-  const theme = useTheme();
   const { t } = useTranslation();
   const hideModelPicker = useInStudio();
   const {
@@ -292,7 +290,7 @@ const AssistantChatPanel = ({
         >
           <KeyRoundedIcon
             fontSize="medium"
-            sx={{ color: theme.vars.palette.primary.main }} className="nt-web-assistant-chat-panel-747046-sx-2"
+            className="nt-web-assistant-chat-panel-747046-sx-2"
           />
           <FlexColumn align="center" gap={SPACING.xs}>
             <Text size="big" weight={600}>
@@ -346,10 +344,7 @@ const AssistantChatPanel = ({
                     component="button"
                     type="button"
                     onClick={() => handleStarterClick(starter)}
-                    sx={{ border: `1px solid ${theme.vars.palette.divider}`, backgroundColor: theme.vars.palette.background.paper, color: theme.vars.palette.text.primary, "&:hover": {
-                        backgroundColor: theme.vars.palette.action.hover,
-                        borderColor: theme.vars.palette.text.secondary
-                      } }} className="nt-web-assistant-chat-panel-747046-sx-6"
+                    className="nt-web-assistant-chat-panel-747046-sx-6"
                   >
                     <Text size="small" weight={500}>
                       {starter.label}
@@ -357,7 +352,7 @@ const AssistantChatPanel = ({
                     <Box
                       component="span"
                       aria-hidden
-                      sx={{ color: theme.vars.palette.text.secondary }} className="nt-web-assistant-chat-panel-747046-sx-7"
+                      className="nt-web-assistant-chat-panel-747046-sx-7"
                     >
                       {isDraft ? (
                         <EditOutlinedIcon fontSize="small" />
@@ -381,8 +376,7 @@ const AssistantChatPanel = ({
       welcomeBody,
       hideWelcomeTitle,
       starterPrompts,
-      handleStarterClick,
-      theme
+      handleStarterClick
     ]
   );
 

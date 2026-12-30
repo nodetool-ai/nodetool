@@ -1,0 +1,187 @@
+@layer nt.editors {
+  .synth-module-body {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-xs);
+    padding: var(--nt-space-xs);
+    min-height: 0;
+    border-radius: var(--nt-radius-sm);
+  }
+
+  .synth-module-body > .handle-column {
+    top: var(--nt-space-xs);
+    bottom: var(--nt-space-xs);
+    left: 0;
+  }
+
+  .synth-module-body .module-label {
+    align-self: center;
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-semibold);
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    line-height: 1;
+    color: var(--nt-color-text-secondary);
+    padding: var(--nt-space-micro) var(--nt-space-xs);
+    border-radius: var(--nt-radius-sm);
+  }
+
+  .synth-module-body .adsr-preview {
+    padding: 0 var(--nt-space-micro);
+  }
+
+  .synth-module-body .mode-toggle {
+    align-self: center;
+  }
+
+  .synth-module-body .mode-toggle .MuiToggleButton-root {
+    padding: var(--nt-space-micro) var(--nt-space-sm);
+    font-size: var(--nt-font-size-caption);
+    font-family: var(--nt-font-mono);
+    line-height: 1.4;
+    min-width: 0;
+  }
+
+  .synth-module-body .knob-grid {
+    flex: 1 1 auto;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: flex-start;
+    align-content: center;
+    column-gap: var(--nt-space-micro);
+    row-gap: var(--nt-space-xs);
+    min-height: 0;
+  }
+
+  .synth-module-body .jack-labels {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-micro);
+    position: absolute;
+    left: 5px;
+    top: var(--nt-space-xs);
+    pointer-events: none;
+  }
+
+  .synth-module-body .jack-label {
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-semibold);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--nt-color-text-secondary);
+    height: 18px;
+    margin-bottom: var(--nt-space-md);
+  }
+
+  .synth-module-body .jack-label:last-child {
+    margin-bottom: 0;
+  }
+
+  .synth-module-body .outputs-row {
+    flex: 0 0 auto;
+  }
+
+  .node-body.collapsed .synth-module-body {
+    padding: 0;
+    gap: 0;
+    min-height: 0;
+    height: 0;
+    overflow: visible;
+  }
+
+  .node-body.collapsed .synth-module-body > .module-label,
+  .node-body.collapsed .synth-module-body > .adsr-preview,
+  .node-body.collapsed .synth-module-body > .mode-toggle,
+  .node-body.collapsed .synth-module-body > .knob-grid,
+  .node-body.collapsed .synth-module-body > .waveform-row,
+  .node-body.collapsed .synth-module-body > .jack-labels {
+    display: none;
+  }
+
+  .node-body.collapsed .synth-module-body > .outputs-row {
+    height: 0;
+    min-height: 0;
+    padding: 0;
+  }
+
+  /* SynthKnob */
+  .synth-module-body .knob {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--nt-space-micro);
+    width: 56px;
+    outline: none;
+  }
+
+  .synth-module-body .knob:focus-visible .knob-face {
+    outline: var(--nt-focus-ring);
+    outline-offset: 3px;
+  }
+
+  .synth-module-body .knob-face {
+    width: 44px;
+    height: 44px;
+    border-radius: var(--nt-radius-circle);
+    cursor: ns-resize;
+    touch-action: none;
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .synth-module-body .knob-label {
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-medium);
+    color: var(--nt-color-text-secondary);
+    letter-spacing: normal;
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  .synth-module-body .knob-value {
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    font-variant-numeric: tabular-nums;
+    color: var(--nt-color-text);
+    line-height: 1;
+    white-space: nowrap;
+  }
+
+  /* WaveformSelector */
+  .synth-module-body .waveform-row {
+    display: flex;
+    justify-content: center;
+    gap: var(--nt-space-micro);
+  }
+
+  .synth-module-body .waveform-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 24px;
+    padding: 0;
+    border: none;
+    border-radius: var(--nt-radius-sm);
+    background-color: transparent;
+    color: var(--nt-color-text-secondary);
+    cursor: pointer;
+  }
+
+  .synth-module-body .waveform-btn:hover {
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .synth-module-body .waveform-btn.active {
+    background-color: var(--nt-color-action-selected);
+  }
+
+  .synth-module-body .waveform-btn:focus-visible {
+    outline: var(--nt-focus-ring);
+    outline-offset: var(--nt-focus-ring-offset);
+  }
+}

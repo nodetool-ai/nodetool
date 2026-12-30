@@ -1,13 +1,9 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import React, { memo, useContext, useMemo } from "react";
 import { titleizeString } from "../../utils/titleizeString";
 import isEqual from "../../utils/isEqual";
 import { Tooltip } from "../ui_primitives";
 import { TypeMetadata } from "../../stores/ApiTypes";
 import HandleTooltip from "../HandleTooltip";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { useEditorScope } from "../editor_ui";
 import {
   useInspectorHeaderActions,
@@ -44,101 +40,6 @@ interface PropertyLabelProps {
   handleTooltipPosition?: "left" | "right";
 }
 
-const rootStyles = (theme: Theme, density: "compact" | "normal") =>
-  css({
-    width: "100%",
-    height: "auto",
-    padding: 0,
-    overflow: "visible",
-    flexGrow: 1,
-    marginBottom: density === "compact" ? 0 : theme.spacing(1),
-    "&:hover": {
-      "& label": {
-        opacity: 0.94
-      }
-    },
-    "& label": {
-      display: "block",
-      fontWeight: 500,
-      fontSize: theme.fontSizeSmall,
-      color: theme.vars.palette.text.secondary,
-      padding: 0,
-      margin: 0,
-      lineHeight: "1em",
-      maxHeight: "2em",
-      minHeight: "13px",
-      textTransform: "capitalize",
-      letterSpacing: "0.01em",
-      userSelect: "none"
-    },
-    ".inspector-header-toolbar .inspector-reset-button": {
-      padding: 0,
-      margin: 0,
-      width: 26,
-      height: 26,
-      flexShrink: 0,
-      "& svg": {
-        fontSize: "1.0625rem !important",
-        "--nt-icon-size": "1.0625rem"
-      }
-    },
-    ".inspector-header-toolbar .inspector-reset-button.is-changed": {
-      color: theme.vars.palette.common.white,
-      opacity: 1
-    },
-    ".inspector-header-toolbar .inspector-reset-button.is-changed:hover": {
-      color: theme.vars.palette.common.white,
-      opacity: 0.85
-    },
-    ".inspector-header-toolbar .inspector-reset-button.Mui-disabled": {
-      opacity: 0.5,
-      color: theme.vars.palette.text.disabled
-    },
-    ".inspector-header-toolbar .MuiIconButton-root": {
-      padding: 0,
-      margin: 0,
-      width: 20,
-      height: 20
-    },
-    ".inspector-header-toolbar .MuiIconButton-root svg": {
-      fontSize: "var(--fontSizeSmall)",
-      "--nt-icon-size": "var(--fontSizeSmall)"
-    },
-    ".inspector-header-toolbar .inspector-supplemental-action": {
-      width: 22,
-      height: 22,
-      padding: 0,
-      margin: 0,
-      flexShrink: 0,
-      color: theme.vars.palette.common.white,
-      "& svg": {
-        fontSize: "0.9375rem !important",
-        "--nt-icon-size": "0.9375rem"
-      },
-      "&:hover": {
-        color: theme.vars.palette.common.white,
-        opacity: 0.85,
-        backgroundColor: theme.vars.palette.c_overlay
-      }
-    },
-    ".inspector-header-toolbar .copy-button:not(.inspector-supplemental-action) svg":
-      {
-        fontSize: "0.75rem !important",
-        "--nt-icon-size": "0.75rem"
-      },
-    ".inspector-header-toolbar .property-visibility-toggle": {
-      width: 22,
-      height: 22,
-      padding: 0,
-      margin: 0,
-      flexShrink: 0
-    },
-    ".inspector-header-toolbar .property-visibility-toggle svg": {
-      fontSize: "0.9375rem !important",
-      "--nt-icon-size": "0.9375rem"
-    }
-  });
-
 const PropertyLabel: React.FC<PropertyLabelProps> = ({
   id,
   name,
@@ -150,7 +51,6 @@ const PropertyLabel: React.FC<PropertyLabelProps> = ({
   handleTooltipType,
   handleTooltipPosition = "left"
 }) => {
-  const theme = useTheme();
   const contextHandleTooltipType = useContext(PropertyHandleTooltipContext);
   const resolvedHandleTooltipType = handleTooltipType ?? contextHandleTooltipType;
   const scope = useEditorScope();
@@ -172,7 +72,6 @@ const PropertyLabel: React.FC<PropertyLabelProps> = ({
       headerSupplemental != null);
   // Only show inline descriptions when explicitly requested, not automatically in inspector
   const shouldShowInlineDescription = showDescriptionInline && !isInspector;
-  const rootCss = useMemo(() => rootStyles(theme, density), [theme, density]);
   const label = (
     <label draggable={false} htmlFor={id}>
       {formattedName}
@@ -246,7 +145,7 @@ const PropertyLabel: React.FC<PropertyLabelProps> = ({
   return (
     <div
       className={`property-label${hasHeaderActions ? " property-label-with-actions" : ""}`}
-      css={rootCss}
+      data-density={density}
     >
       {labelBlock}
     </div>

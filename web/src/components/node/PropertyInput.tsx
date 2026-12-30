@@ -1,5 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import React, { useCallback, createElement, memo, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { shallow } from "zustand/shallow";
@@ -11,18 +9,7 @@ import DataframeProperty from "../properties/DataframeProperty";
 import isEqual from "../../utils/isEqual";
 import { isFieldRelevantDataEqual } from "./propertyFieldEquality";
 import { CloseOutlinedIcon as Close, EditOutlinedIcon as Edit, SettingsBackupRestoreIcon } from "@nodetool-ai/ui/icons";
-import {
-  Tooltip,
-  ToolbarIconButton,
-  MOTION,
-  BORDER_RADIUS,
-  CONTROL,
-  SPACING,
-  getSpacingPx,
-  Z_INDEX
-} from "../ui_primitives";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
+import { Tooltip, ToolbarIconButton } from "../ui_primitives";
 import { useNodes, useNodeStoreRef } from "../../contexts/NodeContext";
 import JSONProperty from "../properties/JSONProperty";
 import CodeProperty from "../properties/CodeProperty";
@@ -45,143 +32,11 @@ import { isSchemaDrivenDynamicNode } from "../../utils/dynamicSlotTypes";
 import { isString } from "../../utils/typePredicates";
 import { runAsOneUndoEntry } from "../../utils/runAsOneUndoEntry";
 import { isDocumentConstantNode } from "../properties/DocumentConstantProperty";
+import "./PropertyInput.css";
 
 export type { PropertyProps } from "./PropertyInput.types";
 
-const RESET_BUTTON_OFFSET_CSS = css({
-  "--property-reset-button-offset": "40px"
-});
-
 const INLINE_FLEX_STYLE: React.CSSProperties = { display: "inline-flex" };
-
-const propertyInputContainerStyles = (theme: Theme) =>
-  css({
-    "&.property-input-container": {
-      position: "relative",
-      minHeight: 0
-    },
-    // Editor is driven by a connected input edge — dim it and block
-    // interaction (the inner `inert` subtree removes it from the tab order).
-    ".property-connected-disabled": {
-      opacity: 0.5,
-      cursor: "not-allowed"
-    },
-    // Changed-value bar is painted on `.node-property` in properties.css
-    // (class kept for :has() + numberInputStyles).
-    ".property-reset-anchor": {
-      position: "absolute",
-      top: 0,
-      right: "var(--property-reset-button-offset, 0px)",
-      width: 0,
-      height: 0,
-      overflow: "visible",
-      lineHeight: 0,
-      fontSize: 0,
-      pointerEvents: "none"
-    },
-    ".property-reset-anchor .reset-button": {
-      pointerEvents: "none"
-    },
-    ".property-reset-anchor .reset-button.is-active": {
-      pointerEvents: "auto"
-    },
-
-    // ACTION ICONS — hidden by default, shown on hover. Pinned to the label
-    // row (top-right, left of the string expand/copy buttons) so the toolbar
-    // never covers the value editor below the label.
-    ".action-icons": {
-      position: "absolute",
-      right: "var(--property-reset-button-offset, 0px)",
-      top: `-${getSpacingPx(SPACING.xs)}`,
-      height: CONTROL.height.xs,
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.micro),
-      opacity: 0,
-      pointerEvents: "none",
-      transition: MOTION.opacity,
-      zIndex: Z_INDEX.raised,
-      background: theme.vars.palette.background.paper,
-      borderRadius: BORDER_RADIUS.sm
-    },
-
-    "&:hover .action-icons, &:focus-within .action-icons, &:hover .reset-button.is-active, &:focus-within .reset-button.is-active": {
-      opacity: 1
-    },
-    "&:hover .action-icons, &:focus-within .action-icons": {
-      pointerEvents: "auto"
-    },
-
-    // Touch devices have no hover; keep the action icons and reset reachable.
-    "@media (pointer: coarse)": {
-      ".action-icons, .reset-button.is-active": {
-        opacity: 1,
-        pointerEvents: "auto"
-      }
-    },
-
-    ".action-icon": {
-      width: CONTROL.height.xs,
-      height: CONTROL.height.xs,
-      cursor: "pointer",
-      padding: 0,
-      borderRadius: BORDER_RADIUS.sm,
-      color: theme.vars.palette.text.secondary,
-      transition: `color ${MOTION.fast}, background ${MOTION.fast}`,
-      "&:hover": {
-        color: theme.vars.palette.text.primary,
-        background: theme.vars.palette.action.hover,
-      },
-    },
-
-    ".action-icon svg": {
-      fontSize: "var(--fontSizeSmall)",
-      "--nt-icon-size": "var(--fontSizeSmall)"
-    },
-
-    ".action-icon.close": {
-      "&:hover": {
-        color: theme.vars.palette.error.main,
-      },
-    },
-
-    // RESET BUTTON — shown on hover when value differs from default
-    ".reset-button": {
-      position: "absolute",
-      right: "var(--property-reset-button-offset, 0px)",
-      top: 0,
-      display: "flex",
-      alignItems: "center",
-      opacity: 0,
-      transition: MOTION.opacity,
-      zIndex: Z_INDEX.raised,
-      cursor: "pointer",
-      padding: getSpacingPx(SPACING.micro), // was 1px
-      borderRadius: BORDER_RADIUS.sm,
-      color: theme.vars.palette.text.secondary,
-      "&:hover": {
-        color: theme.vars.palette.primary.main,
-      },
-      "& svg": {
-        fontSize: "var(--fontSizeNormal)",
-        "--nt-icon-size": "var(--fontSizeNormal)",
-      },
-    },
-
-    // INPUT FORM
-    ".property-input-form": {
-      display: "inline"
-    },
-
-    ".property-input-form input": {
-      padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.xs)}`,
-      border: `1px solid ${theme.vars.palette.grey[500]}`,
-      borderRadius: BORDER_RADIUS.sm,
-      background: "transparent",
-      color: "inherit",
-      fontSize: "inherit"
-    }
-  });
 
 /** Returns true when the property renders as an image/image-list field that
  * manages its own connected-state display (upstream preview). */
@@ -233,11 +88,6 @@ const PropertyInput: React.FC<PropertyInputProps> = ({
   onValueChange
 }: PropertyInputProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const containerCss = useMemo(
-    () => propertyInputContainerStyles(theme),
-    [theme]
-  );
   const { updateNodeProperties, findNode, updateNodeData } = useNodes(
     (state) => ({
       updateNodeProperties: state.updateNodeProperties,
@@ -578,20 +428,6 @@ const PropertyInput: React.FC<PropertyInputProps> = ({
       </Tooltip>
     ) : null;
 
-  const inspectorResetSx = useMemo(
-    () =>
-      isChanged
-        ? { color: theme.vars.palette.common.white }
-        : {
-            color: theme.vars.palette.text.disabled,
-            "&.Mui-disabled": {
-              opacity: 0.5,
-              color: theme.vars.palette.text.disabled
-            }
-          },
-    [isChanged, theme]
-  );
-
   const inspectorResetButton =
     isInspector && hasResetDefault ? (
       <Tooltip
@@ -607,7 +443,6 @@ const PropertyInput: React.FC<PropertyInputProps> = ({
             disabled={!isChanged}
             size="small"
             icon={<SettingsBackupRestoreIcon />}
-            sx={inspectorResetSx}
           />
         </span>
       </Tooltip>
@@ -615,11 +450,9 @@ const PropertyInput: React.FC<PropertyInputProps> = ({
 
   const container = (
     <div
-      className={`property-input-container${isChanged ? " value-changed" : ""}`}
-      css={[
-        containerCss,
-        hasTopRightPropertyActions && !isInspector && RESET_BUTTON_OFFSET_CSS
-      ]}
+      className={`property-input-container${isChanged ? " value-changed" : ""}${
+        hasTopRightPropertyActions && !isInspector ? " has-reset-offset" : ""
+      }`}
       onContextMenu={onContextMenu}
       onDoubleClick={handleDoubleClick}
     >

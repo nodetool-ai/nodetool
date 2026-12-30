@@ -1,13 +1,9 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import { KeyboardArrowDownIcon } from "@nodetool-ai/ui/icons";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { useReactFlow } from "@xyflow/react";
-import { memo, useCallback, useEffect, useMemo, useRef } from "react";
+import { memo, useCallback, useEffect, useRef } from "react";
 import { useTranslation } from "react-i18next";
 import type { Node } from "@xyflow/react";
-import { Box, MOTION, Z_INDEX } from "../ui_primitives";
+import { Box } from "../ui_primitives";
 import { useNodes } from "../../contexts/NodeContext";
 import { useUndoGroup } from "../../hooks/useUndoGroup";
 import type { NodeStoreState } from "../../stores/NodeStore";
@@ -19,6 +15,7 @@ import {
   type ResizeResult
 } from "./mediaAspectResize";
 import { measureNodeMedia } from "./measureNodeMedia";
+import "./MediaAspectResizeControl.css";
 
 export type ResizeCorner =
   | "bottom-right"
@@ -48,44 +45,31 @@ interface DragState {
   box: MediaBox | null;
 }
 
-/** Per-corner geometry: which way the pointer grows the box, whether the node's
- *  origin moves, the placement of the grip, its cursor, and the icon rotation. */
+/** Per-corner geometry: which way the pointer grows the box and whether the node's origin moves. */
 const CORNERS = {
   "bottom-right": {
     signX: 1,
     signY: 1,
     movesX: false,
-    movesY: false,
-    placement: { right: 0, bottom: 0 },
-    cursor: "nwse-resize",
-    rotate: -45
+    movesY: false
   },
   "bottom-left": {
     signX: -1,
     signY: 1,
     movesX: true,
-    movesY: false,
-    placement: { left: 0, bottom: 0 },
-    cursor: "nesw-resize",
-    rotate: 45
+    movesY: false
   },
   "top-right": {
     signX: 1,
     signY: -1,
     movesX: false,
-    movesY: true,
-    placement: { right: 0, top: 0 },
-    cursor: "nesw-resize",
-    rotate: -135
+    movesY: true
   },
   "top-left": {
     signX: -1,
     signY: -1,
     movesX: true,
-    movesY: true,
-    placement: { left: 0, top: 0 },
-    cursor: "nwse-resize",
-    rotate: 135
+    movesY: true
   }
 } satisfies Record<
   ResizeCorner,
@@ -94,44 +78,8 @@ const CORNERS = {
     signY: number;
     movesX: boolean;
     movesY: boolean;
-    placement: { left?: number; right?: number; top?: number; bottom?: number };
-    cursor: string;
-    rotate: number;
   }
 >;
-
-const styles = (theme: Theme, corner: ResizeCorner) => {
-  const { placement, cursor, rotate } = CORNERS[corner];
-  return css({
-    position: "absolute",
-    zIndex: Z_INDEX.overlay,
-    ...placement,
-    width: "25px",
-    height: "25px",
-    overflow: "hidden",
-    ".resize-grip": {
-      position: "absolute",
-      inset: 0,
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "center",
-      background: "transparent",
-      border: "none",
-      padding: 0,
-      pointerEvents: "all",
-      cursor,
-      transition: MOTION.all,
-      "& svg": {
-        width: "20px",
-        height: "20px",
-        "--nt-icon-size": "20px",
-        color: theme.vars.palette.grey[100],
-        transform: `rotate(${rotate}deg)`,
-        transition: `color ${MOTION.normal}`
-      }
-    }
-  });
-};
 
 /**
  * Corner resize handle that keeps the node's media (image / video) aspect ratio
@@ -155,8 +103,6 @@ const MediaAspectResizeControl = memo(function MediaAspectResizeControl({
   corner = "bottom-right"
 }: MediaAspectResizeControlProps) {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme, corner), [theme, corner]);
   const reactFlow = useReactFlow();
   const updateNode = useNodes((state: NodeStoreState) => state.updateNode);
   const { begin: beginResizeUndo, end: endResizeUndo } = useUndoGroup();
@@ -345,7 +291,7 @@ const MediaAspectResizeControl = memo(function MediaAspectResizeControl({
   return (
     <Box
       className="node-resize-handle media-aspect-resize-handle"
-      css={cssStyles}
+      data-corner={corner}
     >
       <button
         type="button"

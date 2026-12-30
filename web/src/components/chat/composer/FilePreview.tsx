@@ -7,9 +7,7 @@ import {
   ResponsiveImage,
   CloseButton,
   TruncatedText,
-  BORDER_RADIUS,
-  SPACING,
-  ICON_SIZE
+  BORDER_RADIUS
 } from "../../ui_primitives";
 import { DroppedFile } from "../types/chat.types";
 import "./FilePreview.css";
@@ -24,12 +22,10 @@ interface FilePreviewProps {
   onRemove: () => void;
 }
 
-const PREVIEW_SIZE = 48;
-
 export const FilePreview: React.FC<FilePreviewProps> = React.memo(({ file, onRemove }) => {
   const { t } = useTranslation();
   return (
-  <Box className="file-preview nt-web-file-preview-7e334a-sx-1" sx={{ width: PREVIEW_SIZE, height: PREVIEW_SIZE }}>
+  <Box className="file-preview nt-web-file-preview-7e334a-sx-1">
     {file.type.startsWith("image/") && isDisplayableImage(file.dataUri) ? (
       <ResponsiveImage
         locator={file.dataUri}
@@ -37,7 +33,7 @@ export const FilePreview: React.FC<FilePreviewProps> = React.memo(({ file, onRem
         fit="cover"
         borderRadius={BORDER_RADIUS.sm}
         showErrorFallback
-        sx={{ width: PREVIEW_SIZE, height: PREVIEW_SIZE }}
+        className="nt-web-file-preview-image"
       />
     ) : (
       <FlexColumn
@@ -45,7 +41,6 @@ export const FilePreview: React.FC<FilePreviewProps> = React.memo(({ file, onRem
         align="center"
         justify="center"
         title={file.name}
-       
       >
         <FileIcon className="nt-web-file-preview-7e334a-sx-3" />
         <TruncatedText className="file-name nt-web-file-preview-7e334a-sx-4">{file.name}</TruncatedText>
@@ -57,7 +52,7 @@ export const FilePreview: React.FC<FilePreviewProps> = React.memo(({ file, onRem
       buttonSize="small"
       iconVariant="clear"
       nodrag={false}
-      sx={{ top: -SPACING.xs, right: -SPACING.xs, "& .MuiSvgIcon-root, & .nt-icon": { fontSize: ICON_SIZE.xs } }} className="nt-web-file-preview-7e334a-sx-5"
+      className="nt-web-file-preview-7e334a-sx-5"
     />
   </Box>
   );

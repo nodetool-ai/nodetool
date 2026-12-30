@@ -4,7 +4,12 @@
     margin: 0;
     padding: 0;
   }
+
   .nt-web-look-step-80ce5d-sx-1 li {
     list-style: none;
+  }
+
+  .nt-game-look-step-field {
+    max-width: 320px;
   }
 }

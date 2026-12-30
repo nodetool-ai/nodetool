@@ -1,5 +1,3 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
 import React, { memo, useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { IconForType } from "../../config/IconForType";
@@ -10,17 +8,8 @@ import {
   EditorButton,
   Box,
   Popover,
-  MOTION,
-  BORDER_RADIUS,
-  ICON_SIZE,
-  FONT_WEIGHT,
-  SPACING,
-  getSpacingPx,
-  Autocomplete,
-  EYEBROW
+  Autocomplete
 } from "../ui_primitives";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import { FilterListIcon } from "@nodetool-ai/ui/icons";
 import useMetadataStore from "../../stores/MetadataStore";
 import useNodeMenuStore from "../../stores/NodeMenuStore";
@@ -45,9 +34,6 @@ const TYPE_CATEGORIES = [
 
 const TYPE_CHIP_ICON_CONTAINER_STYLE = { width: 14, height: 14 } as const;
 
-/** One height for every control in the toolbar row so their edges line up. */
-const CONTROL_HEIGHT = "28px";
-
 type TypeOption = {
   value: string;
   label: string;
@@ -64,183 +50,11 @@ const ALL_OUTPUT_OPTION = {
   key: "allOutputTypes"
 } as const;
 
-const typeFilterChipsStyles = (theme: Theme) =>
-  css({
-    "&.type-filter-chips": {
-      display: "flex",
-      flexDirection: "row",
-      alignItems: "center",
-      justifyContent: "flex-end",
-      width: "100%",
-      flex: "1 1 100%",
-      gap: getSpacingPx(SPACING.md),
-      minWidth: 0
-    },
-    ".quick-filters": {
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.md),
-      minWidth: 0,
-      flex: "0 1 auto",
-      marginLeft: "auto",
-      overflow: "visible"
-    },
-    ".provider-quick": {
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.micro),
-      paddingRight: getSpacingPx(SPACING.md),
-      borderRight: `1px solid ${theme.vars.palette.divider}`
-    },
-    ".provider-quick-chip": {
-      height: CONTROL_HEIGHT,
-      fontSize: theme.fontSizeSmall,
-      fontWeight: FONT_WEIGHT.medium,
-      borderRadius: BORDER_RADIUS.md,
-      border: "1px solid transparent",
-      backgroundColor: "transparent",
-      color: theme.vars.palette.text.secondary,
-      transition: MOTION.all,
-      "& .MuiChip-label": {
-        paddingInline: getSpacingPx(SPACING.md)
-      },
-      "&:hover": {
-        backgroundColor: theme.vars.palette.action.hover,
-        color: theme.vars.palette.text.primary
-      }
-    },
-    ".provider-quick-chip.selected": {
-      backgroundColor: "rgba(var(--palette-primary-mainChannel) / 0.15)",
-      color: "var(--palette-primary-main)"
-    },
-    ".quick-label": {
-      ...EYEBROW,
-      color: theme.vars.palette.text.secondary,
-      whiteSpace: "nowrap",
-      marginLeft: getSpacingPx(SPACING.xs)
-    },
-    ".filter-section": {
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.micro),
-      flexWrap: "nowrap"
-    },
-    ".filter-label": {
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.text.secondary,
-      textTransform: "uppercase",
-      padding: `${getSpacingPx(SPACING.md)} 0`,
-      marginBottom: getSpacingPx(SPACING.xl),
-      fontWeight: FONT_WEIGHT.medium
-    },
-    ".type-chips": {
-      display: "flex",
-      flexWrap: "nowrap"
-    },
-    ".type-chip": {
-      height: CONTROL_HEIGHT,
-      padding: 0,
-      fontSize: theme.fontSizeSmall,
-      fontWeight: FONT_WEIGHT.medium,
-      borderRadius: BORDER_RADIUS.md,
-      backgroundColor: "transparent",
-      border: "1px solid transparent",
-      color: theme.vars.palette.text.secondary,
-      cursor: "pointer",
-      transition: MOTION.all,
-      "& .MuiChip-label": {
-        paddingLeft: getSpacingPx(SPACING.xs),
-        paddingRight: getSpacingPx(SPACING.sm)
-      },
-      "& .MuiChip-icon": {
-        marginLeft: getSpacingPx(SPACING.sm),
-        marginRight: 0,
-        color: "inherit",
-        display: "inline-flex",
-        alignItems: "center"
-      },
-      "&:hover": {
-        backgroundColor: theme.vars.palette.action.hover,
-        color: theme.vars.palette.text.primary
-      },
-      "&.selected": {
-        backgroundColor: "rgba(var(--palette-primary-mainChannel) / 0.15)",
-        color: "var(--palette-primary-main)"
-      }
-    },
-    ".filter-actions": {
-      display: "flex",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.md),
-      paddingLeft: getSpacingPx(SPACING.md),
-      borderLeft: `1px solid ${theme.vars.palette.divider}`,
-      flexShrink: 0
-    },
-    ".node-count": {
-      fontSize: theme.fontSizeSmaller,
-      color: theme.vars.palette.text.secondary,
-      whiteSpace: "nowrap",
-      userSelect: "none"
-    },
-    ".more-filters-button": {
-      textTransform: "none",
-      height: CONTROL_HEIGHT,
-      borderRadius: BORDER_RADIUS.md,
-      fontSize: theme.fontSizeSmall,
-      fontWeight: FONT_WEIGHT.medium,
-      lineHeight: 1.2,
-      padding: `0 ${getSpacingPx(SPACING.md)}`,
-      minWidth: "unset",
-      color: theme.vars.palette.text.secondary,
-      borderColor: theme.vars.palette.divider,
-      "& .MuiButton-startIcon": {
-        marginRight: getSpacingPx(SPACING.xs),
-        "& svg": { fontSize: ICON_SIZE.sm, "--nt-icon-size": `${ICON_SIZE.sm}px` }
-      },
-      "&:hover": {
-        backgroundColor: theme.vars.palette.action.hover,
-        borderColor: theme.vars.palette.text.secondary,
-        color: theme.vars.palette.text.primary
-      }
-    },
-    ".menu-header": {
-      marginBottom: getSpacingPx(SPACING.lg)
-    },
-    ".menu-title": {
-      fontSize: "var(--fontSizeSmall)",
-      color: theme.vars.palette.text.primary,
-      fontWeight: FONT_WEIGHT.semibold,
-      marginBottom: getSpacingPx(SPACING.xs)
-    },
-    ".menu-section-title": {
-      ...EYEBROW,
-      color: theme.vars.palette.text.secondary,
-      marginBottom: getSpacingPx(SPACING.md),
-    },
-    ".filter-menu-content": {
-      // Clamped to the viewport: a flat 390px overflows a phone screen.
-      minWidth: "min(390px, calc(100vw - 32px))",
-      maxWidth: "480px",
-      padding: getSpacingPx(SPACING.xl)
-    },
-    ".filter-select": {
-      width: "100%",
-      marginBottom: getSpacingPx(SPACING.lg), // was 10px
-      "& .MuiInputBase-root": {
-        fontSize: theme.fontSizeSmaller,
-        padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.lg)}`
-      },
-      "& .MuiOutlinedInput-notchedOutline": {
-        borderColor: theme.vars.palette.divider
-      },
-      "& .MuiAutocomplete-option": {
-        minHeight: "30px",
-        paddingTop: getSpacingPx(SPACING.micro),
-        paddingBottom: getSpacingPx(SPACING.micro),
-        fontSize: theme.fontSizeSmaller
-      }
-    }
-  });
+const AUTOCOMPLETE_SLOT_PROPS = {
+  popper: {
+    className: "nt-type-filter-autocomplete-popper"
+  }
+} as const;
 
 const TypeFilterChips: React.FC<TypeFilterChipsProps> = memo(
   ({
@@ -250,8 +64,6 @@ const TypeFilterChips: React.FC<TypeFilterChipsProps> = memo(
     setSelectedOutputType
   }) => {
     const { t } = useTranslation();
-    const theme = useTheme();
-    const chipsStyles = useMemo(() => typeFilterChipsStyles(theme), [theme]);
     const { selectedProviderType, setSelectedProviderType } = useNodeMenuStore(
       useShallow((state) => ({
         selectedProviderType: state.selectedProviderType,
@@ -376,7 +188,7 @@ const TypeFilterChips: React.FC<TypeFilterChipsProps> = memo(
     const menuOpen = Boolean(menuAnchor);
 
     return (
-      <Box className="type-filter-chips" css={chipsStyles}>
+      <Box className="type-filter-chips">
         <Box className="quick-filters">
           <Box className="provider-quick">
             <Chip
@@ -442,7 +254,7 @@ const TypeFilterChips: React.FC<TypeFilterChipsProps> = memo(
           open={menuOpen}
           onClose={handleCloseMenu}
           placement="bottom-left"
-          paperSx={{ overflow: "visible" }}
+          paperClassName="nt-type-filter-popover"
         >
           <Box
             className="filter-menu-content nt-web-type-filter-chips-c26763-sx-1"
@@ -481,13 +293,7 @@ const TypeFilterChips: React.FC<TypeFilterChipsProps> = memo(
               onChange={(_, option) =>
                 setSelectedInputType(option?.value ?? "")
               }
-              slotProps={{
-                popper: {
-                  sx: {
-                    zIndex: (muiTheme) => muiTheme.zIndex.modal + 10
-                  }
-                }
-              }}
+              slotProps={AUTOCOMPLETE_SLOT_PROPS}
             />
 
             <Text
@@ -513,13 +319,7 @@ const TypeFilterChips: React.FC<TypeFilterChipsProps> = memo(
               onChange={(_, option) =>
                 setSelectedOutputType(option?.value ?? "")
               }
-              slotProps={{
-                popper: {
-                  sx: {
-                    zIndex: (muiTheme) => muiTheme.zIndex.modal + 10
-                  }
-                }
-              }}
+              slotProps={AUTOCOMPLETE_SLOT_PROPS}
             />
           </Box>
         </Popover>

@@ -6,12 +6,11 @@
 
 import { memo, useEffect, useId, useMemo, useRef, useState } from "react";
 import type { StageSlotContext } from "@nodetool-ai/canvas-stage";
-import { useTheme } from "@mui/material/styles";
 
 import { useCreativeCanvas, useCreativeCanvasStoreApi } from "./CreativeCanvasStore";
 import { planVisibleEdges } from "./edgeLayout";
 import type { CanvasRelationship } from "./types";
-import { Box, SPACING, Text } from "../ui_primitives";
+import { Box, Text } from "../ui_primitives";
 import "./CanvasEdges.css";
 
 export interface CanvasEdgesLayerProps {
@@ -54,7 +53,6 @@ const EdgeLabelChip = memo(
     y,
     onSelectEdge
   }: EdgeLabelChipProps): React.ReactElement | null => {
-    const theme = useTheme();
     const store = useCreativeCanvasStoreApi();
     const [editing, setEditing] = useState(false);
     const [draft, setDraft] = useState(label ?? "");
@@ -102,7 +100,9 @@ const EdgeLabelChip = memo(
       return (
         <Box
           data-stage-interactive="drag select keys"
-          sx={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)`, bgcolor: theme.vars.palette.background.paper, border: `1px solid ${theme.vars.palette.divider}`, color: theme.vars.palette.text.secondary }} className="nt-web-canvas-edges-06ebe6-sx-1"
+          data-variant="history"
+          style={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)` }}
+          className="nt-web-canvas-edges-06ebe6-sx-1"
         >
           <Text size="smaller" color="inherit" weight={400}>
             {label}
@@ -115,7 +115,14 @@ const EdgeLabelChip = memo(
       return (
         <Box
           data-stage-interactive="drag select keys"
-          sx={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)`, bgcolor: theme.vars.palette.background.paper, border: `1px solid ${stroke}`, color: theme.vars.palette.text.primary }} className="nt-web-canvas-edges-06ebe6-sx-1"
+          data-variant="editing"
+          style={
+            {
+              transform: `translate(-50%, -50%) translate(${x}px, ${y}px)`,
+              "--nt-edge-stroke": stroke
+            } as React.CSSProperties
+          }
+          className="nt-web-canvas-edges-06ebe6-sx-1"
         >
           <Box
             component="input"
@@ -175,14 +182,15 @@ const EdgeLabelChip = memo(
             setEditing(true);
           }
         }}
-        sx={{ transform: `translate(-50%, -50%) translate(${x}px, ${y}px)`, pointerEvents: visibleChip ? "auto" : "none", px: visibleChip ? SPACING.sm : SPACING.xs, py: SPACING.micro, bgcolor: theme.vars.palette.background.paper, border: `1px solid ${stroke}`, color: label
-            ? theme.vars.palette.text.primary
-            : theme.vars.palette.text.secondary, opacity: visibleChip ? 1 : 0, "&:focus-visible": {
-            opacity: 1,
-            pointerEvents: "auto",
-            outline: `2px solid ${theme.vars.palette.primary.main}`,
-            outlineOffset: 2
-          } }} className="nt-web-canvas-edges-06ebe6-sx-3"
+        data-visible={visibleChip ? "true" : undefined}
+        data-has-label={label ? "true" : undefined}
+        style={
+          {
+            transform: `translate(-50%, -50%) translate(${x}px, ${y}px)`,
+            "--nt-edge-stroke": stroke
+          } as React.CSSProperties
+        }
+        className="nt-web-canvas-edges-06ebe6-sx-3"
       >
         {visibleChip ? (
           <Text size="small" color="inherit" weight={500}>
@@ -207,7 +215,6 @@ export const CanvasEdgesLayer = memo(
     laterResults,
     onSelectEdge
   }: CanvasEdgesLayerProps): React.ReactElement | null => {
-    const theme = useTheme();
     const tags = useCreativeCanvas((state) => state.tags);
     const markerPrefix = useId();
     const selectedItemSet = useMemo(
@@ -267,7 +274,7 @@ export const CanvasEdgesLayer = memo(
               markerHeight="6"
               orient="auto-start-reverse"
             >
-              <path d="M 0 0 L 10 5 L 0 10 z" fill={theme.vars.palette.error.main} />
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--nt-color-error)" />
             </marker>
             <marker
               id={annotationSelectedMarkerId}
@@ -278,7 +285,7 @@ export const CanvasEdgesLayer = memo(
               markerHeight="6"
               orient="auto-start-reverse"
             >
-              <path d="M 0 0 L 10 5 L 0 10 z" fill={theme.vars.palette.primary.main} />
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--nt-color-primary)" />
             </marker>
             <marker
               id={derivedMarkerId}
@@ -289,15 +296,15 @@ export const CanvasEdgesLayer = memo(
               markerHeight="5"
               orient="auto-start-reverse"
             >
-              <path d="M 0 0 L 10 5 L 0 10 z" fill={theme.vars.palette.text.secondary} />
+              <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--nt-color-text-secondary)" />
             </marker>
           </defs>
           {planned.map(({ rel, history, selected, path }) => {
             const stroke = history
-              ? theme.vars.palette.text.secondary
+              ? "var(--nt-color-text-secondary)"
               : selected
-                ? theme.vars.palette.primary.main
-                : theme.vars.palette.error.main;
+                ? "var(--nt-color-primary)"
+                : "var(--nt-color-error)";
             const markerId = history
               ? derivedMarkerId
               : selected
@@ -340,10 +347,10 @@ export const CanvasEdgesLayer = memo(
         </svg>
         {planned.map(({ rel, history, selected, labelPos, label }) => {
           const stroke = history
-            ? theme.vars.palette.text.secondary
+            ? "var(--nt-color-text-secondary)"
             : selected
-              ? theme.vars.palette.primary.main
-              : theme.vars.palette.error.main;
+              ? "var(--nt-color-primary)"
+              : "var(--nt-color-error)";
           return (
             <EdgeLabelChip
               key={rel.id}

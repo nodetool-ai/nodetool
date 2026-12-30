@@ -1,6 +1,7 @@
 @layer nt.editors {
   .nt-web-review-step-073d21-sx-1 {
     width: 100%;
+    max-width: 720px;
   }
 
   .nt-web-review-step-073d21-sx-2 {
@@ -16,6 +17,7 @@
     margin: 0;
     padding: 0;
   }
+
   .nt-web-review-step-073d21-sx-4 li {
     list-style: none;
   }
@@ -26,6 +28,7 @@
     color: var(--nt-color-text-secondary);
     border-color: var(--nt-color-divider);
   }
+
   .nt-web-review-step-073d21-sx-5:hover {
     border-style: dashed;
     border-color: var(--nt-color-text-disabled);
@@ -46,24 +49,40 @@
     min-width: 0;
   }
 
+  .nt-web-review-step-073d21-sx-8 .MuiInputBase-input {
+    font-weight: var(--nt-font-weight-medium);
+  }
+
   .nt-web-review-step-073d21-sx-9 {
+    color: var(--nt-color-text-disabled);
+    text-decoration: none;
     transition: all var(--nt-motion-normal) ease;
   }
-  @media (prefers-reduced-motion: reduce) {
-    .nt-web-review-step-073d21-sx-9 {
-      transition: none;
-    }
-  }
-  .nt-web-review-step-073d21-sx-9:hover, .nt-web-review-step-073d21-sx-9:focus-visible {
+
+  .nt-web-review-step-073d21-sx-9[data-picking="true"] {
     color: var(--nt-color-primary);
     text-decoration: underline;
   }
-  .nt-web-review-step-073d21-sx-9:hover span, .nt-web-review-step-073d21-sx-9:focus-visible span {
+
+  .nt-web-review-step-073d21-sx-9:hover,
+  .nt-web-review-step-073d21-sx-9:focus-visible {
+    color: var(--nt-color-primary);
+    text-decoration: underline;
+  }
+
+  .nt-web-review-step-073d21-sx-9:hover span,
+  .nt-web-review-step-073d21-sx-9:focus-visible span {
     color: inherit;
   }
 
   .nt-web-review-step-073d21-sx-10 {
     color: var(--nt-color-text-secondary);
     margin-right: var(--nt-space-md);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-web-review-step-073d21-sx-9 {
+      transition: none;
+    }
   }
 }

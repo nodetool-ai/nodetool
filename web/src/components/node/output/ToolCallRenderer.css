@@ -37,6 +37,9 @@
     color: var(--nt-color-text);
     word-break: break-all;
   }
+  .nt-web-tool-call-renderer-ef1e6e-tool-call-styles .args-summary {
+    color: var(--nt-color-text-secondary);
+  }
   .nt-web-tool-call-renderer-ef1e6e-tool-call-styles .id {
     margin-left: auto;
     color: var(--nt-color-text-disabled);

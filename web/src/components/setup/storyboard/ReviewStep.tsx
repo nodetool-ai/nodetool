@@ -39,11 +39,6 @@ import { sceneOrder } from "@nodetool-ai/storyboard-editor/sceneOrder";
 import { PlanReview } from "../PlanReview";
 import ErrorBanner from "../../support/ErrorBanner";
 import {
-  REVIEW_CONTENT_WIDTH,
-  REVIEW_ESTIMATE_WIDTH,
-  REVIEW_WIDE_WIDTH
-} from "../reviewStyles";
-import {
   productionFields,
   productionPatch,
   productionAuthoringBlocker,
@@ -649,7 +644,7 @@ const ReviewStepInternal: React.FC<ReviewStepProps> = ({
   return (
     <FlexColumn
       gap={GAP.comfortable}
-      sx={{ maxWidth: REVIEW_WIDE_WIDTH }} className="nt-web-review-step-4bd2f2-sx-1"
+      className="nt-web-review-step-4bd2f2-sx-1"
     >
       {/* The heading and its size on the left, the step's one paid action on
           the right: the layout the script flow's review uses. */}
@@ -671,7 +666,7 @@ const ReviewStepInternal: React.FC<ReviewStepProps> = ({
           </Caption>
           {/* The title is the board's name, not a section of the screenplay,
               so it sits with the heading as one labelled field. */}
-          <Box sx={{ maxWidth: REVIEW_CONTENT_WIDTH }} className="nt-web-review-step-4bd2f2-sx-3">
+          <Box className="nt-web-review-step-4bd2f2-sx-3">
             <TextInput
               label={t("pass3_11.storyboard.review.fields.title")}
               value={title}
@@ -683,7 +678,7 @@ const ReviewStepInternal: React.FC<ReviewStepProps> = ({
         <FlexColumn
           gap={GAP.tight}
           align="flex-end"
-          sx={{ maxWidth: REVIEW_ESTIMATE_WIDTH }} className="nt-web-review-step-4bd2f2-sx-4"
+          className="nt-web-review-step-4bd2f2-sx-4"
         >
           <EditorButton
             variant="outlined"

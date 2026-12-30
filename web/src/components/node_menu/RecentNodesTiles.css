@@ -1,0 +1,163 @@
+@layer nt.editors {
+  .nt-recent-nodes-tiles {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    height: fit-content;
+    padding: var(--nt-space-md) var(--nt-space-xl) var(--nt-space-md) var(--nt-space-md);
+    box-sizing: border-box;
+  }
+
+  .nt-recent-nodes-tiles .tiles-header {
+    margin-bottom: var(--nt-space-xs);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 var(--nt-space-xs);
+  }
+
+  .nt-recent-nodes-tiles .tiles-header h5 {
+    margin: 0;
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-semibold);
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--nt-color-text-secondary);
+    opacity: 0.8;
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-md);
+  }
+
+  .nt-recent-nodes-tiles .tiles-container {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(116px, 1fr));
+    grid-auto-rows: 1fr;
+    gap: var(--nt-space-sm);
+    align-content: start;
+    overflow-y: auto;
+    padding: var(--nt-space-sm) var(--nt-space-micro) var(--nt-space-micro);
+    scrollbar-width: thin;
+    scrollbar-color: var(--nt-color-scroll-thumb) transparent;
+  }
+
+  .nt-recent-nodes-tiles .recent-tile {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: var(--nt-space-sm);
+    border-radius: var(--nt-radius-xl);
+    cursor: pointer;
+    position: relative;
+    overflow: hidden;
+    border: 1px solid var(--nt-color-divider);
+    transition: all var(--nt-motion-slow);
+    min-height: 46px;
+    background: var(--nt-color-surface);
+  }
+
+  .nt-recent-nodes-tiles .recent-tile::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: linear-gradient(180deg, var(--nt-color-overlay), transparent 80%);
+    opacity: 0;
+    transition: opacity var(--nt-motion-slow);
+    pointer-events: none;
+  }
+
+  .nt-recent-nodes-tiles .recent-tile:hover {
+    transform: translateY(-3px);
+    border-color: var(--nt-color-primary);
+    background: var(--nt-color-action-hover);
+    box-shadow: none;
+  }
+
+  .nt-recent-nodes-tiles .recent-tile:hover::before {
+    opacity: 1;
+  }
+
+  .nt-recent-nodes-tiles .recent-tile:hover .tile-icon {
+    transform: scale(1.1);
+  }
+
+  .nt-recent-nodes-tiles .recent-tile:hover .tile-label {
+    opacity: 1;
+  }
+
+  .nt-recent-nodes-tiles .recent-tile:active {
+    transform: scale(0.97) translateY(0);
+    transition: all var(--nt-motion-fast);
+  }
+
+  .nt-recent-nodes-tiles .tile-icon {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin-bottom: var(--nt-space-xs);
+    transition: transform var(--nt-motion-slow);
+  }
+
+  .nt-recent-nodes-tiles .tile-icon svg {
+    --nt-icon-size: var(--nt-font-size-title);
+    filter: none;
+  }
+
+  :root.dark .nt-recent-nodes-tiles .tile-icon svg,
+  [data-nt-scheme="dark"] .nt-recent-nodes-tiles .tile-icon svg {
+    filter: drop-shadow(0 3px 5px var(--nt-color-scrim-soft));
+  }
+
+  .nt-recent-nodes-tiles .tile-label {
+    font-size: var(--nt-font-size-label);
+    font-weight: 500;
+    text-align: center;
+    line-height: 1.3;
+    color: var(--nt-color-text);
+    opacity: 0.9;
+    transition: opacity var(--nt-motion-slow);
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+  }
+
+  .nt-recent-nodes-tiles .empty-state {
+    padding: var(--nt-space-xl);
+    text-align: center;
+    color: var(--nt-color-text-secondary);
+    font-size: var(--nt-font-size-body);
+    opacity: 0.6;
+  }
+
+  .nt-recent-nodes-tiles .clear-button {
+    padding: var(--nt-space-xs);
+    min-width: 0;
+    color: var(--nt-color-text-secondary);
+  }
+
+  .nt-recent-nodes-tiles .clear-button:hover {
+    color: var(--nt-color-text);
+    background-color: var(--nt-color-action-hover);
+  }
+
+  .nt-recent-nodes-tooltip-hint {
+    font-size: var(--nt-font-size-caption);
+    opacity: 0.75;
+    margin-top: var(--nt-space-xs);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-recent-nodes-tiles .recent-tile,
+    .nt-recent-nodes-tiles .recent-tile::before,
+    .nt-recent-nodes-tiles .recent-tile:active,
+    .nt-recent-nodes-tiles .tile-icon,
+    .nt-recent-nodes-tiles .tile-label {
+      transition: none;
+    }
+  }
+}

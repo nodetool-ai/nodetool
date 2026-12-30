@@ -1,11 +1,8 @@
-/** @jsxImportSource @emotion/react */
-import React, { memo, useMemo } from "react";
-import { useTheme } from "@mui/material/styles";
+import React, { memo } from "react";
 import Actions from "./Actions";
-import { outputStyles } from "./styles";
+import { outputClassName } from "./styles";
 import { Datetime } from "../../../stores/ApiTypes";
 import { formatDateTime } from "../../../utils/formatUtils";
-import { getSpacingPx, SPACING } from "../../ui_primitives";
 
 /**
  * Format a Datetime object into a human-readable string.
@@ -29,13 +26,11 @@ const formatDatetime = (dt: Datetime): string => {
 const DatetimeRendererInternal: React.FC<{
   value: Datetime;
 }> = ({ value }) => {
-  const theme = useTheme();
-  const cssStyles = useMemo(() => outputStyles(theme), [theme]);
   const formattedDate = formatDatetime(value);
   return (
-    <div className="output value" css={cssStyles}>
+    <div className={outputClassName(true, "output value")}>
       <Actions copyValue={formattedDate} />
-      <p style={{ padding: getSpacingPx(SPACING.xl), color: "inherit" }}>{formattedDate}</p>
+      <p className="nt-output-value-text">{formattedDate}</p>
     </div>
   );
 };

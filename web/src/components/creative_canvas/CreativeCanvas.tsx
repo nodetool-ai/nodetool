@@ -33,7 +33,7 @@ import {
   type StrokeCommit
 } from "@nodetool-ai/canvas-stage";
 import "./creativeCanvasStage.css";
-import { useTheme } from "@mui/material/styles";
+import { useDrawPalette } from "@nodetool-ai/ui";
 
 import { AgentPresenceOverlay, AgentPresenceScreenChip } from "./AgentPresenceLayer";
 import { withAgentPresence } from "./agentPresence";
@@ -95,7 +95,7 @@ import {
 } from "./creativeCanvasHost";
 import { isEditableElement } from "../../utils/browser";
 import { getErrorMessage } from "../../utils/errorHandling";
-import { Box, FlexColumn, FlexRow, MOTION, Text, reducedMotion } from "../ui_primitives";
+import { Box, FlexColumn, FlexRow, Text } from "../ui_primitives";
 import { EditorButton } from "../editor_ui";
 import "./CreativeCanvas.css";
 
@@ -172,29 +172,6 @@ const fromStageTool = (tool: StageToolId): CanvasTool => {
       return "select";
   }
 };
-
-/** Entrance animation for agent-placed items and strokes. */
-const freshItemSx = {
-  "@keyframes canvas-item-in": {
-    from: { opacity: 0, transform: "scale(0.94) translateY(8px)" },
-    to: { opacity: 1, transform: "none" }
-  },
-  "@keyframes canvas-ink-in": {
-    from: { strokeDashoffset: 1 },
-    to: { strokeDashoffset: 0 }
-  },
-  "& .nt-stage-tile:not([data-kind='ink']) .agent-fresh > *": {
-    animation: `canvas-item-in ${MOTION.slow} both`,
-    animationDelay: "var(--fresh-delay)",
-    ...reducedMotion({ animation: "none" })
-  },
-  "& .nt-stage-tile[data-kind='ink'] .agent-fresh path.nt-stage-stroke-path": {
-    strokeDasharray: 1,
-    animation: `canvas-ink-in ${MOTION.slow} both`,
-    animationDelay: "var(--fresh-delay)",
-    ...reducedMotion({ animation: "none", strokeDasharray: "none" })
-  }
-} as const;
 
 const toStageItem = (item: CanvasItem): StageItem<CanvasItem> => ({
   id: item.id,
@@ -399,7 +376,7 @@ export const CanvasLinkedStoryboards = memo(
 CanvasLinkedStoryboards.displayName = "CanvasLinkedStoryboards";
 
 export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.ReactElement => {
-  const theme = useTheme();
+  const palette = useDrawPalette();
   const isDarkMode = useIsDarkMode();
   const store = useCreativeCanvasStoreApi();
   const items = useCreativeCanvas((state) => state.items);
@@ -1008,11 +985,11 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
 
   const strokeStyle = useMemo(
     () => ({
-      color: theme.vars.palette.error.main,
+      color: palette.error,
       colorToken: "red",
       width: INK_WIDTH
     }),
-    [theme.vars.palette.error.main]
+    [palette.error]
   );
 
   const port = useMemo<StagePort>(
@@ -1547,29 +1524,30 @@ export const CreativeCanvas = ({ active = true }: { active?: boolean }): React.R
     [items.length === 0, loadingSample]
   );
 
+  useEffect(() => {
+    if (!dimmedPictureId || !boxRef.current) {
+      return;
+    }
+    const escaped = dimmedPictureId.replace(/["\\]/g, "\\$&");
+    const el = boxRef.current.querySelector(
+      `.nt-stage-tile[data-stage-item-id="${escaped}"]`
+    );
+    if (!el) {
+      return;
+    }
+    el.setAttribute("data-dimmed", "true");
+    return () => {
+      el.removeAttribute("data-dimmed");
+    };
+  }, [dimmedPictureId]);
+
   return (
     <CanvasStageHandleContext.Provider value={stageRef}>
       <Box
         ref={boxRef}
         className="nt-canvas-theme nt-creative-canvas-stage"
         data-workflow-editor="true"
-        sx={{
-          ...freshItemSx,
-          ...(dimmedPictureId
-            ? {
-                [`& .nt-stage-tile[data-stage-item-id="${dimmedPictureId.replace(/["\\]/g, "\\$&")}"]`]:
-                  {
-                    opacity: 0.55
-                  }
-              }
-            : undefined),
-          position: "relative",
-          flex: 1,
-          minHeight: 0,
-          bgcolor: theme.vars.palette.background.default,
-          outline: dragOver ? `2px dashed ${theme.vars.palette.primary.main}` : "none",
-          outlineOffset: -4
-        }}
+        data-drag-over={dragOver ? "true" : undefined}
         onPointerMove={onPointerMove}
         onDragOver={onDragOver}
         onDragLeave={onDragLeave}

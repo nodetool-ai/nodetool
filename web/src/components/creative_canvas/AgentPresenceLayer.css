@@ -1,10 +1,19 @@
 @layer nt.editors {
   .nt-web-agent-presence-layer-aff575-sx-1 {
     align-items: center;
+    max-width: 260px;
     padding-inline: var(--nt-space-md);
     padding-block: var(--nt-space-xs);
     border-radius: var(--nt-radius-pill);
     white-space: nowrap;
+    background-color: var(--nt-color-primary);
+    color: var(--nt-color-primary-contrast);
+    box-shadow: var(--nt-shadow-md);
+  }
+
+  .nt-web-agent-presence-layer-aff575-sx-1[data-needs-input="true"] {
+    background-color: var(--nt-color-warning);
+    color: var(--nt-color-bg);
   }
 
   .nt-web-agent-presence-layer-aff575-sx-2 {
@@ -12,6 +21,8 @@
     overflow: hidden;
     pointer-events: none;
     border-radius: var(--nt-radius-sm);
+    border: 1px dashed var(--nt-color-primary);
+    background-color: var(--nt-color-surface);
   }
 
   .nt-web-agent-presence-layer-aff575-sx-3 {
@@ -23,11 +34,37 @@
   .nt-web-agent-presence-layer-aff575-sx-4 {
     display: block;
     transform: scaleX(-1);
+    --nt-icon-size: var(--nt-icon-size-lg);
+    color: var(--nt-color-primary);
   }
 
   .nt-web-agent-presence-layer-aff575-sx-5 {
     width: max-content;
     margin-left: var(--nt-space-lg);
+  }
+
+  .nt-web-agent-presence-layer-aff575-sx-5[data-flipped="true"] {
+    transform: translateX(-100%);
+  }
+
+  .nt-web-agent-presence-layer-chip {
+    position: absolute;
+    transform: translateY(-50%);
+    z-index: var(--nt-z-sticky);
+    pointer-events: auto;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--nt-space-sm);
+    padding: 0;
+    border: none;
+    background: transparent;
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .nt-web-agent-presence-layer-chip-icon {
+    --nt-icon-size: var(--nt-icon-size-lg);
+    color: var(--nt-color-primary);
   }
 }
 

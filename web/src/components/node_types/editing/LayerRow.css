@@ -1,0 +1,99 @@
+@layer nt.editors {
+  .layer-row {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr) 96px 28px 28px;
+    align-items: center;
+    gap: var(--nt-space-xs);
+    min-height: 46px;
+    padding: var(--nt-space-micro) var(--nt-space-xs);
+    border-radius: var(--nt-radius-sm);
+    background: var(--nt-color-surface);
+    border: 1px solid var(--nt-color-divider);
+    transition:
+      background-color var(--nt-motion-fast),
+      border-color var(--nt-motion-fast);
+  }
+
+  .layer-row:hover {
+    background: var(--nt-color-action-hover);
+  }
+
+  .layer-row.is-hidden {
+    opacity: 0.5;
+  }
+
+  .layer-row .thumb {
+    width: 40px;
+    height: 40px;
+    border-radius: var(--nt-radius-sm);
+    background: var(--nt-color-bg);
+    border: 1px solid var(--nt-color-divider);
+    overflow: hidden;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--nt-color-text-disabled);
+  }
+
+  .layer-row .thumb img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+  }
+
+  .layer-row .opacity {
+    min-width: 0;
+  }
+
+  .layer-row .opacity .number-input {
+    width: 100%;
+  }
+
+  .layer-row .blend {
+    min-width: 0;
+    justify-self: stretch;
+  }
+
+  .layer-row .blend-select {
+    margin-bottom: 0 !important;
+    --nt-icon-size: var(--nt-icon-size-sm);
+  }
+
+  .layer-row .blend-select .MuiSelect-select {
+    font-size: var(--nt-font-size-label);
+    padding: var(--nt-space-micro) var(--nt-space-xl) var(--nt-space-micro) var(--nt-space-micro);
+    min-height: unset;
+  }
+
+  .layer-row .blend-select .MuiInput-root {
+    margin-top: 0;
+  }
+
+  .layer-row .blend-select .MuiSvgIcon-root,
+  .layer-row .blend-select .nt-icon {
+    --nt-icon-size: var(--nt-icon-size-sm);
+    right: 0;
+  }
+
+  .layer-row .vis-btn,
+  .layer-row .del-btn {
+    justify-self: center;
+    padding: var(--nt-space-xs);
+  }
+
+  .layer-row .vis-btn svg,
+  .layer-row .del-btn svg {
+    --nt-icon-size: var(--nt-icon-size-md);
+  }
+
+  .layer-row .del-btn:hover {
+    color: var(--nt-color-error);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .layer-row {
+      transition: none;
+    }
+  }
+}

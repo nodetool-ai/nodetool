@@ -1,145 +1,10 @@
-/** @jsxImportSource @emotion/react */
-import { css } from "@emotion/react";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import React, { useState, useEffect, useRef, memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
-import { Label, BORDER_RADIUS, getSpacingPx, SPACING } from "../ui_primitives";
+import { Label } from "../ui_primitives";
 import { ColumnDef } from "../../stores/ApiTypes";
 import isEqual from "../../utils/isEqual";
 import Column from "./Column";
-
-const styles = (theme: Theme) =>
-  css({
-    "&": {
-      display: "flex",
-      flexDirection: "row",
-      gap: getSpacingPx(SPACING.micro),
-      padding: "0",
-      backgroundColor: "transparent"
-    },
-    ".labels": {
-      display: "flex",
-      flexDirection: "row",
-      gap: getSpacingPx(SPACING.md),
-      width: "100%",
-      padding: `0 0 ${getSpacingPx(SPACING.micro)} 0`,
-      margin: "0",
-      alignItems: "center"
-    },
-    ".label-name": {
-      flexGrow: 1,
-      flexBasis: 0,
-      fontSize: "var(--fontSizeSmall)",
-      color: theme.vars.palette.grey[400]
-    },
-    ".label-description": {
-      flexGrow: 1,
-      flexBasis: 0
-    },
-    ".label-datatype": {
-      width: "auto",
-      minWidth: "70px",
-      flexGrow: 0,
-      fontSize: "var(--fontSizeSmall)",
-      color: theme.vars.palette.grey[400],
-      marginRight: getSpacingPx(SPACING.xxl) // Account for delete button width
-    },
-    ".column": {
-      display: "flex",
-      flexDirection: "row",
-      alignItems: "center",
-      gap: getSpacingPx(SPACING.md),
-      padding: "0",
-      margin: `0 0 ${getSpacingPx(SPACING.micro)} 0`,
-      width: "100%"
-    },
-    ".item-name": {
-      flexGrow: 1,
-      flexBasis: 0
-    },
-    ".item-description": {
-      flexGrow: 1,
-      flexBasis: 0
-    },
-    ".item-datatype": {
-      flexGrow: 0,
-      width: "auto",
-      minWidth: "70px",
-      display: "flex",
-      flexDirection: "row",
-      gap: getSpacingPx(SPACING.xs),
-      alignItems: "center"
-    },
-    ".textfield": {
-      margin: "0",
-      padding: "0",
-      height: "1.75em"
-    },
-    ".textfield .MuiInputBase-root": {
-      borderRadius: BORDER_RADIUS.sm,
-      height: "1.75em"
-    },
-    ".textfield input": {
-      margin: "0",
-      padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.md)}`,
-      height: "1.25em",
-      fontSize: "var(--fontSizeSmaller)"
-    },
-    ".select": {
-      margin: "0",
-      padding: "0",
-      border: 0,
-      borderRadius: BORDER_RADIUS.sm
-    },
-    ".select .MuiSelect-select": {
-      borderRadius: BORDER_RADIUS.lg,
-      height: "1.75em",
-      margin: "0",
-      padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.md)}`,
-      fontSize: "var(--fontSizeSmaller)"
-    },
-    ".select svg": {
-      right: "0"
-    },
-    ".select .MuiOutlinedInput-notchedOutline": {
-      border: "0"
-    },
-    ".delete": {
-      margin: "0",
-      padding: "0",
-      width: "1em",
-      minWidth: "1em",
-      height: "1em",
-      borderRadius: BORDER_RADIUS.sm,
-      backgroundColor: "transparent",
-      color: theme.vars.palette.grey[400],
-      "&:hover": {
-        backgroundColor: theme.vars.palette.grey[600],
-        color: theme.vars.palette.c_delete
-      },
-      "& svg": {
-        width: ".7em",
-        height: ".7em",
-        "--nt-icon-size": ".7em"
-      }
-    },
-    ".delete-button": {
-      padding: getSpacingPx(SPACING.micro),
-      fontSize: "var(--fontSizeNormal)",
-      backgroundColor: "transparent",
-      color: theme.vars.palette.grey[400],
-      flexShrink: 0,
-      "& svg": {
-        fontSize: "var(--fontSizeBig)",
-        "--nt-icon-size": "var(--fontSizeBig)"
-      },
-      "&:hover": {
-        color: theme.vars.palette.c_delete,
-        backgroundColor: "transparent"
-      }
-    }
-  });
+import "./ColumnsManager.css";
 
 const validDataTypes = ["string", "float", "int", "datetime"];
 
@@ -159,8 +24,6 @@ const ColumnsManager: React.FC<ColumnsManagerProps> = ({
   onDeleteColumn
 }: ColumnsManagerProps) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const cssStyles = useMemo(() => styles(theme), [theme]);
   const [localColumns, setLocalColumns] = useState(columns);
   // Rows are keyed by position-stable ids, not by name: a name key remounts
   // the row on every keystroke and drops the caret.
@@ -229,7 +92,7 @@ const ColumnsManager: React.FC<ColumnsManagerProps> = ({
   );
 
   return (
-    <div css={cssStyles}>
+    <div className="nt-columns-manager">
       <div className="labels">
         <Label className="label-name">{t("i18n-next112.columns.name")}</Label>
         <Label className="label-datatype">{t("i18n-next112.columns.dataType")}</Label>

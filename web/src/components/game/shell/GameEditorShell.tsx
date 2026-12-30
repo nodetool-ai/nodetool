@@ -19,7 +19,6 @@ import { useContextCommands } from "../../../hooks/useContextCommands";
 import { isMac } from "../../../utils/platform";
 import { createGameCommandRegistry, GameCommandContext } from "./useGameCommands";
 import { gamePanelRegistry, type GameDimension, type GamePanelRegistry } from "./panelRegistry";
-import { GAME_EDITOR_ROOT_SX } from "./gameEditorStyles";
 import { useGameExport } from "./useGameExport";
 import type { GameExportTarget } from "../../../utils/gameExportZip";
 import { useGameExecutableBuild } from "./useGameExecutableBuild";
@@ -118,7 +117,7 @@ export default function GameEditorShell({ dimension, toolbar, status, panels, la
         } };
     }), [bindings, commandRegistry, dimension, playSession]);
   useContextCommands(t("screen_game.shell.contextMenuLabel"), menuCommands, active);
-  return <EditorUiProvider scope="inspector"><GameCommandContext.Provider value={commandRegistry}><FlexColumn ref={root} sx={GAME_EDITOR_ROOT_SX}
+  return <EditorUiProvider scope="inspector"><GameCommandContext.Provider value={commandRegistry}><FlexColumn ref={root} className="nt-game-editor-root"
     onKeyDown={(event) => {
       // Dialogs render in portals, so their key presses bubble here through React without being inside the editor element.
       if (!(event.target instanceof Node) || !root.current?.contains(event.target)) { return; }

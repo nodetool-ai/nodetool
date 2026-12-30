@@ -73,7 +73,7 @@ export default function GameToolbar({ name, playing, playSession, loading, savin
   const transport = <FlexRow gap={SPACING.micro} align="center" role="group" aria-label={t("screen_game.toolbar.playControls")}>
       <ToolbarIconButton icon={playing ? <PauseIcon fontSize="small" /> : <PlayArrowIcon fontSize="small" />}
         tooltip={playing ? t("screen_game.toolbar.pause") : t("screen_game.toolbar.play")} onClick={onPlay} disabled={loading} active={playSession}
-        sx={playSession ? { bgcolor: "primary.main", color: "primary.contrastText", "&:hover": { bgcolor: "primary.dark", color: "primary.contrastText" } } : undefined} />
+        className={playSession ? "nt-game-toolbar-play-active" : undefined} />
       <ToolbarIconButton icon={<SkipNextIcon fontSize="small" />} tooltip={t("screen_game.toolbar.step")} onClick={onStep} disabled={playing || loading || !playSession} />
       <ToolbarIconButton icon={<StopIcon fontSize="small" />} tooltip={t("screen_game.toolbar.stop")} onClick={onStop} disabled={loading || !playSession} />
       {onRestart && <ToolbarIconButton icon={<RestartAltIcon fontSize="small" />} tooltip={t("screen_game.toolbar.restartFromTickZero")} onClick={onRestart} disabled={loading || !playSession} />}

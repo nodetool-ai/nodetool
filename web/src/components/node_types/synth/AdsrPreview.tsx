@@ -7,7 +7,6 @@
 
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 
 const W = 120;
 const H = 36;
@@ -35,7 +34,6 @@ const AdsrPreviewInner: React.FC<AdsrPreviewProps> = ({
   release,
   accentColor
 }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
   const a = seg(attack);
   const d = seg(decay);
@@ -85,7 +83,7 @@ const AdsrPreviewInner: React.FC<AdsrPreviewProps> = ({
         y1={yBase}
         x2={W - PAD}
         y2={yBase}
-        stroke={theme.vars.palette.grey[700]}
+        stroke="var(--nt-color-divider)"
         strokeWidth={1}
       />
     </svg>

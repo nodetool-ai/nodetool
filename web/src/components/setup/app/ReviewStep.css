@@ -2,4 +2,8 @@
   .nt-web-review-step-82d5db-sx-1 {
     margin: 0;
   }
+
+  .nt-app-review-step-tests {
+    max-width: 720px;
+  }
 }

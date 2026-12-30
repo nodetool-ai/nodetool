@@ -1,6 +1,8 @@
 @layer nt.editors {
   .nt-web-canvas-toolbar-207e34-sx-1 {
     position: absolute;
+    top: var(--nt-space-xl);
+    left: var(--nt-space-xl);
     z-index: var(--nt-z-sticky);
     align-items: center;
     gap: var(--nt-space-md);
@@ -8,12 +10,16 @@
 
   .nt-web-canvas-toolbar-207e34-sx-2 {
     position: absolute;
+    left: var(--nt-space-xl);
+    top: 50%;
     transform: translateY(-50%);
     z-index: var(--nt-z-sticky);
   }
 
   .nt-web-canvas-toolbar-207e34-sx-3 {
     position: absolute;
+    top: var(--nt-space-xl);
+    right: var(--nt-space-xl);
     z-index: var(--nt-z-sticky);
   }
 }

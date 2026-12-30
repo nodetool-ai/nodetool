@@ -1,11 +1,9 @@
-/** @jsxImportSource @emotion/react */
-import React, { memo, useMemo } from "react";
+import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { Chunk } from "../../../stores/ApiTypes";
 import Actions from "./Actions";
 import { MaybeMarkdown } from "./markdown";
-import { outputStyles } from "./styles";
-import { useTheme } from "@mui/material/styles";
+import { outputClassName } from "./styles";
 import ImageView from "../ImageView";
 import StreamPcm16Player from "./StreamPcm16Player";
 import { ToolCallRenderer } from "./ToolCallRenderer";
@@ -43,8 +41,6 @@ type Props = {
 
 export const ChunkRenderer: React.FC<Props> = memo(({ chunk }) => {
   const { t } = useTranslation();
-  const theme = useTheme();
-  const memoizedStyles = useMemo(() => outputStyles(theme), [theme]);
   const contentType = chunk.content_type;
 
   if (contentType === "html" as string) {
@@ -91,7 +87,7 @@ export const ChunkRenderer: React.FC<Props> = memo(({ chunk }) => {
       );
     case "document":
       return (
-        <div className="output value" css={memoizedStyles}>
+        <div className={outputClassName(true, "output value")}>
           <a href={chunk.content as string} target="_blank" rel="noreferrer">
             {t("i18n-next37.chunkRenderer.openDocument")}
           </a>
@@ -101,7 +97,7 @@ export const ChunkRenderer: React.FC<Props> = memo(({ chunk }) => {
     default: {
       const text = (chunk.content as string) ?? "";
       return (
-        <div className="output value" css={memoizedStyles}>
+        <div className={outputClassName(true, "output value")}>
           {text !== "" && (
             <>
               <Actions copyValue={text} />

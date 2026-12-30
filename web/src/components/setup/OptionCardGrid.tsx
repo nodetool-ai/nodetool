@@ -6,7 +6,6 @@
 
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
-import { useTheme } from "@mui/material/styles";
 
 import {
   AutoGrid,
@@ -17,8 +16,7 @@ import {
   GAP,
   PADDING,
   ResponsiveImage,
-  Text,
-  TYPOGRAPHY
+  Text
 } from "../ui_primitives";
 import type { MediaLocator } from "../../hooks/useResolvedMediaUri";
 import { SetupCardButton, useRovingRadioGroup } from "./SetupCardButton";
@@ -78,17 +76,20 @@ const CardText: React.FC<{ option: OptionCardItem; onImage: boolean }> = ({
 }) => {
   // Over a still, every line takes the overlay's colour: the muted greys the
   // text cards use are unreadable against a photograph.
-  const inherit = onImage ? { color: "inherit" } : undefined;
+  const inheritClass = onImage ? "nt-option-card-on-image" : undefined;
   return (
     <FlexColumn gap={GAP.tight}>
-      <Text component="span" sx={{ ...TYPOGRAPHY.sans.label, ...inherit }}>
+      <Text
+        component="span"
+        className={["nt-option-card-title", inheritClass].filter(Boolean).join(" ")}
+      >
         {option.title}
       </Text>
       {option.description ? (
         <Caption
           component="span"
           color={onImage ? undefined : "secondary"}
-          sx={inherit}
+          className={inheritClass}
         >
           {option.description}
         </Caption>
@@ -97,7 +98,7 @@ const CardText: React.FC<{ option: OptionCardItem; onImage: boolean }> = ({
         <Caption
           component="span"
           color={onImage ? undefined : "muted"}
-          sx={inherit}
+          className={inheritClass}
         >
           {option.meta}
         </Caption>
@@ -110,27 +111,22 @@ const CardText: React.FC<{ option: OptionCardItem; onImage: boolean }> = ({
 const MediaCard: React.FC<{ option: OptionCardItem; image: MediaLocator }> = ({
   option,
   image
-}) => {
-  const theme = useTheme();
-  return (
-    <Box className="nt-web-option-card-grid-1a94ca-sx-1">
-      <ResponsiveImage
-        locator={image}
-        alt=""
-        aspectRatio="16/9"
-        preferThumbnail
-        className="nt-web-option-card-grid-1a94ca-sx-2"
-      />
-      {/* The still decides the contrast under the title, so the text brings its
-          own ground: a scrim dark enough to read white on, whatever the frame. */}
-      <Box
-        sx={{ color: theme.vars.palette.common.white, background: `linear-gradient(to top, ${theme.vars.palette.c_scrim_strong} 0%, ${theme.vars.palette.c_scrim} 38%, transparent 72%)` }} className="nt-web-option-card-grid-1a94ca-sx-3"
-      >
-        <CardText option={option} onImage />
-      </Box>
+}) => (
+  <Box className="nt-web-option-card-grid-1a94ca-sx-1">
+    <ResponsiveImage
+      locator={image}
+      alt=""
+      aspectRatio="16/9"
+      preferThumbnail
+      className="nt-web-option-card-grid-1a94ca-sx-2"
+    />
+    {/* The still decides the contrast under the title, so the text brings its
+        own ground: a scrim dark enough to read white on, whatever the frame. */}
+    <Box className="nt-web-option-card-grid-1a94ca-sx-3">
+      <CardText option={option} onImage />
     </Box>
-  );
-};
+  </Box>
+);
 
 const OptionCardGridInternal: React.FC<OptionCardGridProps> = ({
   label,

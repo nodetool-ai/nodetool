@@ -28,7 +28,6 @@
 
 import React, { memo, useCallback, useEffect, useRef, useState } from "react";
 import { AddOutlinedIcon as AddIcon } from "@nodetool-ai/ui/icons";
-import { useTheme } from "@mui/material/styles";
 import { useTranslation } from "react-i18next";
 
 import {
@@ -45,16 +44,15 @@ import {
   ResponsiveImage,
   Text,
   Tooltip,
-  VideoPlayer,
-  focusRing
+  VideoPlayer
 } from "../ui_primitives";
 import type { MediaLocator } from "../../hooks/useResolvedMediaUri";
 import { GalleryExpandButton, MEDIA_GALLERY_HOST_CLASS } from "./MediaGallery";
 import {
   SetupCardButton,
   isNestedControlClick,
+  setupCardFrameProps,
   setupCardRoleProps,
-  setupCardSx,
   useRovingRadioGroup
 } from "./SetupCardButton";
 import type { RovingRadioItemProps } from "./SetupCardButton";
@@ -249,17 +247,8 @@ const TileSelectControl: React.FC<{
       tabIndex={radio.tabIndex}
       onKeyDown={radio.onKeyDown}
       onClick={handleSelect}
-      sx={{
-        appearance: "none",
-        background: "none",
-        border: "none",
-        color: "inherit",
-        font: "inherit",
-        textAlign: "left",
-        width: "100%",
-        padding: PADDING.compact,
-        cursor: preset.disabled === true ? "not-allowed" : "pointer"
-      }}
+      className="nt-preset-tile-select-btn"
+      data-disabled={preset.disabled === true ? "true" : undefined}
     >
       <FlexColumn gap={GAP.tight}>
         <Text size="small" component="span">
@@ -307,7 +296,6 @@ const FramedTile: React.FC<{
   onSampleFailed,
   auditioning
 }) => {
-  const theme = useTheme();
   const { t } = useTranslation();
   const handleFrameClick = useCallback(
     (event: React.MouseEvent<HTMLElement>) => {
@@ -321,24 +309,23 @@ const FramedTile: React.FC<{
     },
     [onSelect, preset.disabled, preset.id]
   );
+  const frameProps = setupCardFrameProps(
+    {
+      selected: radio.selected,
+      disabled: preset.disabled,
+      padding: PADDING.none
+    },
+    "nt-preset-tile-framed"
+  );
   return (
     <FlexColumn
       gap={GAP.none}
       onClick={handleFrameClick}
-      sx={{
-        ...setupCardSx(theme, {
-          selected: radio.selected,
-          disabled: preset.disabled,
-          padding: PADDING.none
-        }),
-        // The frame is not focusable itself; its select control is, so the
-        // ring goes on the frame whenever that control has keyboard focus.
-        "&:has(:focus-visible)": focusRing(theme, 2)
-      }}
+      {...frameProps}
     >
       <Box
         className={[MEDIA_GALLERY_HOST_CLASS, "nt-web-preset-tile-grid-0c970a-sx-3"].filter(Boolean).join(" ")}
-        sx={{ aspectRatio, backgroundColor: theme.vars.palette.background.default }}
+        style={{ "--nt-preset-aspect-ratio": aspectRatio } as React.CSSProperties}
       >
         {kind === "clip" && preset.video !== undefined ? (
           <VideoPlayer
@@ -516,7 +503,10 @@ const PresetTileGridInternal: React.FC<PresetTileGridProps> = ({
         >
           {framed ? (
             <FlexColumn gap={GAP.tight} align="center" justify="center">
-              <Box sx={{ aspectRatio }} className="nt-web-preset-tile-grid-0c970a-sx-4">
+              <Box
+                style={{ "--nt-preset-aspect-ratio": aspectRatio } as React.CSSProperties}
+                className="nt-web-preset-tile-grid-0c970a-sx-4"
+              >
                 <AddIcon aria-hidden />
               </Box>
               <Text size="small" component="span">
