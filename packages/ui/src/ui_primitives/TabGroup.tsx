@@ -8,12 +8,9 @@
 
 import React, { type CSSProperties, forwardRef, useCallback } from "react";
 import { Tabs as BaseTabs } from "@base-ui/react/tabs";
-import { Box as MuiBox, type BoxProps, type TabsProps } from "@mui/material";
-import { sxEntries } from "./tokens.js";
 import {
+  type BoxProps,
   type CssVarStyle,
-  hasEmotionClassName,
-  hasMuiSystemProps,
   joinClassNames
 } from "./Box.js";
 
@@ -33,7 +30,8 @@ export interface TabItem {
   count?: number;
 }
 
-export interface TabGroupProps extends Omit<TabsProps, "onChange" | "value"> {
+export interface TabGroupProps
+  extends Omit<React.HTMLAttributes<HTMLDivElement>, "onChange"> {
   /** Tab items */
   tabs: TabItem[];
   /** Currently selected tab value, or `false` when no tab is selected */
@@ -49,6 +47,26 @@ export interface TabGroupProps extends Omit<TabsProps, "onChange" | "value"> {
   size?: "small" | "medium";
   /** Full width tabs */
   fullWidth?: boolean;
+  /** Strip orientation */
+  orientation?: "horizontal" | "vertical";
+  /** Tab layout variant */
+  variant?: "standard" | "scrollable" | "fullWidth";
+  /** Center tabs within the strip */
+  centered?: boolean;
+  /** Activate tab automatically when focused */
+  selectionFollowsFocus?: boolean;
+  /** Retained for prop compatibility */
+  scrollButtons?: "auto" | true | false;
+  /** Retained for prop compatibility */
+  allowScrollButtonsMobile?: boolean;
+  /** Retained for prop compatibility */
+  visibleScrollbar?: boolean;
+  /** Retained for prop compatibility */
+  indicatorColor?: "primary" | "secondary";
+  /** Retained for prop compatibility */
+  textColor?: "secondary" | "primary" | "inherit";
+  /** Polymorphic root element (retained for prop compatibility) */
+  component?: React.ElementType;
 }
 
 export interface TabPanelProps extends BoxProps {
@@ -59,7 +77,7 @@ export interface TabPanelProps extends BoxProps {
 }
 
 const TAB_ACCENT_VAR: CssVarStyle = {
-  "--nt-tab-accent": "var(--palette-c_link, var(--nt-color-primary))"
+  "--nt-tab-accent": "var(--nt-color-primary)"
 };
 
 const HORIZONTAL_INDICATOR_STYLE: CSSProperties = {
@@ -74,21 +92,6 @@ const VERTICAL_INDICATOR_STYLE: CSSProperties = {
 
 /**
  * TabGroup - A themed tab navigation component
- *
- * @example
- * // Basic tabs
- * <TabGroup
- *   tabs={[
- *     { value: "tab1", label: "First" },
- *     { value: "tab2", label: "Second" },
- *   ]}
- *   value={activeTab}
- *   onChange={setActiveTab}
- * />
- *
- * @example
- * // Small tabs
- * <TabGroup tabs={tabs} value={active} onChange={setActive} size="small" />
  */
 export const TabGroup = forwardRef<HTMLDivElement, TabGroupProps>(
   (
@@ -105,22 +108,13 @@ export const TabGroup = forwardRef<HTMLDivElement, TabGroupProps>(
       selectionFollowsFocus = false,
       className,
       style,
-      sx,
       "aria-label": ariaLabel,
       "aria-labelledby": ariaLabelledBy,
-      // Strip MUI Tabs-only props so they never leak onto DOM nodes.
       scrollButtons: _scrollButtons,
       allowScrollButtonsMobile: _allowScrollButtonsMobile,
       visibleScrollbar: _visibleScrollbar,
       indicatorColor: _indicatorColor,
       textColor: _textColor,
-      TabIndicatorProps: _tabIndicatorProps,
-      TabScrollButtonProps: _tabScrollButtonProps,
-      ScrollButtonComponent: _scrollButtonComponent,
-      action: _action,
-      classes: _classes,
-      slotProps: _slotProps,
-      slots: _slots,
       component: _component,
       ...rest
     },
@@ -139,10 +133,6 @@ export const TabGroup = forwardRef<HTMLDivElement, TabGroupProps>(
     const isVertical = orientation === "vertical";
     const isFullWidth = fullWidth || variant === "fullWidth";
     const isScrollable = !isFullWidth && variant !== "standard";
-    const needsMuiRoot =
-      sx !== undefined ||
-      hasEmotionClassName(className) ||
-      hasMuiSystemProps(rest as Record<string, unknown>);
 
     const rootStyle: CssVarStyle = style
       ? { ...TAB_ACCENT_VAR, ...style }
@@ -162,8 +152,7 @@ export const TabGroup = forwardRef<HTMLDivElement, TabGroupProps>(
           className
         )}
         style={rootStyle}
-        render={needsMuiRoot ? <MuiBox sx={sx} /> : undefined}
-        {...rest}
+        {...(rest as Record<string, unknown>)}
       >
         <BaseTabs.List
           activateOnFocus={Boolean(selectionFollowsFocus)}
@@ -221,35 +210,11 @@ TabGroup.displayName = "TabGroup";
 
 /**
  * TabPanel - Content panel that shows/hides based on active tab
- *
- * @example
- * <TabPanel value="tab1" activeValue={activeTab}>
- *   <Text>Content for tab 1</Text>
- * </TabPanel>
  */
 export const TabPanel = forwardRef<HTMLDivElement, TabPanelProps>(
-  ({ value, activeValue, children, className, sx, component, ...props }, ref) => {
+  ({ value, activeValue, children, className, component, ...props }, ref) => {
     if (value !== activeValue) {
       return null;
-    }
-
-    if (
-      sx !== undefined ||
-      hasEmotionClassName(className) ||
-      hasMuiSystemProps(props as Record<string, unknown>)
-    ) {
-      return (
-        <MuiBox
-          ref={ref}
-          role="tabpanel"
-          {...(component ? { component } : {})}
-          className={className}
-          sx={[{ py: 1 }, ...sxEntries(sx)]}
-          {...props}
-        >
-          {children}
-        </MuiBox>
-      );
     }
 
     return React.createElement(

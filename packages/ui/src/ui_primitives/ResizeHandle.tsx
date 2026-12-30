@@ -10,16 +10,9 @@
  * instead (docked panels, floating windows).
  */
 
-import { useCallback, useRef, useState } from "react";
-import MuiBox from "@mui/material/Box";
-import type { SxProps, Theme } from "@mui/material/styles";
+import React, { useCallback, useRef, useState } from "react";
 
-import {
-  type CssVarStyle,
-  hasEmotionClassName,
-  joinClassNames
-} from "./Box.js";
-import { BORDER_RADIUS, MOTION, Z_INDEX, sxEntries } from "./tokens.js";
+import { type CssVarStyle, joinClassNames } from "./Box.js";
 import { SPACING, getSpacingPx } from "./spacing.js";
 
 /** Pixels one arrow-key press moves the separator. */
@@ -27,24 +20,6 @@ const DEFAULT_KEYBOARD_STEP = 16;
 
 const clamp = (value: number, min: number, max: number): number =>
   Math.min(max, Math.max(min, value));
-
-/** Absolute-position offsets for a handle pinned to a parent's edge. */
-const edgePlacement = (
-  orientation: "vertical" | "horizontal",
-  edge: "start" | "end" | undefined
-): Record<string, number> => {
-  if (!edge) {
-    return {};
-  }
-  if (orientation === "vertical") {
-    return edge === "start"
-      ? { top: 0, bottom: 0, left: 0 }
-      : { top: 0, bottom: 0, right: 0 };
-  }
-  return edge === "start"
-    ? { left: 0, right: 0, top: 0 }
-    : { left: 0, right: 0, bottom: 0 };
-};
 
 export interface ResizeHandleProps {
   /**
@@ -85,7 +60,7 @@ export interface ResizeHandleProps {
   /**
    * Pins the strip to an edge of its positioned parent, full length: `start`
    * is the left (vertical) or top (horizontal) edge, `end` the right or
-   * bottom. Omit for an in-flow flex item. Offset it with `sx` insets.
+   * bottom. Omit for an in-flow flex item.
    */
   edge?: "start" | "end";
   /** Strip thickness as a `SPACING` step. Defaults to `SPACING.sm` (6px). */
@@ -104,7 +79,7 @@ export interface ResizeHandleProps {
   onDoubleClick?: () => void;
   disabled?: boolean;
   className?: string;
-  sx?: SxProps<Theme>;
+  style?: React.CSSProperties;
 }
 
 export const ResizeHandle = ({
@@ -127,7 +102,7 @@ export const ResizeHandle = ({
   onDoubleClick,
   disabled = false,
   className,
-  sx
+  style
 }: ResizeHandleProps) => {
   const vertical = orientation === "vertical";
   const [isDragging, setIsDragging] = useState(false);
@@ -243,93 +218,33 @@ export const ResizeHandle = ({
     ]
   );
 
-  const sharedProps = {
-    role: "separator" as const,
-    tabIndex: disabled ? -1 : 0,
-    "aria-label": ariaLabel,
-    "aria-orientation": orientation,
-    "aria-valuenow": value === undefined ? undefined : Math.round(value),
-    "aria-valuemin": min,
-    "aria-valuemax": max,
-    "aria-disabled": disabled || undefined,
-    "data-dragging": isDragging ? "true" : undefined,
-    onPointerDown: handlePointerDown,
-    onPointerMove: handlePointerMove,
-    onPointerUp: endDrag,
-    onPointerCancel: endDrag,
-    onKeyDown: handleKeyDown,
-    onDoubleClick: disabled ? undefined : onDoubleClick
-  };
-
-  if (sx !== undefined || hasEmotionClassName(className)) {
-    return (
-      <MuiBox
-        {...sharedProps}
-        className={className}
-        sx={[
-          (theme) => ({
-            ...(vertical
-              ? { width: getSpacingPx(thickness) }
-              : { height: getSpacingPx(thickness) }),
-            flex: `0 0 ${getSpacingPx(thickness)}`,
-            alignSelf: "stretch",
-            boxSizing: "border-box",
-            border: "none",
-            padding: 0,
-            background: "transparent",
-            position: edge ? "absolute" : "relative",
-            ...edgePlacement(orientation, edge),
-            zIndex: edge ? Z_INDEX.dropdown : undefined,
-            cursor: disabled
-              ? "default"
-              : orientation === "vertical"
-                ? "col-resize"
-                : "row-resize",
-            transition: MOTION.background,
-            touchAction: "none",
-            "&:hover, &[data-dragging='true']": {
-              backgroundColor:
-                disabled || invisible
-                  ? "transparent"
-                  : theme.vars.palette.primary.main
-            },
-            "&::after": grip
-              ? {
-                  content: '""',
-                  position: "absolute",
-                  top: "50%",
-                  left: "50%",
-                  transform: "translate(-50%, -50%)",
-                  width: getSpacingPx(vertical ? SPACING.micro : SPACING.xxxl),
-                  height: getSpacingPx(vertical ? SPACING.xxxl : SPACING.micro),
-                  borderRadius: BORDER_RADIUS.pill,
-                  backgroundColor: theme.vars.palette.text.disabled,
-                  transition: MOTION.background,
-                  pointerEvents: "none"
-                }
-              : undefined,
-            "&:hover::after, &[data-dragging='true']::after": {
-              backgroundColor: theme.vars.palette.primary.contrastText
-            },
-            "&:focus-visible": {
-              outline: `2px solid ${theme.vars.palette.primary.main}`,
-              outlineOffset: "-2px"
-            }
-          }),
-          ...sxEntries(sx)
-        ]}
-      />
-    );
-  }
-
-  const style: CssVarStyle | undefined =
-    thickness !== SPACING.sm
-      ? { "--nt-resize-thickness": getSpacingPx(thickness) }
+  const mergedStyle: CssVarStyle | undefined =
+    thickness !== SPACING.sm || style
+      ? {
+          ...(thickness !== SPACING.sm
+            ? { "--nt-resize-thickness": getSpacingPx(thickness) }
+            : undefined),
+          ...style
+        }
       : undefined;
 
   return (
     <div
-      {...sharedProps}
+      role="separator"
+      tabIndex={disabled ? -1 : 0}
+      aria-label={ariaLabel}
+      aria-orientation={orientation}
+      aria-valuenow={value === undefined ? undefined : Math.round(value)}
+      aria-valuemin={min}
+      aria-valuemax={max}
+      aria-disabled={disabled || undefined}
+      data-dragging={isDragging ? "true" : undefined}
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+      onKeyDown={handleKeyDown}
+      onDoubleClick={disabled ? undefined : onDoubleClick}
       className={joinClassNames(
         "nt-resize-handle",
         vertical ? "nt-resize-handle--vertical" : "nt-resize-handle--horizontal",
@@ -339,7 +254,7 @@ export const ResizeHandle = ({
         disabled && "nt-resize-handle--disabled",
         className
       )}
-      style={style}
+      style={mergedStyle}
     />
   );
 };

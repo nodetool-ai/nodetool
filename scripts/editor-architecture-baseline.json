@@ -107,7 +107,6 @@
     },
     "web/src/editor_host/script/ScriptCastPanel.tsx": {
       "emotionPragmas": 1,
-      "muiClassSelectors": 9,
       "muiCoreBindings": 1,
       "muiIconBindings": 4,
       "muiSlotProps": 1,
@@ -145,9 +144,7 @@
     },
     "web/src/editor_host/sketch/components/Inspector/DirectGenLayerPanel.tsx": {
       "emotionPragmas": 1,
-      "muiClassSelectors": 1,
       "muiIconBindings": 3,
-      "sxDynamic": 1,
       "sxStatic": 3
     },
     "web/src/editor_host/sketch/components/Inspector/GeneratedLayerHeader.tsx": {
@@ -273,7 +270,6 @@
       "muiIconBindings": 1
     },
     "web/src/editor_host/storyboard/SceneClipBracket.tsx": {
-      "muiClassSelectors": 6,
       "muiIconBindings": 4,
       "sxDynamic": 16,
       "sxStatic": 5
@@ -436,7 +432,6 @@
       "muiCoreBindings": 1
     },
     "web/src/editor_host/timeline/TimelineScriptPanel.tsx": {
-      "muiClassSelectors": 3,
       "muiIconBindings": 6,
       "sxDynamic": 3,
       "sxStatic": 8
@@ -595,7 +590,6 @@
     "web/src/editor_host/timeline/components/TimelineEditor.tsx": {
       "emotionImports": 1,
       "emotionPragmas": 1,
-      "muiClassSelectors": 6,
       "muiCoreBindings": 2,
       "muiIconBindings": 9,
       "sxDynamic": 8,

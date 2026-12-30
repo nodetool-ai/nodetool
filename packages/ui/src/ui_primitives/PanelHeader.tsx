@@ -10,14 +10,11 @@
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
 import type { ReactNode } from "react";
-import { useTheme, type SxProps, type Theme } from "@mui/material/styles";
 import type { DocsTopic } from "../utils/docsLinks.js";
-import { hasEmotionClassName, joinClassNames } from "./Box.js";
+import { joinClassNames } from "./Box.js";
 import { CloseButton } from "./CloseButton.js";
 import { DocsHelpLink } from "./DocsHelpLink.js";
-import { FlexRow } from "./FlexRow.js";
-import { SPACING, getSpacingPx } from "./spacing.js";
-import { CONTROL, TYPOGRAPHY } from "./tokens.js";
+import { CONTROL } from "./tokens.js";
 import { Tooltip } from "./Tooltip.js";
 
 export interface PanelHeaderProps {
@@ -47,70 +44,11 @@ export interface PanelHeaderProps {
   /** Heading element for the title. Defaults to `h2`. */
   component?: "h2" | "h3" | "h4" | "div" | "span";
   className?: string;
-  sx?: SxProps<Theme>;
+  style?: React.CSSProperties;
 }
 
 /** Fixed strip height, shared by every panel header. */
 export const PANEL_HEADER_HEIGHT = CONTROL.height.lg;
-
-const MuiPanelHeaderRoot: React.FC<{
-  divider: boolean;
-  className?: string;
-  sx?: SxProps<Theme>;
-  children: ReactNode;
-}> = ({ divider, className, sx, children }) => {
-  const theme = useTheme();
-  return (
-    <FlexRow
-      className={joinClassNames("panel-header", className)}
-      align="center"
-      gap={SPACING.sm}
-      fullWidth
-      sx={[
-        {
-          flexShrink: 0,
-          minHeight: PANEL_HEADER_HEIGHT,
-          boxSizing: "border-box",
-          paddingInline: getSpacingPx(SPACING.lg),
-          borderBottom: divider
-            ? `1px solid ${theme.vars.palette.divider}`
-            : "none",
-          color: theme.vars.palette.text.secondary,
-          userSelect: "none",
-          "& .panel-header-icon": {
-            display: "inline-flex",
-            alignItems: "center",
-            flexShrink: 0,
-            "& svg": { fontSize: "var(--fontSizeNormal)" }
-          },
-          "& .panel-header-title": {
-            ...TYPOGRAPHY.sans.label,
-            margin: 0,
-            minWidth: 0,
-            color: theme.vars.palette.text.primary,
-            whiteSpace: "nowrap",
-            overflow: "hidden",
-            textOverflow: "ellipsis",
-            cursor: "default"
-          },
-          "& .panel-header-count": {
-            ...TYPOGRAPHY.sans.caption,
-            flexShrink: 0,
-            fontVariantNumeric: "tabular-nums",
-            color: theme.vars.palette.text.secondary
-          },
-          "& .panel-header-actions": {
-            marginLeft: "auto",
-            flexShrink: 0
-          }
-        },
-        ...(Array.isArray(sx) ? sx : sx ? [sx] : [])
-      ]}
-    >
-      {children}
-    </FlexRow>
-  );
-};
 
 /**
  * PanelHeader - title strip for panels
@@ -129,7 +67,7 @@ export const PanelHeader: React.FC<PanelHeaderProps> = memo(
     divider = true,
     component = "h2",
     className,
-    sx
+    style
   }) {
     const { t } = useTranslation();
     const TitleTag = component;
@@ -137,8 +75,16 @@ export const PanelHeader: React.FC<PanelHeaderProps> = memo(
     const resolvedCloseLabel =
       closeLabel ?? t("i18n-next96.uiPrimitives.panelHeader.close");
 
-    const inner = (
-      <>
+    return (
+      <div
+        className={joinClassNames(
+          "nt-panel-header",
+          divider && "nt-panel-header--divided",
+          "panel-header",
+          className
+        )}
+        style={style}
+      >
         {icon && (
           <span className="nt-panel-header__icon panel-header-icon">
             {icon}
@@ -180,27 +126,6 @@ export const PanelHeader: React.FC<PanelHeaderProps> = memo(
             )}
           </div>
         )}
-      </>
-    );
-
-    if (sx !== undefined || hasEmotionClassName(className)) {
-      return (
-        <MuiPanelHeaderRoot divider={divider} className={className} sx={sx}>
-          {inner}
-        </MuiPanelHeaderRoot>
-      );
-    }
-
-    return (
-      <div
-        className={joinClassNames(
-          "nt-panel-header",
-          divider && "nt-panel-header--divided",
-          "panel-header",
-          className
-        )}
-      >
-        {inner}
       </div>
     );
   }

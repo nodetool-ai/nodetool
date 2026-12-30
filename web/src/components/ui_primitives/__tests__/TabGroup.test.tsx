@@ -116,7 +116,7 @@ describe("TabGroup", () => {
     const tabsRoot = selected.closest(".nt-tabs") as HTMLElement | null;
     expect(tabsRoot).not.toBeNull();
     expect(tabsRoot!.style.getPropertyValue("--nt-tab-accent")).toBe(
-      "var(--palette-c_link, var(--nt-color-primary))"
+      "var(--nt-color-primary)"
     );
     expect(selected).toHaveClass("nt-tab");
     expect(selected).toHaveAttribute("data-active");

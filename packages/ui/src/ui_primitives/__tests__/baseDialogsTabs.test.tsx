@@ -12,7 +12,6 @@ import {
   OVERLAY_STACK_BASE_Z_INDEX,
   OverlayStackProvider,
   PortalContainerProvider,
-  ThemeNodetool,
   ThemeRoot,
   useOverlayRegistration,
   useOverlayStack
@@ -67,7 +66,7 @@ describe("Wave 6A Base UI Dialog, ConfirmDialog, TabGroup, Collapsible, ScrollAr
       const onConfirm = vi.fn();
 
       render(
-        <ThemeRoot theme={ThemeNodetool}>
+        <ThemeRoot>
           <Dialog
             ref={ref}
             open
@@ -111,7 +110,7 @@ describe("Wave 6A Base UI Dialog, ConfirmDialog, TabGroup, Collapsible, ScrollAr
 
     it("does not render when closed and prefers content prop over children", () => {
       const { rerender } = render(
-        <ThemeRoot theme={ThemeNodetool}>
+        <ThemeRoot>
           <Dialog open={false} onClose={vi.fn()} title="Hidden">
             <div>Hidden body</div>
           </Dialog>
@@ -120,7 +119,7 @@ describe("Wave 6A Base UI Dialog, ConfirmDialog, TabGroup, Collapsible, ScrollAr
       expect(screen.queryByRole("dialog")).toBeNull();
 
       rerender(
-        <ThemeRoot theme={ThemeNodetool}>
+        <ThemeRoot>
           <Dialog
             open
             onClose={vi.fn()}
@@ -137,7 +136,7 @@ describe("Wave 6A Base UI Dialog, ConfirmDialog, TabGroup, Collapsible, ScrollAr
 
     it("supports fullscreen variant and hideBackdrop", () => {
       render(
-        <ThemeRoot theme={ThemeNodetool}>
+        <ThemeRoot>
           <Dialog open onClose={vi.fn()} title="Viewer" variant="fullscreen" hideBackdrop>
             <div>Media</div>
           </Dialog>
@@ -153,7 +152,7 @@ describe("Wave 6A Base UI Dialog, ConfirmDialog, TabGroup, Collapsible, ScrollAr
       document.body.appendChild(host);
       try {
         render(
-          <ThemeRoot theme={ThemeNodetool} portalContainer={host}>
+          <ThemeRoot portalContainer={host}>
             <Dialog open container={undefined} onClose={vi.fn()} title="Portaled">
               <span>Inside custom host</span>
             </Dialog>
@@ -182,7 +181,7 @@ describe("Wave 6A Base UI Dialog, ConfirmDialog, TabGroup, Collapsible, ScrollAr
       }
 
       render(
-        <ThemeRoot theme={ThemeNodetool}>
+        <ThemeRoot>
           <LazyPortalHarness />
         </ThemeRoot>
       );
@@ -229,7 +228,7 @@ describe("Wave 6A Base UI Dialog, ConfirmDialog, TabGroup, Collapsible, ScrollAr
 
       try {
         render(
-          <ThemeRoot theme={ThemeNodetool}>
+          <ThemeRoot>
             <NestedOverlayFocusHarness />
           </ThemeRoot>
         );
@@ -288,7 +287,7 @@ describe("Wave 6A Base UI Dialog, ConfirmDialog, TabGroup, Collapsible, ScrollAr
 
       render(
         <OverlayStackProvider>
-          <ThemeRoot theme={ThemeNodetool}>
+          <ThemeRoot>
             <SiblingOverlayHarness />
           </ThemeRoot>
         </OverlayStackProvider>
@@ -307,19 +306,20 @@ describe("Wave 6A Base UI Dialog, ConfirmDialog, TabGroup, Collapsible, ScrollAr
       expect(onDialogClose).toHaveBeenCalledTimes(1);
     });
 
-    it("respects disableEscapeKeyDown and supports sx compatibility on root and paper", () => {
+    it("respects disableEscapeKeyDown and forwards className, paperClassName, and slotProps", () => {
       const onClose = vi.fn();
       render(
-        <ThemeRoot theme={ThemeNodetool}>
+        <ThemeRoot>
           <Dialog
             open
             onClose={onClose}
             title="Locked"
             disableEscapeKeyDown
-            sx={{ opacity: 0.95 }}
+            className="locked-dialog-root"
+            paperClassName="locked-dialog-paper"
             slotProps={{
-              root: { "data-testid": "sx-dialog-root" } as Record<string, unknown>,
-              paper: { sx: { padding: 1 } }
+              root: { "data-testid": "locked-dialog-root" } as Record<string, unknown>,
+              paper: { className: "slot-paper" }
             }}
           >
             <div>Locked body</div>
@@ -329,8 +329,9 @@ describe("Wave 6A Base UI Dialog, ConfirmDialog, TabGroup, Collapsible, ScrollAr
 
       fireEvent.keyDown(document, { key: "Escape" });
       expect(onClose).not.toHaveBeenCalled();
-      expect(screen.getByTestId("sx-dialog-root").className).toContain("MuiBox-root");
-      expect(screen.getByRole("dialog").className).toContain("MuiBox-root");
+      expect(screen.getByTestId("locked-dialog-root").className).toContain("locked-dialog-root");
+      expect(screen.getByRole("dialog").className).toContain("locked-dialog-paper");
+      expect(screen.getByRole("dialog").className).toContain("slot-paper");
     });
   });
 
@@ -341,7 +342,7 @@ describe("Wave 6A Base UI Dialog, ConfirmDialog, TabGroup, Collapsible, ScrollAr
       const notify = vi.fn();
 
       const { rerender } = render(
-        <ThemeRoot theme={ThemeNodetool}>
+        <ThemeRoot>
           <ConfirmDialog
             open
             onClose={onClose}
@@ -375,7 +376,7 @@ describe("Wave 6A Base UI Dialog, ConfirmDialog, TabGroup, Collapsible, ScrollAr
       onConfirm.mockClear();
       onClose.mockClear();
       rerender(
-        <ThemeRoot theme={ThemeNodetool}>
+        <ThemeRoot>
           <ConfirmDialog
             open
             onClose={onClose}
@@ -611,7 +612,7 @@ describe("Wave 6A Base UI Dialog, ConfirmDialog, TabGroup, Collapsible, ScrollAr
       const onScroll = vi.fn();
 
       render(
-        <ThemeRoot theme={ThemeNodetool}>
+        <ThemeRoot>
           <ScrollArea
             ref={ref}
             direction="both"
@@ -648,20 +649,22 @@ describe("Wave 6A Base UI Dialog, ConfirmDialog, TabGroup, Collapsible, ScrollAr
       expect(onScroll).toHaveBeenCalledTimes(1);
     });
 
-    it("supports orientation alias and sx compatibility", () => {
+    it("supports orientation alias and className/style forwarding", () => {
       render(
-        <ThemeRoot theme={ThemeNodetool}>
+        <ThemeRoot>
           <ScrollArea
             orientation="horizontal"
-            sx={{ flex: 1, minHeight: 0 }}
-            data-testid="scroll-sx"
+            className="custom-scroll"
+            style={{ flex: 1, minHeight: 0 }}
+            data-testid="scroll-horiz"
           >
             <div>Wide content</div>
           </ScrollArea>
         </ThemeRoot>
       );
-      const root = screen.getByTestId("scroll-sx");
-      expect(root.className).toContain("MuiBox-root");
+      const root = screen.getByTestId("scroll-horiz");
+      expect(root.className).toContain("nt-scroll-area");
+      expect(root.className).toContain("custom-scroll");
       expect(root.querySelector(".nt-scroll-area__viewport--horizontal")).not.toBeNull();
     });
   });

@@ -8,9 +8,8 @@
  * removes it. A pointer drag previews locally and commits once on release.
  */
 
-import { forwardRef, useCallback, useEffect, useId, useRef, useState, type ChangeEvent, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
+import { forwardRef, useCallback, useEffect, useId, useRef, useState, type ChangeEvent, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
-import type { SxProps, Theme } from "@mui/material/styles";
 
 import { EditorButton } from "../editor_ui/index.js";
 import { joinClassNames } from "./Box.js";
@@ -20,7 +19,6 @@ import { FlexRow } from "./FlexRow.js";
 import { InspectorValueInput } from "./InspectorValueInput.js";
 import { clampNumber, draggedCoordinate, evaluateGradientStops, insertKey, insertionTime, removeKey, roundKeyNumber, snapToStep, updateKey, type GradientStop } from "./keyframeEditing.js";
 import { SPACING } from "./spacing.js";
-import { sxEntries } from "./tokens.js";
 
 export type { GradientStop } from "./keyframeEditing.js";
 
@@ -36,7 +34,8 @@ export interface GradientEditorProps {
   /** Most stops the list may hold. Defaults to 8, the particle gradient bound. */
   maxStops?: number;
   disabled?: boolean;
-  sx?: SxProps<Theme>;
+  className?: string;
+  style?: CSSProperties;
 }
 
 /** Position moved by one arrow-key press. Shift moves ten times as far. */
@@ -55,7 +54,8 @@ export const GradientEditor = forwardRef<HTMLDivElement, GradientEditorProps>(fu
   minStops = 1,
   maxStops = 8,
   disabled = false,
-  sx
+  className,
+  style
 }, ref) {
   const { t } = useTranslation();
   const hintId = useId();
@@ -217,16 +217,8 @@ export const GradientEditor = forwardRef<HTMLDivElement, GradientEditorProps>(fu
       role="group"
       aria-label={label}
       gap={SPACING.xs}
-      className={
-        sx === undefined
-          ? joinClassNames("nt-gradient-editor", disabled && "nt-gradient-editor--disabled")
-          : undefined
-      }
-      sx={
-        sx !== undefined
-          ? [{ width: "100%", minWidth: 0, opacity: disabled ? 0.5 : 1 }, ...sxEntries(sx)]
-          : undefined
-      }
+      className={joinClassNames("nt-gradient-editor", disabled && "nt-gradient-editor--disabled", className)}
+      style={style}
     >
       <div className="nt-gradient-editor__frame">
         <div

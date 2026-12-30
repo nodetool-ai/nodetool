@@ -2,7 +2,6 @@
 import { createRef } from "react";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import { ThemeNodetool, ThemeRoot } from "../../index.js";
 import { Box } from "../Box.js";
 import { FlexRow } from "../FlexRow.js";
 import { FlexColumn } from "../FlexColumn.js";
@@ -57,32 +56,6 @@ describe("Wave 2.5 stateless layout and text primitives", () => {
       expect(el.tagName).toBe("SECTION");
       expect(el.classList.contains("nt-box")).toBe(true);
       expectNoMuiClass(el);
-    });
-
-    it("delegates to MUI Box fallback when sx, system props, or Emotion css-* className is passed", () => {
-      render(
-        <ThemeRoot theme={ThemeNodetool}>
-          <Box data-testid="box-sx" sx={{ padding: 2 }}>
-            With sx
-          </Box>
-          <Box data-testid="box-sys" p={2} bgcolor="background.paper">
-            With system prop
-          </Box>
-          <Box data-testid="box-emo" className="panel css-1abc2de">
-            With emotion class
-          </Box>
-        </ThemeRoot>
-      );
-
-      for (const id of ["box-sx", "box-sys", "box-emo"]) {
-        const el = screen.getByTestId(id);
-        expect(el.className).toContain("MuiBox-root");
-        expect(el.classList.contains("nt-box")).toBe(false);
-      }
-      // System props must not leak as raw HTML attributes.
-      const sysEl = screen.getByTestId("box-sys");
-      expect(sysEl.getAttribute("p")).toBeNull();
-      expect(sysEl.getAttribute("bgcolor")).toBeNull();
     });
   });
 
@@ -149,35 +122,6 @@ describe("Wave 2.5 stateless layout and text primitives", () => {
       expect(el.style.getPropertyValue("--nt-flex-pad")).toBe("6px 12px");
       expectNoMuiClass(el);
     });
-
-    it("delegates FlexRow and FlexColumn to MUI fallback for sx, callback sx, Emotion css-*, and system props", () => {
-      render(
-        <ThemeRoot theme={ThemeNodetool}>
-          <FlexRow data-testid="row-sx" gap={1} sx={{ opacity: 0.8 }}>
-            Row
-          </FlexRow>
-          <FlexColumn
-            data-testid="col-fn-sx"
-            gap={2}
-            sx={(theme) => ({ marginTop: theme.spacing(1) })}
-          >
-            Col
-          </FlexColumn>
-          <FlexRow data-testid="row-emo" className="css-9z8y7x">
-            Emotion row
-          </FlexRow>
-          <FlexColumn data-testid="col-sys" mt={1}>
-            System prop col
-          </FlexColumn>
-        </ThemeRoot>
-      );
-
-      for (const id of ["row-sx", "col-fn-sx", "row-emo", "col-sys"]) {
-        const el = screen.getByTestId(id);
-        expect(el.className).toContain("MuiBox-root");
-        expect(el.className).not.toContain("nt-flex-");
-      }
-    });
   });
 
   describe("Stack", () => {
@@ -215,22 +159,6 @@ describe("Wave 2.5 stateless layout and text primitives", () => {
       expect(wrappers[0].classList.contains("nt-stack-divider--my-xs")).toBe(true);
       expectNoMuiClass(wrappers[0]);
       expect(wrappers[0].querySelector("hr.nt-divider")).not.toBeNull();
-    });
-
-    it("delegates Stack to MUI fallback when sx or Emotion className is passed", () => {
-      render(
-        <ThemeRoot theme={ThemeNodetool}>
-          <Stack data-testid="stack-sx" spacing={1} sx={{ opacity: 0.7 }}>
-            <span>One</span>
-          </Stack>
-          <Stack data-testid="stack-emo" className="css-stack1">
-            <span>Two</span>
-          </Stack>
-        </ThemeRoot>
-      );
-
-      expect(screen.getByTestId("stack-sx").className).toContain("MuiBox-root");
-      expect(screen.getByTestId("stack-emo").className).toContain("MuiBox-root");
     });
   });
 
@@ -290,26 +218,16 @@ describe("Wave 2.5 stateless layout and text primitives", () => {
       expect(regBig.classList.contains("nt-text--weight-600")).toBe(false);
     });
 
-    it("delegates Text to MUI Typography fallback for sx, dotted palette colors, and Emotion classes", () => {
+    it("maps dotted semantic palette color names without MUI", () => {
       render(
-        <ThemeRoot theme={ThemeNodetool}>
-          <Text data-testid="text-sx" sx={{ margin: 1 }}>
-            With sx
-          </Text>
-          <Text data-testid="text-palette" color="text.secondary">
-            Dotted color
-          </Text>
-          <Text data-testid="text-emo" className="css-text123">
-            Emotion text
-          </Text>
-        </ThemeRoot>
+        <Text data-testid="text-palette" color="text.secondary">
+          Dotted color
+        </Text>
       );
-
-      for (const id of ["text-sx", "text-palette", "text-emo"]) {
-        const el = screen.getByTestId(id);
-        expect(el.className).toContain("MuiTypography-root");
-        expect(el.classList.contains("nt-text")).toBe(false);
-      }
+      const el = screen.getByTestId("text-palette");
+      expect(el.classList.contains("nt-text")).toBe(true);
+      expect(el.classList.contains("nt-text--color-secondary")).toBe(true);
+      expectNoMuiClass(el);
     });
   });
 
@@ -341,22 +259,6 @@ describe("Wave 2.5 stateless layout and text primitives", () => {
       expect(err.classList.contains("nt-label--disabled")).toBe(true);
       expect(err.classList.contains("nt-label--error")).toBe(true);
       expectNoMuiClass(err);
-    });
-
-    it("delegates Label to MUI Typography fallback when sx or Emotion className is passed", () => {
-      render(
-        <ThemeRoot theme={ThemeNodetool}>
-          <Label data-testid="label-sx" sx={{ mb: 0 }}>
-            Custom
-          </Label>
-          <Label data-testid="label-emo" className="css-lbl1">
-            Emo
-          </Label>
-        </ThemeRoot>
-      );
-
-      expect(screen.getByTestId("label-sx").className).toContain("MuiTypography-root");
-      expect(screen.getByTestId("label-emo").className).toContain("MuiTypography-root");
     });
   });
 
@@ -394,26 +296,6 @@ describe("Wave 2.5 stateless layout and text primitives", () => {
       expect(mod.classList.contains("nt-text--color-muted")).toBe(true);
       expect(mod.classList.contains("nt-text--truncate")).toBe(true);
       expectNoMuiClass(mod);
-    });
-
-    it("delegates Caption to MUI Typography fallback when sx, dotted palette color, or Emotion className is passed", () => {
-      render(
-        <ThemeRoot theme={ThemeNodetool}>
-          <Caption data-testid="cap-sx" sx={{ pl: 1 }}>
-            With sx
-          </Caption>
-          <Caption data-testid="cap-dotted" color="text.secondary">
-            Dotted
-          </Caption>
-          <Caption data-testid="cap-emo" className="css-cap99">
-            Emo
-          </Caption>
-        </ThemeRoot>
-      );
-
-      for (const id of ["cap-sx", "cap-dotted", "cap-emo"]) {
-        expect(screen.getByTestId(id).className).toContain("MuiTypography-root");
-      }
     });
   });
 
@@ -462,20 +344,13 @@ describe("Wave 2.5 stateless layout and text primitives", () => {
       expectNoMuiClass(inset);
     });
 
-    it("delegates Divider to MUI fallback when sx, children, or Emotion className is passed", () => {
-      render(
-        <ThemeRoot theme={ThemeNodetool}>
-          <Divider data-testid="div-sx" sx={{ opacity: 0.5 }} />
-          <Divider data-testid="div-children">OR</Divider>
-          <Divider data-testid="div-emo" className="css-div1" />
-        </ThemeRoot>
-      );
-
-      for (const id of ["div-sx", "div-children", "div-emo"]) {
-        const el = screen.getByTestId(id);
-        expect(el.className).toContain("MuiDivider-root");
-        expect(el.classList.contains("nt-divider")).toBe(false);
-      }
+    it("renders Divider with centered children using pure semantic markup", () => {
+      render(<Divider data-testid="div-children">OR</Divider>);
+      const el = screen.getByTestId("div-children");
+      expect(el.classList.contains("nt-divider")).toBe(true);
+      expect(el.classList.contains("nt-divider--with-children")).toBe(true);
+      expect(el.textContent).toBe("OR");
+      expectNoMuiClass(el);
     });
   });
 });

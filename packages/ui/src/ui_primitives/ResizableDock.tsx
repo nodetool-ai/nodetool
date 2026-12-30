@@ -8,6 +8,7 @@
 import { useCallback, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 
+import { cn } from "../editor_ui/editorUtils.js";
 import { FlexColumn } from "./FlexColumn.js";
 import { FlexRow } from "./FlexRow.js";
 import { ResizeHandle } from "./ResizeHandle.js";
@@ -96,7 +97,10 @@ export const ResizableDock = ({
 
   if (!enabled) {
     return (
-      <FlexColumn className={className} fullHeight sx={{ minHeight: 0 }}>
+      <FlexColumn
+        className={cn("nt-resizable-dock--disabled", className)}
+        fullHeight
+      >
         {children}
       </FlexColumn>
     );
@@ -104,20 +108,14 @@ export const ResizableDock = ({
 
   return (
     <FlexRow
-      className={className}
+      className={cn(
+        "nt-resizable-dock",
+        `nt-resizable-dock--side-${side}`,
+        className
+      )}
       fullHeight
       data-testid="assistant-side-dock"
-      sx={(theme) => ({
-        // A left dock puts its handle on the right edge, and vice versa.
-        flexDirection: side === "right" ? "row" : "row-reverse",
-        width,
-        minHeight: 0,
-        flexShrink: 0,
-        backgroundColor: theme.vars.palette.background.paper,
-        [side === "right" ? "borderLeft" : "borderRight"]:
-          `1px solid ${theme.vars.palette.divider}`,
-        overflow: "hidden"
-      })}
+      style={{ width }}
     >
       <ResizeHandle
         orientation="vertical"
@@ -131,10 +129,7 @@ export const ResizableDock = ({
         invertExtremes
         ariaLabel={resolvedAriaLabel}
       />
-      <FlexColumn
-        fullHeight
-        sx={{ flex: 1, minWidth: 0, minHeight: 0, overflow: "hidden" }}
-      >
+      <FlexColumn className="nt-resizable-dock__content" fullHeight>
         {children}
       </FlexColumn>
     </FlexRow>

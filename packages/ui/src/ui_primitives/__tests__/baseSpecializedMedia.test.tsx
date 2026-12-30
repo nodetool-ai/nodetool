@@ -31,7 +31,6 @@ import {
   ResizeHandle,
   ResponsiveImage,
   ScrollArea,
-  ThemeNodetool,
   ThemeRoot,
   VideoPlayer,
   asResolvedMediaUrl,
@@ -68,7 +67,7 @@ function hasAnyEmotionClass(root: Element): boolean {
 describe("Wave 6B Part 4 specialized, media, dock, and editor primitives", () => {
   it("renders fast-path specialized & media primitives without Emotion css-* classes", () => {
     const { container } = render(
-      <ThemeRoot theme={ThemeNodetool}>
+      <ThemeRoot>
         <AudioPlayback src={mustMediaUrl("https://example.com/a.mp3")} label="Clip audio" />
         <BatchedColorInput value="#ff0000" onChange={vi.fn()} ariaLabel="Tint color" />
         <CheckerDropzone message="Drop image" />
@@ -149,7 +148,7 @@ describe("Wave 6B Part 4 specialized, media, dock, and editor primitives", () =>
     };
 
     const { container } = render(
-      <ThemeRoot theme={ThemeNodetool}>
+      <ThemeRoot>
         <EditorUiProvider scope="inspector">
           <ScopeProbe />
         </EditorUiProvider>
@@ -188,30 +187,31 @@ describe("Wave 6B Part 4 specialized, media, dock, and editor primitives", () =>
     expect(container.querySelector(".nt-preset-picker__grid")).not.toBeNull();
   });
 
-  it("omits base .nt-* classes on MUI sx fallback paths so @layer nt.components never overrides caller sx", () => {
+  it("preserves base .nt-* classes alongside caller className and style overrides", () => {
     const { container } = render(
-      <ThemeRoot theme={ThemeNodetool}>
-        <AudioPlayback src={mustMediaUrl("https://example.com/a.mp3")} sx={{ width: 200 }} />
-        <ColorSwatch color="#ff0000" sx={{ width: 40 }} />
-        <DropZone data-testid="dz-sx" sx={{ padding: 2 }}>
+      <ThemeRoot>
+        <AudioPlayback src={mustMediaUrl("https://example.com/a.mp3")} className="custom-audio" />
+        <ColorSwatch color="#ff0000" className="custom-swatch" />
+        <DropZone data-testid="dz-custom" className="custom-dz">
           <span>x</span>
         </DropZone>
-        <FloatingToolbar data-testid="ft-sx" sx={{ gap: 2 }}>
+        <FloatingToolbar data-testid="ft-custom" className="custom-ft">
           <button type="button">A</button>
         </FloatingToolbar>
-        <LabeledToggle isOpen={false} onToggle={vi.fn()} label="Sx" sx={{ opacity: 0.8 }} />
-        <ResizeHandle orientation="vertical" value={200} min={100} max={400} onResize={vi.fn()} ariaLabel="Resize sx" sx={{ top: 8 }} />
-        <ResponsiveImage data-testid="ri-sx" src={mustMediaUrl("https://example.com/img.png")} alt="Sx img" sx={{ width: 120 }} />
+        <LabeledToggle isOpen={false} onToggle={vi.fn()} label="Custom" className="custom-toggle" />
+        <ResizeHandle orientation="vertical" value={200} min={100} max={400} onResize={vi.fn()} ariaLabel="Resize custom" className="custom-handle" />
+        <ResponsiveImage data-testid="ri-custom" src={mustMediaUrl("https://example.com/img.png")} alt="Custom img" className="custom-img" />
       </ThemeRoot>
     );
 
-    expect(container.querySelector(".nt-audio-playback")).toBeNull();
-    expect(container.querySelector(".nt-color-swatch")).toBeNull();
-    expect(screen.getByTestId("dz-sx").classList.contains("nt-drop-zone")).toBe(false);
-    expect(screen.getByTestId("ft-sx").classList.contains("nt-floating-toolbar")).toBe(false);
-    expect(container.querySelector(".nt-labeled-toggle")).toBeNull();
-    expect(screen.getByRole("separator", { name: "Resize sx" }).classList.contains("nt-resize-handle")).toBe(false);
-    expect(screen.getByTestId("ri-sx").classList.contains("nt-responsive-image")).toBe(false);
+    expect(hasAnyEmotionClass(container)).toBe(false);
+    expect(container.querySelector(".nt-audio-playback.custom-audio")).not.toBeNull();
+    expect(container.querySelector(".nt-color-swatch.custom-swatch")).not.toBeNull();
+    expect(screen.getByTestId("dz-custom").classList.contains("nt-drop-zone")).toBe(true);
+    expect(screen.getByTestId("ft-custom").classList.contains("nt-floating-toolbar")).toBe(true);
+    expect(container.querySelector(".nt-labeled-toggle.custom-toggle")).not.toBeNull();
+    expect(screen.getByRole("separator", { name: "Resize custom" }).classList.contains("nt-resize-handle")).toBe(true);
+    expect(screen.getByTestId("ri-custom").classList.contains("nt-responsive-image")).toBe(true);
   });
 
   it("renders MediaOptionMenu with semantic .nt-menu-subheader and MediaAspectRatioMenu with .nt-aspect-menu", () => {
@@ -222,7 +222,7 @@ describe("Wave 6B Part 4 specialized, media, dock, and editor primitives", () =>
 
     try {
       const { unmount } = render(
-        <ThemeRoot theme={ThemeNodetool}>
+        <ThemeRoot>
           <MediaOptionMenu
             open
             anchorEl={anchor}
@@ -248,7 +248,7 @@ describe("Wave 6B Part 4 specialized, media, dock, and editor primitives", () =>
       unmount();
 
       render(
-        <ThemeRoot theme={ThemeNodetool}>
+        <ThemeRoot>
           <MediaAspectRatioMenu
             open
             anchorEl={anchor}
@@ -275,7 +275,7 @@ describe("Wave 6B Part 4 specialized, media, dock, and editor primitives", () =>
 
     try {
       render(
-        <ThemeRoot theme={ThemeNodetool} portalContainer={customHost}>
+        <ThemeRoot portalContainer={customHost}>
           <MobileBottomSheet
             open
             onClose={onClose}

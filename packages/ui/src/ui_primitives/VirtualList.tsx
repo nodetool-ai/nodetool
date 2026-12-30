@@ -14,7 +14,6 @@ import React, {
   useMemo,
   useRef
 } from "react";
-import type { SxProps, Theme } from "@mui/material/styles";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { joinClassNames } from "./Box.js";
 import { ScrollArea } from "./ScrollArea.js";
@@ -57,7 +56,6 @@ export interface VirtualListProps<T> {
   /** Scroll axes the container handles. */
   direction?: "vertical" | "both";
   onScroll?: React.UIEventHandler<HTMLDivElement>;
-  sx?: SxProps<Theme>;
   className?: string;
   style?: React.CSSProperties;
 }
@@ -76,7 +74,6 @@ function VirtualListInner<T>(
     role = "list",
     direction = "vertical",
     onScroll,
-    sx,
     className,
     style
   }: VirtualListProps<T>,
@@ -130,7 +127,6 @@ function VirtualListInner<T>(
       className={joinClassNames("nt-virtual-list", className)}
       style={style}
       onScroll={onScroll}
-      sx={sx}
     >
       <div
         role={role}

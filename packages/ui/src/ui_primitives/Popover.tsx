@@ -19,11 +19,7 @@ import React, {
   type CSSProperties
 } from "react";
 import { Popover as BasePopover } from "@base-ui/react/popover";
-import { Box as MuiBox } from "@mui/material";
-import type { PopoverProps as MuiPopoverProps } from "@mui/material/Popover";
-import type { SxProps, Theme } from "@mui/material/styles";
-import { hasEmotionClassName, joinClassNames } from "./Box.js";
-import { BORDER_RADIUS, SHADOW, sxEntries } from "./tokens.js";
+import { joinClassNames } from "./Box.js";
 import { useOverlayRegistration } from "../OverlayStack.js";
 import { usePortalContainerTarget } from "../PortalContainerContext.js";
 import { OverlayLayerProvider, useOverlayLayer } from "./OverlayLayer.js";
@@ -36,19 +32,114 @@ export type PopoverPlacement =
   | "top-right"
   | "top-center";
 
-export interface PopoverProps extends MuiPopoverProps {
+export interface PopoverOrigin {
+  vertical: "top" | "center" | "bottom" | number;
+  horizontal: "left" | "center" | "right" | number;
+}
+
+export interface PopoverPosition {
+  top: number;
+  left: number;
+}
+
+export type PopoverReference = "anchorEl" | "anchorPosition" | "none";
+
+export type PopoverAnchorEl =
+  | Element
+  | VirtualPointAnchor
+  | (() => Element | VirtualPointAnchor | null)
+  | null;
+
+export interface PopoverSlotObject extends Record<string, unknown> {
+  className?: string;
+  style?: CSSProperties;
+  onKeyDown?: (event: React.KeyboardEvent<HTMLDivElement>) => void;
+  onExited?: (node: HTMLElement) => void;
+}
+
+export interface PopoverSlotProps {
+  root?: PopoverSlotObject;
+  paper?: PopoverSlotObject;
+  backdrop?: PopoverSlotObject;
+  transition?: PopoverSlotObject;
+}
+
+export type PopoverCloseEvent =
+  | React.SyntheticEvent
+  | Event
+  | Record<string, unknown>;
+
+export interface PopoverProps
+  extends Omit<React.HTMLAttributes<HTMLDivElement>, "onClose"> {
+  /** Whether the popover is open */
+  open: boolean;
+  /** Element or virtual element used to anchor the popover */
+  anchorEl?: PopoverAnchorEl;
+  /** Explicit screen coordinates when `anchorReference="anchorPosition"` */
+  anchorPosition?: PopoverPosition;
+  /** Determines which anchor prop sets the position */
+  anchorReference?: PopoverReference;
   /**
    * Simplified placement relative to anchor element. Ignored when explicit
-   * `anchorOrigin` / `transformOrigin` are provided (those win), so this stays
-   * a non-lossy superset of MUI Popover.
+   * `anchorOrigin` / `transformOrigin` are provided (those win).
    */
   placement?: PopoverPlacement;
+  /** Anchor point on the anchor element */
+  anchorOrigin?: PopoverOrigin;
+  /** Point on the popover that aligns with the anchor origin */
+  transformOrigin?: PopoverOrigin;
   /** Max width of the popover content */
   maxWidth?: number | string;
   /** Max height of the popover content */
   maxHeight?: number | string;
-  /** Additional sx for the paper element */
-  paperSx?: SxProps<Theme>;
+  /** Additional className applied to the popover surface (`BasePopover.Popup`) */
+  paperClassName?: string;
+  /** Inline style overrides applied to the popover surface */
+  paperStyle?: CSSProperties;
+  /** Callback fired when the popover requests to be closed */
+  onClose?: (
+    event: PopoverCloseEvent,
+    reason: "backdropClick" | "escapeKeyDown"
+  ) => void;
+  /** Portal container target */
+  container?:
+    | HTMLElement
+    | React.RefObject<HTMLElement | null>
+    | (() => HTMLElement | null)
+    | null;
+  /** Render inline instead of in a portal */
+  disablePortal?: boolean;
+  /** Disable auto focus on open */
+  disableAutoFocus?: boolean;
+  /** Disable closing when Escape is pressed */
+  disableEscapeKeyDown?: boolean;
+  /** Disable restoring focus on close */
+  disableRestoreFocus?: boolean;
+  /** Retained for prop compatibility */
+  disableEnforceFocus?: boolean;
+  /** Retained for prop compatibility */
+  disableScrollLock?: boolean;
+  /** Hide the dismissal backdrop */
+  hideBackdrop?: boolean;
+  /** Keep the popover mounted in the DOM when closed */
+  keepMounted?: boolean;
+  /** Minimum margin from viewport edges in px */
+  marginThreshold?: number | null;
+  /** Retained for prop compatibility */
+  elevation?: number;
+  /** Retained for prop compatibility */
+  transitionDuration?:
+    | number
+    | "auto"
+    | { appear?: number; enter?: number; exit?: number };
+  /** Retained for prop compatibility */
+  action?: React.Ref<{ updatePosition: () => void }>;
+  /** Slot props for root, paper, backdrop, and transition */
+  slotProps?: PopoverSlotProps;
+  /** Legacy alias for `slotProps.paper` */
+  PaperProps?: PopoverSlotObject;
+  /** Legacy alias for `slotProps.backdrop` */
+  BackdropProps?: PopoverSlotObject;
 }
 
 export type BaseOverlaySide = "top" | "bottom" | "left" | "right";
@@ -106,8 +197,8 @@ function mapVerticalAlign(
 
 export function resolveOverlaySideAlign(
   placement: PopoverPlacement | undefined,
-  anchorOrigin?: MuiPopoverProps["anchorOrigin"],
-  transformOrigin?: MuiPopoverProps["transformOrigin"],
+  anchorOrigin?: PopoverOrigin,
+  transformOrigin?: PopoverOrigin,
   isPointAnchor = false
 ): { side: BaseOverlaySide; align: BaseOverlayAlign } {
   if (anchorOrigin || transformOrigin) {
@@ -187,7 +278,7 @@ export function resolveOverlaySideAlign(
 }
 
 export function resolveAnchorElement(
-  anchorEl: MuiPopoverProps["anchorEl"]
+  anchorEl: PopoverAnchorEl | undefined
 ): Element | VirtualPointAnchor | null {
   if (!anchorEl) {
     return null;
@@ -243,44 +334,14 @@ export function useResolvedOverlayPortalContainer(
   return typeof document !== "undefined" ? document.body : undefined;
 }
 
-export const MENU_PAPER_FALLBACK_SX: SxProps<Theme> = (theme) => {
-  const varsPalette = (
-    theme as Theme & {
-      vars?: { palette?: Theme["palette"] & { Paper?: { overlay?: string } } };
-    }
-  )?.vars?.palette;
-  const palette = varsPalette ?? theme?.palette;
-  return {
-    backgroundColor:
-      varsPalette?.Paper?.overlay ?? "var(--nt-color-surface-overlay)",
-    backgroundImage: "none",
-    border: `1px solid ${palette?.divider ?? "var(--nt-color-divider)"}`,
-    borderRadius: BORDER_RADIUS.lg,
-    boxShadow: theme?.palette ? SHADOW(theme).lg : "var(--nt-shadow-lg)",
-    color: palette?.text?.primary ?? "var(--nt-color-text)",
-    outline: "none",
-    "&:focus, &:focus-visible": {
-      outline: "none"
-    }
-  };
-};
-
-interface GenericSlotObject extends Record<string, unknown> {
-  className?: string;
-  style?: CSSProperties;
-  sx?: SxProps<Theme>;
-  onKeyDown?: (event: React.KeyboardEvent<HTMLDivElement>) => void;
-  onExited?: (node: HTMLElement) => void;
-}
-
-function asSlotObject(slot: unknown): GenericSlotObject | undefined {
+function asSlotObject(slot: unknown): PopoverSlotObject | undefined {
   return typeof slot === "object" && slot !== null
-    ? (slot as GenericSlotObject)
+    ? (slot as PopoverSlotObject)
     : undefined;
 }
 
 function omitSlotStyleKeys(
-  slot: GenericSlotObject | undefined
+  slot: PopoverSlotObject | undefined
 ): Record<string, unknown> {
   if (!slot) {
     return {};
@@ -288,7 +349,6 @@ function omitSlotStyleKeys(
   const {
     className: _c,
     style: _s,
-    sx: _sx,
     onKeyDown: _kd,
     elevation: _e,
     square: _sq,
@@ -309,7 +369,8 @@ const PopoverInternal: React.FC<PopoverProps> = ({
   placement = "bottom-left",
   maxWidth,
   maxHeight,
-  paperSx,
+  paperClassName,
+  paperStyle,
   slotProps,
   PaperProps,
   BackdropProps,
@@ -324,13 +385,19 @@ const PopoverInternal: React.FC<PopoverProps> = ({
   disableAutoFocus = false,
   disableEscapeKeyDown = false,
   disableRestoreFocus = false,
+  disableEnforceFocus: _disableEnforceFocus,
+  disableScrollLock: _disableScrollLock,
+  elevation: _elevation,
+  transitionDuration: _transitionDuration,
+  action: _action,
   hideBackdrop = false,
   keepMounted = false,
   marginThreshold = 8,
   className,
   style,
   id,
-  children
+  children,
+  ...rest
 }) => {
   const parentLayer = useOverlayLayer();
   const inlinePortalRef = useRef<HTMLSpanElement | null>(null);
@@ -400,7 +467,6 @@ const PopoverInternal: React.FC<PopoverProps> = ({
     asSlotObject(slotProps?.paper) ?? asSlotObject(PaperProps);
   const backdropSlotObject =
     asSlotObject(slotProps?.backdrop) ?? asSlotObject(BackdropProps);
-  const callerPaperSx = paperSlotObject?.sx;
 
   const handleOpenChange = useCallback(
     (
@@ -430,7 +496,7 @@ const PopoverInternal: React.FC<PopoverProps> = ({
         return;
       }
       if (reason === "focus-out") {
-        // Keep popover open on Tab/blur matching MUI Popover semantics;
+        // Keep popover open on Tab/blur matching Popover dismissal semantics;
         // explicit backdrop click or Escape dismisses it.
         eventDetails.cancel();
         return;
@@ -480,11 +546,6 @@ const PopoverInternal: React.FC<PopoverProps> = ({
     }
     return true;
   }, [disableRestoreFocus, resolvedElAnchor]);
-
-  const needsPaperMuiFallback =
-    paperSx !== undefined ||
-    callerPaperSx !== undefined ||
-    hasEmotionClassName(paperSlotObject?.className);
 
   const sizeStyle: CSSProperties = {
     maxWidth,
@@ -548,6 +609,7 @@ const PopoverInternal: React.FC<PopoverProps> = ({
       style={positionerStyle}
       onClick={onClick}
       onContextMenu={onContextMenu}
+      {...rest}
       {...rootRest}
     >
       <BasePopover.Popup
@@ -555,33 +617,15 @@ const PopoverInternal: React.FC<PopoverProps> = ({
         finalFocus={handleFinalFocus}
         onKeyDown={handleRootKeyDown}
         className={joinClassNames(
-          needsPaperMuiFallback
-            ? "nt-popover-popup-sx"
-            : "nt-popover-popup",
+          "nt-popover-popup",
+          paperClassName,
           paperSlotObject?.className
         )}
         style={{
           ...sizeStyle,
+          ...paperStyle,
           ...paperSlotObject?.style
         }}
-        render={
-          needsPaperMuiFallback ? (
-            <MuiBox
-              sx={
-                [
-                  ...sxEntries(MENU_PAPER_FALLBACK_SX),
-                  {
-                    maxWidth,
-                    maxHeight,
-                    overflow: maxHeight ? "auto" : undefined
-                  },
-                  ...sxEntries(callerPaperSx),
-                  ...sxEntries(paperSx)
-                ] as SxProps<Theme>
-              }
-            />
-          ) : undefined
-        }
         {...paperRest}
       >
         <OverlayLayerProvider value={zIndex}>{children}</OverlayLayerProvider>

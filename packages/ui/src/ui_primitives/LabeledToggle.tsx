@@ -6,21 +6,16 @@
  * Commonly used for collapsible sections, mode toggles, and feature toggles.
  */
 
-import React, { useCallback, useMemo, memo } from "react";
+import React, { useCallback, useMemo, memo, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
-import { Box as MuiBox } from "@mui/material";
-import { useTheme, type SxProps, type Theme } from "@mui/material/styles";
-import type { TooltipProps } from "@mui/material/Tooltip";
 import { ExpandMoreIcon } from "../icons.js";
-import { Tooltip } from "./Tooltip.js";
+import { Tooltip, type TooltipProps } from "./Tooltip.js";
 import {
   TOOLTIP_ENTER_DELAY,
   TOOLTIP_ENTER_NEXT_DELAY
 } from "../tooltipDelays.js";
 import { editorClassNames } from "../editor_ui/editorUtils.js";
-import { hasEmotionClassName, joinClassNames } from "./Box.js";
-import { MOTION, BORDER_RADIUS, sxEntries } from "./tokens.js";
-import { focusRing } from "./selectionStyles.js";
+import { joinClassNames } from "./Box.js";
 import { activateOnKey } from "./keyboardActivation.js";
 import { Text } from "./Text.js";
 
@@ -78,9 +73,9 @@ export interface LabeledToggleProps {
    */
   className?: string;
   /**
-   * Additional sx styles for the container
+   * Inline styles
    */
-  sx?: SxProps<Theme>;
+  style?: CSSProperties;
   /**
    * Whether to show tooltip
    * @default true
@@ -98,71 +93,6 @@ export interface LabeledToggleProps {
   nodrag?: boolean;
 }
 
-const LabeledToggleMuiFallback: React.FC<{
-  isOpen: boolean;
-  disabled: boolean;
-  showExpandIcon: boolean;
-  className?: string;
-  nodrag: boolean;
-  sx?: SxProps<Theme>;
-  onClick?: (event: React.MouseEvent) => void;
-  onKeyDown?: React.KeyboardEventHandler;
-  children: React.ReactNode;
-}> = ({
-  isOpen,
-  disabled,
-  showExpandIcon,
-  className,
-  nodrag,
-  sx,
-  onClick,
-  onKeyDown,
-  children
-}) => {
-  const theme = useTheme();
-  return (
-    <MuiBox
-      className={joinClassNames(
-        "labeled-toggle",
-        isOpen && "open",
-        disabled && "disabled",
-        nodrag && editorClassNames.nodrag,
-        className
-      )}
-      sx={[
-        {
-          display: "flex",
-          alignItems: "center",
-          width: "fit-content",
-          gap: 1,
-          px: 0,
-          py: 0.5,
-          lineHeight: 1.35,
-          color: isOpen
-            ? theme.vars.palette.text.primary
-            : theme.vars.palette.text.secondary,
-          cursor: disabled ? "default" : "pointer",
-          userSelect: "none",
-          opacity: disabled ? 0.5 : 1,
-          transition: MOTION.opacity,
-          borderRadius: BORDER_RADIUS.sm,
-          "&:focus-visible": focusRing(theme, 2)
-        },
-        ...sxEntries(sx)
-      ]}
-      role="button"
-      tabIndex={disabled ? -1 : 0}
-      aria-disabled={disabled || undefined}
-      aria-expanded={showExpandIcon ? isOpen : undefined}
-      aria-pressed={showExpandIcon ? undefined : isOpen}
-      onClick={onClick}
-      onKeyDown={onKeyDown}
-    >
-      {children}
-    </MuiBox>
-  );
-};
-
 const LabeledToggleInternal: React.FC<LabeledToggleProps> = ({
   isOpen,
   onToggle,
@@ -176,7 +106,7 @@ const LabeledToggleInternal: React.FC<LabeledToggleProps> = ({
   tooltipPlacement = "bottom-start",
   enterDelay = TOOLTIP_ENTER_DELAY,
   className,
-  sx,
+  style,
   showTooltip = true,
   nodrag = true
 }) => {
@@ -207,8 +137,27 @@ const LabeledToggleInternal: React.FC<LabeledToggleProps> = ({
 
   // A visual indicator only: the whole toggle is the button, so a nested
   // button here would be a second, redundant tab stop.
-  const inner = (
-    <>
+  const content = (
+    <div
+      className={joinClassNames(
+        "nt-labeled-toggle",
+        isOpen && "nt-labeled-toggle--open",
+        disabled && "nt-labeled-toggle--disabled",
+        "labeled-toggle",
+        isOpen && "open",
+        disabled && "disabled",
+        nodrag && editorClassNames.nodrag,
+        className
+      )}
+      style={style}
+      role="button"
+      tabIndex={disabled ? -1 : 0}
+      aria-disabled={disabled || undefined}
+      aria-expanded={showExpandIcon ? isOpen : undefined}
+      aria-pressed={showExpandIcon ? undefined : isOpen}
+      onClick={disabled ? undefined : handleToggle}
+      onKeyDown={disabled ? undefined : handleKeyDown}
+    >
       {showExpandIcon && (
         <span
           aria-hidden
@@ -229,45 +178,6 @@ const LabeledToggleInternal: React.FC<LabeledToggleProps> = ({
       >
         {labelText}
       </Text>
-    </>
-  );
-
-  const needsMuiFallback = sx !== undefined || hasEmotionClassName(className);
-
-  const content = needsMuiFallback ? (
-    <LabeledToggleMuiFallback
-      isOpen={isOpen}
-      disabled={disabled}
-      showExpandIcon={showExpandIcon}
-      className={className}
-      nodrag={nodrag}
-      sx={sx}
-      onClick={disabled ? undefined : handleToggle}
-      onKeyDown={disabled ? undefined : handleKeyDown}
-    >
-      {inner}
-    </LabeledToggleMuiFallback>
-  ) : (
-    <div
-      className={joinClassNames(
-        "nt-labeled-toggle",
-        isOpen && "nt-labeled-toggle--open",
-        disabled && "nt-labeled-toggle--disabled",
-        "labeled-toggle",
-        isOpen && "open",
-        disabled && "disabled",
-        nodrag && editorClassNames.nodrag,
-        className
-      )}
-      role="button"
-      tabIndex={disabled ? -1 : 0}
-      aria-disabled={disabled || undefined}
-      aria-expanded={showExpandIcon ? isOpen : undefined}
-      aria-pressed={showExpandIcon ? undefined : isOpen}
-      onClick={disabled ? undefined : handleToggle}
-      onKeyDown={disabled ? undefined : handleKeyDown}
-    >
-      {inner}
     </div>
   );
 

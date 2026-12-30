@@ -554,25 +554,36 @@ describe("editor package layers", () => {
     expect(check()).toEqual([]);
   });
 
-  it("requires a single shared UI runtime and opt-in font packages", () => {
+  it("bans @mui/* and @emotion/* in F1 while requiring opt-in font packages", () => {
     const mui = "@mui/material";
+    const emotion = "@emotion/react";
     const font = "@fontsource/inter";
     write("web/package.json", {
       name: "nodetool", nodetool: { layer: "F5" },
-      dependencies: { [mui]: "^7.3.11", [font]: "^5.2.8" }
+      dependencies: { react: "^19.0.0", [mui]: "^7.3.11", [emotion]: "^11.14.0", [font]: "^5.2.8" }
     });
     const uiViolations = () => auditEditorBoundaries(root).violations.filter((v) => v.includes("packages/ui/"));
-    workspace("ui", "F1", { dependencies: { [mui]: "^7.3.11", [font]: "^5.2.8" } });
+    workspace("ui", "F1", {
+      dependencies: { [mui]: "^7.3.11", [font]: "^5.2.8" },
+      peerDependencies: { react: "^19.0.0", [emotion]: "^11.14.0" },
+      peerDependenciesMeta: { [emotion]: { optional: true } }
+    });
     expect(uiViolations()).toEqual(expect.arrayContaining([
-      expect.stringContaining(mui), expect.stringContaining(font)
+      "packages/ui/package.json: F1 cannot depend on @mui/material",
+      "packages/ui/package.json: F1 cannot depend on @emotion/react",
+      expect.stringContaining(font)
     ]));
     workspace("ui", "F1", {
-      peerDependencies: { [mui]: "^7.3.11", [font]: "^5.2.8" },
+      peerDependencies: { react: "^19.0.0", [font]: "^5.2.8" },
       peerDependenciesMeta: { [font]: { optional: true } }
     });
     expect(uiViolations()).toEqual([]);
-    write("packages/ui/src/index.ts", 'import "@fontsource/inter/latin-400.css";');
-    expect(uiViolations()).toEqual([expect.stringContaining("optional peer " + font)]);
+    write("packages/ui/src/index.ts", 'import "@fontsource/inter/latin-400.css"; import "@mui/material"; import "@emotion/styled";');
+    expect(uiViolations()).toEqual(expect.arrayContaining([
+      expect.stringContaining("optional peer " + font),
+      "packages/ui/src/index.ts: F1 cannot import @mui/material",
+      "packages/ui/src/index.ts: F1 cannot import @emotion/styled"
+    ]));
   });
 
   it("lets a standalone host import a core but rejects UI runtimes and kit dependencies", () => {

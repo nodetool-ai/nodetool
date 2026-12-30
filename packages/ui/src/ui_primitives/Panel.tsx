@@ -7,12 +7,9 @@
  */
 
 import React, { useId } from "react";
-import { Box as MuiBox, type BoxProps } from "@mui/material";
-import { useTheme } from "@mui/material/styles";
 import {
+  type BoxProps,
   type CssVarStyle,
-  hasEmotionClassName,
-  hasMuiSystemProps,
   joinClassNames
 } from "./Box.js";
 import { Caption } from "./Caption.js";
@@ -52,43 +49,6 @@ const PADDING_VARIANTS = {
   spacious: 3
 } as const;
 
-const MuiPanelRoot: React.FC<{
-  background: NonNullable<PanelProps["background"]>;
-  bordered: boolean;
-  component?: React.ElementType;
-  className?: string;
-  sx?: BoxProps["sx"];
-  rest: Record<string, unknown>;
-  children: React.ReactNode;
-}> = ({ background, bordered, component, className, sx, rest, children }) => {
-  const theme = useTheme();
-  const backgroundColor =
-    background === "paper"
-      ? theme.vars.palette.background.paper
-      : background === "transparent"
-        ? "transparent"
-        : theme.vars.palette.background.default;
-
-  return (
-    <MuiBox
-      {...(component ? { component } : undefined)}
-      className={className}
-      sx={[
-        {
-          backgroundColor,
-          border: bordered ? `1px solid ${theme.vars.palette.divider}` : undefined,
-          borderRadius: theme.rounded.md,
-          overflow: "hidden"
-        },
-        ...(Array.isArray(sx) ? sx : sx ? [sx] : [])
-      ]}
-      {...rest}
-    >
-      {children}
-    </MuiBox>
-  );
-};
-
 /**
  * Panel - A panel component for grouping content
  */
@@ -103,7 +63,6 @@ export const Panel: React.FC<PanelProps> = ({
   collapsible = false,
   collapsed = false,
   onToggleCollapse,
-  sx,
   className,
   component,
   children,
@@ -129,7 +88,17 @@ export const Panel: React.FC<PanelProps> = ({
         }
       : undefined;
 
-  const inner = (
+  return React.createElement(
+    component ?? "div",
+    {
+      className: joinClassNames(
+        "nt-panel",
+        `nt-panel--bg-${background}`,
+        bordered && "nt-panel--bordered",
+        className
+      ),
+      ...rest
+    },
     <>
       {hasHeader && (
         <div
@@ -189,39 +158,6 @@ export const Panel: React.FC<PanelProps> = ({
         </>
       )}
     </>
-  );
-
-  if (
-    sx !== undefined ||
-    hasEmotionClassName(className) ||
-    hasMuiSystemProps(rest as Record<string, unknown>)
-  ) {
-    return (
-      <MuiPanelRoot
-        background={background}
-        bordered={bordered}
-        component={component}
-        className={className}
-        sx={sx}
-        rest={rest as Record<string, unknown>}
-      >
-        {inner}
-      </MuiPanelRoot>
-    );
-  }
-
-  return React.createElement(
-    component ?? "div",
-    {
-      className: joinClassNames(
-        "nt-panel",
-        `nt-panel--bg-${background}`,
-        bordered && "nt-panel--bordered",
-        className
-      ),
-      ...rest
-    },
-    inner
   );
 };
 

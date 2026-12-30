@@ -70,25 +70,25 @@ const CARD_AVATAR_PX = 52;
 
 /** The name reads as the card's heading until it is hovered or focused. */
 const quietNameField = {
-  // Doubled class: TextInput's own field background sits on the same
-  // selector one level down, so a single class would lose to it.
-  "& .MuiOutlinedInput-root.MuiInputBase-root": {
+  '& [data-nt-part="field"]': {
     backgroundColor: "transparent",
-    transition: MOTION.background,
-    "& .MuiOutlinedInput-notchedOutline": {
-      borderColor: "transparent",
-      transition: MOTION.border
-    },
-    "&:hover .MuiOutlinedInput-notchedOutline": { borderColor: "divider" },
-    "&.Mui-focused .MuiOutlinedInput-notchedOutline": {
-      borderColor: "primary.main"
-    }
+    transition: MOTION.background
   },
-  "& .MuiOutlinedInput-input": {
+  '& [data-nt-part="field"]::after': {
+    borderColor: "transparent",
+    transition: MOTION.border
+  },
+  '& [data-nt-part="field"]:not(.nt-text-field--disabled):hover::after': {
+    borderColor: "divider"
+  },
+  '& [data-nt-part="field"]:not(.nt-text-field--disabled):focus-within::after': {
+    borderColor: "primary.main"
+  },
+  "& .nt-text-field-input": {
     ...TYPOGRAPHY.sans.title,
     paddingLeft: SPACING.xs
   },
-  "& .MuiOutlinedInput-input.Mui-disabled": {
+  "& .nt-text-field-input:disabled": {
     WebkitTextFillColor: "inherit",
     color: "text.primary"
   }
@@ -167,6 +167,7 @@ const SpeakerCard = ({
               label={t("i18n-next62.scriptCastPanel.speakerName")}
               compact
               fullWidth
+              appearance="quiet"
               disabled={readOnly}
               sx={quietNameField}
             />

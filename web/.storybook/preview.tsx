@@ -3,7 +3,6 @@ import type { Decorator, Preview } from "@storybook/react-vite";
 import { useColorScheme } from "@mui/material/styles";
 import { GlobalStyles } from "@mui/material";
 import "../src/styles/bootstrap.css";
-import { ThemeRoot } from "@nodetool-ai/ui";
 import {
   DEFAULT_TEXT_SIZE,
   DEFAULT_THEME_CONTRAST,
@@ -12,6 +11,7 @@ import {
   type TextSize,
   type ThemeContrast
 } from "@nodetool-ai/ui/themes";
+import { ThemeRoot } from "../src/components/ui_primitives";
 import { nodetoolThemeFor } from "../src/components/themes/AppThemeRoot";
 
 /**
@@ -61,7 +61,7 @@ const StorybookThemeDecorator = ({
     [textSize, contrast]
   );
   return (
-    <ThemeRoot theme={theme}>
+    <ThemeRoot theme={theme} contrast={contrast} textSize={textSize}>
       {freezeMotion && <GlobalStyles styles={freezeMotionStyles} />}
       <ModeSync mode={mode} />
       <div style={{ padding: 16 }}>{children}</div>

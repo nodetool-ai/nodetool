@@ -3,9 +3,7 @@
  *
  * A versatile icon button that handles multiple states: loading, active, disabled.
  * Combines icon, tooltip, loading spinner, and state-based styling.
- * Renders a semantic `<button>` styled via `@layer nt.components` on the fast
- * path and falls back to MUI `IconButton` when `sx` or an Emotion `css-*`
- * className is passed.
+ * Renders a semantic `<button>` styled via `@layer nt.components`.
  *
  * @example
  * <StateIconButton
@@ -18,18 +16,14 @@
  */
 
 import React, { memo, forwardRef, useCallback } from "react";
-import { IconButton } from "@mui/material";
 import { Tooltip } from "./Tooltip.js";
 import { LoadingSpinner } from "./LoadingSpinner.js";
-import { useTheme, SxProps, Theme } from "@mui/material/styles";
 import {
   TOOLTIP_ENTER_DELAY,
   TOOLTIP_ENTER_NEXT_DELAY
 } from "../tooltipDelays.js";
 import { editorClassNames, cn } from "../editor_ui/editorUtils.js";
-import { MOTION } from "./tokens.js";
 import { isString } from "../utils/typePredicates.js";
-import { hasEmotionClassName } from "./Box.js";
 
 export interface StateIconButtonProps {
   /**
@@ -99,9 +93,9 @@ export interface StateIconButtonProps {
    */
   className?: string;
   /**
-   * Additional sx styles
+   * Inline style overrides
    */
-  sx?: SxProps<Theme>;
+  style?: React.CSSProperties;
   /**
    * Color variant for the button
    * @default "default"
@@ -125,196 +119,95 @@ export interface StateIconButtonProps {
   tabIndex?: number;
 }
 
-const StateIconButtonMuiFallback = forwardRef<HTMLButtonElement, StateIconButtonProps>(
-  (
-    {
-      icon,
-      activeIcon,
-      onClick,
-      tooltip,
-      tooltipPlacement = "bottom",
-      size = "small",
-      isLoading = false,
-      isActive = false,
-      disabled = false,
-      loadingSize,
-      nodrag = true,
-      className,
-      sx,
-      color = "default",
-      ariaLabel,
-      tabIndex = 0
-    },
-    ref
-  ) => {
-    const theme = useTheme();
-
-    const handleClick = useCallback(
-      (e: React.MouseEvent<HTMLButtonElement>) => {
-        e.stopPropagation();
-        if (!isLoading && !disabled) {
-          onClick(e);
-        }
-      },
-      [onClick, isLoading, disabled]
-    );
-
-    const spinnerSize =
-      loadingSize || (size === "large" ? 24 : size === "medium" ? 20 : 16);
-
-    const displayIcon = isLoading ? (
-      <LoadingSpinner inline size={spinnerSize} color="inherit" />
-    ) : isActive && activeIcon ? (
-      activeIcon
-    ) : (
-      icon
-    );
-
-    const label = ariaLabel || (isString(tooltip) ? tooltip : undefined);
-
-    const button = (
-      <IconButton
-        ref={ref}
-        tabIndex={tabIndex}
-        aria-label={label}
-        aria-pressed={isActive}
-        className={cn(
-          "state-icon-button",
-          isActive && "active",
-          isLoading && "loading",
-          nodrag && editorClassNames.nodrag,
-          className
-        )}
-        onClick={handleClick}
-        disabled={disabled || isLoading}
-        size={size}
-        color={isActive && color !== "default" ? color : "default"}
-        sx={{
-          transition: MOTION.fast,
-          ...(isActive && {
-            color:
-              (color !== "default" ? theme.vars.palette[color]?.main : undefined) ||
-              theme.vars.palette.primary.main,
-            backgroundColor: `${
-              (color !== "default" ? theme.vars.palette[color]?.main : undefined) ||
-              theme.vars.palette.primary.main
-            }1a`
-          }),
-          ...sx
-        }}
-      >
-        {displayIcon}
-      </IconButton>
-    );
-
-    if (tooltip) {
-      return (
-        <Tooltip
-          title={tooltip}
-          enterDelay={TOOLTIP_ENTER_DELAY}
-          enterNextDelay={TOOLTIP_ENTER_NEXT_DELAY}
-          placement={tooltipPlacement}
-        >
-          <span className="nt-action-icon-btn-wrap">{button}</span>
-        </Tooltip>
-      );
-    }
-
-    return button;
-  }
-);
-
-StateIconButtonMuiFallback.displayName = "StateIconButtonMuiFallback";
-
 export const StateIconButton = memo(
-  forwardRef<HTMLButtonElement, StateIconButtonProps>((props, ref) => {
-    const {
-      icon,
-      activeIcon,
-      onClick,
-      tooltip,
-      tooltipPlacement = "bottom",
-      size = "small",
-      isLoading = false,
-      isActive = false,
-      disabled = false,
-      loadingSize,
-      nodrag = true,
-      className,
-      sx,
-      color = "default",
-      ariaLabel,
-      tabIndex = 0
-    } = props;
-
-    const handleClick = useCallback(
-      (e: React.MouseEvent<HTMLButtonElement>) => {
-        e.stopPropagation();
-        if (!isLoading && !disabled) {
-          onClick(e);
-        }
+  forwardRef<HTMLButtonElement, StateIconButtonProps>(
+    (
+      {
+        icon,
+        activeIcon,
+        onClick,
+        tooltip,
+        tooltipPlacement = "bottom",
+        size = "small",
+        isLoading = false,
+        isActive = false,
+        disabled = false,
+        loadingSize,
+        nodrag = true,
+        className,
+        style,
+        color = "default",
+        ariaLabel,
+        tabIndex = 0
       },
-      [onClick, isLoading, disabled]
-    );
-
-    if (sx !== undefined || hasEmotionClassName(className)) {
-      return <StateIconButtonMuiFallback ref={ref} {...props} />;
-    }
-
-    const spinnerSize =
-      loadingSize || (size === "large" ? 24 : size === "medium" ? 20 : 16);
-
-    const displayIcon = isLoading ? (
-      <LoadingSpinner inline size={spinnerSize} color="inherit" />
-    ) : isActive && activeIcon ? (
-      activeIcon
-    ) : (
-      icon
-    );
-
-    const label = ariaLabel || (isString(tooltip) ? tooltip : undefined);
-
-    const button = (
-      <button
-        ref={ref}
-        type="button"
-        tabIndex={tabIndex}
-        aria-label={label}
-        aria-pressed={isActive}
-        aria-busy={isLoading || undefined}
-        className={cn(
-          "nt-state-icon-btn",
-          `nt-state-icon-btn--size-${size}`,
-          isActive && "nt-state-icon-btn--active",
-          isActive && color !== "default" && `nt-state-icon-btn--tone-${color}`,
-          "state-icon-button",
-          isActive && "active",
-          isLoading && "loading",
-          nodrag && editorClassNames.nodrag,
-          className
-        )}
-        onClick={handleClick}
-        disabled={disabled || isLoading}
-      >
-        {displayIcon}
-      </button>
-    );
-
-    if (tooltip) {
-      return (
-        <Tooltip
-          title={tooltip}
-          enterDelay={TOOLTIP_ENTER_DELAY}
-          enterNextDelay={TOOLTIP_ENTER_NEXT_DELAY}
-          placement={tooltipPlacement}
-        >
-          <span className="nt-action-icon-btn-wrap">{button}</span>
-        </Tooltip>
+      ref
+    ) => {
+      const handleClick = useCallback(
+        (e: React.MouseEvent<HTMLButtonElement>) => {
+          e.stopPropagation();
+          if (!isLoading && !disabled) {
+            onClick(e);
+          }
+        },
+        [onClick, isLoading, disabled]
       );
-    }
 
-    return button;
-  })
+      const spinnerSize =
+        loadingSize || (size === "large" ? 24 : size === "medium" ? 20 : 16);
+
+      const displayIcon = isLoading ? (
+        <LoadingSpinner inline size={spinnerSize} color="inherit" />
+      ) : isActive && activeIcon ? (
+        activeIcon
+      ) : (
+        icon
+      );
+
+      const label = ariaLabel || (isString(tooltip) ? tooltip : undefined);
+
+      const button = (
+        <button
+          ref={ref}
+          type="button"
+          tabIndex={tabIndex}
+          aria-label={label}
+          aria-pressed={isActive}
+          aria-busy={isLoading || undefined}
+          className={cn(
+            "nt-state-icon-btn",
+            `nt-state-icon-btn--size-${size}`,
+            isActive && "nt-state-icon-btn--active",
+            isActive && color !== "default" && `nt-state-icon-btn--tone-${color}`,
+            "state-icon-button",
+            isActive && "active",
+            isLoading && "loading",
+            nodrag && editorClassNames.nodrag,
+            className
+          )}
+          style={style}
+          onClick={handleClick}
+          disabled={disabled || isLoading}
+        >
+          {displayIcon}
+        </button>
+      );
+
+      if (tooltip) {
+        return (
+          <Tooltip
+            title={tooltip}
+            enterDelay={TOOLTIP_ENTER_DELAY}
+            enterNextDelay={TOOLTIP_ENTER_NEXT_DELAY}
+            placement={tooltipPlacement}
+          >
+            <span className="nt-action-icon-btn-wrap">{button}</span>
+          </Tooltip>
+        );
+      }
+
+      return button;
+    }
+  )
 );
 
 StateIconButton.displayName = "StateIconButton";

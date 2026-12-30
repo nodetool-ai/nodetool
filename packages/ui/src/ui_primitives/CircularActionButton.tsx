@@ -3,9 +3,7 @@
  *
  * A circular action button with consistent styling for primary actions.
  * Combines icon, loading state, and circular background with hover effects.
- * Renders a semantic `<button>` styled via `@layer nt.components` on the fast
- * path and falls back to MUI `IconButton` when `sx` or an Emotion `css-*`
- * className is passed.
+ * Renders a semantic `<button>` styled via `@layer nt.components`.
  *
  * @example
  * <CircularActionButton
@@ -15,19 +13,16 @@
  * />
  */
 
-import React, { memo, forwardRef, useCallback } from "react";
-import { IconButton } from "@mui/material";
+import React, { memo, forwardRef, useCallback, type CSSProperties } from "react";
 import { Tooltip } from "./Tooltip.js";
 import { LoadingSpinner } from "./LoadingSpinner.js";
-import { useTheme, SxProps, Theme } from "@mui/material/styles";
 import {
   TOOLTIP_ENTER_DELAY,
   TOOLTIP_ENTER_NEXT_DELAY
 } from "../tooltipDelays.js";
 import { editorClassNames, cn } from "../editor_ui/editorUtils.js";
-import { MOTION } from "./tokens.js";
-import { isObjectLike, isString } from "../utils/typePredicates.js";
-import { hasEmotionClassName, type CssVarStyle } from "./Box.js";
+import { isString } from "../utils/typePredicates.js";
+import type { CssVarStyle } from "./Box.js";
 
 export interface CircularActionButtonProps {
   /**
@@ -147,12 +142,11 @@ export interface CircularActionButtonProps {
    */
   className?: string;
   /**
-   * Additional sx styles
+   * Inline styles
    */
-  sx?: SxProps<Theme>;
+  style?: CSSProperties;
   /**
-   * Whether to disable ripple effect
-   * @default false
+   * Legacy compatibility prop (ignored).
    */
   disableRipple?: boolean;
   /**
@@ -201,168 +195,6 @@ const resolveTokenColor = (colorKey: string): string => {
   return colorKey;
 };
 
-/**
- * Resolves a `"group.variant"` palette path, or a top-level palette color's
- * `main` against MUI's theme vars palette (used only on MUI fallback).
- */
-const getThemeColor = (theme: Theme, colorKey: string): string => {
-  const [group, variant] = colorKey.split(".");
-  const groupName = variant === undefined ? colorKey : group;
-  const entry = Object.entries(theme.vars.palette).find(
-    ([name]) => name === groupName
-  )?.[1];
-  if (!isObjectLike(entry)) {
-    return colorKey;
-  }
-  const variantName = variant ?? "main";
-  const color = Object.entries(entry).find(
-    ([name]) => name === variantName
-  )?.[1];
-  return (isString(color) && color) || colorKey;
-};
-
-const CircularActionButtonMuiFallback = forwardRef<
-  HTMLButtonElement,
-  CircularActionButtonProps
->(
-  (
-    {
-      icon,
-      onClick,
-      tooltip,
-      tooltipPlacement = "bottom",
-      size = 32,
-      iconSize,
-      isLoading = false,
-      loadingSize,
-      disabled = false,
-      backgroundColor = "primary",
-      hoverBackgroundColor,
-      color,
-      position = "relative",
-      top,
-      bottom,
-      left,
-      right,
-      transform,
-      zIndex,
-      opacity = 1,
-      isVisible = true,
-      nodrag = true,
-      className,
-      sx,
-      disableRipple = false,
-      tabIndex = 0,
-      ariaLabel
-    },
-    ref
-  ) => {
-    const theme = useTheme();
-
-    const handleClick = useCallback(() => {
-      if (!isLoading && !disabled) {
-        onClick();
-      }
-    }, [onClick, isLoading, disabled]);
-
-    const finalIconSize = iconSize || size - 14;
-    const finalLoadingSize = loadingSize || size - 16;
-
-    const bgColor = getThemeColor(theme, backgroundColor);
-    const hoverBgColor = hoverBackgroundColor
-      ? getThemeColor(theme, hoverBackgroundColor)
-      : backgroundColor === "primary"
-        ? theme.vars.palette.primary.light
-        : theme.vars.palette.grey[400];
-    const iconColor = color
-      ? getThemeColor(theme, color)
-      : backgroundColor === "primary"
-        ? theme.vars.palette.common.black
-        : theme.vars.palette.grey[0];
-
-    const buttonStyles: SxProps<Theme> = {
-      width: `${size}px`,
-      height: `${size}px`,
-      padding: 0,
-      borderRadius: theme.rounded.circle,
-      backgroundColor: bgColor,
-      color: iconColor,
-      transition: MOTION.all,
-      position,
-      ...(top !== undefined && { top }),
-      ...(bottom !== undefined && { bottom }),
-      ...(left !== undefined && { left }),
-      ...(right !== undefined && { right }),
-      ...(transform && { transform }),
-      ...(zIndex !== undefined && { zIndex }),
-      opacity: isVisible ? opacity : 0,
-      pointerEvents: isVisible ? "auto" : "none",
-      "&:hover": {
-        backgroundColor: `${hoverBgColor} !important`
-      },
-      "&.disabled": {
-        opacity: 0.7,
-        cursor: "not-allowed"
-      },
-      "& svg": {
-        fontSize: `${finalIconSize}px`
-      },
-      "& .MuiCircularProgress-root": {
-        width: `${finalLoadingSize}px !important`,
-        height: `${finalLoadingSize}px !important`,
-        color: iconColor
-      },
-      ...sx
-    };
-
-    const displayContent = isLoading ? (
-      <LoadingSpinner inline size={finalLoadingSize} />
-    ) : (
-      icon
-    );
-
-    const label = ariaLabel || (isString(tooltip) ? tooltip : undefined);
-
-    const button = (
-      <IconButton
-        ref={ref}
-        tabIndex={tabIndex}
-        aria-label={label}
-        className={cn(
-          "circular-action-button",
-          nodrag && editorClassNames.nodrag,
-          (disabled || isLoading) && "disabled",
-          className
-        )}
-        onClick={handleClick}
-        disabled={disabled || isLoading}
-        size="small"
-        disableRipple={disableRipple}
-        sx={buttonStyles}
-      >
-        {displayContent}
-      </IconButton>
-    );
-
-    if (tooltip) {
-      return (
-        <Tooltip
-          title={tooltip}
-          enterDelay={TOOLTIP_ENTER_DELAY}
-          enterNextDelay={TOOLTIP_ENTER_NEXT_DELAY}
-          placement={tooltipPlacement}
-        >
-          <span className="nt-action-icon-btn-wrap">{button}</span>
-        </Tooltip>
-      );
-    }
-
-    return button;
-  }
-);
-
-CircularActionButtonMuiFallback.displayName = "CircularActionButtonMuiFallback";
-
 export const CircularActionButton = memo(
   forwardRef<HTMLButtonElement, CircularActionButtonProps>((props, ref) => {
     const {
@@ -389,7 +221,7 @@ export const CircularActionButton = memo(
       isVisible = true,
       nodrag = true,
       className,
-      sx,
+      style,
       tabIndex = 0,
       ariaLabel
     } = props;
@@ -399,10 +231,6 @@ export const CircularActionButton = memo(
         onClick();
       }
     }, [onClick, isLoading, disabled]);
-
-    if (sx !== undefined || hasEmotionClassName(className)) {
-      return <CircularActionButtonMuiFallback ref={ref} {...props} />;
-    }
 
     const finalIconSize = iconSize || size - 14;
     const finalLoadingSize = loadingSize || size - 16;
@@ -434,7 +262,8 @@ export const CircularActionButton = memo(
       "--nt-icon-size": `${finalIconSize}px`,
       "--nt-circular-bg": bgColor,
       "--nt-circular-hover-bg": hoverBgColor,
-      "--nt-circular-color": iconColor
+      "--nt-circular-color": iconColor,
+      ...style
     };
 
     const displayContent = isLoading ? (

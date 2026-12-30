@@ -6,8 +6,7 @@
 
 import { render, screen, fireEvent } from "../render.js";
 import "@testing-library/jest-dom/vitest";
-import { ThemeProvider } from "@mui/material/styles";
-import { ThemeNodetool as mockTheme } from "@nodetool-ai/ui/themes";
+import { EditorThemeScope } from "@nodetool-ai/ui";
 
 import type { HistoryEntry } from "../../src/components/types/index.js";
 import { createDefaultDocument } from "../../src/components/types/index.js";
@@ -146,9 +145,9 @@ describe("jumpToHistoryIndex", () => {
 
 function renderPanel(onUndo: () => void, onRedo: () => void) {
   return render(
-    <ThemeProvider theme={mockTheme}>
+    <EditorThemeScope>
       <SketchHistoryPanel onUndo={onUndo} onRedo={onRedo} />
-    </ThemeProvider>
+    </EditorThemeScope>
   );
 }
 

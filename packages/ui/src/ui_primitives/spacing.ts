@@ -5,27 +5,11 @@
  * horizontal) — must use one of the canonical steps below. There are no other
  * allowed values. Outliers must be snapped to the nearest canonical step.
  *
- * The scale is a 4px base grid (theme.spacing(1) === 4px) with a single 2px
- * micro-step for dense controls. Vertical spacing is treated with exactly the
- * same importance and the same scale as horizontal spacing.
- *
- *   token      units   px     role
- *   none       0       0      flush
- *   micro      0.5     2      icon/label gaps inside dense controls
- *   xs         1       4      tight stacking
- *   sm         1.5     6      compact control padding
- *   md         2       8      default gap / padding
- *   lg         3       12     grouped sections
- *   xl         4       16     panel padding
- *   xxl        6       24     large section separation
- *   xxxl       8       32     page-level rhythm
- *
- * Do NOT introduce 0.25, 0.75, 1.25, 1.75, 2.5, 5, etc. — snap to the nearest
- * canonical step. Legacy alias keys (xxs, ml, comfortable, …) are kept so old
- * call sites keep compiling, but they resolve to a canonical step.
+ * The scale is a 4px base grid (1 unit = 4px) with a single 2px micro-step for
+ * dense controls.
  */
 
-import { Theme } from "@mui/material/styles";
+import type { SpacingTheme } from "../themeTypes.js";
 import { TOKEN_SPACING_PX } from "../tokenSource.js";
 import { isNumber } from "../utils/typePredicates.js";
 
@@ -62,7 +46,7 @@ export const SPACING = {
   huge: 6
 } as const;
 
-/** Pixel value of each canonical step (matches theme.spacing(units)). */
+/** Pixel value of each canonical step (matches spacing(units)). */
 export const SPACING_PX = TOKEN_SPACING_PX;
 
 /**
@@ -127,7 +111,7 @@ export const snapSpacing = (units: number): SpacingStep => {
 };
 
 /**
- * Helper function to get spacing value in pixels
+ * Helper function to get spacing value in pixels.
  * @param units - Spacing units (1 = 4px)
  * @returns Spacing value in pixels
  */
@@ -136,22 +120,25 @@ export const getSpacingPx = (units: number): string => {
 };
 
 /**
- * Helper function to create consistent padding strings
- * @param theme - MUI theme
+ * Helper function to create consistent padding strings.
+ * @param theme - Theme object providing a `spacing(units)` helper
  * @param values - Spacing values (top, right, bottom, left) or single value
  * @returns CSS padding string
  */
-export const createPadding = (theme: Theme, ...values: number[]): string => {
+export const createPadding = (
+  theme: SpacingTheme,
+  ...values: number[]
+): string => {
   return values.map((v) => theme.spacing(v)).join(" ");
 };
 
 /**
- * Type-safe spacing value type
+ * Type-safe spacing value type.
  */
 export type SpacingValue = number | keyof typeof SPACING;
 
 /**
- * Helper to resolve spacing value to number
+ * Helper to resolve spacing value to number.
  */
 export const resolveSpacing = (value: SpacingValue): number => {
   if (isNumber(value)) {
@@ -160,5 +147,5 @@ export const resolveSpacing = (value: SpacingValue): number => {
   return SPACING[value];
 };
 
-// Re-export for convenience
-export type { Theme };
+/** Structural spacing theme type (framework-free). */
+export type Theme = SpacingTheme;

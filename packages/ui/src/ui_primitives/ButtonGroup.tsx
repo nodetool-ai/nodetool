@@ -2,63 +2,33 @@
  * ButtonGroup Component
  *
  * Groups related buttons together in a shared visual container.
- * Renders a semantic `<div role="group">` styled via `@layer nt.components`
- * on the fast path and falls back to MUI `ButtonGroup` when `sx`, an Emotion
- * `css-*` className, or MUI `classes` is passed.
+ * Renders a semantic `<div role="group">` styled via `@layer nt.components`.
  */
 
 import React, { memo } from "react";
-import {
-  ButtonGroup as MuiButtonGroup,
-  ButtonGroupProps as MuiButtonGroupProps
-} from "@mui/material";
-import { useTheme } from "@mui/material/styles";
 import { cn } from "../editor_ui/editorUtils.js";
-import { hasEmotionClassName } from "./Box.js";
 
 export interface ButtonGroupProps
-  extends Omit<MuiButtonGroupProps, "size"> {
+  extends Omit<React.HTMLAttributes<HTMLDivElement>, "color"> {
   /** Size variant */
   size?: "small" | "medium" | "large";
   /** Compact mode with tighter spacing */
   compact?: boolean;
   /** Full width group */
   fullWidth?: boolean;
+  /** Orientation */
+  orientation?: "horizontal" | "vertical";
+  /** Visual variant */
+  variant?: "text" | "outlined" | "contained";
+  /** Color tone */
+  color?: "inherit" | "primary" | "secondary" | "error" | "info" | "success" | "warning";
+  /** Disabled state */
+  disabled?: boolean;
+  /** Legacy compatibility props stripped before DOM. */
+  disableElevation?: boolean;
+  disableFocusRipple?: boolean;
+  disableRipple?: boolean;
 }
-
-const ButtonGroupMuiFallback: React.FC<ButtonGroupProps> = ({
-  size = "medium",
-  compact = false,
-  fullWidth = false,
-  sx,
-  children,
-  ...props
-}) => {
-  const theme = useTheme();
-
-  return (
-    <MuiButtonGroup
-      size={compact ? "small" : size}
-      fullWidth={fullWidth}
-      sx={{
-        ...(compact && {
-          "& .MuiButton-root": {
-            py: 0.5,
-            px: 1,
-            fontSize: theme.fontSizeSmall,
-            minWidth: "auto"
-          }
-        }),
-        ...sx
-      }}
-      {...props}
-    >
-      {children}
-    </MuiButtonGroup>
-  );
-};
-
-ButtonGroupMuiFallback.displayName = "ButtonGroupMuiFallback";
 
 /**
  * ButtonGroup - A themed group of related buttons
@@ -79,23 +49,12 @@ const ButtonGroupInternal: React.FC<ButtonGroupProps> = (allProps) => {
     color = "primary",
     disabled = false,
     className,
-    sx,
-    classes,
     children,
-    // MUI ButtonGroup props stripped on semantic fast path
     disableElevation: _disableElevation,
     disableFocusRipple: _disableFocusRipple,
     disableRipple: _disableRipple,
     ...rest
   } = allProps;
-
-  if (
-    sx !== undefined ||
-    hasEmotionClassName(className) ||
-    classes !== undefined
-  ) {
-    return <ButtonGroupMuiFallback {...allProps} />;
-  }
 
   const resolvedSize = compact ? "small" : size;
 

@@ -1,2 +1,2 @@
-export { RefreshButton } from "@nodetool-ai/ui";
-export type { RefreshButtonProps } from "@nodetool-ai/ui";
+export { RefreshButton } from "@nodetool-ai/ui-mui-compat";
+export type { RefreshButtonProps } from "@nodetool-ai/ui-mui-compat";

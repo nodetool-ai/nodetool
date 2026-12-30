@@ -6,7 +6,6 @@ import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ThemeRoot } from "../ThemeRoot.js";
-import ThemeNodetool from "../../themes/ThemeNodetool.js";
 import { FolderOutlinedIcon } from "../../icons.js";
 import { AlertBanner } from "../AlertBanner.js";
 import { AutoGrid } from "../AutoGrid.js";
@@ -82,7 +81,7 @@ afterEach(cleanup);
 function renderUi(ui: React.ReactElement) {
   return render(
     <I18nextProvider i18n={i18n}>
-      <ThemeRoot theme={ThemeNodetool}>{ui}</ThemeRoot>
+      <ThemeRoot>{ui}</ThemeRoot>
     </I18nextProvider>
   );
 }
@@ -120,16 +119,6 @@ describe("Wave 6B Part 3 composite layout, data, banner, badge, and feedback pri
       expect(onClose).toHaveBeenCalledTimes(1);
     });
 
-    it("falls back to MUI Alert without .nt-alert when sx is passed", () => {
-      const { container } = renderUi(
-        <AlertBanner severity="error" sx={{ mt: 2 }}>
-          Failed
-        </AlertBanner>
-      );
-      expect(container.querySelector(".MuiAlert-root")).not.toBeNull();
-      expect(container.querySelector(".nt-alert")).toBeNull();
-    });
-
     it("renders ConflictBanner without MUI and toggles two-pane diff", async () => {
       const user = userEvent.setup();
       const onAccept = vi.fn();
@@ -165,24 +154,17 @@ describe("Wave 6B Part 3 composite layout, data, banner, badge, and feedback pri
   });
 
   describe("AutoGrid, Container, FormGrid, FormSection, FormField, FieldError, Overlay", () => {
-    it("renders AutoGrid without MUI on fast path and falls back on sx", () => {
+    it("renders AutoGrid without MUI and forwards className and style", () => {
       const ref = createRef<HTMLDivElement>();
       const { container } = renderUi(
-        <AutoGrid ref={ref} minItemWidth={180} fill="fit" role="list" aria-label="Items">
+        <AutoGrid ref={ref} minItemWidth={180} fill="fit" role="list" aria-label="Items" className="custom-grid" style={{ padding: 8 }}>
           <div>A</div>
         </AutoGrid>
       );
       expect(ref.current?.className).toContain("nt-auto-grid--fit");
+      expect(ref.current?.className).toContain("custom-grid");
       expect(ref.current?.style.getPropertyValue("--nt-auto-grid-min")).toBe("180px");
       expect(container.querySelector(".MuiBox-root")).toBeNull();
-
-      const { container: sxC } = renderUi(
-        <AutoGrid sx={{ p: 2 }}>
-          <div>B</div>
-        </AutoGrid>
-      );
-      expect(sxC.querySelector(".MuiBox-root")).not.toBeNull();
-      expect(sxC.querySelector(".nt-auto-grid")).toBeNull();
     });
 
     it("renders Container without MUI on fast path with preset and breakpoint maxWidth", () => {
@@ -245,7 +227,7 @@ describe("Wave 6B Part 3 composite layout, data, banner, badge, and feedback pri
 
       rerender(
         <I18nextProvider i18n={i18n}>
-          <ThemeRoot theme={ThemeNodetool}>
+          <ThemeRoot>
             <Overlay open={false}>Hidden</Overlay>
           </ThemeRoot>
         </I18nextProvider>
@@ -463,18 +445,18 @@ describe("Wave 6B Part 3 composite layout, data, banner, badge, and feedback pri
       expect(onToggle).toHaveBeenCalledTimes(1);
     });
 
-    it("renders standalone PageHeader bar variant and falls back cleanly on sx", () => {
+    it("renders standalone PageHeader bar and plain variants without MUI", () => {
       const { container } = renderUi(
         <PageHeader title="Costs" subtitle="Spend" variant="bar" truncateTitle />
       );
       expect(container.querySelector("header.nt-page-header--bar")).not.toBeNull();
       expect(container.querySelector(".MuiBox-root")).toBeNull();
 
-      const { container: sxC } = renderUi(
-        <PageHeader title="Plain" variant="plain" sx={{ p: 2 }} />
+      const { container: plainC } = renderUi(
+        <PageHeader title="Plain" variant="plain" className="custom-plain" />
       );
-      expect(sxC.querySelector(".MuiBox-root")).not.toBeNull();
-      expect(sxC.querySelector(".nt-page-header")).toBeNull();
+      expect(plainC.querySelector("header.nt-page-header--plain.custom-plain")).not.toBeNull();
+      expect(plainC.querySelector(".MuiBox-root")).toBeNull();
     });
   });
 

@@ -5,23 +5,18 @@
  * Replaces the inline `<style>{...}</style>` + `opacity: 0 → 1` transition
  * recipe used in list items, cards, and row-level action toolbars.
  *
- * Fast path renders a semantic `<div>` styled via `@layer nt.components` when
- * revealing on the immediate parent's `:hover` without `sx` or MUI system
- * props. Falls back to MUI `Box` when `triggerSelector`, `sx`, an Emotion
- * `css-*` className, or MUI system props are passed.
+ * Renders a semantic `<div>` styled via `@layer nt.components`. When
+ * `triggerSelector` is provided, registers a lightweight scoped CSS rule in
+ * `@layer nt.components` so arbitrary ancestor hover selectors reveal the group.
  */
 
-import React, { memo } from "react";
-import { Box, BoxProps } from "@mui/material";
+import React, { memo, useEffect, useId, useMemo } from "react";
 import { cn } from "../editor_ui/editorUtils.js";
 import { getSpacingPx } from "./spacing.js";
-import {
-  hasEmotionClassName,
-  hasMuiSystemProps,
-  type CssVarStyle
-} from "./Box.js";
+import type { CssVarStyle } from "./Box.js";
 
-export interface HoverActionGroupProps extends Omit<BoxProps, "component"> {
+export interface HoverActionGroupProps
+  extends React.HTMLAttributes<HTMLDivElement> {
   /**
    * Selector for the ancestor whose `:hover` reveals the group, e.g.
    * ".version-list-item:hover". When omitted, reveal triggers on the
@@ -38,48 +33,40 @@ export interface HoverActionGroupProps extends Omit<BoxProps, "component"> {
   revealOnFocusWithin?: boolean;
 }
 
-const HoverActionGroupMuiFallback: React.FC<HoverActionGroupProps> = ({
-  triggerSelector,
-  gap = 0.5,
-  transitionMs = 150,
-  alwaysVisible = false,
-  revealOnFocusWithin = true,
-  sx,
-  children,
-  ...props
-}) => {
-  const revealStyles: Record<string, { opacity: number }> = {};
-  if (!alwaysVisible) {
-    const trigger = triggerSelector ?? "*:hover >";
-    revealStyles[`${trigger} &`] = { opacity: 1 };
-    if (revealOnFocusWithin) {
-      revealStyles["&:focus-within"] = { opacity: 1 };
-    }
-    // A pointer that cannot hover never reveals the actions, leaving them
-    // invisible but still tappable. Show them outright instead.
-    revealStyles["@media (hover: none)"] = { opacity: 1 };
+const triggerRuleCounts = new Map<string, number>();
+
+function syncTriggerStyleElement(): void {
+  if (typeof document === "undefined") {
+    return;
   }
-
-  return (
-    <Box
-      sx={{
-        display: "inline-flex",
-        alignItems: "center",
-        flexShrink: 0,
-        gap,
-        opacity: alwaysVisible ? 1 : 0,
-        transition: `opacity ${transitionMs}ms ease`,
-        ...revealStyles,
-        ...sx
-      }}
-      {...props}
-    >
-      {children}
-    </Box>
+  const existing = document.head.querySelector<HTMLStyleElement>(
+    "style[data-nt-hover-action-triggers]"
   );
-};
+  if (triggerRuleCounts.size === 0) {
+    existing?.remove();
+    return;
+  }
+  const styleEl = existing ?? document.createElement("style");
+  if (!existing) {
+    styleEl.setAttribute("data-nt-hover-action-triggers", "");
+    document.head.appendChild(styleEl);
+  }
+  styleEl.textContent = `@layer nt.components { ${Array.from(triggerRuleCounts.keys()).join(" ")} }`;
+}
 
-HoverActionGroupMuiFallback.displayName = "HoverActionGroupMuiFallback";
+function retainTriggerRule(rule: string): () => void {
+  triggerRuleCounts.set(rule, (triggerRuleCounts.get(rule) ?? 0) + 1);
+  syncTriggerStyleElement();
+  return () => {
+    const next = (triggerRuleCounts.get(rule) ?? 1) - 1;
+    if (next <= 0) {
+      triggerRuleCounts.delete(rule);
+    } else {
+      triggerRuleCounts.set(rule, next);
+    }
+    syncTriggerStyleElement();
+  };
+}
 
 /**
  * HoverActionGroup - Actions revealed on ancestor hover
@@ -101,21 +88,28 @@ export const HoverActionGroup: React.FC<HoverActionGroupProps> = memo(
       transitionMs = 150,
       alwaysVisible = false,
       revealOnFocusWithin = true,
-      sx,
       className,
       style,
       children,
       ...rest
     } = allProps;
 
-    if (
-      triggerSelector !== undefined ||
-      sx !== undefined ||
-      hasEmotionClassName(className) ||
-      hasMuiSystemProps(rest as Record<string, unknown>)
-    ) {
-      return <HoverActionGroupMuiFallback {...allProps} />;
-    }
+    const rawId = useId();
+    const triggerScopeClass = useMemo(
+      () =>
+        triggerSelector !== undefined
+          ? `nt-hag-t-${rawId.replace(/[^a-zA-Z0-9_-]/g, "")}`
+          : undefined,
+      [triggerSelector, rawId]
+    );
+
+    useEffect(() => {
+      if (!triggerSelector || !triggerScopeClass || alwaysVisible) {
+        return;
+      }
+      const rule = `${triggerSelector} .${triggerScopeClass} { opacity: 1; }`;
+      return retainTriggerRule(rule);
+    }, [triggerSelector, triggerScopeClass, alwaysVisible]);
 
     const dynamicStyle: CssVarStyle = {};
     if (gap !== 0.5) {
@@ -134,6 +128,7 @@ export const HoverActionGroup: React.FC<HoverActionGroupProps> = memo(
       <div
         className={cn(
           "nt-hover-action-group",
+          triggerScopeClass,
           alwaysVisible && "nt-hover-action-group--always-visible",
           !alwaysVisible &&
             revealOnFocusWithin &&
@@ -141,7 +136,7 @@ export const HoverActionGroup: React.FC<HoverActionGroupProps> = memo(
           className
         )}
         style={mergedStyle}
-        {...(rest as React.HTMLAttributes<HTMLDivElement>)}
+        {...rest}
       >
         {children}
       </div>

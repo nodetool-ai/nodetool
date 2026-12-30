@@ -1,5 +1,5 @@
 import { forwardRef, memo } from "react";
-import { SearchInput as Input, type SearchInputProps } from "@nodetool-ai/ui";
+import { SearchInput as Input, type SearchInputProps } from "@nodetool-ai/ui-mui-compat";
 import { useAutoFocusEnabled } from "../../hooks/useAutoFocusEnabled";
 
 export type { SearchInputProps };

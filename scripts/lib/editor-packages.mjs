@@ -19,14 +19,18 @@ export const EDITOR_SHARED_PEERS = new Set([
   "react", "react-dom", "zustand", "@tanstack/react-query", "i18next", "react-i18next"
 ]);
 
-export const F1_ONLY_UI_PEERS = new Set([
-  "@mui/material", "@mui/system", "@emotion/react", "@emotion/styled"
-]);
+export const F1_ONLY_UI_PEERS = new Set();
 
 export const SHARED_PEERS = new Set([
   ...EDITOR_SHARED_PEERS,
   ...F1_ONLY_UI_PEERS
 ]);
+
+export const BANNED_BROWSER_UI_PATTERN = /^(?:@mui\/|@emotion\/)/;
+
+export function isBannedBrowserUiLibrary(specifier) {
+  return BANNED_BROWSER_UI_PATTERN.test(specifier);
+}
 
 export const UI_FONTS = new Set(["@fontsource/inter", "@fontsource/jetbrains-mono"]);
 

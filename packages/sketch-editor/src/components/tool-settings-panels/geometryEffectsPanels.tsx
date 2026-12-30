@@ -255,7 +255,7 @@ export const GradientSettingsPanel = memo(function GradientSettingsPanel({
       </Box>
       <SketchModeToggle
         value={settings.type}
-        onChange={(_, v) => {
+        onChange={(_, v: GradientSettings["type"] | null) => {
           if (v) {
             onChange({ type: v });
           }

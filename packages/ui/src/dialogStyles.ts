@@ -1,5 +1,4 @@
-import { css } from "@emotion/react";
-import type { Theme } from "@mui/material/styles";
+import type { ThemeVarsLike } from "./themeTypes.js";
 import {
   MOTION,
   SPACING,
@@ -7,10 +6,24 @@ import {
   getSpacingPx
 } from "./ui_primitives/index.js";
 
-const dialogStyles = (theme: Theme) =>
-  css({
+const dialogStyles = (theme?: ThemeVarsLike) => {
+  const palette = theme?.vars?.palette;
+  const fontFamily1 = theme?.fontFamily1 ?? "var(--nt-font-sans)";
+  const fontFamily2 = theme?.fontFamily2 ?? "var(--nt-font-mono)";
+  const fontSizeBig = theme?.fontSizeBig ?? "var(--nt-font-size-title)";
+  const fontSizeSmall = theme?.fontSizeSmall ?? "var(--nt-font-size-label)";
+  const textPrimary = palette?.text?.primary ?? "var(--nt-color-text)";
+  const divider = palette?.divider ?? "var(--nt-color-divider)";
+  const primaryMain = palette?.primary?.main ?? "var(--nt-color-primary)";
+  const errorMain = palette?.error?.main ?? "var(--nt-color-error)";
+  const grey0 = palette?.grey?.[0] ?? "var(--nt-color-text)";
+  const grey100 = palette?.grey?.[100] ?? "var(--nt-color-text-secondary)";
+  const grey1000 = palette?.grey?.[1000] ?? "var(--nt-color-bg)";
+  const attention = palette?.c_attention ?? "var(--nt-color-secondary)";
+
+  return {
     "&": {
-      position: "fixed",
+      position: "fixed" as const,
       backgroundColor: "transparent",
       width: "100%",
       height: "100%",
@@ -24,7 +37,7 @@ const dialogStyles = (theme: Theme) =>
     },
     ".dialog-content": {
       ...TYPOGRAPHY.sans.body,
-      color: theme.vars.palette.text.primary,
+      color: textPrimary,
       padding: `${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.xxl)}`
     },
     // MUI drops the content's top padding after a title; the title's divider
@@ -33,14 +46,14 @@ const dialogStyles = (theme: Theme) =>
       paddingTop: getSpacingPx(SPACING.xl)
     },
     ".dialog-title": {
-      fontFamily: theme.fontFamily1,
-      fontSize: theme.fontSizeBig,
+      fontFamily: fontFamily1,
+      fontSize: fontSizeBig,
       fontWeight: 600,
-      color: theme.vars.palette.text.primary,
-      wordSpacing: "normal",
+      color: textPrimary,
+      wordSpacing: "normal" as const,
       margin: 0,
       padding: `${getSpacingPx(SPACING.lg)} ${getSpacingPx(SPACING.xxl)}`,
-      borderBottom: `1px solid ${theme.vars.palette.divider}`
+      borderBottom: `1px solid ${divider}`
     },
     ".dialog-actions": {
       gap: getSpacingPx(SPACING.md),
@@ -55,51 +68,52 @@ const dialogStyles = (theme: Theme) =>
       width: "100%"
     },
     ".input-field input": {
-      fontFamily: theme.fontFamily1,
+      fontFamily: fontFamily1,
       padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.lg)}`,
       transition: MOTION.border
     },
     ".input-field:hover fieldset": {
-      borderColor: theme.vars.palette.grey[100]
+      borderColor: grey100
     },
     ".input-field .Mui-focused fieldset": {
-      borderColor: "var(--palette-primary-main)",
+      borderColor: primaryMain,
       borderWidth: "2px"
     },
     ".input-field .MuiOutlinedInput-root": {
       "&:hover .MuiOutlinedInput-notchedOutline": {
-        borderColor: theme.vars.palette.grey[100]
+        borderColor: grey100
       },
       "&.Mui-focused .MuiOutlinedInput-notchedOutline": {
-        borderColor: "var(--palette-primary-main)",
+        borderColor: primaryMain,
         borderWidth: "2px"
       }
     },
     ".error-message": {
-      color: theme.vars.palette.grey[1000],
-      backgroundColor: theme.vars.palette.error.main,
-      fontFamily: theme.fontFamily2,
-      fontSize: theme.fontSizeSmall,
+      color: grey1000,
+      backgroundColor: errorMain,
+      fontFamily: fontFamily2,
+      fontSize: fontSizeSmall,
       margin: `0 0 ${getSpacingPx(SPACING.xl)}`,
       padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.xl)}`
     },
     ".error-notice": {
-      color: theme.vars.palette.grey[0],
-      fontFamily: theme.fontFamily2,
-      fontSize: theme.fontSizeSmall,
+      color: grey0,
+      fontFamily: fontFamily2,
+      fontSize: fontSizeSmall,
       margin: `0 0 ${getSpacingPx(SPACING.xl)}`,
       padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.xl)}`
     },
     ".notice": {
-      backgroundColor: theme.vars.palette.c_attention,
-      color: theme.vars.palette.grey[1000],
-      fontFamily: theme.fontFamily1,
-      fontSize: theme.fontSizeSmall,
+      backgroundColor: attention,
+      color: grey1000,
+      fontFamily: fontFamily1,
+      fontSize: fontSizeSmall,
       padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.xl)}`
     },
     ".notice span": {
-      fontFamily: theme.fontFamily1
+      fontFamily: fontFamily1
     }
-  });
+  };
+};
 
 export default dialogStyles;

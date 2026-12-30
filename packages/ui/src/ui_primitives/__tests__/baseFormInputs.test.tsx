@@ -2,7 +2,6 @@
 import React, { createRef, useState } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import ThemeNodetool from "../../themes/ThemeNodetool.js";
 import { ThemeRoot } from "../ThemeRoot.js";
 import { TextInput } from "../TextInput.js";
 import { TextArea } from "../TextArea.js";
@@ -49,7 +48,7 @@ afterEach(() => {
 });
 
 function renderThemed(ui: React.ReactElement) {
-  return render(<ThemeRoot theme={ThemeNodetool}>{ui}</ThemeRoot>);
+  return render(<ThemeRoot>{ui}</ThemeRoot>);
 }
 
 describe("TextInput (semantic fast path + MUI sx fallback)", () => {
@@ -119,15 +118,6 @@ describe("TextInput (semantic fast path + MUI sx fallback)", () => {
     expect(textarea.rows).toBe(3);
     expect(textarea.getAttribute("aria-invalid")).toBe("true");
     expect(screen.getByText("Required")).toBeDefined();
-  });
-
-  it("falls back to MUI TextField without data-nt-ui='base' when sx is passed", () => {
-    const { container } = renderThemed(
-      <TextInput label="Styled" value="x" sx={{ mb: 1 }} onChange={() => {}} />
-    );
-    expect(container.querySelector(".MuiTextField-root")).not.toBeNull();
-    const root = container.querySelector('[data-nt-part="root"]') as HTMLElement;
-    expect(root.getAttribute("data-nt-ui")).toBeNull();
   });
 });
 
@@ -271,14 +261,6 @@ describe("SearchInput", () => {
       vi.useRealTimers();
     }
   });
-
-  it("falls back cleanly without data-nt-ui='base' when sx is passed", () => {
-    const { container } = renderThemed(
-      <SearchInput value="" onChange={() => {}} sx={{ maxWidth: 200 }} />
-    );
-    expect(container.querySelector(".MuiTextField-root")).not.toBeNull();
-    expect(container.querySelector('[data-nt-ui="base"]')).toBeNull();
-  });
 });
 
 describe("Autocomplete & AutocompleteTagInput (@base-ui/react/popover + OverlayStack)", () => {
@@ -311,7 +293,7 @@ describe("Autocomplete & AutocompleteTagInput (@base-ui/react/popover + OverlayS
 
     try {
       const { container } = render(
-        <ThemeRoot theme={ThemeNodetool} portalContainer={customHost}>
+        <ThemeRoot portalContainer={customHost}>
           <Harness />
         </ThemeRoot>
       );
@@ -525,14 +507,14 @@ describe("NodeTextField, NodeTextPreview & NodeSwitch", () => {
     expect(onChange).toHaveBeenCalledTimes(1);
 
     rerender(
-      <ThemeRoot theme={ThemeNodetool}>
+      <ThemeRoot>
         <EditorUiProvider scope="inspector">
-          <NodeTextField defaultValue="Styled" sx={{ mb: 1 }} />
+          <NodeTextField defaultValue="Styled" className="custom-node-field" />
         </EditorUiProvider>
       </ThemeRoot>
     );
-    expect(container.querySelector(".MuiTextField-root")).not.toBeNull();
-    expect(container.querySelector('[data-nt-ui="base"]')).toBeNull();
+    expect(container.querySelector(".MuiTextField-root")).toBeNull();
+    expect(container.querySelector('[data-nt-ui="base"]')).not.toBeNull();
   });
 
   it("renders semantic NodeTextPreview and activates on click and Enter", () => {
@@ -585,11 +567,11 @@ describe("NodeTextField, NodeTextPreview & NodeSwitch", () => {
     expect(onChange.mock.calls[0][0].target.checked).toBe(true);
 
     rerender(
-      <ThemeRoot theme={ThemeNodetool}>
-        <NodeSwitch checked={true} sx={{ ml: 1 }} />
+      <ThemeRoot>
+        <NodeSwitch checked={true} className="custom-node-switch" />
       </ThemeRoot>
     );
-    expect(container.querySelector(".MuiSwitch-root")).not.toBeNull();
-    expect(container.querySelector('[data-nt-ui="base"]')).toBeNull();
+    expect(container.querySelector(".MuiSwitch-root")).toBeNull();
+    expect(container.querySelector('[data-nt-ui="base"]')).not.toBeNull();
   });
 });

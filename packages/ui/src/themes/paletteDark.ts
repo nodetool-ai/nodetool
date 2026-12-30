@@ -1,182 +1,6 @@
-import { PaletteOptions } from "@mui/material/styles";
+import type { NodeToolPalette } from "../themeTypes.js";
 
-declare module "@mui/material/styles" {
-  interface PaletteOptions {
-    c_bg_comment?: string;
-    c_brightest?: string;
-    c_black?: string;
-    c_white?: string;
-    c_background?: string;
-    c_node_menu?: string;
-    c_selection?: string;
-    c_input?: string;
-    c_output?: string;
-    c_attention?: string;
-    c_delete?: string;
-    c_debug?: string;
-    c_job?: string;
-    c_node?: string;
-    c_folder?: string;
-    c_progress?: string;
-    c_link?: string;
-    c_link_visited?: string;
-    c_scroll_bg?: string;
-    c_scroll_hover?: string;
-    c_scroll_thumb?: string;
-    c_node_bg?: string;
-    c_node_bg_group?: string;
-    c_node_header_bg?: string;
-    c_node_header_bg_group?: string;
-    c_bg_loop?: string;
-    c_bg_group?: string;
-    c_editor_bg_color?: string;
-    c_editor_grid_color?: string;
-    c_editor_axis_color?: string;
-    c_selection_rect?: string;
-    // Translucent media/dialog scrims (theme-invariant — stay dark in light mode)
-    c_scrim_soft?: string;
-    c_scrim?: string;
-    c_scrim_strong?: string;
-    // Subtle surface tints (lighten on dark, darken on light)
-    c_overlay_subtle?: string;
-    c_overlay?: string;
-    c_overlay_strong?: string;
-    // Chord regions on the music view's chord row (native TimelineVisuals.chord)
-    c_timeline_chord?: string;
-    c_timeline_chord_fill?: string;
-    // Range (marquee) band on lanes and ruler, D63 (native TimelineVisuals.editBlue / rangeFill)
-    c_timeline_range?: string;
-    c_timeline_range_fill?: string;
-    // Multiplier on every elevation shadow's opacity (SHADOW, --shadow-*)
-    c_shadow_alpha?: string;
-    c_provider_api?: string;
-    c_provider_local?: string;
-    c_provider_hf?: string;
-    c_app_header?: string;
-    c_tabs_header?: string;
-    c_gray0?: string;
-    c_gray1?: string;
-    c_gray2?: string;
-    c_gray3?: string;
-    c_gray4?: string;
-    c_gray5?: string;
-    c_gray6?: string;
-    c_hl1?: string;
-    c_hl2?: string;
-
-    // Provider badge colors
-    providerApi?: string;
-    providerLocal?: string;
-    providerHf?: string;
-
-    background?: { default?: string; paper?: string };
-    Paper?: {
-      default?: string;
-      paper?: string;
-      overlay?: string;
-    };
-    glass?: {
-      blur?: string;
-      backgroundDialog?: string;
-      backgroundDialogContent?: string;
-    };
-    rounded?: {
-      dialog?: string;
-      node?: string;
-      buttonSmall?: string;
-      buttonLarge?: string;
-    };
-  }
-
-  interface Palette {
-    c_black?: string;
-    c_bg_comment?: string;
-    c_brightest?: string;
-    c_white?: string;
-    c_background?: string;
-    c_node_menu?: string;
-    c_selection?: string;
-    c_input?: string;
-    c_output?: string;
-    c_attention?: string;
-    c_delete?: string;
-    c_debug?: string;
-    c_job?: string;
-    c_node?: string;
-    c_folder?: string;
-    c_progress?: string;
-    c_link?: string;
-    c_link_visited?: string;
-    c_scroll_bg?: string;
-    c_scroll_hover?: string;
-    c_scroll_thumb?: string;
-    c_node_bg?: string;
-    c_node_bg_group?: string;
-    c_node_header_bg?: string;
-    c_node_header_bg_group?: string;
-    c_bg_loop?: string;
-    c_bg_group?: string;
-    c_editor_bg_color?: string;
-    c_editor_grid_color?: string;
-    c_editor_axis_color?: string;
-    c_selection_rect?: string;
-    // Translucent media/dialog scrims (theme-invariant — stay dark in light mode)
-    c_scrim_soft?: string;
-    c_scrim?: string;
-    c_scrim_strong?: string;
-    // Subtle surface tints (lighten on dark, darken on light)
-    c_overlay_subtle?: string;
-    c_overlay?: string;
-    c_overlay_strong?: string;
-    // Chord regions on the music view's chord row (native TimelineVisuals.chord)
-    c_timeline_chord?: string;
-    c_timeline_chord_fill?: string;
-    // Range (marquee) band on lanes and ruler, D63 (native TimelineVisuals.editBlue / rangeFill)
-    c_timeline_range?: string;
-    c_timeline_range_fill?: string;
-    // Multiplier on every elevation shadow's opacity (SHADOW, --shadow-*)
-    c_shadow_alpha?: string;
-    c_provider_api?: string;
-    c_provider_local?: string;
-    c_provider_hf?: string;
-    c_app_header?: string;
-    c_tabs_header?: string;
-    c_gray0?: string;
-    c_gray1?: string;
-    c_gray2?: string;
-    c_gray3?: string;
-    c_gray4?: string;
-    c_gray5?: string;
-    c_gray6?: string;
-    c_hl1?: string;
-    c_hl2?: string;
-
-    // Provider badge colors
-    providerApi?: string;
-    providerLocal?: string;
-    providerHf?: string;
-
-    background: { default: string; paper: string };
-    Paper: {
-      default: string;
-      paper: string;
-      overlay: string;
-    };
-    glass: {
-      blur: string;
-      backgroundDialog: string;
-      backgroundDialogContent: string;
-    };
-    rounded: {
-      dialog: string;
-      node: string;
-      buttonSmall: string;
-      buttonLarge: string;
-    };
-  }
-}
-
-export const paletteDark: PaletteOptions = {
+export const paletteDark: NodeToolPalette = {
   error: {
     main: "#FF5555",
     light: "#FF8A80",
@@ -201,7 +25,7 @@ export const paletteDark: PaletteOptions = {
     dark: "#229A16",
     contrastText: "#000"
   },
-  grey: (() => ({
+  grey: {
     0: "#fff", // white
     50: "#F2F3F5",
     100: "#D4D6DB",
@@ -214,7 +38,7 @@ export const paletteDark: PaletteOptions = {
     800: "#1B1D21",
     900: "#0A0B0D",
     1000: "#000" // black
-  }))(),
+  },
   c_black: "#020202",
   c_bg_comment: "#08090A",
   c_brightest: "#FCFCFC",

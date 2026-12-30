@@ -2,13 +2,15 @@
  * Single framework-free token source for @nodetool-ai/ui.
  *
  * Defines the canonical CSS cascade layer order, spacing, radii, shadows,
- * motion, typography, control sizes, focus ring, breakpoints, and in-surface
- * z-index scales matching docs/DESIGN.md, ThemeNodetool.tsx, and
- * web/src/styles/vars.css.
+ * motion, typography, control sizes, focus ring, breakpoints, in-surface
+ * z-index scales, and concrete color / contrast / text-size palettes matching
+ * docs/DESIGN.md and web/src/styles/vars.css.
  *
- * During coexistence with MUI, --nt-color-* tokens alias MUI's live
- * --palette-* custom properties so dark, light, and soft-contrast modes never
- * drift.
+ * `--nt-*` CSS custom properties are PRIMARY and carry concrete values
+ * directly with zero indirection to MUI `--palette-*`, `--fontSize*`, or
+ * `--rounded-*` variables. Legacy `--rounded-*`, `--spacing-*`, `--motion-*`,
+ * `--shadow-*`, `--fontFamily*`, and `--fontSize*` custom properties are
+ * emitted from the same source so existing sheets keep working seamlessly.
  */
 
 export const CASCADE_LAYER_ORDER = [
@@ -71,13 +73,38 @@ export const TOKEN_FONT_FAMILIES = {
   mono: "'JetBrains Mono', 'Inter', Arial, sans-serif"
 } as const;
 
-export const TOKEN_FONT_SIZES = {
-  display: "var(--fontSizeGiant, 22px)",
-  title: "var(--fontSizeBig, 18px)",
-  body: "var(--fontSizeNormal, 15px)",
-  label: "var(--fontSizeSmall, 13px)",
-  caption: "var(--fontSizeSmaller, 11px)"
+export const TOKEN_TEXT_SIZE_SCALES = {
+  small: {
+    display: "20px",
+    title: "16px",
+    body: "14px",
+    label: "12px",
+    caption: "10px"
+  },
+  default: {
+    display: "22px",
+    title: "18px",
+    body: "15px",
+    label: "13px",
+    caption: "11px"
+  },
+  large: {
+    display: "24px",
+    title: "20px",
+    body: "17px",
+    label: "15px",
+    caption: "12px"
+  },
+  larger: {
+    display: "26px",
+    title: "22px",
+    body: "19px",
+    label: "17px",
+    caption: "14px"
+  }
 } as const;
+
+export const TOKEN_FONT_SIZES = TOKEN_TEXT_SIZE_SCALES.default;
 
 export const TOKEN_FONT_WEIGHTS = {
   normal: 400,
@@ -151,7 +178,7 @@ export const TOKEN_SHADOW_OPACITIES = {
 } as const;
 
 const tokenShadowVar = (level: keyof typeof TOKEN_SHADOW_GEOMETRIES): string =>
-  `${TOKEN_SHADOW_GEOMETRIES[level]} rgba(var(--palette-common-blackChannel, 0 0 0) / calc(${TOKEN_SHADOW_OPACITIES[level]} * var(--nt-shadow-alpha, var(--palette-c_shadow_alpha, 1))))`;
+  `${TOKEN_SHADOW_GEOMETRIES[level]} rgba(0 0 0 / calc(${TOKEN_SHADOW_OPACITIES[level]} * var(--nt-shadow-alpha, 1)))`;
 
 export const TOKEN_SHADOWS = {
   ambient: tokenShadowVar("ambient"),
@@ -168,38 +195,106 @@ export const TOKEN_FOCUS_RING = {
   offset: "2px"
 } as const;
 
-/** Coexistence semantic color aliases pointing at live MUI --palette-* vars. */
-export const TOKEN_COLOR_ALIASES = {
-  "--nt-color-bg": "var(--palette-background-default)",
-  "--nt-color-surface": "var(--palette-background-paper)",
-  "--nt-color-surface-elevated": "var(--palette-Paper-paper, var(--palette-background-paper))",
-  "--nt-color-surface-overlay": "var(--palette-Paper-overlay, var(--palette-background-paper))",
-  "--nt-color-text": "var(--palette-text-primary)",
-  "--nt-color-text-secondary": "var(--palette-text-secondary)",
-  "--nt-color-text-disabled": "var(--palette-text-disabled)",
-  "--nt-color-divider": "var(--palette-divider)",
-  "--nt-color-primary": "var(--palette-primary-main)",
-  "--nt-color-primary-contrast": "var(--palette-primary-contrastText)",
-  "--nt-color-secondary": "var(--palette-secondary-main)",
-  "--nt-color-error": "var(--palette-error-main)",
-  "--nt-color-warning": "var(--palette-warning-main)",
-  "--nt-color-success": "var(--palette-success-main)",
-  "--nt-color-info": "var(--palette-info-main)",
-  "--nt-color-action-hover": "var(--palette-action-hover)",
-  "--nt-color-action-selected": "var(--palette-action-selected)",
-  "--nt-color-action-disabled": "var(--palette-action-disabled)",
-  "--nt-color-action-disabled-bg": "var(--palette-action-disabledBackground)",
-  "--nt-color-scrim-soft": "var(--palette-c_scrim_soft)",
-  "--nt-color-scrim": "var(--palette-c_scrim)",
-  "--nt-color-scrim-strong": "var(--palette-c_scrim_strong)",
-  "--nt-color-overlay-subtle": "var(--palette-c_overlay_subtle)",
-  "--nt-color-overlay": "var(--palette-c_overlay)",
-  "--nt-color-overlay-strong": "var(--palette-c_overlay_strong)",
-  "--nt-color-selection": "var(--palette-c_selection)",
-  "--nt-color-selection-rect": "var(--palette-c_selection_rect)",
-  "--nt-color-scroll-bg": "var(--palette-c_scroll_bg)",
-  "--nt-color-scroll-thumb": "var(--palette-c_scroll_thumb)",
-  "--nt-color-scroll-hover": "var(--palette-c_scroll_hover)"
+/** Concrete dark-scheme semantic color tokens (matches paletteDark). */
+export const TOKEN_COLORS_DARK = {
+  "--nt-color-bg": "#08090A",
+  "--nt-color-surface": "#101113",
+  "--nt-color-surface-elevated": "#101113",
+  "--nt-color-surface-overlay": "#17181B",
+  "--nt-color-text": "#F7F8F8",
+  "--nt-color-text-secondary": "#8A8F98",
+  "--nt-color-text-disabled": "rgba(247, 248, 248, 0.38)",
+  "--nt-color-divider": "rgba(255, 255, 255, 0.08)",
+  "--nt-color-primary": "#3d68a8",
+  "--nt-color-primary-contrast": "#fff",
+  "--nt-color-secondary": "#E879F9",
+  "--nt-color-error": "#FF5555",
+  "--nt-color-warning": "#FFB86C",
+  "--nt-color-success": "#50FA7B",
+  "--nt-color-info": "#22D3EE",
+  "--nt-color-action-hover": "rgba(255, 255, 255, 0.02)",
+  "--nt-color-action-selected": "rgba(255, 255, 255, 0.05)",
+  "--nt-color-action-disabled": "rgba(255, 255, 255, 0.3)",
+  "--nt-color-action-disabled-bg": "rgba(255, 255, 255, 0.1)",
+  "--nt-color-scrim-soft": "rgba(0, 0, 0, 0.3)",
+  "--nt-color-scrim": "rgba(0, 0, 0, 0.6)",
+  "--nt-color-scrim-strong": "rgba(0, 0, 0, 0.85)",
+  "--nt-color-overlay-subtle": "rgba(255, 255, 255, 0.03)",
+  "--nt-color-overlay": "rgba(255, 255, 255, 0.06)",
+  "--nt-color-overlay-strong": "rgba(255, 255, 255, 0.15)",
+  "--nt-color-selection": "#8EACA777",
+  "--nt-color-selection-rect": "#cdcdcd33",
+  "--nt-color-scroll-bg": "transparent",
+  "--nt-color-scroll-thumb": "#27292E",
+  "--nt-color-scroll-hover": "#3A3D44"
+} as const;
+
+/** Concrete light-scheme semantic color tokens (matches paletteLight). */
+export const TOKEN_COLORS_LIGHT = {
+  "--nt-color-bg": "#F5F5F6",
+  "--nt-color-surface": "#FFFFFF",
+  "--nt-color-surface-elevated": "#FAFAFB",
+  "--nt-color-surface-overlay": "#F2F2F4",
+  "--nt-color-text": "#18181B",
+  "--nt-color-text-secondary": "#5B5B66",
+  "--nt-color-text-disabled": "#A1A1AA",
+  "--nt-color-divider": "#E4E4E7",
+  "--nt-color-primary": "#2F62C4",
+  "--nt-color-primary-contrast": "#FFFFFF",
+  "--nt-color-secondary": "#B13BCF",
+  "--nt-color-error": "#D92D20",
+  "--nt-color-warning": "#DC6803",
+  "--nt-color-success": "#16A34A",
+  "--nt-color-info": "#0E7490",
+  "--nt-color-action-hover": "rgba(24, 24, 27, 0.04)",
+  "--nt-color-action-selected": "rgba(24, 24, 27, 0.07)",
+  "--nt-color-action-disabled": "rgba(24, 24, 27, 0.3)",
+  "--nt-color-action-disabled-bg": "rgba(24, 24, 27, 0.08)",
+  "--nt-color-scrim-soft": "rgba(0, 0, 0, 0.3)",
+  "--nt-color-scrim": "rgba(0, 0, 0, 0.6)",
+  "--nt-color-scrim-strong": "rgba(0, 0, 0, 0.85)",
+  "--nt-color-overlay-subtle": "rgba(24, 24, 27, 0.025)",
+  "--nt-color-overlay": "rgba(24, 24, 27, 0.045)",
+  "--nt-color-overlay-strong": "rgba(24, 24, 27, 0.09)",
+  "--nt-color-selection": "#2F62C440",
+  "--nt-color-selection-rect": "rgba(47, 98, 196, 0.08)",
+  "--nt-color-scroll-bg": "transparent",
+  "--nt-color-scroll-thumb": "#D4D4D8",
+  "--nt-color-scroll-hover": "#A1A1AA"
+} as const;
+
+/** Concrete dark soft-contrast overrides (matches paletteDarkSoft). */
+export const TOKEN_COLORS_DARK_SOFT = {
+  ...TOKEN_COLORS_DARK,
+  "--nt-color-bg": "#1C1E22",
+  "--nt-color-surface": "#24272D",
+  "--nt-color-surface-elevated": "#24272D",
+  "--nt-color-surface-overlay": "#2C2F36",
+  "--nt-color-text": "#DCDFE4",
+  "--nt-color-text-secondary": "#A3A8B0",
+  "--nt-color-text-disabled": "rgba(220, 223, 228, 0.4)",
+  "--nt-color-divider": "rgba(255, 255, 255, 0.11)",
+  "--nt-color-action-hover": "rgba(255, 255, 255, 0.04)",
+  "--nt-color-action-selected": "rgba(255, 255, 255, 0.07)",
+  "--nt-color-overlay-subtle": "rgba(255, 255, 255, 0.04)",
+  "--nt-color-overlay": "rgba(255, 255, 255, 0.07)",
+  "--nt-color-overlay-strong": "rgba(255, 255, 255, 0.16)",
+  "--nt-color-scroll-thumb": "#3A3D44",
+  "--nt-color-scroll-hover": "#4A4E57"
+} as const;
+
+/** Concrete light soft-contrast overrides (matches paletteLightSoft). */
+export const TOKEN_COLORS_LIGHT_SOFT = {
+  ...TOKEN_COLORS_LIGHT,
+  "--nt-color-bg": "#E9EAED",
+  "--nt-color-surface": "#F1F2F4",
+  "--nt-color-surface-elevated": "#EDEEF1",
+  "--nt-color-surface-overlay": "#E6E7EB",
+  "--nt-color-text": "#26262C",
+  "--nt-color-text-secondary": "#55555F",
+  "--nt-color-text-disabled": "#9C9CA6",
+  "--nt-color-divider": "#D6D7DD",
+  "--nt-color-scroll-thumb": "#C9CAD0"
 } as const;
 
 export const CANVAS_THEME_BRIDGE = {
@@ -221,8 +316,28 @@ export const CANVAS_THEME_BRIDGE = {
   "--nt-canvas-text-font-size": "var(--nt-font-size-title)"
 } as const;
 
-function formatDeclarations(entries: ReadonlyArray<readonly [string, string]>, indent: string): string {
+function formatDeclarations(
+  entries: ReadonlyArray<readonly [string, string]>,
+  indent: string
+): string {
   return entries.map(([prop, val]) => `${indent}${prop}: ${val};`).join("\n");
+}
+
+function buildFontSizeDeclarations(
+  scale: (typeof TOKEN_TEXT_SIZE_SCALES)[keyof typeof TOKEN_TEXT_SIZE_SCALES]
+): Array<readonly [string, string]> {
+  return [
+    ["--nt-font-size-display", scale.display],
+    ["--nt-font-size-title", scale.title],
+    ["--nt-font-size-body", scale.body],
+    ["--nt-font-size-label", scale.label],
+    ["--nt-font-size-caption", scale.caption],
+    ["--fontSizeGiant", "var(--nt-font-size-display)"],
+    ["--fontSizeBig", "var(--nt-font-size-title)"],
+    ["--fontSizeNormal", "var(--nt-font-size-body)"],
+    ["--fontSizeSmall", "var(--nt-font-size-label)"],
+    ["--fontSizeSmaller", "var(--nt-font-size-caption)"]
+  ];
 }
 
 export function generateLayersCss(): string {
@@ -230,17 +345,45 @@ export function generateLayersCss(): string {
 }
 
 export function generateTokensCss(): string {
+  const shadowDerivedEntries: Array<readonly [string, string]> = [
+    ["--nt-focus-ring", TOKEN_FOCUS_RING.ring],
+    ["--nt-shadow-ambient", TOKEN_SHADOWS.ambient],
+    ["--nt-shadow-sm", TOKEN_SHADOWS.sm],
+    ["--nt-shadow-md", TOKEN_SHADOWS.md],
+    ["--nt-shadow-lg", TOKEN_SHADOWS.lg],
+    ["--nt-shadow-xl", TOKEN_SHADOWS.xl],
+    ["--nt-shadow-panel-left", TOKEN_SHADOWS.panelLeft],
+    ["--nt-shadow-panel-right", TOKEN_SHADOWS.panelRight],
+    ["--shadow-ambient", "var(--nt-shadow-ambient)"],
+    ["--shadow-sm", "var(--nt-shadow-sm)"],
+    ["--shadow-md", "var(--nt-shadow-md)"],
+    ["--shadow-lg", "var(--nt-shadow-lg)"],
+    ["--shadow-xl", "var(--nt-shadow-xl)"],
+    ["--shadow-panel-left", "var(--nt-shadow-panel-left)"],
+    ["--shadow-panel-right", "var(--nt-shadow-panel-right)"]
+  ];
+
   const rootEntries: Array<readonly [string, string]> = [
-    // Legacy rounded custom properties decoupled from MuiCssBaseline resets (OPUS-8).
-    ...Object.entries(TOKEN_RADII).map(([k, v]): readonly [string, string] => [`--rounded-${k}`, v]),
-    // Spacing scale (4px grid + 2px micro step).
+    ["color-scheme", "dark"],
+    // Spacing scale (4px grid + 2px micro step) + legacy --spacing-* aliases.
     ...Object.entries(TOKEN_SPACING_PX).map(([k, v]): readonly [string, string] => [
       `--nt-space-${k}`,
       v === 0 ? "0" : `${v}px`
     ]),
-    // Radius scale.
-    ...Object.entries(TOKEN_RADII).map(([k, v]): readonly [string, string] => [`--nt-radius-${k}`, v]),
+    ...Object.entries(TOKEN_SPACING_PX).map(([k]): readonly [string, string] => [
+      `--spacing-${k}`,
+      `var(--nt-space-${k})`
+    ]),
+    // Radius scale + legacy --rounded-* concrete custom properties.
+    ...Object.entries(TOKEN_RADII).map(([k, v]): readonly [string, string] => [
+      `--nt-radius-${k}`,
+      v
+    ]),
     ["--nt-radius-control", TOKEN_CONTROL.radius],
+    ...Object.entries(TOKEN_RADII).map(([k, v]): readonly [string, string] => [
+      `--rounded-${k}`,
+      v
+    ]),
     // Control sizes.
     ...Object.entries(TOKEN_CONTROL.height).map(([k, v]): readonly [string, string] => [
       `--nt-control-height-${k}`,
@@ -253,34 +396,29 @@ export function generateTokensCss(): string {
       `--nt-icon-size-${k}`,
       `${v}px`
     ]),
-    // Typography.
+    // Typography + legacy --fontFamily* / --fontSize* aliases.
     ["--nt-font-sans", TOKEN_FONT_FAMILIES.sans],
     ["--nt-font-mono", TOKEN_FONT_FAMILIES.mono],
-    ["--nt-font-size-display", TOKEN_FONT_SIZES.display],
-    ["--nt-font-size-title", TOKEN_FONT_SIZES.title],
-    ["--nt-font-size-body", TOKEN_FONT_SIZES.body],
-    ["--nt-font-size-label", TOKEN_FONT_SIZES.label],
-    ["--nt-font-size-caption", TOKEN_FONT_SIZES.caption],
+    ["--fontFamily1", "var(--nt-font-sans)"],
+    ["--fontFamily2", "var(--nt-font-mono)"],
+    ...buildFontSizeDeclarations(TOKEN_TEXT_SIZE_SCALES.default),
     ["--nt-font-weight-normal", String(TOKEN_FONT_WEIGHTS.normal)],
     ["--nt-font-weight-medium", String(TOKEN_FONT_WEIGHTS.medium)],
     ["--nt-font-weight-semibold", String(TOKEN_FONT_WEIGHTS.semibold)],
-    // Motion.
+    // Motion + legacy --motion-* aliases.
     ["--nt-motion-fast", TOKEN_MOTION.fast],
     ["--nt-motion-medium", TOKEN_MOTION.medium],
     ["--nt-motion-normal", TOKEN_MOTION.normal],
     ["--nt-motion-slow", TOKEN_MOTION.slow],
     ["--nt-motion-spin", TOKEN_MOTION.spin],
     ["--nt-motion-pulse", TOKEN_MOTION.pulse],
-    // Elevation shadows.
-    ["--nt-shadow-ambient", TOKEN_SHADOWS.ambient],
-    ["--nt-shadow-sm", TOKEN_SHADOWS.sm],
-    ["--nt-shadow-md", TOKEN_SHADOWS.md],
-    ["--nt-shadow-lg", TOKEN_SHADOWS.lg],
-    ["--nt-shadow-xl", TOKEN_SHADOWS.xl],
-    ["--nt-shadow-panel-left", TOKEN_SHADOWS.panelLeft],
-    ["--nt-shadow-panel-right", TOKEN_SHADOWS.panelRight],
-    // Focus ring.
-    ["--nt-focus-ring", TOKEN_FOCUS_RING.ring],
+    ["--motion-fast", "var(--nt-motion-fast)"],
+    ["--motion-medium", "var(--nt-motion-medium)"],
+    ["--motion-normal", "var(--nt-motion-normal)"],
+    ["--motion-slow", "var(--nt-motion-slow)"],
+    ["--motion-spin", "var(--nt-motion-spin)"],
+    ["--motion-pulse", "var(--nt-motion-pulse)"],
+    // Focus ring offset.
     ["--nt-focus-ring-offset", TOKEN_FOCUS_RING.offset],
     // In-surface z-index tiers.
     ["--nt-z-base", String(TOKEN_Z_INDEX.base)],
@@ -292,34 +430,51 @@ export function generateTokensCss(): string {
     ["--nt-z-tooltip", String(TOKEN_Z_INDEX.tooltip)],
     ["--nt-z-toast", String(TOKEN_Z_INDEX.toast)],
     ["--nt-z-canvas-tag-overlay", String(TOKEN_Z_INDEX.canvasTagOverlay)],
-    // Coexistence color aliases pointing at live MUI --palette-* variables.
-    ...Object.entries(TOKEN_COLOR_ALIASES)
-  ];
-
-  const schemeDerivedEntries: Array<readonly [string, string]> = [
-    ["--nt-focus-ring", TOKEN_FOCUS_RING.ring],
-    ["--nt-shadow-ambient", TOKEN_SHADOWS.ambient],
-    ["--nt-shadow-sm", TOKEN_SHADOWS.sm],
-    ["--nt-shadow-md", TOKEN_SHADOWS.md],
-    ["--nt-shadow-lg", TOKEN_SHADOWS.lg],
-    ["--nt-shadow-xl", TOKEN_SHADOWS.xl],
-    ["--nt-shadow-panel-left", TOKEN_SHADOWS.panelLeft],
-    ["--nt-shadow-panel-right", TOKEN_SHADOWS.panelRight]
+    // Default dark-first palette and elevation shadows.
+    ["--nt-shadow-alpha", "1"],
+    ...Object.entries(TOKEN_COLORS_DARK),
+    ...shadowDerivedEntries
   ];
 
   const darkEntries: Array<readonly [string, string]> = [
     ["color-scheme", "dark"],
-    ["--nt-shadow-alpha", "var(--palette-c_shadow_alpha, 1)"],
-    ...Object.entries(TOKEN_COLOR_ALIASES),
-    ...schemeDerivedEntries
+    ["--nt-shadow-alpha", "1"],
+    ...Object.entries(TOKEN_COLORS_DARK),
+    ...shadowDerivedEntries
   ];
 
   const lightEntries: Array<readonly [string, string]> = [
     ["color-scheme", "light"],
-    ["--nt-shadow-alpha", "var(--palette-c_shadow_alpha, 0.35)"],
-    ...Object.entries(TOKEN_COLOR_ALIASES),
-    ...schemeDerivedEntries
+    ["--nt-shadow-alpha", "0.3"],
+    ...Object.entries(TOKEN_COLORS_LIGHT),
+    ...shadowDerivedEntries
   ];
+
+  const darkSoftEntries: Array<readonly [string, string]> = [
+    ["color-scheme", "dark"],
+    ["--nt-shadow-alpha", "0.7"],
+    ...Object.entries(TOKEN_COLORS_DARK_SOFT),
+    ...shadowDerivedEntries
+  ];
+
+  const lightSoftEntries: Array<readonly [string, string]> = [
+    ["color-scheme", "light"],
+    ["--nt-shadow-alpha", "0.3"],
+    ...Object.entries(TOKEN_COLORS_LIGHT_SOFT),
+    ...shadowDerivedEntries
+  ];
+
+  const textSizeBlocks = (
+    Object.entries(TOKEN_TEXT_SIZE_SCALES) as Array<
+      [keyof typeof TOKEN_TEXT_SIZE_SCALES, (typeof TOKEN_TEXT_SIZE_SCALES)[keyof typeof TOKEN_TEXT_SIZE_SCALES]]
+    >
+  ).flatMap(([size, scale]) => [
+    "",
+    `  [data-nt-text-size="${size}"],`,
+    `  :host([data-nt-text-size="${size}"]) {`,
+    formatDeclarations(buildFontSizeDeclarations(scale), "    "),
+    "  }"
+  ]);
 
   return [
     "/* Generated design tokens for @nodetool-ai/ui.",
@@ -331,14 +486,44 @@ export function generateTokensCss(): string {
     "  }",
     "",
     "  .dark,",
-    "  :host(.dark) {",
+    "  :host(.dark),",
+    '  [data-nt-scheme="dark"],',
+    '  :host([data-nt-scheme="dark"]) {',
     formatDeclarations(darkEntries, "    "),
     "  }",
     "",
     "  .light,",
-    "  :host(.light) {",
+    "  :host(.light),",
+    '  [data-nt-scheme="light"],',
+    '  :host([data-nt-scheme="light"]) {',
     formatDeclarations(lightEntries, "    "),
     "  }",
+    "",
+    "  .soft,",
+    "  :root.dark-soft,",
+    "  :host(.dark-soft),",
+    '  [data-nt-contrast="soft"],',
+    '  :host([data-nt-contrast="soft"]),',
+    '  :root.dark[data-nt-contrast="soft"],',
+    '  :host(.dark[data-nt-contrast="soft"]),',
+    '  [data-nt-scheme="dark"][data-nt-contrast="soft"],',
+    '  :host([data-nt-scheme="dark"][data-nt-contrast="soft"]),',
+    '  [data-nt-scheme="dark"] [data-nt-contrast="soft"],',
+    '  [data-nt-contrast="soft"] [data-nt-scheme="dark"] {',
+    formatDeclarations(darkSoftEntries, "    "),
+    "  }",
+    "",
+    "  :root.light-soft,",
+    "  :host(.light-soft),",
+    '  :root.light[data-nt-contrast="soft"],',
+    '  :host(.light[data-nt-contrast="soft"]),',
+    '  [data-nt-scheme="light"][data-nt-contrast="soft"],',
+    '  :host([data-nt-scheme="light"][data-nt-contrast="soft"]),',
+    '  [data-nt-scheme="light"] [data-nt-contrast="soft"],',
+    '  [data-nt-contrast="soft"] [data-nt-scheme="light"] {',
+    formatDeclarations(lightSoftEntries, "    "),
+    "  }",
+    ...textSizeBlocks,
     "}",
     ""
   ].join("\n");

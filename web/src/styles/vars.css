@@ -54,22 +54,22 @@
     --c_output: var(--palette-c_output);
 
     /* Elevation synced with TOKEN_SHADOWS in packages/ui/src/tokenSource.ts,
-       scaled by the palette's shadow strength (softer in the light scheme). */
+       scaled by --nt-shadow-alpha (softer in the light scheme). */
     --shadow-sm: var(
       --nt-shadow-sm,
-      0 1px 3px rgba(var(--palette-common-blackChannel, 0 0 0) / calc(0.3 * var(--palette-c_shadow_alpha, 1)))
+      0 1px 3px rgba(0 0 0 / calc(0.3 * var(--nt-shadow-alpha, 1)))
     );
     --shadow-md: var(
       --nt-shadow-md,
-      0 4px 12px rgba(var(--palette-common-blackChannel, 0 0 0) / calc(0.35 * var(--palette-c_shadow_alpha, 1)))
+      0 4px 12px rgba(0 0 0 / calc(0.35 * var(--nt-shadow-alpha, 1)))
     );
     --shadow-lg: var(
       --nt-shadow-lg,
-      0 8px 32px rgba(var(--palette-common-blackChannel, 0 0 0) / calc(0.4 * var(--palette-c_shadow_alpha, 1)))
+      0 8px 32px rgba(0 0 0 / calc(0.4 * var(--nt-shadow-alpha, 1)))
     );
     --shadow-xl: var(
       --nt-shadow-xl,
-      0 16px 64px rgba(var(--palette-common-blackChannel, 0 0 0) / calc(0.45 * var(--palette-c_shadow_alpha, 1)))
+      0 16px 64px rgba(0 0 0 / calc(0.45 * var(--nt-shadow-alpha, 1)))
     );
 
     /* Node handle and tooltip geometry. */
@@ -149,19 +149,19 @@
     --c_node_header_bg_group: var(--palette-c_node_header_bg_group);
     --shadow-sm: var(
       --nt-shadow-sm,
-      0 1px 3px rgba(var(--palette-common-blackChannel, 0 0 0) / calc(0.3 * var(--palette-c_shadow_alpha, 1)))
+      0 1px 3px rgba(0 0 0 / calc(0.3 * var(--nt-shadow-alpha, 1)))
     );
     --shadow-md: var(
       --nt-shadow-md,
-      0 4px 12px rgba(var(--palette-common-blackChannel, 0 0 0) / calc(0.35 * var(--palette-c_shadow_alpha, 1)))
+      0 4px 12px rgba(0 0 0 / calc(0.35 * var(--nt-shadow-alpha, 1)))
     );
     --shadow-lg: var(
       --nt-shadow-lg,
-      0 8px 32px rgba(var(--palette-common-blackChannel, 0 0 0) / calc(0.4 * var(--palette-c_shadow_alpha, 1)))
+      0 8px 32px rgba(0 0 0 / calc(0.4 * var(--nt-shadow-alpha, 1)))
     );
     --shadow-xl: var(
       --nt-shadow-xl,
-      0 16px 64px rgba(var(--palette-common-blackChannel, 0 0 0) / calc(0.45 * var(--palette-c_shadow_alpha, 1)))
+      0 16px 64px rgba(0 0 0 / calc(0.45 * var(--nt-shadow-alpha, 1)))
     );
   }
 }

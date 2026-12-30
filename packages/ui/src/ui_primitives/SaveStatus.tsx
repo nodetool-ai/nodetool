@@ -13,11 +13,9 @@
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Box } from "./Box.js";
+import { cn } from "../editor_ui/editorUtils.js";
 import { EditorButton } from "../editor_ui/EditorButton.js";
 import { SaveState } from "./StatusBar.js";
-import { getSpacingPx, SPACING } from "./spacing.js";
-import { TYPOGRAPHY } from "./tokens.js";
 
 export type SaveStatusValue =
   | "saved"
@@ -56,33 +54,14 @@ const SaveStatusInternal: React.FC<SaveStatusProps> = ({
 
   if (state === "readOnly") {
     return (
-      <Box
-        component="span"
-        className={className}
-        sx={{
-          ...TYPOGRAPHY.sans.caption,
-          color: "text.secondary",
-          whiteSpace: "nowrap",
-          flexShrink: 0
-        }}
-      >
+      <span className={cn("nt-save-status--readonly", className)}>
         {t("i18n-next103.saveStatus.readOnly")}
-      </Box>
+      </span>
     );
   }
 
   return (
-    <Box
-      className={className}
-      role="status"
-      sx={{
-        display: "inline-flex",
-        alignItems: "center",
-        gap: SPACING.sm,
-        minWidth: 0,
-        flexShrink: 0
-      }}
-    >
+    <div className={cn("nt-save-status", className)} role="status">
       {compact || state === "error" ? (
         <SaveState
           state={state}
@@ -94,45 +73,29 @@ const SaveStatusInternal: React.FC<SaveStatusProps> = ({
         // "Saving…", "Saved"), which moved every control after it under the
         // pointer (study 26). Hidden copies of all three share the label's
         // grid cell, so the cell keeps the widest one's width.
-        <Box sx={{ display: "inline-grid", flexShrink: 0 }}>
-          <Box sx={{ gridArea: "1 / 1" }}>
+        <div className="nt-save-status__grid">
+          <div className="nt-save-status__cell">
             <SaveState state={state} />
-          </Box>
+          </div>
           {STEADY_STATES.map((value) => (
             // The text comes from CSS `content`, so it takes up width without
             // being read or matched as a second copy of the status.
-            <Box
+            <div
               key={value}
-              aria-hidden
+              aria-hidden="true"
               data-save-placeholder={value}
-              sx={{
-                gridArea: "1 / 1",
-                visibility: "hidden",
-                display: "inline-flex",
-                alignItems: "center",
-                gap: SPACING.xs,
-                "&::before": {
-                  content: '""',
-                  width: getSpacingPx(SPACING.md),
-                  flexShrink: 0
-                },
-                "&::after": {
-                  content: "attr(data-label)",
-                  ...TYPOGRAPHY.sans.caption,
-                  whiteSpace: "nowrap"
-                }
-              }}
+              className="nt-save-status__placeholder"
               data-label={steadyLabels[value]}
             />
           ))}
-        </Box>
+        </div>
       )}
       {state === "error" && onRetry && (
         <EditorButton density="compact" variant="text" onClick={onRetry}>
           {t("i18n-next103.saveStatus.retry")}
         </EditorButton>
       )}
-    </Box>
+    </div>
   );
 };
 

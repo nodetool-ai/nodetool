@@ -15,8 +15,6 @@ import {
   type Ref
 } from "react";
 import { useTranslation } from "react-i18next";
-import type { SxProps, Theme } from "@mui/material/styles";
-import { Box, hasEmotionClassName } from "../ui_primitives/Box.js";
 import { cn } from "./editorUtils.js";
 
 export interface NodeTextPreviewProps {
@@ -28,7 +26,7 @@ export interface NodeTextPreviewProps {
   maxRows?: number;
   tabIndex?: number;
   className?: string;
-  sx?: SxProps<Theme>;
+  style?: CSSProperties;
   ref?: Ref<HTMLDivElement>;
 }
 
@@ -53,7 +51,7 @@ export function NodeTextPreview({
   maxRows,
   tabIndex = 0,
   className,
-  sx,
+  style,
   ref
 }: NodeTextPreviewProps) {
   const { t } = useTranslation();
@@ -89,30 +87,15 @@ export function NodeTextPreview({
         }
       : undefined;
 
+  const mergedStyle: CSSProperties | undefined =
+    rowHeightStyle || style ? { ...rowHeightStyle, ...style } : undefined;
+
   const effectiveAriaLabel =
     ariaLabel || t("i18n-next60.editorUi.textPreview.editText");
   const mergedClassName = cn(
     "nt-node-text-preview node-text-preview",
     className
   );
-
-  if (sx !== undefined || hasEmotionClassName(className)) {
-    return (
-      <Box
-        ref={ref}
-        role="button"
-        aria-label={effectiveAriaLabel}
-        tabIndex={tabIndex}
-        className={mergedClassName}
-        style={rowHeightStyle}
-        onClick={handleClick}
-        onKeyDown={handleKeyDown}
-        sx={sx}
-      >
-        {value}
-      </Box>
-    );
-  }
 
   return (
     <div
@@ -121,7 +104,7 @@ export function NodeTextPreview({
       aria-label={effectiveAriaLabel}
       tabIndex={tabIndex}
       className={mergedClassName}
-      style={rowHeightStyle}
+      style={mergedStyle}
       onClick={handleClick}
       onKeyDown={handleKeyDown}
     >

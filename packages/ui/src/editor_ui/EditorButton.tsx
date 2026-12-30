@@ -2,9 +2,7 @@
  * EditorButton
  *
  * A semantic button primitive for editor/node UI styled via
- * `@layer nt.components`, maintaining ReactFlow `nodrag` behavior. Falls back
- * to MUI Button when a caller passes `sx`, an Emotion `css-*` className, or
- * MUI `classes` so `@layer mui` styles are never shadowed.
+ * `@layer nt.components`, maintaining ReactFlow `nodrag` behavior.
  *
  * Accepts semantic props for state-based styling:
  * - `density`: Controls compact vs normal sizing
@@ -13,19 +11,10 @@
 
 import React, { memo, type CSSProperties, type ReactNode, type Ref } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, type ButtonProps } from "@mui/material";
-import { useTheme } from "@mui/material/styles";
 import { useEditorScope } from "./EditorUiContext.js";
 import { editorClassNames, cn } from "./editorUtils.js";
 import { ButtonSpinner } from "../ui_primitives/ButtonSpinner.js";
-import { hasEmotionClassName } from "../ui_primitives/Box.js";
-import {
-  BORDER_RADIUS,
-  CONTROL,
-  getSpacingPx,
-  SPACING,
-  Tooltip
-} from "../ui_primitives/index.js";
+import { Tooltip } from "../ui_primitives/Tooltip.js";
 
 export type EditorButtonTone =
   | "primary"
@@ -36,7 +25,16 @@ export type EditorButtonTone =
   | "warning"
   | "inherit";
 
-export interface EditorButtonProps extends Omit<ButtonProps, "size"> {
+export interface EditorButtonProps
+  extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "color"> {
+  /**
+   * Visual variant
+   */
+  variant?: "text" | "outlined" | "contained";
+  /**
+   * Semantic color
+   */
+  color?: EditorButtonTone;
   /**
    * Density variant
    */
@@ -49,6 +47,18 @@ export interface EditorButtonProps extends Omit<ButtonProps, "size"> {
    * Button size. When provided, overrides the density-based height.
    */
   size?: "small" | "medium" | "large";
+  /**
+   * Stretch to full width of the container.
+   */
+  fullWidth?: boolean;
+  /**
+   * Element placed before the children.
+   */
+  startIcon?: ReactNode;
+  /**
+   * Element placed after the children.
+   */
+  endIcon?: ReactNode;
   /**
    * Polymorphic element override (e.g. `"a"` or a router Link).
    */
@@ -82,107 +92,16 @@ export interface EditorButtonProps extends Omit<ButtonProps, "size"> {
    * should change too.
    */
   loading?: boolean;
+  /** Ignored legacy compatibility props (stripped before DOM). */
+  disableElevation?: boolean;
+  disableFocusRipple?: boolean;
+  disableRipple?: boolean;
+  disableTouchRipple?: boolean;
 }
 
 type EditorButtonCssVars = CSSProperties & {
   "--nt-editor-btn-contrast"?: string;
 };
-
-function EditorButtonMuiFallback({
-  density = "compact",
-  tone,
-  color,
-  size,
-  href,
-  target,
-  rel,
-  download,
-  component,
-  sx,
-  className,
-  ref,
-  tooltip: tooltipProp,
-  shortcut,
-  disabledReason,
-  loading = false,
-  startIcon,
-  disabled,
-  ...props
-}: EditorButtonProps) {
-  const { t } = useTranslation();
-  const showReason = Boolean(disabled && !loading && disabledReason);
-  const tooltip = showReason ? disabledReason : tooltipProp;
-  const theme = useTheme();
-  const scope = useEditorScope();
-
-  const fontSize =
-    size === "large"
-      ? theme.fontSizeNormal
-      : scope === "inspector"
-        ? theme.fontSizeSmall
-        : theme.fontSizeSmaller;
-  const densityHeight =
-    density === "compact" ? CONTROL.height.xs : CONTROL.height.sm;
-  const sizeHeights = {
-    small: CONTROL.height.sm,
-    medium: CONTROL.height.md,
-    large: CONTROL.height.lg
-  } as const;
-  const height = size ? sizeHeights[size] : densityHeight;
-  const paddingX =
-    density === "compact" ? CONTROL.paddingX.compact : CONTROL.paddingX.normal;
-
-  const button = (
-    <Button
-      ref={ref}
-      size={size ?? "small"}
-      color={tone ?? color}
-      className={cn(editorClassNames.nodrag, className)}
-      {...(component
-        ? { component, href, target, rel, download }
-        : href
-          ? { href, target, rel, download, component: "a" as const }
-          : {})}
-      sx={[
-        {
-          fontSize,
-          height,
-          minWidth: "auto",
-          padding: `${getSpacingPx(SPACING.xs)} ${paddingX}px`,
-          borderRadius: BORDER_RADIUS.md,
-          textTransform: "none"
-        },
-        ...(Array.isArray(sx) ? sx : [sx])
-      ]}
-      {...props}
-      startIcon={loading ? <ButtonSpinner size={size ?? "small"} /> : startIcon}
-      disabled={disabled || loading}
-      aria-busy={loading || undefined}
-      aria-label={
-        props["aria-label"] ??
-        (!props.children
-          ? t("i18n-next60.editorUi.button.editorButton")
-          : undefined)
-      }
-    />
-  );
-
-  if (!tooltip) {
-    return button;
-  }
-  return (
-    <Tooltip title={tooltip} shortcut={showReason ? undefined : shortcut} describeChild>
-      <span
-        className={cn(
-          "nt-editor-button-tooltip-wrap",
-          props.fullWidth && "nt-editor-button-tooltip-wrap--full-width"
-        )}
-      >
-        {button}
-      </span>
-    </Tooltip>
-  );
-}
 
 /**
  * A styled Button for use in node properties and editor UI.
@@ -208,7 +127,6 @@ export function EditorButton(allProps: EditorButtonProps) {
     rel,
     download,
     component,
-    sx,
     className,
     style,
     ref,
@@ -222,36 +140,15 @@ export function EditorButton(allProps: EditorButtonProps) {
     fullWidth = false,
     type,
     children,
-    classes,
-    // MUI Button / ButtonBase props stripped on semantic fast path
     disableElevation: _disableElevation,
     disableFocusRipple: _disableFocusRipple,
     disableRipple: _disableRipple,
     disableTouchRipple: _disableTouchRipple,
-    centerRipple: _centerRipple,
-    focusRipple: _focusRipple,
-    TouchRippleProps: _touchRippleProps,
-    touchRippleRef: _touchRippleRef,
-    focusVisibleClassName: _focusVisibleClassName,
-    action: _action,
-    LinkComponent: _linkComponent,
-    onFocusVisible: _onFocusVisible,
-    loadingIndicator: _loadingIndicator,
-    loadingPosition: _loadingPosition,
     ...rest
   } = allProps;
 
   const { t } = useTranslation();
   const scope = useEditorScope();
-
-  const needsMuiFallback =
-    sx !== undefined ||
-    hasEmotionClassName(className) ||
-    classes !== undefined;
-
-  if (needsMuiFallback) {
-    return <EditorButtonMuiFallback {...allProps} />;
-  }
 
   const showReason = Boolean(disabled && !loading && disabledReason);
   const tooltip = showReason ? disabledReason : tooltipProp;

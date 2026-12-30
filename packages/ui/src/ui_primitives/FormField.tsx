@@ -8,8 +8,7 @@
  */
 
 import React, { useId, useMemo } from "react";
-import { Box as MuiBox, type BoxProps } from "@mui/material";
-import { hasEmotionClassName, hasMuiSystemProps, joinClassNames } from "./Box.js";
+import { type BoxProps, joinClassNames } from "./Box.js";
 import { Label } from "./Label.js";
 import { FieldError } from "./FieldError.js";
 import {
@@ -55,7 +54,6 @@ export const FormField: React.FC<FormFieldProps> = ({
   labelWidth,
   htmlFor,
   className,
-  sx,
   component,
   children,
   ...rest
@@ -69,66 +67,6 @@ export const FormField: React.FC<FormFieldProps> = ({
 
   const isRow = direction === "row";
 
-  const content = (
-    <>
-      {label && (
-        <Label
-          htmlFor={controlId}
-          id={`${controlId}-label`}
-          size="normal"
-          required={required}
-          error={Boolean(error)}
-          className={isRow ? "nt-form-field__label--row" : undefined}
-          style={
-            isRow && labelWidth !== undefined ? { minWidth: labelWidth } : undefined
-          }
-        >
-          {label}
-        </Label>
-      )}
-      <div
-        className={joinClassNames(
-          "nt-form-field__control",
-          isRow && "nt-form-field__control--row"
-        )}
-      >
-        <FormFieldContext.Provider value={contextValue}>
-          {children}
-        </FormFieldContext.Provider>
-        {error ? (
-          <FieldError className="nt-form-field__error">{error}</FieldError>
-        ) : helperText ? (
-          <p className="nt-form-field__helper">{helperText}</p>
-        ) : null}
-      </div>
-    </>
-  );
-
-  if (
-    sx !== undefined ||
-    hasEmotionClassName(className) ||
-    hasMuiSystemProps(rest as Record<string, unknown>)
-  ) {
-    return (
-      <MuiBox
-        {...(component ? { component } : undefined)}
-        className={className}
-        sx={[
-          {
-            display: "flex",
-            flexDirection: isRow ? "row" : "column",
-            gap: isRow ? (compact ? 0.5 : 1) : 0,
-            alignItems: isRow ? "center" : "stretch"
-          },
-          ...(Array.isArray(sx) ? sx : sx ? [sx] : [])
-        ]}
-        {...rest}
-      >
-        {content}
-      </MuiBox>
-    );
-  }
-
   return React.createElement(
     component ?? "div",
     {
@@ -140,7 +78,36 @@ export const FormField: React.FC<FormFieldProps> = ({
       ),
       ...rest
     },
-    content
+    label && (
+      <Label
+        htmlFor={controlId}
+        id={`${controlId}-label`}
+        size="normal"
+        required={required}
+        error={Boolean(error)}
+        className={isRow ? "nt-form-field__label--row" : undefined}
+        style={
+          isRow && labelWidth !== undefined ? { minWidth: labelWidth } : undefined
+        }
+      >
+        {label}
+      </Label>
+    ),
+    <div
+      className={joinClassNames(
+        "nt-form-field__control",
+        isRow && "nt-form-field__control--row"
+      )}
+    >
+      <FormFieldContext.Provider value={contextValue}>
+        {children}
+      </FormFieldContext.Provider>
+      {error ? (
+        <FieldError className="nt-form-field__error">{error}</FieldError>
+      ) : helperText ? (
+        <p className="nt-form-field__helper">{helperText}</p>
+      ) : null}
+    </div>
   );
 };
 

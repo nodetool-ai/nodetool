@@ -8,20 +8,17 @@
  *   rule below. `PageLayout` renders this one.
  * - `bar`: the same strip without the gradient, with the icon unframed.
  * - `plain`: no padding, rule or background. The caller places it and sets
- *   spacing through `sx`.
+ *   spacing through `className` or `style`.
  */
 
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
-import { Box as MuiBox } from "@mui/material";
-import { useTheme, type SxProps, type Theme } from "@mui/material/styles";
 import { OpenInNewIcon } from "../icons.js";
 import { docsLink, type DocsTopic } from "../utils/docsLinks.js";
-import { hasEmotionClassName, joinClassNames } from "./Box.js";
+import { joinClassNames } from "./Box.js";
 import { EditorButton } from "../editor_ui/index.js";
 import { FlexColumn } from "./FlexColumn.js";
 import { FlexRow } from "./FlexRow.js";
-import { SPACING, getSpacingPx } from "./spacing.js";
 
 export type PageHeaderVariant = "hero" | "bar" | "plain";
 
@@ -48,55 +45,8 @@ export interface PageHeaderProps {
   /** Keep the title on one line and cut it with an ellipsis. */
   truncateTitle?: boolean;
   className?: string;
-  sx?: SxProps<Theme>;
+  style?: React.CSSProperties;
 }
-
-const variantFallbackSx = (theme: Theme, variant: PageHeaderVariant) => {
-  if (variant === "hero") {
-    return {
-      padding: theme.spacing(2.5, 4),
-      borderBottom: `1px solid ${theme.vars.palette.divider}`,
-      background: `linear-gradient(180deg, ${theme.vars.palette.background.paper} 0%, ${theme.vars.palette.background.default} 100%)`,
-      [theme.breakpoints.down("sm")]: { padding: theme.spacing(1.5, 2) }
-    };
-  }
-  if (variant === "bar") {
-    return {
-      padding: `${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.xxl)}`,
-      borderBottom: `1px solid ${theme.vars.palette.divider}`,
-      [theme.breakpoints.down("md")]: { padding: getSpacingPx(SPACING.lg) }
-    };
-  }
-  return {};
-};
-
-const MuiPageHeaderRoot: React.FC<{
-  variant: PageHeaderVariant;
-  className?: string;
-  sx?: SxProps<Theme>;
-  children: React.ReactNode;
-}> = ({ variant, className, sx, children }) => {
-  const theme = useTheme();
-  return (
-    <MuiBox
-      component="header"
-      className={joinClassNames("page-header", className)}
-      sx={[
-        {
-          display: "flex",
-          alignItems: "center",
-          gap: theme.spacing(variant === "hero" ? 2 : 1.5),
-          flexShrink: 0,
-          minWidth: 0,
-          ...variantFallbackSx(theme, variant)
-        },
-        ...(Array.isArray(sx) ? sx : sx ? [sx] : [])
-      ]}
-    >
-      {children}
-    </MuiBox>
-  );
-};
 
 export const PageHeader = memo(function PageHeader({
   title,
@@ -110,15 +60,23 @@ export const PageHeader = memo(function PageHeader({
   hideSubtitleOnMobile = false,
   truncateTitle = false,
   className,
-  sx
+  style
 }: PageHeaderProps) {
   const { t } = useTranslation();
   const resolvedDocsUrl = docsTopic ? docsLink(docsTopic) : docsUrl;
   const resolvedDocsLabel =
     docsLabel ?? t("i18n-next96.uiPrimitives.pageHeader.documentation");
 
-  const inner = (
-    <>
+  return (
+    <header
+      className={joinClassNames(
+        "nt-page-header",
+        `nt-page-header--${variant}`,
+        "page-header",
+        className
+      )}
+      style={style}
+    >
       {icon && (
         <span
           className={joinClassNames(
@@ -177,27 +135,6 @@ export const PageHeader = memo(function PageHeader({
           )}
         </FlexRow>
       )}
-    </>
-  );
-
-  if (sx !== undefined || hasEmotionClassName(className)) {
-    return (
-      <MuiPageHeaderRoot variant={variant} className={className} sx={sx}>
-        {inner}
-      </MuiPageHeaderRoot>
-    );
-  }
-
-  return (
-    <header
-      className={joinClassNames(
-        "nt-page-header",
-        `nt-page-header--${variant}`,
-        "page-header",
-        className
-      )}
-    >
-      {inner}
     </header>
   );
 });

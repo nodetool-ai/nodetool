@@ -1,12 +1,9 @@
 /** Audio controls for a host-resolved URL. */
 
-import React from "react";
+import React, { type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
-import { Box as MuiBox } from "@mui/material";
-import type { SxProps, Theme } from "@mui/material/styles";
 import type { ResolvedMediaUrl } from "../mediaUrl.js";
-import { hasEmotionClassName, joinClassNames } from "./Box.js";
-import { sxEntries } from "./tokens.js";
+import { joinClassNames } from "./Box.js";
 
 export interface AudioPlaybackProps {
   /** A URL resolved by the host. */
@@ -18,7 +15,7 @@ export interface AudioPlaybackProps {
   /** Loop playback. */
   loop?: boolean;
   className?: string;
-  sx?: SxProps<Theme>;
+  style?: CSSProperties;
 }
 
 /** The rendering half: `src` is already resolved. */
@@ -28,30 +25,15 @@ export const AudioPlayback: React.FC<AudioPlaybackProps> = ({
   autoPlay = false,
   loop = false,
   className,
-  sx
+  style
 }) => {
   const { t } = useTranslation();
   const playerLabel = label ?? t("i18n-next94.audioPlayback.label");
 
-  if (sx !== undefined || hasEmotionClassName(className)) {
-    return (
-      <MuiBox
-        component="audio"
-        className={className}
-        src={src || undefined}
-        controls
-        preload="metadata"
-        autoPlay={autoPlay}
-        loop={loop}
-        aria-label={playerLabel}
-        sx={[{ width: "100%" }, ...sxEntries(sx)]}
-      />
-    );
-  }
-
   return (
     <audio
       className={joinClassNames("nt-audio-playback", className)}
+      style={style}
       src={src || undefined}
       controls
       preload="metadata"

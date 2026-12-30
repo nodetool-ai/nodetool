@@ -1,2 +1,2 @@
-export { ButtonGroup } from "@nodetool-ai/ui";
-export type { ButtonGroupProps } from "@nodetool-ai/ui";
+export { ButtonGroup } from "@nodetool-ai/ui-mui-compat";
+export type { ButtonGroupProps } from "@nodetool-ai/ui-mui-compat";

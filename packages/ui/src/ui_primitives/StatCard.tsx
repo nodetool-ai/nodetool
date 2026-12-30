@@ -8,7 +8,6 @@
 
 import React, { memo } from "react";
 import type { ReactNode, ComponentType } from "react";
-import type { SvgIconProps } from "@mui/material/SvgIcon";
 import type { IconComponent } from "../icons.js";
 import { joinClassNames } from "./Box.js";
 import { Card } from "./Card.js";
@@ -17,6 +16,13 @@ import { FlexColumn } from "./FlexColumn.js";
 import { Text } from "./Text.js";
 import { SPACING } from "./spacing.js";
 
+export type StatCardIconComponent =
+  | ComponentType<{
+      fontSize?: "inherit" | "small" | "medium" | "large";
+      className?: string;
+    }>
+  | IconComponent;
+
 export interface StatCardProps {
   label: string;
   /** The figure. */
@@ -24,7 +30,7 @@ export interface StatCardProps {
   /** Dimmer, smaller tail of the value (e.g. cents). */
   decimal?: string;
   /** Icon component shown in a chip at the top right (framed layout only). */
-  icon?: ComponentType<SvgIconProps> | IconComponent;
+  icon?: StatCardIconComponent;
   /** Swatch or marker shown before the value. */
   valueAdornment?: ReactNode;
   /** Change versus a prior period: a chip or text, shown before the hint. */
@@ -41,6 +47,8 @@ export interface StatCardProps {
    * stack for a summary row inside another surface (a toolbar, a hero).
    */
   layout?: "card" | "plain";
+  className?: string;
+  style?: React.CSSProperties;
 }
 
 const StatCardInternal: React.FC<StatCardProps> = ({
@@ -52,7 +60,9 @@ const StatCardInternal: React.FC<StatCardProps> = ({
   delta,
   hint,
   valueVariant = "metric",
-  layout = "card"
+  layout = "card",
+  className,
+  style
 }) => {
   const isLabel = valueVariant === "label";
   const plain = layout === "plain";
@@ -89,7 +99,8 @@ const StatCardInternal: React.FC<StatCardProps> = ({
       <FlexColumn
         gap={SPACING.micro}
         align="flex-start"
-        className="nt-stat-card nt-stat-card--plain"
+        className={joinClassNames("nt-stat-card nt-stat-card--plain", className)}
+        style={style}
       >
         {labelEl}
         {valueEl}
@@ -102,7 +113,8 @@ const StatCardInternal: React.FC<StatCardProps> = ({
       variant="outlined"
       radius="lg"
       padding={SPACING.xl}
-      className="nt-stat-card nt-stat-card--card"
+      className={joinClassNames("nt-stat-card nt-stat-card--card", className)}
+      style={style}
     >
       <FlexRow justify="space-between" align="center">
         {labelEl}

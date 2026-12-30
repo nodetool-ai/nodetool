@@ -11,11 +11,8 @@
  * <MediaLabel corner="bottom-right">{width} × {height}</MediaLabel>
  */
 
-import { forwardRef } from "react";
-import { Box } from "./Box.js";
-import type { BoxProps } from "./Box.js";
-import { SPACING, getSpacingPx } from "./spacing.js";
-import { BORDER_RADIUS, TYPOGRAPHY } from "./tokens.js";
+import React, { forwardRef } from "react";
+import { joinClassNames, type BoxProps } from "./Box.js";
 
 export type MediaLabelCorner =
   | "top-left"
@@ -28,41 +25,21 @@ export interface MediaLabelProps extends BoxProps {
   corner?: MediaLabelCorner;
 }
 
-const EDGE = getSpacingPx(SPACING.micro);
-
-const CORNER_POSITION: Record<MediaLabelCorner, Record<string, string>> = {
-  "top-left": { top: EDGE, left: EDGE },
-  "top-right": { top: EDGE, right: EDGE },
-  "bottom-left": { bottom: EDGE, left: EDGE },
-  "bottom-right": { bottom: EDGE, right: EDGE }
-};
-
 export const MediaLabel = forwardRef<HTMLSpanElement, MediaLabelProps>(
-  ({ corner, sx, children, ...props }, ref) => (
-    <Box
-      ref={ref}
-      component="span"
-      sx={[
-        {
-          display: "inline-block",
-          px: SPACING.xs,
-          py: SPACING.micro,
-          bgcolor: (theme) => theme.vars.palette.c_scrim,
-          color: "common.white",
-          ...TYPOGRAPHY.mono.caption,
-          borderRadius: BORDER_RADIUS.sm,
-          whiteSpace: "nowrap"
-        },
-        corner
-          ? { position: "absolute", pointerEvents: "none", ...CORNER_POSITION[corner] }
-          : false,
-        ...(Array.isArray(sx) ? sx : [sx])
-      ]}
-      {...props}
-    >
-      {children}
-    </Box>
-  )
+  ({ corner, className, component, children, ...props }, ref) =>
+    React.createElement(
+      component ?? "span",
+      {
+        ref,
+        className: joinClassNames(
+          "nt-media-label",
+          corner && `nt-media-label--${corner}`,
+          className
+        ),
+        ...props
+      },
+      children
+    )
 );
 
 MediaLabel.displayName = "MediaLabel";

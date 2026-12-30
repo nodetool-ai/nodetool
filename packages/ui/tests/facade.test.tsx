@@ -1,15 +1,14 @@
 // @vitest-environment jsdom
+import { existsSync } from "node:fs";
+import { dirname, join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
 import React, { useState } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider, createTheme } from "@mui/material/styles";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import * as rootUi from "../src/index.js";
 import {
-  DEFAULT_TEXT_SIZE,
   EditorThemeScope,
-  ThemeNodetool,
   ThemeRoot,
-  createNodetoolTheme,
   normalizeMediaQuery,
   useBreakpointDown,
   useColorScheme,
@@ -19,7 +18,6 @@ import {
   type SvgIconProps
 } from "../src/index.js";
 import { withAlpha } from "../src/tokens.js";
-import { useTheme as useLegacyTheme, type SxProps, type Theme } from "../src/legacy.js";
 import {
   AddIcon,
   CloseIcon,
@@ -32,36 +30,24 @@ import {
   type IconComponent
 } from "../src/icons.js";
 
+const here = dirname(fileURLToPath(import.meta.url));
+const pkgRoot = resolve(here, "..");
+
 afterEach(() => {
   cleanup();
   document.documentElement.classList.remove("dark", "light");
+  document.documentElement.removeAttribute("data-nt-scheme");
+  document.documentElement.removeAttribute("data-nt-contrast");
+  document.documentElement.removeAttribute("data-nt-text-size");
   window.localStorage.clear();
   vi.restoreAllMocks();
 });
 
-describe("@nodetool-ai/ui/legacy facade isolation", () => {
-  it("exports useTheme, Theme, and SxProps on /legacy and not useTheme on root", () => {
+describe("@nodetool-ai/ui framework-free surface", () => {
+  it("does not export MUI useTheme/ThemeNodetool and deletes legacy.ts", () => {
     expect("useTheme" in rootUi).toBe(false);
-    expect(typeof useLegacyTheme).toBe("function");
-
-    let resolvedTheme: Theme | null = null;
-    const sampleSx: SxProps = { display: "flex" };
-    expect(sampleSx).toBeDefined();
-
-    function LegacyProbe() {
-      resolvedTheme = useLegacyTheme();
-      return <div data-testid="legacy-probe" />;
-    }
-
-    render(
-      <ThemeRoot theme={ThemeNodetool}>
-        <LegacyProbe />
-      </ThemeRoot>
-    );
-    expect(resolvedTheme).not.toBeNull();
-    expect(resolvedTheme!.vars).toBeDefined();
-    // UI-OPUS-20: /legacy exports NodeTool theme module augmentations (`theme.rounded`).
-    expect(resolvedTheme!.rounded.md).toBe("6px");
+    expect("ThemeNodetool" in rootUi).toBe(false);
+    expect(existsSync(join(pkgRoot, "src/legacy.ts"))).toBe(false);
   });
 });
 
@@ -195,7 +181,7 @@ describe("useColorScheme and useDrawPalette", () => {
     }
 
     render(
-      <ThemeRoot theme={ThemeNodetool}>
+      <ThemeRoot>
         <PaletteProbe />
       </ThemeRoot>
     );
@@ -227,7 +213,6 @@ describe("useColorScheme and useDrawPalette", () => {
   });
 
   it("reflects soft-contrast themes and standalone DOM class switches", async () => {
-    const softTheme = createNodetoolTheme(DEFAULT_TEXT_SIZE, "soft");
     let softBg = "";
     function SoftProbe() {
       softBg = useDrawPalette().bg;
@@ -235,14 +220,15 @@ describe("useColorScheme and useDrawPalette", () => {
     }
 
     const { unmount } = render(
-      <ThemeRoot theme={softTheme}>
+      <ThemeRoot contrast="soft">
         <SoftProbe />
       </ThemeRoot>
     );
     expect(softBg).toBe("#1C1E22");
+    expect(document.documentElement.getAttribute("data-nt-contrast")).toBe("soft");
     unmount();
 
-    // Standalone (no ThemeProvider): tracks document.documentElement class mutations.
+    // Standalone (no ThemeRoot): tracks document.documentElement class mutations.
     document.documentElement.classList.add("dark");
     function StandaloneProbe() {
       const palette = useDrawPalette();
@@ -261,10 +247,10 @@ describe("useColorScheme and useDrawPalette", () => {
 });
 
 describe("EditorThemeScope (OPUS-6)", () => {
-  it("provides a standalone ThemeRoot fallback without CssBaseline resets when unmounted", () => {
-    let resolvedTheme: Theme | null = null;
+  it("provides a standalone pure ThemeRoot fallback when unmounted", () => {
+    let resolvedBg = "";
     function ThemeProbe() {
-      resolvedTheme = useLegacyTheme();
+      resolvedBg = useDrawPalette().bg;
       return <div data-testid="scoped-child">Scoped</div>;
     }
 
@@ -275,12 +261,11 @@ describe("EditorThemeScope (OPUS-6)", () => {
     );
 
     expect(screen.getByTestId("scoped-child")).toBeDefined();
-    expect(resolvedTheme).not.toBeNull();
-    expect(resolvedTheme!.vars).toBeDefined();
+    expect(resolvedBg).toBe("#08090A");
+    expect(document.documentElement.getAttribute("data-nt-scheme")).toBe("dark");
   });
 
-  it("reuses an enclosing ThemeRoot theme instead of mounting a duplicate provider", () => {
-    const softTheme = createNodetoolTheme(DEFAULT_TEXT_SIZE, "soft");
+  it("reuses an enclosing ThemeRoot contrast instead of mounting a duplicate provider", () => {
     let innerBg = "";
     function InnerProbe() {
       innerBg = useDrawPalette().bg;
@@ -288,35 +273,15 @@ describe("EditorThemeScope (OPUS-6)", () => {
     }
 
     render(
-      <ThemeRoot theme={softTheme}>
+      <ThemeRoot contrast="soft">
         <EditorThemeScope>
           <InnerProbe />
         </EditorThemeScope>
       </ThemeRoot>
     );
 
-    // Must inherit the enclosing soft theme rather than resetting to default ThemeNodetool.
+    // Must inherit the enclosing soft contrast rather than resetting to standard.
     expect(innerBg).toBe("#1C1E22");
-  });
-
-  it("mounts ThemeRoot when wrapped in a foreign MUI ThemeProvider lacking NodeTool theme contract (UI-OPUS-13)", () => {
-    const foreignTheme = createTheme({ cssVariables: true });
-    let resolvedRoundedMd: string | undefined;
-    function ForeignProbe() {
-      const t = useLegacyTheme();
-      resolvedRoundedMd = t.rounded?.md;
-      return null;
-    }
-
-    render(
-      <ThemeProvider theme={foreignTheme}>
-        <EditorThemeScope>
-          <ForeignProbe />
-        </EditorThemeScope>
-      </ThemeProvider>
-    );
-
-    expect(resolvedRoundedMd).toBe("6px");
   });
 });
 

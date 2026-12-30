@@ -10,10 +10,7 @@
  */
 
 import React, { memo } from "react";
-import { Box as MuiBox, type BoxProps } from "@mui/material";
-import { hasEmotionClassName, hasMuiSystemProps, joinClassNames } from "./Box.js";
-import { BORDER_RADIUS, MOTION } from "./tokens.js";
-import { SPACING, getSpacingPx } from "./spacing.js";
+import { type BoxProps, joinClassNames } from "./Box.js";
 
 export interface ShortcutHintProps extends BoxProps {
   /**
@@ -69,7 +66,7 @@ const formatKey = (key: string): string => {
  * A compact keyboard shortcut badge component.
  */
 export const ShortcutHint: React.FC<ShortcutHintProps> = memo(
-  ({ shortcut, size = "small", className, sx, component, ...rest }) => {
+  ({ shortcut, size = "small", className, component, ...rest }) => {
     const elements: React.ReactNode[] = [];
 
     shortcut.forEach((key, index) => {
@@ -93,44 +90,6 @@ export const ShortcutHint: React.FC<ShortcutHintProps> = memo(
         </kbd>
       );
     });
-
-    if (
-      sx !== undefined ||
-      hasEmotionClassName(className) ||
-      hasMuiSystemProps(rest as Record<string, unknown>)
-    ) {
-      return (
-        <MuiBox
-          component={component ?? "span"}
-          className={joinClassNames("shortcut-hint", className)}
-          sx={[
-            {
-              display: "inline-flex",
-              alignItems: "center",
-              gap: size === "small" ? SPACING.micro : SPACING.xs,
-              padding:
-                size === "small"
-                  ? `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.xs)}`
-                  : `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.sm)}`,
-              borderRadius: BORDER_RADIUS.sm,
-              fontSize: "var(--fontSizeSmaller)",
-              fontWeight: 500,
-              letterSpacing: "0.5px",
-              transition: MOTION.all,
-              opacity: 0.8,
-              "&:hover": {
-                opacity: 1,
-                backgroundColor: "action.selected"
-              }
-            },
-            ...(Array.isArray(sx) ? sx : sx ? [sx] : [])
-          ]}
-          {...rest}
-        >
-          {elements}
-        </MuiBox>
-      );
-    }
 
     return React.createElement(
       component ?? "span",

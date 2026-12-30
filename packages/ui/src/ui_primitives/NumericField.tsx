@@ -1,7 +1,6 @@
-import { useCallback, useState } from "react";
-import type { SxProps, Theme } from "@mui/material/styles";
+import React, { useCallback, useState } from "react";
 
-import { Box } from "./Box.js";
+import { cn } from "../editor_ui/editorUtils.js";
 import { NumberField } from "./NumberField.js";
 
 export interface NumericFieldProps {
@@ -12,7 +11,8 @@ export interface NumericFieldProps {
   min?: number;
   max?: number;
   integer?: boolean;
-  sx?: SxProps<Theme>;
+  className?: string;
+  style?: React.CSSProperties;
 }
 
 const roundTo = (value: number, digits = 4): number => {
@@ -29,7 +29,8 @@ export function NumericField({
   min,
   max,
   integer = false,
-  sx
+  className,
+  style
 }: NumericFieldProps) {
   const [text, setText] = useState(String(roundTo(value)));
   // External changes, including gizmo drags, refresh the buffer without
@@ -83,31 +84,17 @@ export function NumericField({
     onCommit(parsed);
   }, [edited, text, value, integer, min, max, onCommit]);
 
-  const field = (
-    <NumberField
-      className="nodrag nowheel"
-      size="small"
-      step={step}
-      ariaLabel={label}
-      value={text}
-      onChange={handleChange}
-      onBlur={handleBlur}
-    />
+  return (
+    <div className={cn("nt-numeric-field", className)} style={style}>
+      <NumberField
+        className="nodrag nowheel"
+        size="small"
+        step={step}
+        ariaLabel={label}
+        value={text}
+        onChange={handleChange}
+        onBlur={handleBlur}
+      />
+    </div>
   );
-
-  if (sx !== undefined) {
-    return (
-      <Box
-        className="nt-numeric-field"
-        sx={[
-          { flex: 1, minWidth: 0, width: "100%" },
-          ...(Array.isArray(sx) ? sx : [sx])
-        ]}
-      >
-        {field}
-      </Box>
-    );
-  }
-
-  return <div className="nt-numeric-field">{field}</div>;
 }

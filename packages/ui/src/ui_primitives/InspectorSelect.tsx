@@ -1,6 +1,6 @@
 import { memo } from "react";
 
-import { Box } from "./Box.js";
+import { joinClassNames } from "./Box.js";
 import { SelectField, type SelectOption } from "./SelectField.js";
 
 export interface InspectorSelectProps {
@@ -16,8 +16,23 @@ export interface InspectorSelectProps {
 export const InspectorSelect = memo(function InspectorSelect({
   label, value, options, onChange, disabled, grow
 }: InspectorSelectProps) {
-  return <Box sx={{ minWidth: 0, width: grow ? "100%" : undefined, flex: grow ? "1 1 auto" : undefined }}>
-    <SelectField label={label} hideLabel size="small" appearance="inspector" value={value}
-      options={options} onChange={onChange} disabled={disabled} />
-  </Box>;
+  return (
+    <div
+      className={joinClassNames(
+        "nt-inspector-select",
+        grow && "nt-inspector-select--grow"
+      )}
+    >
+      <SelectField
+        label={label}
+        hideLabel
+        size="small"
+        appearance="inspector"
+        value={value}
+        options={options}
+        onChange={onChange}
+        disabled={disabled}
+      />
+    </div>
+  );
 });

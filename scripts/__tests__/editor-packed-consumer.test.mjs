@@ -186,6 +186,33 @@ describe("packed browser audit", () => {
     expect(() => inspectEditorInstall(root, selected)).toThrow(/Missing browser export .*Public/);
   });
 
+  it("rejects @mui/* and @emotion/* in installed node_modules and emitted browser chunks", () => {
+    const selected = editorClosure(packages(), ui);
+    selected.set(client, packages().get(client));
+    put(ui + "/package.json", JSON.stringify(selected.get(ui).manifest));
+    put(ui + "/dist/index.d.ts", "export {};");
+    put(ui + "/dist/index.js", "export {};");
+    expect(() => inspectEditorInstall(root, selected)).not.toThrow();
+
+    put("@mui/material/package.json", JSON.stringify({ name: "@mui/material", version: "7.3.11" }));
+    expect(() => inspectEditorInstall(root, selected)).toThrow(/Banned MUI\/Emotion.*@mui\/material/);
+    rmSync(join(root, "node_modules/@mui"), { recursive: true });
+
+    put("@emotion/react/package.json", JSON.stringify({ name: "@emotion/react", version: "11.14.0" }));
+    expect(() => inspectEditorInstall(root, selected)).toThrow(/Banned MUI\/Emotion.*@emotion\/react/);
+    rmSync(join(root, "node_modules/@emotion"), { recursive: true });
+
+    const muiModule = root + "/node_modules/@mui/system/esm/index.js";
+    expect(() => inspectBrowserChunks(root, [
+      { type: "chunk", fileName: "assets/index.js", code: "", modules: { [muiModule]: {} } }
+    ])).toThrow(/Banned MUI\/Emotion.*@mui\/system/);
+
+    const emotionModule = root + "/node_modules/@emotion/styled/dist/emotion-styled.esm.js";
+    expect(() => inspectBrowserChunks(root, [
+      { type: "chunk", fileName: "assets/index.js", code: "", modules: { [emotionModule]: {} } }
+    ])).toThrow(/Banned MUI\/Emotion.*@emotion\/styled/);
+  });
+
   it("rejects extra installed server packages and nested duplicate runtimes", () => {
     const selection = editorClosure(packages(), client);
     put(runtime + "/package.json", JSON.stringify({ name: runtime }));

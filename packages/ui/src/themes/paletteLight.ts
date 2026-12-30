@@ -1,153 +1,9 @@
-import type { ColorSystemOptions } from "@mui/material/styles";
-
-declare module "@mui/material/styles" {
-  interface PaletteOptions {
-    c_bg_comment?: string;
-    c_brightest?: string;
-    c_black?: string;
-    c_white?: string;
-    c_background?: string;
-    c_node_menu?: string;
-    c_selection?: string;
-    c_input?: string;
-    c_output?: string;
-    c_attention?: string;
-    c_delete?: string;
-    c_debug?: string;
-    c_job?: string;
-    c_node?: string;
-    c_folder?: string;
-    c_progress?: string;
-    c_link?: string;
-    c_link_visited?: string;
-    c_scroll_bg?: string;
-    c_scroll_hover?: string;
-    c_scroll_thumb?: string;
-    c_node_bg?: string;
-    c_node_bg_group?: string;
-    c_node_header_bg?: string;
-    c_node_header_bg_group?: string;
-    c_bg_loop?: string;
-    c_bg_group?: string;
-    c_editor_bg_color?: string;
-    c_editor_grid_color?: string;
-    c_editor_axis_color?: string;
-    c_selection_rect?: string;
-    c_provider_api?: string;
-    c_provider_local?: string;
-    c_provider_hf?: string;
-    c_app_header?: string;
-    c_tabs_header?: string;
-    c_gray0?: string;
-    c_gray1?: string;
-    c_gray2?: string;
-    c_gray3?: string;
-    c_gray4?: string;
-    c_gray5?: string;
-    c_gray6?: string;
-    c_hl1?: string;
-    c_hl2?: string;
-
-    // Provider badge colors
-    providerApi?: string;
-    providerLocal?: string;
-    providerHf?: string;
-
-    background?: { default?: string; paper?: string };
-    Paper?: {
-      default?: string;
-      paper?: string;
-      overlay?: string;
-    };
-    glass?: {
-      blur?: string;
-      backgroundDialog?: string;
-      backgroundDialogContent?: string;
-    };
-    rounded?: {
-      dialog?: string;
-      node?: string;
-      buttonSmall?: string;
-      buttonLarge?: string;
-    };
-  }
-
-  interface Palette {
-    c_black?: string;
-    c_bg_comment?: string;
-    c_brightest?: string;
-    c_white?: string;
-    c_background?: string;
-    c_node_menu?: string;
-    c_selection?: string;
-    c_input?: string;
-    c_output?: string;
-    c_attention?: string;
-    c_delete?: string;
-    c_debug?: string;
-    c_job?: string;
-    c_node?: string;
-    c_folder?: string;
-    c_progress?: string;
-    c_link?: string;
-    c_link_visited?: string;
-    c_scroll_bg?: string;
-    c_scroll_hover?: string;
-    c_scroll_thumb?: string;
-    c_node_bg?: string;
-    c_node_bg_group?: string;
-    c_node_header_bg?: string;
-    c_node_header_bg_group?: string;
-    c_bg_loop?: string;
-    c_bg_group?: string;
-    c_editor_bg_color?: string;
-    c_editor_grid_color?: string;
-    c_editor_axis_color?: string;
-    c_selection_rect?: string;
-    c_provider_api?: string;
-    c_provider_local?: string;
-    c_provider_hf?: string;
-    c_app_header?: string;
-    c_tabs_header?: string;
-    c_gray0?: string;
-    c_gray1?: string;
-    c_gray2?: string;
-    c_gray3?: string;
-    c_gray4?: string;
-    c_gray5?: string;
-    c_gray6?: string;
-    c_hl1?: string;
-    c_hl2?: string;
-
-    // Provider badge colors
-    providerApi?: string;
-    providerLocal?: string;
-    providerHf?: string;
-
-    background: { default: string; paper: string };
-    Paper: {
-      default: string;
-      paper: string;
-      overlay: string;
-    };
-    glass: {
-      blur: string;
-      backgroundDialog: string;
-      backgroundDialogContent: string;
-    };
-    rounded: {
-      dialog: string;
-      node: string;
-      buttonSmall: string;
-      buttonLarge: string;
-    };
-  }
-}
+import type { NodeToolPalette } from "../themeTypes.js";
 
 // Light scheme: cool neutral greys, white working surfaces on a soft grey
 // shell, hairline borders instead of heavy fills, and the same brand blue as
 // the dark scheme (tuned darker so text and icons on white pass WCAG AA).
-export const paletteLight: NonNullable<ColorSystemOptions["palette"]> = {
+export const paletteLight: NodeToolPalette = {
   error: {
     main: "#D92D20",
     light: "#F97066",
@@ -296,9 +152,7 @@ export const paletteLight: NonNullable<ColorSystemOptions["palette"]> = {
     overlay: "#F2F2F4"
   },
   divider: "#E4E4E7",
-  // MUI derives these from fixed grey indices that assume a light-to-dark
-  // scale. The NodeTool grey scale runs dark-to-light in this scheme, so the
-  // defaults would draw near-black chip outlines and switch tracks.
+  // Legacy MUI light-scheme grey index overrides preserved for @nodetool-ai/ui-mui-compat.
   AppBar: { defaultBg: "#FFFFFF" },
   Avatar: { defaultBg: "#CDCDD3" },
   Button: { inheritContainedBg: "#EEEEF0", inheritContainedHoverBg: "#E4E4E7" },
@@ -307,7 +161,7 @@ export const paletteLight: NonNullable<ColorSystemOptions["palette"]> = {
     defaultAvatarColor: "#52525B",
     defaultIconColor: "#52525B"
   },
-  // `border` is MUI's palette key here, not a CSS property.
+  // `border` is a palette key here, not a CSS property.
   // eslint-disable-next-line design-tokens/color-tokens
   StepConnector: { border: "#D4D4D8" },
   // eslint-disable-next-line design-tokens/color-tokens

@@ -7,12 +7,8 @@
  */
 
 import React, { forwardRef, memo } from "react";
-import { Box as MuiBox } from "@mui/material";
-import { useTheme } from "@mui/material/styles";
-import type { SxProps, Theme } from "@mui/material/styles";
 import {
   type CssVarStyle,
-  hasEmotionClassName,
   joinClassNames,
   resolveSpacingModifier
 } from "./Box.js";
@@ -30,48 +26,10 @@ export interface AutoGridProps {
   fill?: "fill" | "fit";
   children?: React.ReactNode;
   className?: string;
-  sx?: SxProps<Theme>;
+  style?: React.CSSProperties;
   role?: string;
   "aria-label"?: string;
 }
-
-const MuiAutoGridFallback = forwardRef<HTMLDivElement, AutoGridProps>(
-  (
-    {
-      minItemWidth = 200,
-      gap = SPACING.md,
-      fill = "fill",
-      children,
-      className,
-      sx,
-      role,
-      "aria-label": ariaLabel
-    },
-    ref
-  ) => {
-    const theme = useTheme();
-    return (
-      <MuiBox
-        ref={ref}
-        className={className}
-        role={role}
-        aria-label={ariaLabel}
-        sx={[
-          {
-            display: "grid",
-            gridTemplateColumns: `repeat(auto-${fill}, minmax(min(100%, ${minItemWidth}px), 1fr))`,
-            gap: theme.spacing(resolveSpacing(gap))
-          },
-          ...(Array.isArray(sx) ? sx : [sx])
-        ]}
-      >
-        {children}
-      </MuiBox>
-    );
-  }
-);
-
-MuiAutoGridFallback.displayName = "MuiAutoGridFallback";
 
 /**
  * AutoGrid - A responsive auto-fill/auto-fit grid
@@ -84,14 +42,10 @@ export const AutoGrid = memo(
       fill = "fill",
       children,
       className,
-      sx,
+      style: callerStyle,
       role,
       "aria-label": ariaLabel
     } = allProps;
-
-    if (sx !== undefined || hasEmotionClassName(className)) {
-      return <MuiAutoGridFallback ref={ref} {...allProps} />;
-    }
 
     const gapUnits = resolveSpacing(gap);
     const gapMod = resolveSpacingModifier(gapUnits);
@@ -102,6 +56,11 @@ export const AutoGrid = memo(
     if (gapMod.custom !== undefined) {
       style["--nt-flex-gap"] = gapMod.custom;
     }
+
+    const mergedStyle: CssVarStyle | undefined =
+      Object.keys(style).length > 0 || callerStyle
+        ? { ...style, ...callerStyle }
+        : undefined;
 
     return (
       <div
@@ -114,7 +73,7 @@ export const AutoGrid = memo(
           gapMod.token ? `nt-gap-${gapMod.token}` : gapMod.custom !== undefined && "nt-gap-custom",
           className
         )}
-        style={Object.keys(style).length > 0 ? style : undefined}
+        style={mergedStyle}
       >
         {children}
       </div>

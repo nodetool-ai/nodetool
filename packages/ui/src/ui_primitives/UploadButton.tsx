@@ -2,9 +2,7 @@
  * UploadButton
  *
  * A standardized upload button with file input handling.
- * Renders a semantic `<button>` styled via `@layer nt.components` on the fast
- * path and falls back to MUI `Button` / `IconButton` when `sx` or an Emotion
- * `css-*` className is passed.
+ * Renders a semantic `<button>` styled via `@layer nt.components`.
  *
  * @example
  * <UploadButton onFileSelect={handleFiles} tooltip="Upload files" />
@@ -12,17 +10,13 @@
 
 import React, { memo, forwardRef, useCallback, useRef } from "react";
 import { useTranslation } from "react-i18next";
-import { IconButton, Button } from "@mui/material";
 import { Tooltip } from "./Tooltip.js";
 import { CloudUploadIcon, FileUploadIcon, UploadIcon } from "../icons.js";
-import { useTheme, SxProps, Theme } from "@mui/material/styles";
 import {
   TOOLTIP_ENTER_DELAY,
   TOOLTIP_ENTER_NEXT_DELAY
 } from "../tooltipDelays.js";
 import { editorClassNames, cn } from "../editor_ui/editorUtils.js";
-import { iconButtonBoxSx } from "./ToolbarIconButton.js";
-import { hasEmotionClassName } from "./Box.js";
 
 export interface UploadButtonProps {
   /**
@@ -88,9 +82,9 @@ export interface UploadButtonProps {
    */
   className?: string;
   /**
-   * Additional sx styles
+   * Inline style overrides
    */
-  sx?: SxProps<Theme>;
+  style?: React.CSSProperties;
   /**
    * Tab index for keyboard navigation
    * @default 0
@@ -98,248 +92,135 @@ export interface UploadButtonProps {
   tabIndex?: number;
 }
 
-interface UploadButtonFallbackProps extends UploadButtonProps {
-  tooltipText: string;
-  content: React.ReactNode;
-  handleClick: () => void;
-}
-
-const UploadButtonMuiFallback = forwardRef<HTMLButtonElement, UploadButtonFallbackProps>(
-  (
-    {
-      label,
-      tooltipPlacement = "bottom",
-      buttonSize = "small",
-      nodrag = true,
-      disabled = false,
-      className,
-      sx,
-      tabIndex = 0,
-      tooltipText,
-      content,
-      handleClick
-    },
-    ref
-  ) => {
-    const theme = useTheme();
-
-    if (label) {
-      return (
-        <Tooltip
-          title={tooltipText}
-          enterDelay={TOOLTIP_ENTER_DELAY}
-          enterNextDelay={TOOLTIP_ENTER_NEXT_DELAY}
-          placement={tooltipPlacement}
-        >
-          <span className="nt-action-icon-btn-wrap">
-            <Button
-              ref={ref}
-              tabIndex={tabIndex}
-              className={cn(
-                "upload-button",
-                nodrag && editorClassNames.nodrag,
-                className
-              )}
-              onClick={handleClick}
-              disabled={disabled}
-              size={buttonSize}
-              startIcon={content}
-              sx={{
-                color: theme.vars.palette.grey[300],
-                "&:hover": {
-                  color: theme.vars.palette.primary.main,
-                  backgroundColor: `rgba(${theme.vars.palette.primary.mainChannel} / 0.08)`
-                },
-                ...sx
-              }}
-            >
-              {label}
-            </Button>
-          </span>
-        </Tooltip>
-      );
-    }
-
-    return (
-      <Tooltip
-        title={tooltipText}
-        enterDelay={TOOLTIP_ENTER_DELAY}
-        enterNextDelay={TOOLTIP_ENTER_NEXT_DELAY}
-        placement={tooltipPlacement}
-      >
-        <span className="nt-action-icon-btn-wrap">
-          <IconButton
-            ref={ref}
-            tabIndex={tabIndex}
-            className={cn(
-              "upload-button",
-              nodrag && editorClassNames.nodrag,
-              className
-            )}
-            onClick={handleClick}
-            disabled={disabled}
-            size={buttonSize}
-            aria-label={tooltipText}
-            sx={{
-              ...iconButtonBoxSx(buttonSize),
-              color: theme.vars.palette.text.secondary,
-              "&:hover": {
-                color: theme.vars.palette.primary.main,
-                backgroundColor: `rgba(${theme.vars.palette.primary.mainChannel} / 0.08)`
-              },
-              ...sx
-            }}
-          >
-            {content}
-          </IconButton>
-        </span>
-      </Tooltip>
-    );
-  }
-);
-
-UploadButtonMuiFallback.displayName = "UploadButtonMuiFallback";
-
 export const UploadButton = memo(
-  forwardRef<HTMLButtonElement, UploadButtonProps>((props, ref) => {
-    const {
-      onFileSelect,
-      tooltip,
-      label,
-      tooltipPlacement = "bottom",
-      buttonSize = "small",
-      iconVariant = "upload",
-      nodrag = true,
-      disabled = false,
-      multiple = true,
-      accept,
-      className,
-      sx,
-      tabIndex = 0
-    } = props;
-
-    const { t } = useTranslation();
-    const fileInputRef = useRef<HTMLInputElement>(null);
-    const tooltipText = tooltip ?? t("i18n-next87.uploadButton.upload");
-
-    const handleClick = useCallback(() => {
-      fileInputRef.current?.click();
-    }, []);
-
-    const handleFileChange = useCallback(
-      (event: React.ChangeEvent<HTMLInputElement>) => {
-        const files = Array.from(event.target.files ?? []);
-        if (files.length > 0) {
-          onFileSelect(files);
-        }
-        // Reset input so same file can be selected again
-        if (fileInputRef.current) {
-          fileInputRef.current.value = "";
-        }
+  forwardRef<HTMLButtonElement, UploadButtonProps>(
+    (
+      {
+        onFileSelect,
+        tooltip,
+        label,
+        tooltipPlacement = "bottom",
+        buttonSize = "small",
+        iconVariant = "upload",
+        nodrag = true,
+        disabled = false,
+        multiple = true,
+        accept,
+        className,
+        style,
+        tabIndex = 0
       },
-      [onFileSelect]
-    );
+      ref
+    ) => {
+      const { t } = useTranslation();
+      const fileInputRef = useRef<HTMLInputElement>(null);
+      const tooltipText = tooltip ?? t("i18n-next87.uploadButton.upload");
 
-    const Icon =
-      iconVariant === "file"
-        ? FileUploadIcon
-        : iconVariant === "cloud"
-          ? CloudUploadIcon
-          : UploadIcon;
+      const handleClick = useCallback(() => {
+        fileInputRef.current?.click();
+      }, []);
 
-    const iconSize = buttonSize === "small" ? "sm" : buttonSize === "medium" ? "md" : "lg";
-    const content = <Icon size={iconSize} />;
+      const handleFileChange = useCallback(
+        (event: React.ChangeEvent<HTMLInputElement>) => {
+          const files = Array.from(event.target.files ?? []);
+          if (files.length > 0) {
+            onFileSelect(files);
+          }
+          // Reset input so same file can be selected again
+          if (fileInputRef.current) {
+            fileInputRef.current.value = "";
+          }
+        },
+        [onFileSelect]
+      );
 
-    const fileInput = (
-      <input
-        ref={fileInputRef}
-        type="file"
-        hidden
-        multiple={multiple}
-        accept={accept}
-        onChange={handleFileChange}
-      />
-    );
+      const Icon =
+        iconVariant === "file"
+          ? FileUploadIcon
+          : iconVariant === "cloud"
+            ? CloudUploadIcon
+            : UploadIcon;
 
-    if (sx !== undefined || hasEmotionClassName(className)) {
+      const iconSize =
+        buttonSize === "small" ? "sm" : buttonSize === "medium" ? "md" : "lg";
+      const content = <Icon size={iconSize} />;
+
+      const fileInput = (
+        <input
+          ref={fileInputRef}
+          type="file"
+          hidden
+          multiple={multiple}
+          accept={accept}
+          onChange={handleFileChange}
+        />
+      );
+
       return (
         <>
           {fileInput}
-          <UploadButtonMuiFallback
-            ref={ref}
-            {...props}
-            tooltipText={tooltipText}
-            content={content}
-            handleClick={handleClick}
-          />
+          {label ? (
+            <Tooltip
+              title={tooltipText}
+              enterDelay={TOOLTIP_ENTER_DELAY}
+              enterNextDelay={TOOLTIP_ENTER_NEXT_DELAY}
+              placement={tooltipPlacement}
+            >
+              <span className="nt-action-icon-btn-wrap">
+                <button
+                  ref={ref}
+                  type="button"
+                  tabIndex={disabled ? -1 : tabIndex}
+                  className={cn(
+                    "nt-action-text-btn",
+                    `nt-action-text-btn--size-${buttonSize}`,
+                    "upload-button",
+                    nodrag && editorClassNames.nodrag,
+                    className
+                  )}
+                  style={style}
+                  onClick={handleClick}
+                  disabled={disabled}
+                >
+                  <span className="nt-action-text-btn-icon">{content}</span>
+                  {label}
+                </button>
+              </span>
+            </Tooltip>
+          ) : (
+            <Tooltip
+              title={tooltipText}
+              enterDelay={TOOLTIP_ENTER_DELAY}
+              enterNextDelay={TOOLTIP_ENTER_NEXT_DELAY}
+              placement={tooltipPlacement}
+            >
+              <span className="nt-action-icon-btn-wrap">
+                <button
+                  ref={ref}
+                  type="button"
+                  tabIndex={disabled ? -1 : tabIndex}
+                  className={cn(
+                    "nt-action-icon-btn",
+                    `nt-action-icon-btn--size-${buttonSize}`,
+                    "nt-action-icon-btn--primary-hover",
+                    "upload-button",
+                    nodrag && editorClassNames.nodrag,
+                    className
+                  )}
+                  style={style}
+                  onClick={handleClick}
+                  disabled={disabled}
+                  aria-label={tooltipText}
+                >
+                  {content}
+                </button>
+              </span>
+            </Tooltip>
+          )}
         </>
       );
     }
-
-    return (
-      <>
-        {fileInput}
-        {label ? (
-          <Tooltip
-            title={tooltipText}
-            enterDelay={TOOLTIP_ENTER_DELAY}
-            enterNextDelay={TOOLTIP_ENTER_NEXT_DELAY}
-            placement={tooltipPlacement}
-          >
-            <span className="nt-action-icon-btn-wrap">
-              <button
-                ref={ref}
-                type="button"
-                tabIndex={disabled ? -1 : tabIndex}
-                className={cn(
-                  "nt-action-text-btn",
-                  `nt-action-text-btn--size-${buttonSize}`,
-                  "upload-button",
-                  nodrag && editorClassNames.nodrag,
-                  className
-                )}
-                onClick={handleClick}
-                disabled={disabled}
-              >
-                <span className="nt-action-text-btn-icon">
-                  {content}
-                </span>
-                {label}
-              </button>
-            </span>
-          </Tooltip>
-        ) : (
-          <Tooltip
-            title={tooltipText}
-            enterDelay={TOOLTIP_ENTER_DELAY}
-            enterNextDelay={TOOLTIP_ENTER_NEXT_DELAY}
-            placement={tooltipPlacement}
-          >
-            <span className="nt-action-icon-btn-wrap">
-              <button
-                ref={ref}
-                type="button"
-                tabIndex={disabled ? -1 : tabIndex}
-                className={cn(
-                  "nt-action-icon-btn",
-                  `nt-action-icon-btn--size-${buttonSize}`,
-                  "nt-action-icon-btn--primary-hover",
-                  "upload-button",
-                  nodrag && editorClassNames.nodrag,
-                  className
-                )}
-                onClick={handleClick}
-                disabled={disabled}
-                aria-label={tooltipText}
-              >
-                {content}
-              </button>
-            </span>
-          </Tooltip>
-        )}
-      </>
-    );
-  })
+  )
 );
 
 UploadButton.displayName = "UploadButton";

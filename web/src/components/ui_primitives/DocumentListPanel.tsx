@@ -1,4 +1,4 @@
-import { DocumentListPanel as ListPanel, type DocumentListPanelDocument, type DocumentListPanelProps } from "@nodetool-ai/ui";
+import { DocumentListPanel as ListPanel, type DocumentListPanelDocument, type DocumentListPanelProps } from "@nodetool-ai/ui-mui-compat";
 import { useAutoFocusEnabled } from "../../hooks/useAutoFocusEnabled";
 
 export type { DocumentListPanelDocument, DocumentListPanelProps };

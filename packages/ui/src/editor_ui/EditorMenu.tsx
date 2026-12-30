@@ -19,23 +19,15 @@ import React, {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { Menu as BaseMenu } from "@base-ui/react/menu";
-import {
-  Box as MuiBox,
-  type MenuItemProps,
-  type MenuProps
-} from "@mui/material";
-import type { SxProps, Theme } from "@mui/material/styles";
 import { editorUiClasses } from "../editorUiClasses.js";
 import { useOverlayRegistration } from "../OverlayStack.js";
 import { OverlayLayerProvider, useOverlayLayer } from "../ui_primitives/OverlayLayer.js";
-import { hasEmotionClassName, joinClassNames } from "../ui_primitives/Box.js";
-import { sxEntries } from "../ui_primitives/tokens.js";
+import { joinClassNames } from "../ui_primitives/Box.js";
 import {
   BaseMenuPresenceContext,
   useIsInsideBaseMenu
 } from "../ui_primitives/MenuItemPrimitive.js";
 import {
-  MENU_PAPER_FALLBACK_SX,
   createPointVirtualAnchor,
   resolveAnchorElement,
   resolveOverlaySideAlign,
@@ -44,41 +36,81 @@ import {
 } from "../ui_primitives/Popover.js";
 import { cn } from "./editorUtils.js";
 
-/** The subset of a MUI slot's props this menu reads back before merging. */
-interface SlotPropsWithSx extends Record<string, unknown> {
-  sx?: SxProps<Theme>;
+export interface EditorMenuOrigin {
+  vertical: "top" | "center" | "bottom" | number;
+  horizontal: "left" | "center" | "right" | number;
+}
+
+export interface EditorMenuSlotObject extends Record<string, unknown> {
   className?: string;
   style?: CSSProperties;
   onKeyDown?: (event: ReactKeyboardEvent<HTMLDivElement>) => void;
   onExited?: (node: HTMLElement) => void;
 }
 
-export interface EditorMenuProps extends Omit<MenuProps, "slotProps"> {
-  /** Simplified anchor placement; explicit `anchorOrigin`/`transformOrigin` win when passed. */
-  placement?: PopoverPlacement;
-  /**
-   * Optional sx for the Paper slot.
-   * Prefer this over global CSS for portal-safe styling.
-   */
-  paperSx?: SxProps<Theme>;
-  /**
-   * Optional sx for the List slot.
-   */
-  listSx?: SxProps<Theme>;
-  /**
-   * Advanced: pass through slotProps (merged with defaults).
-   */
-  slotProps?: MenuProps["slotProps"];
+export interface EditorMenuSlotProps {
+  root?: EditorMenuSlotObject;
+  paper?: EditorMenuSlotObject;
+  list?: EditorMenuSlotObject;
+  backdrop?: EditorMenuSlotObject;
+  transition?: EditorMenuSlotObject;
 }
 
-function asSlotObject(slot: unknown): SlotPropsWithSx | undefined {
+export type EditorMenuCloseEvent =
+  | React.SyntheticEvent
+  | Event
+  | Record<string, unknown>;
+
+export interface EditorMenuProps {
+  open: boolean;
+  anchorEl?: Element | (() => Element | null) | null;
+  anchorPosition?: { top: number; left: number };
+  anchorReference?: "anchorEl" | "anchorPosition" | "none";
+  /** Simplified anchor placement; explicit `anchorOrigin`/`transformOrigin` win when passed. */
+  placement?: PopoverPlacement;
+  anchorOrigin?: EditorMenuOrigin;
+  transformOrigin?: EditorMenuOrigin;
+  onClose?: (
+    event: EditorMenuCloseEvent,
+    reason: "backdropClick" | "escapeKeyDown" | "tabKeyDown"
+  ) => void;
+  onKeyDown?: React.KeyboardEventHandler<HTMLDivElement>;
+  onClick?: React.MouseEventHandler<HTMLDivElement>;
+  onContextMenu?: React.MouseEventHandler<HTMLDivElement>;
+  container?: Element | (() => Element | null) | null;
+  disablePortal?: boolean;
+  disableAutoFocus?: boolean;
+  disableAutoFocusItem?: boolean;
+  disableEscapeKeyDown?: boolean;
+  disableRestoreFocus?: boolean;
+  autoFocus?: boolean;
+  hideBackdrop?: boolean;
+  keepMounted?: boolean;
+  marginThreshold?: number | null;
+  /** Additional class name for the menu surface (paper) slot. */
+  paperClassName?: string;
+  /** Additional class name for the menu list slot. */
+  listClassName?: string;
+  /** Advanced: pass through slotProps (merged with defaults). */
+  slotProps?: EditorMenuSlotProps;
+  PaperProps?: EditorMenuSlotObject;
+  MenuListProps?: EditorMenuSlotObject;
+  BackdropProps?: EditorMenuSlotObject;
+  className?: string;
+  style?: CSSProperties;
+  id?: string;
+  "aria-label"?: string;
+  children?: React.ReactNode;
+}
+
+function asSlotObject(slot: unknown): EditorMenuSlotObject | undefined {
   return typeof slot === "object" && slot !== null
-    ? (slot as SlotPropsWithSx)
+    ? (slot as EditorMenuSlotObject)
     : undefined;
 }
 
 function omitSlotStyleKeys(
-  slot: SlotPropsWithSx | undefined
+  slot: EditorMenuSlotObject | undefined
 ): Record<string, unknown> {
   if (!slot) {
     return {};
@@ -86,7 +118,6 @@ function omitSlotStyleKeys(
   const {
     className: _c,
     style: _s,
-    sx: _sx,
     onKeyDown: _kd,
     elevation: _e,
     square: _sq,
@@ -105,8 +136,8 @@ export const EditorMenu = memo(function EditorMenu({
   anchorPosition,
   anchorReference = "anchorEl",
   placement,
-  paperSx,
-  listSx,
+  paperClassName,
+  listClassName,
   slotProps,
   PaperProps,
   MenuListProps,
@@ -297,14 +328,6 @@ export const EditorMenu = memo(function EditorMenu({
     return true;
   }, [disableRestoreFocus, resolvedAnchor]);
 
-  const needsPaperMuiFallback =
-    paperSx !== undefined ||
-    listSx !== undefined ||
-    paperSlot?.sx !== undefined ||
-    listSlot?.sx !== undefined ||
-    hasEmotionClassName(paperSlot?.className) ||
-    hasEmotionClassName(listSlot?.className);
-
   const rootRest = omitSlotStyleKeys(rootSlotObject);
   const paperRest = omitSlotStyleKeys(paperSlot);
   const listRest = omitSlotStyleKeys(listSlot);
@@ -374,9 +397,11 @@ export const EditorMenu = memo(function EditorMenu({
         onKeyDown={handleRootKeyDown}
         aria-label={resolvedAriaLabel}
         className={cn(
-          needsPaperMuiFallback ? "nt-menu-popup-sx" : "nt-menu-popup",
+          "nt-menu-popup",
           editorUiClasses.menuPaper,
           editorUiClasses.menuList,
+          paperClassName,
+          listClassName,
           paperSlot?.className,
           listSlot?.className
         )}
@@ -384,22 +409,6 @@ export const EditorMenu = memo(function EditorMenu({
           ...paperSlot?.style,
           ...listSlot?.style
         }}
-        render={
-          needsPaperMuiFallback ? (
-            <MuiBox
-              sx={
-                [
-                  ...sxEntries(MENU_PAPER_FALLBACK_SX),
-                  { padding: "var(--nt-space-xs) 0" },
-                  ...sxEntries(paperSx),
-                  ...sxEntries(paperSlot?.sx),
-                  ...sxEntries(listSx),
-                  ...sxEntries(listSlot?.sx)
-                ] as SxProps<Theme>
-              }
-            />
-          ) : undefined
-        }
         {...paperRest}
         {...listRest}
       >
@@ -437,35 +446,19 @@ export const EditorMenu = memo(function EditorMenu({
   );
 });
 
-export interface EditorMenuItemProps extends Omit<MenuItemProps, "dense"> {
+export interface EditorMenuItemProps extends React.LiHTMLAttributes<HTMLLIElement> {
   /**
    * Keep menu density consistent across editor menus.
    */
   dense?: boolean;
+  disabled?: boolean;
+  selected?: boolean;
+  disableGutters?: boolean;
+  divider?: boolean;
+  disableRipple?: boolean;
+  disableTouchRipple?: boolean;
+  focusRipple?: boolean;
 }
-
-const EDITOR_MENU_ITEM_FALLBACK_SX: SxProps<Theme> = {
-  display: "flex",
-  alignItems: "center",
-  listStyle: "none",
-  fontFamily: "var(--nt-font-sans)",
-  fontSize: "var(--nt-font-size-label)",
-  color: "var(--nt-color-text)",
-  minHeight: "var(--nt-control-height-sm)",
-  margin: "0 var(--nt-space-xs)",
-  padding: "var(--nt-space-xs) var(--nt-space-md)",
-  gap: "var(--nt-space-md)",
-  borderRadius: "var(--nt-radius-sm)",
-  cursor: "pointer",
-  userSelect: "none",
-  outline: "none",
-  "&:hover:not([data-disabled]), &[data-highlighted]:not([data-disabled])": {
-    backgroundColor: "var(--nt-color-action-hover)"
-  },
-  "&[data-selected]": {
-    backgroundColor: "var(--nt-color-action-selected)"
-  }
-};
 
 export const EditorMenuItem = memo(
   React.forwardRef<HTMLLIElement, EditorMenuItemProps>(function EditorMenuItem(
@@ -473,7 +466,6 @@ export const EditorMenuItem = memo(
       dense = true,
       disabled = false,
       selected = false,
-      sx,
       className,
       style,
       onClick,
@@ -484,21 +476,13 @@ export const EditorMenuItem = memo(
       disableRipple: _dr,
       disableTouchRipple: _dtr,
       focusRipple: _fr,
-      TouchRippleProps: _trp,
-      touchRippleRef: _trr,
-      centerRipple: _cr,
-      focusVisibleClassName: _fvcn,
-      action: _action,
-      LinkComponent: _lc,
-      classes: _classes,
       ...rest
     },
     ref
   ) {
     const inBaseMenu = useIsInsideBaseMenu();
-    const needsMuiFallback = sx !== undefined || hasEmotionClassName(className);
     const itemClassName = cn(
-      needsMuiFallback ? "nt-menu-item-sx" : "nt-menu-item",
+      "nt-menu-item",
       dense && "nt-menu-item--dense",
       selected && "nt-menu-item--selected",
       editorUiClasses.menuItem,
@@ -535,21 +519,7 @@ export const EditorMenuItem = memo(
       return (
         <BaseMenu.Item
           ref={ref as React.Ref<HTMLElement>}
-          render={
-            needsMuiFallback ? (
-              <MuiBox
-                component="li"
-                sx={
-                  [
-                    ...sxEntries(EDITOR_MENU_ITEM_FALLBACK_SX),
-                    ...sxEntries(sx)
-                  ] as SxProps<Theme>
-                }
-              />
-            ) : (
-              <li />
-            )
-          }
+          render={<li />}
           disabled={disabled}
           closeOnClick={false}
           aria-disabled={disabled ? true : undefined}
@@ -566,33 +536,6 @@ export const EditorMenuItem = memo(
       );
     }
 
-    if (needsMuiFallback) {
-      return (
-        <MuiBox
-          ref={ref}
-          component="li"
-          role="menuitem"
-          tabIndex={disabled ? undefined : -1}
-          aria-disabled={disabled ? true : undefined}
-          data-selected={selected ? "" : undefined}
-          data-disabled={disabled ? "" : undefined}
-          className={itemClassName}
-          style={style}
-          sx={
-            [
-              ...sxEntries(EDITOR_MENU_ITEM_FALLBACK_SX),
-              ...sxEntries(sx)
-            ] as SxProps<Theme>
-          }
-          onClick={handleClick}
-          onKeyDown={handleStandaloneKeyDown}
-          {...(rest as Record<string, unknown>)}
-        >
-          {children}
-        </MuiBox>
-      );
-    }
-
     return (
       <li
         ref={ref}
@@ -605,7 +548,7 @@ export const EditorMenuItem = memo(
         style={style}
         onClick={handleClick}
         onKeyDown={handleStandaloneKeyDown}
-        {...(rest as React.LiHTMLAttributes<HTMLLIElement>)}
+        {...rest}
       >
         {children}
       </li>

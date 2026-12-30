@@ -8,14 +8,8 @@
 
 import React, { forwardRef, memo, useCallback } from "react";
 import { Collapsible as BaseCollapsible } from "@base-ui/react/collapsible";
-import { Box as MuiBox, type BoxProps } from "@mui/material";
 import { ExpandMoreIcon } from "../icons.js";
-import {
-  type CssVarStyle,
-  hasEmotionClassName,
-  hasMuiSystemProps,
-  joinClassNames
-} from "./Box.js";
+import { type BoxProps, type CssVarStyle, joinClassNames } from "./Box.js";
 
 export interface CollapsibleSectionProps
   extends Omit<BoxProps, "title" | "onToggle"> {
@@ -48,31 +42,6 @@ export interface CollapsibleSectionProps
   unmountOnExit?: boolean;
 }
 
-/**
- * CollapsibleSection - Expandable/collapsible content area
- *
- * @example
- * // Uncontrolled (manages its own state)
- * <CollapsibleSection title="Advanced Settings" defaultOpen={false}>
- *   <TextInput label="API Key" />
- * </CollapsibleSection>
- *
- * @example
- * // Controlled
- * <CollapsibleSection title="Details" open={isOpen} onToggle={setIsOpen}>
- *   <Text>Detail content</Text>
- * </CollapsibleSection>
- *
- * @example
- * // Compact with custom title
- * <CollapsibleSection
- *   title={<SectionHeader title="I/O Info" size="small" />}
- *   compact
- *   defaultOpen
- * >
- *   {children}
- * </CollapsibleSection>
- */
 const CollapsibleSectionInternal = forwardRef<
   HTMLDivElement,
   CollapsibleSectionProps
@@ -91,7 +60,6 @@ const CollapsibleSectionInternal = forwardRef<
       unmountOnExit = false,
       className,
       style,
-      sx,
       children,
       component: _component,
       ...rest
@@ -124,11 +92,6 @@ const CollapsibleSectionInternal = forwardRef<
       </span>
     );
 
-    const needsMuiRoot =
-      sx !== undefined ||
-      hasEmotionClassName(className) ||
-      hasMuiSystemProps(rest as Record<string, unknown>);
-
     return (
       <BaseCollapsible.Root
         ref={ref}
@@ -141,7 +104,6 @@ const CollapsibleSectionInternal = forwardRef<
           className
         )}
         style={style}
-        render={needsMuiRoot ? <MuiBox sx={sx} /> : undefined}
         {...rest}
       >
         {/* Non-native trigger div avoids nested <button> when title embeds action buttons (e.g. InspectorSectionTitle). */}

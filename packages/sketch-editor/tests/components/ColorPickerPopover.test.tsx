@@ -2,14 +2,13 @@
 import { useState } from "react";
 import { render, screen } from "../render.js";
 import { userEvent } from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import { ThemeNodetool as mockTheme } from "@nodetool-ai/ui/themes";
+import { EditorThemeScope } from "@nodetool-ai/ui";
 import ColorPickerPopover from "../../src/components/ColorPickerPopover.js";
 
 const Harness = ({ onChange }: { onChange: (color: string) => void }) => {
   const [color, setColor] = useState("#ffffff");
   return (
-    <ThemeProvider theme={mockTheme}>
+    <EditorThemeScope>
       <ColorPickerPopover
         anchorEl={document.body}
         color={color}
@@ -20,7 +19,7 @@ const Harness = ({ onChange }: { onChange: (color: string) => void }) => {
         }}
         onClose={vi.fn()}
       />
-    </ThemeProvider>
+    </EditorThemeScope>
   );
 };
 

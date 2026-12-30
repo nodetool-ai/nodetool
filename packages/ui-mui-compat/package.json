@@ -19,6 +19,12 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js",
       "default": "./dist/index.js"
+    },
+    "./themes": {
+      "nodetool-dev": "./src/themes/index.ts",
+      "types": "./dist/themes/index.d.ts",
+      "import": "./dist/themes/index.js",
+      "default": "./dist/themes/index.js"
     }
   },
   "files": [
@@ -27,7 +33,11 @@
   ],
   "scripts": {
     "build": "node ../../scripts/build-typescript-workspace.mjs",
+    "test": "node ../../scripts/run-vitest.mjs run",
     "lint": "node ../../scripts/run-tsc.mjs --noEmit"
+  },
+  "dependencies": {
+    "@nodetool-ai/ui": "*"
   },
   "peerDependencies": {
     "react": "^19.2.7",

@@ -11,7 +11,6 @@ import {
   type GltfJson
 } from "@nodetool-ai/model3d";
 import { ThemeRoot } from "@nodetool-ai/ui";
-import { ThemeNodetool } from "@nodetool-ai/ui/themes";
 
 const id = "0123456789abcdef0123456789abcdef";
 const bin = new Uint8Array(
@@ -72,7 +71,7 @@ async function until(
 
 try {
   root.render(
-    <ThemeRoot theme={ThemeNodetool}>
+    <ThemeRoot>
       <Model3DEditor
         host={host}
         documentId={id}

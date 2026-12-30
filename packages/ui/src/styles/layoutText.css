@@ -424,4 +424,51 @@
   .nt-divider--color-strong {
     border-color: var(--nt-color-text-secondary);
   }
+
+  .nt-divider--with-children {
+    display: flex;
+    align-items: center;
+    white-space: nowrap;
+    text-align: center;
+    border: 0;
+  }
+
+  .nt-divider--with-children::before,
+  .nt-divider--with-children::after {
+    content: "";
+    position: relative;
+    width: 100%;
+    border-top: thin solid var(--nt-color-divider);
+  }
+
+  .nt-divider--with-children.nt-divider--color-subtle::before,
+  .nt-divider--with-children.nt-divider--color-subtle::after {
+    border-top-color: color-mix(in srgb, var(--nt-color-divider) 50%, transparent);
+  }
+
+  .nt-divider--with-children.nt-divider--color-strong::before,
+  .nt-divider--with-children.nt-divider--color-strong::after {
+    border-top-color: var(--nt-color-text-secondary);
+  }
+
+  .nt-divider--text-left::before {
+    width: 5%;
+  }
+
+  .nt-divider--text-left::after {
+    width: 95%;
+  }
+
+  .nt-divider--text-right::before {
+    width: 95%;
+  }
+
+  .nt-divider--text-right::after {
+    width: 5%;
+  }
+
+  .nt-divider__wrapper {
+    display: inline-block;
+    padding-inline: var(--nt-space-md);
+  }
 }

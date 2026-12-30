@@ -2,23 +2,17 @@
  * CloseButton
  *
  * A standardized close button for dialogs, panels, and popovers.
- * Renders a semantic `<button>` styled via `@layer nt.components` on the fast
- * path and falls back to MUI `IconButton` when `sx` or an Emotion `css-*`
- * className is passed.
+ * Renders a semantic `<button>` styled via `@layer nt.components`.
  *
  * @example
  * <CloseButton onClick={handleClose} />
  */
 
-import React, { memo, forwardRef, useCallback } from "react";
+import React, { memo, forwardRef, useCallback, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
-import { IconButton } from "@mui/material";
 import { ClearIcon, CloseOutlinedIcon } from "../icons.js";
-import { useTheme, SxProps, Theme } from "@mui/material/styles";
 import { editorClassNames, cn } from "../editor_ui/editorUtils.js";
 import { Tooltip, tooltipWithShortcut } from "./Tooltip.js";
-import { iconButtonBoxSx } from "./ToolbarIconButton.js";
-import { hasEmotionClassName } from "./Box.js";
 
 export interface CloseButtonProps {
   /**
@@ -75,85 +69,15 @@ export interface CloseButtonProps {
    */
   className?: string;
   /**
-   * Additional sx styles
+   * Inline styles
    */
-  sx?: SxProps<Theme>;
+  style?: CSSProperties;
   /**
    * Tab index for keyboard navigation
    * @default 0
    */
   tabIndex?: number;
 }
-
-const CloseButtonMuiFallback = forwardRef<HTMLButtonElement, CloseButtonProps>(
-  (
-    {
-      onClick,
-      tooltip,
-      shortcut,
-      tooltipPlacement = "bottom",
-      buttonSize = "small",
-      iconVariant = "close",
-      nodrag = true,
-      disabled = false,
-      className,
-      sx,
-      tabIndex = 0
-    },
-    ref
-  ) => {
-    const theme = useTheme();
-    const { t } = useTranslation();
-    const tooltipText = tooltip ?? t("i18n-next85.uiPrimitives.close");
-
-    const handleClick = useCallback(
-      (e: React.MouseEvent<HTMLButtonElement>) => {
-        e.stopPropagation();
-        onClick(e);
-      },
-      [onClick]
-    );
-
-    const Icon = iconVariant === "clear" ? ClearIcon : CloseOutlinedIcon;
-    const iconSize = buttonSize === "small" ? "sm" : buttonSize === "medium" ? "md" : "lg";
-
-    return (
-      <Tooltip
-        title={tooltipWithShortcut(tooltipText, shortcut)}
-        placement={tooltipPlacement}
-      >
-        <span className="nt-action-icon-btn-wrap">
-          <IconButton
-            ref={ref}
-            tabIndex={tabIndex}
-            aria-label={tooltipText}
-            className={cn(
-              "close-button",
-              nodrag && editorClassNames.nodrag,
-              className
-            )}
-            onClick={handleClick}
-            disabled={disabled}
-            size={buttonSize}
-            sx={{
-              ...iconButtonBoxSx(buttonSize),
-              color: theme.vars.palette.text.secondary,
-              "&:hover": {
-                color: theme.vars.palette.text.primary,
-                backgroundColor: theme.vars.palette.action.hover
-              },
-              ...sx
-            }}
-          >
-            <Icon size={iconSize} />
-          </IconButton>
-        </span>
-      </Tooltip>
-    );
-  }
-);
-
-CloseButtonMuiFallback.displayName = "CloseButtonMuiFallback";
 
 export const CloseButton = memo(
   forwardRef<HTMLButtonElement, CloseButtonProps>((props, ref) => {
@@ -167,7 +91,7 @@ export const CloseButton = memo(
       nodrag = true,
       disabled = false,
       className,
-      sx,
+      style,
       tabIndex = 0
     } = props;
 
@@ -180,10 +104,6 @@ export const CloseButton = memo(
       },
       [onClick]
     );
-
-    if (sx !== undefined || hasEmotionClassName(className)) {
-      return <CloseButtonMuiFallback ref={ref} {...props} />;
-    }
 
     const tooltipText = tooltip ?? t("i18n-next85.uiPrimitives.close");
     const Icon = iconVariant === "clear" ? ClearIcon : CloseOutlinedIcon;
@@ -207,6 +127,7 @@ export const CloseButton = memo(
               nodrag && editorClassNames.nodrag,
               className
             )}
+            style={style}
             onClick={handleClick}
             disabled={disabled}
           >

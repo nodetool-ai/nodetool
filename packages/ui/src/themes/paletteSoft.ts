@@ -1,4 +1,4 @@
-import type { ColorSystemOptions, PaletteOptions } from "@mui/material/styles";
+import type { NodeToolPalette } from "../themeTypes.js";
 import { paletteDark } from "./paletteDark.js";
 import { paletteLight } from "./paletteLight.js";
 
@@ -12,7 +12,7 @@ import { paletteLight } from "./paletteLight.js";
  * text is off-white rather than pure white.
  * Light: surfaces drop from white to a light grey and text eases off black.
  */
-export const paletteDarkSoft: PaletteOptions = {
+export const paletteDarkSoft: NodeToolPalette = {
   ...paletteDark,
   grey: {
     ...paletteDark.grey,
@@ -71,7 +71,7 @@ export const paletteDarkSoft: PaletteOptions = {
   divider: "rgba(255, 255, 255, 0.11)"
 };
 
-export const paletteLightSoft: NonNullable<ColorSystemOptions["palette"]> = {
+export const paletteLightSoft: NodeToolPalette = {
   ...paletteLight,
   grey: {
     ...paletteLight.grey,

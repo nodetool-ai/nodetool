@@ -28,20 +28,18 @@ vi.mock("../../src/components/ToolSettingsPanels.js", () => ({
 import { render, screen, waitFor } from "../render.js";
 import { userEvent } from "@testing-library/user-event";
 import "@testing-library/jest-dom/vitest";
-import { ThemeProvider } from "@mui/material/styles";
-import { ThemeNodetool as mockTheme } from "@nodetool-ai/ui/themes";
+import { EditorThemeScope } from "@nodetool-ai/ui";
 import SketchCanvasContextMenu from "../../src/components/SketchCanvasContextMenu.js";
 import { useSketchStore } from "../instance.js";
 
 function renderContextMenu(overrides: Record<string, unknown> = {}) {
-  const theme = mockTheme;
   const onClose = vi.fn();
   const onStrokeSelectionWithForeground = vi.fn();
   const onFillSelectionWithForeground = vi.fn();
   const toolSettings = useSketchStore.getState().toolSettings;
 
   render(
-    <ThemeProvider theme={theme}>
+    <EditorThemeScope>
       <SketchCanvasContextMenu
         open
         position={{ x: 120, y: 80 }}
@@ -83,7 +81,7 @@ function renderContextMenu(overrides: Record<string, unknown> = {}) {
         onSwapColors={vi.fn()}
         {...overrides}
       />
-    </ThemeProvider>
+    </EditorThemeScope>
   );
 
   return {

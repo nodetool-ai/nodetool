@@ -17,57 +17,67 @@
 
 import React, { memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import type { CSSObject } from "@emotion/react";
-import type { Theme, SxProps } from "@mui/material/styles";
-import MuiBox from "@mui/material/Box";
 import { UploadFileIcon } from "../icons.js";
 import { useDragOverState } from "../hooks/useDragOverState.js";
-import { hasEmotionClassName, joinClassNames } from "./Box.js";
-import {
-  BORDER_RADIUS,
-  MOTION,
-  reducedMotion,
-  sxEntries
-} from "./tokens.js";
+import type { ThemeVarsLike } from "../themeTypes.js";
+import { joinClassNames } from "./Box.js";
+import { BORDER_RADIUS, MOTION, reducedMotion } from "./tokens.js";
 
 export type DropZoneState = "idle" | "over" | "reject";
 
+export type DropZoneStyleObject = {
+  position?: "relative";
+  transition?: string;
+  outline?: string;
+  outlineOffset?: string;
+  backgroundColor?: string;
+  borderRadius?: string;
+  "&:hover"?: DropZoneStyleObject;
+  "&.drag-over"?: DropZoneStyleObject;
+  "&.drop-reject"?: DropZoneStyleObject;
+  "@media (prefers-reduced-motion: reduce)"?: DropZoneStyleObject;
+};
+
 /** Outline for the over / reject states; also used by CheckerDropzone. */
 export const dropZoneOutline = (
-  theme: Theme,
+  theme: ThemeVarsLike | undefined,
   state: Exclude<DropZoneState, "idle">
-): CSSObject => ({
+): DropZoneStyleObject => ({
   outline: `2px dashed ${
     state === "reject"
-      ? theme.vars.palette.error.main
-      : theme.vars.palette.primary.main
+      ? (theme?.vars?.palette?.error?.main ?? "var(--nt-color-error)")
+      : (theme?.vars?.palette?.primary?.main ?? "var(--nt-color-primary)")
   }`,
   outlineOffset: "-2px"
 });
 
 /** Full drag-over look (outline + fill) for class-based `.drag-over` rules. */
-export const dropZoneOverStyle = (theme: Theme): CSSObject => ({
+export const dropZoneOverStyle = (theme?: ThemeVarsLike): DropZoneStyleObject => ({
   ...dropZoneOutline(theme, "over"),
-  backgroundColor: theme.vars.palette.action.selected
+  backgroundColor:
+    theme?.vars?.palette?.action?.selected ?? "var(--nt-color-action-selected)"
 });
 
 /** Reject look for class-based `.drop-reject` rules. */
-export const dropZoneRejectStyle = (theme: Theme): CSSObject => ({
+export const dropZoneRejectStyle = (theme?: ThemeVarsLike): DropZoneStyleObject => ({
   ...dropZoneOutline(theme, "reject"),
-  backgroundColor: theme.vars.palette.action.hover
+  backgroundColor:
+    theme?.vars?.palette?.action?.hover ?? "var(--nt-color-action-hover)"
 });
 
 /** Idle look plus the shared hover and drag states, for a `.dropzone` rule. */
-export const dropZoneSurfaceStyle = (theme: Theme): CSSObject => ({
+export const dropZoneSurfaceStyle = (theme?: ThemeVarsLike): DropZoneStyleObject => ({
   position: "relative",
   transition: MOTION.all,
   ...reducedMotion({ transition: MOTION.none }),
-  outline: `1px dashed ${theme.vars.palette.divider}`,
-  backgroundColor: theme.vars.palette.Paper.overlay,
+  outline: `1px dashed ${theme?.vars?.palette?.divider ?? "var(--nt-color-divider)"}`,
+  backgroundColor:
+    theme?.vars?.palette?.Paper?.overlay ?? "var(--nt-color-surface-overlay)",
   borderRadius: BORDER_RADIUS.md,
   "&:hover": {
-    outline: `1px dashed ${theme.vars.palette.text.secondary}`,
-    backgroundColor: theme.vars.palette.action.selected
+    outline: `1px dashed ${theme?.vars?.palette?.text?.secondary ?? "var(--nt-color-text-secondary)"}`,
+    backgroundColor:
+      theme?.vars?.palette?.action?.selected ?? "var(--nt-color-action-selected)"
   },
   "&.drag-over": dropZoneOverStyle(theme),
   "&.drop-reject": dropZoneRejectStyle(theme)
@@ -91,7 +101,6 @@ export interface DropZoneProps
   leaveDelayMs?: number;
   /** Raw drop handler for targets that read the DataTransfer themselves */
   onDrop?: React.DragEventHandler<HTMLDivElement>;
-  sx?: SxProps<Theme>;
 }
 
 const DropZoneInner: React.FC<DropZoneProps> = ({
@@ -108,7 +117,6 @@ const DropZoneInner: React.FC<DropZoneProps> = ({
   onDragLeave,
   children,
   className,
-  sx,
   ...rest
 }) => {
   const { t } = useTranslation();
@@ -163,50 +171,6 @@ const DropZoneInner: React.FC<DropZoneProps> = ({
     },
     [tracking, onFilesDrop, onDrop]
   );
-
-  if (sx !== undefined || hasEmotionClassName(className)) {
-    return (
-      <MuiBox
-        {...rest}
-        className={joinClassNames("drop-zone", `drop-zone-${state}`, className)}
-        data-state={state}
-        onDragEnter={handleDragOver}
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
-        sx={[
-          (theme) => {
-            const base: CSSObject = {
-              position: "relative",
-              borderRadius: BORDER_RADIUS.md,
-              transition: MOTION.all,
-              ...reducedMotion({ transition: MOTION.none })
-            };
-            if (overlay) {
-              return base;
-            }
-            if (state === "reject") {
-              return { ...base, ...dropZoneRejectStyle(theme) };
-            }
-            if (state === "over") {
-              return { ...base, ...dropZoneOverStyle(theme) };
-            }
-            return {
-              ...base,
-              outline: `1px dashed ${theme.vars.palette.divider}`,
-              backgroundColor: theme.vars.palette.Paper.overlay
-            };
-          },
-          ...sxEntries(sx)
-        ]}
-      >
-        {children}
-        {overlay && state !== "idle" && (
-          <DropZoneOverlay state={state} label={resolvedOverlayLabel} />
-        )}
-      </MuiBox>
-    );
-  }
 
   return (
     <div

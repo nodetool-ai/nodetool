@@ -5,40 +5,82 @@
  * `@layer nt.components` CSS (`styles/formInputs.css`), preserving nodrag
  * behavior and exact visual parity with editor controls in node and inspector
  * scopes.
- *
- * Falls back to MUI TextField when a caller passes `sx`, an Emotion `css-*`
- * className, `label`, `select`, MUI `classes`/`slots`, or slotProps containing
- * `.sx`, without emitting `[data-nt-ui="base"]`.
  */
 
-import React, { memo, useCallback, useLayoutEffect, useRef, type Ref } from "react";
+import React, {
+  memo,
+  useCallback,
+  useLayoutEffect,
+  useRef,
+  type CSSProperties,
+  type ReactNode,
+  type Ref
+} from "react";
 import { useTranslation } from "react-i18next";
-import {
-  TextField as MuiTextField,
-  type TextFieldProps as MuiTextFieldProps
-} from "@mui/material";
-import { useTheme } from "@mui/material/styles";
-import { hasEmotionClassName } from "../ui_primitives/Box.js";
 import { useEditorScope } from "./EditorUiContext.js";
 import { editorUiClasses } from "../editorUiClasses.js";
 import { editorClassNames, cn } from "./editorUtils.js";
 import { isRecord, isString } from "../utils/typePredicates.js";
 
-/** Helper type for slotProps with className */
-interface SlotPropsWithClassName {
+export interface NodeTextFieldSlotObject extends Record<string, unknown> {
   className?: string;
-  [key: string]: unknown;
+  style?: CSSProperties;
+  readOnly?: boolean;
+  startAdornment?: ReactNode;
+  endAdornment?: ReactNode;
+  ref?: Ref<HTMLElement>;
 }
 
-export interface NodeTextFieldProps
-  extends Omit<MuiTextFieldProps, "variant" | "size"> {
+export interface NodeTextFieldProps {
   /** Additional class name for the root element. */
   className?: string;
+  style?: CSSProperties;
   /** Value differs from default — shows visual indicator */
   changed?: boolean;
   /** Validation failed — shows error state */
   invalid?: boolean;
+  error?: boolean;
+  helperText?: ReactNode;
+  multiline?: boolean;
+  rows?: number | string;
+  minRows?: number | string;
+  maxRows?: number | string;
+  value?: unknown;
+  defaultValue?: unknown;
+  placeholder?: string;
+  disabled?: boolean;
+  required?: boolean;
+  id?: string;
+  name?: string;
+  type?: string;
+  autoFocus?: boolean;
+  autoComplete?: string;
+  autoCorrect?: string;
+  autoCapitalize?: string;
+  spellCheck?: boolean;
+  inputRef?: Ref<HTMLInputElement | HTMLTextAreaElement>;
+  InputProps?: NodeTextFieldSlotObject;
+  inputProps?: React.InputHTMLAttributes<HTMLInputElement> & Record<string, unknown>;
+  slotProps?: {
+    input?: NodeTextFieldSlotObject | ((ownerState: unknown) => NodeTextFieldSlotObject);
+    htmlInput?:
+      | (React.InputHTMLAttributes<HTMLInputElement> & Record<string, unknown>)
+      | ((ownerState: unknown) => Record<string, unknown>);
+  };
+  onChange?: React.ChangeEventHandler<HTMLInputElement | HTMLTextAreaElement>;
+  onFocus?: React.FocusEventHandler<HTMLInputElement | HTMLTextAreaElement>;
+  onBlur?: React.FocusEventHandler<HTMLInputElement | HTMLTextAreaElement>;
+  onKeyDown?: React.KeyboardEventHandler<HTMLDivElement>;
+  onKeyUp?: React.KeyboardEventHandler<HTMLDivElement>;
+  onClick?: React.MouseEventHandler<HTMLDivElement>;
+  onMouseDown?: React.MouseEventHandler<HTMLDivElement>;
+  fullWidth?: boolean;
+  margin?: "dense" | "normal" | "none";
+  color?: string;
+  title?: string;
   ref?: Ref<HTMLDivElement>;
+  [key: `data-${string}`]: unknown;
+  [key: `aria-${string}`]: unknown;
 }
 
 function resolveSlotObject(
@@ -57,20 +99,6 @@ function resolveSlotObject(
   return slotObj ?? legacyObj ?? {};
 }
 
-function slotNeedsMuiFallback(slot: Record<string, unknown>): boolean {
-  if (
-    slot.sx !== undefined ||
-    slot.classes !== undefined ||
-    slot.inputComponent !== undefined
-  ) {
-    return true;
-  }
-  if (isString(slot.className) && hasEmotionClassName(slot.className)) {
-    return true;
-  }
-  return false;
-}
-
 function assignRef<T>(ref: React.Ref<T> | undefined, value: T | null): void {
   if (!ref) return;
   if (typeof ref === "function") {
@@ -87,8 +115,6 @@ const FIELD_SLOT_OMIT = new Set([
   "className",
   "style",
   "ref",
-  "sx",
-  "classes",
   "disableUnderline",
   "notched",
   "multiline",
@@ -107,8 +133,6 @@ const HTML_INPUT_OMIT = new Set([
   "className",
   "style",
   "ref",
-  "sx",
-  "classes",
   "readOnly",
   "aria-label",
   "onChange",
@@ -130,79 +154,6 @@ function pickSafeDomProps(
   return out;
 }
 
-function NodeTextFieldMuiFallback({
-  className,
-  slotProps,
-  sx,
-  changed: _changed,
-  invalid,
-  InputProps,
-  inputProps,
-  ref,
-  ...props
-}: NodeTextFieldProps) {
-  const { t } = useTranslation();
-  const theme = useTheme();
-  const scope = useEditorScope();
-  const scopeClass =
-    scope === "inspector"
-      ? editorUiClasses.scopeInspector
-      : editorUiClasses.scopeNode;
-
-  return (
-    <MuiTextField
-      ref={ref}
-      variant="outlined"
-      size="small"
-      fullWidth
-      autoComplete="off"
-      autoCorrect="off"
-      autoCapitalize="off"
-      spellCheck={false}
-      className={cn(
-        editorClassNames.nodrag,
-        editorUiClasses.control,
-        scopeClass,
-        className
-      )}
-      slotProps={{
-        ...slotProps,
-        input: {
-          ...InputProps,
-          ...slotProps?.input,
-          className: cn(
-            editorClassNames.nodrag,
-            editorUiClasses.control,
-            scopeClass,
-            InputProps?.className,
-            (slotProps?.input as SlotPropsWithClassName | undefined)?.className
-          )
-        },
-        htmlInput: {
-          "aria-label": t("i18n-next60.editorUi.textField.textInput"),
-          ...inputProps,
-          ...slotProps?.htmlInput,
-          className: cn(
-            editorClassNames.nodrag,
-            inputProps?.className,
-            (slotProps?.htmlInput as SlotPropsWithClassName | undefined)
-              ?.className
-          )
-        }
-      }}
-      sx={{
-        ...(invalid && {
-          "& .MuiOutlinedInput-root .MuiOutlinedInput-notchedOutline": {
-            borderColor: theme.vars.palette.error.main
-          }
-        }),
-        ...sx
-      }}
-      {...props}
-    />
-  );
-}
-
 /**
  * A styled TextField for use in node properties and editor UI.
  * Applies editor tokens for consistent styling and maintains nodrag behavior.
@@ -212,12 +163,10 @@ export function NodeTextField(allProps: NodeTextFieldProps) {
     className,
     style,
     slotProps,
-    sx,
     changed: _changed,
     invalid,
     error,
     helperText,
-    label,
     InputProps,
     inputProps,
     ref,
@@ -246,18 +195,9 @@ export function NodeTextField(allProps: NodeTextFieldProps) {
     onKeyUp,
     onClick,
     onMouseDown,
-    select,
-    classes,
-    slots,
-    // Strip MUI-only props
     fullWidth: _fullWidth,
     margin: _margin,
     color: _color,
-    focused: _focused,
-    hiddenLabel: _hiddenLabel,
-    FormHelperTextProps: _formHelperTextProps,
-    InputLabelProps: _inputLabelProps,
-    SelectProps: _selectProps,
     ...rest
   } = allProps;
 
@@ -267,19 +207,6 @@ export function NodeTextField(allProps: NodeTextFieldProps) {
 
   const fieldSlot = resolveSlotObject(InputProps, slotProps?.input);
   const htmlInputSlot = resolveSlotObject(inputProps, slotProps?.htmlInput);
-
-  const needsMuiFallback =
-    sx !== undefined ||
-    hasEmotionClassName(className) ||
-    label !== undefined ||
-    Boolean(select) ||
-    classes !== undefined ||
-    slots !== undefined ||
-    slotProps?.root !== undefined ||
-    slotProps?.select !== undefined ||
-    slotProps?.inputLabel !== undefined ||
-    slotNeedsMuiFallback(fieldSlot) ||
-    slotNeedsMuiFallback(htmlInputSlot);
 
   const autoSizeTextarea = useCallback(() => {
     const el = textareaElRef.current;
@@ -305,14 +232,10 @@ export function NodeTextField(allProps: NodeTextFieldProps) {
   }, [multiline, rows, minRows, maxRows]);
 
   useLayoutEffect(() => {
-    if (!needsMuiFallback && multiline && rows === undefined) {
+    if (multiline && rows === undefined) {
       autoSizeTextarea();
     }
-  }, [needsMuiFallback, multiline, rows, value, autoSizeTextarea]);
-
-  if (needsMuiFallback) {
-    return <NodeTextFieldMuiFallback {...allProps} />;
-  }
+  }, [multiline, rows, value, autoSizeTextarea]);
 
   const scopeClass =
     scope === "inspector"
@@ -412,19 +335,19 @@ export function NodeTextField(allProps: NodeTextFieldProps) {
       if (multiline && rows === undefined) {
         autoSizeTextarea();
       }
-      onChange?.(event as React.ChangeEvent<HTMLInputElement>);
+      onChange?.(event);
       slotOnChange?.(event);
     },
     onFocus: (
       event: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>
     ) => {
-      onFocus?.(event as React.FocusEvent<HTMLInputElement>);
+      onFocus?.(event);
       slotOnFocus?.(event);
     },
     onBlur: (
       event: React.FocusEvent<HTMLInputElement | HTMLTextAreaElement>
     ) => {
-      onBlur?.(event as React.FocusEvent<HTMLInputElement>);
+      onBlur?.(event);
       slotOnBlur?.(event);
     },
     onKeyDown: (

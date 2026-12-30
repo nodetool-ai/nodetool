@@ -67,7 +67,8 @@ describe("Popover surface", () => {
       </ThemeProvider>
     );
     const popup = paper();
-    expect(popup).toHaveClass("nt-popover-popup-sx");
+    expect(popup).toHaveClass("nt-popover-popup");
+    expect(popup.className).toMatch(/\bnt-sx-/);
     expect(getComputedStyle(popup).borderRadius).toBe("0");
   });
 });

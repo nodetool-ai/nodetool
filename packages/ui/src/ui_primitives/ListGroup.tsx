@@ -2,36 +2,27 @@
  * ListGroup & ListItemRow Components
  *
  * Semantic list primitives (`<ul>`/`<li>`/`<button>`) styled via
- * `@layer nt.components` when no `sx`, `textSx`, `buttonSx`, or Emotion `css-*`
- * className is passed, and delegating to MUI List components otherwise.
+ * `@layer nt.components`.
  */
 
 import React, { createContext, memo, useContext } from "react";
-import {
-  List,
-  ListItem,
-  ListItemText,
-  ListItemButton,
-  ListItemIcon,
-  type ListProps,
-  type ListItemProps,
-  type SxProps,
-  type Theme
-} from "@mui/material";
-import { useTheme } from "@mui/material/styles";
-import { hasEmotionClassName, joinClassNames } from "./Box.js";
-import { focusRing, selectableRowStyles, selectedRowStyles } from "./selectionStyles.js";
-import { TYPOGRAPHY } from "./tokens.js";
+import { joinClassNames } from "./Box.js";
 
 const ListGroupCompactContext = createContext(false);
 
 // --- ListGroup ---
 
-export interface ListGroupProps extends Omit<ListProps, "dense"> {
+export interface ListGroupProps extends React.HTMLAttributes<HTMLElement> {
   /** Compact spacing between items */
   compact?: boolean;
   /** Remove default padding */
   flush?: boolean;
+  /** Optional subheader element rendered at the top of the list */
+  subheader?: React.ReactNode;
+  /** Remove default padding (legacy alias for `flush`) */
+  disablePadding?: boolean;
+  /** Polymorphic element override (defaults to `"ul"`) */
+  component?: React.ElementType;
 }
 
 /**
@@ -41,38 +32,13 @@ const ListGroupInternal: React.FC<ListGroupProps> = (allProps) => {
   const {
     compact = false,
     flush = false,
-    sx,
+    disablePadding = false,
+    subheader,
     className,
     component,
-    subheader,
-    classes,
     children,
     ...rest
   } = allProps;
-
-  if (
-    sx !== undefined ||
-    subheader !== undefined ||
-    classes !== undefined ||
-    hasEmotionClassName(className)
-  ) {
-    return (
-      <ListGroupCompactContext.Provider value={compact}>
-        <List
-          dense={compact}
-          disablePadding={flush}
-          subheader={subheader}
-          classes={classes}
-          className={className}
-          sx={sx}
-          {...(component ? { component } : undefined)}
-          {...rest}
-        >
-          {children}
-        </List>
-      </ListGroupCompactContext.Provider>
-    );
-  }
 
   return (
     <ListGroupCompactContext.Provider value={compact}>
@@ -82,11 +48,12 @@ const ListGroupInternal: React.FC<ListGroupProps> = (allProps) => {
           className: joinClassNames(
             "nt-list-group",
             compact && "nt-list-group--compact",
-            flush && "nt-list-group--flush",
+            (flush || disablePadding) && "nt-list-group--flush",
             className
           ),
           ...rest
         },
+        subheader,
         children
       )}
     </ListGroupCompactContext.Provider>
@@ -98,7 +65,8 @@ ListGroup.displayName = "ListGroup";
 
 // --- ListItemRow ---
 
-export interface ListItemRowProps extends Omit<ListItemProps, "button"> {
+export interface ListItemRowProps
+  extends Omit<React.LiHTMLAttributes<HTMLLIElement>, "onClick"> {
   /** Primary text content */
   primary?: React.ReactNode;
   /** Secondary text content */
@@ -111,78 +79,19 @@ export interface ListItemRowProps extends Omit<ListItemProps, "button"> {
   selected?: boolean;
   /** Disables a clickable item */
   disabled?: boolean;
-  /** Additional sx for the text element */
-  textSx?: SxProps<Theme>;
-  /** Layout overrides for the button of a clickable item (padding, gap) */
-  buttonSx?: SxProps<Theme>;
+  /** Trailing action element */
+  secondaryAction?: React.ReactNode;
+  /** Render a bottom divider */
+  divider?: boolean;
+  /** Remove default padding */
+  disablePadding?: boolean;
+  /** Remove horizontal gutters */
+  disableGutters?: boolean;
+  /** Additional class name for the text wrapper */
+  textClassName?: string;
+  /** Additional class name for the button of a clickable item */
+  buttonClassName?: string;
 }
-
-const MuiListItemRowFallback: React.FC<ListItemRowProps> = ({
-  primary,
-  secondary,
-  icon,
-  onClick,
-  selected = false,
-  disabled = false,
-  textSx,
-  buttonSx,
-  children,
-  sx,
-  ...props
-}) => {
-  const theme = useTheme();
-
-  const content = (
-    <>
-      {icon && <ListItemIcon sx={{ minWidth: 36 }}>{icon}</ListItemIcon>}
-      {(primary || secondary) && (
-        <ListItemText
-          primary={primary}
-          secondary={secondary}
-          sx={textSx}
-          slotProps={{
-            primary: { sx: TYPOGRAPHY.sans.label },
-            secondary: {
-              sx: {
-                ...TYPOGRAPHY.sans.caption,
-                color: theme.vars.palette.text.secondary
-              }
-            }
-          }}
-        />
-      )}
-      {children}
-    </>
-  );
-
-  if (onClick) {
-    return (
-      <ListItem disablePadding sx={sx} {...props}>
-        <ListItemButton
-          onClick={onClick}
-          selected={selected}
-          disabled={disabled}
-          sx={[
-            {
-              ...selectableRowStyles(theme, { selected }),
-              "&.Mui-selected": selectedRowStyles(theme),
-              "&.Mui-focusVisible": focusRing(theme)
-            },
-            ...(Array.isArray(buttonSx) ? buttonSx : buttonSx ? [buttonSx] : [])
-          ]}
-        >
-          {content}
-        </ListItemButton>
-      </ListItem>
-    );
-  }
-
-  return (
-    <ListItem sx={sx} {...props}>
-      {content}
-    </ListItem>
-  );
-};
 
 /**
  * ListItemRow - A single list item with optional icon, text, and click behavior
@@ -196,51 +105,22 @@ const ListItemRowInternal: React.FC<ListItemRowProps> = (allProps) => {
     onClick,
     selected = false,
     disabled = false,
-    textSx,
-    buttonSx,
-    children,
-    sx,
-    className,
-    classes,
     secondaryAction,
-    divider,
-    disableGutters,
-    disablePadding,
-    alignItems,
-    dense,
-    components,
-    componentsProps,
-    slotProps,
-    slots,
+    divider = false,
+    disablePadding: _disablePadding,
+    disableGutters: _disableGutters,
+    textClassName,
+    buttonClassName,
+    children,
+    className,
     ...rest
   } = allProps;
-
-  const needsMuiFallback =
-    sx !== undefined ||
-    textSx !== undefined ||
-    buttonSx !== undefined ||
-    classes !== undefined ||
-    secondaryAction !== undefined ||
-    divider !== undefined ||
-    disableGutters !== undefined ||
-    disablePadding !== undefined ||
-    alignItems !== undefined ||
-    dense !== undefined ||
-    components !== undefined ||
-    componentsProps !== undefined ||
-    slotProps !== undefined ||
-    slots !== undefined ||
-    hasEmotionClassName(className);
-
-  if (needsMuiFallback) {
-    return <MuiListItemRowFallback {...allProps} />;
-  }
 
   const content = (
     <>
       {icon && <span className="nt-list-item__icon">{icon}</span>}
       {(primary || secondary) && (
-        <div className="nt-list-item__text">
+        <div className={joinClassNames("nt-list-item__text", textClassName)}>
           {primary && <span className="nt-list-item__primary">{primary}</span>}
           {secondary && (
             <span className="nt-list-item__secondary">{secondary}</span>
@@ -254,7 +134,11 @@ const ListItemRowInternal: React.FC<ListItemRowProps> = (allProps) => {
   if (onClick) {
     return (
       <li
-        className={joinClassNames("nt-list-item nt-list-item--clickable", className)}
+        className={joinClassNames(
+          "nt-list-item nt-list-item--clickable",
+          divider && "nt-list-item--divider",
+          className
+        )}
         {...rest}
       >
         <button
@@ -262,7 +146,8 @@ const ListItemRowInternal: React.FC<ListItemRowProps> = (allProps) => {
           className={joinClassNames(
             "nt-list-item__button",
             selected && "nt-list-item__button--selected",
-            compact && "nt-list-item__button--compact"
+            compact && "nt-list-item__button--compact",
+            buttonClassName
           )}
           onClick={disabled ? undefined : onClick}
           disabled={disabled}
@@ -271,13 +156,26 @@ const ListItemRowInternal: React.FC<ListItemRowProps> = (allProps) => {
         >
           {content}
         </button>
+        {secondaryAction && (
+          <div className="nt-list-item__secondary-action">{secondaryAction}</div>
+        )}
       </li>
     );
   }
 
   return (
-    <li className={joinClassNames("nt-list-item", className)} {...rest}>
+    <li
+      className={joinClassNames(
+        "nt-list-item",
+        divider && "nt-list-item--divider",
+        className
+      )}
+      {...rest}
+    >
       {content}
+      {secondaryAction && (
+        <div className="nt-list-item__secondary-action">{secondaryAction}</div>
+      )}
     </li>
   );
 };

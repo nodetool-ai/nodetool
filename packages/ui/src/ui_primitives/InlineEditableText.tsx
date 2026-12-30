@@ -11,6 +11,7 @@ import React, {
   useRef,
   useState,
   type ChangeEvent,
+  type CSSProperties,
   type ElementType,
   type FocusEvent,
   type KeyboardEvent,
@@ -18,12 +19,8 @@ import React, {
   type ReactElement,
   type ReactNode
 } from "react";
-import type { SxProps, Theme } from "@mui/material/styles";
 
-import { Box, hasEmotionClassName } from "./Box.js";
 import { Tooltip } from "./Tooltip.js";
-import { BORDER_RADIUS } from "./tokens.js";
-import { SPACING, getSpacingPx } from "./spacing.js";
 import { isImeComposing } from "../utils/ime.js";
 import { cn } from "../editor_ui/editorUtils.js";
 
@@ -74,27 +71,15 @@ export interface InlineEditableTextProps {
   stopPropagation?: boolean;
   /** Applied to the input. */
   className?: string;
-  /** Applied to the input. */
-  sx?: SxProps<Theme>;
+  /** Inline styles applied to the input. */
+  style?: CSSProperties;
   /** Applied to the default display node. */
   displayClassName?: string;
-  /** Applied to the default display node. */
-  displaySx?: SxProps<Theme>;
+  /** Inline styles applied to the default display node. */
+  displayStyle?: CSSProperties;
   /** Replaces the default display node entirely; ignored while editing. */
   children?: ReactNode;
 }
-
-const inputBaseSx: SxProps<Theme> = {
-  background: "transparent",
-  border: "none",
-  outline: "none",
-  color: "inherit",
-  font: "inherit",
-  minWidth: 0,
-  padding: `0 ${getSpacingPx(SPACING.micro)}`,
-  borderRadius: BORDER_RADIUS.sm,
-  resize: "none"
-};
 
 export const InlineEditableText = ({
   value,
@@ -116,9 +101,9 @@ export const InlineEditableText = ({
   onDraftChange,
   stopPropagation = true,
   className,
-  sx,
+  style,
   displayClassName,
-  displaySx,
+  displayStyle,
   children
 }: InlineEditableTextProps) => {
   const [draft, setDraft] = useState(value);
@@ -255,35 +240,12 @@ export const InlineEditableText = ({
       onDraftChange?.(next);
     };
 
-    if (sx !== undefined || hasEmotionClassName(className)) {
-      return withHint(
-        <Box
-          component={multiline ? "textarea" : "input"}
-          ref={inputRef}
-          className={className}
-          aria-label={ariaLabel}
-          value={editing ? draft : value}
-          readOnly={!editing}
-          placeholder={placeholder}
-          maxLength={maxLength}
-          rows={multiline ? 2 : undefined}
-          type={multiline ? undefined : "text"}
-          onChange={handleChange}
-          onFocus={handleFocus}
-          onBlur={handleBlur}
-          onKeyDown={handleKeyDown}
-          onClick={handleClick}
-          onDoubleClick={editing ? handleClick : handleDisplayDoubleClick}
-          sx={(unstyled ? sx : { ...inputBaseSx, ...sx }) as SxProps<Theme>}
-        />
-      );
-    }
-
     const inputClassName = cn(!unstyled && "nt-inline-editable-input", className);
     const control = multiline ? (
       <textarea
         ref={inputRef}
         className={inputClassName}
+        style={style}
         aria-label={ariaLabel}
         value={editing ? draft : value}
         readOnly={!editing}
@@ -302,6 +264,7 @@ export const InlineEditableText = ({
         ref={inputRef}
         type="text"
         className={inputClassName}
+        style={style}
         aria-label={ariaLabel}
         value={editing ? draft : value}
         readOnly={!editing}
@@ -322,24 +285,12 @@ export const InlineEditableText = ({
     return <>{children}</>;
   }
 
-  if (displaySx !== undefined || hasEmotionClassName(displayClassName)) {
-    return withHint(
-      <Box
-        component={as}
-        className={displayClassName}
-        onDoubleClick={handleDisplayDoubleClick}
-        sx={displaySx}
-      >
-        {value}
-      </Box>
-    );
-  }
-
   return withHint(
     React.createElement(
       as,
       {
         className: displayClassName,
+        style: displayStyle,
         onDoubleClick: handleDisplayDoubleClick
       },
       value

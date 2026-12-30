@@ -15,13 +15,9 @@ import React, {
   type CSSProperties
 } from "react";
 import { Tooltip as BaseTooltip } from "@base-ui/react/tooltip";
-import { Box as MuiBox } from "@mui/material";
-import type { TooltipProps as MuiTooltipProps } from "@mui/material/Tooltip";
-import type { SxProps, Theme } from "@mui/material/styles";
 import { FlexColumn } from "./FlexColumn.js";
 import { ShortcutHint } from "./ShortcutHint.js";
-import { hasEmotionClassName, joinClassNames } from "./Box.js";
-import { BORDER_RADIUS, SHADOW, sxEntries } from "./tokens.js";
+import { joinClassNames } from "./Box.js";
 import {
   canOpenTooltip,
   closeTooltipOnPointerDown
@@ -50,29 +46,97 @@ export const tooltipWithShortcut = (
     title
   );
 
-export interface TooltipProps
-  extends Omit<MuiTooltipProps, "enterDelay" | "enterNextDelay"> {
-  /** Delay before showing (ms). Defaults to TOOLTIP_ENTER_DELAY. Pass one only to wait longer. */
+export type TooltipPlacement =
+  | "top"
+  | "top-start"
+  | "top-end"
+  | "bottom"
+  | "bottom-start"
+  | "bottom-end"
+  | "left"
+  | "left-start"
+  | "left-end"
+  | "right"
+  | "right-start"
+  | "right-end";
+
+export interface TooltipSlotObject extends Record<string, unknown> {
+  className?: string;
+  style?: CSSProperties;
+  ref?: React.Ref<HTMLDivElement>;
+  container?:
+    | HTMLElement
+    | React.RefObject<HTMLElement | null>
+    | (() => HTMLElement | null)
+    | null;
+  disablePortal?: boolean;
+}
+
+export interface TooltipSlotProps {
+  popper?: TooltipSlotObject;
+  tooltip?: TooltipSlotObject;
+  arrow?: TooltipSlotObject;
+  transition?: TooltipSlotObject;
+}
+
+export interface TooltipProps {
+  /** Tooltip content */
+  title: React.ReactNode;
+  /** Trigger element */
+  children: React.ReactElement;
+  /** Placement relative to the trigger */
+  placement?: TooltipPlacement;
+  /** Delay before showing (ms). Defaults to TOOLTIP_ENTER_DELAY. */
   delay?: number;
   /** Delay before showing when another tooltip was recently open (ms) */
   nextDelay?: number;
-  /** MUI-compatible alias for `delay` */
+  /** Alias for `delay` */
   enterDelay?: number;
-  /** MUI-compatible alias for `nextDelay` */
+  /** Alias for `nextDelay` */
   enterNextDelay?: number;
+  /** Delay before hiding (ms) */
+  leaveDelay?: number;
   /** Shorthand: show an arrow pointer */
   arrow?: boolean;
   /** Disable the tooltip entirely (useful for conditional tooltips) */
   disabled?: boolean;
   /** Keyboard shortcut shown as a key hint below the title, e.g. ["Ctrl", "Z"] */
   shortcut?: string[];
+  /** Controlled open state */
+  open?: boolean;
+  /** Fired when the tooltip opens */
+  onOpen?: (event: React.SyntheticEvent | Event) => void;
+  /** Fired when the tooltip closes */
+  onClose?: (event: React.SyntheticEvent | Event) => void;
+  /** Use the tooltip as description rather than accessible label */
+  describeChild?: boolean;
+  /** Prevent keeping the tooltip open while hovering the popup */
+  disableInteractive?: boolean;
+  /** Disable hover trigger */
+  disableHoverListener?: boolean;
+  /** Disable focus trigger */
+  disableFocusListener?: boolean;
+  /** Disable touch trigger */
+  disableTouchListener?: boolean;
+  /** Follow cursor movement */
+  followCursor?: boolean;
+  /** Slot attribute overrides for popper, tooltip, and arrow */
+  slotProps?: TooltipSlotProps;
+  /** Legacy alias for `slotProps.popper` */
+  PopperProps?: TooltipSlotObject;
+  /** Additional className applied to the tooltip popup */
+  className?: string;
+  /** Inline style overrides applied to the tooltip popup */
+  style?: CSSProperties;
+  /** Optional id for the tooltip popup */
+  id?: string;
 }
 
 type BaseSide = "top" | "bottom" | "left" | "right";
 type BaseAlign = "start" | "center" | "end";
 
 function mapTooltipPlacement(
-  placement: MuiTooltipProps["placement"] = "bottom"
+  placement: TooltipPlacement = "bottom"
 ): { side: BaseSide; align: BaseAlign } {
   switch (placement) {
     case "top":
@@ -139,48 +203,14 @@ function useTooltipPortalContainer(
   return typeof document !== "undefined" ? document.body : undefined;
 }
 
-const TOOLTIP_FALLBACK_BASE_SX: SxProps<Theme> = (theme) => {
-  const varsPalette = (
-    theme as Theme & { vars?: { palette?: Theme["palette"] } }
-  )?.vars?.palette;
-  const palette = varsPalette ?? theme?.palette;
-  return {
-    backgroundColor: "var(--nt-color-scrim-strong)",
-    backdropFilter: "blur(8px)",
-    border: `1px solid ${palette?.divider ?? "var(--nt-color-divider)"}`,
-    color: palette?.text?.primary ?? "var(--nt-color-text)",
-    maxWidth: 300,
-    fontFamily: "var(--nt-font-sans)",
-    fontSize: "var(--nt-font-size-label)",
-    fontWeight: 500,
-    lineHeight: 1.4,
-    borderRadius: BORDER_RADIUS.md,
-    padding: "var(--nt-space-sm) var(--nt-space-md)",
-    boxShadow: theme?.palette ? SHADOW(theme).lg : "var(--nt-shadow-lg)",
-    ".light &": {
-      backgroundColor:
-        palette?.background?.paper ?? "var(--nt-color-surface)"
-    }
-  };
-};
-
-interface SlotObject extends Record<string, unknown> {
-  className?: string;
-  style?: CSSProperties;
-  sx?: SxProps<Theme>;
-  ref?: React.Ref<HTMLDivElement>;
-  container?: HTMLElement | (() => HTMLElement | null) | null;
-  disablePortal?: boolean;
-}
-
-function asSlotObject(slot: unknown): SlotObject | undefined {
+function asSlotObject(slot: unknown): TooltipSlotObject | undefined {
   return typeof slot === "object" && slot !== null
-    ? (slot as SlotObject)
+    ? (slot as TooltipSlotObject)
     : undefined;
 }
 
 function stripSlotInternals(
-  slot: SlotObject | undefined
+  slot: TooltipSlotObject | undefined
 ): Record<string, unknown> {
   if (!slot) {
     return {};
@@ -188,7 +218,6 @@ function stripSlotInternals(
   const {
     className: _c,
     style: _s,
-    sx: _sx,
     ref: _r,
     container: _container,
     disablePortal: _dp,
@@ -401,9 +430,9 @@ const TooltipInternal: React.FC<TooltipProps> = ({
   const { side, align } = mapTooltipPlacement(placement);
   const content = tooltipWithShortcut(title, shortcut);
 
-  // Match MUI Tooltip accessible naming: when `describeChild` is false and
-  // `title` is a plain string, supply `aria-label` only if the child doesn't
-  // already have an accessible label.
+  // Match accessible naming: when `describeChild` is false and `title` is a
+  // plain string, supply `aria-label` only if the child doesn't already have
+  // an accessible label.
   const childProps = React.isValidElement(children)
     ? (children.props as Record<string, unknown>)
     : undefined;
@@ -449,16 +478,6 @@ const TooltipInternal: React.FC<TooltipProps> = ({
   const tooltipRest = stripSlotInternals(callerTooltipObject);
   const arrowRest = stripSlotInternals(callerArrowObject);
 
-  const callerPopperSx = callerPopperObject?.sx;
-  const callerTooltipSx = callerTooltipObject?.sx;
-  const needsTooltipMuiFallback =
-    callerTooltipSx !== undefined ||
-    hasEmotionClassName(callerTooltipObject?.className) ||
-    hasEmotionClassName(className);
-  const needsPopperMuiFallback =
-    callerPopperSx !== undefined ||
-    hasEmotionClassName(callerPopperObject?.className);
-
   const positionerStyle: CSSProperties | undefined =
     overlayZIndex !== undefined
       ? { ...callerPopperObject?.style, zIndex: overlayZIndex }
@@ -479,11 +498,6 @@ const TooltipInternal: React.FC<TooltipProps> = ({
         callerPopperObject?.className
       )}
       style={positionerStyle}
-      render={
-        needsPopperMuiFallback ? (
-          <MuiBox sx={callerPopperSx} />
-        ) : undefined
-      }
       {...popperRest}
     >
       <BaseTooltip.Popup
@@ -491,25 +505,11 @@ const TooltipInternal: React.FC<TooltipProps> = ({
         id={id}
         role="tooltip"
         className={joinClassNames(
-          needsTooltipMuiFallback
-            ? "nt-tooltip-popup-sx"
-            : "nt-tooltip-popup",
+          "nt-tooltip-popup",
           callerTooltipObject?.className,
           className
         )}
         style={{ ...style, ...callerTooltipObject?.style }}
-        render={
-          needsTooltipMuiFallback ? (
-            <MuiBox
-              sx={
-                [
-                  ...sxEntries(TOOLTIP_FALLBACK_BASE_SX),
-                  ...sxEntries(callerTooltipSx)
-                ] as SxProps<Theme>
-              }
-            />
-          ) : undefined
-        }
         {...tooltipRest}
       >
         {content}

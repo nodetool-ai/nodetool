@@ -3,9 +3,7 @@
  *
  * A standardized navigation button with icon support.
  * Used for navigation between views, back buttons, and sidebar navigation.
- * Renders a semantic `<button>` styled via `@layer nt.components` on the fast
- * path and falls back to MUI `Button` / `IconButton` when `sx` or an Emotion
- * `css-*` className is passed.
+ * Renders a semantic `<button>` styled via `@layer nt.components`.
  *
  * @example
  * <NavButton
@@ -16,21 +14,14 @@
  */
 
 import React, { forwardRef, memo } from "react";
-import { Button, ButtonProps, IconButton } from "@mui/material";
 import { Tooltip } from "./Tooltip.js";
-import { useTheme } from "@mui/material/styles";
 import {
   TOOLTIP_ENTER_DELAY,
   TOOLTIP_ENTER_NEXT_DELAY
 } from "../tooltipDelays.js";
 import { editorClassNames, cn } from "../editor_ui/editorUtils.js";
-import { MOTION } from "./tokens.js";
-import { hasEmotionClassName } from "./Box.js";
 
-// Common props shared between Button and IconButton
-type CommonButtonProps = Pick<ButtonProps, "onClick" | "disabled" | "color">;
-
-export interface NavButtonProps extends CommonButtonProps {
+export interface NavButtonProps {
   /**
    * The icon to display
    */
@@ -76,150 +67,38 @@ export interface NavButtonProps extends CommonButtonProps {
    */
   navSize?: "small" | "medium" | "large";
   /**
+   * Click handler
+   */
+  onClick?: React.MouseEventHandler<HTMLButtonElement>;
+  /**
+   * Whether the button is disabled
+   */
+  disabled?: boolean;
+  /**
+   * Semantic color token (retained for prop compatibility)
+   */
+  color?:
+    | "inherit"
+    | "primary"
+    | "secondary"
+    | "success"
+    | "error"
+    | "info"
+    | "warning";
+  /**
    * Additional class name
    */
   className?: string;
   /**
-   * Additional sx props
+   * Inline style overrides
    */
-  sx?: ButtonProps["sx"];
+  style?: React.CSSProperties;
   /**
    * Tab index for keyboard navigation
    * @default 0
    */
   tabIndex?: number;
 }
-
-const NavButtonMuiFallback = forwardRef<HTMLButtonElement, NavButtonProps>(
-  (
-    {
-      icon,
-      label,
-      tooltip,
-      tooltipPlacement = "bottom",
-      nodrag = true,
-      active = false,
-      navSize = "medium",
-      className,
-      sx,
-      tabIndex = 0,
-      ...props
-    },
-    ref
-  ) => {
-    const theme = useTheme();
-
-    const sizeStyles =
-      navSize === "small"
-        ? {
-            minWidth: label ? 80 : 32,
-            height: 32,
-            fontSize: theme.fontSizeSmaller
-          }
-        : navSize === "large"
-          ? {
-              minWidth: label ? 120 : 48,
-              height: 48,
-              fontSize: theme.fontSizeSmall
-            }
-          : {
-              minWidth: label ? 100 : 40,
-              height: 40,
-              fontSize: theme.fontSizeSmall
-            };
-
-    const tooltipText = tooltip ?? label ?? "";
-
-    const baseStyles = {
-      color: active
-        ? "var(--palette-primary-main)"
-        : theme.vars.palette.grey[200],
-      backgroundColor: active
-        ? theme.vars.palette.grey[800]
-        : "transparent",
-      borderRadius: theme.rounded.lg,
-      transition: MOTION.all,
-      "&:hover": {
-        backgroundColor: theme.vars.palette.grey[700],
-        color: active
-          ? "var(--palette-primary-light)"
-          : theme.vars.palette.grey[0]
-      },
-      ...sizeStyles,
-      ...sx
-    };
-
-    if (!label) {
-      return (
-        <Tooltip
-          title={tooltipText}
-          enterDelay={TOOLTIP_ENTER_DELAY}
-          enterNextDelay={TOOLTIP_ENTER_NEXT_DELAY}
-          placement={tooltipPlacement}
-        >
-          <span className="nt-action-icon-btn-wrap">
-            <IconButton
-              ref={ref}
-              className={cn(
-                "nav-button",
-                nodrag && editorClassNames.nodrag,
-                active && "active",
-                className
-              )}
-              tabIndex={tabIndex}
-              sx={baseStyles}
-              onClick={props.onClick}
-              disabled={props.disabled}
-              aria-label={tooltipText}
-            >
-              {icon}
-            </IconButton>
-          </span>
-        </Tooltip>
-      );
-    }
-
-    const button = (
-      <Button
-        ref={ref}
-        className={cn(
-          "nav-button",
-          nodrag && editorClassNames.nodrag,
-          active && "active",
-          className
-        )}
-        startIcon={icon}
-        tabIndex={tabIndex}
-        sx={{
-          ...baseStyles,
-          textTransform: "none",
-          justifyContent: "flex-start",
-          padding: theme.spacing(1.5, 3)
-        }}
-        {...props}
-      >
-        {label}
-      </Button>
-    );
-
-    if (tooltip && tooltip !== label) {
-      return (
-        <Tooltip
-          title={tooltipText}
-          enterDelay={TOOLTIP_ENTER_DELAY}
-          enterNextDelay={TOOLTIP_ENTER_NEXT_DELAY}
-          placement={tooltipPlacement}
-        >
-          <span className="nt-action-icon-btn-wrap">{button}</span>
-        </Tooltip>
-      );
-    }
-
-    return button;
-  }
-);
-
-NavButtonMuiFallback.displayName = "NavButtonMuiFallback";
 
 /**
  * Standardized navigation button with icon and optional label.
@@ -236,16 +115,12 @@ export const NavButton = memo(
       active = false,
       navSize = "medium",
       className,
-      sx,
+      style,
       tabIndex = 0,
       onClick,
       disabled,
       color: _color
     } = allProps;
-
-    if (sx !== undefined || hasEmotionClassName(className)) {
-      return <NavButtonMuiFallback ref={ref} {...allProps} />;
-    }
 
     const tooltipText = tooltip ?? label ?? "";
 
@@ -270,6 +145,7 @@ export const NavButton = memo(
                 active && "active",
                 className
               )}
+              style={style}
               tabIndex={tabIndex}
               onClick={onClick}
               disabled={disabled}
@@ -296,6 +172,7 @@ export const NavButton = memo(
           active && "active",
           className
         )}
+        style={style}
         tabIndex={tabIndex}
         onClick={onClick}
         disabled={disabled}

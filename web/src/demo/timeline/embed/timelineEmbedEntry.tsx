@@ -7,8 +7,9 @@ import {
 import type { TimelineSequence } from "@nodetool-ai/timeline";
 import { TimelineViewer } from "@nodetool-ai/timeline-editor/viewer";
 import {
-  BORDER_RADIUS, Caption, FlexColumn, LoadingSpinner, MOTION, SPACING, ThemeNodetool, ThemeRoot
-} from "@nodetool-ai/ui";
+  BORDER_RADIUS, Caption, FlexColumn, LoadingSpinner, MOTION, SPACING, ThemeRoot
+} from "@nodetool-ai/ui-mui-compat";
+import { ThemeNodetool } from "@nodetool-ai/ui-mui-compat/themes";
 
 import "../../../styles/bootstrap.css";
 import "../../../styles/base.css";

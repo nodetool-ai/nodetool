@@ -6,15 +6,8 @@
  */
 
 import React, { useState } from "react";
-import { Box as MuiBox, type BoxProps } from "@mui/material";
-import { useTheme } from "@mui/material/styles";
 import { BrokenImageIcon } from "../icons.js";
-import {
-  hasEmotionClassName,
-  hasMuiSystemProps,
-  joinClassNames
-} from "./Box.js";
-import { sxEntries } from "./tokens.js";
+import { type BoxProps, joinClassNames } from "./Box.js";
 import type { ResolvedMediaUrl } from "../mediaUrl.js";
 
 export interface ResponsiveImageProps extends Omit<BoxProps, "onError"> {
@@ -40,32 +33,6 @@ export interface ResponsiveImageProps extends Omit<BoxProps, "onError"> {
   onLoad?: () => void;
 }
 
-const ResponsiveImageErrorFallback: React.FC<
-  Omit<ResponsiveImageProps, "alt" | "onError" | "onLoad">
-> = ({ aspectRatio, borderRadius = 0, sx, ...props }) => {
-  const theme = useTheme();
-  return (
-    <MuiBox
-      sx={[
-        {
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "center",
-          aspectRatio,
-          borderRadius,
-          backgroundColor: theme.vars.palette.grey[900],
-          color: theme.vars.palette.grey[600],
-          width: "100%"
-        },
-        ...sxEntries(sx)
-      ]}
-      {...props}
-    >
-      <BrokenImageIcon size="lg" />
-    </MuiBox>
-  );
-};
-
 /** The rendering half: `src` is already resolved. */
 export const ResponsiveImage: React.FC<ResponsiveImageProps> = ({
   src,
@@ -78,7 +45,6 @@ export const ResponsiveImage: React.FC<ResponsiveImageProps> = ({
   loading: loadingAttr,
   onError,
   onLoad,
-  sx,
   className,
   style,
   component,
@@ -104,11 +70,6 @@ export const ResponsiveImage: React.FC<ResponsiveImageProps> = ({
     onError?.(e);
   };
 
-  const needsMuiFallback =
-    sx !== undefined ||
-    hasEmotionClassName(className) ||
-    hasMuiSystemProps(props as Record<string, unknown>);
-
   const containerStyle: React.CSSProperties | undefined =
     aspectRatio !== undefined || borderRadius !== 0 || style !== undefined
       ? {
@@ -119,20 +80,6 @@ export const ResponsiveImage: React.FC<ResponsiveImageProps> = ({
       : undefined;
 
   if (error && showErrorFallback) {
-    if (needsMuiFallback) {
-      return (
-        <ResponsiveImageErrorFallback
-          aspectRatio={aspectRatio}
-          borderRadius={borderRadius}
-          sx={sx}
-          className={className}
-          style={style}
-          {...(component ? { component } : {})}
-          {...props}
-        />
-      );
-    }
-
     return React.createElement(
       component ?? "div",
       {
@@ -148,7 +95,13 @@ export const ResponsiveImage: React.FC<ResponsiveImageProps> = ({
     );
   }
 
-  const inner = (
+  return React.createElement(
+    component ?? "div",
+    {
+      className: joinClassNames("nt-responsive-image", className),
+      style: containerStyle,
+      ...props
+    },
     <>
       {showSkeleton && loading && (
         <div className="nt-responsive-image__skeleton" aria-hidden="true" />
@@ -167,39 +120,6 @@ export const ResponsiveImage: React.FC<ResponsiveImageProps> = ({
         )}
       />
     </>
-  );
-
-  if (needsMuiFallback) {
-    return (
-      <MuiBox
-        className={className}
-        style={style}
-        {...(component ? { component } : {})}
-        sx={[
-          {
-            position: "relative",
-            overflow: "hidden",
-            borderRadius,
-            aspectRatio,
-            width: "100%"
-          },
-          ...sxEntries(sx)
-        ]}
-        {...props}
-      >
-        {inner}
-      </MuiBox>
-    );
-  }
-
-  return React.createElement(
-    component ?? "div",
-    {
-      className: joinClassNames("nt-responsive-image", className),
-      style: containerStyle,
-      ...props
-    },
-    inner
   );
 };
 

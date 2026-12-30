@@ -9,7 +9,7 @@ import { gzipSync } from "node:zlib";
 import ts from "typescript";
 
 import {
-  BROWSER_LAYERS, SHARED_PEERS, UI_FONTS, isAllowedLegacyF3Wildcard, matchingExport, runtimeDependencies, workspaces
+  BROWSER_LAYERS, SHARED_PEERS, UI_FONTS, isAllowedLegacyF3Wildcard, isBannedBrowserUiLibrary, matchingExport, runtimeDependencies, workspaces
 } from "./lib/editor-packages.mjs";
 import { installedPackageDirectories } from "./minimal-dependency-guard.mjs";
 
@@ -137,6 +137,9 @@ export function inspectEditorInstall(consumer, selected, tarballs, requested = n
     const manifest = readJson(join(dir, "package.json"));
     const { name } = manifest;
     const path = relative(consumer, dir).replaceAll("\\", "/");
+    if (isBannedBrowserUiLibrary(name)) {
+      throw new Error("Banned MUI/Emotion dependency installed in standalone consumer: " + name + " (" + path + ")");
+    }
     if (hostOnly && (SHARED_PEERS.has(name) || UI_FONTS.has(name) ||
         name.startsWith("@mui/") || ["FS", "F1", "F2"].includes(selected.get(name)?.layer))) {
       throw new Error("Standalone host installed a UI dependency " + name);
@@ -211,6 +214,9 @@ export function browserBuildAudit(consumer, recordCount) {
     name: "editor-browser-audit",
     enforce: "pre",
     resolveId(specifier, importer) {
+      if (isBannedBrowserUiLibrary(specifier)) {
+        this.error("Banned MUI/Emotion import " + specifier + " from " + importer);
+      }
       if (specifier.startsWith("node:") || (isBuiltin(specifier) && !disablesVendorFile(consumer, importer, specifier))) {
         this.error("Node import " + specifier + " from " + importer);
       }
@@ -245,10 +251,13 @@ export function inspectBrowserChunks(consumer, output, disabledVendorFile = fals
       const file = id.replace(/^\0/, "");
       if (file === viteExternal && disabledVendorFile) { continue; }
       const modules = file.replaceAll("\\", "/").split("/node_modules/");
-      if (modules.length > 2) {
+      if (modules.length >= 2) {
         const [first, second] = modules.at(-1).split("/");
         const name = first.startsWith("@") ? first + "/" + second : first;
-        if (SHARED_PEERS.has(name)) {
+        if (isBannedBrowserUiLibrary(name)) {
+          throw new Error("Banned MUI/Emotion module bundled in " + chunk.fileName + ": " + name);
+        }
+        if (modules.length > 2 && SHARED_PEERS.has(name)) {
           throw new Error("Duplicate runtime " + name + " in " + chunk.fileName);
         }
       }

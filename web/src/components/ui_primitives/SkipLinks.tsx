@@ -1,1 +1,1 @@
-export { SkipLinks } from "@nodetool-ai/ui";
+export { SkipLinks } from "@nodetool-ai/ui-mui-compat";

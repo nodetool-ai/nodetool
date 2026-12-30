@@ -8,9 +8,8 @@
 
 import React, { memo, useCallback, useId, useMemo, useState } from "react";
 import { Select, type SelectRoot } from "@base-ui/react/select";
-import type { SxProps, Theme } from "@mui/material/styles";
 import { ArrowDropDownIcon } from "../icons.js";
-import { Box, joinClassNames, type CssVarStyle } from "./Box.js";
+import { joinClassNames, type CssVarStyle } from "./Box.js";
 import { Label } from "./Label.js";
 import { useFormFieldContext } from "./formFieldContext.js";
 import { useFieldDensity } from "./fieldDensity.js";
@@ -76,8 +75,6 @@ export interface SelectFieldProps {
   className?: string;
   /** Optional inline styles for the root element */
   style?: React.CSSProperties;
-  /** Optional MUI `sx` fallback for legacy web callers */
-  sx?: SxProps<Theme>;
   /** Hide the label entirely (nothing rendered; the control keeps an aria-label) */
   hideLabel?: boolean;
   open?: boolean;
@@ -125,7 +122,6 @@ const SelectFieldInternal = React.forwardRef<HTMLDivElement, SelectFieldProps>(
       variant = "outlined",
       className,
       style,
-      sx,
       hideLabel = false,
       open,
       onOpen,
@@ -174,13 +170,19 @@ const SelectFieldInternal = React.forwardRef<HTMLDivElement, SelectFieldProps>(
 
     const handleOpenChange = useCallback(
       (nextOpen: boolean, eventDetails: SelectRoot.OpenChangeEventDetails) => {
-        if (!nextOpen && eventDetails.reason === "escape-key" && overlay.managed) {
+        if (
+          !nextOpen &&
+          eventDetails.reason === "escape-key" &&
+          overlay.managed
+        ) {
           if (!overlay.isTopmost || !dismissOnEscape) {
             eventDetails.cancel();
             eventDetails.allowPropagation();
             return;
           }
-          (eventDetails.event as KeyboardEvent | undefined)?.stopImmediatePropagation?.();
+          (
+            eventDetails.event as KeyboardEvent | undefined
+          )?.stopImmediatePropagation?.();
         }
         if (nextOpen) {
           if (!isControlled) {
@@ -194,7 +196,14 @@ const SelectFieldInternal = React.forwardRef<HTMLDivElement, SelectFieldProps>(
           onClose?.();
         }
       },
-      [dismissOnEscape, isControlled, onClose, onOpen, overlay.isTopmost, overlay.managed]
+      [
+        dismissOnEscape,
+        isControlled,
+        onClose,
+        onOpen,
+        overlay.isTopmost,
+        overlay.managed
+      ]
     );
 
     const handleOpenChangeComplete = useCallback(
@@ -283,8 +292,13 @@ const SelectFieldInternal = React.forwardRef<HTMLDivElement, SelectFieldProps>(
     const zIndexStyle =
       effectiveZIndex !== undefined ? { zIndex: effectiveZIndex } : undefined;
 
-    const content = (
-      <>
+    return (
+      <div
+        ref={ref}
+        className={rootClassName}
+        style={style}
+        data-nt-part="root"
+      >
         {showLabel && (
           <Label id={labelId} disabled={disabled} error={hasError}>
             {label}
@@ -401,31 +415,6 @@ const SelectFieldInternal = React.forwardRef<HTMLDivElement, SelectFieldProps>(
             {messageText}
           </p>
         )}
-      </>
-    );
-
-    if (sx !== undefined) {
-      return (
-        <Box
-          ref={ref}
-          className={rootClassName}
-          style={style}
-          sx={sx}
-          data-nt-part="root"
-        >
-          {content}
-        </Box>
-      );
-    }
-
-    return (
-      <div
-        ref={ref}
-        className={rootClassName}
-        style={style}
-        data-nt-part="root"
-      >
-        {content}
       </div>
     );
   }

@@ -1,2 +1,2 @@
-export { ThemeRoot } from "@nodetool-ai/ui";
-export type { ThemeRootProps } from "@nodetool-ai/ui";
+export { ThemeRoot } from "@nodetool-ai/ui-mui-compat";
+export type { ThemeRootProps } from "@nodetool-ai/ui-mui-compat";

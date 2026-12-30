@@ -8,7 +8,7 @@ import {
   SketchEditor,
   type SketchInstance
 } from "@nodetool-ai/sketch-editor";
-import { ThemeNodetool, ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot } from "@nodetool-ai/ui";
 
 const id = "0123456789abcdef0123456789abcdef";
 const sketch = createDefaultDocument(48, 32);
@@ -32,7 +32,7 @@ async function waitFor(condition: () => boolean, description: string): Promise<v
 
 async function mount(instance: SketchInstance, language: string): Promise<void> {
   root.render(
-    <ThemeRoot theme={ThemeNodetool}>
+    <ThemeRoot>
       <SketchEditor key={language} instance={instance} host={host} documentId={id} language={language} />
     </ThemeRoot>
   );

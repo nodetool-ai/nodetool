@@ -188,7 +188,7 @@ describe("ExternalLink", () => {
         cssRuleBody(actionButtonsCss, ".nt-external-link--size-small")
       ).toContain("font-size: var(--nt-font-size-caption)");
       expect(uiTokensCss).toContain(
-        `--nt-font-size-caption: var(--fontSizeSmaller, ${mockTheme.fontSizeSmaller});`
+        `--nt-font-size-caption: ${mockTheme.fontSizeSmaller};`
       );
     });
 
@@ -205,7 +205,7 @@ describe("ExternalLink", () => {
         cssRuleBody(actionButtonsCss, ".nt-external-link--size-medium")
       ).toContain("font-size: var(--nt-font-size-label)");
       expect(uiTokensCss).toContain(
-        `--nt-font-size-label: var(--fontSizeSmall, ${mockTheme.fontSizeSmall});`
+        `--nt-font-size-label: ${mockTheme.fontSizeSmall};`
       );
     });
 
@@ -222,7 +222,7 @@ describe("ExternalLink", () => {
         cssRuleBody(actionButtonsCss, ".nt-external-link--size-large")
       ).toContain("font-size: var(--nt-font-size-body)");
       expect(uiTokensCss).toContain(
-        `--nt-font-size-body: var(--fontSizeNormal, ${mockTheme.fontSizeNormal});`
+        `--nt-font-size-body: ${mockTheme.fontSizeNormal};`
       );
     });
 

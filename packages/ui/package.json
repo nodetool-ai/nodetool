@@ -53,12 +53,6 @@
       "import": "./dist/icons.js",
       "default": "./dist/icons.js"
     },
-    "./legacy": {
-      "nodetool-dev": "./src/legacy.ts",
-      "types": "./dist/legacy.d.ts",
-      "import": "./dist/legacy.js",
-      "default": "./dist/legacy.js"
-    },
     "./utils": {
       "nodetool-dev": "./src/utils.ts",
       "types": "./dist/utils.d.ts",
@@ -121,14 +115,10 @@
   "peerDependencies": {
     "react": "^19.2.7",
     "react-dom": "^19.2.7",
-    "@mui/material": "^7.3.11",
-    "@emotion/react": "^11.14.0",
-    "@emotion/styled": "^11.14.1",
     "zustand": "^5.0.14",
     "@tanstack/react-query": "^5.101.0",
     "i18next": "^26.5.2",
     "react-i18next": "^17.1.0",
-    "@mui/system": "^7.3.11",
     "@fontsource/inter": "^5.2.8",
     "@fontsource/jetbrains-mono": "^5.2.8"
   },

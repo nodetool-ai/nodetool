@@ -4,29 +4,6 @@
  * Modal dialog built on `@base-ui/react/dialog`, wired into
  * `OverlayStackProvider` (computed stack z-index, topmost-only Escape,
  * cooperative focus handoff) and `PortalContainerProvider`.
- *
- * @example
- * // Basic dialog
- * <Dialog
- *   open={open}
- *   onClose={handleClose}
- *   title="Dialog Title"
- * >
- *   Your content here
- * </Dialog>
- *
- * @example
- * // Dialog with action buttons
- * <Dialog
- *   open={open}
- *   onClose={handleClose}
- *   title="Confirm Action"
- *   onConfirm={handleConfirm}
- *   confirmText="Save"
- *   cancelText="Cancel"
- * >
- *   Are you sure you want to continue?
- * </Dialog>
  */
 
 import React, {
@@ -41,8 +18,6 @@ import React, {
 } from "react";
 import { useTranslation } from "react-i18next";
 import { Dialog as BaseDialog } from "@base-ui/react/dialog";
-import { Box as MuiBox, type DialogProps as MuiDialogProps } from "@mui/material";
-import type { SxProps, Theme } from "@mui/material/styles";
 import {
   DialogActionButtons,
   type DialogActionButtonsProps
@@ -55,86 +30,72 @@ import { isString } from "../utils/typePredicates.js";
 import { useOverlayRegistration } from "../OverlayStack.js";
 import { usePortalContainerTarget } from "../PortalContainerContext.js";
 import { OverlayLayerProvider, useOverlayLayer } from "./OverlayLayer.js";
-import {
-  type CssVarStyle,
-  hasEmotionClassName,
-  joinClassNames
-} from "./Box.js";
+import { type CssVarStyle, joinClassNames } from "./Box.js";
 
-export interface DialogProps extends Omit<MuiDialogProps, "title" | "content"> {
-  /**
-   * Dialog title text
-   */
+export type DialogSlotRecord = {
+  style?: CSSProperties;
+  className?: string;
+  onKeyDown?: React.KeyboardEventHandler<HTMLDivElement>;
+  onExited?: (node: HTMLElement) => void;
+} & Record<string, unknown>;
+
+export interface DialogSlotProps {
+  root?: DialogSlotRecord;
+  paper?: DialogSlotRecord;
+  backdrop?: DialogSlotRecord;
+  transition?: DialogSlotRecord;
+}
+
+export type DialogPortalContainer = Element | (() => Element | null) | null;
+
+export type DialogCloseEvent =
+  | React.SyntheticEvent
+  | Event
+  | Record<string, unknown>;
+
+export interface DialogProps
+  extends Omit<React.HTMLAttributes<HTMLDivElement>, "title" | "content"> {
+  /** Whether the dialog is open */
+  open: boolean;
+  /** Callback when the dialog requests close */
+  onClose?: (event: DialogCloseEvent, reason: "backdropClick" | "escapeKeyDown") => void;
+  /** Dialog title text */
   title?: ReactNode;
-  /**
-   * Dialog content (can also be passed as children)
-   */
+  /** Dialog content (can also be passed as children) */
   content?: ReactNode;
-  /**
-   * Whether to show action buttons
-   * @default false
-   */
+  /** Whether to show action buttons @default false */
   showActions?: boolean;
-  /**
-   * Callback when confirm button is clicked (enables action buttons)
-   */
+  /** Callback when confirm button is clicked (enables action buttons) */
   onConfirm?: () => void;
-  /**
-   * Callback when cancel button is clicked (uses onClose if not provided)
-   */
+  /** Callback when cancel button is clicked (uses onClose if not provided) */
   onCancel?: () => void;
-  /**
-   * Text for the confirm button
-   * @default "Confirm"
-   */
+  /** Text for the confirm button @default "Confirm" */
   confirmText?: string;
-  /**
-   * Text for the cancel button
-   * @default "Cancel"
-   */
+  /** Text for the cancel button @default "Cancel" */
   cancelText?: string;
-  /**
-   * Whether the confirm action is loading
-   * @default false
-   */
+  /** Whether the confirm action is loading @default false */
   isLoading?: boolean;
-  /**
-   * Whether the confirm button is disabled
-   * @default false
-   */
+  /** Whether the confirm button is disabled @default false */
   confirmDisabled?: boolean;
-  /**
-   * Whether the cancel button is disabled
-   * @default false
-   */
+  /** Whether the cancel button is disabled @default false */
   cancelDisabled?: boolean;
-  /**
-   * Variant for destructive actions (delete, remove)
-   * @default false
-   */
+  /** Variant for destructive actions (delete, remove) @default false */
   destructive?: boolean;
-  /**
-   * Additional props for DialogActionButtons
-   */
+  /** Additional props for DialogActionButtons */
   actionButtonsProps?: Partial<DialogActionButtonsProps>;
   /**
    * Custom action buttons rendered in a DialogActions footer.
    * Takes precedence over the built-in confirm/cancel buttons.
    */
   actions?: ReactNode;
-  /**
-   * Minimum width for the dialog
-   * @default "400px"
-   */
+  /** Minimum width for the dialog @default "400px" */
   minWidth?: string | number;
   /**
    * Show a close (X) button in the title bar.
    * Defaults to true when both `title` and `onClose` are provided.
    */
   showCloseButton?: boolean;
-  /**
-   * Extra content rendered in the title bar next to the close button.
-   */
+  /** Extra content rendered in the title bar next to the close button. */
   titleActions?: ReactNode;
   /**
    * `fullscreen` fills the viewport edge to edge with no radius, border or
@@ -142,17 +103,39 @@ export interface DialogProps extends Omit<MuiDialogProps, "title" | "content"> {
    * @default "default"
    */
   variant?: "default" | "fullscreen";
+  /** Maximum dialog width breakpoint, or `false` to remove max-width */
+  maxWidth?: "xs" | "sm" | "md" | "lg" | "xl" | false;
+  /** Stretch dialog to its maxWidth */
+  fullWidth?: boolean;
+  /** Fill the viewport */
+  fullScreen?: boolean;
+  /** Scroll container */
+  scroll?: "body" | "paper";
+  /** Portal container override */
+  container?: DialogPortalContainer;
+  keepMounted?: boolean;
+  hideBackdrop?: boolean;
+  disableEscapeKeyDown?: boolean;
+  disableEnforceFocus?: boolean;
+  disableAutoFocus?: boolean;
+  disableRestoreFocus?: boolean;
+  disableScrollLock?: boolean;
+  /** Additional class name for the dialog surface (paper/popup) */
+  paperClassName?: string;
+  /** Additional class name for the dialog backdrop */
+  backdropClassName?: string;
+  slotProps?: DialogSlotProps;
+  PaperProps?: DialogSlotRecord;
+  BackdropProps?: DialogSlotRecord;
+  /** Legacy compatibility props stripped before DOM */
+  disablePortal?: boolean;
+  closeAfterTransition?: boolean;
+  transitionDuration?: number | { appear?: number; enter?: number; exit?: number };
 }
 
-type SlotRecord = {
-  style?: CSSProperties;
-  className?: string;
-  sx?: SxProps<Theme>;
-  onKeyDown?: React.KeyboardEventHandler<HTMLDivElement>;
-  onExited?: (node: HTMLElement) => void;
-} & Record<string, unknown>;
+const EMPTY_SLOT: DialogSlotRecord = {};
 
-function isSlotObject(slot: unknown): slot is SlotRecord {
+function isSlotObject(slot: unknown): slot is DialogSlotRecord {
   return typeof slot === "object" && slot !== null;
 }
 
@@ -170,15 +153,13 @@ const DIALOG_CSS_VARS: CssVarStyle = {
   "--nt-dialog-backdrop-blur": "var(--palette-glass-blur, blur(12px))"
 };
 
-type PortalContainerProp = MuiDialogProps["container"];
-
 /**
- * Adapts `PortalContainerProvider` and MUI-style `container` props (element or
- * lazy `() => HTMLElement | null` resolver) to Base UI's `Dialog.Portal`
- * `container` prop (`HTMLElement | RefObject<HTMLElement | null>`).
+ * Adapts `PortalContainerProvider` and `container` props (element or lazy
+ * `() => Element | null` resolver) to Base UI's `Dialog.Portal` `container`
+ * prop (`HTMLElement | RefObject<HTMLElement | null>`).
  */
 function useBasePortalContainer(
-  explicitContainer: PortalContainerProp
+  explicitContainer: DialogPortalContainer | undefined
 ): HTMLElement | React.RefObject<HTMLElement | null> | undefined {
   const contextTarget = usePortalContainerTarget();
   const resolvedTarget = explicitContainer ?? contextTarget;
@@ -201,13 +182,12 @@ function useBasePortalContainer(
   return resolvedTarget instanceof HTMLElement ? resolvedTarget : undefined;
 }
 
-function stripSlotStyleProps(slot: SlotRecord): Record<string, unknown> {
+function stripSlotStyleProps(slot: DialogSlotRecord): Record<string, unknown> {
   const out: Record<string, unknown> = {};
   for (const key in slot) {
     if (
       key !== "style" &&
       key !== "className" &&
-      key !== "sx" &&
       key !== "onKeyDown" &&
       key !== "onExited"
     ) {
@@ -243,13 +223,14 @@ export const Dialog = memo(
         actionButtonsProps,
         minWidth,
         className,
+        paperClassName,
+        backdropClassName,
         showCloseButton,
         titleActions,
         slotProps,
         variant = "default",
         onKeyDown,
         style,
-        sx,
         maxWidth = "sm",
         fullWidth = false,
         fullScreen = false,
@@ -267,18 +248,9 @@ export const Dialog = memo(
         "aria-label": ariaLabel,
         "aria-labelledby": ariaLabelledBy,
         "aria-describedby": ariaDescribedBy,
-        // Extract MUI-only modal/transition props so they do not leak onto DOM nodes.
-        PaperComponent: _paperComponent,
-        BackdropComponent: _backdropComponent,
-        TransitionComponent: _transitionComponent,
-        TransitionProps: _transitionProps,
         transitionDuration: _transitionDuration,
         closeAfterTransition: _closeAfterTransition,
         disablePortal: _disablePortal,
-        slots: _slots,
-        classes: _classes,
-        onTransitionEnter: _onTransitionEnter,
-        onTransitionExited: _onTransitionExited,
         ...domProps
       },
       ref
@@ -311,20 +283,20 @@ export const Dialog = memo(
         }
       }, [onCancel, onClose]);
 
-      const callerRoot = isSlotObject(slotProps?.root) ? slotProps.root : {};
+      const callerRoot = isSlotObject(slotProps?.root) ? slotProps.root : EMPTY_SLOT;
       const callerBackdrop = isSlotObject(slotProps?.backdrop)
         ? slotProps.backdrop
         : isSlotObject(BackdropProps)
           ? BackdropProps
-          : {};
+          : EMPTY_SLOT;
       const callerPaper = isSlotObject(slotProps?.paper)
         ? slotProps.paper
         : isSlotObject(PaperProps)
           ? PaperProps
-          : {};
+          : EMPTY_SLOT;
       const callerTransition = isSlotObject(slotProps?.transition)
         ? slotProps.transition
-        : {};
+        : EMPTY_SLOT;
 
       const handleOpenChange = useCallback(
         (nextOpen: boolean, eventDetails: BaseDialog.Root.ChangeEventDetails) => {
@@ -353,7 +325,7 @@ export const Dialog = memo(
             return;
           }
           // Modal dialogs never close on focus-out (e.g. cooperative focus handoff
-          // when a higher registered popover, select, or MUI modal opens).
+          // when a higher registered popover, select, or modal opens).
           if (eventDetails.reason === "focus-out") {
             eventDetails.cancel();
           }
@@ -405,7 +377,7 @@ export const Dialog = memo(
       const isFullscreen = variant === "fullscreen" || fullScreen === true;
 
       // Cooperative focus handoff: release Base UI's focus trap while a higher
-      // registered overlay (Base UI popover/select or MUI modal) owns the stack.
+      // registered overlay owns the stack.
       const modalMode: boolean | "trap-focus" =
         (overlay.managed && !overlay.isTopmostModal) || disableEnforceFocus
           ? false
@@ -450,168 +422,9 @@ export const Dialog = memo(
         callerRoot.className
       );
 
-      const rootSx = sx ?? callerRoot.sx;
-      const backdropSx = callerBackdrop.sx;
-      const paperSx = callerPaper.sx;
-
       const backdropExtraProps = stripSlotStyleProps(callerBackdrop);
       const paperExtraProps = stripSlotStyleProps(callerPaper);
       const rootExtraProps = stripSlotStyleProps(callerRoot);
-
-      const popupUsesMui =
-        paperSx !== undefined || hasEmotionClassName(callerPaper.className);
-      const backdropUsesMui =
-        backdropSx !== undefined || hasEmotionClassName(callerBackdrop.className);
-
-      const dialogBody = (
-        <>
-          {!hideBackdrop && (
-            <BaseDialog.Backdrop
-              className={joinClassNames(
-                !backdropUsesMui && "nt-dialog__backdrop",
-                callerBackdrop.className
-              )}
-              style={callerBackdrop.style}
-              render={
-                backdropUsesMui ? (
-                  <MuiBox
-                    sx={[
-                      {
-                        position: "fixed",
-                        inset: 0,
-                        backgroundColor:
-                          "var(--nt-dialog-backdrop-bg, var(--nt-color-action-disabled-bg))",
-                        backdropFilter: "var(--nt-dialog-backdrop-blur, blur(12px))"
-                      },
-                      ...(Array.isArray(backdropSx)
-                        ? backdropSx
-                        : backdropSx
-                          ? [backdropSx]
-                          : [])
-                    ]}
-                  />
-                ) : undefined
-              }
-              {...backdropExtraProps}
-            />
-          )}
-          <BaseDialog.Viewport
-            className={joinClassNames(
-              "nt-dialog__viewport",
-              scroll === "body" && "nt-dialog__viewport--scroll-body",
-              isFullscreen && "nt-dialog__viewport--fullscreen"
-            )}
-          >
-            <BaseDialog.Popup
-              ref={popupRef}
-              aria-modal="true"
-              aria-label={ariaLabel}
-              aria-labelledby={ariaLabelledBy ?? (title ? titleId : undefined)}
-              aria-describedby={ariaDescribedBy}
-              initialFocus={disableAutoFocus ? false : undefined}
-              finalFocus={disableRestoreFocus ? false : undefined}
-              className={joinClassNames(
-                !popupUsesMui && "nt-dialog__popup",
-                fullWidth && !isFullscreen && "nt-dialog__popup--full-width",
-                maxWidthClass,
-                scroll === "body" && !isFullscreen && "nt-dialog__popup--scroll-body",
-                isFullscreen && "nt-dialog__popup--fullscreen",
-                callerPaper.className
-              )}
-              style={popupStyle}
-              render={
-                popupUsesMui ? (
-                  <MuiBox
-                    sx={[
-                      {
-                        position: "relative",
-                        display: "flex",
-                        flexDirection: "column",
-                        overflow: "hidden",
-                        backgroundColor: "var(--nt-color-surface)",
-                        color: "var(--nt-color-text)",
-                        borderRadius: isFullscreen ? 0 : "var(--nt-radius-dialog)",
-                        border: isFullscreen ? "none" : "1px solid var(--nt-color-divider)",
-                        boxShadow: isFullscreen ? "none" : "var(--nt-shadow-xl)",
-                        outline: "none",
-                        ...(fullWidth && !isFullscreen ? { width: "100%" } : undefined),
-                        ...(isFullscreen
-                          ? { width: "100%", height: "100%" }
-                          : { maxHeight: "100%" })
-                      },
-                      ...(Array.isArray(paperSx)
-                        ? paperSx
-                        : paperSx
-                          ? [paperSx]
-                          : [])
-                    ]}
-                  />
-                ) : undefined
-              }
-              {...paperExtraProps}
-            >
-              <OverlayLayerProvider value={effectiveZIndex}>
-                {title && (
-                  <div className="nt-dialog__title dialog-title">
-                    <FlexRow
-                      className="dialog-title-row"
-                      align="center"
-                      justify="space-between"
-                      gap={SPACING.md}
-                      fullWidth
-                    >
-                      <BaseDialog.Title
-                        id={titleId}
-                        className="nt-dialog__title-heading"
-                      >
-                        {titleIsString ? (
-                          <Text
-                            size="big"
-                            component="span"
-                            className="dialog-title-text"
-                          >
-                            {title}
-                          </Text>
-                        ) : (
-                          title
-                        )}
-                      </BaseDialog.Title>
-                      {headerActions && (
-                        <FlexRow align="center" gap={SPACING.micro}>
-                          {headerActions}
-                        </FlexRow>
-                      )}
-                    </FlexRow>
-                  </div>
-                )}
-                {dialogContent && (
-                  <div className="nt-dialog__content dialog-content">
-                    {dialogContent}
-                  </div>
-                )}
-                {actions && (
-                  <div className="nt-dialog__actions dialog-actions">
-                    {actions}
-                  </div>
-                )}
-                {!actions && shouldShowActions && onConfirm && (
-                  <DialogActionButtons
-                    onConfirm={onConfirm}
-                    onCancel={handleCancel}
-                    confirmText={confirmText ?? t("i18n-next91.dialog.confirm")}
-                    cancelText={cancelText ?? t("i18n-next91.dialog.cancel")}
-                    isLoading={isLoading}
-                    confirmDisabled={confirmDisabled}
-                    cancelDisabled={cancelDisabled}
-                    destructive={destructive}
-                    {...actionButtonsProps}
-                  />
-                )}
-              </OverlayLayerProvider>
-            </BaseDialog.Popup>
-          </BaseDialog.Viewport>
-        </>
-      );
 
       return (
         <BaseDialog.Root
@@ -622,30 +435,113 @@ export const Dialog = memo(
           onOpenChangeComplete={handleOpenChangeComplete}
         >
           <BaseDialog.Portal container={portalContainer} keepMounted={keepMounted}>
-            {rootSx !== undefined ? (
-              <MuiBox
-                ref={ref}
-                className={rootClassName}
-                style={rootStyle}
-                sx={rootSx}
-                onKeyDown={handleRootKeyDown}
-                {...domProps}
-                {...rootExtraProps}
+            <div
+              ref={ref}
+              className={rootClassName}
+              style={rootStyle}
+              onKeyDown={handleRootKeyDown}
+              {...domProps}
+              {...rootExtraProps}
+            >
+              {!hideBackdrop && (
+                <BaseDialog.Backdrop
+                  className={joinClassNames(
+                    "nt-dialog__backdrop",
+                    backdropClassName,
+                    callerBackdrop.className
+                  )}
+                  style={callerBackdrop.style}
+                  {...backdropExtraProps}
+                />
+              )}
+              <BaseDialog.Viewport
+                className={joinClassNames(
+                  "nt-dialog__viewport",
+                  scroll === "body" && "nt-dialog__viewport--scroll-body",
+                  isFullscreen && "nt-dialog__viewport--fullscreen"
+                )}
               >
-                {dialogBody}
-              </MuiBox>
-            ) : (
-              <div
-                ref={ref}
-                className={rootClassName}
-                style={rootStyle}
-                onKeyDown={handleRootKeyDown}
-                {...domProps}
-                {...rootExtraProps}
-              >
-                {dialogBody}
-              </div>
-            )}
+                <BaseDialog.Popup
+                  ref={popupRef}
+                  aria-modal="true"
+                  aria-label={ariaLabel}
+                  aria-labelledby={ariaLabelledBy ?? (title ? titleId : undefined)}
+                  aria-describedby={ariaDescribedBy}
+                  initialFocus={disableAutoFocus ? false : undefined}
+                  finalFocus={disableRestoreFocus ? false : undefined}
+                  className={joinClassNames(
+                    "nt-dialog__popup",
+                    fullWidth && !isFullscreen && "nt-dialog__popup--full-width",
+                    maxWidthClass,
+                    scroll === "body" && !isFullscreen && "nt-dialog__popup--scroll-body",
+                    isFullscreen && "nt-dialog__popup--fullscreen",
+                    paperClassName,
+                    callerPaper.className
+                  )}
+                  style={popupStyle}
+                  {...paperExtraProps}
+                >
+                  <OverlayLayerProvider value={effectiveZIndex}>
+                    {title && (
+                      <div className="nt-dialog__title dialog-title">
+                        <FlexRow
+                          className="dialog-title-row"
+                          align="center"
+                          justify="space-between"
+                          gap={SPACING.md}
+                          fullWidth
+                        >
+                          <BaseDialog.Title
+                            id={titleId}
+                            className="nt-dialog__title-heading"
+                          >
+                            {titleIsString ? (
+                              <Text
+                                size="big"
+                                component="span"
+                                className="dialog-title-text"
+                              >
+                                {title}
+                              </Text>
+                            ) : (
+                              title
+                            )}
+                          </BaseDialog.Title>
+                          {headerActions && (
+                            <FlexRow align="center" gap={SPACING.micro}>
+                              {headerActions}
+                            </FlexRow>
+                          )}
+                        </FlexRow>
+                      </div>
+                    )}
+                    {dialogContent && (
+                      <div className="nt-dialog__content dialog-content">
+                        {dialogContent}
+                      </div>
+                    )}
+                    {actions && (
+                      <div className="nt-dialog__actions dialog-actions">
+                        {actions}
+                      </div>
+                    )}
+                    {!actions && shouldShowActions && onConfirm && (
+                      <DialogActionButtons
+                        onConfirm={onConfirm}
+                        onCancel={handleCancel}
+                        confirmText={confirmText ?? t("i18n-next91.dialog.confirm")}
+                        cancelText={cancelText ?? t("i18n-next91.dialog.cancel")}
+                        isLoading={isLoading}
+                        confirmDisabled={confirmDisabled}
+                        cancelDisabled={cancelDisabled}
+                        destructive={destructive}
+                        {...actionButtonsProps}
+                      />
+                    )}
+                  </OverlayLayerProvider>
+                </BaseDialog.Popup>
+              </BaseDialog.Viewport>
+            </div>
           </BaseDialog.Portal>
         </BaseDialog.Root>
       );

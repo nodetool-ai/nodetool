@@ -6,24 +6,23 @@
  */
 
 import React, { memo, forwardRef } from "react";
-import { Typography, type TypographyProps } from "@mui/material";
-import { useTheme } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
-import {
-  type CssVarStyle,
-  hasEmotionClassName,
-  hasMuiSystemProps,
-  isDottedPaletteColor,
-  joinClassNames
-} from "./Box.js";
+import { type CssVarStyle, joinClassNames } from "./Box.js";
 
-export interface CaptionProps extends Omit<TypographyProps, "variant"> {
+export interface CaptionProps extends Omit<React.HTMLAttributes<HTMLElement>, "color"> {
   /** Caption size variant */
   size?: "small" | "smaller";
   /** Text color variant */
-  color?: "primary" | "secondary" | "error" | "warning" | "success" | "muted" | string;
+  color?: "primary" | "secondary" | "error" | "warning" | "success" | "muted" | "inherit" | string;
   /** Italic text */
   italic?: boolean;
+  /** Text alignment */
+  align?: "inherit" | "left" | "center" | "right" | "justify";
+  /** Truncate with ellipsis */
+  noWrap?: boolean;
+  /** Add bottom margin */
+  gutterBottom?: boolean;
+  /** Paragraph spacing */
+  paragraph?: boolean;
   /** Polymorphic component type (e.g., "a" for anchor) */
   component?: React.ElementType;
   /** URL for anchor usage */
@@ -33,11 +32,6 @@ export interface CaptionProps extends Omit<TypographyProps, "variant"> {
   /** Link rel attribute */
   rel?: string;
 }
-
-const FONT_SIZES = {
-  small: "var(--fontSizeSmall)", // 13px — label combo
-  smaller: "var(--fontSizeSmaller)" // 11px — caption combo
-} satisfies Record<NonNullable<CaptionProps["size"]>, string>;
 
 const SEMANTIC_COLOR_CLASS: Readonly<Record<string, string | undefined>> = {
   secondary: undefined,
@@ -49,6 +43,18 @@ const SEMANTIC_COLOR_CLASS: Readonly<Record<string, string | undefined>> = {
   inherit: "nt-text--color-inherit"
 };
 
+const PALETTE_COLOR_VARS: Readonly<Record<string, string>> = {
+  "text.primary": "var(--nt-color-text)",
+  "text.secondary": "var(--nt-color-text-secondary)",
+  "text.disabled": "var(--nt-color-text-disabled)",
+  "primary.main": "var(--nt-color-primary)",
+  "secondary.main": "var(--nt-color-secondary)",
+  "error.main": "var(--nt-color-error)",
+  "warning.main": "var(--nt-color-warning)",
+  "success.main": "var(--nt-color-success)",
+  "info.main": "var(--nt-color-info)"
+};
+
 const ALIGN_CLASS: Readonly<Record<string, string | undefined>> = {
   inherit: undefined,
   left: "nt-text--align-left",
@@ -56,54 +62,6 @@ const ALIGN_CLASS: Readonly<Record<string, string | undefined>> = {
   right: "nt-text--align-right",
   justify: "nt-text--align-justify"
 };
-
-const resolveColor = (color: string, theme: Theme): string => {
-  switch (color) {
-    case "primary":
-      return theme.vars.palette.primary.main;
-    case "secondary":
-      return theme.vars.palette.text.secondary;
-    case "error":
-      return theme.vars.palette.error.main;
-    case "warning":
-      return theme.vars.palette.warning.main;
-    case "success":
-      return theme.vars.palette.success.main;
-    case "muted":
-      return theme.vars.palette.text.disabled;
-    default:
-      return color;
-  }
-};
-
-const CaptionMuiFallback = forwardRef<HTMLElement, CaptionProps>(
-  ({ size = "smaller", color = "secondary", italic = false, sx, children, ...props }, ref) => {
-    const theme = useTheme();
-    // Stay on the sanctioned combos: 13px text is medium (label), 11px is regular.
-    const fontWeight = size === "small" ? 500 : 400;
-
-    return (
-      <Typography
-        ref={ref}
-        sx={[
-          {
-            fontSize: FONT_SIZES[size],
-            fontWeight,
-            color: resolveColor(color, theme),
-            fontStyle: italic ? "italic" : "normal",
-            lineHeight: 1.4
-          },
-          ...(Array.isArray(sx) ? sx : [sx])
-        ]}
-        {...props}
-      >
-        {children}
-      </Typography>
-    );
-  }
-);
-
-CaptionMuiFallback.displayName = "CaptionMuiFallback";
 
 /**
  * Caption - A small secondary text component
@@ -117,30 +75,16 @@ const CaptionInternal = forwardRef<HTMLElement, CaptionProps>((allProps, ref) =>
     noWrap = false,
     gutterBottom = false,
     paragraph = false,
-    classes,
-    variantMapping,
     component,
     className,
     style,
-    sx,
     children,
     ...rest
   } = allProps;
 
-  if (
-    sx !== undefined ||
-    classes !== undefined ||
-    variantMapping !== undefined ||
-    hasEmotionClassName(className) ||
-    isDottedPaletteColor(color) ||
-    hasMuiSystemProps(rest as Record<string, unknown>)
-  ) {
-    return <CaptionMuiFallback ref={ref} {...allProps} />;
-  }
-
   const isKnownColor = Object.prototype.hasOwnProperty.call(SEMANTIC_COLOR_CLASS, color);
   const colorClass = isKnownColor ? SEMANTIC_COLOR_CLASS[color] : "nt-text--color-custom";
-  const customColor = isKnownColor ? undefined : color;
+  const customColor = isKnownColor ? undefined : (PALETTE_COLOR_VARS[color] ?? color);
 
   const mergedStyle: CssVarStyle | undefined =
     customColor !== undefined

@@ -12,7 +12,6 @@ import {
   OverlayStackProvider,
   Popover,
   PortalContainerProvider,
-  ThemeNodetool,
   ThemeRoot,
   Tooltip,
   useOverlayStack
@@ -31,7 +30,7 @@ const renderWithProviders = (
   options?: { portalContainer?: HTMLElement | (() => HTMLElement | null) }
 ) =>
   render(
-    <ThemeRoot theme={ThemeNodetool} portalContainer={options?.portalContainer}>
+    <ThemeRoot portalContainer={options?.portalContainer}>
       {ui}
     </ThemeRoot>
   );
@@ -274,7 +273,7 @@ describe("Wave 6A Base UI Popover", () => {
     }
   });
 
-  it("routes paperSx callers through the MUI sx fallback without colliding with .nt-popover-popup", () => {
+  it("forwards paperClassName onto the Popover popup surface", () => {
     const anchor = document.createElement("button");
     document.body.appendChild(anchor);
     try {
@@ -282,16 +281,16 @@ describe("Wave 6A Base UI Popover", () => {
         <Popover
           open
           anchorEl={anchor}
-          paperSx={{ borderRadius: 0 }}
+          paperClassName="custom-popover-surface"
           onClose={vi.fn()}
         >
           <span>Styled Popover</span>
         </Popover>
       );
 
-      const popup = screen.getByText("Styled Popover").closest(".nt-popover-popup-sx");
+      const popup = screen.getByText("Styled Popover").closest(".nt-popover-popup");
       expect(popup).not.toBeNull();
-      expect(popup?.className).not.toContain("nt-popover-popup ");
+      expect(popup?.className).toContain("custom-popover-surface");
     } finally {
       anchor.remove();
     }

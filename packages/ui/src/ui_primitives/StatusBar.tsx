@@ -13,35 +13,22 @@
  * </StatusBar>
  */
 
-import { forwardRef } from "react";
+import React, { forwardRef } from "react";
 import { useTranslation } from "react-i18next";
-import { Box } from "./Box.js";
-import type { BoxProps } from "./Box.js";
+import { joinClassNames, type BoxProps } from "./Box.js";
 import { LoadingSpinner } from "./LoadingSpinner.js";
-import { SPACING, getSpacingPx } from "./spacing.js";
-import { BORDER_RADIUS, TYPOGRAPHY } from "./tokens.js";
-import { Toolbar } from "./Toolbar.js";
-import type { ToolbarProps } from "./Toolbar.js";
+import { Toolbar, type ToolbarProps } from "./Toolbar.js";
 
 export type StatusBarProps = Omit<ToolbarProps, "position" | "density">;
 
 export const StatusBar = forwardRef<HTMLDivElement, StatusBarProps>(
-  ({ sx, children, ...props }, ref) => (
+  ({ className, children, ...props }, ref) => (
     <Toolbar
       ref={ref}
       component="footer"
       position="bottom"
       density="compact"
-      sx={[
-        {
-          ...TYPOGRAPHY.sans.caption,
-          color: "text.secondary",
-          gap: SPACING.lg,
-          overflow: "hidden",
-          whiteSpace: "nowrap"
-        },
-        ...(Array.isArray(sx) ? sx : [sx])
-      ]}
+      className={joinClassNames("nt-status-bar", className)}
       {...props}
     >
       {children}
@@ -58,39 +45,25 @@ export interface StatusBarItemProps extends BoxProps {
 
 /** One readout in a `StatusBar`. Never wraps; `grow` makes it the flexible one. */
 export const StatusBarItem = forwardRef<HTMLDivElement, StatusBarItemProps>(
-  ({ grow = false, sx, children, ...props }, ref) => (
-    <Box
-      ref={ref}
-      sx={[
-        {
-          display: "flex",
-          alignItems: "center",
-          gap: SPACING.xs,
-          whiteSpace: "nowrap",
-          minWidth: 0,
-          ...(grow
-            ? { flex: 1, overflow: "hidden", textOverflow: "ellipsis" }
-            : { flexShrink: 0 })
-        },
-        ...(Array.isArray(sx) ? sx : [sx])
-      ]}
-      {...props}
-    >
-      {children}
-    </Box>
-  )
+  ({ grow = false, className, component, children, ...props }, ref) =>
+    React.createElement(
+      component ?? "div",
+      {
+        ref,
+        className: joinClassNames(
+          "nt-status-bar-item",
+          grow && "nt-status-bar-item--grow",
+          className
+        ),
+        ...props
+      },
+      children
+    )
 );
 
 StatusBarItem.displayName = "StatusBarItem";
 
 export type SaveStateValue = "idle" | "dirty" | "saving" | "saved" | "error";
-
-const DOT_COLOR: Record<Exclude<SaveStateValue, "idle">, string> = {
-  dirty: "warning.main",
-  saving: "info.main",
-  saved: "success.main",
-  error: "error.main"
-};
 
 export interface SaveStateProps {
   /** `idle` renders nothing. */
@@ -125,39 +98,27 @@ export const SaveState: React.FC<SaveStateProps> = ({
   };
   const label = labels?.[state] ?? defaultLabels[state];
   return (
-    <Box
-      className={className}
+    <div
+      className={joinClassNames("nt-save-state", className)}
       aria-live={showLabel ? "polite" : undefined}
-      sx={{
-        display: "inline-flex",
-        alignItems: "center",
-        gap: SPACING.xs,
-        minWidth: 0,
-        flexShrink: 0
-      }}
     >
       {state === "saving" ? (
         <LoadingSpinner inline size={14} />
       ) : (
-        <Box
+        <span
           role={showLabel ? undefined : "img"}
           aria-label={showLabel ? undefined : label}
           aria-hidden={showLabel ? true : undefined}
-          sx={{
-            width: getSpacingPx(SPACING.md),
-            height: getSpacingPx(SPACING.md),
-            borderRadius: BORDER_RADIUS.circle,
-            bgcolor: DOT_COLOR[state],
-            flexShrink: 0
-          }}
+          className={joinClassNames(
+            "nt-save-state-dot",
+            `nt-save-state-dot--${state}`
+          )}
         />
       )}
       {showLabel && (
-        <Box component="span" className="save-state-label" sx={{ ...TYPOGRAPHY.sans.caption, color: "text.secondary", whiteSpace: "nowrap" }}>
-          {label}
-        </Box>
+        <span className="nt-save-state-label save-state-label">{label}</span>
       )}
-    </Box>
+    </div>
   );
 };
 

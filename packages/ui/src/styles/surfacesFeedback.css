@@ -591,6 +591,237 @@
   }
 
   /* --------------------------------------------------------------------------
+   * StatusBar, StatusBarItem, SaveState, SaveStatus
+   * ------------------------------------------------------------------------ */
+  .nt-status-bar {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.4;
+    color: var(--nt-color-text-secondary);
+    gap: var(--nt-space-lg);
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  .nt-status-bar-item {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-xs);
+    white-space: nowrap;
+    min-width: 0;
+    flex-shrink: 0;
+  }
+
+  .nt-status-bar-item--grow {
+    flex: 1;
+    flex-shrink: 1;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .nt-save-state {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--nt-space-xs);
+    min-width: 0;
+    flex-shrink: 0;
+  }
+
+  .nt-save-state-dot {
+    width: var(--nt-space-md);
+    height: var(--nt-space-md);
+    border-radius: var(--nt-radius-circle);
+    flex-shrink: 0;
+  }
+
+  .nt-save-state-dot--dirty {
+    background-color: var(--nt-color-warning);
+  }
+
+  .nt-save-state-dot--saving {
+    background-color: var(--nt-color-info);
+  }
+
+  .nt-save-state-dot--saved {
+    background-color: var(--nt-color-success);
+  }
+
+  .nt-save-state-dot--error {
+    background-color: var(--nt-color-error);
+  }
+
+  .nt-save-state-label {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.4;
+    color: var(--nt-color-text-secondary);
+    white-space: nowrap;
+  }
+
+  .nt-save-status {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--nt-space-sm);
+    min-width: 0;
+    flex-shrink: 0;
+  }
+
+  .nt-save-status--readonly {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.4;
+    color: var(--nt-color-text-secondary);
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+
+  .nt-save-status__grid {
+    display: inline-grid;
+    flex-shrink: 0;
+  }
+
+  .nt-save-status__cell {
+    grid-area: 1 / 1;
+  }
+
+  .nt-save-status__placeholder {
+    grid-area: 1 / 1;
+    visibility: hidden;
+    display: inline-flex;
+    align-items: center;
+    gap: var(--nt-space-xs);
+  }
+
+  .nt-save-status__placeholder::before {
+    content: "";
+    width: var(--nt-space-md);
+    flex-shrink: 0;
+  }
+
+  .nt-save-status__placeholder::after {
+    content: attr(data-label);
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.4;
+    white-space: nowrap;
+  }
+
+  /* --------------------------------------------------------------------------
+   * MediaLabel
+   * ------------------------------------------------------------------------ */
+  .nt-media-label {
+    display: inline-block;
+    padding: var(--nt-space-micro) var(--nt-space-xs);
+    background-color: var(--nt-color-scrim);
+    color: var(--nt-color-primary-contrast);
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-caption);
+    font-weight: var(--nt-font-weight-normal);
+    line-height: 1.4;
+    border-radius: var(--nt-radius-sm);
+    white-space: nowrap;
+  }
+
+  .nt-media-label--top-left,
+  .nt-media-label--top-right,
+  .nt-media-label--bottom-left,
+  .nt-media-label--bottom-right {
+    position: absolute;
+    pointer-events: none;
+  }
+
+  .nt-media-label--top-left {
+    top: var(--nt-space-micro);
+    left: var(--nt-space-micro);
+  }
+
+  .nt-media-label--top-right {
+    top: var(--nt-space-micro);
+    right: var(--nt-space-micro);
+  }
+
+  .nt-media-label--bottom-left {
+    bottom: var(--nt-space-micro);
+    left: var(--nt-space-micro);
+  }
+
+  .nt-media-label--bottom-right {
+    bottom: var(--nt-space-micro);
+    right: var(--nt-space-micro);
+  }
+
+  /* --------------------------------------------------------------------------
+   * ModeSwitch
+   * ------------------------------------------------------------------------ */
+  .nt-toggle-group[data-nt-ui="base"].nt-mode-switch {
+    height: var(--nt-control-height-sm);
+    flex-shrink: 0;
+  }
+
+  .nt-toggle-group[data-nt-ui="base"].nt-mode-switch--icon-only
+    .nt-toggle-option[data-nt-ui="base"] {
+    padding-inline: 0;
+    width: var(--nt-control-height-sm);
+  }
+
+  .nt-toggle-group[data-nt-ui="base"].nt-mode-switch--icon-only
+    .nt-toggle-option[data-nt-ui="base"][data-nt-selected="true"] {
+    color: var(--nt-color-primary);
+  }
+
+  /* --------------------------------------------------------------------------
+   * ResizableDock
+   * ------------------------------------------------------------------------ */
+  .nt-resizable-dock {
+    min-height: 0;
+    flex-shrink: 0;
+    background-color: var(--nt-color-surface);
+    overflow: hidden;
+  }
+
+  .nt-resizable-dock--side-right {
+    flex-direction: row;
+    border-left: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-resizable-dock--side-left {
+    flex-direction: row-reverse;
+    border-right: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-resizable-dock--disabled {
+    min-height: 0;
+  }
+
+  .nt-resizable-dock__content {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+    overflow: hidden;
+  }
+
+  /* --------------------------------------------------------------------------
+   * UndoRedoButtons
+   * ------------------------------------------------------------------------ */
+  .nt-undo-redo-buttons {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--nt-space-xs);
+  }
+
+  .nt-undo-redo-buttons--horizontal {
+    flex-direction: row;
+  }
+
+  .nt-undo-redo-buttons--vertical {
+    flex-direction: column;
+  }
+
+  /* --------------------------------------------------------------------------
    * EmptyState
    * ------------------------------------------------------------------------ */
   .nt-empty-state {

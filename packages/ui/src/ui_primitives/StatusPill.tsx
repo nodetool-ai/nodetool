@@ -8,11 +8,7 @@
  */
 
 import React, { memo, type ReactNode } from "react";
-import { Box as MuiBox } from "@mui/material";
-import { useTheme, type SxProps, type Theme } from "@mui/material/styles";
-import { type CssVarStyle, hasEmotionClassName, joinClassNames } from "./Box.js";
-import { BORDER_RADIUS, CONTROL, TYPOGRAPHY } from "./tokens.js";
-import { SPACING } from "./spacing.js";
+import { type CssVarStyle, joinClassNames } from "./Box.js";
 import { hexToRgba } from "../utils/ColorUtils.js";
 import { brighten, toHex } from "../utils/colorMath.js";
 
@@ -22,6 +18,20 @@ export type StatusPillTone =
   | "neutral"
   | "warning"
   | "failed";
+
+export interface StatusPillThemeLike {
+  vars?: {
+    palette?: {
+      success?: { main?: string; mainChannel?: string };
+      primary?: { main?: string; light?: string; mainChannel?: string };
+      error?: { main?: string; mainChannel?: string };
+      warning?: { main?: string; mainChannel?: string };
+      text?: { secondary?: string };
+      divider?: string;
+      action?: { hover?: string };
+    };
+  };
+}
 
 export interface StatusPillProps {
   tone: StatusPillTone;
@@ -33,17 +43,17 @@ export interface StatusPillProps {
   accent?: string;
   children: ReactNode;
   className?: string;
+  style?: React.CSSProperties;
   "data-testid"?: string;
-  sx?: SxProps<Theme>;
 }
 
 /** Text, border and background for a tone. Theme tones come from CSS vars, so they follow the colour scheme. */
 export const statusPillColors = (
   tone: StatusPillTone,
-  theme: Theme,
+  theme?: StatusPillThemeLike,
   accent?: string
 ): { color: string; border: string; background: string; lightColor?: string } => {
-  const palette = theme.vars.palette;
+  const palette = theme?.vars?.palette;
   const tinted = (channel: string, main: string) => ({
     color: main,
     border: `rgb(${channel} / 0.5)`,
@@ -51,7 +61,10 @@ export const statusPillColors = (
   });
   switch (tone) {
     case "done":
-      return tinted(palette.success.mainChannel, palette.success.main);
+      return tinted(
+        palette?.success?.mainChannel ?? "var(--nt-color-success-channel)",
+        palette?.success?.main ?? "var(--nt-color-success)"
+      );
     case "rendering":
       if (accent) {
         return {
@@ -62,87 +75,49 @@ export const statusPillColors = (
         };
       }
       return {
-        color: palette.primary.light,
-        lightColor: palette.primary.main,
-        border: palette.primary.main,
-        background: `rgb(${palette.primary.mainChannel} / 0.16)`
+        color: palette?.primary?.light ?? "var(--nt-color-primary-light)",
+        lightColor: palette?.primary?.main ?? "var(--nt-color-primary)",
+        border: palette?.primary?.main ?? "var(--nt-color-primary)",
+        background: `rgb(${palette?.primary?.mainChannel ?? "var(--nt-color-primary-channel)"} / 0.16)`
       };
     case "failed":
-      return tinted(palette.error.mainChannel, palette.error.main);
+      return tinted(
+        palette?.error?.mainChannel ?? "var(--nt-color-error-channel)",
+        palette?.error?.main ?? "var(--nt-color-error)"
+      );
     case "warning":
-      return tinted(palette.warning.mainChannel, palette.warning.main);
+      return tinted(
+        palette?.warning?.mainChannel ?? "var(--nt-color-warning-channel)",
+        palette?.warning?.main ?? "var(--nt-color-warning)"
+      );
     default:
       return {
-        color: palette.text.secondary,
-        border: palette.divider,
-        background: palette.action.hover
+        color: palette?.text?.secondary ?? "var(--nt-color-text-secondary)",
+        border: palette?.divider ?? "var(--nt-color-divider)",
+        background: palette?.action?.hover ?? "var(--nt-color-hover)"
       };
   }
 };
 
-const MuiStatusPillFallback: React.FC<StatusPillProps> = ({
+const StatusPillInner = ({
   tone,
   accent,
   children,
   className,
-  "data-testid": testId,
-  sx
-}) => {
-  const theme = useTheme();
-  const colors = statusPillColors(tone, theme, accent);
-  return (
-    <MuiBox
-      className={className}
-      data-testid={testId}
-      data-tone={tone}
-      sx={[
-        {
-          display: "inline-flex",
-          alignItems: "center",
-          height: `${CONTROL.height.xs}px`,
-          px: SPACING.sm,
-          borderRadius: BORDER_RADIUS.pill,
-          border: "1px solid",
-          borderColor: colors.border,
-          backgroundColor: colors.background,
-          color: colors.color,
-          ...(colors.lightColor &&
-            theme.applyStyles?.("light", { color: colors.lightColor })),
-          whiteSpace: "nowrap",
-          ...TYPOGRAPHY.mono.caption
-        },
-        ...(Array.isArray(sx) ? sx : sx ? [sx] : [])
-      ]}
-    >
-      {children}
-    </MuiBox>
-  );
-};
-
-const StatusPillInner = (allProps: StatusPillProps) => {
-  const {
-    tone,
-    accent,
-    children,
-    className,
-    "data-testid": testId,
-    sx
-  } = allProps;
-
-  if (sx !== undefined || hasEmotionClassName(className)) {
-    return <MuiStatusPillFallback {...allProps} />;
-  }
-
+  style,
+  "data-testid": testId
+}: StatusPillProps) => {
   const hasCustomAccent = tone === "rendering" && Boolean(accent);
-  const customStyle: CssVarStyle | undefined =
+  const customStyle: React.CSSProperties | undefined =
     hasCustomAccent && accent
-      ? {
+      ? ({
           "--nt-status-pill-color": toHex(brighten(accent, 1.4)),
           "--nt-status-pill-light-color": accent,
           "--nt-status-pill-border": accent,
-          "--nt-status-pill-bg": hexToRgba(accent, 0.16)
-        }
-      : undefined;
+          "--nt-status-pill-bg": hexToRgba(accent, 0.16),
+          ...style
+        } as CssVarStyle)
+      : style;
 
   return (
     <span

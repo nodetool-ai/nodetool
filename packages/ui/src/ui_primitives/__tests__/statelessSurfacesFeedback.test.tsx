@@ -6,7 +6,6 @@ import { createInstance } from "i18next";
 import { I18nextProvider } from "react-i18next";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ThemeRoot } from "../ThemeRoot.js";
-import ThemeNodetool from "../../themes/ThemeNodetool.js";
 import { Surface } from "../Surface.js";
 import { Card, CardActions, CardBody, CardHeader } from "../Card.js";
 import { Chip } from "../Chip.js";
@@ -44,7 +43,7 @@ afterEach(cleanup);
 function renderUi(ui: React.ReactElement) {
   return render(
     <I18nextProvider i18n={i18n}>
-      <ThemeRoot theme={ThemeNodetool}>{ui}</ThemeRoot>
+      <ThemeRoot>{ui}</ThemeRoot>
     </I18nextProvider>
   );
 }
@@ -91,20 +90,6 @@ describe("Wave 2.5 stateless surface and feedback primitives", () => {
       );
       expect(screen.getByTestId("sec").tagName).toBe("SECTION");
       expect(container.querySelector(".MuiPaper-root")).toBeNull();
-    });
-
-    it("delegates to MUI Paper when sx or Emotion className is passed", () => {
-      const { container: sxContainer } = renderUi(
-        <Surface sx={{ p: SPACING.md }}>SX surface</Surface>
-      );
-      expect(sxContainer.querySelector(".MuiPaper-root")).not.toBeNull();
-      expect(sxContainer.querySelector(".nt-surface")).toBeNull();
-
-      const { container: emotionContainer } = renderUi(
-        <Surface className="css-abc123">Emotion surface</Surface>
-      );
-      expect(emotionContainer.querySelector(".MuiPaper-root")).not.toBeNull();
-      expect(emotionContainer.querySelector(".nt-surface")).toBeNull();
     });
   });
 
@@ -162,26 +147,6 @@ describe("Wave 2.5 stateless surface and feedback primitives", () => {
       await user.keyboard("{Enter}");
       await user.keyboard(" ");
       expect(onClick).toHaveBeenCalledTimes(2);
-    });
-
-    it("delegates to MUI Box when sx, MUI system props, or Emotion className is passed", () => {
-      const { container: sxContainer } = renderUi(
-        <Card sx={{ maxWidth: 300 }}>SX card</Card>
-      );
-      expect(sxContainer.querySelector(".MuiBox-root")).not.toBeNull();
-      expect(sxContainer.querySelector(".nt-card")).toBeNull();
-
-      const { container: sysContainer } = renderUi(
-        <Card mt={2}>System prop card</Card>
-      );
-      expect(sysContainer.querySelector(".MuiBox-root")).not.toBeNull();
-      expect(sysContainer.querySelector(".nt-card")).toBeNull();
-
-      const { container: emoContainer } = renderUi(
-        <Card className="css-9x1a">Emotion card</Card>
-      );
-      expect(emoContainer.querySelector(".MuiBox-root")).not.toBeNull();
-      expect(emoContainer.querySelector(".nt-card")).toBeNull();
     });
   });
 
@@ -272,7 +237,7 @@ describe("Wave 2.5 stateless surface and feedback primitives", () => {
 
       rerender(
         <I18nextProvider i18n={i18n}>
-          <ThemeRoot theme={ThemeNodetool}>
+          <ThemeRoot>
             <Chip label="Done" color="success" active accent="var(--nt-color-success)" />
           </ThemeRoot>
         </I18nextProvider>
@@ -284,20 +249,6 @@ describe("Wave 2.5 stateless surface and feedback primitives", () => {
       expect(staticChip.style.getPropertyValue("--nt-chip-accent")).toBe(
         "var(--nt-color-success)"
       );
-    });
-
-    it("delegates to MUI Chip when sx or Emotion className is passed", () => {
-      const { container: sxContainer } = renderUi(
-        <Chip label="Styled" sx={{ maxWidth: 120 }} />
-      );
-      expect(sxContainer.querySelector(".MuiChip-root")).not.toBeNull();
-      expect(sxContainer.querySelector(".nt-chip")).toBeNull();
-
-      const { container: emoContainer } = renderUi(
-        <Chip label="Emotion" className="css-chip1" />
-      );
-      expect(emoContainer.querySelector(".MuiChip-root")).not.toBeNull();
-      expect(emoContainer.querySelector(".nt-chip")).toBeNull();
     });
   });
 
@@ -318,7 +269,7 @@ describe("Wave 2.5 stateless surface and feedback primitives", () => {
 
       rerender(
         <I18nextProvider i18n={i18n}>
-          <ThemeRoot theme={ThemeNodetool}>
+          <ThemeRoot>
             <StatusDot tone="warning" size="medium" pulse label="Unsaved changes" />
           </ThemeRoot>
         </I18nextProvider>
@@ -327,14 +278,6 @@ describe("Wave 2.5 stateless surface and feedback primitives", () => {
       expect(img.getAttribute("aria-hidden")).toBeNull();
       expect(img.className).toContain("nt-status-dot--medium");
       expect(img.className).toContain("nt-status-dot--pulse");
-    });
-
-    it("delegates to MUI Box when sx or Emotion className is passed", () => {
-      const { container } = renderUi(
-        <StatusDot tone="info" sx={{ ml: SPACING.xs }} />
-      );
-      expect(container.querySelector(".MuiBox-root")).not.toBeNull();
-      expect(container.querySelector(".nt-status-dot")).toBeNull();
     });
   });
 
@@ -360,20 +303,6 @@ describe("Wave 2.5 stateless surface and feedback primitives", () => {
       expect(sep.getAttribute("aria-orientation")).toBe("vertical");
       expect(sep.className).toContain("nt-toolbar-divider");
       expect(container.querySelector(".MuiBox-root")).toBeNull();
-    });
-
-    it("delegates to MUI Box when sx or Emotion className is passed", () => {
-      const { container: sxContainer } = renderUi(
-        <Toolbar sx={{ px: 0 }}>Bar</Toolbar>
-      );
-      expect(sxContainer.querySelector(".MuiBox-root")).not.toBeNull();
-      expect(sxContainer.querySelector(".nt-toolbar")).toBeNull();
-
-      const { container: emoContainer } = renderUi(
-        <Toolbar className="css-bar123">Bar</Toolbar>
-      );
-      expect(emoContainer.querySelector(".MuiBox-root")).not.toBeNull();
-      expect(emoContainer.querySelector(".nt-toolbar")).toBeNull();
     });
   });
 
@@ -401,7 +330,7 @@ describe("Wave 2.5 stateless surface and feedback primitives", () => {
 
       rerender(
         <I18nextProvider i18n={i18n}>
-          <ThemeRoot theme={ThemeNodetool}>
+          <ThemeRoot>
             <EmptyState size="small" title="Small empty" />
           </ThemeRoot>
         </I18nextProvider>
@@ -413,20 +342,12 @@ describe("Wave 2.5 stateless surface and feedback primitives", () => {
 
       rerender(
         <I18nextProvider i18n={i18n}>
-          <ThemeRoot theme={ThemeNodetool}>
+          <ThemeRoot>
             <EmptyState size="large" variant="error" />
           </ThemeRoot>
         </I18nextProvider>
       );
       expect(screen.getByText("Something went wrong").tagName).toBe("H5");
-    });
-
-    it("delegates to MUI fallback when Emotion className is passed", () => {
-      const { container } = renderUi(
-        <EmptyState className="css-empty1" title="Fallback" />
-      );
-      expect(container.querySelector(".MuiBox-root")).not.toBeNull();
-      expect(container.querySelector(".nt-empty-state")).toBeNull();
     });
   });
 
@@ -462,14 +383,6 @@ describe("Wave 2.5 stateless surface and feedback primitives", () => {
       expect(ring.style.height).toBe("14px");
       expect(ring.className).toContain("nt-spinner-ring--color-inherit");
       expect(container.querySelector("circle")?.getAttribute("stroke-width")).toBe("5");
-    });
-
-    it("delegates to MUI CircularProgress when Emotion className is passed", () => {
-      const { container } = renderUi(
-        <LoadingSpinner inline className="css-spin1" />
-      );
-      expect(container.querySelector(".MuiCircularProgress-root")).not.toBeNull();
-      expect(container.querySelector(".nt-spinner-ring")).toBeNull();
     });
   });
 
@@ -511,7 +424,7 @@ describe("Wave 2.5 stateless surface and feedback primitives", () => {
 
       rerender(
         <I18nextProvider i18n={i18n}>
-          <ThemeRoot theme={ThemeNodetool}>
+          <ThemeRoot>
             <ProgressBar
               value={30}
               valueBuffer={70}
@@ -527,20 +440,6 @@ describe("Wave 2.5 stateless surface and feedback primitives", () => {
       expect(container.querySelector(".nt-progress-dashed")).not.toBeNull();
       const bar2 = container.querySelector(".nt-progress-bar2--buffer") as HTMLElement;
       expect(bar2.style.transform).toBe("translateX(-30%)");
-    });
-
-    it("delegates to MUI LinearProgress when sx or Emotion className is passed", () => {
-      const { container: sxContainer } = renderUi(
-        <ProgressBar value={50} sx={{ borderRadius: 0 }} />
-      );
-      expect(sxContainer.querySelector(".MuiLinearProgress-root")).not.toBeNull();
-      expect(sxContainer.querySelector(".nt-progress-track")).toBeNull();
-
-      const { container: emoContainer } = renderUi(
-        <ProgressBar value={50} className="css-prog1" />
-      );
-      expect(emoContainer.querySelector(".MuiLinearProgress-root")).not.toBeNull();
-      expect(emoContainer.querySelector(".nt-progress-track")).toBeNull();
     });
   });
 });

@@ -3,8 +3,8 @@
  *
  * Editor-density select primitives built on `@base-ui/react/select`, wired
  * into `OverlayStackProvider` and `PortalContainerProvider`, while preserving
- * nodrag behavior and the existing MUI-compatible prop surface (`value`,
- * `onChange`, `multiple`, `displayEmpty`, `renderValue`, `MenuProps`, `sx`).
+ * nodrag behavior and the existing prop surface (`value`, `onChange`,
+ * `multiple`, `displayEmpty`, `renderValue`, `MenuProps`).
  */
 
 import React, {
@@ -13,19 +13,15 @@ import React, {
   useId,
   useMemo,
   useState,
+  type CSSProperties,
   type ReactElement,
   type ReactNode,
   type Ref
 } from "react";
 import { useTranslation } from "react-i18next";
 import { Select, type SelectRoot } from "@base-ui/react/select";
-import type {
-  MenuItemProps,
-  SelectChangeEvent,
-  SelectProps
-} from "@mui/material";
 import { ArrowDropDownIcon } from "../icons.js";
-import { Box, type CssVarStyle } from "../ui_primitives/Box.js";
+import type { CssVarStyle } from "../ui_primitives/Box.js";
 import { useOverlayLayer } from "../ui_primitives/OverlayLayer.js";
 import { useOverlayRegistration } from "../OverlayStack.js";
 import { usePortalContainerTarget } from "../PortalContainerContext.js";
@@ -33,20 +29,77 @@ import { useEditorScope } from "./EditorUiContext.js";
 import { editorUiClasses } from "../editorUiClasses.js";
 import { editorClassNames, cn } from "./editorUtils.js";
 
-export interface NodeSelectProps extends Omit<SelectProps, "size"> {
+export type NodeSelectChangeEvent<T = unknown> =
+  | (Event & { target: { value: T; name: string } })
+  | { target: { value: T; name: string } };
+
+export interface NodeSelectMenuProps {
+  container?: Element | (() => Element | null) | null;
+  anchorOrigin?: {
+    vertical?: "top" | "center" | "bottom" | number;
+    horizontal?: "left" | "center" | "right" | number;
+  };
+  PaperProps?: { className?: string; style?: CSSProperties; [key: string]: unknown };
+  classes?: { paper?: string; list?: string; [key: string]: string | undefined };
+  [key: string]: unknown;
+}
+
+export interface NodeSelectProps {
   /** Additional class name for the root element. */
   className?: string;
+  style?: CSSProperties;
   /** Value differs from default — shows visual indicator (right border). */
   changed?: boolean;
   /** Validation failed — shows error state. */
   invalid?: boolean;
+  error?: boolean;
   /** Density variant. */
   density?: "compact" | "normal";
   /** Placeholder text when no value is selected. */
   placeholder?: string;
   /** Message rendered inside the popup when no items are present. */
   emptyText?: string;
+  value?: unknown;
+  defaultValue?: unknown;
+  onChange?: (event: NodeSelectChangeEvent<unknown>, child: ReactNode) => void;
+  multiple?: boolean;
+  displayEmpty?: boolean;
+  renderValue?: (value: unknown) => ReactNode;
+  disabled?: boolean;
+  readOnly?: boolean;
+  required?: boolean;
+  name?: string;
+  id?: string;
+  labelId?: string;
+  open?: boolean;
+  defaultOpen?: boolean;
+  onOpen?: (event: React.SyntheticEvent) => void;
+  onClose?: (event: React.SyntheticEvent) => void;
+  MenuProps?: Partial<NodeSelectMenuProps>;
+  "aria-label"?: string;
+  "aria-labelledby"?: string;
+  autoFocus?: boolean;
+  tabIndex?: number;
+  title?: string;
+  onFocus?: React.FocusEventHandler<HTMLElement>;
+  onBlur?: React.FocusEventHandler<HTMLElement>;
+  onKeyDown?: React.KeyboardEventHandler<HTMLElement>;
+  onClick?: React.MouseEventHandler<HTMLElement>;
+  onMouseDown?: React.MouseEventHandler<HTMLElement>;
+  children?: ReactNode;
   ref?: Ref<HTMLDivElement>;
+  /** Legacy compatibility props stripped before DOM. */
+  variant?: "standard" | "outlined" | "filled";
+  fullWidth?: boolean;
+  autoWidth?: boolean;
+  native?: boolean;
+  disableUnderline?: boolean;
+  margin?: "dense" | "none";
+  color?: string;
+  label?: ReactNode;
+  inputProps?: Record<string, unknown>;
+  [key: `data-${string}`]: unknown;
+  [key: `aria-${string}`]: unknown;
 }
 
 const POPUP_ANCHOR_VARS: CssVarStyle = {
@@ -118,7 +171,6 @@ function mapAnchorOriginToSideAlign(
 export function NodeSelect({
   className,
   style,
-  sx,
   MenuProps,
   changed,
   invalid,
@@ -146,21 +198,14 @@ export function NodeSelect({
   emptyText,
   "aria-label": ariaLabelProp,
   "aria-labelledby": ariaLabelledByProp,
-  // Strip MUI-only props so they never leak onto the native <button> trigger.
   variant: _variant,
-  input: _input,
   native: _native,
   autoWidth: _autoWidth,
-  IconComponent: _IconComponent,
   inputProps: _inputProps,
-  SelectDisplayProps: _SelectDisplayProps,
-  classes: _classes,
   disableUnderline: _disableUnderline,
   margin: _margin,
   color: _color,
   fullWidth: _fullWidth,
-  endAdornment: _endAdornment,
-  startAdornment: _startAdornment,
   label: _label,
   autoFocus,
   tabIndex,
@@ -278,12 +323,12 @@ export function NodeSelect({
           ? nextValue
           : []
         : nextValue ?? "";
-      const syntheticEvent = {
+      const syntheticEvent: NodeSelectChangeEvent<unknown> = {
         target: {
           value: normalized,
           name: name ?? ""
         }
-      } as SelectChangeEvent<unknown>;
+      };
       onChange(syntheticEvent, null);
     },
     [multiple, name, onChange]
@@ -350,9 +395,7 @@ export function NodeSelect({
   const triggerId = id && id !== effectiveAriaLabelledBy ? id : undefined;
 
   const { side, align } = mapAnchorOriginToSideAlign(MenuProps?.anchorOrigin);
-  const paperExtraClass = (
-    MenuProps?.PaperProps as { className?: string } | undefined
-  )?.className;
+  const paperExtraClass = MenuProps?.PaperProps?.className;
   const popupClassName = cn(
     "nt-select-popup",
     editorClassNames.nodrag,
@@ -411,92 +454,6 @@ export function NodeSelect({
     scopeClass
   );
 
-  const selectTree = (
-    <Select.Root
-      value={normalizedValue}
-      defaultValue={normalizedDefaultValue}
-      onValueChange={handleValueChange}
-      open={isOpen}
-      onOpenChange={handleOpenChange}
-      onOpenChangeComplete={handleOpenChangeComplete}
-      multiple={multiple}
-      disabled={disabled}
-      readOnly={readOnly}
-      required={required}
-      name={name || undefined}
-      items={baseItems}
-      isItemEqualToValue={isNodeSelectValueEqual}
-    >
-      <Select.Trigger
-        id={triggerId}
-        className={triggerClassName}
-        data-nt-part="trigger"
-        data-nt-density={density}
-        aria-label={effectiveAriaLabel}
-        aria-labelledby={effectiveAriaLabelledBy}
-        aria-disabled={disabled ? "true" : undefined}
-        aria-invalid={hasError ? "true" : undefined}
-        autoFocus={autoFocus}
-        tabIndex={tabIndex}
-        title={title}
-        onFocus={onFocus as React.FocusEventHandler<HTMLButtonElement> | undefined}
-        onBlur={onBlur as React.FocusEventHandler<HTMLButtonElement> | undefined}
-        onKeyDown={onKeyDown as React.KeyboardEventHandler<HTMLButtonElement> | undefined}
-        onClick={onClick as React.MouseEventHandler<HTMLButtonElement> | undefined}
-        onMouseDown={onMouseDown as React.MouseEventHandler<HTMLButtonElement> | undefined}
-        {...triggerExtraProps}
-      >
-        <Select.Value className="nt-select-value" data-nt-part="value">
-          {(currentVal) => resolveDisplayContent(currentVal)}
-        </Select.Value>
-        <Select.Icon className="nt-node-select-icon" data-nt-part="icon">
-          <ArrowDropDownIcon size="inherit" />
-        </Select.Icon>
-      </Select.Trigger>
-      <Select.Portal container={portalContainer}>
-        <Select.Backdrop className="nt-select-backdrop" style={zIndexStyle} />
-        <Select.Positioner
-          className={cn("nt-select-positioner", editorClassNames.nodrag)}
-          alignItemWithTrigger={false}
-          side={side}
-          align={align}
-          sideOffset={4}
-          style={zIndexStyle}
-          onKeyDown={overlay.onKeyDown}
-        >
-          <Select.Popup
-            className={popupClassName}
-            data-nt-part="popup"
-            style={POPUP_ANCHOR_VARS}
-          >
-            <Select.List className={listClassName} data-nt-part="list">
-              {children}
-              {React.Children.count(children) === 0 && emptyText ? (
-                <div className="nt-select-empty" role="presentation">
-                  {emptyText}
-                </div>
-              ) : null}
-            </Select.List>
-          </Select.Popup>
-        </Select.Positioner>
-      </Select.Portal>
-    </Select.Root>
-  );
-
-  if (sx !== undefined) {
-    return (
-      <Box
-        ref={ref}
-        className={rootClassName}
-        style={style}
-        sx={sx}
-        data-nt-part="root"
-      >
-        {selectTree}
-      </Box>
-    );
-  }
-
   return (
     <div
       ref={ref}
@@ -504,16 +461,90 @@ export function NodeSelect({
       style={style}
       data-nt-part="root"
     >
-      {selectTree}
+      <Select.Root
+        value={normalizedValue}
+        defaultValue={normalizedDefaultValue}
+        onValueChange={handleValueChange}
+        open={isOpen}
+        onOpenChange={handleOpenChange}
+        onOpenChangeComplete={handleOpenChangeComplete}
+        multiple={multiple}
+        disabled={disabled}
+        readOnly={readOnly}
+        required={required}
+        name={name || undefined}
+        items={baseItems}
+        isItemEqualToValue={isNodeSelectValueEqual}
+      >
+        <Select.Trigger
+          id={triggerId}
+          className={triggerClassName}
+          data-nt-part="trigger"
+          data-nt-density={density}
+          aria-label={effectiveAriaLabel}
+          aria-labelledby={effectiveAriaLabelledBy}
+          aria-disabled={disabled ? "true" : undefined}
+          aria-invalid={hasError ? "true" : undefined}
+          autoFocus={autoFocus}
+          tabIndex={tabIndex}
+          title={title}
+          onFocus={onFocus as React.FocusEventHandler<HTMLButtonElement> | undefined}
+          onBlur={onBlur as React.FocusEventHandler<HTMLButtonElement> | undefined}
+          onKeyDown={onKeyDown as React.KeyboardEventHandler<HTMLButtonElement> | undefined}
+          onClick={onClick as React.MouseEventHandler<HTMLButtonElement> | undefined}
+          onMouseDown={onMouseDown as React.MouseEventHandler<HTMLButtonElement> | undefined}
+          {...triggerExtraProps}
+        >
+          <Select.Value className="nt-select-value" data-nt-part="value">
+            {(currentVal) => resolveDisplayContent(currentVal)}
+          </Select.Value>
+          <Select.Icon className="nt-node-select-icon" data-nt-part="icon">
+            <ArrowDropDownIcon size="inherit" />
+          </Select.Icon>
+        </Select.Trigger>
+        <Select.Portal container={portalContainer}>
+          <Select.Backdrop className="nt-select-backdrop" style={zIndexStyle} />
+          <Select.Positioner
+            className={cn("nt-select-positioner", editorClassNames.nodrag)}
+            alignItemWithTrigger={false}
+            side={side}
+            align={align}
+            sideOffset={4}
+            style={zIndexStyle}
+            onKeyDown={overlay.onKeyDown}
+          >
+            <Select.Popup
+              className={popupClassName}
+              data-nt-part="popup"
+              style={POPUP_ANCHOR_VARS}
+            >
+              <Select.List className={listClassName} data-nt-part="list">
+                {children}
+                {React.Children.count(children) === 0 && emptyText ? (
+                  <div className="nt-select-empty" role="presentation">
+                    {emptyText}
+                  </div>
+                ) : null}
+              </Select.List>
+            </Select.Popup>
+          </Select.Positioner>
+        </Select.Portal>
+      </Select.Root>
     </div>
   );
 }
 
 export default memo(NodeSelect);
 
-export interface NodeMenuItemProps extends Omit<MenuItemProps, "ref"> {
+export interface NodeMenuItemProps extends Omit<React.HTMLAttributes<HTMLElement>, "ref"> {
   /** Additional class name for the root element. */
   className?: string;
+  value?: string | number | readonly string[];
+  disabled?: boolean;
+  divider?: boolean;
+  dense?: boolean;
+  disableGutters?: boolean;
+  selected?: boolean;
   ref?: Ref<HTMLElement>;
 }
 
@@ -524,23 +555,15 @@ export interface NodeMenuItemProps extends Omit<MenuItemProps, "ref"> {
 function NodeMenuItemBase({
   className,
   style,
-  sx,
   ref,
   value,
   disabled = false,
   divider = false,
   children,
   onClick,
-  // Strip MUI-only props so they never leak onto the DOM node.
   dense: _dense,
   disableGutters: _disableGutters,
-  disableRipple: _disableRipple,
-  disableTouchRipple: _disableTouchRipple,
-  focusRipple: _focusRipple,
   selected: _selected,
-  autoFocus: _autoFocus,
-  classes: _classes,
-  component: _component,
   ...restProps
 }: NodeMenuItemProps) {
   const autoId = useId();
@@ -571,7 +594,6 @@ function NodeMenuItemBase({
       className={itemClassName}
       style={style}
       data-nt-part="option"
-      render={sx !== undefined ? <Box component="div" sx={sx} /> : undefined}
       onClick={onClick as React.MouseEventHandler<HTMLDivElement> | undefined}
       {...safeDomProps}
     >

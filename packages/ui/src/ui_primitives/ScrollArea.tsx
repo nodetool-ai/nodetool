@@ -8,11 +8,9 @@
 
 import React, { forwardRef } from "react";
 import { ScrollArea as BaseScrollArea } from "@base-ui/react/scroll-area";
-import { Box as MuiBox, type BoxProps } from "@mui/material";
 import {
+  type BoxProps,
   type CssVarStyle,
-  hasEmotionClassName,
-  hasMuiSystemProps,
   joinClassNames,
   resolveSpacingModifier
 } from "./Box.js";
@@ -40,24 +38,6 @@ export interface ScrollAreaProps extends BoxProps {
 
 /**
  * ScrollArea - A scrollable container with theme-aware styling
- *
- * @example
- * // Basic vertical scroll
- * <ScrollArea maxHeight={400}>
- *   <LongContent />
- * </ScrollArea>
- *
- * @example
- * // Horizontal scroll with thin scrollbar
- * <ScrollArea direction="horizontal" thin>
- *   <WideContent />
- * </ScrollArea>
- *
- * @example
- * // Full height scroll area with auto-hiding scrollbar
- * <ScrollArea fullHeight autoHide>
- *   <Content />
- * </ScrollArea>
  */
 export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(
   (
@@ -78,7 +58,6 @@ export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(
       "aria-describedby": ariaDescribedBy,
       className,
       style,
-      sx,
       component: _component,
       children,
       ...rest
@@ -111,11 +90,6 @@ export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(
     const viewportStyle: CssVarStyle | undefined =
       pad.custom !== undefined ? { "--nt-scroll-pad": pad.custom } : undefined;
 
-    const needsMuiRoot =
-      sx !== undefined ||
-      hasEmotionClassName(className) ||
-      hasMuiSystemProps(rest as Record<string, unknown>);
-
     return (
       <BaseScrollArea.Root
         className={joinClassNames(
@@ -126,8 +100,7 @@ export const ScrollArea = forwardRef<HTMLDivElement, ScrollAreaProps>(
           className
         )}
         style={rootStyle}
-        render={needsMuiRoot ? <MuiBox sx={sx} /> : undefined}
-        {...rest}
+        {...(rest as Record<string, unknown>)}
       >
         <BaseScrollArea.Viewport
           ref={ref}

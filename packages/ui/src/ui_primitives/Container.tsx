@@ -1,19 +1,14 @@
 /**
  * Container Component
  *
- * A standardized container with consistent padding.
- * Renders semantic HTML styled via `@layer nt.components` when no `sx`,
- * Emotion `css-*` className, or MUI system props are passed, and delegates to
- * MUI Box otherwise.
+ * A standardized container with consistent padding rendered as semantic HTML
+ * styled via `@layer nt.components`.
  */
 
 import React, { forwardRef } from "react";
-import { Box as MuiBox, type BoxProps } from "@mui/material";
-import { useTheme } from "@mui/material/styles";
 import {
+  type BoxProps,
   type CssVarStyle,
-  hasEmotionClassName,
-  hasMuiSystemProps,
   joinClassNames
 } from "./Box.js";
 import { getSpacingPx } from "./spacing.js";
@@ -31,14 +26,6 @@ export interface ContainerProps extends BoxProps {
   centered?: boolean;
 }
 
-const PADDING_VARIANTS = {
-  none: 0,
-  compact: 1,
-  normal: 2,
-  comfortable: 3,
-  spacious: 4
-} as const;
-
 const BREAKPOINT_MAX_WIDTH: Readonly<Record<string, string>> = {
   xs: "0px",
   sm: `${TOKEN_BREAKPOINTS.sm}px`,
@@ -46,44 +33,6 @@ const BREAKPOINT_MAX_WIDTH: Readonly<Record<string, string>> = {
   lg: `${TOKEN_BREAKPOINTS.lg}px`,
   xl: `${TOKEN_BREAKPOINTS.xl}px`
 };
-
-const MuiContainerFallback = forwardRef<HTMLDivElement, ContainerProps>(
-  (
-    {
-      padding = "normal",
-      scrollable = false,
-      maxWidth,
-      centered = false,
-      sx,
-      children,
-      ...props
-    },
-    ref
-  ) => {
-    const theme = useTheme();
-    const paddingValue = isNumber(padding) ? padding : PADDING_VARIANTS[padding];
-
-    return (
-      <MuiBox
-        ref={ref}
-        sx={[
-          {
-            padding: theme.spacing(paddingValue),
-            overflow: scrollable ? "auto" : undefined,
-            maxWidth,
-            margin: centered ? "0 auto" : undefined
-          },
-          ...(Array.isArray(sx) ? sx : sx ? [sx] : [])
-        ]}
-        {...props}
-      >
-        {children}
-      </MuiBox>
-    );
-  }
-);
-
-MuiContainerFallback.displayName = "MuiContainerFallback";
 
 /**
  * Container - A standardized container with consistent padding
@@ -97,18 +46,9 @@ export const Container = forwardRef<HTMLDivElement, ContainerProps>((allProps, r
     component,
     className,
     style,
-    sx,
     children,
     ...rest
   } = allProps;
-
-  if (
-    sx !== undefined ||
-    hasEmotionClassName(className) ||
-    hasMuiSystemProps(rest as Record<string, unknown>)
-  ) {
-    return <MuiContainerFallback ref={ref} {...allProps} />;
-  }
 
   const isPreset = !isNumber(padding);
   const resolvedMaxWidth =

@@ -13,7 +13,6 @@ import type {
 import { FlexColumn } from "./FlexColumn.js";
 import { Caption } from "./Caption.js";
 import { FlexRow } from "./FlexRow.js";
-import { TYPOGRAPHY } from "./tokens.js";
 import { TruncatedText } from "./TruncatedText.js";
 
 export interface ListPanelItemProps {
@@ -97,7 +96,7 @@ export const ListPanelItem = memo(function ListPanelItem({
       <div className={`list-panel-item ${active ? "active" : ""}`}>
         <FlexRow align="center" gap={1} fullWidth>
           <Icon className="list-panel-icon" />
-          <FlexColumn gap={0.5} sx={{ minWidth: 0, flex: 1 }}>
+          <FlexColumn gap={0.5} className="nt-list-panel-item__text">
             <input
               className="rename-input"
               type="text"
@@ -128,8 +127,8 @@ export const ListPanelItem = memo(function ListPanelItem({
     >
       <FlexRow align="center" gap={1} fullWidth>
         <Icon className="list-panel-icon" />
-        <FlexColumn gap={0.5} sx={{ minWidth: 0, flex: 1 }}>
-          <TruncatedText component="span" sx={TYPOGRAPHY.sans.label}>
+        <FlexColumn gap={0.5} className="nt-list-panel-item__text">
+          <TruncatedText component="span" className="nt-list-panel-item__label">
             {name || fallbackName}
           </TruncatedText>
           {secondary && (

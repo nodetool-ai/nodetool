@@ -9,8 +9,7 @@ import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { createMemoryHost } from "@nodetool-ai/editor-host-memory";
 import { useHost } from "@nodetool-ai/editor-kit/host";
 import type { CoreHost } from "@nodetool-ai/editor-kit/ports";
-import { ThemeRoot } from "@nodetool-ai/ui";
-import { ThemeNodetool } from "@nodetool-ai/ui/themes";
+import { EditorThemeScope } from "@nodetool-ai/ui";
 import { SketchEditor } from "../src/SketchEditor.js";
 import type { SketchPayload } from "../src/attachSketch.js";
 import { createDefaultDocument } from "../src/components/types/index.js";
@@ -62,10 +61,10 @@ function makeHost(name: string, readOnly = false) {
 
 function view(host: CoreHost, name: string, instance?: SketchInstance, onSaved = vi.fn()) {
   return (
-    <ThemeRoot theme={ThemeNodetool}>
+    <EditorThemeScope>
       <SketchEditor host={host} documentId={id} instance={instance}
         attachment={{ name, updatedAt: name + "-timestamp", onSaved }} />
-    </ThemeRoot>
+    </EditorThemeScope>
   );
 }
 

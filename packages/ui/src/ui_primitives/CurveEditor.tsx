@@ -10,9 +10,8 @@
  * release, so a drag is one `onChange` (one undo entry for the caller).
  */
 
-import { forwardRef, useCallback, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
+import { forwardRef, useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type PointerEvent } from "react";
 import { useTranslation } from "react-i18next";
-import type { SxProps, Theme } from "@mui/material/styles";
 
 import { EditorButton } from "../editor_ui/index.js";
 import { joinClassNames } from "./Box.js";
@@ -22,7 +21,6 @@ import { FlexRow } from "./FlexRow.js";
 import { InspectorValueInput } from "./InspectorValueInput.js";
 import { clampNumber, draggedCoordinate, evaluateCurveKeys, insertKey, insertionTime, removeKey, roundKeyNumber, snapToStep, updateKey, type CurveKey } from "./keyframeEditing.js";
 import { SPACING } from "./spacing.js";
-import { sxEntries } from "./tokens.js";
 
 export type { CurveKey } from "./keyframeEditing.js";
 
@@ -42,7 +40,8 @@ export interface CurveEditorProps {
   /** Most keys the list may hold. Defaults to 16, the particle curve bound. */
   maxKeys?: number;
   disabled?: boolean;
-  sx?: SxProps<Theme>;
+  className?: string;
+  style?: CSSProperties;
 }
 
 /** Time moved by one arrow-key press. Shift moves ten times as far. */
@@ -74,7 +73,8 @@ export const CurveEditor = forwardRef<HTMLDivElement, CurveEditorProps>(function
   minKeys = 1,
   maxKeys = 16,
   disabled = false,
-  sx
+  className,
+  style
 }, ref) {
   const { t } = useTranslation();
   const hintId = useId();
@@ -251,16 +251,8 @@ export const CurveEditor = forwardRef<HTMLDivElement, CurveEditorProps>(function
       role="group"
       aria-label={label}
       gap={SPACING.xs}
-      className={
-        sx === undefined
-          ? joinClassNames("nt-curve-editor", disabled && "nt-curve-editor--disabled")
-          : undefined
-      }
-      sx={
-        sx !== undefined
-          ? [{ width: "100%", minWidth: 0, opacity: disabled ? 0.5 : 1 }, ...sxEntries(sx)]
-          : undefined
-      }
+      className={joinClassNames("nt-curve-editor", disabled && "nt-curve-editor--disabled", className)}
+      style={style}
     >
       <div className="nt-curve-editor__frame">
         <div

@@ -5,10 +5,6 @@
  * keyboard-navigable WAI-ARIA listbox, wired into `OverlayStackProvider` and
  * `PortalContainerProvider`, and styled via `@layer nt.components` CSS
  * (`styles/formInputs.css`).
- *
- * Falls back to MUI Autocomplete when a caller passes `sx`, an Emotion `css-*`
- * className, custom `renderInput`, or MUI `classes`/`slotProps` overrides,
- * without emitting `[data-nt-ui="base"]`.
  */
 
 import React, {
@@ -19,22 +15,15 @@ import React, {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
+  type ReactNode,
   type SyntheticEvent
 } from "react";
 import { Popover as BasePopover } from "@base-ui/react/popover";
-import {
-  Autocomplete as MuiAutocomplete,
-  type AutocompleteProps as MuiAutocompleteProps,
-  Box,
-  TextField
-} from "@mui/material";
-import { useTheme } from "@mui/material/styles";
 import { ArrowDropDownIcon, CloseOutlinedIcon } from "../icons.js";
-import { hasEmotionClassName, type CssVarStyle } from "./Box.js";
+import type { CssVarStyle } from "./Box.js";
 import { Chip } from "./Chip.js";
 import { Label } from "./Label.js";
-import { BORDER_RADIUS, CONTROL, TYPOGRAPHY } from "./tokens.js";
-import { SPACING } from "./spacing.js";
 import { useFieldDensity } from "./fieldDensity.js";
 import { useOverlayRegistration } from "../OverlayStack.js";
 import { usePortalContainerTarget } from "../PortalContainerContext.js";
@@ -49,14 +38,125 @@ export interface AutocompleteOption {
   [key: string]: unknown;
 }
 
+export type AutocompleteValue<
+  T,
+  Multiple extends boolean | undefined,
+  FreeSolo extends boolean | undefined
+> = Multiple extends true
+  ? Array<T | (FreeSolo extends true ? string : never)>
+  : T | (FreeSolo extends true ? string : never) | null;
+
+export type AutocompleteChangeReason =
+  | "createOption"
+  | "selectOption"
+  | "removeOption"
+  | "clear"
+  | "blur";
+
+export type AutocompleteInputChangeReason = "input" | "reset" | "clear";
+
+export type AutocompleteCloseReason =
+  | "createOption"
+  | "toggleInput"
+  | "escape"
+  | "selectOption"
+  | "removeOption"
+  | "blur";
+
+export interface AutocompleteFilterOptionsState<T> {
+  inputValue: string;
+  getOptionLabel: (option: T) => string;
+}
+
+export interface AutocompleteRenderOptionState {
+  inputValue: string;
+  index: number;
+  selected: boolean;
+}
+
+export interface AutocompleteRenderTagProps {
+  key: number;
+  className: string;
+  disabled: boolean;
+  "data-tag-index": number;
+  tabIndex: -1;
+  onDelete: (event: unknown) => void;
+}
+
+export interface AutocompleteSlotObject extends Record<string, unknown> {
+  className?: string;
+  style?: CSSProperties;
+  container?: Element | (() => Element | null) | null;
+}
+
+export interface AutocompleteSlotProps {
+  root?: AutocompleteSlotObject;
+  paper?: AutocompleteSlotObject;
+  listbox?: AutocompleteSlotObject;
+  popper?: AutocompleteSlotObject;
+  chip?: AutocompleteSlotObject;
+  input?: AutocompleteSlotObject;
+}
+
 export interface AutocompleteProps<
   T = AutocompleteOption,
   Multiple extends boolean | undefined = false,
   FreeSolo extends boolean | undefined = false
-> extends Omit<
-    MuiAutocompleteProps<T, Multiple, false, FreeSolo>,
-    "renderInput" | "size"
-  > {
+> {
+  options: readonly T[];
+  value?: AutocompleteValue<T, Multiple, FreeSolo>;
+  defaultValue?: AutocompleteValue<T, Multiple, FreeSolo>;
+  onChange?: (
+    event: SyntheticEvent,
+    value: AutocompleteValue<T, Multiple, FreeSolo>,
+    reason: AutocompleteChangeReason
+  ) => void;
+  inputValue?: string;
+  onInputChange?: (
+    event: SyntheticEvent,
+    value: string,
+    reason: AutocompleteInputChangeReason
+  ) => void;
+  open?: boolean;
+  onOpen?: (event: SyntheticEvent) => void;
+  onClose?: (event: SyntheticEvent, reason: AutocompleteCloseReason) => void;
+  multiple?: Multiple;
+  freeSolo?: FreeSolo;
+  autoSelect?: boolean;
+  autoHighlight?: boolean;
+  clearOnBlur?: boolean;
+  selectOnFocus?: boolean;
+  handleHomeEndKeys?: boolean;
+  disableClearable?: boolean;
+  disableCloseOnSelect?: boolean;
+  filterOptions?: (
+    options: T[],
+    state: AutocompleteFilterOptionsState<T>
+  ) => T[];
+  filterSelectedOptions?: boolean;
+  getOptionLabel?: (option: T | (FreeSolo extends true ? string : never)) => string;
+  getOptionKey?: (option: T | (FreeSolo extends true ? string : never)) => string | number;
+  getOptionDisabled?: (option: T) => boolean;
+  isOptionEqualToValue?: (option: T, value: T) => boolean;
+  renderOption?: (
+    props: React.HTMLAttributes<HTMLLIElement> & { key: React.Key },
+    option: T,
+    state: AutocompleteRenderOptionState,
+    ownerState: AutocompleteProps<T, Multiple, FreeSolo>
+  ) => ReactNode;
+  renderTags?: (
+    value: T[],
+    getTagProps: (params: { index: number }) => AutocompleteRenderTagProps,
+    ownerState: AutocompleteProps<T, Multiple, FreeSolo>
+  ) => ReactNode;
+  groupBy?: (option: T) => string;
+  forcePopupIcon?: boolean | "auto";
+  loading?: boolean;
+  loadingText?: ReactNode;
+  noOptionsText?: ReactNode;
+  disabled?: boolean;
+  readOnly?: boolean;
+  fullWidth?: boolean;
   /** Placeholder text for the input */
   placeholder?: string;
   /** Label for the input */
@@ -71,8 +171,13 @@ export interface AutocompleteProps<
   error?: boolean;
   /** Helper text or error message */
   helperText?: string;
-  /** Custom render input override */
-  renderInput?: MuiAutocompleteProps<T, Multiple, false, FreeSolo>["renderInput"];
+  className?: string;
+  style?: CSSProperties;
+  id?: string;
+  slotProps?: AutocompleteSlotProps;
+  onFocus?: React.FocusEventHandler<HTMLDivElement>;
+  onBlur?: React.FocusEventHandler<HTMLDivElement>;
+  onKeyDown?: React.KeyboardEventHandler<HTMLDivElement>;
 }
 
 const POPUP_ANCHOR_VARS: CssVarStyle = {
@@ -115,160 +220,6 @@ function createSyntheticEvent(): SyntheticEvent {
   } as SyntheticEvent;
 }
 
-function AutocompleteMuiFallback<
-  T = AutocompleteOption,
-  Multiple extends boolean | undefined = false,
-  FreeSolo extends boolean | undefined = false
->({
-  placeholder,
-  label,
-  hideLabel = false,
-  size = "medium",
-  compact = false,
-  error,
-  helperText,
-  renderInput,
-  sx,
-  className,
-  style,
-  id,
-  ...props
-}: AutocompleteProps<T, Multiple, FreeSolo>) {
-  const theme = useTheme();
-  const reactId = useId();
-  const fieldId = id ?? reactId;
-
-  const { open: openProp, onOpen, onClose, slotProps, ...restProps } = props;
-  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
-  const isControlled = openProp !== undefined;
-  const isOpen = isControlled ? Boolean(openProp) : uncontrolledOpen;
-  const parentLayer = useOverlayLayer();
-  const portalContainer = usePortalContainerTarget();
-
-  const handleOpen = useCallback(
-    (event: SyntheticEvent) => {
-      if (!isControlled) {
-        setUncontrolledOpen(true);
-      }
-      onOpen?.(event);
-    },
-    [isControlled, onOpen]
-  );
-
-  const handleClose = useCallback(
-    (
-      event: SyntheticEvent,
-      reason: Parameters<NonNullable<typeof onClose>>[1]
-    ) => {
-      if (!isControlled) {
-        setUncontrolledOpen(false);
-      }
-      onClose?.(event, reason);
-    },
-    [isControlled, onClose]
-  );
-
-  const overlay = useOverlayRegistration({
-    open: isOpen,
-    kind: "popover",
-    dismissOnEscape: !isControlled || Boolean(onClose),
-    onDismiss: () => {
-      if (!isControlled) {
-        setUncontrolledOpen(false);
-      }
-      onClose?.(createSyntheticEvent(), "escape");
-    }
-  });
-  const fallbackZIndex =
-    parentLayer === undefined ? undefined : parentLayer + 1;
-  const effectiveZIndex = overlay.zIndex ?? fallbackZIndex;
-  const callerPopper = slotProps?.popper;
-  const callerPopperObject =
-    typeof callerPopper === "object" && callerPopper !== null
-      ? callerPopper
-      : undefined;
-  const popperStyle =
-    effectiveZIndex !== undefined
-      ? { ...callerPopperObject?.style, zIndex: effectiveZIndex }
-      : callerPopperObject?.style;
-
-  const dense = useFieldDensity() === "compact";
-  const effectiveSize = compact || dense ? "small" : size;
-  const showLabel = Boolean(label) && !hideLabel;
-
-  const defaultRenderInput: MuiAutocompleteProps<
-    T,
-    Multiple,
-    false,
-    FreeSolo
-  >["renderInput"] = (params) => (
-    <TextField
-      {...params}
-      inputProps={
-        !showLabel && label
-          ? { ...params.inputProps, "aria-label": label }
-          : params.inputProps
-      }
-      placeholder={placeholder}
-      size={effectiveSize}
-      error={error}
-      helperText={helperText}
-      sx={{
-        "& .MuiInputBase-input": dense
-          ? TYPOGRAPHY.sans.label
-          : { fontSize: theme.fontSizeNormal || "15px" },
-        ...(dense && {
-          "&& .MuiInputBase-root": {
-            minHeight: `${CONTROL.height.sm}px`,
-            py: 0,
-            pl: 0,
-            backgroundColor: theme.vars.palette.background.default
-          },
-          "&& .MuiAutocomplete-input": { pl: SPACING.md },
-          "& .MuiOutlinedInput-notchedOutline": {
-            borderColor: theme.vars.palette.c_overlay,
-            borderRadius: BORDER_RADIUS.sm
-          }
-        }),
-        "& .MuiInputBase-input::placeholder": {
-          opacity: 0.6
-        }
-      }}
-    />
-  );
-
-  return (
-    <Box
-      className={className}
-      style={style}
-      sx={[{ display: "block" }, ...(Array.isArray(sx) ? sx : [sx])]}
-    >
-      {showLabel && (
-        <Label htmlFor={fieldId} error={error}>
-          {label}
-        </Label>
-      )}
-      <MuiAutocomplete
-        id={fieldId}
-        size={effectiveSize}
-        renderInput={renderInput || defaultRenderInput}
-        {...restProps}
-        open={isControlled ? openProp : uncontrolledOpen}
-        onOpen={handleOpen}
-        onClose={handleClose}
-        slotProps={{
-          ...slotProps,
-          popper: {
-            ...callerPopperObject,
-            container: callerPopperObject?.container ?? portalContainer,
-            style: popperStyle
-          }
-        }}
-      />
-    </Box>
-  );
-}
-
 function AutocompleteInternal<
   T = AutocompleteOption,
   Multiple extends boolean | undefined = false,
@@ -301,7 +252,6 @@ function AutocompleteInternal<
     isOptionEqualToValue,
     renderOption,
     renderTags,
-    renderInput,
     groupBy,
     forcePopupIcon = "auto",
     loading = false,
@@ -317,26 +267,14 @@ function AutocompleteInternal<
     compact = false,
     error = false,
     helperText,
-    sx,
     className,
     style,
     id,
-    classes,
     slotProps,
     onFocus,
     onBlur,
     onKeyDown
   } = allProps;
-
-  const needsMuiFallback =
-    sx !== undefined ||
-    hasEmotionClassName(className) ||
-    renderInput !== undefined ||
-    classes !== undefined ||
-    slotProps?.paper !== undefined ||
-    slotProps?.listbox !== undefined ||
-    slotProps?.popper !== undefined ||
-    slotProps?.chip !== undefined;
 
   const reactId = useId();
   const fieldId = id ?? reactId;
@@ -415,18 +353,21 @@ function AutocompleteInternal<
 
   const parentLayer = useOverlayLayer();
   const portalTarget = usePortalContainerTarget();
+  const popperContainer = slotProps?.popper?.container;
   const portalContainer = useMemo<
     HTMLElement | React.RefObject<HTMLElement | null> | undefined
   >(() => {
-    if (typeof portalTarget === "function") {
+    const resolved = popperContainer ?? portalTarget;
+    if (typeof resolved === "function") {
       return {
         get current() {
-          return portalTarget();
+          const node = resolved();
+          return node instanceof HTMLElement ? node : null;
         }
       };
     }
-    return portalTarget;
-  }, [portalTarget]);
+    return resolved instanceof HTMLElement ? resolved : undefined;
+  }, [popperContainer, portalTarget]);
 
   const openPopup = useCallback(
     (event: SyntheticEvent) => {
@@ -442,10 +383,7 @@ function AutocompleteInternal<
   );
 
   const closePopup = useCallback(
-    (
-      event: SyntheticEvent,
-      reason: Parameters<NonNullable<typeof onClose>>[1]
-    ) => {
+    (event: SyntheticEvent, reason: AutocompleteCloseReason) => {
       if (!isOpenControlled) {
         setUncontrolledOpen(false);
       }
@@ -459,7 +397,7 @@ function AutocompleteInternal<
 
   const dismissOnEscape = !isOpenControlled || Boolean(onClose);
   const overlay = useOverlayRegistration({
-    open: !needsMuiFallback && isOpen,
+    open: isOpen,
     kind: "popover",
     dismissOnEscape,
     onDismiss: () => {
@@ -549,7 +487,7 @@ function AutocompleteInternal<
     (
       event: SyntheticEvent,
       next: string,
-      reason: "input" | "reset" | "clear"
+      reason: AutocompleteInputChangeReason
     ) => {
       if (!isInputControlled) {
         setUncontrolledInputValue(next);
@@ -563,14 +501,14 @@ function AutocompleteInternal<
     (
       event: SyntheticEvent,
       nextValue: unknown,
-      reason: "selectOption" | "removeOption" | "createOption" | "clear" | "blur"
+      reason: AutocompleteChangeReason
     ) => {
       if (!isValueControlled) {
         setUncontrolledValue(nextValue);
       }
       onChange?.(
         event,
-        nextValue as Parameters<NonNullable<typeof onChange>>[1],
+        nextValue as AutocompleteValue<T, Multiple, FreeSolo>,
         reason
       );
     },
@@ -853,11 +791,6 @@ function AutocompleteInternal<
   );
 
   const dense = useFieldDensity() === "compact";
-
-  if (needsMuiFallback) {
-    return <AutocompleteMuiFallback {...allProps} />;
-  }
-
   const effectiveSize = compact || dense ? "small" : size;
   const showLabel = Boolean(label) && !hideLabel;
   const showPopupIcon =
@@ -930,16 +863,14 @@ function AutocompleteInternal<
 
     if (renderOption) {
       return renderOption(
-        { ...optionProps, ...dataAttrs } as Parameters<
-          NonNullable<typeof renderOption>
-        >[0],
+        { ...optionProps, ...dataAttrs },
         option,
         {
           selected,
           index,
           inputValue: currentInputValue
-        } as Parameters<NonNullable<typeof renderOption>>[2],
-        allProps as unknown as Parameters<NonNullable<typeof renderOption>>[3]
+        },
+        allProps
       );
     }
 
@@ -951,8 +882,13 @@ function AutocompleteInternal<
     );
   };
 
-  const zIndexStyle =
-    effectiveZIndex !== undefined ? { zIndex: effectiveZIndex } : undefined;
+  const positionerStyle: CSSProperties | undefined =
+    effectiveZIndex !== undefined || slotProps?.popper?.style
+      ? {
+          ...slotProps?.popper?.style,
+          ...(effectiveZIndex !== undefined ? { zIndex: effectiveZIndex } : undefined)
+        }
+      : undefined;
 
   return (
     <div
@@ -961,9 +897,14 @@ function AutocompleteInternal<
       className={cn(
         "nt-autocomplete",
         fullWidth && "nt-autocomplete--full-width",
-        className
+        className,
+        slotProps?.root?.className
       )}
-      style={style}
+      style={
+        slotProps?.root?.style
+          ? { ...style, ...slotProps.root.style }
+          : style
+      }
     >
       {showLabel && (
         <Label htmlFor={fieldId} disabled={disabled} error={error}>
@@ -978,8 +919,10 @@ function AutocompleteInternal<
           effectiveSize === "small" && "nt-autocomplete-field--small",
           dense && "nt-autocomplete-field--dense",
           error && "nt-autocomplete-field--error",
-          disabled && "nt-autocomplete-field--disabled"
+          disabled && "nt-autocomplete-field--disabled",
+          slotProps?.input?.className
         )}
+        style={slotProps?.input?.style}
         onClick={(e) => {
           if (disabled) return;
           inputRef.current?.focus();
@@ -994,7 +937,7 @@ function AutocompleteInternal<
                 selectedValues as T[],
                 ({ index }) => ({
                   key: index,
-                  className: "nt-autocomplete-tag",
+                  className: cn("nt-autocomplete-tag", slotProps?.chip?.className),
                   disabled,
                   "data-tag-index": index,
                   tabIndex: -1,
@@ -1004,9 +947,7 @@ function AutocompleteInternal<
                       index
                     )
                 }),
-                allProps as unknown as Parameters<
-                  NonNullable<typeof renderTags>
-                >[2]
+                allProps
               )
             : selectedValues.map((item, index) => (
                 <Chip
@@ -1015,6 +956,8 @@ function AutocompleteInternal<
                   variant="filled"
                   label={resolveLabel(item)}
                   disabled={disabled}
+                  className={slotProps?.chip?.className}
+                  style={slotProps?.chip?.style}
                   onDelete={
                     disabled || readOnly
                       ? undefined
@@ -1117,16 +1060,16 @@ function AutocompleteInternal<
             align="start"
             sideOffset={4}
             positionMethod="fixed"
-            className="nt-autocomplete-positioner"
-            style={zIndexStyle}
+            className={cn("nt-autocomplete-positioner", slotProps?.popper?.className)}
+            style={positionerStyle}
             onKeyDown={overlay.onKeyDown}
           >
             <BasePopover.Popup
               initialFocus={false}
               finalFocus={false}
               data-nt-part="popup"
-              className="nt-autocomplete-popup"
-              style={POPUP_ANCHOR_VARS}
+              className={cn("nt-autocomplete-popup", slotProps?.paper?.className)}
+              style={{ ...POPUP_ANCHOR_VARS, ...slotProps?.paper?.style }}
             >
               {loading ? (
                 <div className="nt-autocomplete-empty" role="presentation">
@@ -1142,7 +1085,8 @@ function AutocompleteInternal<
                   role="listbox"
                   data-nt-part="list"
                   aria-multiselectable={isMultiple ? "true" : undefined}
-                  className="nt-autocomplete-listbox"
+                  className={cn("nt-autocomplete-listbox", slotProps?.listbox?.className)}
+                  style={slotProps?.listbox?.style}
                 >
                   {groupedEntries
                     ? groupedEntries.map(([groupName, entries]) => (

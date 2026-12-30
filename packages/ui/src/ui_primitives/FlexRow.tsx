@@ -6,18 +6,14 @@
  */
 
 import React, { forwardRef } from "react";
-import { Box as MuiBox, type BoxProps } from "@mui/material";
-import { useTheme } from "@mui/material/styles";
-import { isNumber } from "../utils/typePredicates.js";
 import {
+  type BoxProps,
   type CssVarStyle,
-  hasEmotionClassName,
-  hasMuiSystemProps,
   joinClassNames,
   resolveSpacingModifier
 } from "./Box.js";
 
-export interface FlexRowProps extends Omit<BoxProps, "display"> {
+export interface FlexRowProps extends BoxProps {
   /** Gap spacing between children (theme spacing units, e.g., 1 = 4px, 2 = 8px) */
   gap?: number;
   /** Padding (theme spacing units) */
@@ -57,53 +53,6 @@ const JUSTIFY_CLASS: Readonly<Record<NonNullable<FlexRowProps["justify"]>, strin
   "space-evenly": "nt-justify-evenly"
 };
 
-const FlexRowMuiFallback = forwardRef<HTMLDivElement, FlexRowProps>(
-  (
-    {
-      gap = 0,
-      padding,
-      align = "stretch",
-      justify = "flex-start",
-      wrap = false,
-      fullWidth = false,
-      fullHeight = false,
-      sx,
-      children,
-      ...props
-    },
-    ref
-  ) => {
-    const theme = useTheme();
-
-    return (
-      <MuiBox
-        ref={ref}
-        sx={[
-          {
-            display: "flex",
-            flexDirection: "row",
-            gap: theme.spacing(gap),
-            padding: isNumber(padding) ? theme.spacing(padding) : padding,
-            alignItems: align,
-            justifyContent: justify,
-            flexWrap: wrap ? "wrap" : "nowrap",
-            width: fullWidth ? "100%" : undefined,
-            height: fullHeight ? "100%" : undefined
-          },
-          // Compose caller sx as an array entry so the function form `(theme) =>
-          // ({...})` is honored — spreading `...sx` silently dropped callbacks.
-          ...(Array.isArray(sx) ? sx : [sx])
-        ]}
-        {...props}
-      >
-        {children}
-      </MuiBox>
-    );
-  }
-);
-
-FlexRowMuiFallback.displayName = "FlexRowMuiFallback";
-
 /**
  * FlexRow - A horizontal flex container with gap spacing
  */
@@ -116,21 +65,12 @@ export const FlexRow = forwardRef<HTMLDivElement, FlexRowProps>((allProps, ref) 
     wrap = false,
     fullWidth = false,
     fullHeight = false,
-    sx,
     className,
     style,
     component,
     children,
     ...rest
   } = allProps;
-
-  if (
-    sx !== undefined ||
-    hasEmotionClassName(className) ||
-    hasMuiSystemProps(rest as Record<string, unknown>)
-  ) {
-    return <FlexRowMuiFallback ref={ref} {...allProps} />;
-  }
 
   const gapMod = resolveSpacingModifier(gap);
   const padMod = resolveSpacingModifier(padding);

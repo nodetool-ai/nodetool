@@ -1,2 +1,2 @@
-export { tooltipWithShortcut, Tooltip } from "@nodetool-ai/ui";
-export type { TooltipProps } from "@nodetool-ai/ui";
+export { tooltipWithShortcut, Tooltip } from "@nodetool-ai/ui-mui-compat";
+export type { TooltipProps } from "@nodetool-ai/ui-mui-compat";

@@ -3,7 +3,6 @@ import React, { createRef, useRef, useState } from "react";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { userEvent } from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import ThemeNodetool from "../../themes/ThemeNodetool.js";
 import { ThemeRoot } from "../ThemeRoot.js";
 import { SelectField } from "../SelectField.js";
 import { FormField } from "../FormField.js";
@@ -35,7 +34,7 @@ afterEach(() => {
 
 function renderThemed(ui: React.ReactElement, portalContainer?: HTMLElement) {
   return render(
-    <ThemeRoot theme={ThemeNodetool} portalContainer={portalContainer}>
+    <ThemeRoot portalContainer={portalContainer}>
       {ui}
     </ThemeRoot>
   );
@@ -93,7 +92,7 @@ describe("Base UI SelectField", () => {
     expect(screen.getByRole("combobox").textContent).toContain("Unspecified");
 
     rerender(
-      <ThemeRoot theme={ThemeNodetool}>
+      <ThemeRoot>
         <SelectField
           label="Purpose"
           value=""
@@ -106,7 +105,7 @@ describe("Base UI SelectField", () => {
     expect(screen.getByRole("combobox").textContent).toContain("Choose one");
 
     rerender(
-      <ThemeRoot theme={ThemeNodetool}>
+      <ThemeRoot>
         <SelectField
           label="Purpose"
           value="hook"
@@ -119,7 +118,7 @@ describe("Base UI SelectField", () => {
     expect(screen.getByRole("combobox").textContent).toContain("Custom: hook");
 
     rerender(
-      <ThemeRoot theme={ThemeNodetool}>
+      <ThemeRoot>
         <SelectField
           label="Grouped"
           value="a"
@@ -137,7 +136,7 @@ describe("Base UI SelectField", () => {
     expect(screen.getByText("Second")).toBeDefined();
 
     rerender(
-      <ThemeRoot theme={ThemeNodetool}>
+      <ThemeRoot>
         <SelectField
           open
           label="Empty"
@@ -168,7 +167,7 @@ describe("Base UI SelectField", () => {
           fullWidth={false}
           error="Required"
           disabled
-          sx={{ minWidth: 120 }}
+          style={{ minWidth: 120 }}
         />
       </FormField>
     );
@@ -187,7 +186,7 @@ describe("Base UI SelectField", () => {
     expect(container.querySelector(".nt-select-field--full-width")).toBeNull();
 
     rerender(
-      <ThemeRoot theme={ThemeNodetool}>
+      <ThemeRoot>
         <FieldDensityContext.Provider value="compact">
           <SelectField
             label="Hidden Label"

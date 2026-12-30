@@ -2,7 +2,6 @@
 import React, { createRef, useState } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import ThemeNodetool from "../../themes/ThemeNodetool.js";
 import { ThemeRoot } from "../ThemeRoot.js";
 import { Checkbox } from "../Checkbox.js";
 import { Radio, RadioSet } from "../Radio.js";
@@ -19,7 +18,7 @@ afterEach(() => {
 });
 
 function renderThemed(ui: React.ReactElement) {
-  return render(<ThemeRoot theme={ThemeNodetool}>{ui}</ThemeRoot>);
+  return render(<ThemeRoot>{ui}</ThemeRoot>);
 }
 
 describe("Checkbox (@base-ui/react/checkbox)", () => {
@@ -72,13 +71,6 @@ describe("Checkbox (@base-ui/react/checkbox)", () => {
     expect((disabledBox as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(disabledBox);
     expect(onChange).not.toHaveBeenCalled();
-  });
-
-  it("falls back to MUI Checkbox when sx or Emotion className is passed", () => {
-    const { container } = renderThemed(
-      <Checkbox label="Styled" sx={{ ml: 1 }} />
-    );
-    expect(container.querySelector(".MuiCheckbox-root")).not.toBeNull();
   });
 });
 
@@ -156,18 +148,11 @@ describe("Radio & RadioSet (@base-ui/react/radio + radio-group)", () => {
     expect(onChange).toHaveBeenCalledWith("second");
   });
 
-  it("supports standalone Radio and sx fallback", () => {
+  it("supports standalone Radio", () => {
     const onStandalone = vi.fn();
     render(<Radio value="solo" label="Solo" checked={false} onChange={onStandalone} />);
     fireEvent.click(screen.getByRole("radio", { name: "Solo" }));
     expect(onStandalone).toHaveBeenCalledTimes(1);
-
-    const { container } = renderThemed(
-      <RadioSet value="x" sx={{ gap: 1 }}>
-        <Radio value="x" label="X" />
-      </RadioSet>
-    );
-    expect(container.querySelector(".MuiRadio-root")).not.toBeNull();
   });
 });
 
@@ -316,7 +301,7 @@ describe("ToggleGroup & ToggleOption (@base-ui/react/toggle-group + toggle)", ()
           segmented
           density="compact"
           aria-label="View mode"
-          onChange={(e, next) => {
+          onChange={(e, next: string | null) => {
             onChange(e, next);
             setVal(next);
           }}
@@ -353,7 +338,7 @@ describe("ToggleGroup & ToggleOption (@base-ui/react/toggle-group + toggle)", ()
     expect(listBtn.getAttribute("data-nt-selected")).toBeNull();
   });
 
-  it("supports multi-select mode with numeric values and sx fallback", () => {
+  it("supports multi-select mode with numeric values", () => {
     const onChange = vi.fn();
     render(
       <ToggleGroup value={[1]} onChange={onChange} aria-label="Counts">
@@ -364,15 +349,6 @@ describe("ToggleGroup & ToggleOption (@base-ui/react/toggle-group + toggle)", ()
 
     fireEvent.click(screen.getByRole("button", { name: "Two" }));
     expect(onChange.mock.calls[0][1]).toEqual([1, 2]);
-
-    const { container } = renderThemed(
-      <ToggleGroup value="a" exclusive sx={{ minWidth: 64 }}>
-        <ToggleOption value="a">A</ToggleOption>
-      </ToggleGroup>
-    );
-    expect(container.querySelector(".MuiToggleButton-root")).not.toBeNull();
-    expect(container.querySelector('[data-nt-part="root"]')?.getAttribute("data-nt-ui")).toBeNull();
-    expect(container.querySelector('[data-nt-part="button"]')?.getAttribute("data-nt-ui")).toBeNull();
   });
 });
 
@@ -425,7 +401,7 @@ describe("EditorButton (semantic button + @layer nt.components)", () => {
     expect(screen.getByRole("progressbar")).toBeDefined();
   });
 
-  it("supports href anchor polymorphism and sx fallback", () => {
+  it("supports href anchor polymorphism", () => {
     render(
       <EditorButton href="https://example.com" target="_blank" rel="noreferrer">
         Docs
@@ -434,11 +410,6 @@ describe("EditorButton (semantic button + @layer nt.components)", () => {
     const link = screen.getByRole("link", { name: "Docs" });
     expect(link.getAttribute("href")).toBe("https://example.com");
     expect(link.getAttribute("target")).toBe("_blank");
-
-    const { container } = renderThemed(
-      <EditorButton sx={{ ml: 2 }}>Styled</EditorButton>
-    );
-    expect(container.querySelector(".MuiButton-root")).not.toBeNull();
   });
 });
 
@@ -471,7 +442,7 @@ describe("ToolbarIconButton (semantic button + @layer nt.components)", () => {
     expect(onClick).toHaveBeenCalledTimes(1);
 
     rerender(
-      <ThemeRoot theme={ThemeNodetool}>
+      <ThemeRoot>
         <ToolbarIconButton
           icon={<span data-testid="ico">*</span>}
           tooltip="Sync"
@@ -488,7 +459,7 @@ describe("ToolbarIconButton (semantic button + @layer nt.components)", () => {
     expect(screen.getByRole("progressbar")).toBeDefined();
   });
 
-  it("supports href anchor polymorphism and sx fallback", () => {
+  it("supports href anchor polymorphism", () => {
     renderThemed(
       <ToolbarIconButton
         component="a"
@@ -499,10 +470,5 @@ describe("ToolbarIconButton (semantic button + @layer nt.components)", () => {
     );
     const link = screen.getByRole("link", { name: "Open link" });
     expect(link.getAttribute("href")).toBe("https://example.com");
-
-    const { container } = renderThemed(
-      <ToolbarIconButton icon={<span>S</span>} tooltip="Styled" sx={{ p: 1 }} />
-    );
-    expect(container.querySelector(".MuiIconButton-root")).not.toBeNull();
   });
 });

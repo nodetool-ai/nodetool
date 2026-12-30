@@ -4,29 +4,41 @@
  * Compact editor switch built on `@base-ui/react/switch` with `@layer
  * nt.components` styling (`styles/formInputs.css`), preserving nodrag behavior
  * and exact 24×12px editor switch dimensions.
- *
- * Falls back to MUI Switch when a caller passes `sx`, an Emotion `css-*`
- * className, or MUI `classes` without emitting `[data-nt-ui="base"]`.
  */
 
-import React, { memo, useCallback, type Ref } from "react";
+import React, { memo, useCallback, type CSSProperties, type Ref } from "react";
 import { useTranslation } from "react-i18next";
 import { Switch as BaseSwitch } from "@base-ui/react/switch";
-import {
-  Switch as MuiSwitch,
-  type SwitchProps as MuiSwitchProps
-} from "@mui/material";
-import { hasEmotionClassName } from "../ui_primitives/Box.js";
 import { useEditorScope } from "./EditorUiContext.js";
 import { editorUiClasses } from "../editorUiClasses.js";
 import { editorClassNames, cn } from "./editorUtils.js";
 
-export interface NodeSwitchProps extends Omit<MuiSwitchProps, "size"> {
+export interface NodeSwitchProps {
   /** Additional class name for the root element. */
   className?: string;
+  style?: CSSProperties;
   /** Value differs from default — shows visual indicator */
   changed?: boolean;
+  checked?: boolean;
+  defaultChecked?: boolean;
+  onChange?: (event: React.ChangeEvent<HTMLInputElement>, checked: boolean) => void;
+  disabled?: boolean;
+  readOnly?: boolean;
+  required?: boolean;
+  id?: string;
+  name?: string;
+  value?: unknown;
+  inputProps?: React.InputHTMLAttributes<HTMLInputElement> & Record<string, unknown>;
+  "aria-label"?: string;
+  "aria-labelledby"?: string;
+  title?: string;
+  tabIndex?: number;
+  color?: "primary" | "secondary" | "error" | "info" | "success" | "warning" | "default";
+  edge?: "start" | "end" | false;
+  disableRipple?: boolean;
   ref?: Ref<HTMLButtonElement>;
+  [key: `data-${string}`]: unknown;
+  [key: `aria-${string}`]: unknown;
 }
 
 function ensurePointerEventForJsdom(target: EventTarget | null): void {
@@ -48,7 +60,6 @@ function ensurePointerEventForJsdom(target: EventTarget | null): void {
 export function NodeSwitch({
   className,
   style,
-  sx,
   changed: _changed,
   ref,
   checked,
@@ -61,20 +72,11 @@ export function NodeSwitch({
   name,
   value,
   inputProps,
-  classes,
   "aria-label": ariaLabelProp,
   "aria-labelledby": ariaLabelledByProp,
-  // Strip MUI-only props on Base UI path
   color: _color,
   edge: _edge,
   disableRipple: _disableRipple,
-  disableFocusRipple: _disableFocusRipple,
-  disableTouchRipple: _disableTouchRipple,
-  icon: _icon,
-  checkedIcon: _checkedIcon,
-  inputRef: _inputRef,
-  slotProps: _slotProps,
-  slots: _slots,
   ...rest
 }: NodeSwitchProps) {
   const { t } = useTranslation();
@@ -103,42 +105,6 @@ export function NodeSwitch({
     },
     [name, onChange, value]
   );
-
-  if (
-    sx !== undefined ||
-    hasEmotionClassName(className) ||
-    classes !== undefined
-  ) {
-    return (
-      <MuiSwitch
-        ref={ref}
-        size="small"
-        checked={checked}
-        defaultChecked={defaultChecked}
-        onChange={onChange}
-        disabled={disabled}
-        readOnly={readOnly}
-        required={required}
-        id={id}
-        name={name}
-        value={value}
-        classes={classes}
-        style={style}
-        className={cn(
-          editorClassNames.nodrag,
-          editorUiClasses.switchRoot,
-          scopeClass,
-          className
-        )}
-        sx={sx}
-        inputProps={{
-          "aria-label": t("i18n-next60.editorUi.switch.toggleSetting"),
-          ...inputProps
-        }}
-        {...rest}
-      />
-    );
-  }
 
   const inputAriaLabel = inputProps?.["aria-label"];
   const inputAriaLabelledBy = inputProps?.["aria-labelledby"];

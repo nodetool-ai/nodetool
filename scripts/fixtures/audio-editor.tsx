@@ -8,7 +8,6 @@ import {
   makeAudioSample
 } from "@nodetool-ai/editor-kit/audioSample";
 import { ThemeRoot } from "@nodetool-ai/ui";
-import { ThemeNodetool } from "@nodetool-ai/ui/themes";
 
 const language = createInstance();
 await language.init({ lng: "en", fallbackLng: "en", resources: {} });
@@ -26,7 +25,7 @@ try {
   const handler = await new Promise<AudioAgentHandler>((resolve, reject) => {
     root.render(
       <I18nextProvider i18n={language}>
-        <ThemeRoot theme={ThemeNodetool}>
+        <ThemeRoot>
           <AudioEditor
             host={host}
             documentId={id}

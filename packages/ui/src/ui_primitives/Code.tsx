@@ -10,52 +10,21 @@
  * <Text>Set <Code>NODETOOL_MCP=1</Code> and restart.</Text>
  */
 
-import { forwardRef, memo } from "react";
-import type { ReactNode } from "react";
-import { Box as MuiBox } from "@mui/material";
-import type { SxProps, Theme } from "@mui/material/styles";
-import { hasEmotionClassName, joinClassNames } from "./Box.js";
-import { SPACING } from "./spacing.js";
-import { BORDER_RADIUS, FONT_WEIGHT } from "./tokens.js";
+import { forwardRef, memo, type CSSProperties, type ReactNode } from "react";
+import { joinClassNames } from "./Box.js";
 
 export interface CodeProps {
   children: ReactNode;
   className?: string;
-  /** Escape hatch for one-off layout. Keep type and colour on the defaults. */
-  sx?: SxProps<Theme>;
+  style?: CSSProperties;
 }
 
 const CodeInternal = forwardRef<HTMLElement, CodeProps>(function Code(
-  { children, className, sx },
+  { children, className, style },
   ref
 ) {
-  if (sx !== undefined || hasEmotionClassName(className)) {
-    return (
-      <MuiBox
-        ref={ref}
-        component="code"
-        className={className}
-        sx={[
-          (theme) => ({
-            fontFamily: "var(--fontFamily2)",
-            fontSize: "0.92em",
-            fontWeight: FONT_WEIGHT.normal,
-            color: theme.vars.palette.text.primary,
-            backgroundColor: theme.vars.palette.action.hover,
-            borderRadius: BORDER_RADIUS.xs,
-            padding: `0 ${theme.spacing(SPACING.xs)}`,
-            overflowWrap: "anywhere"
-          }),
-          ...(Array.isArray(sx) ? sx : [sx])
-        ]}
-      >
-        {children}
-      </MuiBox>
-    );
-  }
-
   return (
-    <code ref={ref} className={joinClassNames("nt-code", className)}>
+    <code ref={ref} className={joinClassNames("nt-code", className)} style={style}>
       {children}
     </code>
   );

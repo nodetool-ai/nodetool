@@ -284,9 +284,9 @@ const editorStyles = (theme: Theme) =>
     height: "100%",
     overflow: "hidden",
     backgroundColor: theme.vars.palette.background.default,
-    "&& .MuiOutlinedInput-root:not(.Mui-focused):not(.Mui-error)": {
-      "& .MuiOutlinedInput-notchedOutline": { borderColor: "transparent" },
-      "&:hover:not(.Mui-disabled) .MuiOutlinedInput-notchedOutline": {
+    '& [data-nt-part="field"]:not(:focus-within):not(.nt-text-field--error)': {
+      "&::after": { borderColor: "transparent" },
+      "&:hover:not(.nt-text-field--disabled)::after": {
         borderColor: theme.vars.palette.divider
       }
     }

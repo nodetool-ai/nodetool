@@ -5,9 +5,7 @@
  */
 
 import React from "react";
-import { Box as MuiBox, type BoxProps } from "@mui/material";
-import { hasEmotionClassName, hasMuiSystemProps, joinClassNames } from "./Box.js";
-import { SPACING } from "./spacing.js";
+import { type BoxProps, joinClassNames } from "./Box.js";
 
 export interface SectionHeaderProps extends BoxProps {
   /** Section title text */
@@ -26,12 +24,6 @@ export interface SectionHeaderProps extends BoxProps {
   uppercase?: boolean;
 }
 
-const PADDING_Y = {
-  small: SPACING.xs,
-  medium: SPACING.sm,
-  large: SPACING.md
-} as const;
-
 /**
  * SectionHeader - A titled header with optional action area
  */
@@ -45,12 +37,20 @@ export const SectionHeader: React.FC<SectionHeaderProps> = ({
   titleComponent = "p",
   className,
   component,
-  sx,
   ...rest
 }) => {
   const TitleTag = titleComponent;
 
-  const inner = (
+  return React.createElement(
+    component ?? "div",
+    {
+      className: joinClassNames(
+        "nt-section-header",
+        `nt-section-header--${size}`,
+        className
+      ),
+      ...rest
+    },
     <>
       <div className="nt-section-header__main">
         <div className="nt-section-header__title-row">
@@ -80,45 +80,6 @@ export const SectionHeader: React.FC<SectionHeaderProps> = ({
         </div>
       )}
     </>
-  );
-
-  if (
-    sx !== undefined ||
-    hasEmotionClassName(className) ||
-    hasMuiSystemProps(rest as Record<string, unknown>)
-  ) {
-    return (
-      <MuiBox
-        {...(component ? { component } : undefined)}
-        className={className}
-        sx={[
-          {
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            py: PADDING_Y[size],
-            px: SPACING.none
-          },
-          ...(Array.isArray(sx) ? sx : sx ? [sx] : [])
-        ]}
-        {...rest}
-      >
-        {inner}
-      </MuiBox>
-    );
-  }
-
-  return React.createElement(
-    component ?? "div",
-    {
-      className: joinClassNames(
-        "nt-section-header",
-        `nt-section-header--${size}`,
-        className
-      ),
-      ...rest
-    },
-    inner
   );
 };
 

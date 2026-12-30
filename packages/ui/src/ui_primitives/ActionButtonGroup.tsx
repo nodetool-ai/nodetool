@@ -3,9 +3,7 @@
  *
  * A flexible container for grouping action buttons with consistent spacing and layout.
  * Supports horizontal and vertical layouts, spacing variants, and responsive behavior.
- * Renders a semantic `<div role="group">` styled via `@layer nt.components` on the fast
- * path and falls back to MUI `Box` when `sx`, an Emotion `css-*` className, or a
- * dotted MUI palette color is passed.
+ * Renders a semantic `<div role="group">` styled via `@layer nt.components`.
  *
  * @example
  * <ActionButtonGroup>
@@ -14,17 +12,27 @@
  * </ActionButtonGroup>
  */
 
-import React, { forwardRef, memo } from "react";
-import { Box } from "@mui/material";
-import { useTheme, SxProps, Theme } from "@mui/material/styles";
+import React, { forwardRef, memo, type CSSProperties } from "react";
 import { editorClassNames, cn } from "../editor_ui/editorUtils.js";
 import { getSpacingPx } from "./spacing.js";
-import {
-  hasEmotionClassName,
-  isDottedPaletteColor,
-  type CssVarStyle
-} from "./Box.js";
+import type { CssVarStyle } from "./Box.js";
 import { isNumber } from "../utils/typePredicates.js";
+
+const PALETTE_COLOR_MAP: Readonly<Record<string, string>> = {
+  divider: "var(--nt-color-divider)",
+  "background.default": "var(--nt-color-bg)",
+  "background.paper": "var(--nt-color-surface)",
+  "action.hover": "var(--nt-color-action-hover)",
+  "action.selected": "var(--nt-color-action-selected)",
+  "primary.main": "var(--nt-color-primary)",
+  "secondary.main": "var(--nt-color-secondary)",
+  "error.main": "var(--nt-color-error)",
+  "warning.main": "var(--nt-color-warning)",
+  "success.main": "var(--nt-color-success)",
+  "info.main": "var(--nt-color-info)"
+};
+
+const resolveCssColor = (color: string): string => PALETTE_COLOR_MAP[color] ?? color;
 
 export interface ActionButtonGroupProps {
   /**
@@ -77,9 +85,9 @@ export interface ActionButtonGroupProps {
    */
   className?: string;
   /**
-   * Additional sx styles
+   * Inline styles
    */
-  sx?: SxProps<Theme>;
+  style?: CSSProperties;
   /**
    * Padding inside the group (theme spacing units)
    */
@@ -111,93 +119,6 @@ export interface ActionButtonGroupProps {
   "aria-label"?: string;
 }
 
-const ActionButtonGroupMuiFallback = forwardRef<
-  HTMLDivElement,
-  ActionButtonGroupProps
->(
-  (
-    {
-      children,
-      direction = "row",
-      spacing = 1,
-      justify = "flex-start",
-      align = "center",
-      wrap = false,
-      fullWidth = false,
-      nodrag = true,
-      className,
-      sx,
-      padding,
-      borderRadius,
-      backgroundColor,
-      border,
-      divider = false,
-      dividerColor,
-      "aria-label": ariaLabel
-    },
-    ref
-  ) => {
-    const theme = useTheme();
-
-    const childArray = (Array.isArray(children) ? children : [children])
-      .flat()
-      .filter(Boolean);
-
-    const childrenWithDividers =
-      divider && childArray.length > 1
-        ? childArray.reduce<React.ReactNode[]>((acc, child, index) => {
-            acc.push(child);
-            if (index < childArray.length - 1) {
-              acc.push(
-                <Box
-                  key={`divider-${index}`}
-                  sx={{
-                    width: direction === "row" ? "1px" : "100%",
-                    height: direction === "row" ? "100%" : "1px",
-                    backgroundColor:
-                      dividerColor || theme.vars.palette.divider,
-                    flexShrink: 0
-                  }}
-                />
-              );
-            }
-            return acc;
-          }, [])
-        : childArray;
-
-    return (
-      <Box
-        ref={ref}
-        role="group"
-        aria-label={ariaLabel}
-        className={cn(
-          "action-button-group",
-          nodrag && editorClassNames.nodrag,
-          className
-        )}
-        sx={{
-          display: "flex",
-          flexDirection: direction,
-          gap: spacing,
-          justifyContent: justify,
-          alignItems: align,
-          flexWrap: wrap ? "wrap" : "nowrap",
-          width: fullWidth ? "100%" : "fit-content",
-          ...(padding !== undefined && { padding }),
-          ...(borderRadius !== undefined && { borderRadius }),
-          ...(backgroundColor && { backgroundColor }),
-          ...(border && { border }),
-          ...sx
-        }}
-      >
-        {divider ? childrenWithDividers : childArray}
-      </Box>
-    );
-  }
-);
-
-ActionButtonGroupMuiFallback.displayName = "ActionButtonGroupMuiFallback";
-
 export const ActionButtonGroup = memo(
   forwardRef<HTMLDivElement, ActionButtonGroupProps>((props, ref) => {
     const {
@@ -210,7 +131,7 @@ export const ActionButtonGroup = memo(
       fullWidth = false,
       nodrag = true,
       className,
-      sx,
+      style,
       padding,
       borderRadius,
       backgroundColor,
@@ -220,22 +141,13 @@ export const ActionButtonGroup = memo(
       "aria-label": ariaLabel
     } = props;
 
-    if (
-      sx !== undefined ||
-      hasEmotionClassName(className) ||
-      isDottedPaletteColor(backgroundColor) ||
-      isDottedPaletteColor(dividerColor)
-    ) {
-      return <ActionButtonGroupMuiFallback ref={ref} {...props} />;
-    }
-
     // Array-based flatten works more reliably than Children.toArray in tests.
     const childArray = (Array.isArray(children) ? children : [children])
       .flat()
       .filter(Boolean);
 
     const dividerStyle: CssVarStyle | undefined = dividerColor
-      ? { "--nt-abg-divider": dividerColor }
+      ? { "--nt-abg-divider": resolveCssColor(dividerColor) }
       : undefined;
 
     const childrenWithDividers =
@@ -270,13 +182,16 @@ export const ActionButtonGroup = memo(
         : borderRadius;
     }
     if (backgroundColor) {
-      dynamicStyle["--nt-abg-bg"] = backgroundColor;
+      dynamicStyle["--nt-abg-bg"] = resolveCssColor(backgroundColor);
     }
     if (border) {
       dynamicStyle["--nt-abg-border"] = border;
     }
 
-    const hasDynamicStyle = Object.keys(dynamicStyle).length > 0;
+    const mergedStyle: CssVarStyle | undefined =
+      Object.keys(dynamicStyle).length > 0 || style
+        ? { ...dynamicStyle, ...style }
+        : undefined;
 
     return (
       <div
@@ -294,7 +209,7 @@ export const ActionButtonGroup = memo(
           nodrag && editorClassNames.nodrag,
           className
         )}
-        style={hasDynamicStyle ? dynamicStyle : undefined}
+        style={mergedStyle}
       >
         {divider ? childrenWithDividers : childArray}
       </div>

@@ -265,7 +265,7 @@ describe("SelectField", () => {
     expect(cssRuleBody(selectControlsCss, ".nt-select-trigger--compact")).toContain(
       "font-size: var(--nt-font-size-label)"
     );
-    expect(uiTokensCss).toContain("--nt-font-size-label: var(--fontSizeSmall, 13px)");
+    expect(uiTokensCss).toContain("--nt-font-size-label: 13px;");
   });
 
   it("uses sans control text for the inspector appearance", () => {

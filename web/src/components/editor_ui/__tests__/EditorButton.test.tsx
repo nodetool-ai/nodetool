@@ -59,10 +59,10 @@ describe("EditorButton", () => {
       "font-size: var(--nt-font-size-caption)"
     );
     expect(uiTokensCss).toContain(
-      `--nt-font-size-body: var(--fontSizeNormal, ${mockTheme.fontSizeNormal});`
+      `--nt-font-size-body: ${mockTheme.fontSizeNormal};`
     );
     expect(uiTokensCss).toContain(
-      `--nt-font-size-caption: var(--fontSizeSmaller, ${mockTheme.fontSizeSmaller});`
+      `--nt-font-size-caption: ${mockTheme.fontSizeSmaller};`
     );
   });
 

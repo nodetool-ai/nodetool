@@ -1,12 +1,13 @@
-import React, { memo } from "react";
+import React, { memo, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
-import { Box as MuiBox, type BadgeProps } from "@mui/material";
-import type { BoxProps } from "./Box.js";
-import { hasEmotionClassName, joinClassNames } from "./Box.js";
-import { SPACING, getSpacingPx } from "./spacing.js";
-import { BORDER_RADIUS } from "./tokens.js";
+import { joinClassNames } from "./Box.js";
 import { Tooltip } from "./Tooltip.js";
 import { TOOLTIP_ENTER_DELAY } from "../tooltipDelays.js";
+
+export interface CountBadgeAnchorOrigin {
+  vertical: "top" | "bottom";
+  horizontal: "left" | "right";
+}
 
 export interface CountBadgeProps {
   /** The count to display */
@@ -20,7 +21,7 @@ export interface CountBadgeProps {
   /** Whether the badge is a dot instead of a number */
   dot?: boolean;
   /** Position of the badge */
-  anchorOrigin?: BadgeProps["anchorOrigin"];
+  anchorOrigin?: CountBadgeAnchorOrigin;
   /** Tooltip text */
   tooltip?: string;
   /** Size variant */
@@ -29,13 +30,13 @@ export interface CountBadgeProps {
   animate?: boolean;
   /**
    * Element to anchor the badge to. Without children the badge is a
-   * standalone pill: place it with `sx`, e.g. absolute at a button's corner.
+   * standalone pill: place it with `className` or `style`.
    */
   children?: React.ReactNode;
-  /** Style overrides, applied to a standalone badge (no children). */
-  sx?: BoxProps["sx"];
   /** Additional className */
   className?: string;
+  /** Inline styles */
+  style?: CSSProperties;
   /** Custom aria-label to override the default generated one */
   ariaLabel?: string;
 }
@@ -51,8 +52,8 @@ const CountBadgeInternal: React.FC<CountBadgeProps> = ({
   size = "medium",
   animate = true,
   children,
-  sx,
   className,
+  style,
   ariaLabel
 }) => {
   const { t } = useTranslation();
@@ -81,41 +82,6 @@ const CountBadgeInternal: React.FC<CountBadgeProps> = ({
     if (!showZero && count === 0) {
       return null;
     }
-    if (sx !== undefined || hasEmotionClassName(className)) {
-      const side = getSpacingPx(
-        dot ? SPACING.md : size === "small" ? SPACING.xl : SPACING.xl + SPACING.xs
-      );
-      return (
-        <MuiBox
-          component="span"
-          className={className}
-          role={ariaLabel ? "img" : undefined}
-          aria-label={ariaLabel}
-          aria-hidden={ariaLabel ? undefined : true}
-          sx={[
-            {
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              boxSizing: "border-box",
-              minWidth: side,
-              height: side,
-              px: dot ? SPACING.none : SPACING.xs,
-              borderRadius: BORDER_RADIUS.pill,
-              bgcolor: `${color}.main`,
-              color: `${color}.contrastText`,
-              fontSize: "var(--fontSizeSmaller)",
-              fontWeight: 600,
-              lineHeight: 1,
-              flexShrink: 0
-            },
-            ...(Array.isArray(sx) ? sx : [sx])
-          ]}
-        >
-          {formattedCount}
-        </MuiBox>
-      );
-    }
 
     return (
       <span
@@ -126,6 +92,7 @@ const CountBadgeInternal: React.FC<CountBadgeProps> = ({
           dot && "nt-count-badge--dot",
           className
         )}
+        style={style}
         role={ariaLabel ? "img" : undefined}
         aria-label={ariaLabel}
         aria-hidden={ariaLabel ? undefined : true}
@@ -171,6 +138,7 @@ const CountBadgeInternal: React.FC<CountBadgeProps> = ({
         "nt-count-badge-wrapper notification-badge-wrapper nodrag",
         className
       )}
+      style={style}
     >
       {tooltip ? (
         <Tooltip title={tooltip} enterDelay={TOOLTIP_ENTER_DELAY}>

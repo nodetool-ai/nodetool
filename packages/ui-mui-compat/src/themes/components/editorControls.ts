@@ -1,9 +1,20 @@
 import type { Components, Theme } from "@mui/material/styles";
-import { editorUiClasses } from "../../editorUiClasses.js";
-import { BORDER_RADIUS, CONTROL, MOTION, shadowColor } from "../../ui_primitives/tokens.js";
-import { SPACING, getSpacingPx } from "../../ui_primitives/spacing.js";
-import { focusRing } from "../../ui_primitives/selectionStyles.js";
-import { menuItemStyles, menuListStyles, menuPaperStyles } from "../../ui_primitives/menuStyles.js";
+import type {} from "../themeAugmentation.js";
+import {
+  editorUiClasses,
+  focusRing,
+  menuItemStyles,
+  menuListStyles,
+  menuPaperStyles
+} from "@nodetool-ai/ui";
+import {
+  BORDER_RADIUS,
+  CONTROL,
+  MOTION,
+  SPACING,
+  getSpacingPx,
+  shadowColor
+} from "@nodetool-ai/ui/tokens";
 
 /**
  * Editor controls theme slice

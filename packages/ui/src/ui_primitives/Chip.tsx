@@ -1,20 +1,12 @@
 /**
  * Chip Component
  *
- * A tag, count or filter pill. Renders semantic HTML styled via
- * `@layer nt.components` when no `sx`, Emotion className, or MUI slot overrides
- * are passed, and delegates to MUI Chip otherwise so caller `@layer mui` rules
- * are never overridden.
+ * A tag, count or filter pill rendered as semantic HTML styled via
+ * `@layer nt.components`.
  */
 
 import React, { forwardRef, type CSSProperties } from "react";
-import { Chip as MuiChip, type ChipProps as MuiChipProps } from "@mui/material";
 import { cn } from "../editor_ui/editorUtils.js";
-
-const EMOTION_CLASS_RE = /\bcss-[a-z0-9]+/i;
-
-const hasEmotionClass = (className?: string): boolean =>
-  typeof className === "string" && EMOTION_CLASS_RE.test(className);
 
 const isDeleteKeyboardEvent = (event: React.KeyboardEvent): boolean =>
   event.key === "Backspace" || event.key === "Delete";
@@ -25,9 +17,30 @@ type ChipCssVars = CSSProperties & {
   "--nt-chip-accent"?: string;
 };
 
-export interface ChipProps extends Omit<MuiChipProps, "color"> {
+export interface ChipProps
+  extends Omit<React.HTMLAttributes<HTMLDivElement>, "color"> {
+  /** Content of the chip */
+  label?: React.ReactNode;
+  /** Visual variant */
+  variant?: "filled" | "outlined";
+  /** Size variant */
+  size?: "small" | "medium";
   /** Semantic color variant */
   color?: "default" | "primary" | "secondary" | "success" | "warning" | "error" | "info";
+  /** Leading icon element */
+  icon?: React.ReactElement;
+  /** Leading avatar element */
+  avatar?: React.ReactElement;
+  /** Custom delete icon */
+  deleteIcon?: React.ReactElement;
+  /** Clickable styling */
+  clickable?: boolean;
+  /** Disabled state */
+  disabled?: boolean;
+  /** Callback fired when the delete icon or Backspace/Delete is activated */
+  onDelete?: (event: React.SyntheticEvent) => void;
+  /** Skip focus when disabled */
+  skipFocusWhenDisabled?: boolean;
   /**
    * Selected state of a filter or toggle chip. A selected chip takes its
    * `color` tone (primary when none is given), an unselected one stays
@@ -43,30 +56,14 @@ export interface ChipProps extends Omit<MuiChipProps, "color"> {
   accent?: string;
   /** Render as another element, e.g. "span" or "a" */
   component?: React.ElementType;
+  /** Link attributes when `component="a"` */
+  href?: string;
+  target?: string;
+  rel?: string;
 }
 
 /**
  * Chip - A themed label/tag component
- *
- * @example
- * // Basic chip
- * <Chip label="Category" />
- *
- * @example
- * // Deletable chip
- * <Chip label="Tag" onDelete={handleDelete} />
- *
- * @example
- * // Active/selected state
- * <Chip label="Selected" active onClick={handleToggle} />
- *
- * @example
- * // Compact chip for dense layouts
- * <Chip label="v1.2" compact color="info" />
- *
- * @example
- * // With icon
- * <Chip label="Status" color="success" icon={<CheckIcon />} />
  */
 export const Chip = forwardRef<HTMLDivElement, ChipProps>(
   (
@@ -77,7 +74,6 @@ export const Chip = forwardRef<HTMLDivElement, ChipProps>(
       accent,
       variant = "outlined",
       size,
-      sx,
       className,
       style,
       label,
@@ -93,9 +89,6 @@ export const Chip = forwardRef<HTMLDivElement, ChipProps>(
       onKeyUp,
       tabIndex,
       skipFocusWhenDisabled = false,
-      slots,
-      slotProps,
-      classes,
       ...props
     },
     ref
@@ -111,56 +104,6 @@ export const Chip = forwardRef<HTMLDivElement, ChipProps>(
     const resolvedSize = compact ? "small" : (size ?? "medium");
     const pressed =
       active !== undefined && onClick !== undefined ? active : undefined;
-
-    const needsMuiFallback =
-      sx !== undefined ||
-      hasEmotionClass(className) ||
-      slots !== undefined ||
-      slotProps !== undefined ||
-      classes !== undefined;
-
-    if (needsMuiFallback) {
-      // Height, radius, text and tone tints come from the theme's MuiChip
-      // override (DESIGN.md "Chips and pills"), so compact only picks the size.
-      return (
-        <MuiChip
-          ref={ref}
-          color={tone}
-          variant={variant}
-          size={compact ? "small" : size}
-          aria-pressed={pressed}
-          className={className}
-          style={style}
-          label={label}
-          icon={iconProp}
-          avatar={avatarProp}
-          deleteIcon={deleteIconProp}
-          clickable={clickableProp}
-          disabled={disabled}
-          {...(ComponentProp ? { component: ComponentProp } : {})}
-          onClick={onClick}
-          onDelete={onDelete}
-          onKeyDown={onKeyDown}
-          onKeyUp={onKeyUp}
-          tabIndex={tabIndex}
-          skipFocusWhenDisabled={skipFocusWhenDisabled}
-          slots={slots}
-          slotProps={slotProps}
-          classes={classes}
-          sx={[
-            active === true && { fontWeight: 500 },
-            accent !== undefined && {
-              color: accent,
-              // color-mix takes any CSS colour, including the palette vars.
-              borderColor: `color-mix(in srgb, ${accent} 50%, transparent)`,
-              backgroundColor: `color-mix(in srgb, ${accent} 12%, transparent)`
-            },
-            ...(Array.isArray(sx) ? sx : [sx])
-          ]}
-          {...props}
-        />
-      );
-    }
 
     const isClickable =
       clickableProp !== false && onClick !== undefined

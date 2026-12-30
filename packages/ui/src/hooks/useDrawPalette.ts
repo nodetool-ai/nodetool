@@ -3,15 +3,21 @@
  *
  * Canvas 2D and WebGPU contexts cannot consume CSS `var(--...)` references, and
  * calling `getComputedStyle` on zoom/scroll frames causes layout thrash. This
- * hook memoizes concrete color literals per active theme scope, shares a single
- * module-level MutationObserver for standalone DOM class tracking (UI-OPUS-19),
- * and updates only when the color scheme or theme changes (ASTRA-ARCH-3).
+ * hook returns memoized concrete color literals per active scheme and contrast,
+ * shares a single module-level MutationObserver for standalone DOM tracking
+ * (UI-OPUS-19), and updates only when the color scheme or contrast changes.
  */
-import { useMemo, useSyncExternalStore } from "react";
-import { useTheme } from "@mui/material/styles";
+import { useMemo } from "react";
+import type { NodeToolPalette } from "../themeTypes.js";
 import { paletteDark } from "../themes/paletteDark.js";
 import { paletteLight } from "../themes/paletteLight.js";
-import { useColorScheme } from "./useColorScheme.js";
+import { paletteDarkSoft, paletteLightSoft } from "../themes/paletteSoft.js";
+import type { ThemeContrast } from "../themes/themeContrasts.js";
+import {
+  useColorScheme,
+  useDocumentThemeSnapshot,
+  useNodeToolThemeSettings
+} from "./useColorScheme.js";
 
 export type DrawPaletteMode = "dark" | "light";
 
@@ -66,195 +72,91 @@ export interface DrawPalette {
   readonly trackColors: readonly [string, string, string, string, string, string];
 }
 
-interface PaletteColorLike {
-  main?: string;
-  light?: string;
-  dark?: string;
-  contrastText?: string;
-}
-
-interface SchemePaletteLike {
-  primary?: PaletteColorLike;
-  secondary?: PaletteColorLike;
-  error?: PaletteColorLike;
-  warning?: PaletteColorLike;
-  info?: PaletteColorLike;
-  success?: PaletteColorLike;
-  background?: { default?: string; paper?: string };
-  Paper?: { overlay?: string };
-  text?: { primary?: string; secondary?: string; disabled?: string };
-  divider?: string;
-  common?: { black?: string; white?: string };
-  grey?: Partial<Record<keyof DrawPaletteGrey, string>>;
-  c_black?: string;
-  c_white?: string;
-  c_editor_bg_color?: string;
-  c_editor_grid_color?: string;
-  c_editor_axis_color?: string;
-  c_selection?: string;
-  c_selection_rect?: string;
-  c_timeline_range?: string;
-  c_timeline_range_fill?: string;
-  c_timeline_chord?: string;
-  c_timeline_chord_fill?: string;
-}
-
-function readDocumentColorScheme(): DrawPaletteMode | null {
-  if (typeof document === "undefined") {
-    return null;
-  }
-  const cls = document.documentElement.classList;
-  if (cls.contains("light")) {
-    return "light";
-  }
-  if (cls.contains("dark")) {
-    return "dark";
-  }
-  return null;
-}
-
-// Single shared MutationObserver across all useDrawPalette consumers (UI-OPUS-19).
-const domSchemeListeners = new Set<() => void>();
-let domSchemeObserver: MutationObserver | null = null;
-
-function subscribeDocumentColorScheme(listener: () => void): () => void {
-  if (typeof document === "undefined" || typeof MutationObserver === "undefined") {
-    return () => {};
-  }
-  domSchemeListeners.add(listener);
-  if (!domSchemeObserver) {
-    domSchemeObserver = new MutationObserver(() => {
-      for (const cb of domSchemeListeners) {
-        cb();
-      }
-    });
-    domSchemeObserver.observe(document.documentElement, {
-      attributes: true,
-      attributeFilter: ["class"]
-    });
-  }
-  return () => {
-    domSchemeListeners.delete(listener);
-    if (domSchemeListeners.size === 0 && domSchemeObserver) {
-      domSchemeObserver.disconnect();
-      domSchemeObserver = null;
-    }
-  };
-}
-
-const SERVER_SCHEME_SNAPSHOT = () => null;
-
 function buildDrawPalette(
   mode: DrawPaletteMode,
-  schemePalette: SchemePaletteLike | undefined
+  source: NodeToolPalette
 ): DrawPalette {
-  const fallback = (mode === "light" ? paletteLight : paletteDark) as SchemePaletteLike;
-  const pick = <T,>(a: T | undefined, b: T | undefined, c: T): T => a ?? b ?? c;
-
-  const greySource = schemePalette?.grey;
-  const greyFallback = fallback.grey;
-  const pickGrey = (k: keyof DrawPaletteGrey): string =>
-    pick(greySource?.[k], greyFallback?.[k], "");
-
-  const primary = pick(schemePalette?.primary?.main, fallback.primary?.main, "");
-  const secondary = pick(schemePalette?.secondary?.main, fallback.secondary?.main, "");
-  const error = pick(schemePalette?.error?.main, fallback.error?.main, "");
-  const warning = pick(schemePalette?.warning?.main, fallback.warning?.main, "");
-  const info = pick(schemePalette?.info?.main, fallback.info?.main, "");
-  const success = pick(schemePalette?.success?.main, fallback.success?.main, "");
+  const primary = source.primary.main;
+  const secondary = source.secondary.main;
+  const error = source.error.main;
+  const warning = source.warning.main;
+  const info = source.info.main;
+  const success = source.success.main;
 
   return {
     mode,
     primary,
-    primaryLight: pick(schemePalette?.primary?.light, fallback.primary?.light, primary),
-    primaryDark: pick(schemePalette?.primary?.dark, fallback.primary?.dark, primary),
-    primaryContrastText: pick(
-      schemePalette?.primary?.contrastText,
-      fallback.primary?.contrastText,
-      ""
-    ),
+    primaryLight: source.primary.light,
+    primaryDark: source.primary.dark,
+    primaryContrastText: source.primary.contrastText,
     secondary,
-    secondaryLight: pick(schemePalette?.secondary?.light, fallback.secondary?.light, secondary),
-    secondaryDark: pick(schemePalette?.secondary?.dark, fallback.secondary?.dark, secondary),
+    secondaryLight: source.secondary.light,
+    secondaryDark: source.secondary.dark,
     error,
     warning,
-    warningLight: pick(schemePalette?.warning?.light, fallback.warning?.light, warning),
+    warningLight: source.warning.light,
     info,
     success,
-    bg: pick(schemePalette?.background?.default, fallback.background?.default, ""),
-    surface: pick(schemePalette?.background?.paper, fallback.background?.paper, ""),
-    surfaceOverlay: pick(
-      schemePalette?.Paper?.overlay,
-      fallback.Paper?.overlay,
-      pick(schemePalette?.background?.paper, fallback.background?.paper, "")
-    ),
-    text: pick(schemePalette?.text?.primary, fallback.text?.primary, ""),
-    textSecondary: pick(schemePalette?.text?.secondary, fallback.text?.secondary, ""),
-    textDisabled: pick(schemePalette?.text?.disabled, fallback.text?.disabled, ""),
-    divider: pick(schemePalette?.divider, fallback.divider, ""),
-    editorBg: pick(schemePalette?.c_editor_bg_color, fallback.c_editor_bg_color, ""),
-    editorGrid: pick(schemePalette?.c_editor_grid_color, fallback.c_editor_grid_color, ""),
-    editorAxis: pick(schemePalette?.c_editor_axis_color, fallback.c_editor_axis_color, ""),
-    selection: pick(schemePalette?.c_selection, fallback.c_selection, ""),
-    selectionRect: pick(schemePalette?.c_selection_rect, fallback.c_selection_rect, ""),
-    timelineRange: pick(schemePalette?.c_timeline_range, fallback.c_timeline_range, primary),
-    timelineRangeFill: pick(
-      schemePalette?.c_timeline_range_fill,
-      fallback.c_timeline_range_fill,
-      ""
-    ),
-    timelineChord: pick(schemePalette?.c_timeline_chord, fallback.c_timeline_chord, warning),
-    timelineChordFill: pick(
-      schemePalette?.c_timeline_chord_fill,
-      fallback.c_timeline_chord_fill,
-      ""
-    ),
-    black: pick(
-      schemePalette?.common?.black,
-      fallback.c_black,
-      pickGrey(mode === "light" ? 0 : 1000)
-    ),
-    white: pick(
-      schemePalette?.common?.white,
-      fallback.c_white,
-      pickGrey(mode === "light" ? 1000 : 0)
-    ),
+    bg: source.background.default,
+    surface: source.background.paper,
+    surfaceOverlay: source.Paper.overlay,
+    text: source.text.primary,
+    textSecondary: source.text.secondary,
+    textDisabled: source.text.disabled,
+    divider: source.divider,
+    editorBg: source.c_editor_bg_color,
+    editorGrid: source.c_editor_grid_color,
+    editorAxis: source.c_editor_axis_color,
+    selection: source.c_selection,
+    selectionRect: source.c_selection_rect,
+    timelineRange: source.c_timeline_range,
+    timelineRangeFill: source.c_timeline_range_fill,
+    timelineChord: source.c_timeline_chord,
+    timelineChordFill: source.c_timeline_chord_fill,
+    black: source.c_black,
+    white: source.c_white,
     grey: {
-      0: pickGrey(0),
-      50: pickGrey(50),
-      100: pickGrey(100),
-      200: pickGrey(200),
-      300: pickGrey(300),
-      400: pickGrey(400),
-      500: pickGrey(500),
-      600: pickGrey(600),
-      700: pickGrey(700),
-      800: pickGrey(800),
-      900: pickGrey(900),
-      1000: pickGrey(1000)
+      0: source.grey[0],
+      50: source.grey[50],
+      100: source.grey[100],
+      200: source.grey[200],
+      300: source.grey[300],
+      400: source.grey[400],
+      500: source.grey[500],
+      600: source.grey[600],
+      700: source.grey[700],
+      800: source.grey[800],
+      900: source.grey[900],
+      1000: source.grey[1000]
     },
     trackColors: [info, success, warning, secondary, primary, error]
   };
 }
 
+const PALETTE_CACHE: Record<
+  `${DrawPaletteMode}:${ThemeContrast}`,
+  DrawPalette
+> = {
+  "dark:standard": buildDrawPalette("dark", paletteDark),
+  "light:standard": buildDrawPalette("light", paletteLight),
+  "dark:soft": buildDrawPalette("dark", paletteDarkSoft),
+  "light:soft": buildDrawPalette("light", paletteLightSoft)
+};
+
 export function useDrawPalette(): DrawPalette {
-  const theme = useTheme();
+  const settings = useNodeToolThemeSettings();
   const { mode, systemMode } = useColorScheme();
-  const domMode = useSyncExternalStore(
-    subscribeDocumentColorScheme,
-    readDocumentColorScheme,
-    SERVER_SCHEME_SNAPSHOT
-  );
+  const domSnapshot = useDocumentThemeSnapshot();
 
   const schemeResolved: DrawPaletteMode | undefined =
     mode === "system" ? systemMode : mode;
-  const activeMode: DrawPaletteMode = schemeResolved ?? domMode ?? "dark";
-  const schemePalette = theme?.colorSchemes?.[activeMode]?.palette as
-    | SchemePaletteLike
-    | undefined;
+  const activeMode: DrawPaletteMode =
+    schemeResolved ?? domSnapshot.scheme ?? "dark";
+  const activeContrast: ThemeContrast =
+    settings?.contrast ?? domSnapshot.contrast ?? "standard";
 
   return useMemo(
-    () => buildDrawPalette(activeMode, schemePalette),
-    [activeMode, schemePalette]
+    () => PALETTE_CACHE[`${activeMode}:${activeContrast}`],
+    [activeMode, activeContrast]
   );
 }

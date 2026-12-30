@@ -170,10 +170,10 @@ describe("Container", () => {
         sx: { backgroundColor: "red" }
       });
       const box = firstElement(container);
-      // Check that the component renders - the sx prop is passed through to Box
-      // Note: MUI's sx prop uses emotion for styling, so we verify the element exists
       expect(box).toBeInTheDocument();
-      expect(box).toHaveStyle({ padding: "16px" });
+      expect(box).toHaveClass("nt-container", "nt-container--pad-normal");
+      expect(box.className).toMatch(/\bnt-sx-/);
+      expect(box).toHaveStyle({ backgroundColor: "rgb(255, 0, 0)" });
     });
 
     it("merges custom sx with default styles", () => {
@@ -182,9 +182,10 @@ describe("Container", () => {
         sx: { backgroundColor: "red" }
       });
       const box = firstElement(container);
-      expect(box).toHaveStyle({ padding: "32px" });
-      // Check that component renders correctly with sx prop
       expect(box).toBeInTheDocument();
+      expect(box).toHaveClass("nt-container", "nt-container--pad-spacious");
+      expect(box.className).toMatch(/\bnt-sx-/);
+      expect(box).toHaveStyle({ backgroundColor: "rgb(255, 0, 0)" });
     });
 
     it("passes through other Box props", () => {

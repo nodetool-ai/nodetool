@@ -1,23 +1,34 @@
-import { createTheme, type ThemeOptions } from "@mui/material/styles";
-import { scaleShadowsByScheme } from "./scaleShadowsByScheme.js";
-import type {} from "@mui/material/themeCssVarsAugmentation";
-import { paletteDark } from "./paletteDark.js";
-import { paletteLight } from "./paletteLight.js";
-import { paletteDarkSoft, paletteLightSoft } from "./paletteSoft.js";
-import { editorControlsComponents } from "./components/editorControls.js";
+import {
+  createTheme,
+  type ColorSystemOptions,
+  type PaletteOptions,
+  type Theme,
+  type ThemeOptions
+} from "@mui/material/styles";
+import type {} from "./themeAugmentation.js";
+import { ButtonSpinner } from "@nodetool-ai/ui";
 import {
   DEFAULT_TEXT_SIZE,
+  DEFAULT_THEME_CONTRAST,
   TEXT_SIZE_SCALES,
-  type TextSize
-} from "./textSizes.js";
-import { DEFAULT_THEME_CONTRAST, type ThemeContrast } from "./themeContrasts.js";
-import { ButtonSpinner } from "../ui_primitives/ButtonSpinner.js";
-import { CONTROL, ICON_SIZE, MOTION } from "../ui_primitives/tokens.js";
-import { TOKEN_FONT_FAMILIES, TOKEN_RADII } from "../tokenSource.js";
+  paletteDark,
+  paletteDarkSoft,
+  paletteLight,
+  paletteLightSoft,
+  type TextSize,
+  type ThemeContrast
+} from "@nodetool-ai/ui/themes";
 import {
+  CONTROL,
+  ICON_SIZE,
+  MOTION,
+  TOKEN_FONT_FAMILIES,
+  TOKEN_RADII,
   TOOLTIP_ENTER_DELAY,
   TOOLTIP_ENTER_NEXT_DELAY
-} from "../tooltipDelays.js";
+} from "@nodetool-ai/ui/tokens";
+import { editorControlsComponents } from "./components/editorControls.js";
+import { scaleShadowsByScheme } from "./scaleShadowsByScheme.js";
 
 /** Palette colours a button can take, whose colours it keeps while busy. */
 type BusyTone =
@@ -44,20 +55,12 @@ const nodetoolThemeOptions: ThemeOptions = {
   },
   colorSchemes: {
     light: {
-      palette: paletteLight
+      palette: paletteLight as NonNullable<ColorSystemOptions["palette"]>
     },
     dark: {
-      palette: paletteDark
+      palette: paletteDark as PaletteOptions
     }
   },
-  // Canonical sans type scale — five sizes (22 / 18 / 15 / 13 / 11px), five
-  // names, no aliases. These fields are the SINGLE SOURCE OF TRUTH: MUI emits
-  // them as the `--fontSize*` CSS custom properties that the rest of the app
-  // references via `var(--fontSize*)`. Change a size HERE and it propagates
-  // everywhere. See ui_primitives/tokens.ts (TYPOGRAPHY) for the size+weight
-  // combinations.
-  // The default sizes; createNodetoolTheme swaps in the user's text size
-  // from TEXT_SIZE_SCALES.
   fontSizeGiant: "22px", // → display
   fontSizeBig: "18px", // → title
   fontSizeNormal: "15px", // → body
@@ -65,15 +68,9 @@ const nodetoolThemeOptions: ThemeOptions = {
   fontSizeSmaller: "11px", // → caption
   fontFamily1: TOKEN_FONT_FAMILIES.sans,
   fontFamily2: TOKEN_FONT_FAMILIES.mono,
-  // Canonical border-radius tokens. Prefer these over hardcoded values.
-  // Size scale (xs…xxl) for generic surfaces; semantic aliases below map to
-  // concrete product concepts. Also exposed as `--rounded-<key>` CSS vars via
-  // MuiCssBaseline so plain CSS files can reference them.
   rounded: {
     ...TOKEN_RADII
   },
-  // Minimal editor-specific values. Keep this small; expand only when needed.
-  // Applied only behind editor marker classes to avoid cross-screen leakage.
   editor: {
     heightNode: `${CONTROL.height.sm}px`,
     heightInspector: `${CONTROL.height.md}px`,
@@ -81,9 +78,8 @@ const nodetoolThemeOptions: ThemeOptions = {
     padYNode: "4px",
     padXInspector: "10px",
     padYInspector: "6px",
-    controlRadius: CONTROL.radius,
+    controlRadius: CONTROL.radius
   },
-  // TanStack Virtual overscan — extra item/row count rendered outside the viewport.
   virtualScroll: {
     overscan: {
       small: 10,
@@ -98,11 +94,6 @@ const nodetoolThemeOptions: ThemeOptions = {
   },
   spacing: 4,
   shape: {
-    // MUI's base shape multiplier (unitless px) — the fallback radius for any
-    // MUI component that reads `theme.shape.borderRadius`. Not a BORDER_RADIUS
-    // token: component code uses BORDER_RADIUS.* / theme.rounded.*, this is the
-    // theme-level default those tokens are defined alongside.
-    // eslint-disable-next-line design-tokens/border-radius-tokens
     borderRadius: 6
   },
   zIndex: {
@@ -124,16 +115,12 @@ const nodetoolThemeOptions: ThemeOptions = {
     popover2: 99990,
     autocomplete: 10002,
     floating: 10003,
-    // Draggable floating panels that must sit above editor content and popovers
-    // (node menu, asset viewer, find-in-workflow dialog).
     floatingPanel: 20000,
     highest: 100000
   },
   components: {
     MuiCssBaseline: {
       styleOverrides: (theme) => ({
-        // Expose `theme.rounded.*` as `--rounded-*` CSS custom properties on
-        // :root so plain CSS files (and raw style props) can reference them.
         ":root": {
           "--rounded-xs": theme.rounded.xs,
           "--rounded-sm": theme.rounded.sm,
@@ -156,13 +143,9 @@ const nodetoolThemeOptions: ThemeOptions = {
     },
     MuiTypography: {
       styleOverrides: {
-        // Headings collapse onto two sanctioned sans combos: h1–h3 use the
-        // `title` style (18px/600); h4–h6 use the `label` style (13px/500).
-        // Hierarchy is conveyed by margin, letter-spacing, color and case —
-        // not by introducing extra font sizes.
         h1: ({ theme }) => ({
           cursor: "default",
-          fontSize: theme.fontSizeBig, // 18px — title
+          fontSize: theme.fontSizeBig,
           fontWeight: 600,
           letterSpacing: "-0.02em",
           marginTop: theme.spacing(4),
@@ -172,7 +155,7 @@ const nodetoolThemeOptions: ThemeOptions = {
         }),
         h2: ({ theme }) => ({
           cursor: "default",
-          fontSize: theme.fontSizeBig, // 18px — title
+          fontSize: theme.fontSizeBig,
           fontWeight: 600,
           letterSpacing: "-0.015em",
           marginTop: theme.spacing(4),
@@ -182,7 +165,7 @@ const nodetoolThemeOptions: ThemeOptions = {
         }),
         h3: ({ theme }) => ({
           cursor: "default",
-          fontSize: theme.fontSizeBig, // 18px — title
+          fontSize: theme.fontSizeBig,
           fontWeight: 600,
           letterSpacing: "-0.01em",
           marginTop: theme.spacing(3),
@@ -192,7 +175,7 @@ const nodetoolThemeOptions: ThemeOptions = {
         }),
         h4: ({ theme }) => ({
           cursor: "default",
-          fontSize: theme.fontSizeSmall, // 13px — label
+          fontSize: theme.fontSizeSmall,
           fontWeight: 500,
           marginTop: theme.spacing(3),
           marginBottom: theme.spacing(1),
@@ -203,7 +186,7 @@ const nodetoolThemeOptions: ThemeOptions = {
         }),
         h5: ({ theme }) => ({
           cursor: "default",
-          fontSize: theme.fontSizeSmall, // 13px — label
+          fontSize: theme.fontSizeSmall,
           fontWeight: 500,
           letterSpacing: "0.02em",
           marginTop: theme.spacing(3),
@@ -214,7 +197,7 @@ const nodetoolThemeOptions: ThemeOptions = {
         }),
         h6: ({ theme }) => ({
           cursor: "default",
-          fontSize: theme.fontSizeSmall, // 13px — label
+          fontSize: theme.fontSizeSmall,
           fontWeight: 500,
           letterSpacing: "0.04em",
           textTransform: "uppercase",
@@ -224,7 +207,7 @@ const nodetoolThemeOptions: ThemeOptions = {
           color: theme.vars.palette.text.secondary
         }),
         body1: ({ theme }) => ({
-          fontSize: theme.fontSizeNormal, // 15px — body
+          fontSize: theme.fontSizeNormal,
           fontFamily: theme.fontFamily1,
           fontWeight: 400,
           wordSpacing: "0",
@@ -233,7 +216,7 @@ const nodetoolThemeOptions: ThemeOptions = {
           marginBottom: theme.spacing(0)
         }),
         body2: ({ theme }) => ({
-          fontSize: theme.fontSizeSmall, // 13px — label combo
+          fontSize: theme.fontSizeSmall,
           lineHeight: 1.4,
           fontWeight: 500,
           color: theme.vars.palette.text.secondary,
@@ -241,11 +224,6 @@ const nodetoolThemeOptions: ThemeOptions = {
         })
       }
     },
-    // A button waiting on a response shows the button spinner where its
-    // start icon sits; the label stays. EditorButton and ToolbarIconButton
-    // draw the same spinner through their own `loading` prop. The button is
-    // disabled while it waits but keeps its colours, so the one that is
-    // working stands apart from the ones that are merely off.
     MuiButton: {
       defaultProps: {
         loadingPosition: "start",
@@ -286,16 +264,11 @@ const nodetoolThemeOptions: ThemeOptions = {
             '&.Mui-disabled[aria-busy="true"], &.MuiButton-loading': busy
           };
         },
-        // MUI's small size is 0.8125rem at a 1.75 line height: text between
-        // the 13px and 15px tokens in a 31px box. Small buttons sit beside
-        // small controls, so they take the same text size and height.
         sizeSmall: ({ theme }) => ({
-          fontSize: theme.fontSizeSmall, // 13px — label
+          fontSize: theme.fontSizeSmall,
           lineHeight: 1.35,
           minHeight: CONTROL.height.sm
         }),
-        // One icon size per button size, so call sites never size the icon
-        // they pass as startIcon or endIcon.
         iconSizeSmall: {
           "--nt-icon-size": `${ICON_SIZE.sm}px`,
           "& > *:nth-of-type(1)": { fontSize: ICON_SIZE.sm }
@@ -324,7 +297,7 @@ const nodetoolThemeOptions: ThemeOptions = {
     MuiFormLabel: {
       styleOverrides: {
         root: ({ theme }) => ({
-          fontSize: theme.fontSizeSmall, // 13px — label
+          fontSize: theme.fontSizeSmall,
           fontWeight: 500,
           lineHeight: "1em",
           color: theme.vars.palette.grey[0],
@@ -365,18 +338,14 @@ const nodetoolThemeOptions: ThemeOptions = {
       styleOverrides: {
         root: ({ theme }) => ({
           fontFamily: theme.fontFamily1,
-          fontSize: theme.fontSizeBig, // 18px — title
+          fontSize: theme.fontSizeBig,
           fontWeight: 600,
           letterSpacing: "-0.01em",
-          // DialogTitle renders the h6 variant, which is an uppercase eyebrow;
-          // dialog titles are sentence case.
           textTransform: "none"
         })
       }
     },
     MuiTooltip: {
-      // One hover delay everywhere, including the primitives that wrap the
-      // MUI Tooltip themselves (ToolbarIconButton, CopyButton, ...).
       defaultProps: {
         enterDelay: TOOLTIP_ENTER_DELAY,
         enterNextDelay: TOOLTIP_ENTER_NEXT_DELAY
@@ -388,14 +357,11 @@ const nodetoolThemeOptions: ThemeOptions = {
           border: `1px solid ${theme.vars.palette.divider}`,
           color: theme.vars.palette.text.primary,
           maxWidth: 300,
-          fontSize: theme.fontSizeSmall, // 13px — label
+          fontSize: theme.fontSizeSmall,
           fontWeight: 500,
           borderRadius: theme.rounded.md,
-          padding: theme.spacing(1.5, 2), // 6px / 8px
-          boxShadow:
-            "var(--shadow-lg), 0 0 0 1px rgba(255,255,255,0.04)",
-          // The scrim is black in both schemes; light text needs a light
-          // surface or every tooltip reads dark on dark.
+          padding: theme.spacing(1.5, 2),
+          boxShadow: "var(--shadow-lg), 0 0 0 1px rgba(255,255,255,0.04)",
           ...theme.applyStyles("light", {
             backgroundColor: theme.vars.palette.background.paper
           })
@@ -409,8 +375,6 @@ const nodetoolThemeOptions: ThemeOptions = {
       }
     },
     MuiChip: {
-      // One chip look for every tag, filter and count. Callers pick `size`,
-      // `variant` and `color`; they do not restyle height, radius or text.
       styleOverrides: {
         root: ({ theme }) => ({
           height: CONTROL.height.sm,
@@ -425,9 +389,6 @@ const nodetoolThemeOptions: ThemeOptions = {
           variants: CHIP_TONES.map((tone) => ({
             props: { variant: "outlined", color: tone },
             style: {
-              // Dark `primary.main` (#3d68a8) sits below 4.5:1 on tinted dark
-              // surfaces; `c_link` resolves to #93C5FD in dark (>= 8.8:1) and
-              // matches #2F62C4 in light (>= 5.2:1).
               color:
                 tone === "primary"
                   ? theme.vars.palette.c_link
@@ -441,8 +402,14 @@ const nodetoolThemeOptions: ThemeOptions = {
           height: CONTROL.height.xs,
           fontSize: theme.fontSizeSmaller
         }),
-        label: { paddingLeft: CONTROL.paddingX.normal, paddingRight: CONTROL.paddingX.normal },
-        labelSmall: { paddingLeft: CONTROL.paddingX.compact, paddingRight: CONTROL.paddingX.compact },
+        label: {
+          paddingLeft: CONTROL.paddingX.normal,
+          paddingRight: CONTROL.paddingX.normal
+        },
+        labelSmall: {
+          paddingLeft: CONTROL.paddingX.compact,
+          paddingRight: CONTROL.paddingX.compact
+        },
         outlined: ({ theme, ownerState }) =>
           ownerState.color === "default"
             ? {
@@ -451,8 +418,6 @@ const nodetoolThemeOptions: ThemeOptions = {
               }
             : {},
         clickable: ({ theme }) => ({
-          // Mouse only. iOS Safari reads a tap on an element whose :hover
-          // style changes as the hover and drops the click.
           "@media (hover: hover)": {
             "&.MuiChip-outlined.MuiChip-colorDefault:hover": {
               borderColor: theme.vars.palette.text.secondary,
@@ -474,9 +439,6 @@ const nodetoolThemeOptions: ThemeOptions = {
         })
       }
     },
-    // The raw re-exports in @nodetool-ai/ui-mui-compat lean on these
-    // overrides — every override here matches the equivalent styled
-    // primitive so the two systems agree.
     MuiTabs: {
       styleOverrides: {
         root: {
@@ -490,14 +452,11 @@ const nodetoolThemeOptions: ThemeOptions = {
     MuiTab: {
       styleOverrides: {
         root: ({ theme }) => ({
-          // Full TabGroup mirror: MUI's stock 12px vertical padding and 48px
-          // min-height would keep tabs at the stock size despite the
-          // minHeight, so padding and minWidth come along too.
           minHeight: "40px",
           minWidth: "auto",
-          padding: theme.spacing(2, 4), // 8px 16px — matches TabGroup
-          fontSize: theme.fontSizeSmall, // 13px — label
-          fontWeight: 600, // matches TabGroup
+          padding: theme.spacing(2, 4),
+          fontSize: theme.fontSizeSmall,
+          fontWeight: 600,
           textTransform: "none"
         })
       }
@@ -508,7 +467,7 @@ const nodetoolThemeOptions: ThemeOptions = {
           minHeight: `${CONTROL.height.md}px`,
           padding: `0 ${CONTROL.paddingX.normal}px`,
           borderRadius: theme.rounded.md,
-          fontSize: theme.fontSizeSmall, // 13px — label
+          fontSize: theme.fontSizeSmall,
           fontWeight: 500,
           textTransform: "none"
         })
@@ -521,8 +480,6 @@ const nodetoolThemeOptions: ThemeOptions = {
           border: `1px solid ${theme.vars.palette.divider}`,
           borderRadius: theme.rounded.md,
           boxShadow: "none",
-          // MUI's default hairline between stacked accordions doubles up
-          // with the border.
           "&::before": {
             display: "none"
           }
@@ -532,8 +489,6 @@ const nodetoolThemeOptions: ThemeOptions = {
     MuiLinearProgress: {
       styleOverrides: {
         root: ({ theme }) => ({
-          // Matches the ProgressBar primitive: 6px pill-ish track on the
-          // hover tint, primary bar.
           height: 6,
           borderRadius: theme.rounded.sm,
           backgroundColor: theme.vars.palette.action.hover
@@ -545,12 +500,7 @@ const nodetoolThemeOptions: ThemeOptions = {
 };
 
 /**
- * Build the app theme at one text size and contrast. Only the type scale
- * changes between sizes: the `--fontSize*` variables, the JS `theme.fontSize*`
- * values and MUI's own typography all read the same table, so text grows
- * without any CSS zoom or transform that would skew canvas or popover
- * coordinates. Contrast swaps the palettes of both color schemes, so the
- * dark/light switch keeps working on top of it.
+ * Build the app MUI theme at one text size and contrast.
  */
 export const createNodetoolTheme = (
   textSize: TextSize = DEFAULT_TEXT_SIZE,
@@ -561,8 +511,12 @@ export const createNodetoolTheme = (
     ...nodetoolThemeOptions,
     ...(contrast === "soft" && {
       colorSchemes: {
-        light: { palette: paletteLightSoft },
-        dark: { palette: paletteDarkSoft }
+        light: {
+          palette: paletteLightSoft as NonNullable<ColorSystemOptions["palette"]>
+        },
+        dark: {
+          palette: paletteDarkSoft as PaletteOptions
+        }
       }
     }),
     fontSizeGiant: `${sizes.giant}px`,
@@ -575,6 +529,44 @@ export const createNodetoolTheme = (
   theme.shadows = scaleShadowsByScheme(theme.shadows);
   return theme;
 };
+
+/**
+ * Infer pure NodeTool `textSize` and `contrast` settings from an MUI theme
+ * created by `createNodetoolTheme`, so `<MuiThemeRoot theme={softTheme}>`
+ * automatically syncs `data-nt-text-size` and `data-nt-contrast`.
+ */
+export function resolveThemeSettings(theme: Theme | undefined): {
+  textSize: TextSize;
+  contrast: ThemeContrast;
+} {
+  if (!theme) {
+    return {
+      textSize: DEFAULT_TEXT_SIZE,
+      contrast: DEFAULT_THEME_CONTRAST
+    };
+  }
+  const darkBg = (
+    theme.colorSchemes as
+      | { dark?: { palette?: { background?: { default?: string } } } }
+      | undefined
+  )?.dark?.palette?.background?.default;
+  const contrast: ThemeContrast =
+    darkBg === paletteDarkSoft.background.default
+      ? "soft"
+      : DEFAULT_THEME_CONTRAST;
+
+  const normalPx = Number.parseInt(theme.fontSizeNormal ?? "", 10);
+  let textSize: TextSize = DEFAULT_TEXT_SIZE;
+  for (const [key, scale] of Object.entries(TEXT_SIZE_SCALES) as Array<
+    [TextSize, (typeof TEXT_SIZE_SCALES)[TextSize]]
+  >) {
+    if (scale.normal === normalPx) {
+      textSize = key;
+      break;
+    }
+  }
+  return { textSize, contrast };
+}
 
 const ThemeNodetool = createNodetoolTheme();
 

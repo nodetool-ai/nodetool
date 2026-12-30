@@ -141,7 +141,7 @@ describe("FormField", () => {
     expect(cssRuleBody(layoutTextCss, ".nt-label")).toContain(
       "font-size: var(--nt-font-size-label)"
     );
-    expect(uiTokensCss).toContain("--nt-font-size-label: var(--fontSizeSmall, 13px);");
+    expect(uiTokensCss).toContain("--nt-font-size-label: 13px;");
   });
 
   it("still renders a child's own helperText", () => {

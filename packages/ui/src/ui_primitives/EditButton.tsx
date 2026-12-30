@@ -2,31 +2,25 @@
  * EditButton
  *
  * A standardized edit/rename button.
- * Renders a semantic `<button>` styled via `@layer nt.components` on the fast
- * path and falls back to MUI `IconButton` when `sx` or an Emotion `css-*`
- * className is passed.
+ * Renders a semantic `<button>` styled via `@layer nt.components`.
  *
  * @example
  * <EditButton onClick={handleEdit} tooltip="Edit item" />
  */
 
-import React, { memo, forwardRef, useCallback } from "react";
+import React, { memo, forwardRef, useCallback, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
-import { IconButton } from "@mui/material";
 import { Tooltip } from "./Tooltip.js";
 import {
   DriveFileRenameOutlineIcon,
   EditNoteIcon,
   EditOutlinedIcon
 } from "../icons.js";
-import { useTheme, SxProps, Theme } from "@mui/material/styles";
 import {
   TOOLTIP_ENTER_DELAY,
   TOOLTIP_ENTER_NEXT_DELAY
 } from "../tooltipDelays.js";
 import { editorClassNames, cn } from "../editor_ui/editorUtils.js";
-import { iconButtonBoxSx } from "./ToolbarIconButton.js";
-import { hasEmotionClassName } from "./Box.js";
 
 export interface EditButtonProps {
   /**
@@ -79,91 +73,15 @@ export interface EditButtonProps {
    */
   className?: string;
   /**
-   * Additional sx styles
+   * Inline styles
    */
-  sx?: SxProps<Theme>;
+  style?: CSSProperties;
   /**
    * Tab index for keyboard navigation
    * @default 0
    */
   tabIndex?: number;
 }
-
-const EditButtonMuiFallback = forwardRef<HTMLButtonElement, EditButtonProps>(
-  (
-    {
-      onClick,
-      tooltip,
-      tooltipPlacement = "bottom",
-      buttonSize = "small",
-      iconVariant = "edit",
-      nodrag = true,
-      disabled = false,
-      className,
-      sx,
-      tabIndex = 0
-    },
-    ref
-  ) => {
-    const theme = useTheme();
-    const { t } = useTranslation();
-    const tooltipText = tooltip ?? t("i18n-next85.uiPrimitives.edit");
-
-    const handleClick = useCallback(
-      (e: React.MouseEvent<HTMLButtonElement>) => {
-        e.stopPropagation();
-        onClick(e);
-      },
-      [onClick]
-    );
-
-    const Icon =
-      iconVariant === "note"
-        ? EditNoteIcon
-        : iconVariant === "rename"
-          ? DriveFileRenameOutlineIcon
-          : EditOutlinedIcon;
-    const iconSize = buttonSize === "small" ? "sm" : buttonSize === "medium" ? "md" : "lg";
-
-    return (
-      <Tooltip
-        title={tooltipText}
-        enterDelay={TOOLTIP_ENTER_DELAY}
-        enterNextDelay={TOOLTIP_ENTER_NEXT_DELAY}
-        placement={tooltipPlacement}
-      >
-        <span className="nt-action-icon-btn-wrap">
-          <IconButton
-            ref={ref}
-            tabIndex={tabIndex}
-            aria-label={tooltipText}
-            className={cn(
-              "edit-button",
-              nodrag && editorClassNames.nodrag,
-              className
-            )}
-            onClick={handleClick}
-            disabled={disabled}
-            size={buttonSize}
-            sx={{
-              ...iconButtonBoxSx(buttonSize),
-              color: theme.vars.palette.text.secondary,
-              "&:hover": {
-                color: theme.vars.palette.primary.main,
-                backgroundColor: `rgba(${theme.vars.palette.primary.mainChannel} / 0.08)`
-              },
-              ...sx
-            }}
-          >
-            <Icon size={iconSize} />
-          </IconButton>
-        </span>
-      </Tooltip>
-    );
-  }
-);
-
-EditButtonMuiFallback.displayName = "EditButtonMuiFallback";
 
 export const EditButton = memo(
   forwardRef<HTMLButtonElement, EditButtonProps>((props, ref) => {
@@ -176,7 +94,7 @@ export const EditButton = memo(
       nodrag = true,
       disabled = false,
       className,
-      sx,
+      style,
       tabIndex = 0
     } = props;
 
@@ -189,10 +107,6 @@ export const EditButton = memo(
       },
       [onClick]
     );
-
-    if (sx !== undefined || hasEmotionClassName(className)) {
-      return <EditButtonMuiFallback ref={ref} {...props} />;
-    }
 
     const tooltipText = tooltip ?? t("i18n-next85.uiPrimitives.edit");
     const Icon =
@@ -224,6 +138,7 @@ export const EditButton = memo(
               nodrag && editorClassNames.nodrag,
               className
             )}
+            style={style}
             onClick={handleClick}
             disabled={disabled}
           >

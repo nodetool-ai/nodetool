@@ -1,2 +1,2 @@
-export { Code } from "@nodetool-ai/ui";
-export type { CodeProps } from "@nodetool-ai/ui";
+export { Code } from "@nodetool-ai/ui-mui-compat";
+export type { CodeProps } from "@nodetool-ai/ui-mui-compat";

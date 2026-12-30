@@ -1,5 +1,5 @@
 import { forwardRef, memo, useCallback } from "react";
-import { CopyButton as Copy, type CopyButtonProps } from "@nodetool-ai/ui";
+import { CopyButton as Copy, type CopyButtonProps } from "@nodetool-ai/ui-mui-compat";
 import { useClipboard } from "../../hooks/browser/useClipboard";
 
 export type { CopyButtonProps };

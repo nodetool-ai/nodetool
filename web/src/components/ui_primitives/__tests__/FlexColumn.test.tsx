@@ -67,10 +67,10 @@ describe("FlexColumn", () => {
     );
 
     const flexColumn = firstElement(container);
-    // Check that the component renders - the sx prop is passed through to Box
-    // Note: MUI's sx prop uses emotion for styling, so we verify the element exists
     expect(flexColumn).toBeInTheDocument();
-    expect(flexColumn).toHaveStyle({ display: "flex", flexDirection: "column" });
+    expect(flexColumn).toHaveClass("nt-flex-column");
+    expect(flexColumn.className).toMatch(/\bnt-sx-/);
+    expect(flexColumn).toHaveStyle({ backgroundColor: "rgb(255, 0, 0)" });
   });
 
   it("enables wrapping when specified", () => {

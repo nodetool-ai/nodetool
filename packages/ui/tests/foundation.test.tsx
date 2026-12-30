@@ -22,7 +22,6 @@ import {
   Popover,
   PortalContainerProvider,
   SelectField,
-  ThemeNodetool,
   ThemeRoot,
   Tooltip,
   generateLayersCss,
@@ -58,15 +57,16 @@ describe("Wave 0.5A token foundation & CSS assets", () => {
       ?.trim();
     expect(stylesFirstRule).toBe(CASCADE_LAYER_STATEMENT);
 
-    // Key tokens and coexistence aliases present inside @layer nt.tokens.
+    // Key primary --nt-* tokens present inside @layer nt.tokens with zero legacy indirection.
     expect(tokensCss).toContain("@layer nt.tokens");
     expect(tokensCss).toContain("--rounded-md: 6px;");
     expect(tokensCss).toContain("--nt-focus-ring: 2px solid var(--nt-color-primary);");
-    expect(tokensCss).toContain("--nt-color-divider: var(--palette-divider);");
+    expect(tokensCss).toContain("--nt-color-divider: rgba(255, 255, 255, 0.08);");
+    expect(tokensCss).not.toMatch(/var\(--palette-|var\(--fontSize|var\(--rounded-/);
     expect(tokensCss).toContain(".dark,");
-    expect(tokensCss).toContain(":host(.dark) {");
+    expect(tokensCss).toContain('[data-nt-scheme="dark"]');
     expect(tokensCss).toContain(".light,");
-    expect(tokensCss).toContain(":host(.light) {");
+    expect(tokensCss).toContain('[data-nt-scheme="light"]');
 
     // Opt-in .nt-canvas-theme bridge and inheriting .nt-icon rule inside @layer nt.components.
     expect(stylesCss).toContain('@import "./styles/layoutText.css";');
@@ -140,9 +140,9 @@ describe("Wave 0.5A token foundation & CSS assets", () => {
 });
 
 describe("ThemeRoot CSS layer and decoupled baseline", () => {
-  it("mounts StyledEngineProvider enableCssLayer and places canonical @layer order before Emotion styles (UI-OPUS-1)", () => {
+  it("places canonical @layer order first in <head> and sets document scheme/contrast/text-size attributes (UI-OPUS-1)", () => {
     render(
-      <ThemeRoot theme={ThemeNodetool}>
+      <ThemeRoot contrast="soft" textSize="large">
         <Dialog open title="Layered" onClose={vi.fn()}>
           Layered content
         </Dialog>
@@ -152,23 +152,22 @@ describe("ThemeRoot CSS layer and decoupled baseline", () => {
     expect(headStyles.length).toBeGreaterThan(0);
     expect(headStyles[0].getAttribute("data-nodetool-layers")).toBe("true");
     expect(headStyles[0].textContent).toBe(CASCADE_LAYER_STATEMENT);
-
-    const styleTexts = headStyles.map((el) => el.textContent ?? "").join("\n");
-    expect(styleTexts).toContain("@layer mui");
+    expect(document.documentElement.classList.contains("dark")).toBe(true);
+    expect(document.documentElement.getAttribute("data-nt-scheme")).toBe("dark");
+    expect(document.documentElement.getAttribute("data-nt-contrast")).toBe("soft");
+    expect(document.documentElement.getAttribute("data-nt-text-size")).toBe("large");
   });
 
-  it("preserves --rounded-* custom properties when injectGlobalBaseline={false}", () => {
+  it("renders cleanly when injectGlobalBaseline={false}", () => {
     render(
-      <ThemeRoot theme={ThemeNodetool} injectGlobalBaseline={false}>
+      <ThemeRoot injectGlobalBaseline={false}>
         <div data-testid="no-baseline-child">Child</div>
       </ThemeRoot>
     );
     expect(screen.getByTestId("no-baseline-child")).toBeDefined();
-    const styleTexts = Array.from(document.head.querySelectorAll("style"))
-      .map((el) => el.textContent ?? "")
-      .join("\n");
-    expect(styleTexts).toContain("--rounded-md");
-    expect(styleTexts).toContain("--rounded-dialog");
+    expect(document.head.querySelector('style[data-nodetool-layers="true"]')?.textContent).toBe(
+      CASCADE_LAYER_STATEMENT
+    );
   });
 });
 
@@ -190,7 +189,7 @@ describe("PortalContainerProvider", () => {
 
     try {
       render(
-        <ThemeRoot theme={ThemeNodetool} portalContainer={customHost}>
+        <ThemeRoot portalContainer={customHost}>
           <Dialog open title="In Host" onClose={vi.fn()}>
             <span>Dialog body</span>
           </Dialog>
@@ -271,7 +270,7 @@ describe("OverlayStackProvider", () => {
 
     try {
       render(
-        <ThemeRoot theme={ThemeNodetool}>
+        <ThemeRoot>
           <NestedOverlayHarness />
         </ThemeRoot>
       );
@@ -327,7 +326,7 @@ describe("OverlayStackProvider", () => {
   it("lets inner controls consume Escape via preventDefault/stopPropagation without closing enclosing Dialog (F1)", () => {
     const onDialogClose = vi.fn();
     render(
-      <ThemeRoot theme={ThemeNodetool}>
+      <ThemeRoot>
         <Dialog open title="Inner Escape" onClose={onDialogClose}>
           <input
             data-testid="prevent-input"
@@ -384,7 +383,7 @@ describe("OverlayStackProvider", () => {
 
     try {
       const { rerender } = render(
-        <ThemeRoot theme={ThemeNodetool}>
+        <ThemeRoot>
           <ToggleEscapeHarness disableDialogEscape={false} />
         </ThemeRoot>
       );
@@ -395,7 +394,7 @@ describe("OverlayStackProvider", () => {
       const popoverZ = before[1].zIndex;
 
       rerender(
-        <ThemeRoot theme={ThemeNodetool}>
+        <ThemeRoot>
           <ToggleEscapeHarness disableDialogEscape={true} />
         </ThemeRoot>
       );
@@ -413,7 +412,7 @@ describe("OverlayStackProvider", () => {
   it("does not let empty-title or controlled-without-onClose tooltips block Dialog Escape (F3)", () => {
     const onDialogCloseEmpty = vi.fn();
     const { unmount } = render(
-      <ThemeRoot theme={ThemeNodetool}>
+      <ThemeRoot>
         <Dialog open title="With Empty Tooltip" onClose={onDialogCloseEmpty}>
           <Tooltip open title="">
             <button type="button">Empty</button>
@@ -427,7 +426,7 @@ describe("OverlayStackProvider", () => {
 
     const onDialogCloseControlled = vi.fn();
     render(
-      <ThemeRoot theme={ThemeNodetool}>
+      <ThemeRoot>
         <Dialog open title="With Controlled Tooltip" onClose={onDialogCloseControlled}>
           <Tooltip open title="Static hint">
             <button type="button">Pinned</button>
@@ -446,7 +445,7 @@ describe("OverlayStackProvider", () => {
     document.body.appendChild(anchor);
     try {
       render(
-        <ThemeRoot theme={ThemeNodetool} portalContainer={customHost}>
+        <ThemeRoot portalContainer={customHost}>
           <Dialog open container={undefined} title="Explicit Undefined" onClose={vi.fn()}>
             <span>Dialog in host</span>
           </Dialog>
@@ -488,7 +487,7 @@ describe("UI-OPUS overlay, menu keyboard, portal ref, and performance regression
     document.body.appendChild(anchor);
     try {
       const { unmount } = render(
-        <ThemeRoot theme={ThemeNodetool}>
+        <ThemeRoot>
           <ContextMenu open anchorEl={anchor} onClose={vi.fn()}>
             <MenuItemPrimitive label="Alpha" />
             <MenuItemPrimitive label="Beta" />
@@ -510,7 +509,7 @@ describe("UI-OPUS overlay, menu keyboard, portal ref, and performance regression
       unmount();
 
       render(
-        <ThemeRoot theme={ThemeNodetool}>
+        <ThemeRoot>
           <EditorMenu open anchorEl={anchor} onClose={vi.fn()}>
             <EditorMenuItem>Cut</EditorMenuItem>
             <EditorMenuItem>Duplicate</EditorMenuItem>
@@ -572,7 +571,7 @@ describe("UI-OPUS overlay, menu keyboard, portal ref, and performance regression
 
     try {
       render(
-        <ThemeRoot theme={ThemeNodetool} portalContainer={customHost}>
+        <ThemeRoot portalContainer={customHost}>
           <DialogWithControls />
         </ThemeRoot>
       );
@@ -616,7 +615,7 @@ describe("UI-OPUS overlay, menu keyboard, portal ref, and performance regression
           }
         }}
       >
-        <ThemeRoot theme={ThemeNodetool}>
+        <ThemeRoot>
           <Dialog open title="Portal Escape" onClose={dialogClose}>
             <button type="button" data-testid="inside-dialog-btn">
               Inside
@@ -645,7 +644,7 @@ describe("UI-OPUS overlay, menu keyboard, portal ref, and performance regression
     }
 
     render(
-      <ThemeRoot theme={ThemeNodetool}>
+      <ThemeRoot>
         <DialogWithTooltip />
       </ThemeRoot>
     );
@@ -662,7 +661,7 @@ describe("UI-OPUS overlay, menu keyboard, portal ref, and performance regression
   it("ignores Escape during IME composition (UI-OPUS-6)", () => {
     const onDialogClose = vi.fn();
     render(
-      <ThemeRoot theme={ThemeNodetool}>
+      <ThemeRoot>
         <Dialog open title="IME Guard" onClose={onDialogClose}>
           <input data-testid="ime-input" />
         </Dialog>
@@ -699,7 +698,7 @@ describe("UI-OPUS overlay, menu keyboard, portal ref, and performance regression
     }
 
     const { rerender } = render(
-      <ThemeRoot theme={ThemeNodetool}>
+      <ThemeRoot>
         <ExitHarness open={true} />
       </ThemeRoot>
     );
@@ -710,7 +709,7 @@ describe("UI-OPUS overlay, menu keyboard, portal ref, and performance regression
     expect(observedStack!.getEntries()).toHaveLength(1);
 
     rerender(
-      <ThemeRoot theme={ThemeNodetool}>
+      <ThemeRoot>
         <ExitHarness open={false} />
       </ThemeRoot>
     );
@@ -743,7 +742,7 @@ describe("UI-OPUS overlay, menu keyboard, portal ref, and performance regression
     }
 
     const { rerender } = render(
-      <ThemeRoot theme={ThemeNodetool}>
+      <ThemeRoot>
         <ChurnHarness open={false} />
       </ThemeRoot>
     );
@@ -766,7 +765,7 @@ describe("UI-OPUS overlay, menu keyboard, portal ref, and performance regression
 
     closedRenderCount = 0;
     rerender(
-      <ThemeRoot theme={ThemeNodetool}>
+      <ThemeRoot>
         <ClosedTooltipObserver />
         <SiblingToggle />
       </ThemeRoot>
@@ -782,7 +781,7 @@ describe("UI-OPUS overlay, menu keyboard, portal ref, and performance regression
     document.body.appendChild(anchor);
     try {
       render(
-        <ThemeRoot theme={ThemeNodetool}>
+        <ThemeRoot>
           <Popover
             open
             anchorEl={anchor}
@@ -825,7 +824,7 @@ describe("UI-OPUS overlay, menu keyboard, portal ref, and performance regression
     }
 
     render(
-      <ThemeRoot theme={ThemeNodetool}>
+      <ThemeRoot>
         <LazyRefHost />
       </ThemeRoot>
     );
@@ -838,7 +837,7 @@ describe("UI-OPUS overlay, menu keyboard, portal ref, and performance regression
   it("unmounts a closed Tooltip from the DOM after exit completes without clobbering Popper onExited (F1)", async () => {
     function ControlledTooltip({ open }: { open: boolean }) {
       return (
-        <ThemeRoot theme={ThemeNodetool}>
+        <ThemeRoot>
           <Tooltip open={open} title="Transient tip" slotProps={{ transition: { timeout: 0 } }}>
             <button type="button">Target</button>
           </Tooltip>
@@ -877,7 +876,7 @@ describe("UI-OPUS overlay, menu keyboard, portal ref, and performance regression
 
     try {
       render(
-        <ThemeRoot theme={ThemeNodetool} portalContainer={customHost}>
+        <ThemeRoot portalContainer={customHost}>
           <TagInputDialog />
         </ThemeRoot>
       );
@@ -907,7 +906,7 @@ describe("UI-OPUS overlay, menu keyboard, portal ref, and performance regression
 
     try {
       render(
-        <ThemeRoot theme={ThemeNodetool}>
+        <ThemeRoot>
           <ContextMenu open anchorEl={anchor} onClose={vi.fn()} onKeyDown={onContextKey}>
             <MenuItemPrimitive label="Context item" />
           </ContextMenu>
@@ -946,7 +945,7 @@ describe("UI-OPUS overlay, menu keyboard, portal ref, and performance regression
           }
         }}
       >
-        <ThemeRoot theme={ThemeNodetool}>
+        <ThemeRoot>
           <Dialog
             open
             title="Top Props"
@@ -979,7 +978,7 @@ describe("UI-OPUS overlay, menu keyboard, portal ref, and performance regression
   it("retains Tooltip managed zIndex across re-renders during exit transition (UI-OPUS2-3)", () => {
     function ExitingTooltipHarness({ open, label }: { open: boolean; label: string }) {
       return (
-        <ThemeRoot theme={ThemeNodetool}>
+        <ThemeRoot>
           <Tooltip
             open={open}
             title={label}

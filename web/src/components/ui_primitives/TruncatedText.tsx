@@ -1,2 +1,2 @@
-export { TruncatedText } from "@nodetool-ai/ui";
-export type { TruncatedTextProps } from "@nodetool-ai/ui";
+export { TruncatedText } from "@nodetool-ai/ui-mui-compat";
+export type { TruncatedTextProps } from "@nodetool-ai/ui-mui-compat";

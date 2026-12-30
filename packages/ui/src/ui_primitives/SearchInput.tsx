@@ -1,15 +1,5 @@
 import React, { useCallback, useRef, useState, memo, forwardRef } from "react";
 import { useTranslation } from "react-i18next";
-import type { SxProps, Theme } from "@mui/material/styles";
-import {
-  IconButton as MuiIconButton,
-  InputAdornment as MuiInputAdornment,
-  TextField as MuiTextField
-} from "@mui/material";
-import { useTheme } from "@mui/material/styles";
-import { Box, hasEmotionClassName } from "./Box.js";
-import { CONTROL, MOTION, sxEntries } from "./tokens.js";
-import { SPACING, getSpacingPx } from "./spacing.js";
 import { useFieldDensity } from "./fieldDensity.js";
 import { Tooltip } from "./Tooltip.js";
 import { LoadingSpinner } from "./LoadingSpinner.js";
@@ -48,6 +38,8 @@ export interface SearchInputProps {
   onClear?: () => void;
   /** Additional className */
   className?: string;
+  /** Inline style overrides for the root element */
+  style?: React.CSSProperties;
   /** Full width */
   fullWidth?: boolean;
   /** Tooltip for clear button. A string also names the button for assistive
@@ -75,168 +67,6 @@ export interface SearchInputProps {
   clearTestId?: string;
   /** Tooltip placement */
   tooltipPlacement?: "top" | "bottom" | "left" | "right";
-  /** Additional sx applied to the underlying TextField root. */
-  sx?: SxProps<Theme>;
-}
-
-interface SearchInputMuiFallbackProps {
-  localValue: string;
-  handleChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
-  handleKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => void;
-  handleClear: () => void;
-  setInputRef: (node: HTMLInputElement | null) => void;
-  placeholderText: string;
-  ariaLabel: string;
-  clearLabel: string;
-  clearTooltipText: ReactNode;
-  tooltipPlacement: "top" | "bottom" | "left" | "right";
-  size: "small" | "medium";
-  dense: boolean;
-  disabled: boolean;
-  autoFocus: boolean;
-  fullWidth: boolean;
-  showClear: boolean;
-  loading: boolean;
-  startAdornment?: ReactNode;
-  endHint?: ReactNode;
-  clearTestId?: string;
-  inputProps?: SearchInputProps["inputProps"];
-  className?: string;
-  sx?: SxProps<Theme>;
-}
-
-function SearchInputMuiFallback({
-  localValue,
-  handleChange,
-  handleKeyDown,
-  handleClear,
-  setInputRef,
-  placeholderText,
-  ariaLabel,
-  clearLabel,
-  clearTooltipText,
-  tooltipPlacement,
-  size,
-  dense,
-  disabled,
-  autoFocus,
-  fullWidth,
-  showClear,
-  loading,
-  startAdornment,
-  endHint,
-  clearTestId,
-  inputProps,
-  className,
-  sx
-}: SearchInputMuiFallbackProps) {
-  const theme = useTheme();
-  return (
-    <Box
-      className={cn("search-input-wrapper nodrag", className)}
-      sx={{
-        "& .search-input .MuiInputBase-root": {
-          borderRadius: CONTROL.radius,
-          backgroundColor: theme.vars.palette.Paper.overlay,
-          transition: MOTION.all,
-          minHeight: `${CONTROL.height.lg}px`,
-          "&.MuiInputBase-sizeSmall": {
-            minHeight: `${CONTROL.height.sm}px`
-          },
-          "&:hover": {
-            backgroundColor: theme.vars.palette.action.selected
-          },
-          "&.Mui-focused": {
-            backgroundColor: theme.vars.palette.action.selected,
-            boxShadow: `0 0 0 2px color-mix(in srgb, ${theme.vars.palette.primary.main} 25%, transparent)`
-          }
-        },
-        "& .search-input .MuiOutlinedInput-input": {
-          paddingTop: 0,
-          paddingBottom: 0
-        },
-        "& .search-input .MuiInputBase-input": {
-          fontSize: dense ? "var(--fontSizeSmall)" : "var(--fontSizeNormal)"
-        },
-        "& .search-input .MuiInputBase-input::placeholder": {
-          opacity: 0.6
-        },
-        "& .search-input .MuiOutlinedInput-notchedOutline": {
-          borderColor: theme.vars.palette.divider,
-          transition: MOTION.border
-        },
-        "& .search-input:hover .MuiOutlinedInput-notchedOutline": {
-          borderColor: theme.vars.palette.text.disabled
-        },
-        "& .search-input .Mui-focused .MuiOutlinedInput-notchedOutline": {
-          borderColor: theme.vars.palette.primary.main
-        },
-        "& .search-icon": {
-          color: theme.vars.palette.text.disabled
-        },
-        "& .clear-button": {
-          padding: getSpacingPx(SPACING.xs),
-          color: theme.vars.palette.text.disabled,
-          transition: `color ${MOTION.normal}`,
-          "&:hover": {
-            color: theme.vars.palette.text.primary,
-            backgroundColor: "transparent"
-          }
-        }
-      }}
-    >
-      <MuiTextField
-        className="search-input"
-        value={localValue}
-        onChange={handleChange}
-        onKeyDown={handleKeyDown}
-        placeholder={placeholderText}
-        size={size}
-        disabled={disabled}
-        autoFocus={autoFocus}
-        fullWidth={fullWidth}
-        sx={sx ? [...sxEntries(sx)] : undefined}
-        inputRef={setInputRef}
-        slotProps={{
-          htmlInput: { "aria-label": ariaLabel, ...inputProps },
-          input: {
-            startAdornment: (
-              <MuiInputAdornment position="start">
-                {startAdornment ?? (
-                  <SearchIcon className="search-icon" size="sm" />
-                )}
-              </MuiInputAdornment>
-            ),
-            endAdornment: loading ? (
-              <MuiInputAdornment position="end">
-                <LoadingSpinner size="small" />
-              </MuiInputAdornment>
-            ) : showClear && localValue ? (
-              <MuiInputAdornment position="end">
-                <Tooltip
-                  title={clearTooltipText}
-                  enterDelay={TOOLTIP_ENTER_DELAY}
-                  placement={tooltipPlacement}
-                >
-                  <MuiIconButton
-                    className="clear-button"
-                    aria-label={clearLabel}
-                    data-testid={clearTestId}
-                    onClick={handleClear}
-                    size="small"
-                  >
-                    <ClearIcon size="sm" />
-                  </MuiIconButton>
-                </Tooltip>
-              </MuiInputAdornment>
-            ) : endHint ? (
-              <MuiInputAdornment position="end">{endHint}</MuiInputAdornment>
-            ) : null
-          }
-        }}
-      />
-    </Box>
-  );
 }
 
 export const SearchInput = memo(
@@ -256,6 +86,7 @@ export const SearchInput = memo(
         onSubmit,
         onClear,
         className,
+        style,
         fullWidth = false,
         clearTooltip,
         tooltipPlacement = "top",
@@ -265,8 +96,7 @@ export const SearchInput = memo(
         escapeClears = true,
         inputProps,
         endHint,
-        clearTestId,
-        sx
+        clearTestId
       },
       ref
     ) => {
@@ -365,36 +195,6 @@ export const SearchInput = memo(
       const effectiveAriaLabel = ariaLabel ?? placeholderText;
       const shouldAutoFocus = autoFocus && autoFocusEnabled;
 
-      if (sx !== undefined || hasEmotionClassName(className)) {
-        return (
-          <SearchInputMuiFallback
-            localValue={localValue}
-            handleChange={handleChange}
-            handleKeyDown={handleKeyDown}
-            handleClear={handleClear}
-            setInputRef={setInputRef}
-            placeholderText={placeholderText}
-            ariaLabel={effectiveAriaLabel}
-            clearLabel={clearLabel}
-            clearTooltipText={clearTooltipText}
-            tooltipPlacement={tooltipPlacement}
-            size={size}
-            dense={dense}
-            disabled={disabled}
-            autoFocus={shouldAutoFocus}
-            fullWidth={fullWidth}
-            showClear={showClear}
-            loading={loading}
-            startAdornment={startAdornment}
-            endHint={endHint}
-            clearTestId={clearTestId}
-            inputProps={inputProps}
-            className={className}
-            sx={sx}
-          />
-        );
-      }
-
       const {
         className: inputClassName,
         onChange: _ignoredInputOnChange,
@@ -411,6 +211,7 @@ export const SearchInput = memo(
             fullWidth && "nt-search-input-wrapper--full-width",
             className
           )}
+          style={style}
         >
           <div
             data-nt-part="field"

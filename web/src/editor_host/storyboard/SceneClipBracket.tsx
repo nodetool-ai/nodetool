@@ -127,29 +127,28 @@ const handleSx = {
   }
 } as const;
 
-// Quiet until hovered, focused or filled. The doubled `&` outranks the input
-// theme's own background and placeholder rules.
+// Quiet until hovered, focused or filled.
 const transitionSx = {
-  "&& .MuiInputBase-root": { bgcolor: "transparent" },
-  "&& .MuiOutlinedInput-notchedOutline": { borderColor: "transparent" },
-  "&& input": {
+  '& [data-nt-part="field"]': { bgcolor: "transparent" },
+  '& [data-nt-part="field"]::after': { borderColor: "transparent" },
+  "& input": {
     typography: "caption",
     textAlign: "right",
     textOverflow: "ellipsis"
   },
-  "&& input::placeholder": {
+  "& input::placeholder": {
     opacity: 0,
     transition: MOTION.opacity,
     ...reducedMotion({ transition: MOTION.none })
   },
-  "&&:hover input::placeholder, && .Mui-focused input::placeholder": {
+  "&:hover input::placeholder, &:focus-within input::placeholder": {
     opacity: 0.6
   },
-  "&&:hover .MuiOutlinedInput-notchedOutline": { borderColor: "divider" },
-  "&& .Mui-focused .MuiOutlinedInput-notchedOutline": {
+  '& [data-nt-part="field"]:hover::after': { borderColor: "divider" },
+  '& [data-nt-part="field"]:focus-within::after': {
     borderColor: "primary.main"
   },
-  "@media (pointer: coarse)": { "&& input::placeholder": { opacity: 0.6 } }
+  "@media (pointer: coarse)": { "& input::placeholder": { opacity: 0.6 } }
 } as const;
 
 const Transition = ({
@@ -187,6 +186,7 @@ const Transition = ({
           setDraft(null);
         }
       }}
+      appearance="quiet"
       sx={transitionSx}
     />
   );

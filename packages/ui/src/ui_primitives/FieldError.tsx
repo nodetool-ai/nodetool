@@ -8,10 +8,8 @@
  * A failed load or operation is not a field error. Use `ErrorBanner` for that.
  */
 
-import React, { memo } from "react";
-import { Typography } from "@mui/material";
-import type { SxProps, Theme } from "@mui/material/styles";
-import { hasEmotionClassName, joinClassNames } from "./Box.js";
+import React, { memo, type CSSProperties } from "react";
+import { joinClassNames } from "./Box.js";
 
 export interface FieldErrorProps {
   children: React.ReactNode;
@@ -19,7 +17,7 @@ export interface FieldErrorProps {
   alert?: boolean;
   id?: string;
   className?: string;
-  sx?: SxProps<Theme>;
+  style?: CSSProperties;
 }
 
 export const FieldError = memo(function FieldError({
@@ -27,34 +25,14 @@ export const FieldError = memo(function FieldError({
   alert = false,
   id,
   className,
-  sx
+  style
 }: FieldErrorProps) {
-  if (sx !== undefined || hasEmotionClassName(className)) {
-    return (
-      <Typography
-        id={id}
-        variant="body2"
-        role={alert ? "alert" : undefined}
-        className={className}
-        sx={[
-          (theme) => ({
-            fontSize: theme.fontSizeSmaller,
-            color: theme.vars.palette.error.main,
-            lineHeight: 1.4
-          }),
-          ...(Array.isArray(sx) ? sx : [sx])
-        ]}
-      >
-        {children}
-      </Typography>
-    );
-  }
-
   return (
     <p
       id={id}
       role={alert ? "alert" : undefined}
       className={joinClassNames("nt-field-error", className)}
+      style={style}
     >
       {children}
     </p>

@@ -3,9 +3,7 @@
  *
  * A button for running and stopping workflows.
  * Provides consistent styling for workflow execution controls. Renders a
- * semantic `<button>` styled via `@layer nt.components` on the fast path and
- * falls back to MUI `Button` / `Fab` when `sx` or an Emotion `css-*`
- * className is passed.
+ * semantic `<button>` styled via `@layer nt.components`.
  *
  * @example
  * <RunWorkflowButton
@@ -15,20 +13,16 @@
  * />
  */
 
-import { forwardRef, memo, useCallback, useMemo } from "react";
+import React, { forwardRef, memo, useCallback } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, ButtonProps, Fab, FabProps } from "@mui/material";
 import { Tooltip } from "./Tooltip.js";
 import { LoadingSpinner } from "./LoadingSpinner.js";
 import { PlayArrowIcon, StopIcon } from "../icons.js";
-import { useTheme } from "@mui/material/styles";
 import {
   TOOLTIP_ENTER_DELAY,
   TOOLTIP_ENTER_NEXT_DELAY
 } from "../tooltipDelays.js";
 import { editorClassNames, cn } from "../editor_ui/editorUtils.js";
-import { MOTION, SHADOW } from "./tokens.js";
-import { hasEmotionClassName } from "./Box.js";
 
 export interface RunWorkflowButtonProps {
   /**
@@ -105,119 +99,63 @@ export interface RunWorkflowButtonProps {
    */
   className?: string;
   /**
-   * Additional sx props
+   * Inline style overrides
    */
-  sx?: ButtonProps["sx"] | FabProps["sx"];
+  style?: React.CSSProperties;
 }
 
-const RunWorkflowButtonMuiFallback = forwardRef<
-  HTMLButtonElement,
-  RunWorkflowButtonProps
->(
-  (
-    {
-      isRunning,
-      onRun,
-      onStop,
-      disabled = false,
-      isLoading = false,
-      variant = "button",
-      size = "medium",
-      showLabel = false,
-      runLabel,
-      stopLabel,
-      tooltipPlacement = "top",
-      nodrag = true,
-      className,
-      sx
-    },
-    ref
-  ) => {
-    const theme = useTheme();
-    const { t } = useTranslation();
-    const resolvedRunLabel = runLabel ?? t("i18n-next95.runWorkflowButton.runLabel");
-    const resolvedStopLabel = stopLabel ?? t("i18n-next95.runWorkflowButton.stopLabel");
+/**
+ * Button for running and stopping workflows with state-aware styling.
+ */
+export const RunWorkflowButton = memo(
+  forwardRef<HTMLButtonElement, RunWorkflowButtonProps>(
+    (
+      {
+        isRunning,
+        onRun,
+        onStop,
+        disabled = false,
+        isLoading = false,
+        variant = "button",
+        size = "medium",
+        showLabel = false,
+        runLabel,
+        stopLabel,
+        tooltipPlacement = "top",
+        nodrag = true,
+        className,
+        style
+      },
+      ref
+    ) => {
+      const { t } = useTranslation();
 
-    const handleClick = useCallback(() => {
-      if (isRunning) {
-        onStop();
-      } else {
-        onRun();
-      }
-    }, [isRunning, onRun, onStop]);
-
-    const tooltip = isRunning ? resolvedStopLabel : resolvedRunLabel;
-    const iconSize = size === "small" ? "sm" : size === "large" ? "lg" : "md";
-    const icon = isRunning ? <StopIcon size={iconSize} /> : <PlayArrowIcon size={iconSize} />;
-
-    const sizeStyles = useMemo(() => {
-      switch (size) {
-        case "small":
-          return variant === "fab"
-            ? { width: 36, height: 36 }
-            : { height: 28, minWidth: showLabel ? 80 : 28 };
-        case "large":
-          return variant === "fab"
-            ? { width: 56, height: 56 }
-            : { height: 44, minWidth: showLabel ? 120 : 44 };
-        default:
-          return variant === "fab"
-            ? { width: 48, height: 48 }
-            : { height: 36, minWidth: showLabel ? 100 : 36 };
-      }
-    }, [size, variant, showLabel]);
-
-    const colorStyles = useMemo(() => {
-      if (isRunning) {
-        return {
-          backgroundColor: theme.vars.palette.error.main,
-          color: theme.vars.palette.grey[0],
-          "&:hover": {
-            backgroundColor: theme.vars.palette.error.dark
-          }
-        };
-      }
-      return {
-        backgroundColor: theme.vars.palette.primary.main,
-        color: theme.vars.palette.grey[0],
-        "&:hover": {
-          backgroundColor: theme.vars.palette.primary.dark
+      const handleClick = useCallback(() => {
+        if (isRunning) {
+          onStop();
+        } else {
+          onRun();
         }
-      };
-    }, [isRunning, theme]);
+      }, [isRunning, onRun, onStop]);
 
-    const content = isLoading ? (
-      <LoadingSpinner inline size={size === "small" ? 16 : 20} color="inherit" />
-    ) : (
-      <>
-        {icon}
-        {showLabel && (
-          <span className="nt-run-workflow-btn-label">{tooltip}</span>
-        )}
-      </>
-    );
+      const resolvedRunLabel = runLabel ?? t("i18n-next95.runWorkflowButton.runLabel");
+      const resolvedStopLabel = stopLabel ?? t("i18n-next95.runWorkflowButton.stopLabel");
+      const tooltip = isRunning ? resolvedStopLabel : resolvedRunLabel;
+      const iconSize = size === "small" ? "sm" : size === "large" ? "lg" : "md";
+      const icon = isRunning ? <StopIcon size={iconSize} /> : <PlayArrowIcon size={iconSize} />;
+      const isDisabled = disabled || isLoading;
 
-    const sharedProps = {
-      ref,
-      className: cn(
-        "run-workflow-button",
-        nodrag && editorClassNames.nodrag,
-        isRunning && "running",
-        className
-      ),
-      onClick: handleClick,
-      disabled: disabled || isLoading,
-      "aria-label": tooltip
-    };
+      const content = isLoading ? (
+        <LoadingSpinner inline size={size === "small" ? 16 : 20} color="inherit" />
+      ) : (
+        <>
+          {icon}
+          {showLabel && (
+            <span className="nt-run-workflow-btn-label">{tooltip}</span>
+          )}
+        </>
+      );
 
-    const sharedSx = {
-      ...sizeStyles,
-      ...colorStyles,
-      transition: MOTION.all,
-      ...sx
-    };
-
-    if (variant === "fab") {
       return (
         <Tooltip
           title={tooltip}
@@ -226,133 +164,33 @@ const RunWorkflowButtonMuiFallback = forwardRef<
           placement={tooltipPlacement}
         >
           <span className="nt-action-icon-btn-wrap">
-            <Fab
-              {...sharedProps}
-              sx={{
-                ...sharedSx,
-                boxShadow: SHADOW(theme).md
-              }}
+            <button
+              ref={ref}
+              type="button"
+              className={cn(
+                "nt-run-workflow-btn",
+                `nt-run-workflow-btn--${variant}`,
+                `nt-run-workflow-btn--size-${size}`,
+                showLabel && "nt-run-workflow-btn--labeled",
+                isRunning && "nt-run-workflow-btn--running",
+                "run-workflow-button",
+                nodrag && editorClassNames.nodrag,
+                isRunning && "running",
+                className
+              )}
+              style={style}
+              onClick={handleClick}
+              disabled={isDisabled}
+              aria-busy={isLoading || undefined}
+              aria-label={tooltip}
             >
               {content}
-            </Fab>
+            </button>
           </span>
         </Tooltip>
       );
     }
-
-    return (
-      <Tooltip
-        title={tooltip}
-        enterDelay={TOOLTIP_ENTER_DELAY}
-        enterNextDelay={TOOLTIP_ENTER_NEXT_DELAY}
-        placement={tooltipPlacement}
-      >
-        <span className="nt-action-icon-btn-wrap">
-          <Button
-            {...sharedProps}
-            variant="contained"
-            sx={{
-              ...sharedSx,
-              textTransform: "none"
-            }}
-          >
-            {content}
-          </Button>
-        </span>
-      </Tooltip>
-    );
-  }
-);
-
-RunWorkflowButtonMuiFallback.displayName = "RunWorkflowButtonMuiFallback";
-
-/**
- * Button for running and stopping workflows with state-aware styling.
- */
-export const RunWorkflowButton = memo(
-  forwardRef<HTMLButtonElement, RunWorkflowButtonProps>((props, ref) => {
-    const {
-      isRunning,
-      onRun,
-      onStop,
-      disabled = false,
-      isLoading = false,
-      variant = "button",
-      size = "medium",
-      showLabel = false,
-      runLabel,
-      stopLabel,
-      tooltipPlacement = "top",
-      nodrag = true,
-      className,
-      sx
-    } = props;
-
-    const { t } = useTranslation();
-
-    const handleClick = useCallback(() => {
-      if (isRunning) {
-        onStop();
-      } else {
-        onRun();
-      }
-    }, [isRunning, onRun, onStop]);
-
-    if (sx !== undefined || hasEmotionClassName(className)) {
-      return <RunWorkflowButtonMuiFallback ref={ref} {...props} />;
-    }
-
-    const resolvedRunLabel = runLabel ?? t("i18n-next95.runWorkflowButton.runLabel");
-    const resolvedStopLabel = stopLabel ?? t("i18n-next95.runWorkflowButton.stopLabel");
-    const tooltip = isRunning ? resolvedStopLabel : resolvedRunLabel;
-    const iconSize = size === "small" ? "sm" : size === "large" ? "lg" : "md";
-    const icon = isRunning ? <StopIcon size={iconSize} /> : <PlayArrowIcon size={iconSize} />;
-    const isDisabled = disabled || isLoading;
-
-    const content = isLoading ? (
-      <LoadingSpinner inline size={size === "small" ? 16 : 20} color="inherit" />
-    ) : (
-      <>
-        {icon}
-        {showLabel && (
-          <span className="nt-run-workflow-btn-label">{tooltip}</span>
-        )}
-      </>
-    );
-
-    return (
-      <Tooltip
-        title={tooltip}
-        enterDelay={TOOLTIP_ENTER_DELAY}
-        enterNextDelay={TOOLTIP_ENTER_NEXT_DELAY}
-        placement={tooltipPlacement}
-      >
-        <span className="nt-action-icon-btn-wrap">
-          <button
-            ref={ref}
-            type="button"
-            className={cn(
-              "nt-run-workflow-btn",
-              `nt-run-workflow-btn--${variant}`,
-              `nt-run-workflow-btn--size-${size}`,
-              showLabel && "nt-run-workflow-btn--labeled",
-              isRunning && "nt-run-workflow-btn--running",
-              "run-workflow-button",
-              nodrag && editorClassNames.nodrag,
-              isRunning && "running",
-              className
-            )}
-            onClick={handleClick}
-            disabled={isDisabled}
-            aria-busy={isLoading || undefined}
-            aria-label={tooltip}
-          >
-            {content}
-          </button>
-        </span>
-      </Tooltip>
-    );
-  })
+  )
 );
 
 RunWorkflowButton.displayName = "RunWorkflowButton";

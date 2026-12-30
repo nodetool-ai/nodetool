@@ -254,7 +254,7 @@ const BlenderRenderPanel = ({
               exclusive
               fullWidth
               value={settings.engine}
-              onChange={(_e, value) => value && update({ engine: value })}
+              onChange={(_e, value: BlenderRenderSettings["engine"] | null) => value && update({ engine: value })}
             >
               {BLENDER_ENGINES.map((engine) => (
                 <ToggleOption key={engine} value={engine} size="small">
@@ -318,7 +318,7 @@ const BlenderRenderPanel = ({
             exclusive
             fullWidth
             value={settings.camera}
-            onChange={(_e, value) => value && update({ camera: value })}
+            onChange={(_e, value: BlenderCameraMode | null) => value && update({ camera: value })}
           >
             {BLENDER_CAMERA_MODES.map((mode) => (
               <ToggleOption key={mode} value={mode} size="small">

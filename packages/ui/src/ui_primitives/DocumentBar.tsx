@@ -20,32 +20,17 @@
  * surface renders the bar itself, so it sits inside the tab's `inert`
  * boundary when the tab is in the background. Editing tools stay in rows
  * inside the surface. See docs/workspace-document-bar-design.md.
- *
- * @example
- * <DocumentBar
- *   title={name}
- *   onRename={rename}
- *   status={<SaveStatus state="saved" />}
- *   history={<UndoRedoButtons ... />}
- *   mode={<ModeSwitch ... />}
- *   actions={<EditorButton variant="contained">Export</EditorButton>}
- * />
  */
 
 import React, { memo, useState } from "react";
 import { useTranslation } from "react-i18next";
 
-import { Box } from "./Box.js";
+import { joinClassNames } from "./Box.js";
 import { InlineEditableText } from "./InlineEditableText.js";
 import { Toolbar, ToolbarDivider, ToolbarGroup } from "./Toolbar.js";
-import { SPACING } from "./spacing.js";
-import { TYPOGRAPHY } from "./tokens.js";
 
 /** Bar height, px: the `normal` toolbar density. */
 export const DOCUMENT_BAR_HEIGHT = 40;
-
-/** Below this bar width the title gets a row of its own. */
-const WRAPPING_BAR_WIDTH = 480;
 
 export interface DocumentBarProps {
   /** The document name. */
@@ -101,51 +86,16 @@ const DocumentBarInternal: React.FC<DocumentBarProps> = ({
 
   return (
     <Toolbar
-      className={`document-bar${className ? ` ${className}` : ""}`}
+      className={joinClassNames("nt-document-bar document-bar", className)}
       role="toolbar"
       aria-label={t("i18n-next103.documentBar.label", { title })}
-      sx={{
-        flexShrink: 0,
-        gap: SPACING.md,
-        // A narrow bar (a phone, a split pane) moves whole slots onto a
-        // second row instead of squeezing them until they overlap.
-        flexWrap: "wrap",
-        rowGap: SPACING.xs,
-        py: SPACING.xs,
-        containerType: "inline-size",
-        // A button label never breaks over two lines inside the row.
-        "& .MuiButton-root": { whiteSpace: "nowrap" },
-        // On a phone the title takes the first row and the slots follow on
-        // the next, so a long title never squeezes them. Without a title the
-        // save status stays inline: alone on a row it was a stray dot. A rule
-        // would hang at the end or the start of a wrapped row; the gap alone
-        // separates the groups there.
-        [`@container (max-width: ${WRAPPING_BAR_WIDTH}px)`]: {
-          columnGap: SPACING.sm,
-          "& > .document-bar-identity.document-bar-identity--titled": { flexBasis: "100%" },
-          "& > .document-bar-divider": { display: "none" },
-          // An action set wider than the screen (the script editor's at
-          // 360px) wraps inside its group rather than pushing its last
-          // button, often the overflow menu, past the edge.
-          "& > .document-bar-actions": {
-            flexWrap: "wrap",
-            justifyContent: "flex-end",
-            minWidth: 0,
-            flexShrink: 1
-          }
-        }
-      }}
     >
       {hasIdentity && (
-        <Box
-          className={`document-bar-identity${showTitle ? " document-bar-identity--titled" : ""}`}
-          sx={{
-            display: "flex",
-            alignItems: "center",
-            gap: SPACING.md,
-            minWidth: 0,
-            flex: "0 1 auto"
-          }}
+        <div
+          className={joinClassNames(
+            "nt-document-bar__identity document-bar-identity",
+            showTitle && "document-bar-identity--titled"
+          )}
         >
           {showTitle && (
             <InlineEditableText
@@ -157,35 +107,23 @@ const DocumentBarInternal: React.FC<DocumentBarProps> = ({
               title={
                 onRename ? t("i18n-next103.documentBar.renameHint") : undefined
               }
-              displayClassName="document-bar-title"
-              displaySx={{
-                ...TYPOGRAPHY.sans.body,
-                fontWeight: 500,
-                color: "text.primary",
-                minWidth: 0,
-                overflow: "hidden",
-                textOverflow: "ellipsis",
-                whiteSpace: "nowrap"
-              }}
-              sx={{ ...TYPOGRAPHY.sans.body, fontWeight: 500, width: "100%" }}
+              displayClassName="nt-document-bar__title document-bar-title"
+              className="nt-document-bar__title-input"
             />
           )}
-          {status && <Box className="document-bar-status">{status}</Box>}
-        </Box>
+          {status && <div className="document-bar-status">{status}</div>}
+        </div>
       )}
       {tools.map((slot, index) => (
         <React.Fragment key={index}>
           {(hasIdentity || index > 0) && (
             <ToolbarDivider className="document-bar-divider" />
           )}
-          <ToolbarGroup sx={{ flexShrink: 0 }}>{slot}</ToolbarGroup>
+          <ToolbarGroup className="nt-document-bar__group">{slot}</ToolbarGroup>
         </React.Fragment>
       ))}
       {actions && (
-        <ToolbarGroup
-          className="document-bar-actions"
-          sx={{ gap: SPACING.sm, flexShrink: 0, ml: "auto" }}
-        >
+        <ToolbarGroup className="nt-document-bar__actions document-bar-actions">
           {actions}
         </ToolbarGroup>
       )}

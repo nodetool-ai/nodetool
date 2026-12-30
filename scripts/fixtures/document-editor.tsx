@@ -2,7 +2,6 @@ import { createRoot } from "react-dom/client";
 import { DocumentEditor } from "@nodetool-ai/document-editor";
 import { createMemoryHost } from "@nodetool-ai/editor-host-memory";
 import { ThemeRoot } from "@nodetool-ai/ui";
-import { ThemeNodetool } from "@nodetool-ai/ui/themes";
 
 const id = "0123456789abcdef0123456789abcdef";
 const mediaId = "abcdef0123456789abcdef0123456789";
@@ -61,7 +60,7 @@ async function click(label: string): Promise<void> {
 
 try {
   root.render(
-    <ThemeRoot theme={ThemeNodetool}>
+    <ThemeRoot>
       <DocumentEditor host={host} documentId={id} name="notes.md" />
     </ThemeRoot>
   );

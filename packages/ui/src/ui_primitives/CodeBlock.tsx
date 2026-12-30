@@ -11,12 +11,9 @@
  * <CodeBlock language="js" copyable tone="error">{stack}</CodeBlock>
  */
 
-import { forwardRef, memo } from "react";
-import { Box as MuiBox } from "@mui/material";
-import type { SxProps, Theme } from "@mui/material/styles";
-import { type CssVarStyle, hasEmotionClassName, joinClassNames } from "./Box.js";
+import { forwardRef, memo, type CSSProperties } from "react";
+import { type CssVarStyle, joinClassNames } from "./Box.js";
 import { CopyButton } from "./CopyButton.js";
-import { BORDER_RADIUS } from "./tokens.js";
 
 export interface CodeBlockProps {
   /** The text to show, verbatim. */
@@ -32,7 +29,7 @@ export interface CodeBlockProps {
   /** Wrap long lines (default). Off keeps lines intact and scrolls sideways. */
   wrap?: boolean;
   className?: string;
-  sx?: SxProps<Theme>;
+  style?: CSSProperties;
 }
 
 const CodeBlockInternal = forwardRef<HTMLDivElement, CodeBlockProps>(
@@ -45,7 +42,7 @@ const CodeBlockInternal = forwardRef<HTMLDivElement, CodeBlockProps>(
       maxHeight = "20rem",
       wrap = true,
       className,
-      sx
+      style
     },
     ref
   ) {
@@ -53,8 +50,8 @@ const CodeBlockInternal = forwardRef<HTMLDivElement, CodeBlockProps>(
     const preStyle: CssVarStyle | undefined =
       maxHeight !== "20rem" ? { "--nt-code-block-max-height": maxHeight } : undefined;
 
-    const inner = (
-      <>
+    return (
+      <div ref={ref} className={joinClassNames("nt-code-block", className)} style={style}>
         {hasHeader && (
           <div className="nt-code-block__header">
             <span>{language ?? ""}</span>
@@ -71,34 +68,6 @@ const CodeBlockInternal = forwardRef<HTMLDivElement, CodeBlockProps>(
         >
           {children}
         </pre>
-      </>
-    );
-
-    if (sx !== undefined || hasEmotionClassName(className)) {
-      return (
-        <MuiBox
-          ref={ref}
-          className={className}
-          sx={[
-            (theme) => ({
-              minWidth: 0,
-              maxWidth: "100%",
-              border: `1px solid ${theme.vars.palette.divider}`,
-              borderRadius: BORDER_RADIUS.sm,
-              backgroundColor: theme.vars.palette.background.default,
-              overflow: "hidden"
-            }),
-            ...(Array.isArray(sx) ? sx : [sx])
-          ]}
-        >
-          {inner}
-        </MuiBox>
-      );
-    }
-
-    return (
-      <div ref={ref} className={joinClassNames("nt-code-block", className)}>
-        {inner}
       </div>
     );
   }

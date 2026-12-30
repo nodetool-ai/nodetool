@@ -2,7 +2,7 @@ import { useRef, type UIEvent } from "react";
 import { TextInput, type TextInputProps } from "./TextInput.js";
 import { cn } from "../editor_ui/editorUtils.js";
 
-interface TemplateTextAreaProps
+export interface TemplateTextAreaProps
   extends Omit<TextInputProps, "value" | "slotProps"> {
   value: string;
   slotProps?: Pick<NonNullable<TextInputProps["slotProps"]>, "formHelperText">;
@@ -13,7 +13,6 @@ export const TemplateTextArea = ({
   value,
   slotProps,
   className,
-  sx,
   ...props
 }: TemplateTextAreaProps) => {
   const highlightsRef = useRef<HTMLDivElement>(null);
@@ -50,7 +49,6 @@ export const TemplateTextArea = ({
         },
         htmlInput: { onScroll: syncScroll }
       }}
-      sx={sx}
     />
   );
 };

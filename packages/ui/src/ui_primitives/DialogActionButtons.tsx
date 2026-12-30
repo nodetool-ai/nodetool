@@ -4,59 +4,54 @@
  * A standardized component for dialog confirm/cancel button pairs.
  * Provides consistent styling and behavior for dialog actions. Renders
  * semantic `<div class="nt-dialog-actions">` + `<button>` elements styled via
- * `@layer nt.components` on the fast path, falling back to MUI `Button` only
- * for buttons that pass `sx`, an Emotion `css-*` className, or MUI `classes`.
- *
- * @example
- * <DialogActionButtons
- *   onConfirm={handleSave}
- *   onCancel={handleClose}
- *   confirmText="Save"
- *   cancelText="Cancel"
- * />
+ * `@layer nt.components`.
  */
 
-import React, { forwardRef, useCallback, memo } from "react";
+import React, { forwardRef, useCallback, memo, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
-import { Button, ButtonProps } from "@mui/material";
 import { ButtonSpinner } from "./ButtonSpinner.js";
-import { MOTION } from "./tokens.js";
 import { cn } from "../editor_ui/editorUtils.js";
-import { hasEmotionClassName } from "./Box.js";
+
+export type DialogActionButtonColor =
+  | "inherit"
+  | "primary"
+  | "secondary"
+  | "success"
+  | "error"
+  | "info"
+  | "warning";
+
+export type DialogActionButtonVariant = "text" | "outlined" | "contained";
+
+export interface DialogActionButtonProps
+  extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "color"> {
+  color?: DialogActionButtonColor;
+  variant?: DialogActionButtonVariant;
+  size?: "small" | "medium" | "large";
+  startIcon?: React.ReactNode;
+  endIcon?: React.ReactNode;
+  href?: string;
+  fullWidth?: boolean;
+  disableElevation?: boolean;
+  disableRipple?: boolean;
+  disableFocusRipple?: boolean;
+  disableTouchRipple?: boolean;
+}
 
 export interface DialogActionButtonsProps {
-  /**
-   * Callback when confirm button is clicked
-   */
+  /** Callback when confirm button is clicked */
   onConfirm: () => void;
-  /**
-   * Callback when cancel button is clicked
-   */
+  /** Callback when cancel button is clicked */
   onCancel: () => void;
-  /**
-   * Text for the confirm button
-   * @default "Confirm"
-   */
+  /** Text for the confirm button @default "Confirm" */
   confirmText?: string;
-  /**
-   * Text for the cancel button
-   * @default "Cancel"
-   */
+  /** Text for the cancel button @default "Cancel" */
   cancelText?: string;
-  /**
-   * Whether the confirm action is loading
-   * @default false
-   */
+  /** Whether the confirm action is loading @default false */
   isLoading?: boolean;
-  /**
-   * Whether the confirm button is disabled
-   * @default false
-   */
+  /** Whether the confirm button is disabled @default false */
   confirmDisabled?: boolean;
-  /**
-   * Whether the cancel button is disabled
-   * @default false
-   */
+  /** Whether the cancel button is disabled @default false */
   cancelDisabled?: boolean;
   /**
    * Keeps Cancel live while the confirm action loads, for an action that
@@ -64,36 +59,29 @@ export interface DialogActionButtonsProps {
    * @default false
    */
   cancelableWhileLoading?: boolean;
-  /**
-   * Variant for destructive actions (delete, remove)
-   * @default false
-   */
+  /** Variant for destructive actions (delete, remove) @default false */
   destructive?: boolean;
-  /**
-   * Additional class name for the container
-   */
+  /** Additional class name for the container */
   className?: string;
-  /**
-   * Additional props for the confirm button
-   */
-  confirmButtonProps?: Partial<ButtonProps>;
-  /**
-   * Additional props for the cancel button
-   */
-  cancelButtonProps?: Partial<ButtonProps>;
+  /** Inline styles for the container */
+  style?: CSSProperties;
+  /** Additional props for the confirm button */
+  confirmButtonProps?: Partial<DialogActionButtonProps>;
+  /** Additional props for the cancel button */
+  cancelButtonProps?: Partial<DialogActionButtonProps>;
 }
 
 interface ActionBtnConfig {
   baseClassName: string;
-  defaultColor: ButtonProps["color"];
-  defaultVariant: ButtonProps["variant"];
+  defaultColor: DialogActionButtonColor;
+  defaultVariant: DialogActionButtonVariant;
   onClick: () => void;
   disabled: boolean;
   autoFocus?: boolean;
   ariaBusy?: boolean;
   startIcon?: React.ReactNode;
   label: string;
-  extraProps?: Partial<ButtonProps>;
+  extraProps?: Partial<DialogActionButtonProps>;
 }
 
 const renderActionButton = ({
@@ -108,30 +96,6 @@ const renderActionButton = ({
   label,
   extraProps
 }: ActionBtnConfig) => {
-  const needsMuiFallback =
-    extraProps?.sx !== undefined ||
-    hasEmotionClassName(extraProps?.className) ||
-    extraProps?.classes !== undefined;
-
-  if (needsMuiFallback) {
-    return (
-      <Button
-        className={cn(baseClassName, extraProps?.className)}
-        onClick={onClick}
-        disabled={disabled}
-        color={defaultColor}
-        variant={defaultVariant}
-        autoFocus={autoFocus}
-        aria-busy={ariaBusy}
-        sx={{ transition: MOTION.all }}
-        {...extraProps}
-        startIcon={startIcon}
-      >
-        {label}
-      </Button>
-    );
-  }
-
   const {
     className: extraClassName,
     color = defaultColor,
@@ -141,24 +105,10 @@ const renderActionButton = ({
     endIcon,
     type,
     href,
-    sx: _sx,
-    classes: _classes,
-    // MUI Button / ButtonBase props stripped on semantic fast path
     disableElevation: _disableElevation,
     disableFocusRipple: _disableFocusRipple,
     disableRipple: _disableRipple,
     disableTouchRipple: _disableTouchRipple,
-    centerRipple: _centerRipple,
-    focusRipple: _focusRipple,
-    TouchRippleProps: _touchRippleProps,
-    touchRippleRef: _touchRippleRef,
-    focusVisibleClassName: _focusVisibleClassName,
-    action: _action,
-    LinkComponent: _linkComponent,
-    onFocusVisible: _onFocusVisible,
-    loading: _loading,
-    loadingIndicator: _loadingIndicator,
-    loadingPosition: _loadingPosition,
     fullWidth: _fullWidth,
     ...rest
   } = extraProps ?? {};
@@ -239,6 +189,7 @@ export const DialogActionButtons = memo(
         cancelableWhileLoading = false,
         destructive = false,
         className,
+        style,
         confirmButtonProps,
         cancelButtonProps
       },
@@ -274,6 +225,7 @@ export const DialogActionButtons = memo(
         <div
           ref={ref}
           className={cn("nt-dialog-actions", "dialog-actions", className)}
+          style={style}
         >
           {renderActionButton({
             baseClassName: "button-cancel",

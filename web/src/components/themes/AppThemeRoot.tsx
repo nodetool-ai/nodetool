@@ -38,7 +38,9 @@ const AppThemeRoot = ({ children }: AppThemeRootProps) => {
   );
   return (
     <TranslationProvider>
-      <ThemeRoot theme={theme}>{children}</ThemeRoot>
+      <ThemeRoot theme={theme} textSize={textSize} contrast={contrast}>
+        {children}
+      </ThemeRoot>
     </TranslationProvider>
   );
 };

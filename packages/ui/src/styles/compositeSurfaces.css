@@ -950,6 +950,99 @@
     padding: 0;
   }
 
+  .nt-list-item--divider {
+    border-bottom: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-list-item__secondary-action {
+    display: inline-flex;
+    align-items: center;
+    flex-shrink: 0;
+    margin-left: auto;
+  }
+
+  .nt-list-panel-item__text {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .nt-list-panel-item__label {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-label);
+    font-weight: var(--nt-font-weight-medium);
+    line-height: 1.35;
+  }
+
+  /* ── DocumentBar ──────────────────────────────────────────────────────── */
+
+  .nt-document-bar {
+    flex-shrink: 0;
+    gap: var(--nt-space-md);
+    flex-wrap: wrap;
+    row-gap: var(--nt-space-xs);
+    padding-block: var(--nt-space-xs);
+    container-type: inline-size;
+  }
+
+  .nt-document-bar .nt-editor-button {
+    white-space: nowrap;
+  }
+
+  .nt-document-bar__identity {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-md);
+    min-width: 0;
+    flex: 0 1 auto;
+  }
+
+  .nt-document-bar__title {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-body);
+    font-weight: var(--nt-font-weight-medium);
+    line-height: 1.45;
+    color: var(--nt-color-text);
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .nt-document-bar__title-input {
+    font-family: var(--nt-font-sans);
+    font-size: var(--nt-font-size-body);
+    font-weight: var(--nt-font-weight-medium);
+    line-height: 1.45;
+    width: 100%;
+  }
+
+  .nt-document-bar__group {
+    flex-shrink: 0;
+  }
+
+  .nt-document-bar__actions {
+    gap: var(--nt-space-sm);
+    flex-shrink: 0;
+    margin-left: auto;
+  }
+
+  @container (max-width: 480px) {
+    .nt-document-bar > .document-bar-identity.document-bar-identity--titled {
+      flex-basis: 100%;
+    }
+
+    .nt-document-bar > .document-bar-divider {
+      display: none;
+    }
+
+    .nt-document-bar > .document-bar-actions {
+      flex-wrap: wrap;
+      justify-content: flex-end;
+      min-width: 0;
+      flex-shrink: 1;
+    }
+  }
+
   .nt-list-item__button {
     display: flex;
     flex-grow: 1;

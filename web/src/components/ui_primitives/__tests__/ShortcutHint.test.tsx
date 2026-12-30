@@ -71,7 +71,7 @@ describe("ShortcutHint", () => {
     expect(cssRuleBody(compositeSurfacesCss, ".nt-shortcut-hint")).toContain(
       "font-size: var(--nt-font-size-caption)"
     );
-    expect(uiTokensCss).toContain("--nt-font-size-caption: var(--fontSizeSmaller, 11px);");
+    expect(uiTokensCss).toContain("--nt-font-size-caption: 11px;");
   });
 
   it("renders with medium size when specified", () => {

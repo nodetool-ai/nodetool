@@ -1,30 +1,18 @@
 /**
  * DataTable Component
  *
- * A semantic tabular data component. Renders semantic HTML (`<table>`, `<thead>`,
- * `<tbody>`, `<tr>`, `<th>`, `<td>`) styled via `@layer nt.components` when no
- * `sx`, `containerSx`, or Emotion `css-*` className is passed, and delegates to
- * MUI Table otherwise.
+ * A semantic tabular data component rendered as HTML
+ * (`<table>`, `<thead>`, `<tbody>`, `<tr>`, `<th>`, `<td>`) styled via
+ * `@layer nt.components`.
  */
 
-import React, { memo, useCallback } from "react";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableContainer,
-  TableHead,
-  TableRow,
-  Paper,
-  type TableProps,
-  type TableCellProps,
-  type SxProps,
-  type Theme
-} from "@mui/material";
-import { useTheme } from "@mui/material/styles";
-import { hasEmotionClassName, joinClassNames } from "./Box.js";
+import React, { memo, useCallback, type CSSProperties } from "react";
+import { joinClassNames } from "./Box.js";
 
-export interface DataTableProps extends Omit<TableProps, "size"> {
+export type DataTableAlign = "inherit" | "left" | "center" | "right" | "justify";
+
+export interface DataTableProps
+  extends React.TableHTMLAttributes<HTMLTableElement> {
   /** Column definitions */
   columns: DataTableColumn[];
   /** Row data */
@@ -35,8 +23,10 @@ export interface DataTableProps extends Omit<TableProps, "size"> {
   stickyHeader?: boolean;
   /** Max height for scrollable table */
   maxHeight?: number | string;
-  /** Container sx */
-  containerSx?: SxProps<Theme>;
+  /** Additional class name for the outer scrollable container */
+  containerClassName?: string;
+  /** Inline styles for the outer scrollable container */
+  containerStyle?: CSSProperties;
   /** Callback when a row is clicked */
   onRowClick?: (row: Record<string, React.ReactNode>, index: number) => void;
   /** Key field for row identification */
@@ -45,6 +35,8 @@ export interface DataTableProps extends Omit<TableProps, "size"> {
   bordered?: boolean;
   /** Whether to stripe alternate rows */
   striped?: boolean;
+  /** Legacy compatibility prop stripped before DOM */
+  padding?: "normal" | "checkbox" | "none";
 }
 
 export interface DataTableColumn {
@@ -55,7 +47,7 @@ export interface DataTableColumn {
   /** Column width */
   width?: number | string;
   /** Text alignment */
-  align?: TableCellProps["align"];
+  align?: DataTableAlign;
   /** Custom cell renderer */
   render?: (
     value: React.ReactNode,
@@ -63,95 +55,6 @@ export interface DataTableColumn {
     index: number
   ) => React.ReactNode;
 }
-
-const MuiDataTableFallback: React.FC<DataTableProps> = ({
-  columns,
-  rows,
-  compact = false,
-  stickyHeader = false,
-  maxHeight,
-  containerSx,
-  onRowClick,
-  rowKey,
-  bordered = false,
-  striped = false,
-  sx,
-  ...props
-}) => {
-  const theme = useTheme();
-
-  return (
-    <TableContainer
-      component={Paper}
-      elevation={0}
-      sx={[
-        {
-          maxHeight,
-          overflow: maxHeight ? "auto" : undefined,
-          backgroundColor: "transparent"
-        },
-        ...(Array.isArray(containerSx) ? containerSx : containerSx ? [containerSx] : [])
-      ]}
-    >
-      <Table
-        size={compact ? "small" : "medium"}
-        stickyHeader={stickyHeader}
-        sx={[
-          {
-            ...(bordered && {
-              "& .MuiTableCell-root": {
-                borderRight: `1px solid ${theme.vars.palette.divider}`,
-                "&:last-child": { borderRight: "none" }
-              }
-            })
-          },
-          ...(Array.isArray(sx) ? sx : sx ? [sx] : [])
-        ]}
-        {...props}
-      >
-        <TableHead>
-          <TableRow>
-            {columns.map((col) => (
-              <TableCell
-                key={col.key}
-                align={col.align}
-                sx={{
-                  width: col.width,
-                  fontWeight: 600,
-                  fontSize: compact ? theme.fontSizeSmall : undefined
-                }}
-              >
-                {col.label}
-              </TableCell>
-            ))}
-          </TableRow>
-        </TableHead>
-        <TableBody>
-          {rows.map((row, index) => (
-            <TableRow
-              key={rowKey ? String(row[rowKey]) : index}
-              hover={Boolean(onRowClick)}
-              onClick={onRowClick ? () => onRowClick(row, index) : undefined}
-              sx={{
-                cursor: onRowClick ? "pointer" : undefined,
-                ...(striped &&
-                  index % 2 === 1 && {
-                    backgroundColor: theme.vars.palette.action.hover
-                  })
-              }}
-            >
-              {columns.map((col) => (
-                <TableCell key={col.key} align={col.align}>
-                  {col.render ? col.render(row[col.key], row, index) : row[col.key]}
-                </TableCell>
-              ))}
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-    </TableContainer>
-  );
-};
 
 /**
  * DataTable - A themed table for tabular data display
@@ -163,14 +66,13 @@ const DataTableInternal: React.FC<DataTableProps> = (allProps) => {
     compact = false,
     stickyHeader = false,
     maxHeight,
-    containerSx,
+    containerClassName,
+    containerStyle,
     onRowClick,
     rowKey,
     bordered = false,
     striped = false,
-    sx,
     className,
-    classes,
     padding: _padding,
     ...rest
   } = allProps;
@@ -200,22 +102,22 @@ const DataTableInternal: React.FC<DataTableProps> = (allProps) => {
     [onRowClick]
   );
 
-  if (
-    sx !== undefined ||
-    containerSx !== undefined ||
-    classes !== undefined ||
-    hasEmotionClassName(className)
-  ) {
-    return <MuiDataTableFallback {...allProps} />;
-  }
+  const mergedContainerStyle: CSSProperties | undefined =
+    maxHeight !== undefined || containerStyle
+      ? {
+          ...(maxHeight !== undefined ? { maxHeight } : undefined),
+          ...containerStyle
+        }
+      : undefined;
 
   return (
     <div
       className={joinClassNames(
         "nt-data-table-container",
-        maxHeight !== undefined && "nt-data-table-container--scrollable"
+        maxHeight !== undefined && "nt-data-table-container--scrollable",
+        containerClassName
       )}
-      style={maxHeight !== undefined ? { maxHeight } : undefined}
+      style={mergedContainerStyle}
     >
       <table
         className={joinClassNames(

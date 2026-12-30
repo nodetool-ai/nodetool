@@ -1,9 +1,9 @@
+import "@nodetool-ai/ui/styles.css";
 import { flushSync } from "react-dom";
 import { createRoot } from "react-dom/client";
 import { Dialog, FlexColumn, SearchInput, Text, TextInput, ThemeRoot } from "@nodetool-ai/ui";
 import { EditorButton } from "@nodetool-ai/ui/editor";
 import { asResolvedMediaUrl, ResponsiveImage } from "@nodetool-ai/ui/media";
-import { ThemeNodetool } from "@nodetool-ai/ui/themes";
 
 // @ts-expect-error Raw locators cannot be used as a resolved image URL.
 const unsafe: React.ComponentProps<typeof ResponsiveImage>["src"] = "asset://0123456789abcdef0123456789abcdef";
@@ -13,14 +13,13 @@ if (!src || asResolvedMediaUrl(unsafe)) {
   throw new Error("Unresolved asset URL in the UI package");
 }
 
-// Pre-existing @layer app and @layer nt.overrides rules (UI-OPUS-1 / UI-OPUS2-1):
-// ThemeRoot must register the canonical layer order ahead of Emotion so @layer mui
-// beats @layer app at runtime, while the narrowed :focus-visible baseline keeps a
-// visible ring on buttons with outline: 0 without drawing rings on text inputs or
-// dialog papers.
+// Verify canonical cascade layer order: @layer nt.overrides beats @layer nt.components
+// and @layer app, while :focus-visible keeps a visible ring on buttons without drawing
+// inner outlines on text inputs or dialog papers.
 const probeStyle = document.createElement("style");
 probeStyle.textContent = [
   "@layer app { .nt-cascade-probe { min-width: 77px; } }",
+  "@layer nt.overrides { .nt-cascade-probe { min-width: 36px; } }",
   '@layer nt.overrides { :where(a, button, summary, [role="button"]):focus-visible { outline: 2px solid rgb(59, 130, 246); outline-offset: 2px; } }'
 ].join("\n");
 document.head.appendChild(probeStyle);
@@ -28,12 +27,11 @@ document.head.appendChild(probeStyle);
 const root = createRoot(document.body.appendChild(document.createElement("main")));
 let activated = false;
 flushSync(() => root.render(
-  <ThemeRoot theme={ThemeNodetool}>
+  <ThemeRoot>
     <FlexColumn>
       <Text>Standalone controls</Text>
       <EditorButton
         className="nt-cascade-probe"
-        sx={{ minWidth: "36px", outline: 0 }}
         onClick={() => { activated = true; }}
       >
         Open
@@ -45,13 +43,18 @@ flushSync(() => root.render(
   </ThemeRoot>
 ));
 
+const bgToken = getComputedStyle(document.documentElement).getPropertyValue("--nt-color-bg").trim();
+if (!bgToken || bgToken.includes("var(--palette-")) {
+  throw new Error(`Expected concrete --nt-color-bg token, got "${bgToken}"`);
+}
+
 const button = document.querySelector<HTMLButtonElement>("button.nt-cascade-probe");
 if (!button) { throw new Error("Cascade probe button missing"); }
-// Verify @layer mui beats @layer app (36px Emotion sx vs 77px @layer app).
+// Verify @layer nt.overrides beats @layer app (36px vs 77px).
 if (getComputedStyle(button).minWidth !== "36px") {
-  throw new Error(`Expected @layer mui min-width 36px, got ${getComputedStyle(button).minWidth}`);
+  throw new Error(`Expected @layer nt.overrides min-width 36px, got ${getComputedStyle(button).minWidth}`);
 }
-// Verify narrowed :focus-visible baseline overrides Emotion outline: 0 on buttons.
+// Verify :focus-visible ring on buttons.
 button.focus();
 if (!button.matches(":focus-visible")) {
   throw new Error("Expected programmatic focus on button to match :focus-visible");
@@ -61,7 +64,7 @@ if (getComputedStyle(button).outlineStyle !== "solid" || getComputedStyle(button
     `Expected 2px solid focus ring on button, got ${getComputedStyle(button).outlineWidth} ${getComputedStyle(button).outlineStyle}`
   );
 }
-// Verify text inputs do NOT receive the baseline inner ring on focus.
+// Verify text inputs do NOT receive an inner outline on focus.
 const probeInput = document.querySelector<HTMLInputElement>('input[placeholder="Cascade probe input"]');
 if (!probeInput) { throw new Error("Cascade probe input missing"); }
 probeInput.focus();
@@ -78,9 +81,9 @@ const image = document.querySelector("img");
 if (!image) { throw new Error("Failed to mount the UI"); }
 await image.decode();
 
-// Verify focused Dialog paper does NOT receive the baseline outline (UI-OPUS2-1).
+// Verify focused Dialog paper does NOT receive a baseline outline.
 flushSync(() => root.render(
-  <ThemeRoot theme={ThemeNodetool}>
+  <ThemeRoot>
     <Dialog open title="Probe dialog" onClose={() => {}}>
       <Text>Dialog body</Text>
     </Dialog>

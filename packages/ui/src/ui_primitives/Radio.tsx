@@ -2,43 +2,97 @@
  * Radio & RadioSet Components
  *
  * Semantic radio button and radio group built on `@base-ui/react/radio` and
- * `@base-ui/react/radio-group` with `@layer nt.components` styling. Falls back
- * to MUI Radio / RadioGroup when a caller passes `sx`, an Emotion `css-*`
- * className, or MUI-specific slot overrides so `@layer mui` styles are never
- * shadowed.
+ * `@base-ui/react/radio-group` with `@layer nt.components` styling.
  */
 
-import React, { createContext, forwardRef, memo, useCallback, useContext, useId } from "react";
+import React, {
+  createContext,
+  forwardRef,
+  memo,
+  useCallback,
+  useContext,
+  useId
+} from "react";
 import { Radio as BaseRadio } from "@base-ui/react/radio";
 import { RadioGroup as BaseRadioGroup } from "@base-ui/react/radio-group";
-import {
-  Radio as MuiRadio,
-  type RadioProps as MuiRadioProps,
-  RadioGroup as MuiRadioGroup,
-  type RadioGroupProps as MuiRadioGroupProps,
-  FormControlLabel,
-  type FormControlLabelProps
-} from "@mui/material";
-import { useTheme } from "@mui/material/styles";
 import { cn } from "../editor_ui/editorUtils.js";
-import { hasEmotionClassName } from "./Box.js";
 
-type RadioSetMode = "base" | "mui" | null;
+const InRadioSetContext = createContext(false);
 
-const RadioSetModeContext = createContext<RadioSetMode>(null);
+export type RadioColor =
+  | "primary"
+  | "secondary"
+  | "error"
+  | "info"
+  | "success"
+  | "warning"
+  | "default";
 
-export interface RadioProps extends Omit<MuiRadioProps, "size"> {
+export interface RadioLabelProps
+  extends React.LabelHTMLAttributes<HTMLLabelElement> {
+  disabled?: boolean;
+  labelPlacement?: "end" | "start" | "top" | "bottom";
+  disableTypography?: boolean;
+}
+
+export interface RadioProps
+  extends Omit<
+    React.ButtonHTMLAttributes<HTMLButtonElement>,
+    "onChange" | "color" | "value"
+  > {
   /** Label text displayed next to the radio */
   label?: React.ReactNode;
   /** Size variant */
   size?: "small" | "medium";
   /** Compact mode reduces padding */
   compact?: boolean;
-  /** Props forwarded to the FormControlLabel wrapper (only when label is provided) */
-  labelProps?: Partial<Omit<FormControlLabelProps, "control" | "label">>;
+  /** Props forwarded to the label wrapper (only when label is provided) */
+  labelProps?: RadioLabelProps;
+  /** Value of the radio option */
+  value?: unknown;
+  /** Controlled checked state when used standalone */
+  checked?: boolean;
+  /** Whether the radio is read-only */
+  readOnly?: boolean;
+  /** Whether selection is required */
+  required?: boolean;
+  /** Semantic color variant */
+  color?: RadioColor;
+  /** Custom unchecked icon */
+  icon?: React.ReactNode;
+  /** Custom checked icon */
+  checkedIcon?: React.ReactNode;
+  /** Additional attributes forwarded to the underlying input/button */
+  inputProps?: React.InputHTMLAttributes<HTMLInputElement>;
+  /** Ref forwarded to the hidden native input */
+  inputRef?: React.Ref<HTMLInputElement>;
+  /** Change handler for standalone radio usage */
+  onChange?: (
+    event: React.ChangeEvent<HTMLInputElement>,
+    checked: boolean
+  ) => void;
 }
 
-export type RadioSetProps = MuiRadioGroupProps;
+export interface RadioSetProps
+  extends Omit<
+    React.HTMLAttributes<HTMLDivElement>,
+    "onChange" | "defaultValue"
+  > {
+  /** Lay radio options out horizontally */
+  row?: boolean;
+  /** Controlled selected value */
+  value?: unknown;
+  /** Uncontrolled initial value */
+  defaultValue?: unknown;
+  /** Shared form field name for the group */
+  name?: string;
+  /** Called when the selected radio changes */
+  onChange?: (
+    event: React.ChangeEvent<HTMLInputElement>,
+    value: string
+  ) => void;
+  children?: React.ReactNode;
+}
 
 const RadioOuterSvg: React.FC = () => (
   <svg
@@ -82,7 +136,9 @@ function buildRadioChangeEvent(
 ): React.ChangeEvent<HTMLInputElement> {
   const targetEl = nativeEvent?.target as HTMLInputElement | null | undefined;
   const target =
-    targetEl && typeof targetEl.value === "string" && targetEl.value === nextValue
+    targetEl &&
+    typeof targetEl.value === "string" &&
+    targetEl.value === nextValue
       ? targetEl
       : ({
           value: nextValue,
@@ -104,52 +160,6 @@ function buildRadioChangeEvent(
   } as unknown as React.ChangeEvent<HTMLInputElement>;
 }
 
-const RadioMuiFallback = forwardRef<HTMLButtonElement, RadioProps>(
-  (
-    { label, size = "medium", compact = false, labelProps, sx, ...props },
-    ref
-  ) => {
-    const theme = useTheme();
-
-    const radio = (
-      <MuiRadio
-        ref={ref}
-        size={size}
-        sx={{
-          ...(compact && {
-            padding: theme.spacing(0.5)
-          }),
-          ...sx
-        }}
-        {...props}
-      />
-    );
-
-    if (label) {
-      return (
-        <FormControlLabel
-          control={radio}
-          label={label}
-          {...labelProps}
-          sx={{
-            ...(compact && {
-              marginLeft: -0.5,
-              "& .MuiFormControlLabel-label": {
-                fontSize: theme.fontSizeSmall
-              }
-            }),
-            ...labelProps?.sx
-          }}
-        />
-      );
-    }
-
-    return radio;
-  }
-);
-
-RadioMuiFallback.displayName = "RadioMuiFallback";
-
 /**
  * Radio - A themed radio button with optional label
  *
@@ -157,14 +167,12 @@ RadioMuiFallback.displayName = "RadioMuiFallback";
  * <Radio label="Fast" value="fast" checked={mode === "fast"} onChange={pick} />
  */
 const RadioInternal = forwardRef<HTMLButtonElement, RadioProps>(
-  (allProps, ref) => {
-    const radioSetMode = useContext(RadioSetModeContext);
-    const {
+  (
+    {
       label,
       size = "medium",
       compact = false,
       labelProps,
-      sx,
       className,
       style,
       id: idProp,
@@ -180,24 +188,13 @@ const RadioInternal = forwardRef<HTMLButtonElement, RadioProps>(
       inputProps,
       inputRef,
       onChange,
-      classes,
-      slots,
-      slotProps,
-      disableRipple: _disableRipple,
-      disableFocusRipple: _disableFocusRipple,
-      disableTouchRipple: _disableTouchRipple,
-      centerRipple: _centerRipple,
-      focusRipple: _focusRipple,
-      edge: _edge,
-      TouchRippleProps: _touchRippleProps,
-      touchRippleRef: _touchRippleRef,
-      focusVisibleClassName: _focusVisibleClassName,
-      action: _action,
-      LinkComponent: _linkComponent,
-      onFocusVisible: _onFocusVisible,
+      onClickCapture: callerClickCapture,
+      onKeyDownCapture: callerKeyDownCapture,
       ...rest
-    } = allProps;
-
+    },
+    ref
+  ) => {
+    const inRadioSet = useContext(InRadioSetContext);
     const generatedId = useId();
     const controlId = idProp ?? (label ? generatedId : undefined);
 
@@ -218,20 +215,6 @@ const RadioInternal = forwardRef<HTMLButtonElement, RadioProps>(
       [onChange, name, controlId]
     );
 
-    const needsMuiFallback =
-      radioSetMode === "mui" ||
-      sx !== undefined ||
-      hasEmotionClassName(className) ||
-      labelProps?.sx !== undefined ||
-      hasEmotionClassName(labelProps?.className) ||
-      classes !== undefined ||
-      slots !== undefined ||
-      slotProps !== undefined;
-
-    if (needsMuiFallback) {
-      return <RadioMuiFallback ref={ref} {...allProps} />;
-    }
-
     const radioValue = value !== undefined ? value : "";
     const inputAriaLabel =
       (rest["aria-label"] as string | undefined) ??
@@ -242,12 +225,6 @@ const RadioInternal = forwardRef<HTMLButtonElement, RadioProps>(
     const inputAriaDescribedBy =
       (rest["aria-describedby"] as string | undefined) ??
       (inputProps?.["aria-describedby"] as string | undefined);
-
-    const {
-      onClickCapture: callerClickCapture,
-      onKeyDownCapture: callerKeyDownCapture,
-      ...restProps
-    } = rest as Record<string, unknown>;
 
     const radioRoot = (
       <BaseRadio.Root
@@ -262,11 +239,11 @@ const RadioInternal = forwardRef<HTMLButtonElement, RadioProps>(
         inputRef={inputRef}
         onClickCapture={(e: React.MouseEvent<HTMLElement>) => {
           ensurePointerEventForJsdom(e.currentTarget);
-          (callerClickCapture as React.MouseEventHandler<HTMLElement> | undefined)?.(e);
+          callerClickCapture?.(e as React.MouseEvent<HTMLButtonElement>);
         }}
         onKeyDownCapture={(e: React.KeyboardEvent<HTMLElement>) => {
           ensurePointerEventForJsdom(e.currentTarget);
-          (callerKeyDownCapture as React.KeyboardEventHandler<HTMLElement> | undefined)?.(e);
+          callerKeyDownCapture?.(e as React.KeyboardEvent<HTMLButtonElement>);
         }}
         aria-label={inputAriaLabel}
         aria-labelledby={inputAriaLabelledBy}
@@ -279,7 +256,7 @@ const RadioInternal = forwardRef<HTMLButtonElement, RadioProps>(
           compact && "nt-radio--compact",
           className
         )}
-        {...restProps}
+        {...(rest as Record<string, unknown>)}
       >
         <span className="nt-radio-icon-wrap" aria-hidden="true">
           {icon ?? <RadioOuterSvg />}
@@ -292,30 +269,25 @@ const RadioInternal = forwardRef<HTMLButtonElement, RadioProps>(
 
     // Base UI Radio.Root reads `checked` from RadioGroup context. Wrap standalone
     // Radio instances in a minimal RadioGroup so `checked` and `onChange` work.
-    const radio =
-      radioSetMode === "base" ? (
-        radioRoot
-      ) : (
-        <BaseRadioGroup
-          name={name}
-          value={checked ? radioValue : "__nt_unselected__"}
-          onValueChange={handleStandaloneValueChange}
-          className="nt-radio-standalone"
-        >
-          {radioRoot}
-        </BaseRadioGroup>
-      );
+    const radio = inRadioSet ? (
+      radioRoot
+    ) : (
+      <BaseRadioGroup
+        name={name}
+        value={checked ? radioValue : "__nt_unselected__"}
+        onValueChange={handleStandaloneValueChange}
+        className="nt-radio-standalone"
+      >
+        {radioRoot}
+      </BaseRadioGroup>
+    );
 
     if (label) {
       const {
         className: labelClassName,
         disabled: labelDisabled,
-        sx: _labelSx,
-        componentsProps: _componentsProps,
-        slotProps: _labelSlotProps,
         labelPlacement: _labelPlacement,
         disableTypography: _disableTypography,
-        classes: _labelClasses,
         ...labelRest
       } = labelProps ?? {};
       const isLabelDisabled = Boolean(disabled || labelDisabled);
@@ -329,7 +301,7 @@ const RadioInternal = forwardRef<HTMLButtonElement, RadioProps>(
             isLabelDisabled && "nt-radio-field--disabled",
             labelClassName
           )}
-          {...(labelRest as React.LabelHTMLAttributes<HTMLLabelElement>)}
+          {...labelRest}
         >
           {radio}
           <span className="nt-radio-label">{label}</span>
@@ -346,19 +318,10 @@ Radio.displayName = "Radio";
 
 /** The group wrapper that gives a set of `Radio`s one name and one value. */
 const RadioSetInternal = forwardRef<HTMLDivElement, RadioSetProps>(
-  (allProps, ref) => {
-    const {
-      row = false,
-      value,
-      defaultValue,
-      name,
-      onChange,
-      className,
-      sx,
-      children,
-      ...rest
-    } = allProps;
-
+  (
+    { row = false, value, defaultValue, name, onChange, className, children, ...rest },
+    ref
+  ) => {
     const handleValueChange = useCallback(
       (
         nextValue: unknown,
@@ -376,19 +339,8 @@ const RadioSetInternal = forwardRef<HTMLDivElement, RadioSetProps>(
       [onChange, name]
     );
 
-    const needsMuiFallback =
-      sx !== undefined || hasEmotionClassName(className);
-
-    if (needsMuiFallback) {
-      return (
-        <RadioSetModeContext.Provider value="mui">
-          <MuiRadioGroup ref={ref} {...allProps} />
-        </RadioSetModeContext.Provider>
-      );
-    }
-
     return (
-      <RadioSetModeContext.Provider value="base">
+      <InRadioSetContext.Provider value={true}>
         <BaseRadioGroup
           ref={ref}
           name={name}
@@ -400,7 +352,7 @@ const RadioSetInternal = forwardRef<HTMLDivElement, RadioSetProps>(
         >
           {children}
         </BaseRadioGroup>
-      </RadioSetModeContext.Provider>
+      </InRadioSetContext.Provider>
     );
   }
 );

@@ -1,9 +1,23 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
 import { ThemeProvider } from "@mui/material/styles";
 import { CountBadge } from "../CountBadge";
 import { StatusDot } from "../StatusDot";
 import { MediaLabel } from "../MediaLabel";
 import mockTheme from "../../../__mocks__/themeMock";
+
+const surfacesFeedbackCss = readFileSync(
+  resolve(__dirname, "../../../../../packages/ui/src/styles/surfacesFeedback.css"),
+  "utf8"
+);
+
+const cssRuleBody = (css: string, selector: string): string => {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return Array.from(css.matchAll(new RegExp(`${escaped}\\s*\\{([^}]*)\\}`, "g")))
+    .map((m) => m[1] ?? "")
+    .join("\n");
+};
 
 const renderWithTheme = (ui: React.ReactElement) =>
   render(<ThemeProvider theme={mockTheme}>{ui}</ThemeProvider>);
@@ -95,15 +109,28 @@ describe("MediaLabel", () => {
 
   it("pins to a corner and ignores pointer events", () => {
     renderWithTheme(<MediaLabel corner="bottom-right">1 × 1</MediaLabel>);
-    const style = getComputedStyle(screen.getByText("1 × 1"));
-    expect(style.position).toBe("absolute");
-    expect(style.pointerEvents).toBe("none");
-    expect(style.bottom).toBe("2px");
-    expect(style.right).toBe("2px");
+    const label = screen.getByText("1 × 1");
+    expect(label).toHaveClass("nt-media-label", "nt-media-label--bottom-right");
+    expect(surfacesFeedbackCss).toMatch(
+      /\.nt-media-label--bottom-right\s*\{\s*position:\s*absolute;\s*pointer-events:\s*none;/
+    );
+    const cornerRule = cssRuleBody(
+      surfacesFeedbackCss,
+      ".nt-media-label--bottom-right"
+    );
+    expect(cornerRule).toContain("bottom: var(--nt-space-micro)");
+    expect(cornerRule).toContain("right: var(--nt-space-micro)");
   });
 
   it("flows inline without a corner", () => {
     renderWithTheme(<MediaLabel>0:12</MediaLabel>);
-    expect(getComputedStyle(screen.getByText("0:12")).position).not.toBe("absolute");
+    const label = screen.getByText("0:12");
+    expect(label).toHaveClass("nt-media-label");
+    expect(label).not.toHaveClass(
+      "nt-media-label--top-left",
+      "nt-media-label--top-right",
+      "nt-media-label--bottom-left",
+      "nt-media-label--bottom-right"
+    );
   });
 });

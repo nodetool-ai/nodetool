@@ -9,7 +9,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { ConfirmDialog, PresetPicker, SearchInput, ThemeRoot } from "../src/index.js";
 import { EditorButton } from "../src/editor.js";
 import { asResolvedMediaUrl, ResponsiveImage } from "../src/media.js";
-import { ThemeNodetool } from "../src/themes.js";
+import { paletteDark, paletteLight } from "../src/themes.js";
 
 const i18n = createInstance();
 beforeAll(async () => {
@@ -20,7 +20,7 @@ afterEach(cleanup);
 function mount(children: React.ReactNode): void {
   render(
     <I18nextProvider i18n={i18n}>
-      <ThemeRoot theme={ThemeNodetool}>{children}</ThemeRoot>
+      <ThemeRoot>{children}</ThemeRoot>
     </I18nextProvider>
   );
 }
@@ -28,7 +28,7 @@ function mount(children: React.ReactNode): void {
 describe("shared UI without app stores", () => {
   it("uses readable English search labels without an app translator", () => {
     render(
-      <ThemeRoot theme={ThemeNodetool}>
+      <ThemeRoot>
         <SearchInput value="" onChange={vi.fn()} />
       </ThemeRoot>
     );
@@ -43,8 +43,7 @@ describe("shared UI without app stores", () => {
     expect(document.activeElement).toBe(screen.getByRole("button", { name: "Open" }));
     await user.keyboard("{Enter}");
     expect(click).toHaveBeenCalledOnce();
-    expect(ThemeNodetool.colorSchemes.dark.palette.background.default)
-      .not.toBe(ThemeNodetool.colorSchemes.light.palette.background.default);
+    expect(paletteDark.background.default).not.toBe(paletteLight.background.default);
   });
 
   it("lets a host suppress autofocus", () => {

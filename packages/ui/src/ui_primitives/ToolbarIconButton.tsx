@@ -3,9 +3,7 @@
  *
  * A standardized icon button for toolbar actions with built-in tooltip support,
  * rendered as a semantic `<button>` (or polymorphic element) styled via
- * `@layer nt.components`. Falls back to MUI IconButton when a caller passes
- * `sx`, an Emotion `css-*` className, or MUI `classes` so `@layer mui` styles
- * are never shadowed.
+ * `@layer nt.components`.
  *
  * @example
  * <ToolbarIconButton
@@ -16,15 +14,12 @@
  * />
  */
 
-import React, { forwardRef, memo, useMemo } from "react";
-import { IconButton, type IconButtonProps } from "@mui/material";
-import { useTheme } from "@mui/material/styles";
+import React, { forwardRef, memo } from "react";
 import { TOOLTIP_ENTER_DELAY } from "../tooltipDelays.js";
 import { editorClassNames, cn } from "../editor_ui/editorUtils.js";
 import { Tooltip, tooltipWithShortcut } from "./Tooltip.js";
 import { isString } from "../utils/typePredicates.js";
 import { ButtonSpinner } from "./ButtonSpinner.js";
-import { hasEmotionClassName } from "./Box.js";
 import { CONTROL, ICON_SIZE } from "./tokens.js";
 
 /** Square box per button size, px: the control heights of `CONTROL`. */
@@ -44,11 +39,11 @@ const TOOLBAR_ICON_SIZE = {
 /**
  * The box every icon-only button draws: a square of the control height for
  * its size, no padding, the control radius and a glyph sized by the button.
- * The semantic buttons (CloseButton, HelpButton, DeleteButton, …) spread it
- * so they line up with `ToolbarIconButton` in a bar.
  */
 export const iconButtonBoxSx = (size: string | undefined = "small") => {
-  const key = (size in TOOLBAR_ICON_BUTTON_SIZE ? size : "small") as keyof typeof TOOLBAR_ICON_BUTTON_SIZE;
+  const key = (
+    size in TOOLBAR_ICON_BUTTON_SIZE ? size : "small"
+  ) as keyof typeof TOOLBAR_ICON_BUTTON_SIZE;
   return {
     flexShrink: 0,
     minWidth: TOOLBAR_ICON_BUTTON_SIZE[key],
@@ -61,7 +56,10 @@ export const iconButtonBoxSx = (size: string | undefined = "small") => {
 };
 
 export interface ToolbarIconButtonProps
-  extends Omit<IconButtonProps, "children" | "title"> {
+  extends Omit<
+    React.ButtonHTMLAttributes<HTMLButtonElement>,
+    "children" | "title" | "color"
+  > {
   /**
    * The icon to display. Falls back to children if not provided.
    */
@@ -122,6 +120,23 @@ export interface ToolbarIconButtonProps
    */
   shortcut?: string[];
   /**
+   * Button size
+   * @default "small"
+   */
+  size?: "small" | "medium" | "large";
+  /**
+   * Negative margin alignment at toolbar edge
+   */
+  edge?: "start" | "end" | false;
+  /**
+   * Retained for prop compatibility
+   */
+  color?: string;
+  /**
+   * Retained for prop compatibility
+   */
+  disableRipple?: boolean;
+  /**
    * Tab index for keyboard navigation
    * @default 0
    */
@@ -152,277 +167,128 @@ export interface ToolbarIconButtonProps
   rel?: string;
 }
 
-const ToolbarIconButtonMuiFallback = forwardRef<
-  HTMLButtonElement,
-  ToolbarIconButtonProps
->(
-  (
-    {
-      icon,
-      tooltip,
-      title,
-      children,
-      delay,
-      tooltipPlacement = "bottom",
-      nodrag = true,
-      variant = "default",
-      active,
-      shortcut,
-      className,
-      size = "small",
-      sx,
-      tabIndex = 0,
-      ariaLabel,
-      disabledReason,
-      disabled: disabledProp,
-      loading = false,
-      ...props
-    },
-    ref
-  ) => {
-    const theme = useTheme();
-    const resolvedTooltip = tooltip ?? title ?? "";
-    const disabled = disabledProp || loading;
-    const resolvedIcon = loading ? (
-      <ButtonSpinner size={size} />
-    ) : (
-      icon ?? children
-    );
-
-    const variantStyles = useMemo(() => {
-      switch (variant) {
-        case "primary":
-          return {
-            color: theme.vars.palette.primary.main,
-            "&:hover": {
-              backgroundColor: theme.vars.palette.action.hover,
-              color: theme.vars.palette.primary.light
-            }
-          };
-        case "error":
-          return {
-            color: theme.vars.palette.error.main,
-            "&:hover": {
-              backgroundColor: theme.vars.palette.error.dark,
-              color: theme.vars.palette.grey[0]
-            }
-          };
-        default:
-          return {
-            color: theme.vars.palette.text.secondary,
-            "&:hover": {
-              backgroundColor: theme.vars.palette.action.hover,
-              color: theme.vars.palette.text.primary
-            }
-          };
-      }
-    }, [variant, theme]);
-
-    const opensSomething =
-      props["aria-expanded"] !== undefined ||
-      props["aria-haspopup"] !== undefined;
-    const pressed =
-      active === undefined || opensSomething ? undefined : active;
-
-    const tooltipContent =
-      disabledProp && !loading && disabledReason
-        ? disabledReason
-        : tooltipWithShortcut(resolvedTooltip, shortcut);
-
-    const label =
-      ariaLabel || (isString(resolvedTooltip) ? resolvedTooltip : undefined);
-
-    const button = (
-      <IconButton
-        ref={ref}
-        aria-label={label}
-        className={cn(
-          "toolbar-icon-button",
-          nodrag && editorClassNames.nodrag,
-          active && "active",
-          className
-        )}
-        size={size}
-        tabIndex={tabIndex}
-        disabled={disabled}
-        aria-busy={loading || undefined}
-        aria-pressed={pressed}
-        sx={{
-          ...iconButtonBoxSx(size),
-          ...variantStyles,
-          ...(active && {
-            backgroundColor: theme.vars.palette.action.selected,
-            color: theme.vars.palette.primary.main,
-            "&:hover": {
-              backgroundColor: theme.vars.palette.action.selected,
-              color: theme.vars.palette.primary.main
-            }
-          }),
-          ...sx
-        }}
-        {...props}
-      >
-        {resolvedIcon}
-      </IconButton>
-    );
-
-    return (
-      <Tooltip
-        title={tooltipContent}
-        describeChild={Boolean(label) && (disabled || !isString(tooltipContent))}
-        enterDelay={delay ?? TOOLTIP_ENTER_DELAY}
-        placement={tooltipPlacement}
-      >
-        {disabled ? (
-          <span className="nt-toolbar-icon-button-disabled-wrap">{button}</span>
-        ) : (
-          button
-        )}
-      </Tooltip>
-    );
-  }
-);
-
-ToolbarIconButtonMuiFallback.displayName = "ToolbarIconButtonMuiFallback";
-
 /**
  * Standardized toolbar icon button with tooltip and consistent styling.
  */
 export const ToolbarIconButton = memo(
-  forwardRef<HTMLButtonElement, ToolbarIconButtonProps>((allProps, ref) => {
-    const {
-      icon,
-      tooltip,
-      title,
-      children,
-      delay,
-      tooltipPlacement = "bottom",
-      nodrag = true,
-      variant = "default",
-      active,
-      shortcut,
-      className,
-      size = "small",
-      sx,
-      tabIndex = 0,
-      ariaLabel,
-      disabledReason,
-      disabled: disabledProp,
-      loading = false,
-      component,
-      href,
-      target,
-      rel,
-      type,
-      edge,
-      classes,
-      // MUI IconButton / ButtonBase props stripped on semantic fast path
-      color: _color,
-      disableRipple: _disableRipple,
-      disableFocusRipple: _disableFocusRipple,
-      disableTouchRipple: _disableTouchRipple,
-      centerRipple: _centerRipple,
-      focusRipple: _focusRipple,
-      TouchRippleProps: _touchRippleProps,
-      touchRippleRef: _touchRippleRef,
-      focusVisibleClassName: _focusVisibleClassName,
-      action: _action,
-      LinkComponent: _linkComponent,
-      onFocusVisible: _onFocusVisible,
-      loadingIndicator: _loadingIndicator,
-      ...rest
-    } = allProps;
+  forwardRef<HTMLButtonElement, ToolbarIconButtonProps>(
+    (
+      {
+        icon,
+        tooltip,
+        title,
+        children,
+        delay,
+        tooltipPlacement = "bottom",
+        nodrag = true,
+        variant = "default",
+        active,
+        shortcut,
+        className,
+        size = "small",
+        tabIndex = 0,
+        ariaLabel,
+        disabledReason,
+        disabled: disabledProp,
+        loading = false,
+        component,
+        href,
+        target,
+        rel,
+        type,
+        edge,
+        color: _color,
+        disableRipple: _disableRipple,
+        ...rest
+      },
+      ref
+    ) => {
+      const resolvedTooltip = tooltip ?? title ?? "";
+      const disabled = Boolean(disabledProp || loading);
+      const resolvedSize = (
+        size in TOOLBAR_ICON_BUTTON_SIZE ? size : "small"
+      ) as keyof typeof TOOLBAR_ICON_BUTTON_SIZE;
+      const resolvedIcon = loading ? (
+        <ButtonSpinner size={resolvedSize} />
+      ) : (
+        icon ?? children
+      );
 
-    const needsMuiFallback =
-      sx !== undefined ||
-      hasEmotionClassName(className) ||
-      classes !== undefined;
+      const opensSomething =
+        rest["aria-expanded"] !== undefined ||
+        rest["aria-haspopup"] !== undefined;
+      const pressed =
+        active === undefined || opensSomething ? undefined : active;
 
-    if (needsMuiFallback) {
-      return <ToolbarIconButtonMuiFallback ref={ref} {...allProps} />;
-    }
+      const tooltipContent =
+        disabledProp && !loading && disabledReason
+          ? disabledReason
+          : tooltipWithShortcut(resolvedTooltip, shortcut);
 
-    const resolvedTooltip = tooltip ?? title ?? "";
-    const disabled = Boolean(disabledProp || loading);
-    const resolvedSize = (
-      size in TOOLBAR_ICON_BUTTON_SIZE ? size : "small"
-    ) as keyof typeof TOOLBAR_ICON_BUTTON_SIZE;
-    const resolvedIcon = loading ? (
-      <ButtonSpinner size={resolvedSize} />
-    ) : (
-      icon ?? children
-    );
+      const label =
+        ariaLabel || (isString(resolvedTooltip) ? resolvedTooltip : undefined);
 
-    const opensSomething =
-      rest["aria-expanded"] !== undefined ||
-      rest["aria-haspopup"] !== undefined;
-    const pressed =
-      active === undefined || opensSomething ? undefined : active;
+      const Component: React.ElementType = component ?? (href ? "a" : "button");
+      const isNativeButton = Component === "button";
 
-    const tooltipContent =
-      disabledProp && !loading && disabledReason
-        ? disabledReason
-        : tooltipWithShortcut(resolvedTooltip, shortcut);
+      const elementProps: Record<string, unknown> = {
+        ref,
+        "aria-label": label,
+        className: cn(
+          "nt-toolbar-icon-button",
+          `nt-toolbar-icon-button--size-${resolvedSize}`,
+          `nt-toolbar-icon-button--variant-${variant}`,
+          edge && `nt-toolbar-icon-button--edge-${edge}`,
+          active && "nt-toolbar-icon-button--active",
+          disabled && "nt-toolbar-icon-button--disabled",
+          "toolbar-icon-button",
+          nodrag && editorClassNames.nodrag,
+          active && "active",
+          className
+        ),
+        tabIndex: disabled ? -1 : tabIndex,
+        "aria-busy": loading || undefined,
+        "aria-pressed": pressed,
+        ...rest
+      };
 
-    const label =
-      ariaLabel || (isString(resolvedTooltip) ? resolvedTooltip : undefined);
-
-    const Component: React.ElementType = component ?? (href ? "a" : "button");
-    const isNativeButton = Component === "button";
-
-    const elementProps: Record<string, unknown> = {
-      ref,
-      "aria-label": label,
-      className: cn(
-        "nt-toolbar-icon-button",
-        `nt-toolbar-icon-button--size-${resolvedSize}`,
-        `nt-toolbar-icon-button--variant-${variant}`,
-        edge && `nt-toolbar-icon-button--edge-${edge}`,
-        active && "nt-toolbar-icon-button--active",
-        disabled && "nt-toolbar-icon-button--disabled",
-        "toolbar-icon-button",
-        nodrag && editorClassNames.nodrag,
-        active && "active",
-        className
-      ),
-      tabIndex: disabled ? -1 : tabIndex,
-      "aria-busy": loading || undefined,
-      "aria-pressed": pressed,
-      ...rest
-    };
-
-    if (isNativeButton) {
-      elementProps.type = type ?? "button";
-      elementProps.disabled = disabled;
-    } else {
-      if (href !== undefined) elementProps.href = href;
-      if (target !== undefined) elementProps.target = target;
-      if (rel !== undefined) elementProps.rel = rel;
-      if (disabled) {
-        elementProps["aria-disabled"] = "true";
+      if (isNativeButton) {
+        elementProps.type = type ?? "button";
+        elementProps.disabled = disabled;
+      } else {
+        if (href !== undefined) elementProps.href = href;
+        if (target !== undefined) elementProps.target = target;
+        if (rel !== undefined) elementProps.rel = rel;
+        if (disabled) {
+          elementProps["aria-disabled"] = "true";
+        }
       }
+
+      const button = React.createElement(Component, elementProps, resolvedIcon);
+
+      // A disabled button fires no hover events, so a span receives them instead.
+      return (
+        <Tooltip
+          title={tooltipContent}
+          // A node title would otherwise rename the button to "Undo Ctrl + Z" while the tooltip
+          // is open, and the span around a disabled button would take the tooltip as its name.
+          describeChild={
+            Boolean(label) && (disabled || !isString(tooltipContent))
+          }
+          enterDelay={delay ?? TOOLTIP_ENTER_DELAY}
+          placement={tooltipPlacement}
+        >
+          {disabled ? (
+            <span className="nt-toolbar-icon-button-disabled-wrap">
+              {button}
+            </span>
+          ) : (
+            button
+          )}
+        </Tooltip>
+      );
     }
-
-    const button = React.createElement(Component, elementProps, resolvedIcon);
-
-    // A disabled button fires no hover events, so a span receives them instead.
-    return (
-      <Tooltip
-        title={tooltipContent}
-        // A node title would otherwise rename the button to "Undo Ctrl + Z" while the tooltip
-        // is open, and the span around a disabled button would take the tooltip as its name.
-        describeChild={Boolean(label) && (disabled || !isString(tooltipContent))}
-        enterDelay={delay ?? TOOLTIP_ENTER_DELAY}
-        placement={tooltipPlacement}
-      >
-        {disabled ? (
-          <span className="nt-toolbar-icon-button-disabled-wrap">{button}</span>
-        ) : (
-          button
-        )}
-      </Tooltip>
-    );
-  })
+  )
 );
 
 ToolbarIconButton.displayName = "ToolbarIconButton";

@@ -6,13 +6,26 @@ import {
   type ChangeEvent,
   type PointerEvent
 } from "react";
-import type { Theme } from "@mui/material/styles";
 
 import { TextInput, type TextInputProps } from "./TextInput.js";
 import type { FieldDensity } from "./fieldDensity.js";
 import { BORDER_RADIUS, CONTROL, MOTION, TYPOGRAPHY } from "./tokens.js";
-import { SPACING } from "./spacing.js";
+import { SPACING, getSpacingPx } from "./spacing.js";
 import { cn } from "../editor_ui/editorUtils.js";
+
+export interface NumberFieldThemeLike {
+  vars?: {
+    palette?: {
+      background?: { default?: string };
+      Paper?: { overlay?: string };
+      primary?: { main?: string };
+      c_overlay?: string;
+      divider?: string;
+      text?: { primary?: string; secondary?: string };
+    };
+  };
+  spacing?: (value: number) => string;
+}
 
 /** Control height of a number field: the small token on a compact surface, else the large one. */
 export const numberFieldHeight = (density: FieldDensity): number =>
@@ -24,42 +37,46 @@ export const numberFieldHeight = (density: FieldDensity): number =>
  * web callers such as `inputs/numberInputStyles.ts`.
  */
 export const numberFieldSurfaceStyles = (
-  theme: Theme,
+  theme: NumberFieldThemeLike | undefined,
   density: FieldDensity,
   focused: boolean
-) => ({
-  boxSizing: "border-box" as const,
-  height: numberFieldHeight(density),
-  backgroundColor:
-    density === "compact"
-      ? theme.vars.palette.background.default
-      : theme.vars.palette.Paper.overlay,
-  border: `1px solid ${focused ? theme.vars.palette.primary.main : theme.vars.palette.c_overlay}`,
-  borderRadius: BORDER_RADIUS.sm,
-  transition: `border-color ${MOTION.fast}`,
-  "&:hover": {
-    borderColor: focused
-      ? theme.vars.palette.primary.main
-      : theme.vars.palette.divider
-  }
-});
+) => {
+  const palette = theme?.vars?.palette;
+  const bgDefault = palette?.background?.default ?? "var(--nt-color-bg)";
+  const bgOverlay = palette?.Paper?.overlay ?? "var(--nt-color-surface-overlay)";
+  const primary = palette?.primary?.main ?? "var(--nt-color-primary)";
+  const overlayBorder = palette?.c_overlay ?? "var(--nt-color-overlay)";
+  const divider = palette?.divider ?? "var(--nt-color-divider)";
+  return {
+    boxSizing: "border-box" as const,
+    height: numberFieldHeight(density),
+    backgroundColor: density === "compact" ? bgDefault : bgOverlay,
+    border: `1px solid ${focused ? primary : overlayBorder}`,
+    borderRadius: BORDER_RADIUS.sm,
+    transition: `border-color ${MOTION.fast}`,
+    "&:hover": {
+      borderColor: focused ? primary : divider
+    }
+  };
+};
 
 /** Value text of a number field (the compact field label size). */
-export const numberFieldTextStyles = (theme: Theme) => ({
+export const numberFieldTextStyles = (theme?: NumberFieldThemeLike) => ({
   ...TYPOGRAPHY.sans.label,
-  color: theme.vars.palette.text.primary
+  color: theme?.vars?.palette?.text?.primary ?? "var(--nt-color-text)"
 });
 
 /** Unit or suffix text: mono label, secondary colour. */
-export const numberFieldUnitStyles = (theme: Theme) => ({
+export const numberFieldUnitStyles = (theme?: NumberFieldThemeLike) => ({
   ...TYPOGRAPHY.mono.label,
-  color: theme.vars.palette.text.secondary,
+  color:
+    theme?.vars?.palette?.text?.secondary ?? "var(--nt-color-text-secondary)",
   flexShrink: 0
 });
 
 /** Horizontal inset of the value inside the surface. */
-export const numberFieldPaddingX = (theme: Theme): string =>
-  theme.spacing(SPACING.md);
+export const numberFieldPaddingX = (theme?: NumberFieldThemeLike): string =>
+  theme?.spacing ? theme.spacing(SPACING.md) : getSpacingPx(SPACING.md);
 
 export interface NumberFieldProps
   extends Omit<
@@ -141,7 +158,6 @@ export const NumberField = memo(
       ariaLabel,
       align = "start",
       className,
-      sx,
       onPointerDown,
       ...rest
     },
@@ -261,7 +277,6 @@ export const NumberField = memo(
               }
             : undefined
         }
-        sx={sx}
       />
     );
   })

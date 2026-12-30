@@ -8,26 +8,47 @@
  * `CollapsibleSection`, which bundles the toggle header with the animation.
  */
 
-import { forwardRef, useCallback, useEffect, useRef } from "react";
+import React, { forwardRef, useCallback, useEffect, useRef } from "react";
 import { Collapsible as BaseCollapsible } from "@base-ui/react/collapsible";
-import { Box as MuiBox, type CollapseProps as MuiCollapseProps } from "@mui/material";
-import {
-  type CssVarStyle,
-  hasEmotionClassName,
-  hasMuiSystemProps,
-  joinClassNames
-} from "./Box.js";
+import { type CssVarStyle, joinClassNames } from "./Box.js";
 
-export interface CollapseProps extends MuiCollapseProps {
-  /** Controlled open state (alias for MUI's `in` prop). */
+export type CollapseTimeout =
+  | "auto"
+  | number
+  | { appear?: number; enter?: number; exit?: number };
+
+export interface CollapseProps
+  extends React.HTMLAttributes<HTMLDivElement> {
+  /** Controlled open state (MUI-compatible alias for `open`). */
+  in?: boolean;
+  /** Controlled open state (alias for `in`). */
   open?: boolean;
   /** Uncontrolled initial open state. */
   defaultOpen?: boolean;
   /** Callback when open state changes. */
   onOpenChange?: (open: boolean) => void;
+  /** Animation duration in ms, `"auto"`, or `{ enter, exit }`. */
+  timeout?: CollapseTimeout;
+  /** Collapse direction. */
+  orientation?: "vertical" | "horizontal";
+  /** Unmount content when collapsed. */
+  unmountOnExit?: boolean;
+  /** Delay mounting content until first opened. */
+  mountOnEnter?: boolean;
+  /** Legacy compatibility props stripped before DOM. */
+  collapsedSize?: string | number;
+  easing?: string | { enter?: string; exit?: string };
+  addEndListener?: (node: HTMLElement, done: () => void) => void;
+  onEnter?: (node: HTMLElement, isAppearing: boolean) => void;
+  onEntering?: (node: HTMLElement, isAppearing: boolean) => void;
+  onEntered?: (node: HTMLElement, isAppearing: boolean) => void;
+  onExit?: (node: HTMLElement) => void;
+  onExiting?: (node: HTMLElement) => void;
+  onExited?: (node: HTMLElement) => void;
+  component?: React.ElementType;
 }
 
-function resolveDurationMs(timeout: MuiCollapseProps["timeout"]): number | undefined {
+function resolveDurationMs(timeout: CollapseTimeout | undefined): number | undefined {
   if (typeof timeout === "number") {
     return timeout;
   }
@@ -39,12 +60,6 @@ function resolveDurationMs(timeout: MuiCollapseProps["timeout"]): number | undef
 
 /**
  * Collapse - Expand/collapse animation wrapper
- *
- * @example
- * // Externally controlled toggle, animation only
- * <Collapse in={open} timeout="auto" unmountOnExit>
- *   <DetailContent />
- * </Collapse>
  */
 export const Collapse = forwardRef<HTMLDivElement, CollapseProps>(
   (
@@ -66,9 +81,7 @@ export const Collapse = forwardRef<HTMLDivElement, CollapseProps>(
       onExit: _onExit,
       onExiting: _onExiting,
       onExited: _onExited,
-      classes: _classes,
       component: _component,
-      sx,
       className,
       style,
       children,
@@ -110,11 +123,6 @@ export const Collapse = forwardRef<HTMLDivElement, CollapseProps>(
     const keepMounted =
       !unmountOnExit && (!mountOnEnter || hasOpenedRef.current);
 
-    const needsMuiRoot =
-      sx !== undefined ||
-      hasEmotionClassName(className) ||
-      hasMuiSystemProps(rest as Record<string, unknown>);
-
     return (
       <BaseCollapsible.Root
         ref={ref}
@@ -123,7 +131,6 @@ export const Collapse = forwardRef<HTMLDivElement, CollapseProps>(
         onOpenChange={handleOpenChange}
         className={joinClassNames("nt-collapse", className)}
         style={style}
-        render={needsMuiRoot ? <MuiBox sx={sx} /> : undefined}
         {...rest}
       >
         <BaseCollapsible.Panel

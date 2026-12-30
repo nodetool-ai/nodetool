@@ -399,10 +399,11 @@ const ScriptLineItem: React.FC<ScriptLineItemProps> = memo(
             placeholder={t("i18n-next65.timeline.linkedScript.linePlaceholder")}
             compact
             fullWidth
+            appearance="borderless"
             sx={{
-              "& .MuiOutlinedInput-root": { padding: 0 },
-              "& .MuiOutlinedInput-notchedOutline": { border: "none" },
-              "& .MuiOutlinedInput-input": {
+              '& [data-nt-part="field"]': { padding: 0 },
+              '& [data-nt-part="field"]::after': { border: "none" },
+              "& .nt-text-field-input": {
                 ...TYPOGRAPHY.sans.body,
                 color: status === "draft" ? "text.secondary" : "text.primary",
                 fontStyle: status === "draft" ? "italic" : "normal"

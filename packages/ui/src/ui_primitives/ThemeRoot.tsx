@@ -1,31 +1,62 @@
 /**
- * The MUI theme bootstrap every web entry point mounts at its root.
+ * Framework-free theme root for `@nodetool-ai/ui` and standalone editors.
  *
- * The theme is a prop rather than an import: `ThemeNodetool` reads `CONTROL`
- * from this barrel, so importing it back here would make the primitives layer
- * and the theme layer circular.
+ * Ensures canonical `@layer` ordering, sets `.dark`/`.light` and
+ * `data-nt-scheme`/`data-nt-contrast`/`data-nt-text-size` on the document root,
+ * provides `NodeToolThemeContext`, `NodeToolThemeSettingsContext`,
+ * `OverlayStackProvider`, `PortalContainerProvider`, and an isolated i18next
+ * fallback when no host i18n instance is present.
  */
-import { useContext, useInsertionEffect, useMemo, type ReactNode } from "react";
+import {
+  useCallback,
+  useContext,
+  useEffect,
+  useInsertionEffect,
+  useMemo,
+  useState,
+  type ReactNode
+} from "react";
 import { createInstance } from "i18next";
 import { getI18n, I18nContext, I18nextProvider } from "react-i18next";
-import { ThemeProvider, CssBaseline, GlobalStyles } from "@mui/material";
-import InitColorSchemeScript from "@mui/material/InitColorSchemeScript";
-import { StyledEngineProvider, type Theme } from "@mui/material/styles";
+import {
+  applyDocumentColorScheme,
+  NodeToolThemeSettingsContext,
+  useSystemColorScheme,
+  type ColorSchemeMode,
+  type ResolvedColorScheme
+} from "../hooks/useColorScheme.js";
 import english from "../locales/en.js";
-import { NodeToolThemeContext } from "../NodeToolThemeContext.js";
+import {
+  NodeToolThemeContext,
+  useHasNodeToolTheme
+} from "../NodeToolThemeContext.js";
 import { OverlayStackProvider, useOverlayStack } from "../OverlayStack.js";
 import {
   PortalContainerProvider,
   type PortalContainerValue
 } from "../PortalContainerContext.js";
+import { DEFAULT_TEXT_SIZE, type TextSize } from "../themes/textSizes.js";
+import {
+  DEFAULT_THEME_CONTRAST,
+  type ThemeContrast
+} from "../themes/themeContrasts.js";
 import { CASCADE_LAYER_STATEMENT } from "../tokenSource.js";
 
 export interface ThemeRootProps {
-  theme: Theme;
+  /** Controlled color scheme mode ("dark" | "light" | "system"). */
+  mode?: ColorSchemeMode;
+  /** Default color scheme when uncontrolled. Defaults to "dark". */
+  defaultMode?: ColorSchemeMode;
+  /** Surface contrast level ("standard" | "soft"). Defaults to "standard". */
+  contrast?: ThemeContrast;
+  /** Text size scale ("small" | "default" | "large" | "larger"). Defaults to "default". */
+  textSize?: TextSize;
+  /** Optional callback invoked when `useColorScheme().setMode` is called. */
+  onModeChange?: (mode: ColorSchemeMode) => void;
   /**
-   * Inject MUI CssBaseline element resets. Defaults to true.
-   * Setting false suppresses global element resets ONLY while preserving
-   * `--rounded-*` and `--z-index-node-*` CSS custom properties (OPUS-8).
+   * Retained for source compatibility with legacy callers. Pure `ThemeRoot`
+   * never injects global element resets; `--nt-*` and `--rounded-*` tokens live
+   * in `@nodetool-ai/ui/tokens.css`.
    */
   injectGlobalBaseline?: boolean;
   /** Optional portal container target for nested overlays (defaults to document.body). */
@@ -37,12 +68,7 @@ const LAYER_ORDER_ATTR = "data-nodetool-layers";
 
 /**
  * Ensures the canonical `@layer reset, vendor, app, mui, ...;` statement sits
- * BEFORE Emotion's `@layer mui { ... }` tags at the top of `<head>` (UI-OPUS-1).
- *
- * Emotion's `<StyledEngineProvider enableCssLayer>` prepends its own tags to
- * `<head>` and wraps `<GlobalStyles>` inside `@layer mui { ... }`, so an
- * unlayered `<style>` tag positioned at `document.head.firstChild` is required
- * so the browser registers `reset, vendor, app` before `mui`.
+ * at the top of `<head>` before any runtime stylesheet tags (UI-OPUS-1).
  */
 function ensureCanonicalLayerOrderStyle(): void {
   if (typeof document === "undefined" || !document.head) {
@@ -66,41 +92,51 @@ function ensureCanonicalLayerOrderStyle(): void {
   }
 }
 
-const TokenCustomProperties = () => (
-  <GlobalStyles
-    styles={(theme) => ({
-      ":root": {
-        "--rounded-xs": theme.rounded.xs,
-        "--rounded-sm": theme.rounded.sm,
-        "--rounded-md": theme.rounded.md,
-        "--rounded-lg": theme.rounded.lg,
-        "--rounded-xl": theme.rounded.xl,
-        "--rounded-xxl": theme.rounded.xxl,
-        "--rounded-pill": theme.rounded.pill,
-        "--rounded-circle": theme.rounded.circle,
-        "--rounded-dialog": theme.rounded.dialog,
-        "--rounded-node": theme.rounded.node,
-        "--rounded-buttonSmall": theme.rounded.buttonSmall,
-        "--rounded-buttonLarge": theme.rounded.buttonLarge,
-        "--z-index-node-handle": theme.zIndex.mobileStepper - 1,
-        "--z-index-node-control-handle": theme.zIndex.mobileStepper,
-        "--z-index-node-handle-tooltip": theme.zIndex.mobileStepper + 1,
-        "--z-index-node-tooltip": theme.zIndex.popover2
-      }
-    })}
-  />
-);
+function readExistingDocumentScheme(): ResolvedColorScheme | null {
+  if (typeof document === "undefined" || !document.documentElement) {
+    return null;
+  }
+  const el = document.documentElement;
+  if (el.classList.contains("light")) {
+    return "light";
+  }
+  if (el.classList.contains("dark")) {
+    return "dark";
+  }
+  const attr = el.getAttribute("data-nt-scheme");
+  if (attr === "light" || attr === "dark") {
+    return attr;
+  }
+  return null;
+}
 
 export const ThemeRoot = ({
-  theme,
-  injectGlobalBaseline = true,
+  mode: controlledMode,
+  defaultMode = "dark",
+  contrast = DEFAULT_THEME_CONTRAST,
+  textSize = DEFAULT_TEXT_SIZE,
+  onModeChange,
   portalContainer,
   children
 }: ThemeRootProps) => {
-  // Run before paint and keep canonical @layer order ahead of Emotion tags.
+  const hasParentTheme = useHasNodeToolTheme();
+  const systemMode = useSystemColorScheme();
+  const [uncontrolledMode, setUncontrolledMode] = useState<ColorSchemeMode>(
+    () => controlledMode ?? readExistingDocumentScheme() ?? defaultMode
+  );
+
+  const activeMode = controlledMode ?? uncontrolledMode;
+  const resolvedScheme: ResolvedColorScheme =
+    activeMode === "system" ? (systemMode ?? "dark") : activeMode;
+
+  // Run before paint and keep canonical @layer order first in <head>.
   useInsertionEffect(() => {
     ensureCanonicalLayerOrderStyle();
-    if (typeof document === "undefined" || !document.head || typeof MutationObserver === "undefined") {
+    if (
+      typeof document === "undefined" ||
+      !document.head ||
+      typeof MutationObserver === "undefined"
+    ) {
       return;
     }
     const head = document.head;
@@ -113,6 +149,54 @@ export const ThemeRoot = ({
     };
   }, []);
 
+  // Sync document root scheme, contrast, and text-size attributes when outermost.
+  useEffect(() => {
+    if (
+      hasParentTheme ||
+      typeof document === "undefined" ||
+      !document.documentElement
+    ) {
+      return;
+    }
+    const el = document.documentElement;
+    applyDocumentColorScheme(resolvedScheme);
+    el.setAttribute("data-nt-contrast", contrast);
+    el.setAttribute("data-nt-text-size", textSize);
+    return () => {
+      if (el.getAttribute("data-nt-contrast") === contrast) {
+        el.removeAttribute("data-nt-contrast");
+      }
+      if (el.getAttribute("data-nt-text-size") === textSize) {
+        el.removeAttribute("data-nt-text-size");
+      }
+    };
+  }, [hasParentTheme, resolvedScheme, contrast, textSize]);
+
+  const setMode = useCallback(
+    (next: ColorSchemeMode | null) => {
+      const target = next ?? defaultMode;
+      if (controlledMode === undefined) {
+        setUncontrolledMode(target);
+      }
+      const nextResolved: ResolvedColorScheme =
+        target === "system" ? (systemMode ?? "dark") : target;
+      applyDocumentColorScheme(nextResolved);
+      onModeChange?.(target);
+    },
+    [controlledMode, defaultMode, onModeChange, systemMode]
+  );
+
+  const settingsValue = useMemo(
+    () => ({
+      mode: activeMode,
+      systemMode,
+      contrast,
+      textSize,
+      setMode
+    }),
+    [activeMode, systemMode, contrast, textSize, setMode]
+  );
+
   const parent = useContext(I18nContext)?.i18n ?? getI18n();
   const existingOverlayStack = useOverlayStack();
   const fallback = useMemo(() => {
@@ -121,8 +205,11 @@ export const ThemeRoot = ({
     }
     const isolated = createInstance();
     void isolated.init({
-      lng: "en", initAsync: false, resources: { en: { translation: english } },
-      interpolation: { escapeValue: false }, react: { useSuspense: false }
+      lng: "en",
+      initAsync: false,
+      resources: { en: { translation: english } },
+      interpolation: { escapeValue: false },
+      react: { useSuspense: false }
     });
     return isolated;
   }, [parent]);
@@ -147,14 +234,10 @@ export const ThemeRoot = ({
     );
 
   return (
-    <StyledEngineProvider enableCssLayer>
-      <ThemeProvider theme={theme} defaultMode="dark">
-        <NodeToolThemeContext.Provider value={true}>
-          <InitColorSchemeScript attribute="class" defaultMode="dark" />
-          {injectGlobalBaseline ? <CssBaseline /> : <TokenCustomProperties />}
-          {withPortal}
-        </NodeToolThemeContext.Provider>
-      </ThemeProvider>
-    </StyledEngineProvider>
+    <NodeToolThemeContext.Provider value={true}>
+      <NodeToolThemeSettingsContext.Provider value={settingsValue}>
+        {withPortal}
+      </NodeToolThemeSettingsContext.Provider>
+    </NodeToolThemeContext.Provider>
   );
 };

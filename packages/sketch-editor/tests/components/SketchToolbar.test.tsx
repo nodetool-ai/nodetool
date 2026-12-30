@@ -1,15 +1,12 @@
 // @vitest-environment jsdom
 import { render, within } from "../render.js";
 import "@testing-library/jest-dom/vitest";
-import { ThemeProvider } from "@mui/material/styles";
-import { ThemeNodetool as mockTheme } from "@nodetool-ai/ui/themes";
+import { EditorThemeScope } from "@nodetool-ai/ui";
 import SketchToolbar from "../../src/components/SketchToolbar.js";
 
 function renderToolbar() {
-  const theme = mockTheme;
-
   return render(
-    <ThemeProvider theme={theme}>
+    <EditorThemeScope>
       <SketchToolbar
         activeTool="move"
         selectMode="rectangle"
@@ -21,7 +18,7 @@ function renderToolbar() {
         onSwapColors={vi.fn()}
         onResetColors={vi.fn()}
       />
-    </ThemeProvider>
+    </EditorThemeScope>
   );
 }
 

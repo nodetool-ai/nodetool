@@ -1,16 +1,7 @@
-import React from "react";
+import React, { type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
-import { Box, CircularProgress, Typography } from "@mui/material";
-import { useTheme } from "@mui/material/styles";
 import { cn } from "../editor_ui/editorUtils.js";
-import { GAP } from "./spacing.js";
-import { TYPOGRAPHY } from "./tokens.js";
 import { isNumber } from "../utils/typePredicates.js";
-
-const EMOTION_CLASS_RE = /\bcss-[a-z0-9]+/i;
-
-const hasEmotionClass = (className?: string): boolean =>
-  typeof className === "string" && EMOTION_CLASS_RE.test(className);
 
 type SizePreset = "small" | "medium" | "large";
 
@@ -28,12 +19,6 @@ const SPINNER_SIZE = {
 const thicknessFor = (diameter: number): number =>
   diameter <= 16 ? 5 : diameter <= 20 ? 4 : 3.6;
 
-const TEXT_STYLE = {
-  small: TYPOGRAPHY.sans.caption,
-  medium: TYPOGRAPHY.sans.label,
-  large: TYPOGRAPHY.sans.body
-} as const;
-
 export interface LoadingSpinnerProps {
   /** `small` (20px) in lists, rows and sidebars, `medium` (32px) to fill a
    * panel, `large` (48px) to fill a page. An `inline` spinner that stands in
@@ -50,84 +35,19 @@ export interface LoadingSpinnerProps {
   inline?: boolean;
   /** Custom class name */
   className?: string;
+  /** Inline styles */
+  style?: CSSProperties;
 }
-
-const MuiLoadingSpinnerFallback: React.FC<LoadingSpinnerProps> = ({
-  size = "medium",
-  text,
-  color = "primary",
-  inline = false,
-  className
-}) => {
-  const theme = useTheme();
-  const { t } = useTranslation();
-
-  const diameter = isNumber(size) ? size : SPINNER_SIZE[size];
-  const sizePreset: SizePreset = isNumber(size) ? "small" : size;
-
-  const ring = (
-    <CircularProgress
-      size={diameter}
-      color={color}
-      thickness={thicknessFor(diameter)}
-      className={inline ? className : undefined}
-    />
-  );
-
-  if (inline) {
-    return ring;
-  }
-
-  return (
-    <Box
-      className={cn("loading-spinner", className)}
-      role="status"
-      aria-live="polite"
-      aria-label={text || t("i18n-next91.loadingSpinner.loading")}
-      sx={{
-        display: "flex",
-        flexDirection: "column",
-        alignItems: "center",
-        justifyContent: "center",
-        gap: theme.spacing(GAP.normal),
-        "& .loading-text": {
-          ...TEXT_STYLE[sizePreset],
-          // Suspense fallbacks can render above the ThemeProvider, where the
-          // default theme has no CSS variables.
-          color: theme.vars?.palette?.text?.secondary ?? theme.palette.text.secondary
-        }
-      }}
-    >
-      {ring}
-      {text && (
-        <Typography className="loading-text" variant="body2">
-          {text}
-        </Typography>
-      )}
-    </Box>
-  );
-};
 
 export const LoadingSpinner: React.FC<LoadingSpinnerProps> = ({
   size = "medium",
   text,
   color = "primary",
   inline = false,
-  className
+  className,
+  style
 }) => {
   const { t } = useTranslation();
-
-  if (hasEmotionClass(className)) {
-    return (
-      <MuiLoadingSpinnerFallback
-        size={size}
-        text={text}
-        color={color}
-        inline={inline}
-        className={className}
-      />
-    );
-  }
 
   const diameter = isNumber(size) ? size : SPINNER_SIZE[size];
   const sizePreset: SizePreset = isNumber(size) ? "small" : size;
@@ -142,7 +62,11 @@ export const LoadingSpinner: React.FC<LoadingSpinnerProps> = ({
         `nt-spinner-ring--color-${color}`,
         inline && className
       )}
-      style={{ width: diameter, height: diameter }}
+      style={{
+        width: diameter,
+        height: diameter,
+        ...(inline ? style : undefined)
+      }}
     >
       <svg
         className="nt-spinner-svg"
@@ -172,6 +96,7 @@ export const LoadingSpinner: React.FC<LoadingSpinnerProps> = ({
         "loading-spinner",
         className
       )}
+      style={style}
       role="status"
       aria-live="polite"
       aria-label={text || t("i18n-next91.loadingSpinner.loading")}

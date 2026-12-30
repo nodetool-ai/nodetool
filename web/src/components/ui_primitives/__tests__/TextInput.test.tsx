@@ -165,6 +165,6 @@ describe("TextInput", () => {
     expect(cssRuleBody(formInputsCss, ".nt-text-field-input")).toContain(
       "font-size: var(--nt-font-size-body)"
     );
-    expect(uiTokensCss).toContain("--nt-font-size-label: var(--fontSizeSmall, 13px);");
+    expect(uiTokensCss).toContain("--nt-font-size-label: 13px;");
   });
 });

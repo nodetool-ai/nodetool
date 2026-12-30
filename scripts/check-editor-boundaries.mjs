@@ -8,7 +8,7 @@ import { parseArgs } from "node:util";
 import ts from "typescript";
 import {
   BROWSER_LAYERS, EDITOR_SHARED_PEERS, NODE_ENTRIES, SHARED_PEERS, UI_FONTS, WEB_BASELINE, WEB_EDITORS,
-  checkF3ExportParity, isReservedF1Library, matchingExport, runtimeDependencies, webAliasPattern, workspaces
+  checkF3ExportParity, isBannedBrowserUiLibrary, isReservedF1Library, matchingExport, runtimeDependencies, webAliasPattern, workspaces
 } from "./lib/editor-packages.mjs";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
@@ -1164,6 +1164,7 @@ function packageAllows(layer, target, packages, isImport = false) {
   if (isBuiltin(target) || NODE_ENTRIES.has(target)) { return false; }
   const name = packageName(target);
   if (name === "@nodetool-ai/ui-mui-compat") { return false; }
+  if (isBannedBrowserUiLibrary(target)) { return false; }
   if ((layer === "F2" || layer === "F3") && isReservedF1Library(target)) { return false; }
   if (layer === "F1" && name === "@nodetool-ai/protocol") { return true; }
   if (name.startsWith("@nodetool-ai/") || packages.has(name)) {
@@ -1197,6 +1198,7 @@ function scanPackage(root, packages, pkg, report) {
   for (const name of Object.keys(manifest.peerDependencies ?? {})) {
     if (!dependencies.has(name) &&
         (name === "@nodetool-ai/ui-mui-compat" ||
+          isBannedBrowserUiLibrary(name) ||
           ((layer === "F2" || layer === "F3") && isReservedF1Library(name)))) {
       fails(config, layer + " cannot depend on " + name);
     }

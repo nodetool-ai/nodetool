@@ -5,12 +5,9 @@
  * vertical stack with on-grid gaps.
  */
 
-import React, { forwardRef } from "react";
-import { Box as MuiBox } from "@mui/material";
-import type { SxProps, Theme } from "@mui/material/styles";
+import React, { forwardRef, type CSSProperties } from "react";
 import {
   type CssVarStyle,
-  hasEmotionClassName,
   joinClassNames,
   resolveSpacingModifier
 } from "./Box.js";
@@ -23,20 +20,20 @@ export interface FormSectionProps {
   gap?: SpacingValue;
   children: React.ReactNode;
   className?: string;
-  sx?: SxProps<Theme>;
+  style?: CSSProperties;
 }
 
 /**
  * FormSection - A titled group of form fields
  */
 export const FormSection = forwardRef<HTMLDivElement, FormSectionProps>(
-  ({ label, gap = SPACING.lg, children, className, sx }, ref) => {
+  ({ label, gap = SPACING.lg, children, className, style }, ref) => {
     const gapMod = resolveSpacingModifier(resolveSpacing(gap));
     const bodyStyle: CssVarStyle | undefined =
       gapMod.custom !== undefined ? { "--nt-flex-gap": gapMod.custom } : undefined;
 
-    const inner = (
-      <>
+    return (
+      <div ref={ref} className={joinClassNames("nt-form-section", className)} style={style}>
         {label && <div className="nt-form-section__label">{label}</div>}
         <div
           className={joinClassNames(
@@ -49,24 +46,6 @@ export const FormSection = forwardRef<HTMLDivElement, FormSectionProps>(
         >
           {children}
         </div>
-      </>
-    );
-
-    if (sx !== undefined || hasEmotionClassName(className)) {
-      return (
-        <MuiBox
-          ref={ref}
-          className={className}
-          sx={[...(Array.isArray(sx) ? sx : [sx])]}
-        >
-          {inner}
-        </MuiBox>
-      );
-    }
-
-    return (
-      <div ref={ref} className={joinClassNames("nt-form-section", className)}>
-        {inner}
       </div>
     );
   }

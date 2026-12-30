@@ -21,9 +21,9 @@
 
 import React, { memo } from "react";
 
+import { cn } from "../editor_ui/editorUtils.js";
 import { ToggleGroup, ToggleOption } from "./ToggleGroup.js";
 import { Tooltip } from "./Tooltip.js";
-import { CONTROL } from "./tokens.js";
 
 export interface ModeSwitchOption<T extends string> {
   value: T;
@@ -55,7 +55,11 @@ const ModeSwitchInternal = <T extends string>({
   <ToggleGroup
     segmented
     exclusive
-    className={className}
+    className={cn(
+      "nt-mode-switch",
+      iconOnly && "nt-mode-switch--icon-only",
+      className
+    )}
     value={value}
     aria-label={ariaLabel}
     onChange={(_event, next: T | null) => {
@@ -63,20 +67,6 @@ const ModeSwitchInternal = <T extends string>({
       if (next !== null) {
         onChange(next);
       }
-    }}
-    sx={{
-      height: CONTROL.height.sm,
-      flexShrink: 0,
-      ...(iconOnly && {
-        // Not `.MuiToggleButton-root`: that key would replace the
-        // segmented look instead of adding to it.
-        // The picked icon takes the toolbar on-state colour.
-        "& .MuiToggleButtonGroup-grouped": {
-          px: 0,
-          width: CONTROL.height.sm,
-          "&.Mui-selected": { color: "primary.main" }
-        }
-      })
     }}
   >
     {options.map((option) => (

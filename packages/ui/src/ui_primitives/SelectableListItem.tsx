@@ -6,17 +6,12 @@
  */
 
 import React, { memo, forwardRef, useCallback } from "react";
-import { Box as MuiBox, type BoxProps } from "@mui/material";
-import { useTheme } from "@mui/material/styles";
 import {
+  type BoxProps,
   type CssVarStyle,
-  hasEmotionClassName,
-  hasMuiSystemProps,
   joinClassNames
 } from "./Box.js";
-import { focusRing } from "./selectionStyles.js";
 import { getSpacingPx } from "./spacing.js";
-import { MOTION, reducedMotion } from "./tokens.js";
 
 export interface SelectableListItemProps extends Omit<BoxProps, "onClick"> {
   /** Whether the row is currently selected (solid primary border + tint). */
@@ -42,16 +37,11 @@ export interface SelectableListItemProps extends Omit<BoxProps, "onClick"> {
   role?: string;
 }
 
-const BORDER_WIDTH = 3;
-
-const MuiSelectableListItemFallback = forwardRef<
-  HTMLDivElement,
-  SelectableListItemProps & {
-    interactive: boolean;
-    handleKeyDown: (event: React.KeyboardEvent<HTMLDivElement>) => void;
-  }
->(
-  (
+/**
+ * SelectableListItem - Row with selection indicator and hover state
+ */
+export const SelectableListItem = memo(
+  forwardRef<HTMLDivElement, SelectableListItemProps>(function SelectableListItem(
     {
       selected = false,
       secondary = false,
@@ -61,97 +51,14 @@ const MuiSelectableListItemFallback = forwardRef<
       paddingY = 0.5,
       gap = 1,
       role,
-      sx,
-      children,
-      interactive,
-      handleKeyDown,
-      ...props
-    },
-    ref
-  ) => {
-    const theme = useTheme();
-    const borderColor = selected
-      ? theme.vars.palette.primary.main
-      : secondary
-        ? theme.vars.palette.secondary.main
-        : "transparent";
-
-    const borderStyle = secondary && !selected ? "dashed" : "solid";
-
-    const background = selected
-      ? `rgba(${theme.vars.palette.primary.mainChannel} / 0.08)`
-      : secondary
-        ? `rgba(${theme.vars.palette.action.hoverChannel} / 0.04)`
-        : "transparent";
-
-    return (
-      <MuiBox
-        ref={ref}
-        onClick={disabled ? undefined : onClick}
-        onKeyDown={interactive ? handleKeyDown : undefined}
-        role={role ?? (onClick ? "button" : undefined)}
-        tabIndex={interactive ? 0 : undefined}
-        aria-disabled={disabled || undefined}
-        aria-pressed={onClick ? selected : undefined}
-        sx={[
-          {
-            position: "relative",
-            display: "flex",
-            alignItems: "center",
-            gap: theme.spacing(gap),
-            paddingInline: theme.spacing(paddingX),
-            paddingBlock: theme.spacing(paddingY),
-            cursor: interactive ? "pointer" : "default",
-            opacity: disabled ? 0.6 : 1,
-            borderLeft: `${BORDER_WIDTH}px ${borderStyle} ${borderColor}`,
-            backgroundColor: background,
-            transition: `${MOTION.background}, ${MOTION.border}`,
-            ...reducedMotion({ transition: MOTION.none }),
-            "&:hover":
-              interactive && !selected && !secondary
-                ? {
-                    backgroundColor: theme.vars.palette.action.hover
-                  }
-                : undefined,
-            "&:focus-visible": interactive ? focusRing(theme) : undefined
-          },
-          ...(Array.isArray(sx) ? sx : sx ? [sx] : [])
-        ]}
-        {...props}
-      >
-        {children}
-      </MuiBox>
-    );
-  }
-);
-
-MuiSelectableListItemFallback.displayName = "MuiSelectableListItemFallback";
-
-/**
- * SelectableListItem - Row with selection indicator and hover state
- */
-export const SelectableListItem = memo(
-  forwardRef<HTMLDivElement, SelectableListItemProps>(function SelectableListItem(
-    allProps,
-    ref
-  ) {
-    const {
-      selected = false,
-      secondary = false,
-      disabled = false,
-      onClick,
-      paddingX = 1,
-      paddingY = 0.5,
-      gap = 1,
-      role,
-      sx,
       className,
       style,
       component,
       children,
       ...rest
-    } = allProps;
-
+    },
+    ref
+  ) {
     const interactive = Boolean(onClick) && !disabled;
 
     const handleKeyDown = useCallback(
@@ -166,21 +73,6 @@ export const SelectableListItem = memo(
       },
       [interactive, onClick]
     );
-
-    if (
-      sx !== undefined ||
-      hasEmotionClassName(className) ||
-      hasMuiSystemProps(rest as Record<string, unknown>)
-    ) {
-      return (
-        <MuiSelectableListItemFallback
-          ref={ref}
-          {...allProps}
-          interactive={interactive}
-          handleKeyDown={handleKeyDown}
-        />
-      );
-    }
 
     const mergedStyle: CssVarStyle = {
       ...(paddingX !== 1 ? { "--nt-sli-px": getSpacingPx(paddingX) } : undefined),

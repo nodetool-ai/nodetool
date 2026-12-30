@@ -26,7 +26,6 @@ import {
   SelectField
 } from "../../../../components/ui_primitives";
 import EntityMentionTextArea from "../../../../components/entities/EntityMentionTextArea";
-import { sketchFieldSx } from "@nodetool-ai/sketch-editor/controls";
 import { EditorButton } from "../../../../components/editor_ui";
 import ImageModelSelect from "../../../../components/properties/ImageModelSelect";
 import type { ImageModelValue } from "../../../../stores/ApiTypes";
@@ -229,7 +228,7 @@ const DirectGenLayerPanelInner: React.FC<DirectGenLayerPanelProps> = ({
           onFocus={revealGenerate}
           placeholder={t("screens4_25.sketch.directGen.promptPlaceholder")}
           aria-label={t("screens4_25.sketch.directGen.promptLabel")}
-          sx={{ "& .MuiOutlinedInput-root": sketchFieldSx }}
+          appearance="subtle"
           minRows={3}
           maxRows={8}
           compact

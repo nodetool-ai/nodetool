@@ -1,14 +1,11 @@
 /**
  * AlertBanner Component
  *
- * A themed alert/notification banner. Renders semantic HTML (`<div role="alert">`)
- * styled via `@layer nt.components` when no `sx`, Emotion `css-*` className, or
- * MUI-only slot props are passed, and delegates to MUI Alert otherwise so caller
- * `@layer mui` styles are never shadowed.
+ * A themed alert/notification banner rendered as semantic HTML
+ * (`<div role="alert">`) styled via `@layer nt.components`.
  */
 
 import React, { forwardRef } from "react";
-import { Alert, AlertTitle, type AlertProps as MuiAlertProps } from "@mui/material";
 import {
   CheckCircleIcon,
   CloseIcon,
@@ -16,55 +13,40 @@ import {
   InfoIcon,
   WarningIcon
 } from "../icons.js";
-import { hasEmotionClassName, hasMuiSystemProps, joinClassNames } from "./Box.js";
-import { BORDER_RADIUS } from "./tokens.js";
+import { joinClassNames } from "./Box.js";
 
-export interface AlertBannerProps extends Omit<MuiAlertProps, "variant"> {
+export type AlertBannerSeverity = "success" | "info" | "warning" | "error";
+
+export interface AlertBannerProps
+  extends Omit<React.HTMLAttributes<HTMLDivElement>, "title" | "color"> {
   /** Alert title (optional) */
   title?: string;
   /** Visual variant */
   variant?: "filled" | "outlined" | "standard";
   /** Compact mode with reduced padding */
   compact?: boolean;
+  /** Severity of the alert */
+  severity?: AlertBannerSeverity;
+  /** Color override (defaults to severity) */
+  color?: AlertBannerSeverity;
+  /** Custom icon, or `false` to hide the icon */
+  icon?: React.ReactNode | false;
+  /** Map severity to custom icons */
+  iconMapping?: Partial<Record<AlertBannerSeverity, React.ReactNode>>;
+  /** Action element rendered on the right */
+  action?: React.ReactNode;
+  /** Close handler (renders a close button when `action` is not provided) */
+  onClose?: (event: React.SyntheticEvent) => void;
+  /** Accessible label for the close button */
+  closeText?: string;
 }
 
-const DEFAULT_ICONS: Record<NonNullable<MuiAlertProps["severity"]>, React.ReactNode> = {
+const DEFAULT_ICONS: Record<AlertBannerSeverity, React.ReactNode> = {
   success: <CheckCircleIcon size="lg" aria-hidden="true" />,
   info: <InfoIcon size="lg" aria-hidden="true" />,
   warning: <WarningIcon size="lg" aria-hidden="true" />,
   error: <ErrorOutlineOutlinedIcon size="lg" aria-hidden="true" />
 };
-
-const MuiAlertFallback = forwardRef<HTMLDivElement, AlertBannerProps>(
-  ({ title, variant = "standard", compact = false, sx, children, ...props }, ref) => (
-    <Alert
-      ref={ref}
-      variant={variant}
-      sx={[
-        {
-          borderRadius: BORDER_RADIUS.lg,
-          ...(compact && {
-            py: 0.5,
-            px: 1.5,
-            "& .MuiAlert-icon": {
-              py: 0.5
-            },
-            "& .MuiAlert-message": {
-              py: 0.5
-            }
-          })
-        },
-        ...(Array.isArray(sx) ? sx : sx ? [sx] : [])
-      ]}
-      {...props}
-    >
-      {title && <AlertTitle>{title}</AlertTitle>}
-      {children}
-    </Alert>
-  )
-);
-
-MuiAlertFallback.displayName = "MuiAlertFallback";
 
 /**
  * AlertBanner - A themed alert/notification component
@@ -89,33 +71,9 @@ export const AlertBanner = forwardRef<HTMLDivElement, AlertBannerProps>((allProp
     closeText = "Close",
     role = "alert",
     className,
-    sx,
-    classes,
-    slotProps,
-    slots,
-    components,
-    componentsProps,
-    elevation,
-    square,
     children,
     ...rest
   } = allProps;
-
-  const needsMuiFallback =
-    sx !== undefined ||
-    hasEmotionClassName(className) ||
-    hasMuiSystemProps(rest as Record<string, unknown>) ||
-    classes !== undefined ||
-    slotProps !== undefined ||
-    slots !== undefined ||
-    components !== undefined ||
-    componentsProps !== undefined ||
-    elevation !== undefined ||
-    square !== undefined;
-
-  if (needsMuiFallback) {
-    return <MuiAlertFallback ref={ref} {...allProps} />;
-  }
 
   const effectiveColor = color ?? severity;
   const resolvedIcon =

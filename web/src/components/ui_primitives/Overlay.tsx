@@ -1,2 +1,2 @@
-export { Overlay } from "@nodetool-ai/ui";
-export type { OverlayProps } from "@nodetool-ai/ui";
+export { Overlay } from "@nodetool-ai/ui-mui-compat";
+export type { OverlayProps } from "@nodetool-ai/ui-mui-compat";

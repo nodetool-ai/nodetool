@@ -5,7 +5,7 @@ import { TextInput, type TextInputProps } from "./TextInput.js";
 import { cn } from "../editor_ui/editorUtils.js";
 import { isRecord, isString } from "../utils/typePredicates.js";
 
-/** One key of a MUI slot prop, which may be an object or a function. */
+/** One key of a slot prop, which may be an object or a function. */
 const slotValue = (slot: unknown, key: string): unknown =>
   isRecord(slot) ? slot[key] : undefined;
 
@@ -63,13 +63,11 @@ export const TextArea = memo(
     disabled,
     className,
     slotProps,
-    sx,
     ...props
   }: TextAreaProps) => {
     const [assistOpen, setAssistOpen] = useState(false);
     const inputSlot = slotProps?.input;
     const htmlInputSlot = slotProps?.htmlInput;
-    // Callers mark a field read-only through any of MUI's input prop paths.
     const readOnly = Boolean(
       props.readOnly ||
         props.InputProps?.readOnly ||
@@ -144,7 +142,6 @@ export const TextArea = memo(
         disabled={disabled}
         className={cn(showAssist && "nt-text-area--assist", className)}
         slotProps={mergedSlotProps}
-        sx={sx}
       />
     );
   }

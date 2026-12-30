@@ -1,2 +1,2 @@
-export { FormSection } from "@nodetool-ai/ui";
-export type { FormSectionProps } from "@nodetool-ai/ui";
+export { FormSection } from "@nodetool-ai/ui-mui-compat";
+export type { FormSectionProps } from "@nodetool-ai/ui-mui-compat";

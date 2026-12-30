@@ -3,9 +3,7 @@
  *
  * A standardized copy-to-clipboard button with visual feedback.
  * Shows a checkmark on successful copy and an error icon on failure.
- * Renders a semantic `<button>` styled via `@layer nt.components` on the fast
- * path and falls back to MUI `IconButton` when `sx` or an Emotion `css-*`
- * className is passed.
+ * Renders a semantic `<button>` styled via `@layer nt.components`.
  *
  * @example
  * <CopyButton
@@ -14,11 +12,9 @@
  * />
  */
 
-import { useState, useCallback, useRef, useEffect, memo, forwardRef } from "react";
+import { useState, useCallback, useRef, useEffect, memo, forwardRef, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
-import { IconButton } from "@mui/material";
 import { Tooltip } from "./Tooltip.js";
-import { SxProps, Theme, useTheme } from "@mui/material/styles";
 import { CheckIcon, CloseOutlinedIcon, ContentCopyIcon } from "../icons.js";
 import {
   TOOLTIP_ENTER_DELAY,
@@ -26,8 +22,6 @@ import {
 } from "../tooltipDelays.js";
 import { editorClassNames, cn } from "../editor_ui/editorUtils.js";
 import { isString } from "../utils/typePredicates.js";
-import { iconButtonBoxSx } from "./ToolbarIconButton.js";
-import { hasEmotionClassName } from "./Box.js";
 
 const copyText = (text: string): Promise<void> => navigator.clipboard.writeText(text);
 const FEEDBACK_TIMEOUT = 2000;
@@ -87,87 +81,15 @@ export interface CopyButtonProps {
    */
   className?: string;
   /**
-   * Additional sx styles
+   * Inline styles
    */
-  sx?: SxProps<Theme>;
+  style?: CSSProperties;
   /**
    * Tab index for keyboard navigation
    * @default 0
    */
   tabIndex?: number;
 }
-
-interface CopyButtonFallbackProps extends CopyButtonProps {
-  state: "idle" | "copied" | "error";
-  tooltipText: string;
-  iconSize: "sm" | "md" | "lg";
-  handleCopy: () => void;
-}
-
-const CopyButtonMuiFallback = forwardRef<HTMLButtonElement, CopyButtonFallbackProps>(
-  (
-    {
-      tooltipPlacement = "bottom",
-      buttonSize = "small",
-      nodrag = true,
-      disabled = false,
-      className,
-      sx,
-      tabIndex = 0,
-      state,
-      tooltipText,
-      iconSize,
-      handleCopy
-    },
-    ref
-  ) => {
-    const theme = useTheme();
-
-    return (
-      <Tooltip
-        title={tooltipText}
-        enterDelay={TOOLTIP_ENTER_DELAY}
-        enterNextDelay={TOOLTIP_ENTER_NEXT_DELAY}
-        placement={tooltipPlacement}
-      >
-        <span className="nt-action-icon-btn-wrap">
-          <IconButton
-            ref={ref}
-            tabIndex={tabIndex}
-            aria-label={tooltipText}
-            className={cn(
-              "copy-button",
-              nodrag && editorClassNames.nodrag,
-              className
-            )}
-            onClick={handleCopy}
-            disabled={disabled}
-            size={buttonSize}
-            sx={{
-              ...iconButtonBoxSx(buttonSize),
-              color: theme.vars.palette.text.secondary,
-              "&:hover": {
-                color: theme.vars.palette.text.primary,
-                backgroundColor: theme.vars.palette.action.hover
-              },
-              ...(sx ?? {})
-            }}
-          >
-            {state === "error" ? (
-              <CloseOutlinedIcon tone="error" size={iconSize} />
-            ) : state === "copied" ? (
-              <CheckIcon tone="success" size={iconSize} />
-            ) : (
-              <ContentCopyIcon size={iconSize} />
-            )}
-          </IconButton>
-        </span>
-      </Tooltip>
-    );
-  }
-);
-
-CopyButtonMuiFallback.displayName = "CopyButtonMuiFallback";
 
 export const CopyButton = memo(
   forwardRef<HTMLButtonElement, CopyButtonProps>((props, ref) => {
@@ -182,7 +104,7 @@ export const CopyButton = memo(
       onCopyError,
       disabled = false,
       className,
-      sx,
+      style,
       tabIndex = 0
     } = props;
 
@@ -250,19 +172,6 @@ export const CopyButton = memo(
           ? "md"
           : "lg";
 
-    if (sx !== undefined || hasEmotionClassName(className)) {
-      return (
-        <CopyButtonMuiFallback
-          ref={ref}
-          {...props}
-          state={state}
-          tooltipText={tooltipText}
-          iconSize={iconSize}
-          handleCopy={handleCopy}
-        />
-      );
-    }
-
     return (
       <Tooltip
         title={tooltipText}
@@ -283,6 +192,7 @@ export const CopyButton = memo(
               nodrag && editorClassNames.nodrag,
               className
             )}
+            style={style}
             onClick={handleCopy}
             disabled={disabled}
           >

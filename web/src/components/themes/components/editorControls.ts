@@ -1,1 +1,1 @@
-export { editorControlsComponents } from "@nodetool-ai/ui/themes";
+export { editorControlsComponents } from "@nodetool-ai/ui-mui-compat/themes";

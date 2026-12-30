@@ -19,16 +19,12 @@ import React, {
   type CSSProperties
 } from "react";
 import { Menu as BaseMenu } from "@base-ui/react/menu";
-import { Box as MuiBox, type MenuProps as MuiMenuProps } from "@mui/material";
-import type { SxProps, Theme } from "@mui/material/styles";
-import { hasEmotionClassName, joinClassNames } from "./Box.js";
-import { sxEntries } from "./tokens.js";
+import { joinClassNames } from "./Box.js";
 import { MENU_MIN_WIDTH } from "./menuStyles.js";
 import { useOverlayRegistration } from "../OverlayStack.js";
 import { OverlayLayerProvider, useOverlayLayer } from "./OverlayLayer.js";
 import { BaseMenuPresenceContext } from "./MenuItemPrimitive.js";
 import {
-  MENU_PAPER_FALLBACK_SX,
   createPointVirtualAnchor,
   resolveAnchorElement,
   resolveOverlaySideAlign,
@@ -36,36 +32,84 @@ import {
   type PopoverPlacement
 } from "./Popover.js";
 
-export interface ContextMenuProps
-  extends Omit<MuiMenuProps, "anchorPosition"> {
-  /** Position for right-click context menus */
-  position?: { x: number; y: number } | null;
-  /** Simplified anchor placement; explicit `anchorOrigin`/`transformOrigin` win when passed. */
-  placement?: PopoverPlacement;
-  /** Max height of the menu */
-  maxHeight?: number | string;
-  /** Min width of the menu. Defaults to `MENU_MIN_WIDTH` (180px) */
-  minWidth?: number | string;
-  /** Additional sx for the paper element, for layout only (size, overflow) */
-  paperSx?: SxProps<Theme>;
+export interface ContextMenuOrigin {
+  vertical: "top" | "center" | "bottom" | number;
+  horizontal: "left" | "center" | "right" | number;
 }
 
-interface GenericSlotObject extends Record<string, unknown> {
+export interface ContextMenuSlotObject extends Record<string, unknown> {
   className?: string;
   style?: CSSProperties;
-  sx?: SxProps<Theme>;
   onKeyDown?: (event: React.KeyboardEvent<HTMLDivElement>) => void;
   onExited?: (node: HTMLElement) => void;
 }
 
-function asSlotObject(slot: unknown): GenericSlotObject | undefined {
+export interface ContextMenuSlotProps {
+  root?: ContextMenuSlotObject;
+  paper?: ContextMenuSlotObject;
+  list?: ContextMenuSlotObject;
+  backdrop?: ContextMenuSlotObject;
+  transition?: ContextMenuSlotObject;
+}
+
+export type ContextMenuCloseEvent =
+  | React.SyntheticEvent
+  | Event
+  | Record<string, unknown>;
+
+export interface ContextMenuProps {
+  open: boolean;
+  anchorEl?: Element | (() => Element | null) | null;
+  /** Position for right-click context menus */
+  position?: { x: number; y: number } | null;
+  /** Simplified anchor placement; explicit `anchorOrigin`/`transformOrigin` win when passed. */
+  placement?: PopoverPlacement;
+  anchorOrigin?: ContextMenuOrigin;
+  transformOrigin?: ContextMenuOrigin;
+  /** Max height of the menu */
+  maxHeight?: number | string;
+  /** Min width of the menu. Defaults to `MENU_MIN_WIDTH` (180px) */
+  minWidth?: number | string;
+  /** Additional class name for the paper (popup) slot */
+  paperClassName?: string;
+  /** Additional class name for the list slot */
+  listClassName?: string;
+  slotProps?: ContextMenuSlotProps;
+  PaperProps?: ContextMenuSlotObject;
+  MenuListProps?: ContextMenuSlotObject;
+  BackdropProps?: ContextMenuSlotObject;
+  onClose?: (
+    event: ContextMenuCloseEvent,
+    reason: "backdropClick" | "escapeKeyDown" | "tabKeyDown"
+  ) => void;
+  onKeyDown?: React.KeyboardEventHandler<HTMLDivElement>;
+  onClick?: React.MouseEventHandler<HTMLDivElement>;
+  onContextMenu?: React.MouseEventHandler<HTMLDivElement>;
+  container?: Element | (() => Element | null) | null;
+  disablePortal?: boolean;
+  disableAutoFocus?: boolean;
+  disableAutoFocusItem?: boolean;
+  disableEscapeKeyDown?: boolean;
+  disableRestoreFocus?: boolean;
+  autoFocus?: boolean;
+  hideBackdrop?: boolean;
+  keepMounted?: boolean;
+  marginThreshold?: number | null;
+  transitionDuration?: number | "auto" | { appear?: number; enter?: number; exit?: number };
+  className?: string;
+  style?: CSSProperties;
+  id?: string;
+  children?: React.ReactNode;
+}
+
+function asSlotObject(slot: unknown): ContextMenuSlotObject | undefined {
   return typeof slot === "object" && slot !== null
-    ? (slot as GenericSlotObject)
+    ? (slot as ContextMenuSlotObject)
     : undefined;
 }
 
 function omitSlotStyleKeys(
-  slot: GenericSlotObject | undefined
+  slot: ContextMenuSlotObject | undefined
 ): Record<string, unknown> {
   if (!slot) {
     return {};
@@ -73,7 +117,6 @@ function omitSlotStyleKeys(
   const {
     className: _c,
     style: _s,
-    sx: _sx,
     onKeyDown: _kd,
     elevation: _e,
     square: _sq,
@@ -96,7 +139,8 @@ const ContextMenuInternal: React.FC<ContextMenuProps> = ({
   placement,
   maxHeight,
   minWidth = MENU_MIN_WIDTH,
-  paperSx,
+  paperClassName,
+  listClassName,
   slotProps,
   PaperProps,
   MenuListProps,
@@ -155,7 +199,7 @@ const ContextMenuInternal: React.FC<ContextMenuProps> = ({
   const shouldFocusFirstItem =
     !disableAutoFocus && !disableAutoFocusItem && autoFocus !== false;
 
-  // Preserve MUI MenuList's initial item focus and roving tabIndex="0" on open
+  // Preserve initial item focus and roving tabIndex="0" on open
   // so ArrowDown and typeahead work immediately without an extra Tab press.
   useLayoutEffect(() => {
     if (!open || !shouldFocusFirstItem || !popupEl) {
@@ -209,8 +253,6 @@ const ContextMenuInternal: React.FC<ContextMenuProps> = ({
     asSlotObject(slotProps?.list) ?? asSlotObject(MenuListProps);
   const backdropSlotObject =
     asSlotObject(slotProps?.backdrop) ?? asSlotObject(BackdropProps);
-  const callerPaperSx = paperSlotObject?.sx;
-  const callerListSx = listSlotObject?.sx;
 
   const handleOpenChange = useCallback(
     (
@@ -241,7 +283,7 @@ const ContextMenuInternal: React.FC<ContextMenuProps> = ({
       }
       if (reason === "focus-out" || reason === "item-press") {
         // Callers control whether clicking an item closes the menu inside their
-        // item onClick handlers (matching MUI Menu semantics for checkboxes).
+        // item onClick handlers (matching checkbox menu item semantics).
         eventDetails.cancel();
         return;
       }
@@ -290,13 +332,6 @@ const ContextMenuInternal: React.FC<ContextMenuProps> = ({
     }
     return true;
   }, [disableRestoreFocus, resolvedAnchor]);
-
-  const needsPaperMuiFallback =
-    paperSx !== undefined ||
-    callerPaperSx !== undefined ||
-    callerListSx !== undefined ||
-    hasEmotionClassName(paperSlotObject?.className) ||
-    hasEmotionClassName(listSlotObject?.className);
 
   const resolvedMinWidth =
     typeof minWidth === "number" ? `${minWidth}px` : minWidth;
@@ -372,31 +407,13 @@ const ContextMenuInternal: React.FC<ContextMenuProps> = ({
         finalFocus={handleFinalFocus}
         onKeyDown={handleRootKeyDown}
         className={joinClassNames(
-          needsPaperMuiFallback ? "nt-menu-popup-sx" : "nt-menu-popup",
+          "nt-menu-popup",
+          paperClassName,
+          listClassName,
           paperSlotObject?.className,
           listSlotObject?.className
         )}
         style={popupStyle}
-        render={
-          needsPaperMuiFallback ? (
-            <MuiBox
-              sx={
-                [
-                  ...sxEntries(MENU_PAPER_FALLBACK_SX),
-                  {
-                    padding: "var(--nt-space-xs) 0",
-                    maxHeight,
-                    minWidth,
-                    overflowY: maxHeight !== undefined ? "auto" : undefined
-                  },
-                  ...sxEntries(callerPaperSx),
-                  ...sxEntries(paperSx),
-                  ...sxEntries(callerListSx)
-                ] as SxProps<Theme>
-              }
-            />
-          ) : undefined
-        }
         {...paperRest}
         {...listRest}
       >

@@ -1,6 +1,4 @@
-import type { CSSObject } from "@emotion/react";
-import type { Theme } from "@mui/material/styles";
-
+import type { ThemeVarsLike } from "../themeTypes.js";
 import {
   BORDER_RADIUS,
   CONTROL,
@@ -14,10 +12,7 @@ import {
 import { SPACING, getSpacingPx } from "./spacing.js";
 
 // One look for every floating menu: context menus, dropdown menus, the list
-// under a select, and popover menus. The theme applies these to every MUI
-// `Menu` and `MenuItem`, so `ContextMenu`, `EditorMenu`, `SelectField` and
-// `MenuItemPrimitive` all render the same surface and rows. Spread them into
-// `sx` or `css()` only for a menu that is not built on MUI `Menu`.
+// under a select, and popover menus.
 
 /** Default minimum menu width, px. */
 export const MENU_MIN_WIDTH = 180;
@@ -29,12 +24,13 @@ export const MENU_ICON_SIZE = ICON_SIZE.sm;
  * The menu surface: overlay paper, a 1px divider frame, `BORDER_RADIUS.lg`
  * and the `lg` elevation.
  */
-export const menuPaperStyles = (theme: Theme): CSSObject => ({
-  backgroundColor: theme.vars.palette.Paper.overlay,
+export const menuPaperStyles = (theme?: ThemeVarsLike) => ({
+  backgroundColor:
+    theme?.vars?.palette?.Paper?.overlay ?? "var(--nt-color-surface-overlay)",
   backgroundImage: "none",
-  border: `1px solid ${theme.vars.palette.divider}`,
+  border: `1px solid ${theme?.vars?.palette?.divider ?? "var(--nt-color-divider)"}`,
   borderRadius: BORDER_RADIUS.lg,
-  boxShadow: SHADOW(theme).lg,
+  boxShadow: theme?.vars?.palette ? SHADOW(theme).lg : "var(--nt-shadow-lg)",
   // A right-click menu focuses its surface or list until a row is reached.
   // The focused row shows the keyboard position, so neither draws a ring.
   "&:focus, &:focus-visible, & .MuiList-root:focus-visible": {
@@ -42,26 +38,28 @@ export const menuPaperStyles = (theme: Theme): CSSObject => ({
   }
 });
 
-/** The list inside the surface: 4px above and below the first and last row. */
-export const menuListStyles = (theme: Theme): CSSObject => ({
-  padding: `${getSpacingPx(SPACING.xs)} 0`,
-  "& .MuiDivider-root": {
-    margin: `${getSpacingPx(SPACING.xs)} 0`,
-    borderColor: theme.vars.palette.divider
-  },
-  "& .MuiListSubheader-root": menuGroupHeaderStyles(theme)
-});
-
 /**
  * A group title inside a menu ("RECENT", "PROVIDERS"): `EYEBROW` in
  * `text.secondary`, on the same left edge as the item labels.
  */
-export const menuGroupHeaderStyles = (theme: Theme): CSSObject => ({
+export const menuGroupHeaderStyles = (theme?: ThemeVarsLike) => ({
   ...EYEBROW,
-  color: theme.vars.palette.text.secondary,
-  backgroundColor: theme.vars.palette.Paper.overlay,
+  color:
+    theme?.vars?.palette?.text?.secondary ?? "var(--nt-color-text-secondary)",
+  backgroundColor:
+    theme?.vars?.palette?.Paper?.overlay ?? "var(--nt-color-surface-overlay)",
   lineHeight: `${CONTROL.height.xs}px`,
   padding: `0 ${getSpacingPx(SPACING.lg)}`
+});
+
+/** The list inside the surface: 4px above and below the first and last row. */
+export const menuListStyles = (theme?: ThemeVarsLike) => ({
+  padding: `${getSpacingPx(SPACING.xs)} 0`,
+  "& .MuiDivider-root": {
+    margin: `${getSpacingPx(SPACING.xs)} 0`,
+    borderColor: theme?.vars?.palette?.divider ?? "var(--nt-color-divider)"
+  },
+  "& .MuiListSubheader-root": menuGroupHeaderStyles(theme)
 });
 
 /**
@@ -70,9 +68,9 @@ export const menuGroupHeaderStyles = (theme: Theme): CSSObject => ({
  * picked option `action.selected`. Icons sit 8px before the label in
  * `text.secondary`.
  */
-export const menuItemStyles = (theme: Theme): CSSObject => ({
+export const menuItemStyles = (theme?: ThemeVarsLike) => ({
   ...TYPOGRAPHY.sans.label,
-  color: theme.vars.palette.text.primary,
+  color: theme?.vars?.palette?.text?.primary ?? "var(--nt-color-text)",
   minHeight: CONTROL.height.sm,
   // A finger needs a 44px row. Mouse menus stay compact.
   "@media (pointer: coarse)": {
@@ -85,14 +83,18 @@ export const menuItemStyles = (theme: Theme): CSSObject => ({
   transition: MOTION.background,
   ...reducedMotion({ transition: MOTION.none }),
   "&:hover, &.Mui-focusVisible": {
-    backgroundColor: theme.vars.palette.action.hover
+    backgroundColor:
+      theme?.vars?.palette?.action?.hover ?? "var(--nt-color-action-hover)"
   },
   "&.Mui-selected, &.Mui-selected:hover, &.Mui-selected.Mui-focusVisible": {
-    backgroundColor: theme.vars.palette.action.selected
+    backgroundColor:
+      theme?.vars?.palette?.action?.selected ??
+      "var(--nt-color-action-selected)"
   },
   "& .MuiListItemIcon-root": {
     minWidth: 0,
-    color: theme.vars.palette.text.secondary,
+    color:
+      theme?.vars?.palette?.text?.secondary ?? "var(--nt-color-text-secondary)",
     "--nt-icon-size": `${MENU_ICON_SIZE}px`
   },
   "& .MuiListItemIcon-root .MuiSvgIcon-root, & .MuiListItemIcon-root .nt-icon": {
@@ -106,24 +108,30 @@ export const menuItemStyles = (theme: Theme): CSSObject => ({
   },
   "& .MuiListItemText-secondary": {
     ...TYPOGRAPHY.sans.caption,
-    whiteSpace: "normal",
-    overflowWrap: "anywhere",
-    color: theme.vars.palette.text.secondary
+    whiteSpace: "normal" as const,
+    overflowWrap: "anywhere" as const,
+    color:
+      theme?.vars?.palette?.text?.secondary ?? "var(--nt-color-text-secondary)"
   }
 });
 
 /** A destructive row (delete, remove): `error.main` text and icon. */
-export const menuItemDestructiveStyles = (theme: Theme): CSSObject => ({
-  color: theme.vars.palette.error.main,
-  "& .MuiListItemIcon-root": {
-    color: theme.vars.palette.error.main
-  }
-});
+export const menuItemDestructiveStyles = (theme?: ThemeVarsLike) => {
+  const errorColor =
+    theme?.vars?.palette?.error?.main ?? "var(--nt-color-error)";
+  return {
+    color: errorColor,
+    "& .MuiListItemIcon-root": {
+      color: errorColor
+    }
+  };
+};
 
 /** The keyboard shortcut at the end of a row: mono caption, `text.secondary`. */
-export const menuShortcutStyles = (theme: Theme): CSSObject => ({
+export const menuShortcutStyles = (theme?: ThemeVarsLike) => ({
   ...TYPOGRAPHY.mono.caption,
-  color: theme.vars.palette.text.secondary,
+  color:
+    theme?.vars?.palette?.text?.secondary ?? "var(--nt-color-text-secondary)",
   marginLeft: "auto",
   paddingLeft: getSpacingPx(SPACING.lg)
 });

@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, globSync, readFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -7,38 +7,37 @@ const here = dirname(fileURLToPath(import.meta.url));
 const pkgRoot = resolve(here, "..");
 const distDir = join(pkgRoot, "dist");
 
-const FRAMEWORK_FREE_DTS_FILES = [
-  "tokens.d.ts",
-  "icons.d.ts",
-  "tokenSource.d.ts",
-  "withAlpha.d.ts",
-  "OverlayStack.d.ts",
-  "PortalContainerContext.d.ts",
-  "NodeToolThemeContext.d.ts",
-  "EditorThemeScope.d.ts",
-  "hooks/useBreakpointDown.d.ts",
-  "hooks/useColorScheme.d.ts",
-  "hooks/useDrawPalette.d.ts"
-] as const;
-
 describe("@nodetool-ai/ui declaration hygiene", () => {
-  it("emits zero @mui or @emotion references in framework-free .d.ts entry points", () => {
-    for (const relPath of FRAMEWORK_FREE_DTS_FILES) {
-      const fullPath = join(distDir, relPath);
-      expect(existsSync(fullPath), `Missing built declaration ${relPath}`).toBe(true);
-      const content = readFileSync(fullPath, "utf8");
-      expect(content, `${relPath} must not reference @mui`).not.toMatch(/@mui\b/);
-      expect(content, `${relPath} must not reference @emotion`).not.toMatch(/@emotion\b/);
+  it("emits zero @mui or @emotion references across ALL built .d.ts files (including themes.d.ts)", () => {
+    const dtsFiles = globSync("**/*.d.ts", { cwd: distDir }).sort();
+    expect(dtsFiles.length, "Expected built .d.ts files under packages/ui/dist").toBeGreaterThan(0);
+    expect(dtsFiles).toContain("index.d.ts");
+    expect(dtsFiles).toContain("themes.d.ts");
+
+    const offenders: string[] = [];
+    for (const relPath of dtsFiles) {
+      const content = readFileSync(join(distDir, relPath), "utf8");
+      if (/@mui\b|@emotion\b/.test(content)) {
+        offenders.push(relPath);
+      }
     }
+    expect(offenders, `Declaration files referencing @mui or @emotion: ${offenders.join(", ")}`).toEqual([]);
   });
 
-  it("isolates legacy theme/sx compatibility exports to @nodetool-ai/ui/legacy", () => {
-    const legacyDts = readFileSync(join(distDir, "legacy.d.ts"), "utf8");
-    expect(legacyDts).toContain("useTheme");
-    expect(legacyDts).toContain("Theme");
-    expect(legacyDts).toContain("SxProps");
+  it("removes @nodetool-ai/ui/legacy and all @mui/@emotion peers from package.json", () => {
+    expect(existsSync(join(pkgRoot, "src/legacy.ts"))).toBe(false);
+    expect(existsSync(join(distDir, "legacy.d.ts"))).toBe(false);
 
-    const indexDts = readFileSync(join(distDir, "index.d.ts"), "utf8");
-    expect(indexDts).not.toContain("./legacy");
+    const pkg = JSON.parse(readFileSync(join(pkgRoot, "package.json"), "utf8")) as {
+      exports?: Record<string, unknown>;
+      dependencies?: Record<string, string>;
+      peerDependencies?: Record<string, string>;
+    };
+    expect(pkg.exports?.["./legacy"]).toBeUndefined();
+    const allDeps = [
+      ...Object.keys(pkg.dependencies ?? {}),
+      ...Object.keys(pkg.peerDependencies ?? {})
+    ];
+    expect(allDeps.filter((dep) => dep.startsWith("@mui/") || dep.startsWith("@emotion/"))).toEqual([]);
   });
 });

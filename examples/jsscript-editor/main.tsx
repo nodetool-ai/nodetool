@@ -6,11 +6,12 @@ import {
   JsScriptEditor
 } from "@nodetool-ai/jsscript-editor";
 import { emptyJsScriptDocument } from "@nodetool-ai/protocol/api-schemas/js-scripts.js";
+import "@nodetool-ai/ui/styles.css";
 import {
   Caption,
   FlexColumn,
+  getSpacingPx,
   SPACING,
-  ThemeNodetool,
   ThemeRoot
 } from "@nodetool-ai/ui";
 
@@ -30,12 +31,12 @@ export function openEditor(mount: HTMLElement, language: string) {
   const instance = createJsScriptInstance();
   const root = createRoot(mount);
   root.render(
-    <ThemeRoot theme={ThemeNodetool}>
-      <FlexColumn sx={{ height: "100dvh", minWidth: 0 }}>
-        <Caption sx={{ p: SPACING.sm }}>
+    <ThemeRoot>
+      <FlexColumn style={{ height: "100dvh", minWidth: 0 }}>
+        <Caption style={{ padding: getSpacingPx(SPACING.sm) }}>
           This example saves changes in memory. Reloading resets the script.
         </Caption>
-        <FlexColumn sx={{ flex: 1, minHeight: 0 }}>
+        <FlexColumn style={{ flex: 1, minHeight: 0 }}>
           <JsScriptEditor
             host={host}
             instance={instance}

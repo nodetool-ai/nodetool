@@ -5,8 +5,7 @@
  */
 
 import { render, screen, fireEvent } from "../render.js";
-import { ThemeProvider } from "@mui/material/styles";
-import { ThemeNodetool as mockTheme } from "@nodetool-ai/ui/themes";
+import { EditorThemeScope } from "@nodetool-ai/ui";
 
 import { SketchRulersAndGuides } from "../../src/components/guides/SketchRulersAndGuides.js";
 import { useSketchStore } from "../instance.js";
@@ -64,9 +63,9 @@ beforeEach(() => {
 
 function renderGuides(): HTMLElement {
   render(
-    <ThemeProvider theme={mockTheme}>
+    <EditorThemeScope>
       <SketchRulersAndGuides />
-    </ThemeProvider>
+    </EditorThemeScope>
   );
   return screen.getByTestId("sketch-guide");
 }

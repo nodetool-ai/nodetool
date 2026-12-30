@@ -1,10 +1,9 @@
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { RedoIcon, UndoIcon } from "../icons.js";
-import { Box } from "./Box.js";
+import { cn } from "../editor_ui/editorUtils.js";
 import { ToolbarIconButton } from "./ToolbarIconButton.js";
 import { ToolbarDivider } from "./Toolbar.js";
-import { SPACING } from "./spacing.js";
 
 export interface UndoRedoButtonsProps {
   /** Whether undo is available */
@@ -43,18 +42,20 @@ const UndoRedoButtonsInternal: React.FC<UndoRedoButtonsProps> = ({
   className
 }) => {
   const { t } = useTranslation();
-  const resolvedUndoTooltip = undoTooltip ?? t("i18n-next95.undoRedoButtons.undoTooltip");
-  const resolvedRedoTooltip = redoTooltip ?? t("i18n-next95.undoRedoButtons.redoTooltip");
+  const resolvedUndoTooltip =
+    undoTooltip ?? t("i18n-next95.undoRedoButtons.undoTooltip");
+  const resolvedRedoTooltip =
+    redoTooltip ?? t("i18n-next95.undoRedoButtons.redoTooltip");
 
   return (
-    <Box
-      className={`undo-redo-buttons nodrag ${direction} ${className || ""}`}
-      sx={{
-        display: "inline-flex",
-        alignItems: "center",
-        flexDirection: direction === "horizontal" ? "row" : "column",
-        gap: SPACING.xs
-      }}
+    <div
+      className={cn(
+        "nt-undo-redo-buttons",
+        `nt-undo-redo-buttons--${direction}`,
+        "undo-redo-buttons nodrag",
+        direction,
+        className
+      )}
     >
       <ToolbarIconButton
         className="undo-redo-button"
@@ -73,7 +74,7 @@ const UndoRedoButtonsInternal: React.FC<UndoRedoButtonsProps> = ({
         onClick={onRedo}
         disabled={!canRedo}
       />
-    </Box>
+    </div>
   );
 };
 

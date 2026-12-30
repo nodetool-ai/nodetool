@@ -1,1 +1,1 @@
-export { scaleShadowsByScheme } from "@nodetool-ai/ui/themes";
+export { scaleShadowsByScheme } from "@nodetool-ai/ui-mui-compat/themes";

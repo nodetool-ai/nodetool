@@ -1,2 +1,2 @@
-export { DataTable } from "@nodetool-ai/ui";
-export type { DataTableProps, DataTableColumn } from "@nodetool-ai/ui";
+export { DataTable } from "@nodetool-ai/ui-mui-compat";
+export type { DataTableProps, DataTableColumn } from "@nodetool-ai/ui-mui-compat";

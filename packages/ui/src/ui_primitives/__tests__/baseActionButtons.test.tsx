@@ -2,7 +2,6 @@
 import React, { createRef } from "react";
 import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import ThemeNodetool from "../../themes/ThemeNodetool.js";
 import { ThemeRoot } from "../ThemeRoot.js";
 import { ActionButtonGroup } from "../ActionButtonGroup.js";
 import { ButtonGroup } from "../ButtonGroup.js";
@@ -35,7 +34,7 @@ afterEach(() => {
 });
 
 function renderThemed(ui: React.ReactElement) {
-  return render(<ThemeRoot theme={ThemeNodetool}>{ui}</ThemeRoot>);
+  return render(<ThemeRoot>{ui}</ThemeRoot>);
 }
 
 function expectNoMuiOrEmotion(container: HTMLElement) {
@@ -49,13 +48,13 @@ function expectNoMuiOrEmotion(container: HTMLElement) {
 }
 
 describe("Icon action buttons (Close, Copy, Delete, Edit, Download, Upload, Help, Favorite)", () => {
-  it("CloseButton renders semantic button, stops propagation, and falls back on sx", () => {
+  it("CloseButton renders semantic button, stops propagation, and merges className", () => {
     const onClick = vi.fn();
     const parentClick = vi.fn();
     const ref = createRef<HTMLButtonElement>();
     const { container } = render(
       <div onClick={parentClick}>
-        <CloseButton ref={ref} onClick={onClick} tooltip="Dismiss" iconVariant="clear" buttonSize="medium" />
+        <CloseButton ref={ref} onClick={onClick} tooltip="Dismiss" iconVariant="clear" buttonSize="medium" className="custom-close" />
       </div>
     );
     expectNoMuiOrEmotion(container);
@@ -64,13 +63,10 @@ describe("Icon action buttons (Close, Copy, Delete, Edit, Download, Upload, Help
     expect(btn.className).toContain("nt-action-icon-btn");
     expect(btn.className).toContain("nt-action-icon-btn--size-medium");
     expect(btn.className).toContain("close-button");
+    expect(btn.className).toContain("custom-close");
     fireEvent.click(btn);
     expect(onClick).toHaveBeenCalledTimes(1);
     expect(parentClick).not.toHaveBeenCalled();
-
-    const fallback = renderThemed(<CloseButton onClick={onClick} sx={{ ml: 1 }} />);
-    expect(fallback.container.querySelector(".MuiIconButton-root")).not.toBeNull();
-    expect(fallback.container.querySelector(".nt-action-icon-btn")).toBeNull();
   });
 
   it("CopyButton copies via writeClipboard and updates icon/tooltip state", async () => {
@@ -90,12 +86,9 @@ describe("Icon action buttons (Close, Copy, Delete, Edit, Download, Upload, Help
     });
     expect(writeClipboard).toHaveBeenCalledWith("hello");
     expect(onCopySuccess).toHaveBeenCalledTimes(1);
-
-    const fallback = renderThemed(<CopyButton value="x" sx={{ opacity: 0.5 }} />);
-    expect(fallback.container.querySelector(".MuiIconButton-root")).not.toBeNull();
   });
 
-  it("DeleteButton handles loading spinner, icon variants, and sx fallback", () => {
+  it("DeleteButton handles loading spinner and icon variants without MUI", () => {
     const onClick = vi.fn();
     const { container, rerender } = render(
       <DeleteButton onClick={onClick} tooltip="Remove" iconVariant="outline" />
@@ -112,9 +105,6 @@ describe("Icon action buttons (Close, Copy, Delete, Edit, Download, Upload, Help
     expect((busy as HTMLButtonElement).disabled).toBe(true);
     expect(busy.getAttribute("aria-busy")).toBe("true");
     expect(screen.getByRole("progressbar")).toBeTruthy();
-
-    const fallback = renderThemed(<DeleteButton onClick={onClick} sx={{ p: 0 }} />);
-    expect(fallback.container.querySelector(".MuiIconButton-root")).not.toBeNull();
   });
 
   it("EditButton renders semantic button, stops propagation, and supports variants", () => {
@@ -294,11 +284,6 @@ describe("Stateful & specialized action buttons", () => {
     expect(btn.style.position).toBe("fixed");
     expect(btn.style.opacity).toBe("0");
     expect(btn.style.pointerEvents).toBe("none");
-
-    const fallback = renderThemed(
-      <CircularActionButton icon={<span />} onClick={onClick} sx={{ m: 1 }} />
-    );
-    expect(fallback.container.querySelector(".MuiIconButton-root")).not.toBeNull();
   });
 
   it("DynamicInputButton renders semantic button with exact classes and click handler", () => {
@@ -372,9 +357,6 @@ describe("Stateful & specialized action buttons", () => {
 
     rerender(<CreateFab tooltip="Create" onClick={onClick} />);
     expect(screen.getByRole("button", { name: "Create" }).className).toContain("nt-create-fab--circular");
-
-    const fallback = renderThemed(<CreateFab label="New" sx={{ bottom: 16 }} />);
-    expect(fallback.container.querySelector(".MuiFab-root")).not.toBeNull();
   });
 
   it("NavButton renders icon-only vs labeled without spurious aria-label", () => {
@@ -425,7 +407,7 @@ describe("Groups, dialog actions, zoom controls, and links", () => {
     expect(group.querySelector(".nt-action-button-group-divider")).not.toBeNull();
   });
 
-  it("ButtonGroup renders semantic group on fast path and falls back on sx", () => {
+  it("ButtonGroup renders semantic group without MUI", () => {
     const { container } = render(
       <ButtonGroup compact orientation="vertical" fullWidth>
         <button type="button">One</button>
@@ -437,13 +419,6 @@ describe("Groups, dialog actions, zoom controls, and links", () => {
     expect(group.className).toContain("nt-button-group--vertical");
     expect(group.className).toContain("nt-button-group--compact");
     expect(group.className).toContain("nt-button-group--full-width");
-
-    const fallback = renderThemed(
-      <ButtonGroup sx={{ mt: 1 }}>
-        <button type="button">One</button>
-      </ButtonGroup>
-    );
-    expect(fallback.container.querySelector(".MuiButtonGroup-root")).not.toBeNull();
   });
 
   it("DialogActionButtons renders semantic confirm/cancel pair with loading and destructive states", () => {
@@ -483,7 +458,7 @@ describe("Groups, dialog actions, zoom controls, and links", () => {
     expect(screen.getByRole("progressbar")).toBeTruthy();
   });
 
-  it("HoverActionGroup renders semantic div on fast path and falls back on triggerSelector or sx", () => {
+  it("HoverActionGroup renders semantic div with optional triggerSelector without MUI", () => {
     const { container } = render(
       <HoverActionGroup alwaysVisible transitionMs={250} data-testid="hag">
         <button type="button">Act</button>
@@ -494,12 +469,12 @@ describe("Groups, dialog actions, zoom controls, and links", () => {
     expect(el.className).toContain("nt-hover-action-group--always-visible");
     expect(el.style.getPropertyValue("--nt-hag-duration")).toBe("250ms");
 
-    const fallback = renderThemed(
+    const triggered = renderThemed(
       <HoverActionGroup triggerSelector=".row:hover" data-testid="hag-trigger">
         <button type="button">Act</button>
       </HoverActionGroup>
     );
-    expect(fallback.getByTestId("hag-trigger").className).toContain("MuiBox-root");
+    expect(triggered.getByTestId("hag-trigger").className).toContain("nt-hover-action-group");
   });
 
   it("ZoomControls clamps min/max and updates percentage without MUI", () => {
@@ -555,34 +530,24 @@ describe("Groups, dialog actions, zoom controls, and links", () => {
     expect(btn.className).toContain("nt-text-link--color-secondary");
     fireEvent.click(btn);
     expect(onClick).toHaveBeenCalledTimes(1);
-
-    const fallback = renderThemed(
-      <TextLink href="/a" sx={{ mt: 1 }}>
-        Fallback
-      </TextLink>
-    );
-    expect(fallback.container.querySelector(".MuiLink-root")).not.toBeNull();
   });
 });
 
-describe("Emotion className cascade fallback", () => {
-  it("delegates to MUI fallback without emitting conflicting .nt-* classes when css-* className is passed", () => {
+describe("Framework-free className forwarding", () => {
+  it("preserves .nt-* semantic classes alongside caller classNames without MUI", () => {
     const onClick = vi.fn();
     const { container } = renderThemed(
       <>
-        <CloseButton onClick={onClick} className="css-abc123" />
-        <NavButton icon={<span />} label="Back" onClick={onClick} className="css-def456" />
-        <RailButton icon={<span />} label="Files" onClick={onClick} className="css-ghi789" />
-        <TextLink href="/docs" className="css-jkl012">Docs</TextLink>
+        <CloseButton onClick={onClick} className="custom-a" />
+        <NavButton icon={<span />} label="Back" onClick={onClick} className="custom-b" />
+        <RailButton icon={<span />} label="Files" onClick={onClick} className="custom-c" />
+        <TextLink href="/docs" className="custom-d">Docs</TextLink>
       </>
     );
-    expect(container.querySelector(".MuiIconButton-root")).not.toBeNull();
-    expect(container.querySelector(".MuiButton-root")).not.toBeNull();
-    expect(container.querySelector(".MuiButtonBase-root.rail-button")).not.toBeNull();
-    expect(container.querySelector(".MuiLink-root")).not.toBeNull();
-    expect(container.querySelector(".nt-action-icon-btn")).toBeNull();
-    expect(container.querySelector(".nt-nav-btn")).toBeNull();
-    expect(container.querySelector(".nt-rail-btn")).toBeNull();
-    expect(container.querySelector(".nt-text-link")).toBeNull();
+    expectNoMuiOrEmotion(container);
+    expect(container.querySelector(".nt-action-icon-btn.custom-a")).not.toBeNull();
+    expect(container.querySelector(".nt-nav-btn.custom-b")).not.toBeNull();
+    expect(container.querySelector(".nt-rail-btn.custom-c")).not.toBeNull();
+    expect(container.querySelector(".nt-text-link.custom-d")).not.toBeNull();
   });
 });

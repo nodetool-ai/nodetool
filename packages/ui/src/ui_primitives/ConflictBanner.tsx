@@ -10,9 +10,9 @@
  * scannable.
  */
 
-import { forwardRef, useState, type ReactElement } from "react";
+import { forwardRef, useState, type CSSProperties, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
-import { AlertBanner, type AlertBannerProps } from "./AlertBanner.js";
+import { AlertBanner } from "./AlertBanner.js";
 import { Caption } from "./Caption.js";
 import { EditorButton } from "../editor_ui/EditorButton.js";
 import { joinClassNames } from "./Box.js";
@@ -36,7 +36,8 @@ export interface ConflictBannerProps {
   acceptLabel?: string;
   /** Label for the discard action. Defaults to "Discard". */
   discardLabel?: string;
-  sx?: AlertBannerProps["sx"];
+  className?: string;
+  style?: CSSProperties;
 }
 
 function ConflictRow({
@@ -114,7 +115,7 @@ function ConflictRow({
  */
 export const ConflictBanner = forwardRef<HTMLDivElement, ConflictBannerProps>(
   (
-    { conflicts, onAccept, onDiscard, acceptLabel, discardLabel, sx },
+    { conflicts, onAccept, onDiscard, acceptLabel, discardLabel, className, style },
     ref
   ) => {
     const { t } = useTranslation();
@@ -123,7 +124,13 @@ export const ConflictBanner = forwardRef<HTMLDivElement, ConflictBannerProps>(
     const summary = t("i18n-next88.conflictBanner.summary", { count: conflicts.length });
 
     return (
-      <AlertBanner ref={ref} severity="warning" title={summary} sx={sx}>
+      <AlertBanner
+        ref={ref}
+        severity="warning"
+        title={summary}
+        className={className}
+        style={style}
+      >
         <div className="nt-conflict-banner__list">
           {conflicts.map((conflict) => (
             <ConflictRow

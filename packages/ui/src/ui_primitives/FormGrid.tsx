@@ -5,11 +5,8 @@
  * settings rail by default, stacking to one column on narrow viewports.
  */
 
-import React, { forwardRef } from "react";
-import { Box as MuiBox } from "@mui/material";
-import { useTheme } from "@mui/material/styles";
-import type { SxProps, Theme } from "@mui/material/styles";
-import { type CssVarStyle, hasEmotionClassName, joinClassNames } from "./Box.js";
+import React, { forwardRef, type CSSProperties } from "react";
+import { type CssVarStyle, joinClassNames } from "./Box.js";
 import {
   SPACING,
   SPACING_STEPS,
@@ -29,59 +26,30 @@ export interface FormGridProps {
   stackBelow?: number;
   children: React.ReactNode;
   className?: string;
-  sx?: SxProps<Theme>;
+  style?: CSSProperties;
 }
 
-const SUPPORTED_STACK_BREAKPOINTS = new Set([600, 720, 860, 900, 1024]);
+const SUPPORTED_STACK_BREAKPOINTS = [600, 720, 860, 900, 1024] as const;
+
+/** Snap a custom stackBelow value to the nearest supported CSS breakpoint preset. */
+const resolveStackBreakpoint = (stackBelow: number): number => {
+  let nearest: number = SUPPORTED_STACK_BREAKPOINTS[0];
+  let bestDiff = Math.abs(stackBelow - nearest);
+  for (const bp of SUPPORTED_STACK_BREAKPOINTS) {
+    const diff = Math.abs(stackBelow - bp);
+    if (diff < bestDiff) {
+      bestDiff = diff;
+      nearest = bp;
+    }
+  }
+  return nearest;
+};
 
 /** One canonical step below the given spacing (xl → lg); floors at the smallest step. */
 const stepDownSpacing = (units: number): SpacingStep => {
   const index = SPACING_STEPS.indexOf(snapSpacing(units));
   return SPACING_STEPS[Math.max(index - 1, 0)];
 };
-
-const MuiFormGridFallback = forwardRef<HTMLDivElement, FormGridProps>(
-  (
-    {
-      columns = "minmax(0, 1fr) 260px",
-      gap = SPACING.xl,
-      stackBelow = 860,
-      children,
-      className,
-      sx
-    },
-    ref
-  ) => {
-    const theme = useTheme();
-    const gapUnits = resolveSpacing(gap);
-
-    return (
-      <MuiBox
-        ref={ref}
-        className={className}
-        sx={[
-          {
-            display: "grid",
-            gridTemplateColumns: columns,
-            gap: theme.spacing(gapUnits),
-            alignItems: "start",
-            ...(stackBelow > 0 && {
-              [`@media (max-width: ${stackBelow}px)`]: {
-                gridTemplateColumns: "minmax(0, 1fr)",
-                gap: theme.spacing(stepDownSpacing(gapUnits))
-              }
-            })
-          },
-          ...(Array.isArray(sx) ? sx : [sx])
-        ]}
-      >
-        {children}
-      </MuiBox>
-    );
-  }
-);
-
-MuiFormGridFallback.displayName = "MuiFormGridFallback";
 
 /**
  * FormGrid - A responsive form grid
@@ -93,15 +61,8 @@ export const FormGrid = forwardRef<HTMLDivElement, FormGridProps>((allProps, ref
     stackBelow = 860,
     children,
     className,
-    sx
+    style: callerStyle
   } = allProps;
-
-  const hasCustomBreakpoint =
-    stackBelow > 0 && !SUPPORTED_STACK_BREAKPOINTS.has(stackBelow);
-
-  if (sx !== undefined || hasEmotionClassName(className) || hasCustomBreakpoint) {
-    return <MuiFormGridFallback ref={ref} {...allProps} />;
-  }
 
   const gapUnits = resolveSpacing(gap);
   const stackedGapUnits = stepDownSpacing(gapUnits);
@@ -114,15 +75,19 @@ export const FormGrid = forwardRef<HTMLDivElement, FormGridProps>((allProps, ref
     style["--nt-form-grid-gap-stacked"] = getSpacingPx(stackedGapUnits);
   }
 
+  const mergedStyle: CssVarStyle | undefined =
+    Object.keys(style).length > 0 || callerStyle
+      ? { ...style, ...callerStyle }
+      : undefined;
+
+  const stackClass =
+    stackBelow > 0 ? `nt-form-grid--stack-${resolveStackBreakpoint(stackBelow)}` : undefined;
+
   return (
     <div
       ref={ref}
-      className={joinClassNames(
-        "nt-form-grid",
-        stackBelow > 0 && `nt-form-grid--stack-${stackBelow}`,
-        className
-      )}
-      style={Object.keys(style).length > 0 ? style : undefined}
+      className={joinClassNames("nt-form-grid", stackClass, className)}
+      style={mergedStyle}
     >
       {children}
     </div>

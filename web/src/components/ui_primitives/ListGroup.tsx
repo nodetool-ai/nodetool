@@ -1,2 +1,2 @@
-export { ListGroup, ListItemRow } from "@nodetool-ai/ui";
-export type { ListGroupProps, ListItemRowProps } from "@nodetool-ai/ui";
+export { ListGroup, ListItemRow } from "@nodetool-ai/ui-mui-compat";
+export type { ListGroupProps, ListItemRowProps } from "@nodetool-ai/ui-mui-compat";

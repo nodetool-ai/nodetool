@@ -15,15 +15,12 @@
  * menu.
  */
 
-import React, { forwardRef, memo, useRef } from "react";
-import type { ReactNode } from "react";
+import React, { forwardRef, memo, useRef, type CSSProperties, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Box as MuiBox } from "@mui/material";
-import type { SxProps, Theme } from "@mui/material/styles";
 import { CloseOutlinedIcon } from "../icons.js";
 
 import { joinClassNames } from "./Box.js";
-import { CONTROL, sxEntries } from "./tokens.js";
+import { CONTROL } from "./tokens.js";
 
 /** Strip height. Matches the small control height so a tab reads as a control. */
 export const DOCK_TAB_HEIGHT = CONTROL.height.sm;
@@ -61,7 +58,8 @@ export interface DockTabStripProps {
   actions?: ReactNode;
   /** Id prefix linking each tab to its panel through `aria-controls`. */
   panelIdPrefix?: string;
-  sx?: SxProps<Theme>;
+  className?: string;
+  style?: CSSProperties;
 }
 
 /** Id of the tab element for `id`, for `aria-labelledby` on the panel. */
@@ -69,7 +67,7 @@ export const dockTabElementId = (prefix: string, id: string): string => `${prefi
 
 const DockTabStripBase = forwardRef<HTMLDivElement, DockTabStripProps>(function DockTabStrip({
   tabs, activeId, ariaLabel, onActivate, onClose, onTabDragStart, onTabContextMenu, dropIndex = null,
-  focused = false, actions, panelIdPrefix, sx
+  focused = false, actions, panelIdPrefix, className, style
 }, ref) {
   const { t } = useTranslation();
   const tabRefs = useRef(new Map<string, HTMLDivElement>());
@@ -91,8 +89,13 @@ const DockTabStripBase = forwardRef<HTMLDivElement, DockTabStripProps>(function 
     <div key={key} aria-hidden data-dock-drop-caret className="nt-dock-tabstrip__caret" />
   );
 
-  const content = (
-    <>
+  return (
+    <div
+      ref={ref}
+      data-dock-tabstrip
+      className={joinClassNames("nt-dock-tabstrip", focused && "nt-dock-tabstrip--focused", className)}
+      style={style}
+    >
       <div role="tablist" aria-label={ariaLabel} className="nt-dock-tabstrip__list">
         {tabs.map((tab, index) => {
           const active = tab.id === activeId;
@@ -184,43 +187,6 @@ const DockTabStripBase = forwardRef<HTMLDivElement, DockTabStripProps>(function 
         <div data-dock-tabstrip-end className="nt-dock-tabstrip__end" />
       </div>
       {actions && <div className="nt-dock-tabstrip__actions">{actions}</div>}
-    </>
-  );
-
-  if (sx !== undefined) {
-    return (
-      <MuiBox
-        ref={ref}
-        data-dock-tabstrip
-        className={focused ? "nt-dock-tabstrip--focused" : undefined}
-        sx={[
-          (theme) => ({
-            display: "flex",
-            flexDirection: "row",
-            alignItems: "stretch",
-            flexShrink: 0,
-            height: DOCK_TAB_HEIGHT,
-            minWidth: 0,
-            boxSizing: "border-box",
-            borderBottom: `1px solid ${theme.vars.palette.divider}`,
-            bgcolor: "background.default",
-            userSelect: "none"
-          }),
-          ...sxEntries(sx)
-        ]}
-      >
-        {content}
-      </MuiBox>
-    );
-  }
-
-  return (
-    <div
-      ref={ref}
-      data-dock-tabstrip
-      className={joinClassNames("nt-dock-tabstrip", focused && "nt-dock-tabstrip--focused")}
-    >
-      {content}
     </div>
   );
 });

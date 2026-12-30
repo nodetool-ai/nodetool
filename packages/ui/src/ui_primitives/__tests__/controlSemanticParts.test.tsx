@@ -2,7 +2,6 @@
 import React, { createRef } from "react";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it } from "vitest";
-import ThemeNodetool from "../../themes/ThemeNodetool.js";
 import { ThemeRoot } from "../ThemeRoot.js";
 import { Slider } from "../Slider.js";
 import { TextInput } from "../TextInput.js";
@@ -14,7 +13,7 @@ afterEach(() => {
 });
 
 function renderThemed(ui: React.ReactElement) {
-  return render(<ThemeRoot theme={ThemeNodetool}>{ui}</ThemeRoot>);
+  return render(<ThemeRoot>{ui}</ThemeRoot>);
 }
 
 describe("Slider semantic props and data-nt-part hooks", () => {
@@ -82,8 +81,7 @@ describe("Slider semantic props and data-nt-part hooks", () => {
         aria-label="Alpha"
         value={75}
         className="custom-slider-cls"
-        style={{ opacity: 0.9 }}
-        sx={{ minWidth: 120 }}
+        style={{ opacity: 0.9, minWidth: 120 }}
         trackBackground="linear-gradient(to right, transparent, currentColor)"
         slotProps={{
           root: { "data-testid": "slider-root-slot" } as Record<string, unknown>,
@@ -186,7 +184,7 @@ describe("TextInput semantic props and data-nt-part hooks", () => {
     expect(input.getAttribute("aria-label")).toBe("Hex");
 
     rerender(
-      <ThemeRoot theme={ThemeNodetool}>
+      <ThemeRoot>
         <TextInput
           label="Transition"
           hideLabel
@@ -205,7 +203,7 @@ describe("TextInput semantic props and data-nt-part hooks", () => {
     expect(root.classList.contains("nt-text-input--borderless")).toBe(true);
 
     rerender(
-      <ThemeRoot theme={ThemeNodetool}>
+      <ThemeRoot>
         <FieldDensityContext.Provider value="compact">
           <TextInput
             label="Width"
@@ -234,7 +232,6 @@ describe("TextInput semantic props and data-nt-part hooks", () => {
         value="255"
         className="caller-input-root"
         style={{ maxWidth: 80 }}
-        sx={{ mb: 1 }}
         inputProps={{ maxLength: 7, "data-script-line": "line-42" } as React.InputHTMLAttributes<HTMLInputElement>}
         InputProps={{
           endAdornment: <span data-testid="unit-suffix">px</span>
@@ -363,7 +360,7 @@ describe("ToggleGroup and ToggleOption semantic props and data-nt-part hooks", (
         segmented
         fullWidth
         className="ms-toggle"
-        sx={{ minWidth: 48 }}
+        style={{ minWidth: 48 }}
         aria-label="Mute and solo"
         onChange={() => {}}
       >
@@ -393,7 +390,7 @@ describe("ToggleGroup and ToggleOption semantic props and data-nt-part hooks", (
     expect(buttons[2].getAttribute("data-nt-selected")).toBeNull();
 
     rerender(
-      <ThemeRoot theme={ThemeNodetool}>
+      <ThemeRoot>
         <ToggleGroup value="brush" exclusive density="compact" onChange={() => {}}>
           <ToggleOption value="brush">Brush</ToggleOption>
           <ToggleOption value="eraser">Eraser</ToggleOption>
