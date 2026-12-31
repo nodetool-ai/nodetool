@@ -37,7 +37,7 @@
     box-shadow: none;
     padding: 8px 12px 10px;
     min-width: 0;
-    transition: opacity 0.25s;
+    transition: opacity var(--nt-motion-normal);
   }
   .fablesynth .panel-head { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
   .fablesynth .panel-head h2 {
@@ -58,7 +58,7 @@
     cursor: pointer;
     padding: 0;
     flex: none;
-    transition: box-shadow 0.2s, background 0.2s;
+    transition: box-shadow var(--nt-motion-normal), background var(--nt-motion-normal);
   }
   .fablesynth .power-btn.on {
     background: var(--ac);
@@ -93,7 +93,7 @@
   }
   .fablesynth .k-ptr { stroke: #e8edf7; stroke-width: 4; stroke-linecap: round; }
   .fablesynth .k-label { font-size: 8px; letter-spacing: 0.16em; color: var(--text-dim); margin-top: 3px; }
-  .fablesynth .k-value { font-size: 9px; color: var(--text); opacity: 0; transition: opacity 0.15s; height: 11px; line-height: 11px; }
+  .fablesynth .k-value { font-size: 9px; color: var(--text); opacity: 0; transition: opacity var(--nt-motion-medium); height: 11px; line-height: 11px; }
   .fablesynth .knob:hover .k-value, .fablesynth .knob.dragging .k-value, .fablesynth .knob:focus .k-value { opacity: 1; }
   .fablesynth .knob-xs .k-label { display: none; }
 

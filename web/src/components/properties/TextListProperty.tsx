@@ -93,7 +93,7 @@ const flattenTextItems = (items: unknown): TextItem[] => {
 const TextListProperty = (props: PropertyProps<TextItem[] | null>) => {
   const { t } = useTranslation("translation", { keyPrefix: "i18n-next47" });
   const id = `text-list-${props.property.name}-${props.propertyIndex}`;
-  const { uploadAsset } = useAssetUpload();
+  const uploadAsset = useAssetUpload((state) => state.uploadAsset);
 
   // Use selectors for asset grid store to avoid full store subscriptions
   const filteredAssets = useAssetGridStore((state) => state.filteredAssets);

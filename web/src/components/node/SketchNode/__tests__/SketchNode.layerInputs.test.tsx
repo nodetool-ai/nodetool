@@ -54,7 +54,16 @@ jest.mock("../../../../hooks/nodes/useSyncEdgeSelection", () => ({
 }));
 jest.mock("../../../../hooks/nodes/useSelect", () => ({
   __esModule: true,
-  default: () => ({ activeSelect: null })
+  default: (selector?: (state: { activeSelect: null; searchQuery: string; open: jest.Mock; close: jest.Mock; setSearchQuery: jest.Mock }) => unknown) => {
+    const state = {
+      activeSelect: null,
+      searchQuery: "",
+      open: jest.fn(),
+      close: jest.fn(),
+      setSearchQuery: jest.fn()
+    };
+    return selector ? selector(state) : state;
+  }
 }));
 jest.mock("../../../../hooks/useDelayedVisibility", () => ({
   useDelayedVisibility: () => false

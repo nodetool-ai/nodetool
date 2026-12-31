@@ -53,7 +53,7 @@ const flattenAudioItems = (items: unknown): AudioItem[] => {
 const AudioListProperty = (props: PropertyProps<AudioItem[] | null>) => {
   const { t } = useTranslation("translation", { keyPrefix: "i18n-next47" });
   const id = `audio-list-${props.property.name}-${props.propertyIndex}`;
-  const { uploadAsset } = useAssetUpload();
+  const uploadAsset = useAssetUpload((state) => state.uploadAsset);
 
   const filteredAssets = useAssetGridStore((state) => state.filteredAssets);
   const globalSearchResults = useAssetGridStore((state) => state.globalSearchResults);

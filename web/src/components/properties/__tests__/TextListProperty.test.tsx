@@ -4,12 +4,16 @@ import TextListProperty from "../TextListProperty";
 
 // Mock dependencies
 jest.mock("../../../config/data_types", () => ({}));
-jest.mock("../../../serverState/useAssetUpload", () => ({
-  useAssetUpload: () => ({
+jest.mock("../../../serverState/useAssetUpload", () => {
+  const state = {
     uploadAsset: jest.fn(),
     isUploading: false
-  })
-}));
+  };
+  return {
+    useAssetUpload: (selector?: (s: typeof state) => unknown) =>
+      selector ? selector(state) : state
+  };
+});
 
 const mockAssetNames: Record<string, string> = {
   "87c6124bc9684facabb8cb3575dcb8ad": "meeting-notes.txt"

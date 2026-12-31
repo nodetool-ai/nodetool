@@ -4,9 +4,10 @@ import { useVideoRecorder } from "../useVideoRecorder";
 // The hook takes the workflow id as a prop, so nothing here mounts a
 // NodeProvider — a published mini app has none, and the hook must still work.
 jest.mock("../../../serverState/useAssetUpload", () => ({
-  useAssetUpload: () => ({
-    uploadAsset: mockUploadAsset
-  })
+  useAssetUpload: (selector?: (state: { uploadAsset: typeof mockUploadAsset }) => unknown) => {
+    const state = { uploadAsset: mockUploadAsset };
+    return selector ? selector(state) : state;
+  }
 }));
 const mockUploadAsset = jest.fn();
 

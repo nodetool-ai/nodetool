@@ -157,12 +157,16 @@ export const useRealtimeAudioPlayback = ({
     ) / 1000;
   const primeSeconds = Math.min(0.04, maxLeadSeconds / 2);
 
-  const audioQueue = useAudioQueue();
-  const isQueuedPlaying = audioQueue.isPlaying(instanceIdRef.current);
-  const isQueued = audioQueue.isQueued(instanceIdRef.current);
-  const queuePosition = isQueued
-    ? audioQueue.queue.findIndex((q) => q.id === instanceIdRef.current) + 1
-    : null;
+  const isQueuedPlaying = useAudioQueue(
+    (state) => state.currentPlayingId === instanceIdRef.current
+  );
+  const queueIndex = useAudioQueue((state) =>
+    state.queue.findIndex((q) => q.id === instanceIdRef.current)
+  );
+  const isQueued = queueIndex !== -1;
+  const queuePosition = isQueued ? queueIndex + 1 : null;
+  const enqueueAudio = useAudioQueue((state) => state.enqueue);
+  const dequeueAudio = useAudioQueue((state) => state.dequeue);
 
   // Initialize AudioContext and routing
   useEffect(() => {
@@ -570,18 +574,18 @@ export const useRealtimeAudioPlayback = ({
 
   const start = useCallback(() => {
     setWantsToPlay(true);
-    audioQueue.enqueue({
+    enqueueAudio({
       id: instanceIdRef.current,
       onPlay: internalStart,
       onStop: internalStop
     });
-  }, [audioQueue, internalStart, internalStop]);
+  }, [enqueueAudio, internalStart, internalStop]);
 
   const stop = useCallback(() => {
     setWantsToPlay(false);
     internalStop();
-    audioQueue.dequeue(instanceIdRef.current);
-  }, [audioQueue, internalStop]);
+    dequeueAudio(instanceIdRef.current);
+  }, [dequeueAudio, internalStop]);
 
   const restart = useCallback(() => {
     stop();
@@ -598,7 +602,7 @@ export const useRealtimeAudioPlayback = ({
   useEffect(() => {
     const instanceId = instanceIdRef.current;
     if (wantsToPlay) {
-      audioQueue.enqueue({
+      enqueueAudio({
         id: instanceId,
         onPlay: internalStart,
         onStop: internalStop
@@ -606,9 +610,9 @@ export const useRealtimeAudioPlayback = ({
     }
     return () => {
       // Cleanup: dequeue on unmount or when dependencies change
-      audioQueue.dequeue(instanceId);
+      dequeueAudio(instanceId);
     };
-  }, [internalStart, internalStop, wantsToPlay]); // audioQueue is stable, don't include it
+  }, [enqueueAudio, dequeueAudio, internalStart, internalStop, wantsToPlay]);
 
   const stream = streamDestRef.current ? streamDestRef.current.stream : null;
 

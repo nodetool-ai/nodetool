@@ -115,8 +115,9 @@ describe("useDropHandler", () => {
       return selector ? selector(state) : state.get;
     });
 
-    asMock(useAuth).mockReturnValue({
-      user: { id: "user-123" }
+    asMock(useAuth).mockImplementation((selector) => {
+      const state = { user: { id: "user-123" } };
+      return selector ? selector(state) : state;
     });
 
     asMock(useNotificationStore).mockImplementation((selector) => {

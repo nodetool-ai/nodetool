@@ -430,7 +430,8 @@ const AssetGrid: React.FC<AssetGridProps> = ({
   const F2KeyPressed = useKeyPressedStore((state) => state.isKeyPressed("F2"));
   const spaceKeyPressed = useKeyPressedStore((state) => state.isKeyPressed(" "));
 
-  const { uploadAsset, isUploading } = useAssetUpload();
+  const uploadAsset = useAssetUpload((state) => state.uploadAsset);
+  const isUploading = useAssetUpload((state) => state.isUploading);
 
   const deselectIgnoreClasses = useMemo(
     () => [

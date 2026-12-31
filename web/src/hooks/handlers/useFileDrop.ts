@@ -78,7 +78,8 @@ const invalidTypeNotification = (accept: AcceptedType) => ({
 export function useFileDrop(props: FileDropProps): FileDropResult {
   const [filename, setFilename] = useState("");
   const addNotification = useNotificationStore((state) => state.addNotification);
-  const { uploadAsset, isUploading } = useAssetUpload();
+  const uploadAsset = useAssetUpload((state) => state.uploadAsset);
+  const isUploading = useAssetUpload((state) => state.isUploading);
   const onDragOver = useCallback((event: DragEvent) => {
     event.preventDefault();
   }, []);

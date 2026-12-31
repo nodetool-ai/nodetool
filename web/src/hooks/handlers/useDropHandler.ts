@@ -128,7 +128,7 @@ export const useDropHandler = (): UseDropHandlerResult => {
     updateNodeData: state.updateNodeData
   }), shallow);
   const getAsset = useAssetStore((state) => state.get);
-  const { user } = useAuth();
+  const user = useAuth((state) => state.user);
   const addNotification = useNotificationStore(
     (state) => state.addNotification
   );

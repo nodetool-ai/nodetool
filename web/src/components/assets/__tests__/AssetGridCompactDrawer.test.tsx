@@ -41,7 +41,12 @@ jest.mock("../../../serverState/useAssets", () => {
   return { __esModule: true, default: hook, useAssets: hook };
 });
 jest.mock("../../../serverState/useAssetUpload", () => ({
-  useAssetUpload: () => ({ uploadAsset: mockUploadAsset, isUploading: false })
+  useAssetUpload: (
+    selector?: (state: { uploadAsset: typeof mockUploadAsset; isUploading: boolean }) => unknown
+  ) => {
+    const state = { uploadAsset: mockUploadAsset, isUploading: false };
+    return selector ? selector(state) : state;
+  }
 }));
 jest.mock("../../../lib/websocket/openProjectSignal", () => ({
   useOpenProjectConnection: jest.fn()

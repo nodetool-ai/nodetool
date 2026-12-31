@@ -24,12 +24,20 @@ const pendingUploads: PendingUpload[] = [];
 
 jest.mock("../../../config/data_types", () => ({}));
 jest.mock("../../../serverState/useAssetUpload", () => ({
-  useAssetUpload: () => ({
-    uploadAsset: (upload: PendingUpload) => {
-      pendingUploads.push(upload);
-    },
-    isUploading: false
-  })
+  useAssetUpload: (
+    selector?: (state: {
+      uploadAsset: (upload: PendingUpload) => void;
+      isUploading: boolean;
+    }) => unknown
+  ) => {
+    const state = {
+      uploadAsset: (upload: PendingUpload) => {
+        pendingUploads.push(upload);
+      },
+      isUploading: false
+    };
+    return selector ? selector(state) : state;
+  }
 }));
 jest.mock("../../../serverState/useAsset", () => ({
   useAsset: () => ({ uri: undefined })

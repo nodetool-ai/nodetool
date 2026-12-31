@@ -4,12 +4,16 @@ import VideoListProperty from "../VideoListProperty";
 
 // Mock dependencies
 jest.mock("../../../config/data_types", () => ({}));
-jest.mock("../../../serverState/useAssetUpload", () => ({
-  useAssetUpload: () => ({
+jest.mock("../../../serverState/useAssetUpload", () => {
+  const state = {
     uploadAsset: jest.fn(),
     isUploading: false
-  })
-}));
+  };
+  return {
+    useAssetUpload: (selector?: (s: typeof state) => unknown) =>
+      selector ? selector(state) : state
+  };
+});
 jest.mock("../../../serverState/useAsset", () => ({
   useAsset: ({ video }: { video?: { uri?: string } }) => ({
     uri: video?.uri

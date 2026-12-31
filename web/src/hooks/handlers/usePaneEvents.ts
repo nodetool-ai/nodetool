@@ -32,7 +32,7 @@ export function usePaneEvents({ pendingNodeType, placementLabel: _placementLabel
   const cancelPlacement = useNodePlacementStore((state) => state.cancelPlacement);
 
   const { openContextMenu } = useContextMenu();
-  const { close: closeSelect } = useSelect();
+  const closeSelect = useSelect((state) => state.close);
 
   const getMetadata = useMetadataStore((state) => state.getMetadata);
   const createNode = useNodes((state) => state.createNode);

@@ -10,6 +10,7 @@ import React, {
 } from "react";
 import ReactDOM from "react-dom";
 import { useTranslation } from "react-i18next";
+import { useShallow } from "zustand/react/shallow";
 import useSelect from "../../hooks/nodes/useSelect";
 import { fuzzyScore } from "../../utils/fuzzyMatch";
 import { Tooltip } from "../ui_primitives";
@@ -72,12 +73,19 @@ const Select: React.FC<SelectProps> = ({
   const optionsRef = useRef<HTMLUListElement>(null);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const autoFocusEnabled = useAutoFocusEnabled();
-  const { open, close, activeSelect, searchQuery, setSearchQuery } =
-    useSelect();
   const id = useId();
+  const { open, close, isOpen, searchQuery, setSearchQuery } = useSelect(
+    useShallow((state) => ({
+      open: state.open,
+      close: state.close,
+      isOpen: state.activeSelect === id,
+      searchQuery: state.activeSelect === id ? state.searchQuery : "",
+      setSearchQuery: state.setSearchQuery
+    }))
+  );
   useEffect(() => {
-    onOpenChange?.(activeSelect === id);
-  }, [activeSelect, id, onOpenChange]);
+    onOpenChange?.(isOpen);
+  }, [isOpen, onOpenChange]);
 
   const [highlightedIndex, setHighlightedIndex] = useState<number>(-1);
   const [dropdownPosition, setDropdownPosition] = useState<{
@@ -88,12 +96,12 @@ const Select: React.FC<SelectProps> = ({
   } | null>(null);
 
   const toggleDropdown = useCallback(() => {
-    if (activeSelect === id) {
+    if (isOpen) {
       close();
     } else {
       open(id);
     }
-  }, [close, activeSelect, id, open]);
+  }, [close, isOpen, id, open]);
 
   const handleHeaderKeyDown = useCallback(
     (e: React.KeyboardEvent<HTMLDivElement>) => {
@@ -119,7 +127,7 @@ const Select: React.FC<SelectProps> = ({
   );
 
   const updateDropdownPosition = useCallback(() => {
-    if (!selectRef.current || activeSelect !== id) {
+    if (!selectRef.current || !isOpen) {
       setDropdownPosition(null);
       return;
     }
@@ -136,10 +144,10 @@ const Select: React.FC<SelectProps> = ({
       width: Math.max(selectRect.width, 200),
       openUpward
     });
-  }, [activeSelect, id]);
+  }, [isOpen]);
 
   useEffect(() => {
-    if (activeSelect === id) {
+    if (isOpen) {
       updateDropdownPosition();
       window.addEventListener("resize", updateDropdownPosition);
       window.addEventListener("scroll", updateDropdownPosition, true);
@@ -150,7 +158,7 @@ const Select: React.FC<SelectProps> = ({
     } else {
       setDropdownPosition(null);
     }
-  }, [activeSelect, id, updateDropdownPosition]);
+  }, [isOpen, updateDropdownPosition]);
 
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
@@ -158,7 +166,7 @@ const Select: React.FC<SelectProps> = ({
       const isInsideSelect = selectRef.current?.contains(target);
       const isInsideDropdown = optionsRef.current?.contains(target);
       
-      if (activeSelect === id && !isInsideSelect && !isInsideDropdown) {
+      if (isOpen && !isInsideSelect && !isInsideDropdown) {
         close();
       }
     };
@@ -167,14 +175,14 @@ const Select: React.FC<SelectProps> = ({
     return () => {
       document.removeEventListener("mousedown", handleClickOutside);
     };
-  }, [close, activeSelect, id]);
+  }, [close, isOpen]);
 
   // Skipped on touch, where the virtual keyboard would cover the options.
   useEffect(() => {
-    if (activeSelect === id && autoFocusEnabled) {
+    if (isOpen && autoFocusEnabled) {
       searchInputRef.current?.focus();
     }
-  }, [activeSelect, id, autoFocusEnabled]);
+  }, [isOpen, autoFocusEnabled]);
 
   // Fuzzy-match the query against option labels, best matches first.
   const filteredOptions = useMemo(() => {
@@ -197,7 +205,7 @@ const Select: React.FC<SelectProps> = ({
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
-      if (activeSelect !== id) {return;}
+      if (!isOpen) {return;}
 
       switch (e.key) {
         case "ArrowDown":
@@ -225,8 +233,7 @@ const Select: React.FC<SelectProps> = ({
       }
     },
     [
-      activeSelect,
-      id,
+      isOpen,
       filteredOptions,
       highlightedIndex,
       handleOptionClick,
@@ -268,15 +275,15 @@ const Select: React.FC<SelectProps> = ({
           ref={selectRef}
           role="combobox"
           aria-label={label}
-          aria-expanded={activeSelect === id}
+          aria-expanded={isOpen}
           aria-haspopup="listbox"
           className={`custom-select select-wrapper ${
-            activeSelect === id ? "open" : ""
+            isOpen ? "open" : ""
           }`}
           tabIndex={-1}
           onKeyDown={handleKeyDown}
         >
-          {activeSelect !== id && (
+          {!isOpen && (
             <div
               className={`select-header${changed ? " changed" : ""}`}
               onClick={toggleDropdown}
@@ -290,11 +297,11 @@ const Select: React.FC<SelectProps> = ({
                   : placeholder || t("screen_properties.inputs.selectOption")}
               </span>
               <ChevronIcon
-                className={`chevron ${activeSelect === id ? "open" : ""}`}
+                className={`chevron ${isOpen ? "open" : ""}`}
               />
             </div>
           )}
-          {activeSelect === id && (
+          {isOpen && (
             <input
               ref={searchInputRef}
               type="text"
@@ -311,7 +318,7 @@ const Select: React.FC<SelectProps> = ({
           )}
         </div>
       </Tooltip>
-      {activeSelect === id && dropdownPosition && ReactDOM.createPortal(
+      {isOpen && dropdownPosition && ReactDOM.createPortal(
         <ul
           ref={optionsRef}
           role="listbox"

@@ -59,7 +59,7 @@ const flattenImageItems = (items: unknown): ImageItem[] => {
 const ImageListProperty = (props: PropertyProps<ImageItem[] | null>) => {
   const { t } = useTranslation("translation", { keyPrefix: "i18n-next47" });
   const id = `image-list-${props.property.name}-${props.propertyIndex}`;
-  const { uploadAsset } = useAssetUpload();
+  const uploadAsset = useAssetUpload((state) => state.uploadAsset);
 
   const filteredAssets = useAssetGridStore((state) => state.filteredAssets);
   const globalSearchResults = useAssetGridStore((state) => state.globalSearchResults);

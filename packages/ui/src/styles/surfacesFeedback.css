@@ -1126,17 +1126,17 @@
   }
 
   .nt-progress-bar1--determinate {
-    transition: transform 0.4s linear;
+    transition: transform var(--nt-motion-slow) linear;
   }
 
   .nt-progress-bar1--buffer {
     z-index: var(--nt-z-raised);
-    transition: transform 0.4s linear;
+    transition: transform var(--nt-motion-slow) linear;
   }
 
   .nt-progress-bar2--buffer {
     opacity: 0.3;
-    transition: transform 0.4s linear;
+    transition: transform var(--nt-motion-slow) linear;
   }
 
   .nt-progress-bar1--indeterminate {

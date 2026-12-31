@@ -86,7 +86,7 @@ const NodeEditor: React.FC<NodeEditorProps> = ({ workflowId, active }) => {
     ensureDataTypeStyles();
   }, []);
   /* USE STORE */
-  const { isUploading } = useAssetUpload();
+  const isUploading = useAssetUpload((state) => state.isUploading);
   // Use getSelectedNodeCount to avoid re-renders when nodes are moved (getSelectedNodes returns new array reference on move)
   const selectedNodeCount = useNodes((state) => state.getSelectedNodeCount());
   const store = useNodeStoreRef();

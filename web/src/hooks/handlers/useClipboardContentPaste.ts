@@ -79,7 +79,7 @@ export const useClipboardContentPaste = () => {
     addNode: state.addNode,
     workflow: state.workflow
   }), shallow);
-  const { uploadAsset } = useAssetUpload();
+  const uploadAsset = useAssetUpload((state) => state.uploadAsset);
   const addNotification = useNotificationStore((state) => state.addNotification);
   const user = useAuth((auth) => auth.user);
   const getMetadata = useMetadataStore((state) => state.getMetadata);

@@ -86,9 +86,13 @@ jest.mock("../Dropzone", () => ({
   __esModule: true,
   default: ({ children }: { children: React.ReactNode }) => <>{children}</>
 }));
-jest.mock("../../../serverState/useAssetUpload", () => ({
-  useAssetUpload: () => ({ uploadAsset: jest.fn(), isUploading: false })
-}));
+jest.mock("../../../serverState/useAssetUpload", () => {
+  const state = { uploadAsset: jest.fn(), isUploading: false };
+  return {
+    useAssetUpload: (selector?: (s: typeof state) => unknown) =>
+      selector ? selector(state) : state
+  };
+});
 jest.mock("../../../stores/ContextMenuStore", () => ({
   __esModule: true,
   default: <T,>(

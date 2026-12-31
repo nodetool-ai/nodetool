@@ -4,12 +4,16 @@ import AudioListProperty from "../AudioListProperty";
 
 // Mock dependencies
 jest.mock("../../../config/data_types", () => ({}));
-jest.mock("../../../serverState/useAssetUpload", () => ({
-  useAssetUpload: () => ({
+jest.mock("../../../serverState/useAssetUpload", () => {
+  const state = {
     uploadAsset: jest.fn(),
     isUploading: false
-  })
-}));
+  };
+  return {
+    useAssetUpload: (selector?: (s: typeof state) => unknown) =>
+      selector ? selector(state) : state
+  };
+});
 jest.mock("../../../serverState/useAsset", () => ({
   useAsset: ({ audio }: { audio?: { uri?: string } }) => ({
     uri: audio?.uri

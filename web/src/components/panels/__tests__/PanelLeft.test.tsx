@@ -44,9 +44,13 @@ jest.mock("../../../stores/NotificationStore", () => ({
   ) => selector({ addNotification: jest.fn() })
 }));
 
-jest.mock("../../../serverState/useAssetUpload", () => ({
-  useAssetUpload: () => ({ uploadAsset: jest.fn(), isUploading: false })
-}));
+jest.mock("../../../serverState/useAssetUpload", () => {
+  const state = { uploadAsset: jest.fn(), isUploading: false };
+  return {
+    useAssetUpload: (selector?: (s: typeof state) => unknown) =>
+      selector ? selector(state) : state
+  };
+});
 
 jest.mock("../../../lib/websocket/openProjectSignal", () => ({
   useOpenProjectConnection: jest.fn()
