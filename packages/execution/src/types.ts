@@ -167,6 +167,12 @@ export interface ExecutionSessionOptions {
     input_id: string;
   } | null;
   /**
+   * Whether this workflow run was started explicitly by a person (`"manual"`)
+   * or by a trigger/schedule/background runner (`"unattended"`). Defaults to
+   * `"unattended"` when `triggerEvent` is set, otherwise `"manual"`.
+   */
+  executionMode?: "manual" | "unattended";
+  /**
    * Pre-built execution context. When omitted, builds the server default with
    * DB secret resolution and durable FAL generation hooks. Hosts with different
    * secrets, storage, workspace or generation policies provide their own.

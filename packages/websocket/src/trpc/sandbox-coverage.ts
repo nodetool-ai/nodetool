@@ -677,11 +677,26 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "name secrets. `save`/`probe` spawn or connect to one, so the whole " +
       "router is credential and host-process surface."
   },
+  "externalMcp.disconnectConnection": {
+    withheld:
+      "Revokes and deletes an external MCP OAuth connection. Credential " +
+      "management belongs to Settings, not sandboxed runs."
+  },
   "externalMcp.list": {
     withheld:
       "External MCP servers carry commands, env vars and headers that may " +
       "name secrets. `save`/`probe` spawn or connect to one, so the whole " +
       "router is credential and host-process surface."
+  },
+  "externalMcp.listConnections": {
+    withheld:
+      "Lists connected external MCP OAuth accounts and spend-consent state. " +
+      "Credential and account management belongs to Settings, not sandboxed runs."
+  },
+  "externalMcp.presets": {
+    withheld:
+      "Lists Settings presets for connecting external MCP OAuth servers. " +
+      "Connection setup belongs to Settings, not sandboxed runs."
   },
   "externalMcp.probe": {
     withheld:
@@ -694,6 +709,17 @@ export const SANDBOX_API_COVERAGE: Readonly<
       "External MCP servers carry commands, env vars and headers that may " +
       "name secrets. `save`/`probe` spawn or connect to one, so the whole " +
       "router is credential and host-process surface."
+  },
+  "externalMcp.testConnection": {
+    withheld:
+      "Tests a connected external MCP OAuth server using the user's OAuth " +
+      "tokens. Credential verification belongs to Settings, not sandboxed runs."
+  },
+  "externalMcp.updateConnectionConsent": {
+    withheld:
+      "Updates user-owned spend-consent and background-generation policy for " +
+      "an external MCP connection. Sandboxed runs must not grant themselves " +
+      "account-billed spend consent."
   },
   "extension.installHost": {
     withheld:

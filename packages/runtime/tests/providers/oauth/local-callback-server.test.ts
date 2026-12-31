@@ -88,4 +88,107 @@ describe("LocalCallbackServer", () => {
     const { port, redirectUri } = await server.listen();
     expect(redirectUri).toBe(`http://127.0.0.1:${port}/cb`);
   });
+
+  it("validates RFC 9207 iss before trusting error or code", async () => {
+    server = new LocalCallbackServer();
+    const { redirectUri } = await server.listen();
+
+    // Matching issuer succeeds
+    const okWait = server.waitForCode({
+      expectedState: "st-iss-ok",
+      expectedIssuer: "https://auth.example.com",
+      issRequired: true,
+      timeoutMs: 5000
+    });
+    const okStatus = await hit(redirectUri, {
+      code: "c1",
+      state: "st-iss-ok",
+      iss: "https://auth.example.com"
+    });
+    expect(okStatus).toBe(200);
+    await expect(okWait).resolves.toEqual({
+      code: "c1",
+      state: "st-iss-ok",
+      iss: "https://auth.example.com"
+    });
+
+    // Wrong issuer fails even when error=access_denied is also present
+    const badIssWait = server.waitForCode({
+      expectedState: "st-iss-bad",
+      expectedIssuer: "https://auth.example.com",
+      issRequired: true,
+      timeoutMs: 5000
+    });
+    const badIssRejected = expect(badIssWait).rejects.toMatchObject({
+      code: "state_mismatch"
+    });
+    const badStatus = await hit(redirectUri, {
+      error: "access_denied",
+      state: "st-iss-bad",
+      iss: "https://evil.example.com"
+    });
+    expect(badStatus).toBe(400);
+    await badIssRejected;
+
+    // Missing iss when required fails
+    const missingIssWait = server.waitForCode({
+      expectedState: "st-iss-missing",
+      expectedIssuer: "https://auth.example.com",
+      issRequired: true,
+      timeoutMs: 5000
+    });
+    const missingRejected = expect(missingIssWait).rejects.toMatchObject({
+      code: "state_mismatch"
+    });
+    const missingStatus = await hit(redirectUri, {
+      code: "c2",
+      state: "st-iss-missing"
+    });
+    expect(missingStatus).toBe(400);
+    await missingRejected;
+  });
+
+  it("F76: awaits onAuthorize before rendering success or failure HTML", async () => {
+    server = new LocalCallbackServer();
+    const { redirectUri } = await server.listen();
+
+    // 1. Failing onAuthorize renders HTTP 400 failure page (never "Authentication complete")
+    const failWait = server.waitForCode({
+      expectedState: "st-fail-cb",
+      timeoutMs: 5000,
+      onAuthorize: async () => {
+        await new Promise((r) => setTimeout(r, 20));
+        return { ok: false, error: "token exchange rejected" };
+      }
+    });
+    const failRejected = expect(failWait).rejects.toMatchObject({
+      code: "token_exchange_failed"
+    });
+    const failRes = await fetch(
+      `${redirectUri}?code=bad-code&state=st-fail-cb`
+    );
+    expect(failRes.status).toBe(400);
+    expect(await failRes.text()).toContain("Authentication failed");
+    await failRejected;
+
+    // 2. Succeeding onAuthorize renders HTTP 200 only after completion
+    let finishedExchange = false;
+    const okWait = server.waitForCode({
+      expectedState: "st-ok-cb",
+      timeoutMs: 5000,
+      onAuthorize: async () => {
+        await new Promise((r) => setTimeout(r, 20));
+        finishedExchange = true;
+        return { ok: true };
+      }
+    });
+    const okRes = await fetch(`${redirectUri}?code=good-code&state=st-ok-cb`);
+    expect(finishedExchange).toBe(true);
+    expect(okRes.status).toBe(200);
+    expect(await okRes.text()).toContain("Authentication complete");
+    await expect(okWait).resolves.toEqual({
+      code: "good-code",
+      state: "st-ok-cb"
+    });
+  });
 });

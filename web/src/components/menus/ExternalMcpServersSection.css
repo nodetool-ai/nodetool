@@ -50,4 +50,28 @@
     flex-shrink: 0;
     white-space: nowrap;
   }
+
+  .nt-external-mcp-preset-card {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-md);
+    border-radius: var(--nt-radius-lg);
+    border: 1px solid var(--nt-color-divider);
+    transition: border-color var(--nt-motion-normal) ease;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .nt-external-mcp-preset-card {
+      transition: none;
+    }
+  }
+
+  .nt-external-mcp-preset-consent {
+    padding-top: var(--nt-space-sm);
+    border-top: 1px solid var(--nt-color-divider);
+  }
+
+  .nt-external-mcp-scopes-list {
+    word-break: break-word;
+  }
 }

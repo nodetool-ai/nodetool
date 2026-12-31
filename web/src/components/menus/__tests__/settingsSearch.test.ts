@@ -2,6 +2,11 @@ jest.mock("../../../lib/env", () => ({
   isLocalhost: false,
   isElectron: false
 }));
+let mockCloudProfile = false;
+jest.mock("../../../lib/runtimeConfig", () => ({
+  ...jest.requireActual("../../../lib/runtimeConfig"),
+  isCloudProfile: () => mockCloudProfile
+}));
 
 import {
   matchesGeneralAdvancedSearch,
@@ -26,6 +31,10 @@ describe("matchesSearch", () => {
 });
 
 describe("tabHasMatches", () => {
+  beforeEach(() => {
+    mockCloudProfile = false;
+  });
+
   it("does not suggest Antigravity on hosted deployments", () => {
     expect(tabHasMatches("providers", "antigravity")).toBe(false);
     expect(otherMatchingTabs("general", "antigravity")).toEqual([]);
@@ -94,6 +103,28 @@ describe("tabHasMatches", () => {
         includeDesktopUpdates: true
       })
     ).toEqual(["about"]);
+  });
+
+  it("matches cloud-excluded OAuth providers only when a disconnect card is connected", () => {
+    mockCloudProfile = true;
+    expect(tabHasMatches("providers", "Runway")).toBe(false);
+    expect(otherMatchingTabs("general", "Runway")).toEqual([]);
+
+    expect(
+      tabHasMatches("providers", "Runway", {
+        connectedExcludedProviderKeys: ["RUNWAY_ACCESS_TOKEN"]
+      })
+    ).toBe(true);
+    expect(
+      otherMatchingTabs("general", "Runway", {
+        connectedExcludedProviderKeys: ["RUNWAY_ACCESS_TOKEN"]
+      })
+    ).toEqual(["providers"]);
+    expect(
+      tabHasMatches("providers", "Pika", {
+        connectedExcludedProviderKeys: ["RUNWAY_ACCESS_TOKEN"]
+      })
+    ).toBe(false);
   });
 });
 

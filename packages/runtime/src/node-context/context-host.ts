@@ -104,6 +104,8 @@ export interface GenerationContext extends ProviderCallHost, ProviderHost {
 /** The part of the generation registry the envelope reports to. */
 export interface GenerationRegistryPort {
   register(id: string, entry: { userId: string; abort: () => void }): void;
+  unregister?(id: string): void;
+  isRunning?(id: string): boolean;
   settle(id: string, outcome: GenerationOutcome): void;
 }
 

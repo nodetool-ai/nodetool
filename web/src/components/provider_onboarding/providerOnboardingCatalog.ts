@@ -1,5 +1,7 @@
+import { isCloudProvider } from "@nodetool-ai/protocol";
 import type { OnboardingCapability } from "../../stores/ProviderOnboardingStore";
 import { isElectron, isLocalhost } from "../../lib/env";
+import { isCloudProfile } from "../../lib/runtimeConfig";
 import {
   PROVIDER_META,
   isProviderAvailable,
@@ -27,7 +29,15 @@ export interface OnboardingProvider {
   /** Single-color (black) glyph — needs inverting in dark mode to stay visible. */
   mono?: boolean;
   /** Supports one-click OAuth sign-in instead of pasting a key. */
-  oauth?: "openai" | "hf" | "claude";
+  oauth?:
+    | "openai"
+    | "hf"
+    | "claude"
+    | "higgsfield"
+    | "runway"
+    | "pika"
+    | "krea"
+    | "suno";
   /**
    * Authentication is OAuth-only — there is no API key to store, so the card
    * offers sign-in and nothing else. `secretKey` is a display id, not a secret
@@ -307,7 +317,10 @@ export const signInForCapability = (
   stepCapabilities?: readonly string[]
 ): OnboardingSignIn | undefined => {
   const signIn = provider.signIn;
-  if (!signIn || (signIn.localOnly && !isLocalhost && !isElectron)) {
+  if (
+    !signIn ||
+    (signIn.localOnly && (isCloudProfile() || (!isLocalhost && !isElectron)))
+  ) {
     return undefined;
   }
   const serves = (need: string) =>
@@ -322,12 +335,21 @@ export const signInForCapability = (
 };
 
 /**
- * Hosted deployments can't finish a same-machine sign-in — hide those entries
- * there. Mirrors the same rule in the settings provider catalog.
+ * Hosted deployments can't finish a same-machine sign-in and the cloud profile
+ * excludes providers pruned from the hosted runtime — hide those entries there.
+ * Mirrors the same rule in the settings provider catalog.
  */
 export const isOnboardingProviderAvailable = (
   provider: OnboardingProvider
-): boolean => !provider.localOnly || isLocalhost || isElectron;
+): boolean => {
+  if (provider.localOnly && (isCloudProfile() || (!isLocalhost && !isElectron))) {
+    return false;
+  }
+  if (isCloudProfile() && !isCloudProvider(provider.id)) {
+    return false;
+  }
+  return true;
+};
 
 /**
  * Providers for a blocking capability, recommended ones first. With no

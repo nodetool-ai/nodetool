@@ -20,7 +20,11 @@ import {
   collectModelSelectionIssues
 } from "@nodetool-ai/node-sdk";
 import {
+  getProviderAuthMethods,
+  getProviderCredentialGroups,
   getProviderSecretKey,
+  getRegisteredProvider,
+  isOAuthTokenKey,
   isProviderConfigured,
   listOfflineModelIds,
   listRegisteredProviderIds
@@ -113,6 +117,8 @@ export interface CredentialResolver {
   resolveSecret: (
     key: string
   ) => Promise<string | null | undefined> | string | null | undefined;
+  /** Execution owner user id for owner-scoped external MCP connections. */
+  userId?: string;
 }
 
 /**
@@ -148,21 +154,67 @@ export async function unconfiguredProviderErrors(
   })) {
     if (!known.has(provider)) continue;
     if (
-      await isProviderConfigured(provider, (key) => resolver.resolveSecret(key))
+      await isProviderConfigured(
+        provider,
+        (key) => resolver.resolveSecret(key),
+        resolver.userId
+      )
     ) {
       continue;
     }
-    const keyName = getProviderSecretKey(provider);
-    errors.push(
-      keyName
-        ? `Provider "${provider}" needs "${keyName}", which is not set on ` +
-            "this server. Store the secret " +
-            `"${keyName}" for this user (Settings → Credentials), or switch ` +
-            "the model to a provider you have configured."
-        : `Provider "${provider}" is missing its required configuration ` +
-            "(base URL or credential) on this server. Complete it in " +
-            "Settings → Providers before running."
-    );
+    const auth = getProviderAuthMethods(provider);
+    const displayName =
+      getRegisteredProvider(provider)?.metadata.displayName ?? provider;
+    let reauthRequired = false;
+    for (const key of getProviderCredentialGroups(provider).flat()) {
+      if (!isOAuthTokenKey(key)) continue;
+      const marker = await resolver.resolveSecret(`${key}__REAUTH_REQUIRED`);
+      if (typeof marker === "string" && marker.trim().length > 0) {
+        reauthRequired = true;
+        break;
+      }
+    }
+    if (reauthRequired) {
+      errors.push(
+        auth.apiKeys.length > 0
+          ? `Provider "${provider}" has an expired ${displayName} sign-in that ` +
+              `could not be refreshed. Reconnect ${displayName} in ` +
+              "Settings → Models & Providers, or disconnect the expired sign-in " +
+              `to use ${auth.apiKeys.map((k) => `"${k}"`).join(" + ")}.`
+          : `Provider "${provider}" has an expired ${displayName} sign-in that ` +
+              `could not be refreshed. Sign in to ${displayName} again in ` +
+              "Settings → Models & Providers, or switch the model to a provider " +
+              "you have configured."
+      );
+    } else if (auth.oauth && auth.apiKeys.length === 0) {
+      errors.push(
+        `Provider "${provider}" requires signing in to ${displayName}, ` +
+          `which is not connected for this user. Sign in to ${displayName} ` +
+          "in Settings → Models & Providers, or switch the model to a " +
+          "provider you have configured."
+      );
+    } else if (auth.oauth && auth.apiKeys.length > 0) {
+      const apiKeyList = auth.apiKeys.map((k) => `"${k}"`).join(" + ");
+      errors.push(
+        `Provider "${provider}" requires signing in to ${displayName} or ` +
+          `configuring ${apiKeyList}, neither of which is set on this server. ` +
+          `Sign in to ${displayName} or store ${apiKeyList} in ` +
+          "Settings → Models & Providers, or switch the model to a provider " +
+          "you have configured."
+      );
+    } else {
+      const keyName = getProviderSecretKey(provider);
+      errors.push(
+        keyName
+          ? `Provider "${provider}" needs "${keyName}", which is not set on ` +
+              "this server. Store the secret " +
+              `"${keyName}" for this user (Settings → Credentials), or switch ` +
+              "the model to a provider you have configured."
+          : `Provider "${provider}" is missing its required configuration ` +
+              "(base URL or credential) on this server. Complete it in " +
+              "Settings → Providers before running."
+      );
+    }
   }
   return errors;
 }
@@ -251,6 +303,8 @@ export interface PreflightOptions {
   providerConfiguration?: ProviderConfigurationChecker;
   /** Resolves a credential the way the coming run will. */
   resolveSecret: CredentialResolver["resolveSecret"];
+  /** Execution owner user id for owner-scoped external MCP connections. */
+  userId?: string;
   /**
    * Node registry for the unset-model check. Without one, unpicked models are
    * left to the kernel's own node validation.
@@ -318,7 +372,8 @@ export async function collectPreflightIssues(
   }
   const checker = options.providerConfiguration ?? unconfiguredProviderErrors;
   const credentials = await checker(graph, {
-    resolveSecret: options.resolveSecret
+    resolveSecret: options.resolveSecret,
+    ...(options.userId !== undefined && { userId: options.userId })
   });
   return credentials.map((message) => ({ kind: "credential", message }));
 }

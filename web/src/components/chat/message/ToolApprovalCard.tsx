@@ -3,9 +3,11 @@ import { useTranslation } from "react-i18next";
 import { ShieldOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { EditorButton } from "../../editor_ui";
 import { Caption, Card, CardActions, CodeBlock, CollapsibleSection, FlexColumn, FlexRow, SPACING, Text, Tooltip } from "../../ui_primitives";
+import type { AccountSpendNotice } from "@nodetool-ai/protocol";
 import { isString } from "../../../utils/typePredicates";
 import { toolDisplayName } from "../../../utils/toolDisplayName";
 import type { ApprovalDecision } from "../../../stores/GlobalChatStore";
+import { AccountSpendNoticeBanner } from "../../costs/AccountSpendNoticeBanner";
 import { estimateToolCallCost, toolCallPrompt } from "./toolApprovalCost";
 import "./ToolApprovalCard.css";
 
@@ -25,6 +27,8 @@ interface ToolApprovalCardProps {
    * and the card leaves that button out.
    */
   alwaysAsk?: boolean;
+  /** Account-billed spend notice for connected external-account generations (D7). */
+  accountSpendNotice?: AccountSpendNotice;
   onResolve: (approvalId: string, decision: ApprovalDecision) => void;
 }
 
@@ -50,6 +54,7 @@ const ToolApprovalCard: React.FC<ToolApprovalCardProps> = ({
   description,
   args,
   alwaysAsk = false,
+  accountSpendNotice,
   onResolve
 }) => {
   const { t } = useTranslation();
@@ -112,25 +117,29 @@ const ToolApprovalCard: React.FC<ToolApprovalCardProps> = ({
         </FlexRow>
         {summary && <p className="approval-summary">{summary}</p>}
         {prompt && <p className="approval-prompt">{prompt}</p>}
-        {cost && (
-          <FlexColumn gap={0.5} className="approval-cost">
-            <Text size="small">
-              {t("i18n-next18.chat.composer.mediaCost.estimatedCostLabel", {
-                amount: cost.label
-              })}
-            </Text>
-            {cost.breakdown && (
-              <Caption color="secondary">{cost.breakdown}</Caption>
-            )}
-            {cost.warnings?.map((line) => (
-              <Caption key={line} color="secondary">
-                {line}
+        {accountSpendNotice ? (
+          <AccountSpendNoticeBanner notice={accountSpendNotice} />
+        ) : (
+          cost && (
+            <FlexColumn gap={0.5} className="approval-cost">
+              <Text size="small">
+                {t("i18n-next18.chat.composer.mediaCost.estimatedCostLabel", {
+                  amount: cost.label
+                })}
+              </Text>
+              {cost.breakdown && (
+                <Caption color="secondary">{cost.breakdown}</Caption>
+              )}
+              {cost.warnings?.map((line) => (
+                <Caption key={line} color="secondary">
+                  {line}
+                </Caption>
+              ))}
+              <Caption color="secondary">
+                {t("i18n-next18.chat.composer.mediaCost.billingNote")}
               </Caption>
-            ))}
-            <Caption color="secondary">
-              {t("i18n-next18.chat.composer.mediaCost.billingNote")}
-            </Caption>
-          </FlexColumn>
+            </FlexColumn>
+          )
         )}
         {code && (
           <CollapsibleSection

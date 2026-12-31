@@ -15,6 +15,7 @@ import { findClipById } from "@nodetool-ai/timeline-editor/stores";
 import { useDirectGenPendingStore } from "../../hooks/directGenPending";
 import { useVideoModelsByProvider } from "../../../../hooks/useModelsByProvider";
 import { useTimelineDirectGenJob } from "../../useTimelineDirectGenJob";
+import { useAccountSpendNotice } from "../../../../hooks/useAccountSpendNotice";
 import { isElectron, isLocalhost } from "../../../../lib/env";
 import { estimateGenerationCost } from "../../../../utils/generationCostEstimate";
 import { generationCostLine } from "../../../../components/costs/costLine";
@@ -294,6 +295,8 @@ const AIEditClipPanel: React.FC<AIEditClipPanelProps> = ({ clipId }) => {
     }
   }, [clip, newTakeEligibility.ok, newTakeInstruction, startNewTake, t]);
 
+  const accountSpendNotice = useAccountSpendNotice(selectedModel?.provider);
+
   if (!clip) return null;
 
   const active = pendingEdit !== undefined;
@@ -504,6 +507,7 @@ const AIEditClipPanel: React.FC<AIEditClipPanelProps> = ({ clipId }) => {
               <FlexRow justify="flex-end" fullWidth>
                 <CostEstimateLine
                   estimate={generationCostLine(costEstimate)}
+                  accountSpendNotice={accountSpendNotice}
                   title={t("pass3_22.timeline.inspector.aiEdit.estimatedCost")}
                 />
               </FlexRow>

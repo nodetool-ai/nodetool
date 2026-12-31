@@ -9,7 +9,11 @@
  * so existing message matching (rate limit, context length) still works.
  */
 
-import { getProviderSecretKey } from "./provider-registry.js";
+import {
+  getProviderAuthMethods,
+  getProviderSecretKey,
+  getRegisteredProvider
+} from "./provider-registry.js";
 import {
   PROVIDER_IDS,
   classifyProviderFailure,
@@ -41,6 +45,30 @@ export interface ProviderFailureDetail {
 
 /** Field carrying {@link ProviderFailureDetail} on an annotated error. */
 const FAILURE_DETAIL = Symbol.for("nodetool.provider.failureDetail");
+
+/**
+ * Per-error billing credential attached by live-token HTTP transports so
+ * overlapping requests across rotated accounts exhaust the exact account that
+ * sent the failing call.
+ */
+const ERROR_BILLING_CREDENTIAL = new WeakMap<object, string>();
+
+/** Tag `error` with the exact billing credential sent on the failing request. */
+export function setErrorBillingCredential(
+  error: unknown,
+  credential: string | undefined
+): void {
+  if (!isObjectLike(error) || !credential || credential.trim().length === 0) {
+    return;
+  }
+  ERROR_BILLING_CREDENTIAL.set(error, credential);
+}
+
+/** Read the billing credential tagged on `error`, if any. */
+export function getErrorBillingCredential(error: unknown): string | undefined {
+  if (!isObjectLike(error)) return undefined;
+  return ERROR_BILLING_CREDENTIAL.get(error);
+}
 
 interface ErrorLike {
   status?: unknown;
@@ -148,6 +176,9 @@ function hintForStatus(
   model: string
 ): string | null {
   const target = model ? `${provider}/${model}` : provider;
+  const auth = getProviderAuthMethods(provider);
+  const displayName =
+    getRegisteredProvider(provider)?.metadata.displayName ?? provider;
   switch (status) {
     case 401:
       if (provider === PROVIDER_IDS.CODEX) {
@@ -156,8 +187,20 @@ function hintForStatus(
       if (provider === PROVIDER_IDS.CLAUDE_AGENT_SDK) {
         return `${target} rejected the Claude sign-in (401). The sign-in expired: sign in to Claude again in Settings → Models & Providers.`;
       }
+      if (auth.oauth && auth.apiKeys.length === 0) {
+        return `${target} rejected the ${displayName} sign-in (401). Sign in to ${displayName} again in Settings → Models & Providers.`;
+      }
+      if (auth.oauth && auth.apiKeys.length > 0) {
+        return `${target} rejected the credentials (401). Sign in to ${displayName} again or update ${auth.apiKeys.join(" / ")} in Settings → Models & Providers.`;
+      }
       return `${target} rejected the credentials (401). Add or update the API key for ${provider} in Settings → Models & Providers.`;
     case 403:
+      if (auth.oauth && auth.apiKeys.length === 0) {
+        return `${target} refused the request (403). Your ${displayName} account may lack access to this model or feature, or the sign-in may need to be refreshed — check it in Settings → Models & Providers.`;
+      }
+      if (auth.oauth && auth.apiKeys.length > 0) {
+        return `${target} refused the request (403). Your ${displayName} sign-in or ${auth.apiKeys.join(" / ")} may lack access to this model or feature — check it in Settings → Models & Providers.`;
+      }
       return `${target} refused the request (403). The API key may be missing access to this model, restricted to certain referrers or IPs, or blocked in your region — check it in Settings → Models & Providers.`;
     case 402:
       return `${target} reports the account is out of credit (402). Top up or check billing with ${provider}.`;
@@ -252,10 +295,14 @@ export function annotateProviderError<TError>(
   // same screen, so both carry the structured detail.
   const status = httpStatusFromError(candidate);
   if (status === 401 || status === 403) {
+    const auth = getProviderAuthMethods(context.provider);
     candidate[FAILURE_DETAIL] = {
       code: "provider_auth",
       provider: context.provider,
-      secretKey: getProviderSecretKey(context.provider)
+      secretKey:
+        auth.oauth && auth.apiKeys.length === 0
+          ? null
+          : auth.apiKeys[0] ?? getProviderSecretKey(context.provider)
     };
   }
 

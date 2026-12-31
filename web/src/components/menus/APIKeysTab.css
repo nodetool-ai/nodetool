@@ -48,6 +48,10 @@
     background-color: var(--nt-color-warning);
   }
 
+  .nt-apikeys-status-dot--preview {
+    background-color: var(--nt-color-info);
+  }
+
   .nt-apikeys-status-dot--disconnected {
     background-color: var(--nt-color-text-secondary);
   }
@@ -214,5 +218,9 @@
   .nt-web-apikeys-tab-0f221c-sx-28 {
     align-self: flex-start;
     margin-top: var(--nt-space-xs);
+  }
+
+  .nt-apikeys-cloud-excluded-card {
+    overflow: hidden;
   }
 }

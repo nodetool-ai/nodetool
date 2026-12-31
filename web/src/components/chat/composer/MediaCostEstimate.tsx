@@ -10,7 +10,11 @@
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
 import { Caption, FlexColumn, Text, Tooltip } from "../../ui_primitives";
-import type { MediaMode } from "../../../stores/MediaGenerationStore";
+import useMediaGenerationStore, {
+  type MediaMode
+} from "../../../stores/MediaGenerationStore";
+import { useAccountSpendNotice } from "../../../hooks/useAccountSpendNotice";
+import { AccountSpendNoticeBanner } from "../../costs/AccountSpendNoticeBanner";
 import {
   useMediaCostEstimate,
   type MediaCostEstimateOptions
@@ -28,6 +32,46 @@ const MediaCostEstimateInternal: React.FC<MediaCostEstimateProps> = ({
 }) => {
   const { t } = useTranslation();
   const estimate = useMediaCostEstimate(mode, { requests, variations });
+  const selectedProvider = useMediaGenerationStore((state) => {
+    switch (mode) {
+      case "image":
+        return state.image.model?.provider;
+      case "image_edit":
+        return state.imageEdit.model?.provider;
+      case "video":
+        return state.video.model?.provider;
+      case "image_to_video":
+        return state.imageToVideo.model?.provider;
+      case "reference_to_video":
+        return state.referenceToVideo.model?.provider;
+      case "music":
+        return state.music.model?.provider;
+      case "audio":
+        return state.audio.model?.provider;
+      default:
+        return undefined;
+    }
+  });
+  const storedVariations = useMediaGenerationStore((state) => {
+    if (mode === "image") return state.image.variations;
+    if (mode === "image_edit") return state.imageEdit.variations;
+    return 1;
+  });
+  const effectiveVariations =
+    mode === "image" || mode === "image_edit"
+      ? (variations ?? storedVariations)
+      : 1;
+  const requestCount = Math.max(
+    1,
+    Math.floor(requests ?? 1) * Math.max(1, Math.floor(effectiveVariations))
+  );
+  const accountSpendNotice = useAccountSpendNotice(selectedProvider, {
+    requestCount
+  });
+
+  if (accountSpendNotice) {
+    return <AccountSpendNoticeBanner compact notice={accountSpendNotice} />;
+  }
 
   if (!estimate) {
     return null;

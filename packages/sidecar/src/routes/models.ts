@@ -32,12 +32,14 @@ import { providerCreditsInput, type ProviderCreditsOutput } from "@nodetool-ai/p
 import {
   creditAccountFor,
   getProvider,
-  getProviderSecretKey,
+  getProviderCredentialGroups,
   getRegisteredProvider,
   hasCreditEndpoint,
+  isOAuthTokenKey,
   isProviderConfigured,
   listRegisteredProviderIds,
   readProviderCredit,
+  resolveActiveProviderCredential,
   resolveCredentialValue,
   type BaseProvider
 } from "@nodetool-ai/runtime/provider-registry";
@@ -91,23 +93,78 @@ function writeCachedModels(key: string, models: UnifiedModel[]): void {
   modelListCache.set(key, { models, expiresAt: now + MODEL_LIST_CACHE_TTL_MS });
 }
 
-async function credentialFingerprint(providerId: string, secret: Secret): Promise<string> {
+interface CredentialSnapshot {
+  readonly fingerprint: string;
+  readonly secret: Secret;
+}
+
+async function snapshotProviderCredentials(
+  providerId: string,
+  secret: Secret
+): Promise<CredentialSnapshot> {
   const registration = getRegisteredProvider(providerId);
-  if (!registration) return "";
-  const keys = [...new Set([...Object.keys(registration.kwargs), ...Object.keys(registration.optionalKwargs)])]
+  if (!registration) {
+    return { fingerprint: "", secret };
+  }
+  const groupKeys = getProviderCredentialGroups(providerId).flat();
+  const keys = [
+    ...new Set([
+      ...Object.keys(registration.kwargs),
+      ...Object.keys(registration.optionalKwargs),
+      ...groupKeys
+    ])
+  ]
     .filter((key) => !key.startsWith("_"))
     .sort();
-  const entries = await Promise.all(
-    keys.map(async (key) => [key, (await resolveCredentialValue(key, secret)) ?? ""] as const)
+  const reauthKeys = [
+    ...new Set(groupKeys.filter((key) => isOAuthTokenKey(key)))
+  ]
+    .map((key) => `${key}__REAUTH_REQUIRED`)
+    .sort();
+
+  // Resolve credential keys BEFORE reading dependent `__REAUTH_REQUIRED`
+  // markers so a failing OAuth refresh records its reauth state before the
+  // marker is sampled (F36).
+  const credentialRawEntries = await Promise.all(
+    keys.map(
+      async (key) => [key, (await secret(key)) ?? null] as const
+    )
+  );
+  const reauthRawEntries = await Promise.all(
+    reauthKeys.map(
+      async (key) => [key, (await secret(key)) ?? null] as const
+    )
+  );
+  const rawValues = new Map<string, string | null>([
+    ...credentialRawEntries,
+    ...reauthRawEntries
+  ]);
+  const snapshotSecret: Secret = async (key) =>
+    rawValues.has(key) ? (rawValues.get(key) ?? null) : secret(key);
+
+  const resolvedEntries = await Promise.all(
+    keys.map(
+      async (key) =>
+        [key, (await resolveCredentialValue(key, snapshotSecret)) ?? ""] as const
+    )
   );
   const hash = createHash("sha256");
-  for (const [key, value] of entries) {
+  for (const [key, value] of resolvedEntries) {
     hash.update(key);
     hash.update("\0");
     hash.update(value);
     hash.update("\0");
   }
-  return hash.digest("hex");
+  for (const key of reauthKeys) {
+    hash.update(key);
+    hash.update("\0");
+    hash.update(rawValues.get(key) ?? "");
+    hash.update("\0");
+  }
+  return {
+    fingerprint: hash.digest("hex"),
+    secret: snapshotSecret
+  };
 }
 
 function coalesceInFlight<T>(map: Map<string, Promise<T>>, key: string, run: () => Promise<T>): Promise<T> {
@@ -251,12 +308,13 @@ function byProviderRoute(spec: ByProvider): TrpcRoute {
       const provider = providerOf(input, spec.name);
       const forceRefresh = refreshOf(input);
       const awareSecret = keychainAware(secret);
-      if (!(await isProviderConfigured(provider, awareSecret))) {
+      const snapshot = await snapshotProviderCredentials(provider, awareSecret);
+      if (!(await isProviderConfigured(provider, snapshot.secret))) {
         return [];
       }
       const registration = getRegisteredProvider(provider);
       const remoteApi = (registration?.metadata.access ?? "remote_api") === "remote_api";
-      const fingerprint = await credentialFingerprint(provider, awareSecret);
+      const fingerprint = snapshot.fingerprint;
       const cacheKey = `${spec.name}\0${provider}\0${fingerprint}`;
 
       if (remoteApi && !forceRefresh) {
@@ -270,7 +328,7 @@ function byProviderRoute(spec: ByProvider): TrpcRoute {
           spec.name,
           provider,
           async () => {
-            const instance = await getProvider(provider, awareSecret);
+            const instance = await getProvider(provider, snapshot.secret);
             if (!instance) return [];
             const listed = await spec.list(instance);
             succeeded = true;
@@ -281,7 +339,10 @@ function byProviderRoute(spec: ByProvider): TrpcRoute {
         const resolve = spec.execution === "always" || (spec.execution === "adapter" && models.some((m) => m.adapter));
         const finished = resolve ? resolveModelExecutionAvailability(models, providerExecutionMap([provider])) : models;
         if (remoteApi && succeeded) {
-          writeCachedModels(cacheKey, finished);
+          const current = await snapshotProviderCredentials(provider, awareSecret);
+          if (current.fingerprint === fingerprint) {
+            writeCachedModels(cacheKey, finished);
+          }
         }
         return finished;
       };
@@ -325,9 +386,13 @@ async function providerCatalog(secret: Secret) {
     );
   return Promise.all(
     eligible.map(async ({ provider, registration }) => {
-      const keys = [...new Set([...Object.keys(registration.kwargs), ...Object.keys(registration.optionalKwargs)])].filter(
-        (key) => visibleKeys.has(key)
-      );
+      const keys = [
+        ...new Set([
+          ...Object.keys(registration.kwargs),
+          ...Object.keys(registration.optionalKwargs),
+          ...getProviderCredentialGroups(provider).flat()
+        ])
+      ].filter((key) => visibleKeys.has(key));
       return {
         provider,
         name: registration.metadata.displayName,
@@ -355,9 +420,8 @@ async function providerCredits(input: unknown, secret: Secret): Promise<Provider
   const rows = await Promise.all(
     listRegisteredProviderIds().map(async (provider) => {
       if ((only && provider !== only) || isCustomProviderId(provider)) return null;
-      const secretKey = getProviderSecretKey(provider);
-      const value = secretKey ? await resolveCredentialValue(secretKey, secret) : undefined;
-      if (!value) return null;
+      const active = await resolveActiveProviderCredential(provider, secret);
+      if (!active) return null;
       // Region settings such as KIMI_REGION pick the balance host.
       const settings: Record<string, string> = {};
       if (hasCreditEndpoint(provider)) {
@@ -366,7 +430,7 @@ async function providerCredits(input: unknown, secret: Secret): Promise<Provider
           if (setting) settings[key] = setting;
         }
       }
-      const credit = await readProviderCredit(creditAccountFor(provider, value, { settings }), {
+      const credit = await readProviderCredit(creditAccountFor(provider, active.value, { settings }), {
         refresh: parsed.data?.refresh === true
       });
       return { provider, supported: hasCreditEndpoint(provider), credit };

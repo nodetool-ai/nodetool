@@ -135,13 +135,17 @@ Everything here fetches a URL somebody else chose, through the protected fetch.
 | Z.ai GLM-Image and CogVideoX result downloads | `packages/runtime/src/providers/zai-provider.ts` | provider response |
 | Alibaba Model Studio Wan, Qwen-Image and Qwen TTS result downloads | `packages/runtime/src/providers/alibaba-provider.ts` | provider response |
 | Kling AI video and image result downloads | `packages/runtime/src/providers/kling-provider.ts` | provider response |
-| Kling AI MCP reference uploads and result downloads | `packages/runtime/src/providers/kling-mcp-provider.ts` | provider response |
+| Kling AI MCP reference uploads | `packages/runtime/src/providers/mcp-profiles/kling-profile.ts` | provider response (redirects disabled; task result downloads go through `result-download.ts`) |
+| Remote Streamable HTTP MCP client and media downloads | `packages/runtime/src/providers/mcp-http-client.ts` | operator / provider response (MCP endpoints validated with `assertSafePublicHttpsUrl` and sent through `safeFetch`; media downloads use `safeFetch`) |
+| Pika MCP presigned uploads and result downloads | `packages/runtime/src/providers/pika-provider.ts` | provider response (MCP endpoint pinned to `https://mcp.pika.art/mcp`) |
+| Krea MCP presigned uploads and result downloads | `packages/runtime/src/providers/krea-provider.ts` | provider response (MCP endpoint pinned to `https://api.krea.ai/mcp`) |
 | Black Forest Labs FLUX image and video result downloads | `packages/runtime/src/providers/bfl-provider.ts` | provider response |
 | Giky Seedance video result downloads | `packages/runtime/src/providers/giky-provider.ts` | provider response |
 | loopling video result downloads | `packages/runtime/src/providers/loopling-provider.ts` | provider response |
 | PixelDojo image and video result downloads | `packages/runtime/src/providers/pixeldojo-provider.ts` | provider response |
 | Studio Router image and video result downloads | `packages/runtime/src/providers/studiorouter-provider.ts` | provider response |
 | BytePlus Seedance video result downloads | `packages/runtime/src/providers/byteplus-provider.ts` | provider response |
+| Suno song, sound, speech and stem downloads | `packages/runtime/src/providers/suno-provider.ts` | provider response |
 | KIE endpoint result downloads (`downloadMedia`) | `packages/runtime/src/providers/kie-endpoint.ts` | provider response |
 | KIE media input upload | `packages/kie-nodes/src/kie-base.ts` | workflow |
 | Topaz result downloads and video part uploads | `packages/runtime/src/providers/topaz-provider.ts` | provider response |
@@ -225,13 +229,12 @@ itself loads generated media with the user's Google cookies, through
 image given as a URL is fetched server-side with `fetchExternalMedia`, which
 checks each redirect hop and sends no credentials.
 
-**Suno browser requests.**
-`packages/runtime/src/providers/suno-provider.ts` and
-`packages/runtime/src/providers/suno-visuals.ts` run every `suno.com` API
-request, presigned S3 media upload, and generated audio, image, or video
-download inside the user's logged-in Suno tab through `ExtensionTab.evaluate`
-and `ExtensionTab.download`. Cookies and the Clerk session token stay in that
-tab, and no server socket opens.
+**Suno browser uploads.**
+`packages/runtime/src/providers/suno-upload.ts` uploads source audio for a
+Suno cover, extend or stem split inside the user's logged-in Suno tab through
+`ExtensionTab.evaluate`: the `suno.com` upload API calls and the presigned S3
+upload form. Cookies and the Clerk session token stay in that tab, and no
+server socket opens.
 
 **Fixed provider hosts.** The URL is a constant in this repo, at most
 with a path or query interpolated — `api.elevenlabs.io`, `fal.run`,
@@ -262,6 +265,31 @@ FAL webhook verification fetches only
 `https://rest.fal.ai/.well-known/jwks.json`. It sends no credentials, aborts
 after five seconds, coalesces concurrent refreshes, and caps key-cache freshness
 at 24 hours.
+
+Remote MCP OAuth 2.1 providers (`packages/protocol/src/mcp-oauth-providers.ts`,
+`packages/models/src/mcp-oauth-token.ts`, and
+`packages/websocket/src/oauth-api.ts`) resolve endpoints through
+`discoverMcpOAuthEndpoints` without credentials. Discovery first tries RFC 9728
+protected-resource metadata on the pinned `MCP_OAUTH_PROVIDERS` resource origin:
+when a document is returned, `resource` (including any query string) and
+`authorization_servers` must match the pinned spec or discovery falls back to
+the static spec endpoints; when protected-resource metadata is unavailable
+(such as HTTP 404), discovery proceeds directly to RFC 8414 / OIDC
+authorization-server metadata on the pinned issuer origin. Authorization-server
+metadata requires a matching pinned `issuer`, `authorization_endpoint`, and
+`token_endpoint` (HTTPS on the pinned issuer origin without embedded URL
+credentials), and checks `S256` when `code_challenge_methods_supported` is
+present (accepting an omitted list). `registration_endpoint` and
+`revocation_endpoint` are optional: when advertised they must also be HTTPS on
+the pinned issuer origin without embedded credentials; when omitted,
+registration falls back to the static spec `registrationUrl` and revocation
+falls back to the static spec `revocationUrl` (or stays omitted when the spec
+declares none). Any validation failure or unavailable authorization-server
+metadata falls back to the verified static spec endpoints. Callback redirect
+URIs come from `NODETOOL_PUBLIC_URL` when configured, or from Fastify's
+`trustProxy`-evaluated protocol and host. Metadata discovery, RFC 7591 dynamic
+registration, token exchange and refresh, and revocation use Node's `fetch`
+with runtime-followed redirects on those pinned provider origins.
 
 Package media (`packages/config/src/package-media.ts`) downloads example media
 listed in a shipped manifest. It accepts only a manifest base on

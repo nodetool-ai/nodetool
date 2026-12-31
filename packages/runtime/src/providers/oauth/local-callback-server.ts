@@ -11,6 +11,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { AddressInfo } from "node:net";
 import type { Logger } from "@nodetool-ai/config";
+import { validateOAuthCallbackIss } from "@nodetool-ai/protocol";
 import {
   AuthorizationDeniedError,
   CallbackTimeoutError,
@@ -50,6 +51,18 @@ export interface WaitForCodeOptions {
   readonly timeoutMs: number;
   /** External cancellation (e.g. user cancels the flow). */
   readonly signal?: AbortSignal;
+  /** Expected RFC 9207 `iss` parameter when issuer validation is active. */
+  readonly expectedIssuer?: string;
+  /** Whether `iss` must be present (server advertised RFC 9207 support). */
+  readonly issRequired?: boolean;
+  /**
+   * Optional async completion callback awaited BEFORE rendering the browser
+   * response page. Returning `{ ok: false }` or throwing renders the failure
+   * page (HTTP 400) and rejects `waitForCode`.
+   */
+  readonly onAuthorize?: (
+    result: AuthorizationResult & { readonly iss?: string }
+  ) => Promise<{ ok: true } | { ok: false; error?: string }>;
 }
 
 export class LocalCallbackServer {
@@ -120,6 +133,7 @@ export class LocalCallbackServer {
 
     return new Promise<AuthorizationResult>((resolve, reject) => {
       let settled = false;
+      let handling = false;
 
       const onAbort = () => finish(() => reject(new OAuthError("callback_timeout", "Login aborted")));
 
@@ -143,10 +157,41 @@ export class LocalCallbackServer {
           res.writeHead(404).end();
           return;
         }
+        if (handling || settled) {
+          this.respond(res, false);
+          return;
+        }
 
+        const state = url.searchParams.get("state");
+        const iss = url.searchParams.get("iss");
         const error = url.searchParams.get("error");
         const code = url.searchParams.get("code");
-        const state = url.searchParams.get("state");
+
+        // Check order per RFC 9207 / MCP auth spec: state -> iss -> error -> code.
+        if (!state || state !== options.expectedState) {
+          this.respond(res, false);
+          finish(() => reject(new StateMismatchError()));
+          return;
+        }
+
+        if (options.expectedIssuer !== undefined) {
+          const issCheck = validateOAuthCallbackIss({
+            receivedIss: iss,
+            expectedIssuer: options.expectedIssuer,
+            issRequired: options.issRequired === true,
+            allowLoopbackHttp:
+              options.expectedIssuer.startsWith("http://127.0.0.1") ||
+              options.expectedIssuer.startsWith("http://localhost") ||
+              options.expectedIssuer.startsWith("http://[::1]")
+          });
+          if (!issCheck.ok) {
+            this.respond(res, false);
+            finish(() =>
+              reject(new OAuthError("state_mismatch", issCheck.reason))
+            );
+            return;
+          }
+        }
 
         if (error) {
           this.respond(res, false);
@@ -158,21 +203,52 @@ export class LocalCallbackServer {
           return;
         }
 
-        // CSRF: validate state BEFORE trusting the code.
-        if (!state || state !== options.expectedState) {
-          this.respond(res, false);
-          finish(() => reject(new StateMismatchError()));
-          return;
-        }
-
         if (!code) {
           this.respond(res, false);
           finish(() => reject(new OAuthError("authorization_denied", "Callback missing authorization code")));
           return;
         }
 
-        this.respond(res, true);
-        finish(() => resolve({ code, state }));
+        const authResult = (
+          iss ? { code, state, iss } : { code, state }
+        ) as AuthorizationResult & { readonly iss?: string };
+
+        if (!options.onAuthorize) {
+          this.respond(res, true);
+          finish(() => resolve(authResult));
+          return;
+        }
+
+        handling = true;
+        clearTimeout(timer);
+        void options
+          .onAuthorize(authResult)
+          .then(
+            (outcome) => {
+              if (outcome.ok) {
+                this.respond(res, true);
+                finish(() => resolve(authResult));
+              } else {
+                this.respond(res, false);
+                finish(() =>
+                  reject(
+                    new OAuthError(
+                      "token_exchange_failed",
+                      outcome.error ?? "OAuth authorization completion failed"
+                    )
+                  )
+                );
+              }
+            },
+            (err) => {
+              this.respond(res, false);
+              const message =
+                err instanceof Error ? err.message : String(err);
+              finish(() =>
+                reject(new OAuthError("token_exchange_failed", message))
+              );
+            }
+          );
       };
 
       server.on("request", onRequest);

@@ -892,11 +892,10 @@ export async function getAllModels(userId: string): Promise<UnifiedModel[]> {
     all.push(...models);
   }
 
-  const localProviderIds = availableIds.filter(
-    (providerId) =>
-      providerId === "kling_mcp" ||
-      getRegisteredProvider(providerId)?.metadata.access !== "remote_api"
-  );
+  const localProviderIds = availableIds.filter((providerId) => {
+    const meta = getRegisteredProvider(providerId)?.metadata;
+    return meta?.connection?.kind === "mcp" || meta?.access !== "remote_api";
+  });
   all.push(...(await collectProviderCatalogModels(userId, localProviderIds)));
 
   if (!isProduction()) {

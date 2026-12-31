@@ -105,6 +105,10 @@ Image, video, audio, 3D, and embedding services, including the aggregators that 
 | [ImagineArt](#imagineart) | | ✅ | ✅ | | | | |
 | [AtlasCloud](#atlascloud) | ✅ | ✅ | ✅ | ✅ | ✅ | | ✅ |
 | [Higgsfield](#higgsfield) | | ✅ | ✅ | | | | |
+| [Runway](#runway) | | ✅ | ✅ | ✅ | | | |
+| [Pika](#pika) | | ✅ | ✅ | ✅ | | | ✅ |
+| [Krea](#krea) | | ✅ | ✅ | ✅ | | | ✅ |
+| [Suno](#suno) | | | | ✅ | | | |
 | [UseAPI](#useapi) | | ✅ | ✅ | | | | |
 | [vgenv](#vgenv) | | | ✅ | | | | |
 | [ToAPIs](#toapis) | | ✅ | ✅ | | | | |
@@ -389,7 +393,25 @@ AtlasCloud generates image, video, speech, music, and 3D assets (Seedance, GPT I
 
 ### Higgsfield
 
-Higgsfield generates image and video: text-to-image, image-to-image, text-to-video, image-to-video, reference-to-video, video-to-video, and extend. No chat. Cloud only. It needs two secrets, `HIGGSFIELD_API_KEY_ID` and `HIGGSFIELD_API_KEY_SECRET`. The Higgsfield card in Settings accepts them as one pasted `key-id:secret` value.
+Higgsfield generates image and video: text-to-image, image-to-image, text-to-video, image-to-video, reference-to-video, video-to-video, and extend. No chat. Cloud only. Direct API calls need two secrets, `HIGGSFIELD_API_KEY_ID` and `HIGGSFIELD_API_KEY_SECRET`, which the Higgsfield card in Settings accepts as one pasted `key-id:secret` value. The same card also offers Higgsfield OAuth sign-in for `https://mcp.higgsfield.ai/mcp` so connected sessions can inspect the live MCP tool schema at `/api/oauth/higgsfield/tools`.
+
+### Runway
+
+Runway generates images, videos, video edits, video upscales, and speech on your own Runway account through [Runway's MCP server](https://mcp.runwayml.com/). No API key is needed. Sign in with the **Runway** card in **Settings -> Models & Providers**. Generations spend your Runway Pro or Max plan credits. Not available in NodeTool's hosted cloud.
+
+### Pika
+
+Pika generates images, videos, video edits, music, sound effects, speech, and 3D models on your own Pika account through [Pika's MCP server](https://pika.art/mcp). No API key is needed. Sign in with the **Pika** card in **Settings -> Models & Providers**. Generations spend your Pika plan credits. Not available in NodeTool's hosted cloud.
+
+### Krea
+
+Krea generates images, image upscales, background removals, videos, video upscales, 3D models, and audio through [Krea's MCP server](https://www.krea.ai/docs/developers/mcp). API keys and account sign-in are separate providers so one never falls back to the other: paste `KREA_API_KEY` on the **Krea** (`krea`) card to spend your API balance, or sign in on the **Krea (your account)** (`krea_account`) card to spend workspace compute units.
+
+### Suno
+
+Suno makes songs, covers, extensions, stems, sound effects, and speech on your own Suno account through [Suno's MCP server](https://suno.com/mcp). There is no API key. Sign in with the **Suno** card in **Settings → Models & Providers**. Generations use your plan's credits and land in your Suno library. Suno makes two takes per request, and NodeTool returns the first (set `providerOptions.clipIndex` to `1` for the second). A download that costs one of the plan's download credits is confirmed for you, as a download on suno.com would be.
+
+Text to Music writes in custom mode: the prompt is the style, and without lyrics the song is an instrumental. Set `providerOptions.mode` to `simple` to describe the song instead. Cover, Extend, and Separate Stems start from a song in your Suno library: a song this provider generated earlier in the same session, or any library song by its id in `providerOptions.clipId` (the id in its `suno.com/song/<id>` link). Suno's MCP server takes no audio uploads, so other audio is uploaded through suno.com in Chrome. That needs the [NodeTool Chrome extension](chrome-extension.md) and suno.com signed in to the same Suno account. Extend joins the new part onto the song with Suno's free full-song join. Suno offers no section replace or layer, so Inpaint is not available. Not available in NodeTool's hosted cloud.
 
 ### UseAPI
 
@@ -413,14 +435,16 @@ The `kling` provider calls Kling AI (Kuaishou) directly. Video covers Kling 4.0,
 
 ### Kling AI MCP
 
-Use this connection to generate with an authorized Kling account from the image and video pickers. It uses the existing external MCP client. The separate `kling` provider continues to use `KLING_API_KEY`.
+Use **Kling AI (your account)** (`kling_mcp`) to generate with an authorized Kling account from the image and video pickers. The separate `kling` provider continues to use `KLING_API_KEY`, and neither provider falls back to the other.
 
-1. Open **Settings → Agents & tools → MCP integration → External servers**. Add an enabled server with the exact ID `kling_ai`. Give it the display name **Kling AI**. Use the [official Kling setup guide](https://kling.ai/app/mcp/guide) for account authorization.
-2. For a local desktop installation using an OAuth-capable stdio bridge, set the command to `mcp-remote` and pass `https://kling.ai/mcp` as its first argument. Install the bridge separately and complete sign-in before testing. A host that disallows stdio needs an authorized transport it permits. This adapter does not add an OAuth client.
-3. Test the server. Check that `who_am_i` lists models for the intended task. If available, use `query_membership_and_credits` to check the account without starting a generation.
-4. Select **Kling AI MCP** (provider ID `kling_mcp`) and a model for the shot. In the reference video picker, Motion Control takes one subject image and one MP4 motion clip. Available choices depend on the connected account.
+1. Open **Settings → Agents & tools → MCP integration → External servers** (or **Settings → Models & Providers**) and connect the **Kling AI** preset (`https://kling.ai/mcp`) through OAuth sign-in. NodeTool matches the profile only against the exact `https://kling.ai/mcp` endpoint URL.
+2. Legacy desktop setups using `mcp-remote` over stdio still match when the server ID is `kling_ai` and its arguments include `https://kling.ai/mcp`.
+3. Test the connection to verify `who_am_i` and `query_tasks` match the reviewed tool contract.
+4. Select **Kling AI (your account)** (`kling_mcp`) and a model for the shot. In the reference video picker, Motion Control takes one subject image and one MP4 motion clip. Available choices depend on the connected account.
 
-Generating sends your prompt and selected media to Kling and can use credits. The provider uploads local references via single-use tickets and polls the submitted job. It returns the downloaded bytes to NodeTool for normal asset handling. Stopping a local wait may leave a billable job running. Check Kling history before retrying. A failed request never switches to the API-key provider.
+Generating sends your prompt and selected media to Kling and can use credits. The provider uploads local references via single-use tickets, submits once without automatic retries, reopens dropped polling connections on the same task ID, and retries transient result download failures. Stopping a local wait may leave a billable job running. Check Kling history before retrying.
+
+**Contract qualification.** Kling AI MCP (`kling_mcp`) runs against a verified Phase-0 tool contract (`who_am_i`, `query_membership_and_credits`, `file_upload`, `query_tasks`, and Kling's image/video generation tools) checked on live schema drift before models appear. ElevenLabs MCP (`elevenlabs_mcp`) remains an unverified Phase-0 scaffold and stays withheld from Settings presets until live contract capture is completed.
 
 ### Black Forest Labs
 

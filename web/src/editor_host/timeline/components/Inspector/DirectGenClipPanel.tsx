@@ -20,6 +20,7 @@ import { findClipById, useTimelineHistoryBatch } from "@nodetool-ai/timeline-edi
 import { useNotificationStore } from "../../../../stores/NotificationStore";
 import { useGenerateClip } from "../../useGenerateClip";
 import { useClipCostEstimate } from "../../hooks/useClipCostEstimate";
+import { useAccountSpendNotice } from "../../../../hooks/useAccountSpendNotice";
 import CostEstimateLine from "../../../../components/costs/CostEstimateLine";
 import { generationCostLine } from "../../../../components/costs/costLine";
 import ImageModelSelect from "../../../../components/properties/ImageModelSelect";
@@ -148,6 +149,7 @@ const DirectGenClipPanelInner: React.FC<DirectGenClipPanelProps> = ({
 
   // What pressing Generate spends, at the model and settings picked above.
   const costEstimate = useClipCostEstimate(clip);
+  const accountSpendNotice = useAccountSpendNotice(clip?.provider);
 
   // Per-model option constraints from the provider manifest — the same source
   // the media chat composer uses, so both surfaces offer identical choices.
@@ -567,6 +569,7 @@ const DirectGenClipPanelInner: React.FC<DirectGenClipPanelProps> = ({
             <FlexRow justify="flex-end" fullWidth>
               <CostEstimateLine
                 estimate={generationCostLine(costEstimate)}
+                accountSpendNotice={accountSpendNotice}
                 title={t("pass3_27.directGenClip.estimatedCost")}
               />
             </FlexRow>

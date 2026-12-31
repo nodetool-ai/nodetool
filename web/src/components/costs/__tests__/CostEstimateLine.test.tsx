@@ -40,4 +40,22 @@ describe("CostEstimateLine", () => {
       screen.getByLabelText("Estimated sequence cost $0.50")
     ).toHaveTextContent("≥");
   });
+
+  it("renders AccountSpendNoticeBanner for account-billed providers without mixing credits into USD (F75)", () => {
+    renderLine({
+      estimate: null,
+      accountSpendNotice: {
+        service: "Kling AI",
+        accountLabel: "studio@example.com",
+        requestCount: 2,
+        estimate: null,
+        balance: { amount: 50, unit: "credits" }
+      },
+      title: "Estimated cost"
+    });
+    const figure = screen.getByLabelText(
+      "Billed to your Kling AI account (studio@example.com). Cost not published by Kling AI"
+    );
+    expect(figure).toHaveTextContent("Cost not published by Kling AI");
+  });
 });

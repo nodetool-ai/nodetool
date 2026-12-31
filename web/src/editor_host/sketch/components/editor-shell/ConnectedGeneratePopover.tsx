@@ -45,6 +45,7 @@ import { useSketchSessionStore } from "../../stores/SketchSessionStore";
 import { useDirectGenJob } from "../../hooks/useDirectGenJob";
 import { useMediaOptions } from "../../../../hooks/useModelsByProvider";
 import { useLayerCostEstimate } from "../../hooks/useLayerCostEstimate";
+import { useAccountSpendNotice } from "../../../../hooks/useAccountSpendNotice";
 import CostEstimateLine from "../../../../components/costs/CostEstimateLine";
 import { generationCostLine } from "../../../../components/costs/costLine";
 import { useAlertNotifier } from "../../../../hooks/useAlertNotifier";
@@ -225,6 +226,7 @@ const ConnectedGeneratePopoverInner: React.FC<ConnectedGeneratePopoverProps> = (
     resolution,
     aspectRatio
   });
+  const accountSpendNotice = useAccountSpendNotice(provider);
 
   const actionDisabled = generating || !prompt.trim() || !model;
 
@@ -334,6 +336,7 @@ const ConnectedGeneratePopoverInner: React.FC<ConnectedGeneratePopoverProps> = (
           <FlexRow justify="flex-end" fullWidth>
             <CostEstimateLine
               estimate={generationCostLine(costEstimate)}
+              accountSpendNotice={accountSpendNotice}
               title={t("i18n-next52.sketch.generate.cost")}
             />
           </FlexRow>

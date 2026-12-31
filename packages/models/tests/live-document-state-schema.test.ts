@@ -293,7 +293,7 @@ describe("Phase 0 live document state schema and migrations", () => {
       await runner.migrate({ target: "20261213_000001" });
 
       // Apply 20261214_000001 cleanly.
-      const applied = await runner.migrate();
+      const applied = await runner.migrate({ target: "20261214_000001" });
       expect(applied).toEqual(["20261214_000001"]);
 
       // Running the migration up() function a second time must be idempotent.

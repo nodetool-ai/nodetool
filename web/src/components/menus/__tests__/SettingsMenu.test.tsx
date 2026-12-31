@@ -1,5 +1,5 @@
 import { ThemeRoot } from "@nodetool-ai/ui";
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { useSettingsPageStore } from "../../../stores/SettingsPageStore";
@@ -9,6 +9,17 @@ import { tabHasMatches } from "../settingsSearch";
 import type { AppUpdateIpcResult, AppUpdateState } from "../../../window";
 
 let mockIsElectron = false;
+let mockCloudProfile = false;
+let mockRestFetchImpl: (input: string) => Promise<Response> = async () =>
+  ({
+    ok: true,
+    json: async () => ({ tokens: [] })
+  }) as Response;
+let lastApiKeysTabProps: {
+  searchTerm?: string;
+  activeAnchor?: string | null;
+  connectedExcludedProviderKeys?: readonly string[];
+} = {};
 let mockRemoteSettings: Array<{
   package_name: string;
   env_var: string;
@@ -23,6 +34,15 @@ jest.mock("../../../lib/env", () => ({
   get isElectron() {
     return mockIsElectron;
   }
+}));
+
+jest.mock("../../../lib/runtimeConfig", () => ({
+  ...jest.requireActual("../../../lib/runtimeConfig"),
+  isCloudProfile: () => mockCloudProfile
+}));
+
+jest.mock("../../../lib/rest-fetch", () => ({
+  restFetch: (input: string) => mockRestFetchImpl(input)
 }));
 
 jest.mock("../../../lib/cloud/cloudWindow", () => ({
@@ -95,21 +115,30 @@ jest.mock("../AboutMenu", () => ({
 jest.mock("../APIKeysTab", () => ({
   APIKeysTabContent: ({
     searchTerm,
-    activeAnchor
+    activeAnchor,
+    connectedExcludedProviderKeys
   }: {
     searchTerm?: string;
     activeAnchor?: string | null;
-  }) => (
-    <div>
-      <h2 id="connected-providers" className="settings-heading">
-        Connected providers
-      </h2>
-      <h2 id="default-models" className="settings-heading">
-        Default models
-      </h2>
-      providers {searchTerm} {activeAnchor ?? ""}
-    </div>
-  ),
+    connectedExcludedProviderKeys?: readonly string[];
+  }) => {
+    lastApiKeysTabProps = {
+      searchTerm,
+      activeAnchor,
+      connectedExcludedProviderKeys
+    };
+    return (
+      <div>
+        <h2 id="connected-providers" className="settings-heading">
+          Connected providers
+        </h2>
+        <h2 id="default-models" className="settings-heading">
+          Default models
+        </h2>
+        providers {searchTerm} {activeAnchor ?? ""}
+      </div>
+    );
+  },
   SecurityNotice: () => null
 }));
 jest.mock("../CustomProvidersSection", () => ({
@@ -214,6 +243,13 @@ const renderSettings = () =>
 describe("SettingsPage", () => {
   beforeEach(() => {
     mockIsElectron = false;
+    mockCloudProfile = false;
+    lastApiKeysTabProps = {};
+    mockRestFetchImpl = async () =>
+      ({
+        ok: true,
+        json: async () => ({ tokens: [] })
+      }) as Response;
     mockRemoteSettings = [];
     mockRemoteSettingGroups = [];
     useSettingsPageStore.setState({
@@ -1153,5 +1189,82 @@ describe("SettingsPage", () => {
       rectSpy.mockRestore();
       rafSpy.mockRestore();
     }
+  });
+
+  it("matches cloud-excluded connected Runway from General search after delayed token query completion, and passes keys to Providers", async () => {
+    const user = userEvent.setup();
+    mockCloudProfile = true;
+
+    let resolveRunwayTokens!: (value: Response) => void;
+    const runwayTokensPromise = new Promise<Response>((resolve) => {
+      resolveRunwayTokens = resolve;
+    });
+    mockRestFetchImpl = (input: string) => {
+      if (input === "/api/oauth/runway/tokens") {
+        return runwayTokensPromise;
+      }
+      return Promise.resolve({
+        ok: true,
+        json: async () => ({ tokens: [] })
+      } as Response);
+    };
+
+    useSettingsPageStore.setState({ section: "general" });
+    const { container, unmount } = renderSettings();
+
+    await user.type(
+      screen.getByRole("textbox", { name: "Search settings" }),
+      "Runway"
+    );
+
+    const alts = container.querySelector(".settings-search-alts") as HTMLElement;
+    expect(alts).not.toBeNull();
+    // Before the delayed OAuth token query completes, Runway does not match Providers.
+    expect(
+      within(alts).queryByRole("button", { name: /models & providers/i })
+    ).not.toBeInTheDocument();
+
+    // Complete the delayed Runway token lookup with an existing token.
+    await act(async () => {
+      resolveRunwayTokens({
+        ok: true,
+        json: async () => ({ tokens: [{ id: "cred-1", needs_reauth: false }] })
+      } as Response);
+    });
+
+    const providersButton = await waitFor(() =>
+      within(alts).getByRole("button", { name: /models & providers/i })
+    );
+    await user.click(providersButton);
+
+    expect(useSettingsPageStore.getState().section).toBe("providers");
+    expect(lastApiKeysTabProps.connectedExcludedProviderKeys).toEqual([
+      "RUNWAY_ACCESS_TOKEN"
+    ]);
+
+    // When disconnected, searching "Runway" from General never suggests Providers.
+    unmount();
+    mockRestFetchImpl = async () =>
+      ({
+        ok: true,
+        json: async () => ({ tokens: [] })
+      }) as Response;
+    useSettingsPageStore.setState({ section: "general" });
+    const disconnected = renderSettings();
+    await user.type(
+      screen.getByRole("textbox", { name: "Search settings" }),
+      "Runway"
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    const disconnectedAlts = disconnected.container.querySelector(
+      ".settings-search-alts"
+    ) as HTMLElement;
+    expect(
+      within(disconnectedAlts).queryByRole("button", {
+        name: /models & providers/i
+      })
+    ).not.toBeInTheDocument();
   });
 });

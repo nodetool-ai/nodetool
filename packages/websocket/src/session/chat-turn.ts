@@ -1,6 +1,11 @@
 import { drainMergedStreamFrames } from "../lib/stream-frame-coalesce.js";
 import { registerChatRunTrace, registerWorkflowRunTrace, withRegisteredRunTrace, settleRegisteredRunTrace } from "@nodetool-ai/execution";
-import { APPROVAL_DECISIONS, getRunTraceScope, suppressRunTraceContent } from "@nodetool-ai/runtime";
+import {
+  APPROVAL_DECISIONS,
+  getAttachedGenerationOutputs,
+  getRunTraceScope,
+  suppressRunTraceContent
+} from "@nodetool-ai/runtime";
 import {
   TRACE_RESTRICTED_CAPABILITY_MODULES,
   missingPackDetailsOf,
@@ -1855,7 +1860,8 @@ export class ChatTurnHandler {
       asks_in_auto: alwaysAsk || request.asksInAuto === true,
       // An Always allow answer is not saved for this call, so the card
       // should not offer it.
-      always_ask: alwaysAsk
+      always_ask: alwaysAsk,
+      ...(request.spendNotice && { spend_notice: request.spendNotice })
     });
     try {
       // No timeout — the user may take a while; `stop` cancels this thread.
@@ -4559,7 +4565,8 @@ export class ChatTurnHandler {
         projectId,
         assetNamePrefix: mode,
         signal,
-        store: this.store
+        store: this.store,
+        interactiveUserAction: true
       });
 
       if (mode === "image") {
@@ -4664,7 +4671,11 @@ export class ChatTurnHandler {
               );
         if (cancelled()) return;
         const imageContents: Array<Record<string, unknown>> = [];
-        for (const [index, bytes] of generated.output.entries()) {
+        const outputBuffers =
+          getAttachedGenerationOutputs(generated.output)?.map(
+            (entry) => entry.bytes
+          ) ?? generated.output;
+        for (const [index, bytes] of outputBuffers.entries()) {
           // Per-variation: a cancel partway through must not keep persisting.
           if (cancelled()) return;
           const mimeType = detectImageMime(bytes);
@@ -5159,7 +5170,11 @@ export class ChatTurnHandler {
           );
           if (cancelled()) return;
           const imageContents: Array<Record<string, unknown>> = [];
-          for (const [index, bytes] of generated.output.entries()) {
+          const outputBuffers =
+            getAttachedGenerationOutputs(generated.output)?.map(
+              (entry) => entry.bytes
+            ) ?? generated.output;
+          for (const [index, bytes] of outputBuffers.entries()) {
             // Per-variation: a cancel partway through must not keep persisting.
             if (cancelled()) return;
             const mimeType = detectImageMime(bytes);

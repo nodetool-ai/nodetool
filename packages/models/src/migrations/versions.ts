@@ -1337,6 +1337,43 @@ const GENERIC_ROW_VERSION_DDL: ReadonlyArray<{ table: string; sqlite: string; po
   }
 ];
 
+function mcpConnectionsDdl(dbType: "sqlite" | "postgres"): readonly string[] {
+  const boolCol =
+    dbType === "postgres"
+      ? "BOOLEAN NOT NULL DEFAULT FALSE"
+      : "INTEGER NOT NULL DEFAULT 0";
+  return [
+    `CREATE TABLE IF NOT EXISTS nodetool_mcp_connections (
+      id TEXT PRIMARY KEY NOT NULL,
+      user_id TEXT NOT NULL,
+      server_id TEXT NOT NULL,
+      resource TEXT NOT NULL,
+      issuer TEXT NOT NULL,
+      client_id TEXT NOT NULL,
+      encrypted_client_registration TEXT,
+      granted_scopes TEXT NOT NULL DEFAULT '[]',
+      encrypted_access_token TEXT,
+      encrypted_refresh_token TEXT,
+      token_type TEXT NOT NULL DEFAULT 'Bearer',
+      expires_at TEXT,
+      account_ref TEXT,
+      account_label TEXT,
+      state TEXT NOT NULL DEFAULT 'connected',
+      generation_enabled ${boolCol},
+      background_enabled ${boolCol},
+      row_version INTEGER NOT NULL DEFAULT 1,
+      refresh_lease_owner TEXT,
+      refresh_lease_expires_at TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`,
+    `CREATE INDEX IF NOT EXISTS idx_mcp_conn_user
+      ON nodetool_mcp_connections (user_id)`,
+    `CREATE UNIQUE INDEX IF NOT EXISTS idx_mcp_conn_user_server
+      ON nodetool_mcp_connections (user_id, server_id)`
+  ];
+}
+
 export const POST_BASELINE_TABLE_DDL: readonly string[] = [...RESOURCE_CHANGE_OUTBOX_DDL,...ERROR_TRACES_DDL,...BUG_REPORTS_DDL,...APP_INSTANCES_DDL,...APP_RUN_SQLITE_DDL,...RUN_TRACES_DDL, JOB_TRACE_MARKER_DDL, ASSET_FAVORITE_DDL, ...ANALYTICS_DDL, ...DOCUMENT_SHARING_DDL,
   "ALTER TABLE nodetool_predictions ADD COLUMN preset_ids TEXT",
   "ALTER TABLE nodetool_predictions ADD COLUMN preset_warnings TEXT",
@@ -1401,7 +1438,8 @@ export const POST_BASELINE_TABLE_DDL: readonly string[] = [...RESOURCE_CHANGE_OU
   ...DOCUMENT_REVISION_COLUMNS.map((entry) => entry.ddl),
   ...DOCUMENT_MUTATION_LIVE_COLUMNS.map((entry) => entry.ddl),
   ...DOCUMENT_UNDO_ENTRIES_DDL,
-  ...DOCUMENT_REVISION_DELTAS_DDL
+  ...DOCUMENT_REVISION_DELTAS_DDL,
+  ...mcpConnectionsDdl("sqlite")
 ];
 
 export const migrations: MigrationDef[] = [
@@ -6413,6 +6451,22 @@ export const migrations: MigrationDef[] = [
       await db.execute("DROP TABLE IF EXISTS document_revision_deltas");
       await db.execute("DROP TABLE IF EXISTS document_undo_entries");
       // Additive columns stay in place to preserve existing rows.
+    }
+  },
+  {
+    version: "20261215_000001",
+    name: "create_mcp_connections",
+    createsTables: ["nodetool_mcp_connections"],
+    modifiesTables: [],
+    async up(db) {
+      for (const statement of mcpConnectionsDdl(
+        db.dbType === "postgres" ? "postgres" : "sqlite"
+      )) {
+        await db.execute(statement);
+      }
+    },
+    async down(db) {
+      await db.execute("DROP TABLE IF EXISTS nodetool_mcp_connections");
     }
   }
 ];

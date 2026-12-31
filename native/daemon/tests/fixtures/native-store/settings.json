@@ -1583,6 +1583,15 @@
                 },
                 {
                   "package_name": "nodetool",
+                  "env_var": "KREA_API_KEY",
+                  "group": "Krea",
+                  "description": "Krea API key for image, video, 3D, and audio generation. Optional when signed in with Krea OAuth. Get yours at https://www.krea.ai/settings/api-tokens",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
                   "env_var": "USEAPI_API_TOKEN",
                   "group": "useapi.net",
                   "description": "API token for Google Flow and Dreamina through useapi.net. Get yours at https://useapi.net/",
@@ -3353,6 +3362,15 @@
                   "env_var": "HIGGSFIELD_API_KEY_SECRET",
                   "group": "Higgsfield",
                   "description": "Higgsfield API key secret. Get credentials at https://platform.higgsfield.ai/",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "KREA_API_KEY",
+                  "group": "Krea",
+                  "description": "Krea API key for image, video, 3D, and audio generation. Optional when signed in with Krea OAuth. Get yours at https://www.krea.ai/settings/api-tokens",
                   "enum": null,
                   "value": null,
                   "is_secret": true
@@ -5211,6 +5229,15 @@
                   "env_var": "HIGGSFIELD_API_KEY_SECRET",
                   "group": "Higgsfield",
                   "description": "Higgsfield API key secret. Get credentials at https://platform.higgsfield.ai/",
+                  "enum": null,
+                  "value": null,
+                  "is_secret": true
+                },
+                {
+                  "package_name": "nodetool",
+                  "env_var": "KREA_API_KEY",
+                  "group": "Krea",
+                  "description": "Krea API key for image, video, 3D, and audio generation. Optional when signed in with Krea OAuth. Get yours at https://www.krea.ai/settings/api-tokens",
                   "enum": null,
                   "value": null,
                   "is_secret": true

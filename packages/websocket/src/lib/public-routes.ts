@@ -1,3 +1,5 @@
+import { MCP_OAUTH_PROVIDER_IDS } from "@nodetool-ai/protocol";
+
 /**
  * The auth-exemption allowlist predicates used by the server's `onRequest`
  * hook.
@@ -50,10 +52,22 @@ export function isPublicWorkflowMetadataRequest(
  * flow needs no entry: it redirects to a loopback listener this process binds,
  * not to a server route.
  */
-export function isPublicOAuthRequest(pathname: string): boolean {
-  return (
+export function isPublicOAuthRequest(
+  pathname: string,
+  method?: string
+): boolean {
+  if (
     pathname === "/api/oauth/hf/callback" ||
-    pathname === "/api/oauth/github/callback"
+    pathname === "/api/oauth/github/callback" ||
+    pathname === "/api/oauth/mcp/callback"
+  ) {
+    return true;
+  }
+  if (pathname === "/api/oauth/mcp/client-metadata.json") {
+    return method === undefined || method === "GET" || method === "HEAD";
+  }
+  return MCP_OAUTH_PROVIDER_IDS.some(
+    (id) => pathname === `/api/oauth/${id}/callback`
   );
 }
 
@@ -261,7 +275,7 @@ export function isPublicAuthExemptRoute(
     // resolve a user, so it never runs the auth hook.
     (pathname === "/api/analytics/v1/events" && method === "POST") ||
     (pathname === "/api/analytics/v1/consent-prompt" && method === "POST") ||
-    isPublicOAuthRequest(pathname) ||
+    isPublicOAuthRequest(pathname, method) ||
     isPublicOidcAuthRequest(pathname, method) ||
     pathname === "/api/assets/packages" ||
     (pathname.startsWith("/api/assets/packages/") &&

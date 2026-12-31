@@ -12,7 +12,9 @@
 
 import React, { memo } from "react";
 import { useTranslation } from "react-i18next";
+import type { AccountSpendNotice } from "@nodetool-ai/protocol";
 import { Caption, FlexColumn, Text, Tooltip } from "../ui_primitives";
+import { AccountSpendNoticeBanner } from "./AccountSpendNoticeBanner";
 import "./CostEstimateLine.css";
 
 /** A figure to show, plus what produced it. */
@@ -30,6 +32,8 @@ export interface CostLineDetail {
 
 export interface CostEstimateLineProps {
   estimate: CostLineDetail | null;
+  /** Account-billed spend notice; rendered separately from USD estimates (D7). */
+  accountSpendNotice?: AccountSpendNotice | null;
   /** Tooltip heading, e.g. "Estimated cost of this generation". */
   title: string;
   /** Screen-reader prefix for the figure. Defaults to "Estimated cost". */
@@ -38,10 +42,15 @@ export interface CostEstimateLineProps {
 
 const CostEstimateLineInternal: React.FC<CostEstimateLineProps> = ({
   estimate,
+  accountSpendNotice,
   title,
   ariaPrefix
 }) => {
   const { t } = useTranslation();
+
+  if (accountSpendNotice) {
+    return <AccountSpendNoticeBanner notice={accountSpendNotice} compact />;
+  }
 
   if (!estimate) {
     return null;

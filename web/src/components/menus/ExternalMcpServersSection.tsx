@@ -1,20 +1,53 @@
-import { memo, useCallback, useState, type ChangeEvent } from "react";
+import { memo, useCallback, useMemo, useState, type ChangeEvent } from "react";
 import { useTranslation } from "react-i18next";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { AddOutlinedIcon as AddIcon, DeleteOutlineIcon as DeleteIcon, ExtensionOutlinedIcon } from "@nodetool-ai/ui/icons";
 import {
+  AddOutlinedIcon as AddIcon,
+  DeleteOutlineIcon as DeleteIcon,
+  ExtensionOutlinedIcon,
+  LinkOffIcon,
+  LoginIcon,
+  RefreshIcon
+} from "@nodetool-ai/ui/icons";
+import {
+  MCP_OAUTH_PRESETS,
   MCP_SERVER_ID_PATTERN,
   MCP_TOOL_PREFIX,
+  isCloudProvider,
+  type McpOAuthPreset,
   type McpServerConfig
 } from "@nodetool-ai/protocol";
-import { Caption, Card, Chip, ConfirmDialog, Dialog, EditorButton, EmptyState, FlexColumn, FlexRow, LabeledSwitch, SPACING, SelectField, Text, TextInput } from "../ui_primitives";
+import {
+  Caption,
+  Card,
+  Chip,
+  ConfirmDialog,
+  Dialog,
+  EditorButton,
+  EmptyState,
+  FlexColumn,
+  FlexRow,
+  LabeledSwitch,
+  SPACING,
+  SelectField,
+  Text,
+  TextInput
+} from "../ui_primitives";
+import {
+  EXTERNAL_MCP_SERVERS_QUERY_KEY,
+  useExternalMcpConnections,
+  type McpConnectionSafe,
+  type McpConnectionTestResult
+} from "../../hooks/useExternalMcpConnections";
+import { isCloudProfile } from "../../lib/runtimeConfig";
+import { OAuthManualCompletionDialog } from "../oauth/OAuthManualCompletionDialog";
 import { useNotificationStore } from "../../stores/NotificationStore";
 import { trpcClient, type RouterOutputs } from "../../trpc/client";
 import "./ExternalMcpServersSection.css";
 
 type ProbeResult = RouterOutputs["externalMcp"]["probe"];
 
-const QUERY_KEY = ["external-mcp-servers"];
+const QUERY_KEY = EXTERNAL_MCP_SERVERS_QUERY_KEY;
 
 interface DraftState {
   id: string;
@@ -26,6 +59,8 @@ interface DraftState {
   env: string;
   cwd: string;
   url: string;
+  authType: "headers" | "oauth";
+  oauthScopes: string;
   headers: string;
 }
 
@@ -39,6 +74,8 @@ const EMPTY_DRAFT: DraftState = {
   env: "",
   cwd: "",
   url: "",
+  authType: "headers",
+  oauthScopes: "",
   headers: ""
 };
 
@@ -67,8 +104,23 @@ function slugify(name: string): string {
     .slice(0, 32);
 }
 
+function parseScopes(text: string): string[] {
+  return text
+    .split(/[\s,]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+function hasAuthorizationHeader(headers: Record<string, string>): boolean {
+  return Object.keys(headers).some(
+    (key) => key.toLowerCase() === "authorization"
+  );
+}
+
 function draftFrom(server: McpServerConfig): DraftState {
   const t = server.transport;
+  const httpAuth =
+    t.type === "http" && "auth" in t && t.auth ? t.auth : { type: "headers" as const };
   return {
     id: server.id,
     name: server.name,
@@ -79,6 +131,8 @@ function draftFrom(server: McpServerConfig): DraftState {
     env: t.type === "stdio" ? formatKeyValues(t.env) : "",
     cwd: t.type === "stdio" ? (t.cwd ?? "") : "",
     url: t.type === "http" ? t.url : "",
+    authType: httpAuth.type,
+    oauthScopes: httpAuth.type === "oauth" ? httpAuth.scopes.join(" ") : "",
     headers: t.type === "http" ? formatKeyValues(t.headers) : ""
   };
 }
@@ -90,12 +144,17 @@ function configFrom(draft: DraftState): McpServerConfig {
     enabled: draft.enabled
   };
   if (draft.type === "http") {
+    const parsedHeaders = parseKeyValues(draft.headers);
     return {
       ...base,
       transport: {
         type: "http",
         url: draft.url.trim(),
-        headers: parseKeyValues(draft.headers)
+        headers: parsedHeaders,
+        auth:
+          draft.authType === "oauth"
+            ? { type: "oauth", scopes: parseScopes(draft.oauthScopes) }
+            : { type: "headers" }
       }
     };
   }
@@ -134,8 +193,486 @@ function urlError(url: string): "required" | "protocol" | "invalid" | null {
   }
 }
 
+const connectionStateChip = (
+  state: McpConnectionSafe["state"] | undefined,
+  t: ReturnType<typeof useTranslation>["t"]
+): { label: string; color: "success" | "warning" | "default" } => {
+  if (state === "connected") {
+    return {
+      label: t("externalMcpOAuth.stateConnected", { defaultValue: "Connected" }),
+      color: "success"
+    };
+  }
+  if (state === "reconnect_required") {
+    return {
+      label: t("externalMcpOAuth.stateReconnectRequired", {
+        defaultValue: "Reconnect required"
+      }),
+      color: "warning"
+    };
+  }
+  return {
+    label: t("externalMcpOAuth.stateDisconnected", {
+      defaultValue: "Disconnected"
+    }),
+    color: "default"
+  };
+};
+
+interface PresetConnectionRowProps {
+  preset: McpOAuthPreset;
+  connection?: McpConnectionSafe;
+  isConnecting: boolean;
+  isTesting: boolean;
+  testResult?: McpConnectionTestResult;
+  plainLanguage?: boolean;
+  canSignIn: boolean;
+  onConnect: (preset: McpOAuthPreset) => void;
+  onTest: (serverId: string) => void;
+  onDisconnect: (preset: McpOAuthPreset) => void;
+  onRequestGenerationToggle: (
+    preset: McpOAuthPreset,
+    nextEnabled: boolean
+  ) => void;
+  onBackgroundToggle: (preset: McpOAuthPreset, nextEnabled: boolean) => void;
+}
+
+const PresetConnectionRow = memo(function PresetConnectionRow({
+  preset,
+  connection,
+  isConnecting,
+  isTesting,
+  testResult,
+  plainLanguage = false,
+  canSignIn,
+  onConnect,
+  onTest,
+  onDisconnect,
+  onRequestGenerationToggle,
+  onBackgroundToggle
+}: PresetConnectionRowProps) {
+  const { t, i18n } = useTranslation();
+  const isConnected = connection?.state === "connected";
+  const needsReconnect = connection?.state === "reconnect_required";
+  const hasConnection = isConnected || needsReconnect;
+  const chip = connectionStateChip(connection?.state, t);
+
+  const handleConnect = useCallback(() => onConnect(preset), [onConnect, preset]);
+  const handleTest = useCallback(() => onTest(preset.id), [onTest, preset.id]);
+  const handleDisconnect = useCallback(
+    () => onDisconnect(preset),
+    [onDisconnect, preset]
+  );
+  const handleGenerationChange = useCallback(
+    (checked: boolean) => onRequestGenerationToggle(preset, checked),
+    [onRequestGenerationToggle, preset]
+  );
+  const handleBackgroundChange = useCallback(
+    (checked: boolean) => onBackgroundToggle(preset, checked),
+    [onBackgroundToggle, preset]
+  );
+
+  return (
+    <Card
+      component="article"
+      aria-label={preset.displayName}
+      variant="outlined"
+      padding="normal"
+      className="nt-external-mcp-preset-card"
+    >
+      <FlexRow align="center" justify="space-between" gap={SPACING.lg} wrap>
+        <FlexColumn
+          gap={SPACING.micro}
+          className="nt-web-external-mcp-servers-section-e418fc-sx-2"
+        >
+          <FlexRow align="center" gap={SPACING.sm} wrap>
+            <Text size="small" weight={600}>
+              {plainLanguage
+                ? `${preset.displayName} (your account)`
+                : preset.displayName}
+            </Text>
+            <Chip
+              label={chip.label}
+              color={chip.color}
+              compact
+              variant="outlined"
+            />
+          </FlexRow>
+          {connection?.account_label && (
+            <Caption color="secondary">
+              {t("externalMcpOAuth.accountLabel", {
+                account: connection.account_label,
+                defaultValue: "Account: {{account}}"
+              })}
+            </Caption>
+          )}
+          {!plainLanguage && (
+            <Caption
+              color="muted"
+              className="nt-web-external-mcp-servers-section-e418fc-sx-4"
+            >
+              {preset.mcpUrl}
+            </Caption>
+          )}
+          {testResult && (
+            <Caption
+              color={testResult.ok ? "success" : "error"}
+              className="nt-web-external-mcp-servers-section-e418fc-sx-5"
+            >
+              {testResult.ok
+                ? testResult.tools.length === 0
+                  ? t("screens4_3.externalMcp.connectedNoTools")
+                  : t("screens4_3.externalMcp.toolsFound", {
+                      count: testResult.tools.length,
+                      formattedCount: new Intl.NumberFormat(i18n.language).format(
+                        testResult.tools.length
+                      ),
+                      tools: testResult.tools.map((tool) => tool.name).join(", ")
+                    })
+                : (testResult.error ??
+                  t("screens4_3.externalMcp.couldNotConnect"))}
+            </Caption>
+          )}
+        </FlexColumn>
+
+        <FlexRow
+          align="center"
+          gap={SPACING.xs}
+          wrap
+          className="nt-web-external-mcp-servers-section-e418fc-sx-6"
+        >
+          {hasConnection && (
+            <EditorButton
+              density="compact"
+              variant="text"
+              color="inherit"
+              size="small"
+              onClick={handleTest}
+              loading={isTesting}
+            >
+              {t("screens4_3.customProviders.test")}
+            </EditorButton>
+          )}
+          {canSignIn && (
+            <EditorButton
+              density="compact"
+              variant="outlined"
+              color="inherit"
+              size="small"
+              startIcon={hasConnection ? <RefreshIcon /> : <LoginIcon />}
+              onClick={handleConnect}
+              loading={isConnecting}
+            >
+              {isConnecting
+                ? t("i18n-cont-settings-01.apiKeys.connecting")
+                : hasConnection
+                  ? t("externalMcpOAuth.reconnect", {
+                      defaultValue: "Reconnect"
+                    })
+                  : t("externalMcpOAuth.signIn", { defaultValue: "Sign in" })}
+            </EditorButton>
+          )}
+          {hasConnection && (
+            <EditorButton
+              density="compact"
+              variant="outlined"
+              color="inherit"
+              size="small"
+              startIcon={<LinkOffIcon />}
+              onClick={handleDisconnect}
+            >
+              {t("i18n-cont-settings-01.apiKeys.disconnect")}
+            </EditorButton>
+          )}
+        </FlexRow>
+      </FlexRow>
+
+      {hasConnection && preset.supportsGenerationProfile && (
+        <FlexColumn
+          gap={SPACING.xs}
+          className="nt-external-mcp-preset-consent"
+        >
+          <FlexRow align="center" gap={SPACING.xl} wrap>
+            <LabeledSwitch
+              label={t("externalMcpOAuth.useForGeneration", {
+                defaultValue: "Use for generation"
+              })}
+              checked={Boolean(connection?.generation_enabled)}
+              onChange={handleGenerationChange}
+              size="small"
+            />
+            <LabeledSwitch
+              label={t("externalMcpOAuth.allowInBackgroundRuns", {
+                defaultValue: "Allow in background runs"
+              })}
+              checked={Boolean(connection?.background_enabled)}
+              disabled={!connection?.generation_enabled}
+              onChange={handleBackgroundChange}
+              size="small"
+            />
+          </FlexRow>
+          <Caption color="muted">
+            {t("externalMcpOAuth.consentHelp", {
+              service: preset.displayName,
+              defaultValue:
+                "Generations spend credits from your {{service}} account. Unattended triggers and schedules stay off unless background runs are enabled."
+            })}
+          </Caption>
+        </FlexColumn>
+      )}
+    </Card>
+  );
+});
+
+export interface McpOAuthPresetCardsProps {
+  /** Use plain "account" / "sign in" language without MCP/OAuth jargon (D9). */
+  plainLanguage?: boolean;
+  /** Optional heading rendered only when at least one preset card is visible. */
+  heading?: React.ReactNode;
+  /** Optional preset filter (e.g. only presets matching search or generation profiles). */
+  searchTerm?: string;
+  /** Optional allowlist of preset service slugs (e.g. ["kling"]). */
+  services?: readonly McpOAuthPreset["service"][];
+  /** Show only presets whose generation profile is verified and enabled (D3). */
+  generationOnly?: boolean;
+  /** Shared connection state when rendered inside ExternalMcpServersSection. */
+  oauthState?: ReturnType<typeof useExternalMcpConnections>;
+}
+
+/**
+ * Connected account preset cards for Kling, ElevenLabs, Higgsfield, Runway,
+ * Pika, and Krea — rendered in both External MCP Servers and Models & Providers.
+ */
+export const McpOAuthPresetCards = memo(function McpOAuthPresetCards({
+  plainLanguage = false,
+  heading,
+  searchTerm = "",
+  services,
+  generationOnly = false,
+  oauthState
+}: McpOAuthPresetCardsProps) {
+  const { t } = useTranslation();
+  const localOAuth = useExternalMcpConnections({ enabled: !oauthState });
+  const oauth = oauthState ?? localOAuth;
+  const [pendingGenerationConsent, setPendingGenerationConsent] =
+    useState<McpOAuthPreset | null>(null);
+  const [selectedScopes, setSelectedScopes] = useState<string>("");
+
+  const cloud = isCloudProfile();
+  const needle = searchTerm.trim().toLowerCase();
+
+  const visiblePresets = useMemo(
+    () =>
+      MCP_OAUTH_PRESETS.filter((preset) => {
+        if (services && !services.includes(preset.service)) {
+          return false;
+        }
+        const conn = oauth.connectionByServerId.get(preset.id);
+        const hasConn =
+          conn?.state === "connected" || conn?.state === "reconnect_required";
+        // Rollout gate (D3): unverified presets are never offered for new
+        // sign-in in Settings, while already-saved connections stay visible
+        // in External MCP Servers so the user can still disconnect them.
+        if (!preset.supportsGenerationProfile) {
+          if (generationOnly || !hasConn) {
+            return false;
+          }
+        }
+        const cloudExcluded =
+          cloud &&
+          Boolean(preset.providerId && !isCloudProvider(preset.providerId));
+        if (cloudExcluded && !hasConn) {
+          return false;
+        }
+        if (needle) {
+          const hay =
+            `${preset.displayName} ${preset.service} ${preset.id} ${preset.mcpUrl}`.toLowerCase();
+          if (!hay.includes(needle)) return false;
+        }
+        return true;
+      }),
+    [cloud, generationOnly, services, needle, oauth.connectionByServerId]
+  );
+
+  const handleConnect = useCallback(
+    (preset: McpOAuthPreset) => {
+      void oauth.startConnect({
+        serverId: preset.id,
+        mcpUrl: preset.mcpUrl,
+        name: preset.displayName,
+        scopes: preset.scopes,
+        providerId: preset.providerId
+      });
+    },
+    [oauth]
+  );
+
+  const handleDisconnect = useCallback(
+    (preset: McpOAuthPreset) => {
+      void oauth.disconnectConnection(
+        preset.id,
+        preset.displayName,
+        preset.providerId
+      );
+    },
+    [oauth]
+  );
+
+  const handleRequestGenerationToggle = useCallback(
+    (preset: McpOAuthPreset, nextEnabled: boolean) => {
+      if (nextEnabled) {
+        setPendingGenerationConsent(preset);
+        return;
+      }
+      oauth.updateConsent({
+        serverId: preset.id,
+        generationEnabled: false,
+        backgroundEnabled: false,
+        providerId: preset.providerId
+      });
+    },
+    [oauth]
+  );
+
+  const confirmEnableGeneration = useCallback(() => {
+    if (!pendingGenerationConsent) return;
+    oauth.updateConsent({
+      serverId: pendingGenerationConsent.id,
+      generationEnabled: true,
+      providerId: pendingGenerationConsent.providerId
+    });
+    setPendingGenerationConsent(null);
+  }, [oauth, pendingGenerationConsent]);
+
+  const handleBackgroundToggle = useCallback(
+    (preset: McpOAuthPreset, nextEnabled: boolean) => {
+      oauth.updateConsent({
+        serverId: preset.id,
+        backgroundEnabled: nextEnabled,
+        providerId: preset.providerId
+      });
+    },
+    [oauth]
+  );
+
+  if (visiblePresets.length === 0) {
+    return null;
+  }
+
+  return (
+    <FlexColumn gap={SPACING.md}>
+      {heading}
+      {visiblePresets.map((preset) => {
+        const connection = oauth.connectionByServerId.get(preset.id);
+        const cloudExcluded =
+          cloud &&
+          Boolean(preset.providerId && !isCloudProvider(preset.providerId));
+        const canSignIn = !cloudExcluded && preset.supportsGenerationProfile;
+        return (
+          <PresetConnectionRow
+            key={preset.id}
+            preset={preset}
+            connection={connection}
+            isConnecting={oauth.connectingServerId === preset.id}
+            isTesting={oauth.testingServerId === preset.id}
+            testResult={oauth.testResults[preset.id]}
+            plainLanguage={plainLanguage}
+            canSignIn={canSignIn}
+            onConnect={handleConnect}
+            onTest={oauth.testConnection}
+            onDisconnect={handleDisconnect}
+            onRequestGenerationToggle={handleRequestGenerationToggle}
+            onBackgroundToggle={handleBackgroundToggle}
+          />
+        );
+      })}
+
+      <ConfirmDialog
+        open={Boolean(pendingGenerationConsent)}
+        title={t("externalMcpOAuth.enableGenerationTitle", {
+          service: pendingGenerationConsent?.displayName ?? "",
+          defaultValue: "Use {{service}} account for generation?"
+        })}
+        content={t("externalMcpOAuth.enableGenerationNotice", {
+          service: pendingGenerationConsent?.displayName ?? "",
+          defaultValue:
+            "Prompts and selected media will be sent to {{service}}, and generations will spend credits from your {{service}} account."
+        })}
+        confirmText={t("externalMcpOAuth.enableGenerationConfirm", {
+          defaultValue: "Enable generation"
+        })}
+        cancelText={t("screens4_3.common.cancel")}
+        onConfirm={confirmEnableGeneration}
+        onClose={() => setPendingGenerationConsent(null)}
+      />
+
+      <OAuthManualCompletionDialog
+        prompt={oauth.manualPrompt}
+        label={oauth.connectingServerId ?? "MCP"}
+        isSubmitting={oauth.isSubmittingManual}
+        onSubmit={oauth.submitManualCode}
+        onCancel={oauth.cancelManual}
+      />
+
+      <Dialog
+        open={Boolean(oauth.scopePrompt)}
+        onClose={oauth.dismissScopePrompt}
+        fullWidth
+        title={t("externalMcpOAuth.selectScopesTitle", {
+          defaultValue: "Choose permissions to request"
+        })}
+        onConfirm={() => {
+          if (!oauth.scopePrompt) return;
+          const chosen = parseScopes(selectedScopes);
+          const prompt = oauth.scopePrompt;
+          oauth.dismissScopePrompt();
+          void oauth.startConnect({
+            serverId: prompt.serverId,
+            mcpUrl: prompt.mcpUrl,
+            name: prompt.name,
+            scopes: chosen
+          });
+        }}
+        confirmText={t("externalMcpOAuth.continueSignIn", {
+          defaultValue: "Continue sign-in"
+        })}
+        confirmDisabled={parseScopes(selectedScopes).length === 0}
+      >
+        <FlexColumn gap={SPACING.md}>
+          <Caption color="secondary">
+            {t("externalMcpOAuth.selectScopesHelp", {
+              defaultValue:
+                "This server advertises multiple scopes. Enter the specific scopes you want to grant instead of requesting all scopes."
+            })}
+          </Caption>
+          {oauth.scopePrompt && (
+            <Caption color="muted" className="nt-external-mcp-scopes-list">
+              {oauth.scopePrompt.scopesSupported.join(", ")}
+            </Caption>
+          )}
+          <TextInput
+            label={t("externalMcpOAuth.scopesLabel", {
+              defaultValue: "Scopes"
+            })}
+            value={selectedScopes}
+            onChange={(e) => setSelectedScopes(e.target.value)}
+            fullWidth
+            size="small"
+            variant="outlined"
+            placeholder={oauth.scopePrompt?.scopesSupported[0] ?? ""}
+          />
+        </FlexColumn>
+      </Dialog>
+    </FlexColumn>
+  );
+});
+
 const ServerRow = memo(function ServerRow({
   server,
+  connection,
+  isConnecting,
+  onSignIn,
+  onDisconnect,
   onEdit,
   onDelete,
   onProbe,
@@ -144,6 +681,10 @@ const ServerRow = memo(function ServerRow({
   probe
 }: {
   server: McpServerConfig;
+  connection?: McpConnectionSafe;
+  isConnecting?: boolean;
+  onSignIn?: (server: McpServerConfig) => void;
+  onDisconnect?: (server: McpServerConfig) => void;
   onEdit: (server: McpServerConfig) => void;
   onDelete: (server: McpServerConfig) => void;
   onProbe: (server: McpServerConfig) => void;
@@ -156,7 +697,20 @@ const ServerRow = memo(function ServerRow({
   const handleDelete = useCallback(() => onDelete(server), [onDelete, server]);
   const handleProbe = useCallback(() => onProbe(server), [onProbe, server]);
   const handleToggle = useCallback(() => onToggle(server), [onToggle, server]);
+  const handleSignIn = useCallback(() => onSignIn?.(server), [onSignIn, server]);
+  const handleDisconnect = useCallback(
+    () => onDisconnect?.(server),
+    [onDisconnect, server]
+  );
   const t = server.transport;
+  const isOAuthHttp =
+    t.type === "http" && "auth" in t && t.auth?.type === "oauth";
+  const hasConnection =
+    connection?.state === "connected" ||
+    connection?.state === "reconnect_required";
+  const chip = isOAuthHttp
+    ? connectionStateChip(connection?.state, translate)
+    : null;
   const summary =
     t.type === "stdio" ? [t.command, ...t.args].join(" ") : t.url;
 
@@ -179,11 +733,27 @@ const ServerRow = memo(function ServerRow({
             <Text size="small" weight={600} color={server.enabled ? "primary" : "secondary"}>
               {server.name}
             </Text>
-            <Chip label={t.type} compact variant="outlined" />
+            <Chip label={isOAuthHttp ? "oauth" : t.type} compact variant="outlined" />
+            {chip && (
+              <Chip
+                label={chip.label}
+                color={chip.color}
+                compact
+                variant="outlined"
+              />
+            )}
             {!server.enabled && (
               <Chip label={translate("screens4_3.externalMcp.disabled")} compact variant="outlined" />
             )}
           </FlexRow>
+          {connection?.account_label && (
+            <Caption color="secondary">
+              {translate("externalMcpOAuth.accountLabel", {
+                account: connection.account_label,
+                defaultValue: "Account: {{account}}"
+              })}
+            </Caption>
+          )}
           <Caption color="secondary" className="nt-web-external-mcp-servers-section-e418fc-sx-4">
             {summary}
           </Caption>
@@ -214,6 +784,41 @@ const ServerRow = memo(function ServerRow({
       </FlexRow>
 
       <FlexRow align="center" gap={SPACING.xs} wrap className="nt-web-external-mcp-servers-section-e418fc-sx-6">
+        {isOAuthHttp && (
+          <>
+            <EditorButton
+              density="compact"
+              variant="outlined"
+              color="inherit"
+              size="small"
+              startIcon={hasConnection ? <RefreshIcon /> : <LoginIcon />}
+              onClick={handleSignIn}
+              loading={isConnecting}
+            >
+              {isConnecting
+                ? translate("i18n-cont-settings-01.apiKeys.connecting")
+                : hasConnection
+                  ? translate("externalMcpOAuth.reconnect", {
+                      defaultValue: "Reconnect"
+                    })
+                  : translate("externalMcpOAuth.signIn", {
+                      defaultValue: "Sign in"
+                    })}
+            </EditorButton>
+            {hasConnection && (
+              <EditorButton
+                density="compact"
+                variant="outlined"
+                color="inherit"
+                size="small"
+                startIcon={<LinkOffIcon />}
+                onClick={handleDisconnect}
+              >
+                {translate("i18n-cont-settings-01.apiKeys.disconnect")}
+              </EditorButton>
+            )}
+          </>
+        )}
         <EditorButton
           density="compact"
           variant="text"
@@ -271,6 +876,7 @@ export const ExternalMcpServersSection = memo(
     const addNotification = useNotificationStore(
       (state) => state.addNotification
     );
+    const mcpOAuth = useExternalMcpConnections();
 
     const [dialogOpen, setDialogOpen] = useState(false);
     const [editingId, setEditingId] = useState<string | null>(null);
@@ -380,15 +986,48 @@ export const ExternalMcpServersSection = memo(
       setDraft((prev) => ({ ...prev, type: value === "http" ? "http" : "stdio" }));
     }, []);
 
+    const handleAuthTypeChange = useCallback((value: string) => {
+      setDraft((prev) => ({
+        ...prev,
+        authType: value === "oauth" ? "oauth" : "headers"
+      }));
+    }, []);
+
     const handleEnabledChange = useCallback((enabled: boolean) => {
       setDraft((prev) => ({ ...prev, enabled }));
     }, []);
+
+    const handleServerSignIn = useCallback(
+      (server: McpServerConfig) => {
+        if (server.transport.type !== "http") return;
+        const auth =
+          "auth" in server.transport ? server.transport.auth : undefined;
+        void mcpOAuth.startConnect({
+          serverId: server.id,
+          mcpUrl: server.transport.url,
+          name: server.name,
+          scopes: auth?.type === "oauth" ? auth.scopes : undefined
+        });
+      },
+      [mcpOAuth]
+    );
+
+    const handleServerDisconnect = useCallback(
+      (server: McpServerConfig) => {
+        void mcpOAuth.disconnectConnection(server.id, server.name);
+      },
+      [mcpOAuth]
+    );
 
     const servers = data?.servers ?? [];
     const stdioEnabled = data?.stdio_enabled ?? true;
     const draftIdError = idError(draft.id);
     const duplicateId =
       !editingId && servers.some((s) => s.id === draft.id);
+    const oauthAuthorizationHeaderConflict =
+      draft.type === "http" &&
+      draft.authType === "oauth" &&
+      hasAuthorizationHeader(parseKeyValues(draft.headers));
     const transportError =
       draft.type === "http"
         ? urlError(draft.url)
@@ -404,6 +1043,20 @@ export const ExternalMcpServersSection = memo(
     const transportOptions = [
       { value: "stdio", label: t("screens4_3.externalMcp.commandStdio") },
       { value: "http", label: t("screens4_3.externalMcp.httpUrl") }
+    ];
+    const authOptions = [
+      {
+        value: "headers",
+        label: t("externalMcpOAuth.authHeaders", {
+          defaultValue: "Headers / API token"
+        })
+      },
+      {
+        value: "oauth",
+        label: t("externalMcpOAuth.authOAuth", {
+          defaultValue: "OAuth 2.1 sign-in"
+        })
+      }
     ];
 
     const handleSave = useCallback(() => {
@@ -446,6 +1099,8 @@ export const ExternalMcpServersSection = memo(
           </EditorButton>
         </FlexRow>
 
+        <McpOAuthPresetCards oauthState={mcpOAuth} />
+
         {servers.length === 0 ? (
           <EmptyState
             variant="no-results"
@@ -458,6 +1113,10 @@ export const ExternalMcpServersSection = memo(
               <ServerRow
                 key={server.id}
                 server={server}
+                connection={mcpOAuth.connectionByServerId.get(server.id)}
+                isConnecting={mcpOAuth.connectingServerId === server.id}
+                onSignIn={handleServerSignIn}
+                onDisconnect={handleServerDisconnect}
                 onEdit={handleEdit}
                 onDelete={setPendingDelete}
                 onProbe={handleProbe}
@@ -477,7 +1136,10 @@ export const ExternalMcpServersSection = memo(
           onConfirm={handleSave}
           confirmText={editingId ? t("screens4_3.common.save") : t("screens4_3.common.add")}
           confirmDisabled={
-            Boolean(draftIdError) || Boolean(transportError) || duplicateId
+            Boolean(draftIdError) ||
+            Boolean(transportError) ||
+            duplicateId ||
+            oauthAuthorizationHeaderConflict
           }
         >
           <FlexColumn gap={SPACING.lg}>
@@ -579,6 +1241,33 @@ export const ExternalMcpServersSection = memo(
                   errorMessage={translatedUrlError}
                   helperText={t("screens4_3.externalMcp.urlHelp")}
                 />
+                <SelectField
+                  label={t("externalMcpOAuth.authentication", {
+                    defaultValue: "Authentication"
+                  })}
+                  value={draft.authType}
+                  onChange={handleAuthTypeChange}
+                  options={authOptions}
+                  size="small"
+                  variant="outlined"
+                />
+                {draft.authType === "oauth" && (
+                  <TextInput
+                    label={t("externalMcpOAuth.scopesLabel", {
+                      defaultValue: "Scopes (optional)"
+                    })}
+                    value={draft.oauthScopes}
+                    onChange={field("oauthScopes")}
+                    fullWidth
+                    placeholder="generation.create generation.read"
+                    variant="outlined"
+                    size="small"
+                    helperText={t("externalMcpOAuth.scopesHelp", {
+                      defaultValue:
+                        "Space-separated scopes to request. Leave blank to choose scopes from the server during sign-in."
+                    })}
+                  />
+                )}
                 <TextInput
                   label={t("screens4_3.externalMcp.headers")}
                   value={draft.headers}
@@ -586,9 +1275,21 @@ export const ExternalMcpServersSection = memo(
                   fullWidth
                   multiline
                   rows={3}
-                  placeholder={"Authorization=Bearer ${HF_TOKEN}"}
+                  placeholder={
+                    draft.authType === "oauth"
+                      ? "X-Custom-Header=value"
+                      : "Authorization=Bearer ${HF_TOKEN}"
+                  }
                   variant="outlined"
                   size="small"
+                  errorMessage={
+                    oauthAuthorizationHeaderConflict
+                      ? t("externalMcpOAuth.noAuthorizationHeaderWithOAuth", {
+                          defaultValue:
+                            "OAuth MCP servers cannot also define a static Authorization header."
+                        })
+                      : undefined
+                  }
                   helperText={t("screens4_3.externalMcp.secretValuesHelp")}
                 />
               </>

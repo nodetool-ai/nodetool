@@ -141,6 +141,7 @@ export const DEFAULT_SECRET_SETTING_KEYS: ReadonlySet<string> = new Set([
   "ZAI_API_KEY",
   "MISTRAL_API_KEY",
   "KIMI_API_KEY",
+  "KREA_API_KEY",
   "SARVAM_API_KEY",
   "MINIMAX_API_KEY",
   "AKI_API_KEY",

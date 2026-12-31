@@ -7,7 +7,10 @@ import { accountWarning, type SecretValidation } from "../../stores/SecretsStore
 import useModelPreferencesStore from "../../stores/ModelPreferencesStore";
 import { noteProviderKeySaved } from "../../lib/funnelAnalytics";
 import { useNotificationStore } from "../../stores/NotificationStore";
-import { useOAuthConnection } from "../../hooks/useOAuthConnection";
+import {
+  useOAuthConnection,
+  type OAuthProvider
+} from "../../hooks/useOAuthConnection";
 import { OAuthCallbackAddress } from "../oauth/OAuthCallbackAddress";
 import { OAuthManualCompletionDialog } from "../oauth/OAuthManualCompletionDialog";
 import { useProviders } from "../../hooks/useProviders";
@@ -50,16 +53,20 @@ import {
   CUSTOM_PROVIDERS_KEYWORDS,
   CustomProvidersSection
 } from "./CustomProvidersSection";
+import { McpOAuthPresetCards } from "./ExternalMcpServersSection";
 import { OnePasswordPicker, type OnePasswordPick } from "./OnePasswordPicker";
 import { useOnePasswordStatus } from "../../serverState/useOnePassword";
 import { useProviderCredit } from "../../serverState/useProviderCredits";
 import { formatCreditAmount } from "../../utils/formatProviderCredit";
 
 import {
+  CLOUD_EXCLUDED_OAUTH_META,
   PROVIDER_META,
   getProviderMeta,
+  isCloudExcludedProvider,
   isProviderAvailable,
   providerMatchesSearch,
+  type CloudExcludedOAuthMeta,
   type ProviderMeta
 } from "./providerCatalog";
 import "./APIKeysTab.css";
@@ -124,13 +131,29 @@ const ApiKeyProviderCard = memo(function ApiKeyProviderCard({
 }: ProviderCardProps) {
   const { t, i18n } = useTranslation();
   const oauth = useOAuthConnection(meta.oauth ?? null);
-  const { credit } = useProviderCredit(
-    secret.is_configured ? meta.providerId : undefined
-  );
+  const oauthNeedsReauth = Boolean(oauth.needsReauth);
   // A card has two ways to be connected and they are independent: a stored
   // API key, and an OAuth sign-in. Only the key can be tested, managed or
   // deleted, so the two stay separate rather than collapsing into one flag.
   const hasKey = secret.is_configured;
+  const hasActiveOAuthBilling = Boolean(
+    oauth.isConnected && !meta.oauthPreviewOnly
+  );
+  const isOAuthPreviewOnlyConnected = Boolean(
+    meta.oauthPreviewOnly && oauth.isConnected && !hasKey
+  );
+  const isCloudExcluded = isCloudExcludedProvider(meta);
+  const creditProviderId = isCloudExcluded
+    ? undefined
+    : hasKey &&
+        (!oauthNeedsReauth ||
+          Boolean(meta.oauthProviderId) ||
+          Boolean(meta.oauthPreviewOnly))
+      ? meta.providerId
+      : hasActiveOAuthBilling
+        ? (meta.oauthProviderId ?? meta.providerId)
+        : undefined;
+  const { credit } = useProviderCredit(creditProviderId);
   const isConnected = meta.oauthOnly
     ? oauth.isConnected
     : hasKey || oauth.isConnected;
@@ -143,12 +166,12 @@ const ApiKeyProviderCard = memo(function ApiKeyProviderCard({
   const credentialedProviderIds = useMemo(() => {
     const ids = new Set<string>();
     if (hasKey && meta.providerId) ids.add(meta.providerId);
-    if (oauth.isConnected) {
+    if (oauth.isConnected && !meta.oauthPreviewOnly) {
       const viaOAuth = meta.oauthProviderId ?? meta.providerId;
       if (viaOAuth) ids.add(viaOAuth);
     }
     return ids;
-  }, [hasKey, oauth.isConnected, meta.providerId, meta.oauthProviderId]);
+  }, [hasKey, oauth.isConnected, meta.providerId, meta.oauthProviderId, meta.oauthPreviewOnly]);
 
   // A credential says nothing about whether the server offers the provider.
   // A cloud profile prunes the local and OAuth-backed providers, and a build
@@ -159,24 +182,50 @@ const ApiKeyProviderCard = memo(function ApiKeyProviderCard({
   // lacks the provider, which is not the same as the server not offering it.
   const providersLoading = isLoading || isFetching;
   const isUnavailable = useMemo(() => {
+    if (isCloudExcluded && (isConnected || oauthNeedsReauth)) return true;
+    // When an expired OAuth sign-in blocks the provider (including API-key
+    // fallback on Krea), prioritize "Reconnect required" over inferred server
+    // unavailability from `models.providers`.
+    if (oauthNeedsReauth) return false;
     if (credentialedProviderIds.size === 0) return false;
     // Unknown is not absent: while the query is in flight, say nothing.
     if (providersLoading || providers.length === 0) return false;
     return !providers.some((p) => credentialedProviderIds.has(p.provider));
-  }, [credentialedProviderIds, providers, providersLoading]);
+  }, [
+    isCloudExcluded,
+    isConnected,
+    oauthNeedsReauth,
+    credentialedProviderIds,
+    providers,
+    providersLoading
+  ]);
 
   const makesLabel = formatProviderMakes(meta.makes, t, i18n.language);
   const isCodexOAuth = meta.oauthProviderId === "codex";
-  const statusTone = isUnavailable ? "warning" : "secondary";
+  const statusTone = isUnavailable || oauthNeedsReauth ? "warning" : "secondary";
   const statusLabel = isUnavailable
     ? t("i18n-cont-settings-01.apiKeys.unavailable")
-    : isConnected
-    ? meta.oauth && !meta.oauthOnly && hasKey && !oauth.isConnected
-      ? t("i18n-cont-settings-01.apiKeys.apiKeyConnected", {
-          defaultValue: "API key connected"
+    : oauthNeedsReauth
+      ? t("i18n-cont-settings-01.apiKeys.reconnectRequired", {
+          defaultValue: "Reconnect required"
         })
-      : t("i18n-cont-settings-01.apiKeys.connected")
-    : t("i18n-cont-settings-01.apiKeys.notConnected");
+      : isOAuthPreviewOnlyConnected
+        ? t("i18n-cont-settings-01.apiKeys.mcpConnected", {
+            defaultValue: "MCP sign-in connected"
+          })
+        : isConnected
+          ? meta.oauth && !meta.oauthOnly && hasKey && !oauth.isConnected
+            ? t("i18n-cont-settings-01.apiKeys.apiKeyConnected", {
+                defaultValue: "API key connected"
+              })
+            : t("i18n-cont-settings-01.apiKeys.connected")
+          : t("i18n-cont-settings-01.apiKeys.notConnected");
+  const noteText =
+    isOAuthPreviewOnlyConnected && meta.oauthPreviewNote
+      ? meta.oauthPreviewNote
+      : meta.noteKey
+        ? t(meta.noteKey)
+        : meta.note;
 
   const handleConnect = useCallback(() => {
     onConnect(secret);
@@ -256,11 +305,13 @@ const ApiKeyProviderCard = memo(function ApiKeyProviderCard({
                 <span
                   aria-hidden
                   className={`nt-apikeys-status-dot ${
-                    isUnavailable
+                    isUnavailable || oauthNeedsReauth
                       ? "nt-apikeys-status-dot--unavailable"
-                      : isConnected
-                        ? "nt-apikeys-status-dot--connected"
-                        : "nt-apikeys-status-dot--disconnected"
+                      : isOAuthPreviewOnlyConnected
+                        ? "nt-apikeys-status-dot--preview"
+                        : isConnected
+                          ? "nt-apikeys-status-dot--connected"
+                          : "nt-apikeys-status-dot--disconnected"
                   }`}
                 />
                 <Caption
@@ -271,27 +322,34 @@ const ApiKeyProviderCard = memo(function ApiKeyProviderCard({
                   {statusLabel}
                 </Caption>
               </FlexRow>
-              {oauth.isConnected && !meta.oauthOnly && (
-                <Caption
-                  size="smaller"
-                  color="secondary"
-                  className="nt-web-apikeys-tab-0f221c-sx-5"
-                >
-                  {t("i18n-cont-settings-01.apiKeys.connectedViaOAuth")}
-                </Caption>
-              )}
+              {oauth.isConnected &&
+                !meta.oauthOnly &&
+                !isOAuthPreviewOnlyConnected && (
+                  <Caption
+                    size="smaller"
+                    color="secondary"
+                    className="nt-web-apikeys-tab-0f221c-sx-5"
+                  >
+                    {meta.oauthPreviewOnly
+                      ? t("i18n-cont-settings-01.apiKeys.mcpConnected", {
+                          defaultValue: "MCP sign-in connected"
+                        })
+                      : t("i18n-cont-settings-01.apiKeys.connectedViaOAuth")}
+                  </Caption>
+                )}
             </FlexRow>
             {/* What it makes, in the same words on every row (review F6). A
                 service that makes nothing keeps its description. */}
             <Caption size="small" className="nt-web-apikeys-tab-0f221c-sx-6">
               {makesLabel ?? meta.description}
             </Caption>
-            {!isConnected && (meta.noteKey || meta.note) && (
+            {(!isConnected || isOAuthPreviewOnlyConnected) && noteText && (
               <Caption
                 size="smaller"
+                color={isOAuthPreviewOnlyConnected ? "warning" : undefined}
                 className="nt-web-apikeys-tab-0f221c-sx-6"
               >
-                {meta.noteKey ? t(meta.noteKey) : meta.note}
+                {noteText}
               </Caption>
             )}
           </FlexColumn>
@@ -303,9 +361,35 @@ const ApiKeyProviderCard = memo(function ApiKeyProviderCard({
           wrap
           className="nt-web-apikeys-tab-0f221c-sx-7"
         >
-          {meta.oauth &&
-            (oauth.isConnected ? (
-              oauth.canDisconnect && (
+          {meta.oauth && (
+            <>
+              {(!oauth.isConnected || oauthNeedsReauth) && !isCloudExcluded && (
+                <EditorButton
+                  density="compact"
+                  variant="outlined"
+                  color="inherit"
+                  size="small"
+                  startIcon={<LoginIcon />}
+                  onClick={oauth.connect}
+                  loading={oauth.isConnecting}
+                  className="nt-web-apikeys-tab-0f221c-sx-8"
+                >
+                  {oauth.isConnecting
+                    ? t("i18n-cont-settings-01.apiKeys.connecting")
+                    : oauthNeedsReauth
+                      ? t("i18n-cont-settings-01.apiKeys.signInAgain", {
+                          defaultValue: "Sign in again"
+                        })
+                      : isCodexOAuth
+                        ? t("i18n-cont-settings-01.apiKeys.signInWithChatGpt", {
+                            defaultValue: "Sign in with ChatGPT"
+                          })
+                        : t("i18n-cont-settings-01.apiKeys.signInWith", {
+                            provider: meta.name
+                          })}
+                </EditorButton>
+              )}
+              {(oauth.isConnected || oauthNeedsReauth) && oauth.canDisconnect && (
                 <EditorButton
                   density="compact"
                   variant="outlined"
@@ -317,29 +401,9 @@ const ApiKeyProviderCard = memo(function ApiKeyProviderCard({
                 >
                   {t("i18n-cont-settings-01.apiKeys.disconnect")}
                 </EditorButton>
-              )
-            ) : (
-              <EditorButton
-                density="compact"
-                variant="outlined"
-                color="inherit"
-                size="small"
-                startIcon={<LoginIcon />}
-                onClick={oauth.connect}
-                loading={oauth.isConnecting}
-                className="nt-web-apikeys-tab-0f221c-sx-8"
-              >
-                {oauth.isConnecting
-                  ? t("i18n-cont-settings-01.apiKeys.connecting")
-                  : isCodexOAuth
-                    ? t("i18n-cont-settings-01.apiKeys.signInWithChatGpt", {
-                        defaultValue: "Sign in with ChatGPT"
-                      })
-                    : t("i18n-cont-settings-01.apiKeys.signInWith", {
-                        provider: meta.name
-                      })}
-              </EditorButton>
-            ))}
+              )}
+            </>
+          )}
 
           {meta.oauth && oauth.isConnecting && (
             <EditorButton
@@ -380,7 +444,7 @@ const ApiKeyProviderCard = memo(function ApiKeyProviderCard({
         </FlexRow>
       </FlexRow>
 
-      {(isUnavailable || (hasKey && creditText)) && (
+      {(isUnavailable || oauthNeedsReauth || Boolean(creditProviderId && creditText)) && (
         <FlexColumn
           gap={SPACING.xs}
           className="nt-apikeys-card-notices"
@@ -399,7 +463,20 @@ const ApiKeyProviderCard = memo(function ApiKeyProviderCard({
               )}
             </Caption>
           )}
-          {hasKey && creditText && (
+          {!isUnavailable && oauthNeedsReauth && (
+            <Caption
+              size="smaller"
+              color="warning"
+              className="nt-web-apikeys-tab-0f221c-sx-9"
+            >
+              {t("i18n-cont-settings-01.apiKeys.sessionExpired", {
+                provider: meta.name,
+                defaultValue:
+                  "Your {{provider}} session expired. Sign in again or disconnect this account."
+              })}
+            </Caption>
+          )}
+          {creditProviderId && creditText && (
             <Caption
               size="smaller"
               color={
@@ -427,6 +504,33 @@ const ApiKeyProviderCard = memo(function ApiKeyProviderCard({
     </FlexColumn>
   );
 });
+
+/**
+ * Query OAuth connection state for cloud-excluded non-local OAuth providers so
+ * `APIKeysTabContent` can include visible disconnect-only cards in search and
+ * empty-state calculations when mounted standalone without `SettingsMenu`.
+ */
+const useConnectedCloudExcludedOAuthProviders = (
+  enabled: boolean
+): readonly CloudExcludedOAuthMeta[] => {
+  const runway = useOAuthConnection(enabled ? "runway" : null);
+  const pika = useOAuthConnection(enabled ? "pika" : null);
+  const suno = useOAuthConnection(enabled ? "suno" : null);
+  const runwayPresent = runway.isConnected || Boolean(runway.needsReauth);
+  const pikaPresent = pika.isConnected || Boolean(pika.needsReauth);
+  const sunoPresent = suno.isConnected || Boolean(suno.needsReauth);
+  return useMemo(() => {
+    if (!enabled) return [];
+    const connectedByOAuth: Partial<Record<OAuthProvider, boolean>> = {
+      runway: runwayPresent,
+      pika: pikaPresent,
+      suno: sunoPresent
+    };
+    return CLOUD_EXCLUDED_OAUTH_META.filter(
+      (meta) => connectedByOAuth[meta.oauth] === true
+    );
+  }, [enabled, runwayPresent, pikaPresent, sunoPresent]);
+};
 
 /* ------------------------------------------------------------------ */
 //  Section title with count
@@ -714,12 +818,18 @@ interface APIKeysTabContentProps {
    * Custom endpoints sits inside the page's collapsed Advanced fold.
    */
   showCustomProviders?: boolean;
+  /**
+   * Connected profile-excluded provider keys supplied by `SettingsMenu` so
+   * parent search and disconnect-card rendering share one subscription.
+   */
+  connectedExcludedProviderKeys?: readonly string[];
 }
 
 export const APIKeysTabContent = memo(function APIKeysTabContent({
   searchTerm = "",
   activeAnchor = null,
-  showCustomProviders = true
+  showCustomProviders = true,
+  connectedExcludedProviderKeys
 }: APIKeysTabContentProps) {
   const { t, i18n } = useTranslation();
   const secrets = useSecretsStore((state) => state.secrets);
@@ -755,6 +865,26 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
   const deleteSecret = useSecretsStore((state) => state.deleteSecret);
 
   const lowerSearch = searchTerm.toLowerCase().trim();
+  const isCloud = isCloudProfile();
+  const standaloneCloudExcluded = useConnectedCloudExcludedOAuthProviders(
+    isCloud && connectedExcludedProviderKeys === undefined
+  );
+  const connectedCloudExcluded = useMemo(() => {
+    if (!isCloud) return [];
+    if (connectedExcludedProviderKeys !== undefined) {
+      return CLOUD_EXCLUDED_OAUTH_META.filter((meta) =>
+        connectedExcludedProviderKeys.includes(meta.key)
+      );
+    }
+    return standaloneCloudExcluded;
+  }, [isCloud, connectedExcludedProviderKeys, standaloneCloudExcluded]);
+  const matchingCloudExcluded = useMemo(
+    () =>
+      connectedCloudExcluded.filter((meta) =>
+        providerMatchesSearch(meta, lowerSearch)
+      ),
+    [connectedCloudExcluded, lowerSearch]
+  );
 
   const configuredKeys = useMemo(
     // The server also returns unconfigured placeholders for every known key.
@@ -1084,6 +1214,7 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
 
   const hasContent =
     connected.length > 0 ||
+    matchingCloudExcluded.length > 0 ||
     hasCatalogMatches ||
     showLocalModelsMatch ||
     showBrowserExtensionMatch ||
@@ -1095,6 +1226,33 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
       {/* Google Workspace has no API key — access rides on the Google login.
           Renders nothing when the backend does not offer the integration. */}
       <GoogleWorkspaceCard />
+
+      {matchingCloudExcluded.map((meta) => (
+        <Card
+          key={meta.key}
+          variant="outlined"
+          padding="none"
+          radius="lg"
+          className="nt-apikeys-cloud-excluded-card"
+        >
+          <ProviderCard
+            secret={
+              {
+                key: meta.key,
+                is_configured: false,
+                description: meta.description,
+                user_id: null,
+                created_at: null,
+                updated_at: null
+              } as SecretResponse
+            }
+            meta={meta}
+            onConnect={handleConnect}
+            onManage={handleManage}
+            onDelete={handleDelete}
+          />
+        </Card>
+      ))}
 
       {!hasContent && lowerSearch && (
         <EmptyState
@@ -1163,6 +1321,18 @@ export const APIKeysTabContent = memo(function APIKeysTabContent({
             )}
           </Text>
           <FlexColumn gap={SPACING.xxl}>
+            <McpOAuthPresetCards
+              plainLanguage
+              generationOnly
+              searchTerm={lowerSearch}
+              heading={
+                <SectionTitle
+                  title={t("externalMcpOAuth.accountConnectionsHeading", {
+                    defaultValue: "Account sign-ins"
+                  })}
+                />
+              }
+            />
             {SECTION_ORDER.map((sectionKey) => {
               const configured = configuredBySection[sectionKey] || [];
               const unconfigured = unconfiguredBySection[sectionKey] || [];

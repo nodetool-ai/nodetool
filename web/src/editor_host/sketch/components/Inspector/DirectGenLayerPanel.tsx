@@ -48,6 +48,7 @@ import {
 } from "../../hooks/useDirectGenJob";
 import { getDirectGenBlocker } from "@nodetool-ai/sketch-editor/session";
 import { useLayerCostEstimate } from "../../hooks/useLayerCostEstimate";
+import { useAccountSpendNotice } from "../../../../hooks/useAccountSpendNotice";
 import CostEstimateLine from "../../../../components/costs/CostEstimateLine";
 import { generationCostLine } from "../../../../components/costs/costLine";
 import { directGenSourceLayers } from "@nodetool-ai/sketch-editor/controls";
@@ -157,6 +158,7 @@ const DirectGenLayerPanelInner: React.FC<DirectGenLayerPanelProps> = ({
 
   // What pressing Generate spends, at the model and size picked above.
   const costEstimate = useLayerCostEstimate(binding);
+  const accountSpendNotice = useAccountSpendNotice(binding.provider);
 
   const generateBlocker = getDirectGenBlocker(binding);
   const strengthLabel = new Intl.NumberFormat(i18n.resolvedLanguage ?? i18n.language, {
@@ -286,6 +288,7 @@ const DirectGenLayerPanelInner: React.FC<DirectGenLayerPanelProps> = ({
         <FlexRow justify="flex-end" fullWidth>
           <CostEstimateLine
             estimate={generationCostLine(costEstimate)}
+            accountSpendNotice={accountSpendNotice}
             title={t("screens4_25.sketch.directGen.estimatedCost")}
           />
         </FlexRow>

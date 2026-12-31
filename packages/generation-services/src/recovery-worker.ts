@@ -10,13 +10,14 @@ import { randomUUID } from "node:crypto";
 import { createLogger } from "@nodetool-ai/config";
 import type {
   DueGenerationAttempt,
-  FalQueueOperations,
   GenerationAttachmentChange,
   GenerationAttachmentRecord,
+  GenerationAttemptRecord,
   GenerationLeaseFence,
   GenerationOutputRecord,
   GenerationOutputState,
-  GenerationRecord
+  GenerationRecord,
+  ProviderQueueAdapter
 } from "@nodetool-ai/runtime";
 import type { GenerationAppRunHooks } from "./app-runs.js";
 import {
@@ -35,10 +36,16 @@ const log = createLogger("nodetool.generation-services.recovery");
 /** An attempt and the user who owns its generation. */
 export type RecoveryAttempt = DueGenerationAttempt;
 
+/** Queue operations needed by the durable recovery worker (satisfied by FalQueueOperations and ProviderQueueAdapter). */
+export type RecoveryQueueOperations = Pick<
+  ProviderQueueAdapter<unknown, unknown>,
+  "bind" | "wait" | "cancel"
+>;
+
 export interface DurableRecoveryProvider {
   queueFor(
     attempt: RecoveryAttempt
-  ): FalQueueOperations | Promise<FalQueueOperations>;
+  ): RecoveryQueueOperations | Promise<RecoveryQueueOperations>;
 }
 
 export interface DurableRecoverySubmission {
@@ -160,6 +167,11 @@ function isProviderRejection(error: unknown): boolean {
   return status === 400 || status === 422;
 }
 
+/** Account ownership changed on the user's connection: stop recovery permanently. */
+function isAccountMismatchError(error: unknown): boolean {
+  return record(error)?.code === "account_mismatch";
+}
+
 function asString(value: unknown): string | null {
   return typeof value === "string" && value.length > 0 ? value : null;
 }
@@ -184,6 +196,83 @@ function attachmentIntents(
         .map(record)
         .filter((value): value is Record<string, unknown> => value !== null)
     : [];
+}
+
+const TERMINAL_ATTEMPT_PROVIDER_STATUSES = new Set([
+  "succeeded",
+  "failed",
+  "cancelled",
+  "unresolved"
+]);
+
+function mergeAssetIds(
+  existing: readonly string[] | null | undefined,
+  incoming: readonly string[]
+): string[] {
+  const merged: string[] = [];
+  const seen = new Set<string>();
+  for (const id of existing ?? []) {
+    if (typeof id === "string" && id.length > 0 && !seen.has(id)) {
+      seen.add(id);
+      merged.push(id);
+    }
+  }
+  for (const id of incoming) {
+    if (typeof id === "string" && id.length > 0 && !seen.has(id)) {
+      seen.add(id);
+      merged.push(id);
+    }
+  }
+  return merged;
+}
+
+interface AttemptDiagnostic {
+  readonly attemptNumber: number;
+  readonly id: string;
+  readonly error: string;
+}
+
+interface SiblingAttemptSummary {
+  readonly hasPending: boolean;
+  readonly hasUnknownSubmission: boolean;
+  readonly hasUnresolved: boolean;
+  readonly hasSucceeded: boolean;
+  readonly hasFailed: boolean;
+  readonly hasCancelled: boolean;
+  readonly failedErrors: readonly AttemptDiagnostic[];
+  readonly unresolvedErrors: readonly AttemptDiagnostic[];
+  readonly cancelledErrors: readonly AttemptDiagnostic[];
+}
+
+function pickStableAttemptError(
+  existing: readonly AttemptDiagnostic[],
+  current?: AttemptDiagnostic | null
+): string | null {
+  const all = current ? [...existing, current] : [...existing];
+  if (all.length === 0) return null;
+  all.sort(
+    (a, b) => a.attemptNumber - b.attemptNumber || a.id.localeCompare(b.id)
+  );
+  return all[0]?.error ?? null;
+}
+
+interface CurrentAttemptProjectionInput {
+  readonly kind: "succeeded" | "failed" | "cancelled";
+  readonly allReady: boolean;
+  readonly hasRetrying: boolean;
+  readonly hasUnavailable: boolean;
+  readonly error: string | null;
+}
+
+function isProviderQueueTerminalError(
+  error: unknown
+): error is Error & { state: "failed" | "cancelled" } {
+  if (!error || typeof error !== "object") return false;
+  const candidate = error as { name?: unknown; state?: unknown };
+  return (
+    candidate.name === "ProviderQueueTerminalError" &&
+    (candidate.state === "failed" || candidate.state === "cancelled")
+  );
 }
 
 function isTerminalProjection(generation: GenerationRecord): boolean {
@@ -375,6 +464,431 @@ export class DurableGenerationRecoveryWorker {
     });
   }
 
+  /**
+   * Summarize sibling attempts belonging to the same multi-variation generation:
+   * - `hasPending`: another attempt still has an active/unsettled provider job
+   *   OR is an unbound pre-allocated attempt (`submitting`/`accepted`, no remote ID)
+   * - `hasUnknownSubmission`: another attempt lost its submission reply
+   *   (`submission_unknown`)
+   * - `hasUnresolved`: another attempt stopped in `provider_status: "unresolved"`
+   *   (e.g. account mismatch or 24h deadline)
+   * - `hasSucceeded` / `hasFailed` / `hasCancelled` + `diagnosticError`: settled
+   *   sibling outcomes so aggregate generation projection is symmetric and
+   *   order-independent (F100).
+   */
+  private async inspectSiblingAttempts(
+    attempt: RecoveryAttempt
+  ): Promise<SiblingAttemptSummary> {
+    const listAttempts = (
+      this.store as GenerationStore & {
+        listGenerationAttempts?: (args: {
+          userId: string;
+          generationId: string;
+        }) => Promise<GenerationAttemptRecord[]>;
+      }
+    ).listGenerationAttempts;
+    if (typeof listAttempts !== "function") {
+      return {
+        hasPending: false,
+        hasUnknownSubmission: false,
+        hasUnresolved: false,
+        hasSucceeded: false,
+        hasFailed: false,
+        hasCancelled: false,
+        failedErrors: [],
+        unresolvedErrors: [],
+        cancelledErrors: []
+      };
+    }
+    const siblings = await listAttempts({
+      userId: attempt.user_id,
+      generationId: attempt.generation_id
+    });
+    let hasPending = false;
+    let hasUnknownSubmission = false;
+    let hasUnresolved = false;
+    let hasSucceeded = false;
+    let hasFailed = false;
+    let hasCancelled = false;
+    const failedErrors: AttemptDiagnostic[] = [];
+    const unresolvedErrors: AttemptDiagnostic[] = [];
+    const cancelledErrors: AttemptDiagnostic[] = [];
+    for (const row of siblings) {
+      if (row.id === attempt.id) continue;
+      const diag = row.last_error
+        ? {
+            attemptNumber: row.attempt_number,
+            id: row.id,
+            error: row.last_error
+          }
+        : null;
+      if (row.submission_status === "submission_unknown") {
+        hasUnknownSubmission = true;
+        if (diag) unresolvedErrors.push(diag);
+      }
+      if (row.provider_status === "unresolved") {
+        hasUnresolved = true;
+        if (diag && row.submission_status !== "submission_unknown") {
+          unresolvedErrors.push(diag);
+        }
+      } else if (row.provider_status === "succeeded") {
+        hasSucceeded = true;
+      } else if (row.provider_status === "failed") {
+        hasFailed = true;
+        if (diag) failedErrors.push(diag);
+      } else if (row.provider_status === "cancelled") {
+        hasCancelled = true;
+        if (diag) cancelledErrors.push(diag);
+      }
+      if (
+        !row.provider_request_id &&
+        !TERMINAL_ATTEMPT_PROVIDER_STATUSES.has(row.provider_status) &&
+        (row.submission_status === "submitting" ||
+          row.submission_status === "accepted")
+      ) {
+        hasPending = true;
+      }
+      if (
+        Boolean(row.provider_request_id) &&
+        (!TERMINAL_ATTEMPT_PROVIDER_STATUSES.has(row.provider_status) ||
+          row.next_check_at !== null)
+      ) {
+        hasPending = true;
+      }
+    }
+    return {
+      hasPending,
+      hasUnknownSubmission,
+      hasUnresolved,
+      hasSucceeded,
+      hasFailed,
+      hasCancelled,
+      failedErrors,
+      unresolvedErrors,
+      cancelledErrors
+    };
+  }
+
+  /**
+   * Derive a deterministic, order-independent generation projection from the
+   * current attempt outcome, all persisted sibling outcomes, and the freshly
+   * claimed post-lease generation row (F89, F92, F96, F97, F100).
+   */
+  private buildAggregateGenerationUpdate(
+    generationLease: GenerationRecord,
+    attempt: RecoveryAttempt,
+    current: CurrentAttemptProjectionInput,
+    siblings: SiblingAttemptSummary,
+    mergedAssetIds: readonly string[],
+    attachments: "pending" | "complete" | "skipped" | null,
+    completedAtIso: string,
+    nextCheckAt: string | null,
+    stagedNextCheckAt: string
+  ): {
+    update: Parameters<GenerationStore["transitionGeneration"]>[0]["set"];
+    returnOutcome: "completed" | "failed" | "skipped";
+  } {
+    const anySucceeded = current.kind === "succeeded" || siblings.hasSucceeded;
+    const anyFailed = current.kind === "failed" || siblings.hasFailed;
+    const anyCancelled = current.kind === "cancelled" || siblings.hasCancelled;
+    const anyUnknown = siblings.hasUnknownSubmission;
+    const anyUnresolved = siblings.hasUnresolved;
+    const anyAssets = mergedAssetIds.length > 0;
+    const partialMixed = anySucceeded && (anyFailed || anyCancelled);
+    const needsAttention = anyUnknown || anyUnresolved || partialMixed;
+    const currentDiag: AttemptDiagnostic | null = current.error
+      ? {
+          attemptNumber: attempt.attempt_number,
+          id: attempt.id,
+          error: current.error
+        }
+      : null;
+    // Select same-precedence diagnostics deterministically across ALL attempts
+    // sorted by (attempt_number asc, id asc) so worker completion order never
+    // alters the persisted generation error (F102, F105).
+    const diagnosticError =
+      pickStableAttemptError(
+        siblings.failedErrors,
+        current.kind === "failed" ? currentDiag : null
+      ) ??
+      pickStableAttemptError(siblings.unresolvedErrors, null) ??
+      pickStableAttemptError(
+        siblings.cancelledErrors,
+        current.kind === "cancelled" ? currentDiag : null
+      ) ??
+      current.error ??
+      generationLease.error ??
+      null;
+    const resolvedAttachmentStatus: "attached" | "pending" =
+      attachments === "complete"
+        ? "attached"
+        : attachments === "pending"
+          ? "pending"
+          : generationLease.attachment_status === "attached"
+            ? "attached"
+            : "pending";
+
+    if (siblings.hasPending) {
+      const update: Parameters<
+        GenerationStore["transitionGeneration"]
+      >[0]["set"] = {
+        status:
+          anyUnknown || anyUnresolved ? "needs_attention" : "recovering",
+        provider_status: "running",
+        output_status: anyAssets
+          ? "saving"
+          : current.hasUnavailable
+            ? "unavailable"
+            : current.hasRetrying
+              ? "retrying"
+              : "saving",
+        error:
+          anyUnknown || anyUnresolved || anyFailed || anyCancelled
+            ? diagnosticError
+            : null,
+        asset_ids: [...mergedAssetIds],
+        next_check_at: stagedNextCheckAt,
+        completed_at: null
+      };
+      if (anyUnknown) {
+        update.submission_status = "submission_unknown";
+      }
+      if (current.kind === "succeeded" && attempt.provider_request_id) {
+        update.provider_request_id = attempt.provider_request_id;
+      }
+      if (
+        attachments !== null ||
+        generationLease.attachment_status === "attached"
+      ) {
+        update.attachment_status = resolvedAttachmentStatus;
+      }
+      return {
+        update,
+        returnOutcome: "skipped"
+      };
+    }
+
+    if (needsAttention) {
+      const outputStatus = anyAssets
+        ? "ready"
+        : current.allReady
+          ? "ready"
+          : current.hasRetrying
+            ? "retrying"
+            : "unavailable";
+      const update: Parameters<
+        GenerationStore["transitionGeneration"]
+      >[0]["set"] = {
+        status: "needs_attention",
+        provider_status: anySucceeded
+          ? "succeeded"
+          : anyFailed
+            ? "failed"
+            : anyCancelled
+              ? "cancelled"
+              : "unresolved",
+        output_status: outputStatus,
+        attachment_status: resolvedAttachmentStatus,
+        error: diagnosticError,
+        asset_ids: [...mergedAssetIds],
+        next_check_at: nextCheckAt,
+        completed_at:
+          anyUnknown || anyUnresolved || !partialMixed
+            ? null
+            : completedAtIso
+      };
+      if (anyUnknown) {
+        update.submission_status = "submission_unknown";
+      } else if (current.kind === "succeeded") {
+        update.submission_status = "submitted";
+      }
+      if (current.kind === "succeeded" && attempt.provider_request_id) {
+        update.provider_request_id = attempt.provider_request_id;
+      }
+      return {
+        update,
+        returnOutcome:
+          current.kind === "failed" && !anySucceeded ? "failed" : "skipped"
+      };
+    }
+
+    if (current.kind === "failed" || current.kind === "cancelled") {
+      // Unsuccessful mixed siblings (`failed` + `cancelled`) settle
+      // deterministically to `failed` regardless of completion order (F102).
+      const aggregateKind: "failed" | "cancelled" = anyFailed
+        ? "failed"
+        : "cancelled";
+      return {
+        update: {
+          status: aggregateKind,
+          provider_status: aggregateKind,
+          output_status: "unavailable",
+          error: diagnosticError,
+          completed_at: completedAtIso
+        },
+        returnOutcome: aggregateKind === "cancelled" ? "skipped" : "failed"
+      };
+    }
+
+    const generationComplete = current.allReady;
+    const update: Parameters<
+      GenerationStore["transitionGeneration"]
+    >[0]["set"] = {
+      status: generationComplete ? "completed" : "recovering",
+      submission_status: "submitted",
+      provider_status: "succeeded",
+      output_status: generationComplete
+        ? "ready"
+        : current.hasUnavailable
+          ? "unavailable"
+          : current.hasRetrying
+            ? "retrying"
+            : "saving",
+      attachment_status: resolvedAttachmentStatus,
+      error: null,
+      asset_ids: [...mergedAssetIds],
+      next_check_at: nextCheckAt,
+      completed_at: generationComplete ? completedAtIso : null
+    };
+    if (attempt.provider_request_id) {
+      update.provider_request_id = attempt.provider_request_id;
+    }
+    return {
+      update,
+      returnOutcome: generationComplete
+        ? "completed"
+        : current.hasUnavailable && !current.hasRetrying
+          ? "failed"
+          : "skipped"
+    };
+  }
+
+  /**
+   * Persist an account-mismatch outcome on both generation and attempt.
+   * When another worker currently holds the generation lease, keep the attempt
+   * scheduled so a later pass commits `needs_attention` instead of stranding
+   * the generation in `recovering` with no due attempt (F97).
+   */
+  private async handleAccountMismatch(
+    attempt: RecoveryAttempt,
+    generation: GenerationRecord,
+    message: string,
+    nowIso: string,
+    expiresAt: string,
+    existingGenerationLease?: GenerationRecord
+  ): Promise<"skipped"> {
+    const generationLease =
+      existingGenerationLease ??
+      (await this.claimGeneration(generation, nowIso, expiresAt));
+    if (generationLease) {
+      const siblings = await this.inspectSiblingAttempts(attempt);
+      const pendingNextCheck = siblings.hasPending
+        ? new Date(this.now().getTime() + this.leaseMs).toISOString()
+        : null;
+      const projected = await this.transitionGeneration(
+        generationLease,
+        generationLease.lease_version,
+        {
+          status: "needs_attention",
+          error: message,
+          next_check_at: pendingNextCheck
+        }
+      );
+      if (projected) {
+        await this.transitionAttempt(attempt, attempt.lease_version, {
+          provider_status: "unresolved",
+          last_error: message,
+          next_check_at: null
+        });
+        if (siblings.hasPending) {
+          await this.store.renewGenerationLease({
+            userId: generationLease.user_id,
+            id: generationLease.id,
+            workerId: this.workerId,
+            leaseVersion: generationLease.lease_version,
+            expiresAt: nowIso
+          });
+        }
+        return "skipped";
+      }
+    }
+    // Generation lease was held by a racing worker: keep this attempt due so
+    // the next pass commits `needs_attention` once the lease is free.
+    await this.transitionAttempt(attempt, attempt.lease_version, {
+      last_error: message,
+      next_check_at: new Date(
+        this.now().getTime() + Math.min(this.leaseMs, 15_000)
+      ).toISOString()
+    });
+    return "skipped";
+  }
+
+  /**
+   * Persist an authoritative provider terminal failure (`failed`/`cancelled`)
+   * discovered during output finalization / expired-URL refresh while already
+   * holding both leases (F95, F100).
+   */
+  private async finalizeTerminalFailureWithLeases(
+    attempt: RecoveryAttempt,
+    attemptLease: RecoveryAttempt,
+    generationLease: GenerationRecord,
+    queueState: "failed" | "cancelled",
+    terminalError: string,
+    nowIso: string
+  ): Promise<"completed" | "failed" | "skipped"> {
+    const siblings = await this.inspectSiblingAttempts(attempt);
+    const mergedAssetIds = mergeAssetIds(generationLease.asset_ids, []);
+    const stagedNextCheckAt = new Date(
+      this.now().getTime() + this.leaseMs
+    ).toISOString();
+    const { update, returnOutcome } = this.buildAggregateGenerationUpdate(
+      generationLease,
+      attempt,
+      {
+        kind: queueState,
+        allReady: false,
+        hasRetrying: false,
+        hasUnavailable: true,
+        error: terminalError
+      },
+      siblings,
+      mergedAssetIds,
+      null,
+      nowIso,
+      null,
+      stagedNextCheckAt
+    );
+    if (
+      !(await this.transitionGeneration(
+        generationLease,
+        generationLease.lease_version,
+        update
+      ))
+    ) {
+      return "skipped";
+    }
+    if (
+      !(await this.transitionAttempt(attempt, attemptLease.lease_version, {
+        submission_status: "submitted",
+        provider_status: queueState,
+        last_error: terminalError,
+        next_check_at: null
+      }))
+    ) {
+      return "skipped";
+    }
+    if (siblings.hasPending) {
+      await this.store.renewGenerationLease({
+        userId: generationLease.user_id,
+        id: generationLease.id,
+        workerId: this.workerId,
+        leaseVersion: generationLease.lease_version,
+        expiresAt: nowIso
+      });
+    }
+    return returnOutcome;
+  }
+
   private async runPass(): Promise<DurableRecoveryRunResult> {
     const result = {
       deliveries: 0,
@@ -486,10 +1000,9 @@ export class DurableGenerationRecoveryWorker {
       try {
         const queue = await this.provider.queueFor(attempt);
         const binding = await queue.bind({
-          provider: "fal_ai",
+          provider: attempt.provider,
           endpoint: attempt.endpoint ?? "",
-          providerRequestId: attempt.provider_request_id,
-          requestId: attempt.provider_request_id
+          providerRequestId: attempt.provider_request_id
         });
         const observation = await queue.wait(binding, {
           signal: AbortSignal.timeout(5_000),
@@ -574,10 +1087,9 @@ export class DurableGenerationRecoveryWorker {
         if (!generation) return "skipped";
         const queue = await this.provider.queueFor(attempt);
         const binding = await queue.bind({
-          provider: "fal_ai",
+          provider: attempt.provider,
           endpoint: attempt.endpoint ?? "",
-          providerRequestId: delivery.provider_request_id,
-          requestId: delivery.provider_request_id
+          providerRequestId: delivery.provider_request_id
         });
         const verified = await queue.wait(binding, {
           signal: AbortSignal.timeout(5_000),
@@ -636,10 +1148,9 @@ export class DurableGenerationRecoveryWorker {
         if (!providerRequestId) return "skipped";
         const queue = await this.provider.queueFor(attempt);
         const binding = await queue.bind({
-          provider: "fal_ai",
+          provider: attempt.provider,
           endpoint: attempt.endpoint ?? "",
-          providerRequestId,
-          requestId: providerRequestId
+          providerRequestId
         });
         observation = await queue.wait(binding, {
           signal: AbortSignal.timeout(5_000),
@@ -679,6 +1190,22 @@ export class DurableGenerationRecoveryWorker {
     );
     if (!generation) return "skipped";
     if (isTerminalProjection(generation)) {
+      if (
+        !claimed.provider_request_id &&
+        (claimed.submission_status === "submitting" ||
+          claimed.submission_status === "accepted" ||
+          claimed.submission_status === "submission_unknown")
+      ) {
+        await this.transitionAttempt(claimed, claimed.lease_version, {
+          submission_status: "submission_unknown",
+          provider_status: "unresolved",
+          last_error:
+            claimed.last_error ??
+            "Attempt had no provider request ID when generation settled",
+          next_check_at: null
+        });
+        return "skipped";
+      }
       const storedOutputs = await this.outputs(claimed);
       const attachments = await this.retryPendingAttachments(
         claimed,
@@ -780,10 +1307,12 @@ export class DurableGenerationRecoveryWorker {
         const queue = await this.provider.queueFor(claimed);
         if (claimed.endpoint) {
           const binding = await queue.bind({
-            provider: "fal_ai",
+            provider: claimed.provider,
             endpoint: claimed.endpoint,
             providerRequestId: claimed.provider_request_id,
-            requestId: claimed.provider_request_id
+            ...(claimed.provider_execution_id && {
+              statusLocator: claimed.provider_execution_id
+            })
           });
           await queue.cancel(binding);
         }
@@ -798,10 +1327,12 @@ export class DurableGenerationRecoveryWorker {
     try {
       const queue = await this.provider.queueFor(claimed);
       const binding = await queue.bind({
-        provider: "fal_ai",
+        provider: claimed.provider,
         endpoint: claimed.endpoint ?? "",
         providerRequestId: claimed.provider_request_id,
-        requestId: claimed.provider_request_id
+        ...(claimed.provider_execution_id && {
+          statusLocator: claimed.provider_execution_id
+        })
       });
       const observation = await queue.wait(binding, {
         signal: AbortSignal.timeout(5_000),
@@ -819,9 +1350,28 @@ export class DurableGenerationRecoveryWorker {
       );
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
+      if (isAccountMismatchError(error)) {
+        return this.handleAccountMismatch(
+          claimed,
+          generation,
+          message,
+          nowIso,
+          expiresAt
+        );
+      }
+      // Provider queue adapters (FAL, MCP) throw ProviderQueueTerminalError
+      // when polling observes an authoritative terminal failure or cancellation.
+      if (isProviderQueueTerminalError(error)) {
+        return this.finalizeAttempt(
+          claimed,
+          { state: error.state, error: message },
+          nowIso,
+          expiresAt,
+          true
+        );
+      }
       // fal answers 400 or 422 for a request it rejected, such as input its
-      // content checker flagged. Every later read answers the same, so the
-      // generation has failed rather than become unreadable.
+      // content checker flagged.
       if (isProviderRejection(error)) {
         return this.finalizeAttempt(
           claimed,
@@ -985,7 +1535,7 @@ export class DurableGenerationRecoveryWorker {
     try {
       return await this.finalizeAttemptWithLeases(
         attempt,
-        generation,
+        generationLease,
         observation,
         status,
         error,
@@ -1064,6 +1614,15 @@ export class DurableGenerationRecoveryWorker {
         fence: this.fenceOf(attempt)
       });
     } catch (error) {
+      // Authoritative provider terminal errors and account-mismatch errors
+      // surfaced during expired-URL re-polling must terminate cleanly instead
+      // of retrying as transient storage failures (F95).
+      if (
+        isAccountMismatchError(error) ||
+        isProviderQueueTerminalError(error)
+      ) {
+        throw error;
+      }
       const message = error instanceof Error ? error.message : String(error);
       const retrying = await this.saveOutput(attempt, output.id, {
         status: "retrying",
@@ -1149,14 +1708,60 @@ export class DurableGenerationRecoveryWorker {
           continue;
         }
         if (heartbeat.lost()) return "skipped";
-        const saved = await this.saveOneOutput(
-          generation,
-          attempt,
-          output,
-          output.raw_result,
-          this.storedDescriptor(generation, attempt, output, output.raw_result),
-          heartbeat
-        );
+        let saved: {
+          state: GenerationOutputState;
+          row: GenerationOutputRecord | null;
+        } | null;
+        try {
+          saved = await this.saveOneOutput(
+            generationLease,
+            attempt,
+            output,
+            output.raw_result,
+            this.storedDescriptor(
+              generationLease,
+              attempt,
+              output,
+              output.raw_result
+            ),
+            heartbeat
+          );
+        } catch (error) {
+          const message = error instanceof Error ? error.message : String(error);
+          if (isAccountMismatchError(error)) {
+            await this.saveOutput(attempt, output.id, {
+              status: "retrying",
+              error: message,
+              provider_ref: output.provider_ref,
+              raw_result: output.raw_result
+            });
+            return this.handleAccountMismatch(
+              attempt,
+              generationLease,
+              message,
+              nowIso,
+              expiresAt,
+              generationLease
+            );
+          }
+          if (isProviderQueueTerminalError(error)) {
+            await this.saveOutput(attempt, output.id, {
+              status: "unavailable",
+              error: message,
+              provider_ref: output.provider_ref,
+              raw_result: output.raw_result
+            });
+            return this.finalizeTerminalFailureWithLeases(
+              attempt,
+              attempt,
+              generationLease,
+              error.state,
+              message,
+              nowIso
+            );
+          }
+          throw error;
+        }
         if (!saved) return "skipped";
         states.set(output.id, saved.state);
       }
@@ -1172,7 +1777,7 @@ export class DurableGenerationRecoveryWorker {
       const refreshedOutputs = await this.outputs(attempt);
       const attachments = await this.retryPendingAttachments(
         attempt,
-        generation,
+        generationLease,
         refreshedOutputs
       );
       if (attachments === "skipped") return "skipped";
@@ -1193,28 +1798,35 @@ export class DurableGenerationRecoveryWorker {
       )
         return "skipped";
       if (heartbeat.lost()) return "skipped";
+      const siblings = await this.inspectSiblingAttempts(attempt);
+      const mergedAssetIds = mergeAssetIds(
+        generationLease.asset_ids,
+        [...states.values()]
+          .map((state) => state.asset_id)
+          .filter((id): id is string => typeof id === "string")
+      );
+      const { update, returnOutcome } = this.buildAggregateGenerationUpdate(
+        generationLease,
+        attempt,
+        {
+          kind: "succeeded",
+          allReady,
+          hasRetrying,
+          hasUnavailable,
+          error: null
+        },
+        siblings,
+        mergedAssetIds,
+        attachments,
+        this.now().toISOString(),
+        nextCheckAt,
+        stagedNextCheckAt
+      );
       if (
         !(await this.transitionGeneration(
-          generation,
+          generationLease,
           generationLease.lease_version,
-          {
-            status: allReady ? "completed" : "recovering",
-            provider_status: "succeeded",
-            output_status: allReady
-              ? "ready"
-              : hasUnavailable
-                ? "unavailable"
-                : hasRetrying
-                  ? "retrying"
-                  : "saving",
-            attachment_status:
-              attachments === "complete" ? "attached" : "pending",
-            asset_ids: [...states.values()]
-              .map((state) => state.asset_id)
-              .filter((id): id is string => typeof id === "string"),
-            next_check_at: nextCheckAt,
-            completed_at: allReady ? this.now().toISOString() : null
-          }
+          update
         ))
       )
         return "skipped";
@@ -1227,11 +1839,16 @@ export class DurableGenerationRecoveryWorker {
           return "skipped";
         }
       }
-      return allReady
-        ? "completed"
-        : hasUnavailable && !hasRetrying
-          ? "failed"
-          : "skipped";
+      if (siblings.hasPending) {
+        await this.store.renewGenerationLease({
+          userId: generationLease.user_id,
+          id: generationLease.id,
+          workerId: this.workerId,
+          leaseVersion: generationLease.lease_version,
+          expiresAt: nowIso
+        });
+      }
+      return returnOutcome;
     } finally {
       heartbeat.stop();
     }
@@ -1287,30 +1904,43 @@ export class DurableGenerationRecoveryWorker {
       expiresAt
     );
     if (!generationLease) return "skipped";
+    const siblings = await this.inspectSiblingAttempts(attempt);
     const nextCheckAt =
       attachments === "pending"
         ? new Date(this.now().getTime() + this.leaseMs).toISOString()
         : null;
+    const stagedNextCheckAt =
+      nextCheckAt ??
+      new Date(this.now().getTime() + this.leaseMs).toISOString();
+    const mergedAssetIds = mergeAssetIds(
+      generationLease.asset_ids,
+      settledOutputs
+        .filter((output) => output.status === "ready")
+        .map((output) => output.asset_id)
+        .filter((id): id is string => typeof id === "string")
+    );
+    const { update, returnOutcome } = this.buildAggregateGenerationUpdate(
+      generationLease,
+      attempt,
+      {
+        kind: "succeeded",
+        allReady,
+        hasRetrying: false,
+        hasUnavailable: !allReady,
+        error: null
+      },
+      siblings,
+      mergedAssetIds,
+      attachments,
+      this.now().toISOString(),
+      nextCheckAt,
+      stagedNextCheckAt
+    );
     if (
       !(await this.transitionGeneration(
-        generation,
+        generationLease,
         generationLease.lease_version,
-        {
-          status: allReady ? "completed" : "recovering",
-          submission_status: "submitted",
-          provider_status: "succeeded",
-          provider_request_id: attempt.provider_request_id,
-          output_status: allReady ? "ready" : "unavailable",
-          attachment_status:
-            attachments === "complete" ? "attached" : "pending",
-          error: null,
-          asset_ids: settledOutputs
-            .filter((output) => output.status === "ready")
-            .map((output) => output.asset_id)
-            .filter((id): id is string => typeof id === "string"),
-          next_check_at: nextCheckAt,
-          completed_at: allReady ? this.now().toISOString() : null
-        }
+        update
       ))
     )
       return "skipped";
@@ -1323,7 +1953,16 @@ export class DurableGenerationRecoveryWorker {
       }))
     )
       return "skipped";
-    return allReady ? "completed" : "failed";
+    if (siblings.hasPending) {
+      await this.store.renewGenerationLease({
+        userId: generationLease.user_id,
+        id: generationLease.id,
+        workerId: this.workerId,
+        leaseVersion: generationLease.lease_version,
+        expiresAt: nowIso
+      });
+    }
+    return returnOutcome;
   }
 
   private startLeaseRenewal(
@@ -1404,32 +2043,15 @@ export class DurableGenerationRecoveryWorker {
             ? "provider returned an error"
             : null);
     if (terminalFailure && terminalError) {
-      if (
-        !(await this.transitionGeneration(
-          generation,
-          generationLease.lease_version,
-          {
-            status: queueState === "cancelled" ? "cancelled" : "failed",
-            provider_status:
-              queueState === "cancelled" ? "cancelled" : "failed",
-            output_status: "unavailable",
-            error: terminalError,
-            completed_at: nowIso
-          }
-        ))
-      )
-        return "skipped";
       if (heartbeat.lost()) return "skipped";
-      if (
-        !(await this.transitionAttempt(attempt, attemptLease.lease_version, {
-          submission_status: "submitted",
-          provider_status: queueState === "cancelled" ? "cancelled" : "failed",
-          last_error: terminalError,
-          next_check_at: null
-        }))
-      )
-        return "skipped";
-      return queueState === "cancelled" ? "skipped" : "failed";
+      return this.finalizeTerminalFailureWithLeases(
+        attempt,
+        attemptLease,
+        generationLease,
+        queueState === "cancelled" ? "cancelled" : "failed",
+        terminalError,
+        nowIso
+      );
     }
     if (queueState === "queued" || queueState === "running") {
       await this.transitionAttempt(attempt, attemptLease.lease_version, {
@@ -1503,31 +2125,72 @@ export class DurableGenerationRecoveryWorker {
         });
         continue;
       }
-      const saved = await this.saveOneOutput(
-        generation,
-        attemptLease,
-        persisted,
-        output,
-        {
-          ...descriptor,
-          storageKey: deterministicFalStorageKey(
-            generation.id,
-            attempt.id,
-            descriptor.outputKey,
-            descriptor.outputIndex
-          ),
-          existingStorageKey: persisted.storage_key,
-          existingAssetId: persisted.asset_id
-        },
-        heartbeat
-      );
+      let saved: {
+        state: GenerationOutputState;
+        row: GenerationOutputRecord | null;
+      } | null;
+      try {
+        saved = await this.saveOneOutput(
+          generationLease,
+          attemptLease,
+          persisted,
+          output,
+          {
+            ...descriptor,
+            storageKey: deterministicFalStorageKey(
+              generation.id,
+              attempt.id,
+              descriptor.outputKey,
+              descriptor.outputIndex
+            ),
+            existingStorageKey: persisted.storage_key,
+            existingAssetId: persisted.asset_id
+          },
+          heartbeat
+        );
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (isAccountMismatchError(error)) {
+          await this.saveOutput(attemptLease, persisted.id, {
+            status: "retrying",
+            error: message,
+            provider_ref: descriptor.providerRef,
+            raw_result: descriptor.rawResult
+          });
+          return this.handleAccountMismatch(
+            attemptLease,
+            generationLease,
+            message,
+            nowIso,
+            nowIso,
+            generationLease
+          );
+        }
+        if (isProviderQueueTerminalError(error)) {
+          await this.saveOutput(attemptLease, persisted.id, {
+            status: "unavailable",
+            error: message,
+            provider_ref: descriptor.providerRef,
+            raw_result: descriptor.rawResult
+          });
+          return this.finalizeTerminalFailureWithLeases(
+            attempt,
+            attemptLease,
+            generationLease,
+            error.state,
+            message,
+            nowIso
+          );
+        }
+        throw error;
+      }
       if (!saved) return "skipped";
       if (saved.row) recordedOutputs.push(saved.row);
       outputStates.push(saved.state);
     }
     const attachments = await this.retryPendingAttachments(
       attemptLease,
-      generation,
+      generationLease,
       recordedOutputs
     );
     if (attachments === "skipped") return "skipped";
@@ -1559,31 +2222,34 @@ export class DurableGenerationRecoveryWorker {
     )
       return "skipped";
     if (heartbeat.lost()) return "skipped";
-    const projected = await this.transitionGeneration(
-      generation,
-      generationLease.lease_version,
+    const siblings = await this.inspectSiblingAttempts(attempt);
+    const mergedAssetIds = mergeAssetIds(
+      generationLease.asset_ids,
+      outputStates
+        .map((state) => state.asset_id)
+        .filter((id): id is string => typeof id === "string")
+    );
+    const { update, returnOutcome } = this.buildAggregateGenerationUpdate(
+      generationLease,
+      attempt,
       {
-        status: allReady ? "completed" : "recovering",
-        provider_status: "succeeded",
-        provider_request_id: attempt.provider_request_id,
-        output_status: allReady
-          ? "ready"
-          : hasUnavailableOutput
-            ? "unavailable"
-            : hasRetryingOutput
-              ? "retrying"
-              : "saving",
-        // Intent creation is not a destination mutation. Keep it pending
-        // until a destination-specific adapter commits the attachment.
-        attachment_status:
-          attachments === "complete" ? "attached" : "pending",
-        error: null,
-        asset_ids: outputStates
-          .map((state) => state.asset_id)
-          .filter((id): id is string => typeof id === "string"),
-        next_check_at: nextCheckAt,
-        completed_at: allReady ? nowIso : null
-      }
+        kind: "succeeded",
+        allReady,
+        hasRetrying: hasRetryingOutput,
+        hasUnavailable: hasUnavailableOutput,
+        error: null
+      },
+      siblings,
+      mergedAssetIds,
+      attachments,
+      nowIso,
+      nextCheckAt,
+      stagedNextCheckAt
+    );
+    const projected = await this.transitionGeneration(
+      generationLease,
+      generationLease.lease_version,
+      update
     );
     if (!projected) {
       const current = await this.findGeneration(
@@ -1610,7 +2276,16 @@ export class DurableGenerationRecoveryWorker {
       )
         return "skipped";
     }
-    return allReady ? "completed" : hasUnavailableOutput ? "failed" : "skipped";
+    if (siblings.hasPending) {
+      await this.store.renewGenerationLease({
+        userId: generationLease.user_id,
+        id: generationLease.id,
+        workerId: this.workerId,
+        leaseVersion: generationLease.lease_version,
+        expiresAt: nowIso
+      });
+    }
+    return returnOutcome;
   }
 
   /** Record on the generation that its destination work is done. A generation

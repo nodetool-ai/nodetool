@@ -446,7 +446,14 @@ export function createProgram(options: CliOptions = {}): Command {
     catch { return new Set(); }
   }
   async function currentProviderStates(): Promise<ProviderState[]> {
-    return providerStates({ env, storedKeys: await storedKeyNames(), installedPacks: await installedPackIds() });
+    const oauth = readOnlyOAuthProviders();
+    return providerStates({
+      env,
+      storedKeys: await storedKeyNames(),
+      oauthProviders: oauth.active,
+      expiredOAuthProviders: oauth.expired,
+      installedPacks: await installedPackIds()
+    });
   }
   const credentialStatus = (state: ProviderState): string => {
     if (state.source === "claude CLI") return "found";
@@ -462,6 +469,12 @@ export function createProgram(options: CliOptions = {}): Command {
   const sqliteSecretRowSchema = z.object({
     key: z.string(),
     encrypted_value: z.string()
+  });
+  const sqliteOAuthRowSchema = z.object({
+    provider: z.string(),
+    encrypted_access_token: z.string(),
+    encrypted_refresh_token: z.string().nullable().optional(),
+    expires_at: z.string().nullable().optional()
   });
   const incompatibleProtocolSchema = z.object({
     protocol: z.number().int().optional()
@@ -814,6 +827,96 @@ export function createProgram(options: CliOptions = {}): Command {
       return new Set<string>();
     }
   }
+  interface ReadOnlyOAuthStatus {
+    readonly active: ReadonlySet<string>;
+    readonly expired: ReadonlySet<string>;
+  }
+  /** Read owner-scoped OAuth provider ids strictly read-only from SQLite without loading the full runtime. */
+  function readOnlyOAuthProviders(): ReadOnlyOAuthStatus {
+    const empty: ReadOnlyOAuthStatus = { active: new Set<string>(), expired: new Set<string>() };
+    let dbPath: string;
+    try {
+      dbPath = localSecretStorePath(env);
+    } catch {
+      return empty;
+    }
+    if (!dbPath || dbPath === ":memory:" || !existsSync(dbPath)) {
+      return empty;
+    }
+    try {
+      const db = new DatabaseSync(dbPath, { readOnly: true });
+      try {
+        const table = db
+          .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'nodetool_oauth_credentials'")
+          .get();
+        if (!table) {
+          return empty;
+        }
+        const userId = owner();
+        const masterKey = env.SECRETS_MASTER_KEY;
+        const rows = db
+          .prepare("SELECT provider, encrypted_access_token, encrypted_refresh_token, expires_at FROM nodetool_oauth_credentials WHERE user_id = ?")
+          .all(userId);
+        const now = Date.now();
+        const active = new Set<string>();
+        const expired = new Set<string>();
+        for (const row of rows) {
+          const parsed = sqliteOAuthRowSchema.safeParse(row);
+          if (!parsed.success) {
+            continue;
+          }
+          const {
+            provider,
+            encrypted_access_token,
+            encrypted_refresh_token,
+            expires_at
+          } = parsed.data;
+          if (!encrypted_access_token) {
+            continue;
+          }
+          const hasRefresh =
+            encrypted_refresh_token !== null &&
+            encrypted_refresh_token !== undefined &&
+            encrypted_refresh_token.length > 0;
+          const expiryMs = expires_at ? Date.parse(expires_at) : Number.NaN;
+          const isExpired = Number.isFinite(expiryMs) && expiryMs <= now;
+          if (isExpired && !hasRefresh) {
+            expired.add(provider);
+            continue;
+          }
+          if (masterKey) {
+            try {
+              const token = isExpired && encrypted_refresh_token
+                ? decrypt(masterKey, userId, encrypted_refresh_token)
+                : decrypt(masterKey, userId, encrypted_access_token);
+              if (token) {
+                active.add(provider);
+              } else {
+                // An empty decrypted token (expired or unexpired) cannot authenticate
+                // and must block silent env fallback consistently with runtime F58.
+                expired.add(provider);
+              }
+            } catch {
+              // Stored under another master key (expired or unexpired): cannot
+              // decrypt to authenticate or refresh, so block env fallback
+              // consistently with runtime F58.
+              expired.add(provider);
+            }
+          } else {
+            active.add(provider);
+          }
+        }
+        for (const provider of active) {
+          expired.delete(provider);
+        }
+        return { active, expired };
+      } finally {
+        db.close();
+      }
+    } catch {
+      return empty;
+    }
+  }
   program.command("info").description("Display system and environment information").option("--json", "Output as JSON").action(async (flags: { json?: boolean }) => {
     const overrides = options.nativeDiagnostics;
     const hasCustomResolution =
@@ -872,8 +975,17 @@ export function createProgram(options: CliOptions = {}): Command {
     const storedKeys = isSimulatedTarget
       ? new Set<string>()
       : readOnlyStoredKeyNames(useDaemonSecrets, daemonSecretNames);
+    const oauth = isSimulatedTarget
+      ? { active: new Set<string>(), expired: new Set<string>() }
+      : readOnlyOAuthProviders();
     const packIds = new Set(packSnapshot?.packs.map(pack => pack.id) ?? []);
-    const states = providerStates({ env, storedKeys, installedPacks: packIds });
+    const states = providerStates({
+      env,
+      storedKeys,
+      oauthProviders: oauth.active,
+      expiredOAuthProviders: oauth.expired,
+      installedPacks: packIds
+    });
     const names = ["ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GEMINI_API_KEY", "MISTRAL_API_KEY", "GROQ_API_KEY", "OLLAMA_API_URL", "SERPAPI_API_KEY", "HF_TOKEN"];
     const secretsStore = redactedLocalSecretStoreLabel();
     const data = { version, node_version: process.version, platform: process.platform, arch: process.arch, secrets_store: secretsStore,

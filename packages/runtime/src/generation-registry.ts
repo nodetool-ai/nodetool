@@ -84,6 +84,10 @@ class GenerationRegistry {
     this.running.set(id, { ...entry, waiters: [] });
   }
 
+  unregister(id: string): void {
+    this.running.delete(id);
+  }
+
   settle(id: string, outcome: GenerationOutcome): void {
     const entry = this.running.get(id);
     this.running.delete(id);

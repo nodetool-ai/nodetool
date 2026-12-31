@@ -1,7 +1,13 @@
 import React, { useCallback, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useBreakpointDown } from "@nodetool-ai/ui";
+import {
+  MCP_OAUTH_PRESETS,
+  PROVIDER_IDS,
+  isCloudProvider
+} from "@nodetool-ai/protocol";
 import { isProduction } from "../../../lib/env";
+import { isCloudProfile } from "../../../lib/runtimeConfig";
 import {
   Tooltip,
   Caption,
@@ -18,7 +24,10 @@ import {
   SPACING
 } from "../../ui_primitives";
 import { openProviderOnboarding } from "../../../stores/ProviderOnboardingStore";
-import { getProviderDisplayName } from "../../../utils/providerDisplay";
+import {
+  accountBilledServiceName,
+  getProviderDisplayName
+} from "../../../utils/providerDisplay";
 import { capabilityForModelType, useModelProviderSetup } from "../../../hooks/useModelProviderSetup";
 import type { OnboardingCapability } from "../../../stores/ProviderOnboardingStore";
 import { AddOutlinedIcon as AddIcon, VpnKeyIcon as KeyIcon, WarningAmberIcon, RefreshIcon, CloseOutlinedIcon as CloseIcon, StarBorderIcon as StarIcon, HistoryIcon } from "@nodetool-ai/ui/icons";
@@ -64,6 +73,9 @@ import {
   useLocalProviderInstalls,
   type LocalProviderInstallInfo
 } from "../../../hooks/useLocalProviderInstalls";
+import { useExternalMcpConnections } from "../../../hooks/useExternalMcpConnections";
+import { useOAuthConnection } from "../../../hooks/useOAuthConnection";
+import { OAuthManualCompletionDialog } from "../../oauth/OAuthManualCompletionDialog";
 import {
   firstAvailableIndex,
   nextAvailableIndex
@@ -131,6 +143,16 @@ const EMPTY_MODELS: never[] = [];
 
 const POPOVER_WIDTH = 640;
 const POPOVER_HEIGHT = 560;
+
+const ACCOUNT_PROVIDER_CAPABILITIES: Readonly<
+  Record<string, readonly OnboardingCapability[]>
+> = {
+  [PROVIDER_IDS.KLING_MCP]: ["text_to_image", "text_to_video"],
+  [PROVIDER_IDS.ELEVENLABS_MCP]: ["text_to_speech", "audio_to_audio"],
+  [PROVIDER_IDS.KREA_ACCOUNT]: ["text_to_image", "text_to_video"],
+  [PROVIDER_IDS.RUNWAY]: ["text_to_image", "text_to_video"],
+  [PROVIDER_IDS.PIKA]: ["text_to_video"]
+};
 
 const modelKey = (model: ModelSelectorModel): string =>
   `${model.provider ?? ""}:${model.id ?? ""}`;
@@ -242,6 +264,103 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
     [models]
   );
 
+  // Account-billed providers whose saved OAuth/MCP grant needs reconnection
+  // stay visible in the provider rail even when excluded from configured
+  // model lists, so the user can reconnect in place or pick another model.
+  const effectiveCapability =
+    setupCapability ?? capabilityForModelType(modelType);
+  const cloud = isCloudProfile();
+  const accountProviderMatchesPicker = useCallback(
+    (providerId: string): boolean => {
+      if (selectedModel?.provider === providerId) {
+        return true;
+      }
+      if (setupProviderIds && !setupProviderIds.includes(providerId)) {
+        return false;
+      }
+      if (!effectiveCapability) {
+        return true;
+      }
+      return (
+        ACCOUNT_PROVIDER_CAPABILITIES[providerId]?.includes(
+          effectiveCapability
+        ) ?? false
+      );
+    },
+    [effectiveCapability, selectedModel?.provider, setupProviderIds]
+  );
+
+  const relevantMcpPresets = useMemo(
+    () =>
+      MCP_OAUTH_PRESETS.filter((preset) => {
+        if (!preset.providerId || !preset.supportsGenerationProfile) {
+          return false;
+        }
+        if (cloud && !isCloudProvider(preset.providerId)) {
+          return false;
+        }
+        return accountProviderMatchesPicker(preset.providerId);
+      }),
+    [accountProviderMatchesPicker, cloud]
+  );
+
+  const mcpOAuth = useExternalMcpConnections({
+    enabled: open && relevantMcpPresets.length > 0
+  });
+  const kreaOAuth = useOAuthConnection(
+    open && accountProviderMatchesPicker(PROVIDER_IDS.KREA_ACCOUNT)
+      ? "krea"
+      : null
+  );
+  const runwayOAuth = useOAuthConnection(
+    open && !cloud && accountProviderMatchesPicker(PROVIDER_IDS.RUNWAY)
+      ? "runway"
+      : null
+  );
+  const pikaOAuth = useOAuthConnection(
+    open && !cloud && accountProviderMatchesPicker(PROVIDER_IDS.PIKA)
+      ? "pika"
+      : null
+  );
+  const sunoOAuth = useOAuthConnection(
+    open && !cloud && accountProviderMatchesPicker(PROVIDER_IDS.SUNO)
+      ? "suno"
+      : null
+  );
+
+  const attentionProviders = useMemo(() => {
+    const attention = new Set<string>();
+    for (const preset of relevantMcpPresets) {
+      if (!preset.providerId) continue;
+      if (
+        mcpOAuth.connectionByServerId.get(preset.id)?.state ===
+        "reconnect_required"
+      ) {
+        attention.add(preset.providerId);
+      }
+    }
+    if (kreaOAuth.needsReauth) {
+      attention.add(PROVIDER_IDS.KREA_ACCOUNT);
+    }
+    if (runwayOAuth.needsReauth) {
+      attention.add(PROVIDER_IDS.RUNWAY);
+    }
+    if (pikaOAuth.needsReauth) {
+      attention.add(PROVIDER_IDS.PIKA);
+    }
+    if (sunoOAuth.needsReauth) {
+      attention.add(PROVIDER_IDS.SUNO);
+    }
+    return attention;
+  }, [
+    relevantMcpPresets,
+    mcpOAuth.connectionByServerId,
+    kreaOAuth.needsReauth,
+    runwayOAuth.needsReauth,
+    pikaOAuth.needsReauth,
+    sunoOAuth.needsReauth
+  ]);
+
   const listedProviders = modelData.providers ?? providersFromModels;
   const providers = useMemo(() => {
     // A provider with no models and nothing to install offers nothing to
@@ -249,20 +368,37 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
     // is not running. The picker lists only the ones that can run now, and
     // Settings > Models & providers connects the rest (review F2: 63
     // providers listed for 2 models). The selected provider stays, so an
-    // open filter does not vanish under the cursor. While models load,
-    // every provider stays, so the list does not jump.
+    // open filter does not vanish under the cursor. Account-billed providers
+    // needing reconnection stay listed with an attention indicator (D5).
+    // While models load, every provider stays, so the list does not jump.
     const shown = listedProviders.filter(
       (provider) =>
         modelData.isLoading ||
         providersWithModels.has(provider) ||
         pendingInstalls.has(provider) ||
+        attentionProviders.has(provider) ||
         provider === selectedProvider
     );
-    const missing = [...pendingInstalls.keys()].filter(
-      (provider) => !shown.includes(provider)
-    );
-    return missing.length > 0 ? [...shown, ...missing] : shown;
-  }, [listedProviders, providersWithModels, pendingInstalls, modelData.isLoading, selectedProvider]);
+    const extra: string[] = [];
+    for (const provider of pendingInstalls.keys()) {
+      if (!shown.includes(provider)) {
+        extra.push(provider);
+      }
+    }
+    for (const provider of attentionProviders) {
+      if (!shown.includes(provider) && !extra.includes(provider)) {
+        extra.push(provider);
+      }
+    }
+    return extra.length > 0 ? [...shown, ...extra] : shown;
+  }, [
+    listedProviders,
+    providersWithModels,
+    pendingInstalls,
+    attentionProviders,
+    modelData.isLoading,
+    selectedProvider
+  ]);
 
   const providerSetKey = useMemo(
     () => [...providersWithModels].sort().join("|"),
@@ -522,9 +658,38 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
   }, [filteredModelsAdvanced, activeIndex, isRowAvailable, handleSelectModel]);
 
   // Footer "Add providers" and the empty-state button share this path. A
-  // provider with a known key name highlights that key in the dialog.
+  // provider with a known key name highlights that key in the dialog; an
+  // account-billed MCP/OAuth provider launches its sign-in flow directly.
   const handleConnectProvider = useCallback(
     (provider: string | null) => {
+      if (provider) {
+        if (provider === PROVIDER_IDS.KREA_ACCOUNT) {
+          void kreaOAuth.connect();
+          return;
+        }
+        if (provider === PROVIDER_IDS.RUNWAY) {
+          void runwayOAuth.connect();
+          return;
+        }
+        if (provider === PROVIDER_IDS.PIKA) {
+          void pikaOAuth.connect();
+          return;
+        }
+        const mcpPreset = relevantMcpPresets.find(
+          (preset) =>
+            preset.supportsGenerationProfile && preset.providerId === provider
+        );
+        if (mcpPreset) {
+          void mcpOAuth.startConnect({
+            serverId: mcpPreset.id,
+            mcpUrl: mcpPreset.mcpUrl,
+            name: mcpPreset.displayName,
+            scopes: mcpPreset.scopes,
+            providerId: mcpPreset.providerId
+          });
+          return;
+        }
+      }
       const secret = provider ? requiredSecretForProvider(provider) : null;
       onClose();
       openProviderOnboarding({
@@ -533,7 +698,17 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
         highlightSecretKey: secret ?? undefined
       });
     },
-    [onClose, setupCapability, setupStepCapabilities, modelType]
+    [
+      relevantMcpPresets,
+      mcpOAuth,
+      kreaOAuth,
+      runwayOAuth,
+      pikaOAuth,
+      onClose,
+      setupCapability,
+      setupStepCapabilities,
+      modelType
+    ]
   );
 
   const handleRefresh = useCallback(async () => {
@@ -626,7 +801,8 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
       justOpened &&
       selectedProvider !== null &&
       !providersWithModels.has(selectedProvider) &&
-      !pendingInstalls.has(selectedProvider);
+      !pendingInstalls.has(selectedProvider) &&
+      !attentionProviders.has(selectedProvider);
     if (changed || emptyFilter) {
       setSelectedProvider(null);
     }
@@ -637,6 +813,7 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
     providerSetKey,
     providersWithModels,
     pendingInstalls,
+    attentionProviders,
     selectedProvider,
     setSelectedProvider
   ]);
@@ -689,12 +866,18 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
       forceUnselect={!!customView}
       orientation={railOrientation}
       quickViews={quickViews}
+      attentionProviders={attentionProviders}
     />
   );
 
   const providerLabel = selectedProvider
     ? getProviderDisplayName(selectedProvider)
     : "";
+  const accountServiceName = selectedProvider
+    ? accountBilledServiceName(selectedProvider)
+    : null;
+  const selectedNeedsAttention =
+    selectedProvider !== null && attentionProviders.has(selectedProvider);
   const selectedInstall = selectedProvider
     ? pendingInstalls.get(selectedProvider)
     : undefined;
@@ -751,14 +934,73 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
             />
           )
         ) : showProviderEmpty ? (
-          <EmptyState
-            variant="empty"
-            size="small"
-            title={t("screen_modelMenu.providerNoModels", { provider: providerLabel })}
-            description={t("screen_modelMenu.connectProviderDescription", { provider: providerLabel })}
-            actionText={t("screen_modelMenu.connectProvider", { provider: providerLabel })}
-            onAction={() => handleConnectProvider(selectedProvider)}
-          />
+          <FlexColumn align="center" gap={SPACING.xs}>
+            <EmptyState
+              variant="empty"
+              size="small"
+              title={
+                accountServiceName && selectedNeedsAttention
+                  ? t("screen_modelMenu.reconnectAccountTitle", {
+                      service: accountServiceName,
+                      defaultValue: "Reconnect {{service}} to use this model"
+                    })
+                  : accountServiceName
+                    ? t("screen_modelMenu.connectAccountTitle", {
+                        service: accountServiceName,
+                        defaultValue: "Connect {{service}} to use this model"
+                      })
+                    : t("screen_modelMenu.providerNoModels", {
+                        provider: providerLabel
+                      })
+              }
+              description={
+                accountServiceName && selectedNeedsAttention
+                  ? t("screen_modelMenu.reconnectAccountDescription", {
+                      service: accountServiceName,
+                      defaultValue:
+                        "Your {{service}} sign-in expired. Sign in again to keep using these models, or pick another model from an available provider."
+                    })
+                  : accountServiceName
+                    ? t("screen_modelMenu.connectAccountDescription", {
+                        service: accountServiceName,
+                        defaultValue:
+                          "Sign in to your {{service}} account, or pick another model from an available provider."
+                      })
+                    : t("screen_modelMenu.connectProviderDescription", {
+                        provider: providerLabel
+                      })
+              }
+              actionText={
+                accountServiceName && selectedNeedsAttention
+                  ? t("screen_modelMenu.reconnectService", {
+                      service: accountServiceName,
+                      defaultValue: "Reconnect {{service}}"
+                    })
+                  : accountServiceName
+                    ? t("screen_modelMenu.connectService", {
+                        service: accountServiceName,
+                        defaultValue: "Connect {{service}}"
+                      })
+                    : t("screen_modelMenu.connectProvider", {
+                        provider: providerLabel
+                      })
+              }
+              onAction={() => handleConnectProvider(selectedProvider)}
+            />
+            {accountServiceName && (
+              <EditorButton
+                density="compact"
+                variant="text"
+                color="inherit"
+                size="small"
+                onClick={() => setSelectedProvider(null)}
+              >
+                {t("screen_modelMenu.pickAnotherModel", {
+                  defaultValue: "Pick another model"
+                })}
+              </EditorButton>
+            )}
+          </FlexColumn>
         ) : (
         <ModelList<TModel>
           models={filteredModelsAdvanced}
@@ -975,6 +1217,15 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
           {t("screen_modelMenu.addProviders")}
         </EditorButton>
       </FlexRow>
+      {mcpOAuth.manualPrompt && (
+        <OAuthManualCompletionDialog
+          prompt={mcpOAuth.manualPrompt}
+          label={mcpOAuth.connectingServerId ?? "Account"}
+          isSubmitting={mcpOAuth.isSubmittingManual}
+          onSubmit={mcpOAuth.submitManualCode}
+          onCancel={mcpOAuth.cancelManual}
+        />
+      )}
     </Popover>
   );
 }

@@ -1,6 +1,6 @@
 /**
  * Shared helpers for Chrome-extension-backed providers (`chatgpt`,
- * `gemini_web`, `google_flow`, `suno`) and actionable error links
+ * `gemini_web`, `google_flow`) and actionable error links
  * into Settings -> Integrations -> Browser extension.
  */
 
@@ -13,8 +13,7 @@ import { openSettingsTab } from "../components/workspace/openPageTab";
 export const CHROME_EXTENSION_PROVIDERS: ReadonlySet<string> = new Set([
   PROVIDER_IDS.CHATGPT,
   PROVIDER_IDS.GEMINI_WEB,
-  PROVIDER_IDS.GOOGLE_FLOW,
-  PROVIDER_IDS.SUNO
+  PROVIDER_IDS.GOOGLE_FLOW
 ]);
 
 /** True when `provider` runs through the NodeTool Chrome extension. */

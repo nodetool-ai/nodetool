@@ -39,7 +39,12 @@ import "./builtin-registry.js";
 export {
   BaseProvider,
   estimatePromptTokens,
+  isAccountSpendNoticeProvider,
   splitToolResultImages
+} from "./base-provider.js";
+export type {
+  AccountSpendNoticeProvider,
+  AccountSpendNoticeRequest
 } from "./base-provider.js";
 export {
   FAL_PROVIDER_ID,
@@ -315,16 +320,90 @@ export type {
 } from "./google-flow-agent-client.js";
 export { GOOGLE_FLOW_IMAGE_MODELS, GOOGLE_FLOW_VIDEO_MODELS } from "./google-flow-models.js";
 export {
+  StreamableHttpMcpClient,
+  McpAuthError,
+  McpSessionExpiredError,
+  McpToolError,
+  mcpToolData,
+  mcpToolText,
+  extractHttpsUrl,
+  downloadMcpMedia,
+  type McpContentBlock,
+  type McpToolDefinition,
+  type McpToolResult,
+  type StreamableHttpMcpClientOptions
+} from "./mcp-http-client.js";
+export {
+  McpSchemaDriftError,
+  McpToolNotAllowedError,
+  McpProfileRejectionError,
+  McpSubmissionUnknownError,
+  normalizeMcpResourceUrl,
+  matchServerForProfile,
+  checkProfileSchemaDrift,
+  type McpServiceName,
+  type McpGenerationTask,
+  type McpMediaKind,
+  type McpToolRequirement,
+  type McpAccount,
+  type McpCatalog,
+  type McpMediaReference,
+  type McpUploadedMedia,
+  type McpGenerationRequest,
+  type McpPlan,
+  type McpOutput,
+  type McpSubmission,
+  type McpObservation,
+  type McpProfileApi,
+  type McpPollContext,
+  type McpServiceProfile,
+  type ProfileSchemaDriftResult
+} from "./mcp-service-profile.js";
+export {
+  McpGenerationProvider,
+  clearMcpGenerationCatalogCache,
+  type McpGenerationProviderOptions,
+  type McpQueueResult,
+  type McpResolvedOutput
+} from "./mcp-generation-provider.js";
+export {
+  KlingMcpProvider,
+  KLING_MAX_IMAGE_BYTES,
+  KLING_MAX_VIDEO_BYTES,
+  KLING_MCP_URL,
+  KLING_SERVICE_PROFILE,
+  klingResult
+} from "./kling-mcp-provider.js";
+export {
+  ElevenLabsMcpProvider,
+  ELEVENLABS_MCP_URL,
+  ELEVENLABS_SERVICE_PROFILE
+} from "./mcp-profiles/elevenlabs-profile.js";
+export {
+  PikaProvider,
+  PIKA_IMAGE_MODELS,
+  PIKA_VIDEO_MODELS,
+  PIKA_MUSIC_MODELS,
+  PIKA_SOUND_MODELS,
+  PIKA_TTS_MODELS,
+  PIKA_3D_MODELS,
+  type PikaProviderOptions
+} from "./pika-provider.js";
+export {
+  KreaProvider,
+  KreaAccountProvider,
+  normalizeKreaModelId,
+  type KreaProviderOptions
+} from "./krea-provider.js";
+export {
+  RunwayProvider,
+  type RunwayProviderOptions
+} from "./runway-provider.js";
+export {
   SunoProvider,
-  SUNO_DEFAULT_MODEL,
-  setSunoMaxConcurrency,
-  setSunoTab,
-  setSunoTabFactory
+  SUNO_DEFAULT_MODEL
 } from "./suno-provider.js";
 export {
-  SUNO_DEFAULT_IMAGE_MODEL,
-  SUNO_DEFAULT_VIDEO_MODEL,
-  SUNO_IMAGE_MODELS,
   SUNO_MODEL_SPECS,
   SUNO_MUSIC_MODELS,
   SUNO_SOUND_MODELS,
@@ -333,8 +412,7 @@ export {
   SUNO_STEM_MODELS,
   SUNO_STEMS_ALL_MODEL,
   SUNO_STEMS_VOCALS_MODEL,
-  SUNO_TTS_MODELS,
-  SUNO_VIDEO_MODELS
+  SUNO_TTS_MODELS
 } from "./suno-models.js";
 export { GeminiVertexProvider } from "./gemini-vertex-provider.js";
 export {
@@ -594,8 +672,20 @@ export {
   loadProviderClass,
   registerLazyProvider,
   getRegisteredProvider,
+  getBoundProviderCredential,
+  hasLiveBearerResolver,
+  runWithBoundProviderCredential,
+  currentBoundProviderCredential,
+  setCredentialSourceLookup,
+  setAtomicSecretWithSourceLookup,
+  resolveCredentialKeySource,
+  resolveActiveProviderCredentialAtomic,
   getProvider,
+  getProviderAuthMethods,
+  getProviderCredentialGroups,
   getProviderSecretKey,
+  isOAuthTokenKey,
+  resolveActiveProviderCredential,
   isProviderConfigured,
   listRegisteredProviderIds,
   readCredentialEnv,
@@ -603,8 +693,12 @@ export {
   unregisterProvider
 } from "./provider-registry.js";
 export type {
+  ActiveProviderCredential,
+  AtomicSecretWithSourceLookup,
+  CredentialSourceLookup,
   GetSecret,
   ProviderAccess,
+  ProviderAuthMethods,
   ProviderConstructor,
   ProviderLoader,
   ProviderRegistration,
@@ -612,9 +706,11 @@ export type {
 } from "./provider-registry.js";
 export {
   annotateProviderError,
+  getErrorBillingCredential,
   httpStatusFromError,
   markContextExceeded,
-  providerFailureDetail
+  providerFailureDetail,
+  setErrorBillingCredential
 } from "./provider-error.js";
 // The redaction the provider debug dump applies to a failed request. Exported
 // because anything that sends a transcript somewhere else — chat compaction

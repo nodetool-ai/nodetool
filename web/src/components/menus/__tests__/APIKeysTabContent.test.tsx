@@ -4,12 +4,26 @@ import userEvent from "@testing-library/user-event";
 import "@testing-library/jest-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
-import { useOAuthConnection } from "../../../hooks/useOAuthConnection";
+import {
+  useOAuthConnection,
+  type OAuthProvider
+} from "../../../hooks/useOAuthConnection";
+import { getProviderMeta, isProviderAvailable } from "../providerCatalog";
+import {
+  ONBOARDING_PROVIDERS,
+  directoryProviders,
+  isOnboardingProviderAvailable
+} from "../../provider_onboarding/providerOnboardingCatalog";
 
 // Hosted deployment: neither the browser nor the server is local.
 jest.mock("../../../lib/env", () => ({
   isLocalhost: false,
   isElectron: false
+}));
+let mockCloudProfile = false;
+jest.mock("../../../lib/runtimeConfig", () => ({
+  ...jest.requireActual("../../../lib/runtimeConfig"),
+  isCloudProfile: () => mockCloudProfile
 }));
 jest.mock("../../../hooks/useOAuthConnection");
 jest.mock("../../../hooks/useProviders", () => ({
@@ -78,6 +92,7 @@ import { APIKeysTabContent } from "../APIKeysTab";
 describe("APIKeysTabContent on a hosted deployment", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockCloudProfile = false;
     mockUpdateSecret.mockResolvedValue(undefined);
     mockValidateSecret.mockResolvedValue({
       status: "valid",
@@ -338,5 +353,148 @@ describe("APIKeysTabContent on a hosted deployment", () => {
         openRouterSecret.is_configured = false;
       }
     }
+  });
+
+  it("hides cloud-excluded OAuth providers (Runway, Pika) from Settings and onboarding under the cloud profile", () => {
+    mockCloudProfile = true;
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } }
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ThemeRoot>
+          <APIKeysTabContent />
+        </ThemeRoot>
+      </QueryClientProvider>
+    );
+
+    expect(
+      screen.queryByRole("article", { name: "Runway" })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("article", { name: "Pika" })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /sign in with runway/i })
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: /sign in with pika/i })
+    ).not.toBeInTheDocument();
+    // Cloud-eligible OAuth providers stay available.
+    expect(screen.getByRole("article", { name: "Krea" })).toBeInTheDocument();
+    expect(
+      screen.getByRole("article", { name: "Higgsfield" })
+    ).toBeInTheDocument();
+
+    expect(isProviderAvailable(getProviderMeta("RUNWAY_ACCESS_TOKEN")!)).toBe(
+      false
+    );
+    expect(isProviderAvailable(getProviderMeta("PIKA_ACCESS_TOKEN")!)).toBe(
+      false
+    );
+    expect(isProviderAvailable(getProviderMeta("KREA_API_KEY")!)).toBe(true);
+
+    const directoryIds = directoryProviders().map((provider) => provider.id);
+    expect(directoryIds).not.toContain("runway");
+    expect(directoryIds).not.toContain("pika");
+    expect(directoryIds).toContain("krea");
+
+    const claude = ONBOARDING_PROVIDERS.find((p) => p.id === "claude")!;
+    expect(isOnboardingProviderAvailable(claude)).toBe(false);
+  });
+
+  it("still renders a disconnect card on the cloud profile when a cloud-excluded OAuth provider has an existing token", async () => {
+    mockCloudProfile = true;
+    const disconnectRunway = jest.fn();
+    (useOAuthConnection as jest.MockedFunction<typeof useOAuthConnection>)
+      .mockImplementation((provider: OAuthProvider | null) => ({
+        label: provider ?? "",
+        isConnected: provider === "runway",
+        isConnecting: false,
+        canDisconnect: provider === "runway",
+        connect: jest.fn(),
+        disconnect: provider === "runway" ? disconnectRunway : jest.fn(),
+        manualPrompt: null,
+        callbackUrl: null,
+        isSubmittingManual: false,
+        submitManualCode: jest.fn(),
+        cancelManual: jest.fn(),
+        error: null
+      }));
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } }
+    });
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ThemeRoot>
+          <APIKeysTabContent />
+        </ThemeRoot>
+      </QueryClientProvider>
+    );
+
+    const runwayCard = screen.getByRole("article", { name: "Runway" });
+    expect(within(runwayCard).getByText("Unavailable")).toBeInTheDocument();
+    expect(
+      within(runwayCard).queryByRole("button", { name: /sign in with runway/i })
+    ).not.toBeInTheDocument();
+    await userEvent.click(
+      within(runwayCard).getByRole("button", { name: /disconnect/i })
+    );
+    expect(disconnectRunway).toHaveBeenCalledTimes(1);
+
+    // Pika has no stored token and remains hidden.
+    expect(
+      screen.queryByRole("article", { name: "Pika" })
+    ).not.toBeInTheDocument();
+  });
+
+  it("matches exact search 'Runway' on the cloud profile without 'No providers found' when connected, and shows 'No providers found' when disconnected", () => {
+    mockCloudProfile = true;
+    let runwayConnected = true;
+    (useOAuthConnection as jest.MockedFunction<typeof useOAuthConnection>)
+      .mockImplementation((provider: OAuthProvider | null) => ({
+        label: provider ?? "",
+        isConnected: provider === "runway" && runwayConnected,
+        isConnecting: false,
+        canDisconnect: provider === "runway",
+        connect: jest.fn(),
+        disconnect: jest.fn(),
+        manualPrompt: null,
+        callbackUrl: null,
+        isSubmittingManual: false,
+        submitManualCode: jest.fn(),
+        cancelManual: jest.fn(),
+        error: null
+      }));
+
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { retry: false } }
+    });
+    const { unmount } = render(
+      <QueryClientProvider client={queryClient}>
+        <ThemeRoot>
+          <APIKeysTabContent searchTerm="Runway" />
+        </ThemeRoot>
+      </QueryClientProvider>
+    );
+
+    expect(screen.getByRole("article", { name: "Runway" })).toBeInTheDocument();
+    expect(screen.queryByText("No providers found")).not.toBeInTheDocument();
+
+    unmount();
+    runwayConnected = false;
+    render(
+      <QueryClientProvider client={queryClient}>
+        <ThemeRoot>
+          <APIKeysTabContent searchTerm="Runway" />
+        </ThemeRoot>
+      </QueryClientProvider>
+    );
+
+    expect(
+      screen.queryByRole("article", { name: "Runway" })
+    ).not.toBeInTheDocument();
+    expect(screen.getByText("No providers found")).toBeInTheDocument();
   });
 });
