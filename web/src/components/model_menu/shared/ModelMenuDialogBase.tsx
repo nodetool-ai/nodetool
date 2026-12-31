@@ -326,6 +326,11 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
       ? "pika"
       : null
   );
+  const sunoOAuth = useOAuthConnection(
+    open && !cloud && accountProviderMatchesPicker(PROVIDER_IDS.SUNO)
+      ? "suno"
+      : null
+  );
 
   const attentionProviders = useMemo(() => {
     const attention = new Set<string>();
@@ -347,13 +352,17 @@ function ModelMenuDialogBase<TModel extends ModelSelectorModel>({
     if (pikaOAuth.needsReauth) {
       attention.add(PROVIDER_IDS.PIKA);
     }
+    if (sunoOAuth.needsReauth) {
+      attention.add(PROVIDER_IDS.SUNO);
+    }
     return attention;
   }, [
     relevantMcpPresets,
     mcpOAuth.connectionByServerId,
     kreaOAuth.needsReauth,
     runwayOAuth.needsReauth,
-    pikaOAuth.needsReauth
+    pikaOAuth.needsReauth,
+    sunoOAuth.needsReauth
   ]);
 
   const listedProviders = modelData.providers ?? providersFromModels;

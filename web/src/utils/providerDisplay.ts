@@ -328,7 +328,8 @@ const BILLING_PROVIDER_DISPLAY_NAMES: Readonly<Record<string, string>> = {
   krea: "Krea (API key)",
   krea_account: "Krea (your account)",
   runway: "Runway (your account)",
-  pika: "Pika (your account)"
+  pika: "Pika (your account)",
+  suno: "Suno (your account)"
 };
 
 /** Services billed to the user's connected external account rather than an API key. */
@@ -337,7 +338,8 @@ const ACCOUNT_BILLED_SERVICE_NAMES: Readonly<Record<string, string>> = {
   elevenlabs_mcp: "ElevenLabs",
   krea_account: "Krea",
   runway: "Runway",
-  pika: "Pika"
+  pika: "Pika",
+  suno: "Suno"
 };
 
 /** True when `provider` bills a user's signed-in external account rather than an API key. */

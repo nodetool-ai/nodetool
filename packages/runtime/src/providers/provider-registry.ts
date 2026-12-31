@@ -89,6 +89,7 @@ const OAUTH_ACCESS_TOKEN_KEYS = new Set([
   "RUNWAY_ACCESS_TOKEN",
   "KREA_ACCESS_TOKEN",
   "HIGGSFIELD_ACCESS_TOKEN",
+  "SUNO_ACCESS_TOKEN",
   "GOOGLE_ACCESS_TOKEN"
 ]);
 
@@ -635,6 +636,8 @@ export async function getProvider(
     liveOAuthTokenKey = "PIKA_ACCESS_TOKEN";
   } else if (providerId === "runway") {
     liveOAuthTokenKey = "RUNWAY_ACCESS_TOKEN";
+  } else if (providerId === "suno") {
+    liveOAuthTokenKey = "SUNO_ACCESS_TOKEN";
   } else if (
     (providerId === "krea" || providerId === "krea_account") &&
     nonEmptyString(kwargs.KREA_ACCESS_TOKEN) !== null

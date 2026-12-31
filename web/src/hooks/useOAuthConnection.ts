@@ -19,7 +19,8 @@ export type OAuthProvider =
   | "higgsfield"
   | "runway"
   | "pika"
-  | "krea";
+  | "krea"
+  | "suno";
 
 interface OAuthProviderConfig {
   label: string;
@@ -99,6 +100,14 @@ const PROVIDER_CONFIG = {
     canCompleteManually: false,
     manualInput: "address",
     modelProvider: PROVIDER_IDS.KREA_ACCOUNT,
+    hasStateStatusEndpoint: true
+  },
+  suno: {
+    label: "Suno",
+    canDisconnect: true,
+    canCompleteManually: false,
+    manualInput: "address",
+    modelProvider: PROVIDER_IDS.SUNO,
     hasStateStatusEndpoint: true
   }
 } satisfies Record<OAuthProvider, OAuthProviderConfig>;

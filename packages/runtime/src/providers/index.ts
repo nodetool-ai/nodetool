@@ -401,15 +401,9 @@ export {
 } from "./runway-provider.js";
 export {
   SunoProvider,
-  SUNO_DEFAULT_MODEL,
-  setSunoMaxConcurrency,
-  setSunoTab,
-  setSunoTabFactory
+  SUNO_DEFAULT_MODEL
 } from "./suno-provider.js";
 export {
-  SUNO_DEFAULT_IMAGE_MODEL,
-  SUNO_DEFAULT_VIDEO_MODEL,
-  SUNO_IMAGE_MODELS,
   SUNO_MODEL_SPECS,
   SUNO_MUSIC_MODELS,
   SUNO_SOUND_MODELS,
@@ -418,8 +412,7 @@ export {
   SUNO_STEM_MODELS,
   SUNO_STEMS_ALL_MODEL,
   SUNO_STEMS_VOCALS_MODEL,
-  SUNO_TTS_MODELS,
-  SUNO_VIDEO_MODELS
+  SUNO_TTS_MODELS
 } from "./suno-models.js";
 export { GeminiVertexProvider } from "./gemini-vertex-provider.js";
 export {

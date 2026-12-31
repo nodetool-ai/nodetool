@@ -145,6 +145,7 @@ Everything here fetches a URL somebody else chose, through the protected fetch.
 | PixelDojo image and video result downloads | `packages/runtime/src/providers/pixeldojo-provider.ts` | provider response |
 | Studio Router image and video result downloads | `packages/runtime/src/providers/studiorouter-provider.ts` | provider response |
 | BytePlus Seedance video result downloads | `packages/runtime/src/providers/byteplus-provider.ts` | provider response |
+| Suno song, sound, speech and stem downloads | `packages/runtime/src/providers/suno-provider.ts` | provider response |
 | KIE endpoint result downloads (`downloadMedia`) | `packages/runtime/src/providers/kie-endpoint.ts` | provider response |
 | KIE media input upload | `packages/kie-nodes/src/kie-base.ts` | workflow |
 | Topaz result downloads and video part uploads | `packages/runtime/src/providers/topaz-provider.ts` | provider response |
@@ -228,13 +229,12 @@ itself loads generated media with the user's Google cookies, through
 image given as a URL is fetched server-side with `fetchExternalMedia`, which
 checks each redirect hop and sends no credentials.
 
-**Suno browser requests.**
-`packages/runtime/src/providers/suno-provider.ts` and
-`packages/runtime/src/providers/suno-visuals.ts` run every `suno.com` API
-request, presigned S3 media upload, and generated audio, image, or video
-download inside the user's logged-in Suno tab through `ExtensionTab.evaluate`
-and `ExtensionTab.download`. Cookies and the Clerk session token stay in that
-tab, and no server socket opens.
+**Suno browser uploads.**
+`packages/runtime/src/providers/suno-upload.ts` uploads source audio for a
+Suno cover, extend or stem split inside the user's logged-in Suno tab through
+`ExtensionTab.evaluate`: the `suno.com` upload API calls and the presigned S3
+upload form. Cookies and the Clerk session token stay in that tab, and no
+server socket opens.
 
 **Fixed provider hosts.** The URL is a constant in this repo, at most
 with a path or query interpolated — `api.elevenlabs.io`, `fal.run`,

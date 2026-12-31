@@ -19,7 +19,8 @@ export const MCP_OAUTH_PROVIDER_IDS = [
   "higgsfield",
   "runway",
   "pika",
-  "krea"
+  "krea",
+  "suno"
 ] as const;
 
 export type McpOAuthProviderId = (typeof MCP_OAUTH_PROVIDER_IDS)[number];
@@ -213,6 +214,32 @@ export const MCP_OAUTH_PROVIDERS: Readonly<
     tokenUrl: "https://www.krea.ai/auth/v1/oauth/token",
     registrationUrl: "https://www.krea.ai/auth/v1/oauth/clients/register",
     scopes: ["profile", "email"],
+    sendResource: true
+  },
+  suno: {
+    id: "suno",
+    credentialProvider: "suno",
+    accessTokenKey: "SUNO_ACCESS_TOKEN",
+    displayName: "Suno",
+    mcpUrl: "https://api.suno.com/mcp",
+    issuer: "https://studio-api-prod.suno.com/api/v2/external/oauth",
+    authorizationUrl:
+      "https://studio-api-prod.suno.com/api/v2/external/oauth/authorize/",
+    tokenUrl: "https://studio-api-prod.suno.com/api/v2/external/oauth/token/",
+    registrationUrl:
+      "https://studio-api-prod.suno.com/api/v2/external/oauth/register/",
+    revocationUrl:
+      "https://studio-api-prod.suno.com/api/v2/external/oauth/revoke_token/",
+    scopes: [
+      "api:v0",
+      "credits:spend",
+      "download",
+      "library:read",
+      "library:search",
+      "library:write",
+      "offline_access",
+      "profile:read"
+    ],
     sendResource: true
   }
 };

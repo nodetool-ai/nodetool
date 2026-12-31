@@ -29,7 +29,15 @@ export interface OnboardingProvider {
   /** Single-color (black) glyph — needs inverting in dark mode to stay visible. */
   mono?: boolean;
   /** Supports one-click OAuth sign-in instead of pasting a key. */
-  oauth?: "openai" | "hf" | "claude" | "higgsfield" | "runway" | "pika" | "krea";
+  oauth?:
+    | "openai"
+    | "hf"
+    | "claude"
+    | "higgsfield"
+    | "runway"
+    | "pika"
+    | "krea"
+    | "suno";
   /**
    * Authentication is OAuth-only — there is no API key to store, so the card
    * offers sign-in and nothing else. `secretKey` is a display id, not a secret

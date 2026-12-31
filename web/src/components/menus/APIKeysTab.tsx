@@ -578,18 +578,21 @@ const useConnectedCloudExcludedOAuthProviders = (
 ): readonly CloudExcludedOAuthMeta[] => {
   const runway = useOAuthConnection(enabled ? "runway" : null);
   const pika = useOAuthConnection(enabled ? "pika" : null);
+  const suno = useOAuthConnection(enabled ? "suno" : null);
   const runwayPresent = runway.isConnected || Boolean(runway.needsReauth);
   const pikaPresent = pika.isConnected || Boolean(pika.needsReauth);
+  const sunoPresent = suno.isConnected || Boolean(suno.needsReauth);
   return useMemo(() => {
     if (!enabled) return [];
     const connectedByOAuth: Partial<Record<OAuthProvider, boolean>> = {
       runway: runwayPresent,
-      pika: pikaPresent
+      pika: pikaPresent,
+      suno: sunoPresent
     };
     return CLOUD_EXCLUDED_OAUTH_META.filter(
       (meta) => connectedByOAuth[meta.oauth] === true
     );
-  }, [enabled, runwayPresent, pikaPresent]);
+  }, [enabled, runwayPresent, pikaPresent, sunoPresent]);
 };
 
 /* ------------------------------------------------------------------ */

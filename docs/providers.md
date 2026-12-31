@@ -108,6 +108,7 @@ Image, video, audio, 3D, and embedding services, including the aggregators that 
 | [Runway](#runway) | | ✅ | ✅ | ✅ | | | |
 | [Pika](#pika) | | ✅ | ✅ | ✅ | | | ✅ |
 | [Krea](#krea) | | ✅ | ✅ | ✅ | | | ✅ |
+| [Suno](#suno) | | | | ✅ | | | |
 | [UseAPI](#useapi) | | ✅ | ✅ | | | | |
 | [vgenv](#vgenv) | | | ✅ | | | | |
 | [ToAPIs](#toapis) | | ✅ | ✅ | | | | |
@@ -405,6 +406,12 @@ Pika generates images, videos, video edits, music, sound effects, speech, and 3D
 ### Krea
 
 Krea generates images, image upscales, background removals, videos, video upscales, 3D models, and audio through [Krea's MCP server](https://www.krea.ai/docs/developers/mcp). API keys and account sign-in are separate providers so one never falls back to the other: paste `KREA_API_KEY` on the **Krea** (`krea`) card to spend your API balance, or sign in on the **Krea (your account)** (`krea_account`) card to spend workspace compute units.
+
+### Suno
+
+Suno makes songs, covers, extensions, stems, sound effects, and speech on your own Suno account through [Suno's MCP server](https://suno.com/mcp). There is no API key. Sign in with the **Suno** card in **Settings → Models & Providers**. Generations use your plan's credits and land in your Suno library. Suno makes two takes per request, and NodeTool returns the first (set `providerOptions.clipIndex` to `1` for the second). A download that costs one of the plan's download credits is confirmed for you, as a download on suno.com would be.
+
+Text to Music writes in custom mode: the prompt is the style, and without lyrics the song is an instrumental. Set `providerOptions.mode` to `simple` to describe the song instead. Cover, Extend, and Separate Stems start from a song in your Suno library: a song this provider generated earlier in the same session, or any library song by its id in `providerOptions.clipId` (the id in its `suno.com/song/<id>` link). Suno's MCP server takes no audio uploads, so other audio is uploaded through suno.com in Chrome. That needs the [NodeTool Chrome extension](chrome-extension.md) and suno.com signed in to the same Suno account. Extend joins the new part onto the song with Suno's free full-song join. Suno offers no section replace or layer, so Inpaint is not available. Not available in NodeTool's hosted cloud.
 
 ### UseAPI
 

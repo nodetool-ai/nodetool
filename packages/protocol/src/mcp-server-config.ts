@@ -94,7 +94,8 @@ export interface McpOAuthPreset {
     | "higgsfield"
     | "runway"
     | "pika"
-    | "krea";
+    | "krea"
+    | "suno";
   readonly displayName: string;
   /** Exact Streamable HTTP MCP endpoint URL (RFC 8707 `resource`). */
   readonly mcpUrl: string;
@@ -168,6 +169,25 @@ export const MCP_OAUTH_PRESETS: readonly McpOAuthPreset[] = [
     registrationPreference: "dcr",
     supportsGenerationProfile: false,
     providerId: "krea_account"
+  },
+  {
+    id: "suno",
+    service: "suno",
+    displayName: "Suno",
+    mcpUrl: "https://api.suno.com/mcp",
+    scopes: [
+      "api:v0",
+      "credits:spend",
+      "download",
+      "library:read",
+      "library:search",
+      "library:write",
+      "offline_access",
+      "profile:read"
+    ],
+    registrationPreference: "dcr",
+    supportsGenerationProfile: false,
+    providerId: "suno"
   }
 ];
 

@@ -1437,12 +1437,14 @@ function SettingsPage() {
   const isCloud = isCloudProfile();
   const cloudRunwayOAuth = useOAuthConnection(isCloud ? "runway" : null);
   const cloudPikaOAuth = useOAuthConnection(isCloud ? "pika" : null);
+  const cloudSunoOAuth = useOAuthConnection(isCloud ? "suno" : null);
   const connectedExcludedProviderKeys = useMemo(() => {
     if (!isCloud) return [];
     const presentByOAuth: Partial<Record<OAuthProvider, boolean>> = {
       runway:
         cloudRunwayOAuth.isConnected || Boolean(cloudRunwayOAuth.needsReauth),
-      pika: cloudPikaOAuth.isConnected || Boolean(cloudPikaOAuth.needsReauth)
+      pika: cloudPikaOAuth.isConnected || Boolean(cloudPikaOAuth.needsReauth),
+      suno: cloudSunoOAuth.isConnected || Boolean(cloudSunoOAuth.needsReauth)
     };
     return CLOUD_EXCLUDED_OAUTH_META.filter(
       (meta) => presentByOAuth[meta.oauth] === true
@@ -1452,7 +1454,9 @@ function SettingsPage() {
     cloudRunwayOAuth.isConnected,
     cloudRunwayOAuth.needsReauth,
     cloudPikaOAuth.isConnected,
-    cloudPikaOAuth.needsReauth
+    cloudPikaOAuth.needsReauth,
+    cloudSunoOAuth.isConnected,
+    cloudSunoOAuth.needsReauth
   ]);
 
   const settingsSearchOptions = useMemo(

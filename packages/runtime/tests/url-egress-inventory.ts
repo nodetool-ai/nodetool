@@ -663,6 +663,12 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "provider-response",
     "content.video_url from a task body is screened; chat, image, create and poll use the configured Ark host."
   ),
+  guardedSafeFetch(
+    "packages/runtime/src/providers/suno-provider.ts",
+    "Suno song, sound, speech and stem downloads",
+    "provider-response",
+    "The one-hour file URL that the audio-download tool of Suno's MCP server returns is screened; MCP calls go to the fixed api.suno.com/mcp."
+  ),
   {
     file: "packages/runtime/src/providers/mcp-http-client.ts",
     owner: "Remote Streamable HTTP MCP client and media downloads",
@@ -1092,8 +1098,8 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     note: "Every gemini.google.com request runs in the user's Gemini tab, and the browser itself loads generated images (lh3.googleusercontent.com/gg-dl) and videos (contribution.usercontent.google.com) that the Gemini response named. A chat input image given as a URL is fetched server-side through fetchExternalMedia, which checks each redirect hop."
   },
   {
-    file: "packages/runtime/src/providers/suno-provider.ts",
-    owner: "Suno browser audio generation, uploads, and downloads",
+    file: "packages/runtime/src/providers/suno-upload.ts",
+    owner: "Suno browser audio uploads",
     inputSource: "provider-response",
     schemes: ["https"],
     authScope: "the browser tab's suno.com session and presigned S3 upload forms",
@@ -1101,19 +1107,7 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     dnsRebinding: "n/a",
     policy: "browser",
     guardedBy: [],
-    note: "Every suno.com API request, presigned audio upload, and audio download runs inside the user's logged-in Suno tab through ExtensionTab.evaluate and ExtensionTab.download. No server socket opens."
-  },
-  {
-    file: "packages/runtime/src/providers/suno-visuals.ts",
-    owner: "Suno browser visual generation, uploads, and downloads",
-    inputSource: "provider-response",
-    schemes: ["https"],
-    authScope: "the browser tab's suno.com session and presigned S3 upload forms",
-    redirects: "runtime-follows",
-    dnsRebinding: "n/a",
-    policy: "browser",
-    guardedBy: [],
-    note: "Every /a/api/visual/* request, presigned media upload, and generated image or video download runs inside the user's logged-in Suno tab through ExtensionTab.evaluate and ExtensionTab.download. No server socket opens."
+    note: "Every suno.com upload API request and the presigned S3 audio upload run inside the user's logged-in Suno tab through ExtensionTab.evaluate. No server socket opens."
   },
   {
     file: "packages/game-renderer/src/standalone-assets.ts",

@@ -95,7 +95,15 @@ export interface ProviderMeta {
    */
   mainlandChina?: boolean;
   /** Provider supports OAuth sign-in in place of (or alongside) an API key. */
-  oauth?: "openai" | "hf" | "claude" | "higgsfield" | "runway" | "pika" | "krea";
+  oauth?:
+    | "openai"
+    | "hf"
+    | "claude"
+    | "higgsfield"
+    | "runway"
+    | "pika"
+    | "krea"
+    | "suno";
   /**
    * OAuth sign-in connects the user's account for MCP tool inspection without
    * yet unlocking `providerId`'s runtime model catalog on its own (used while
@@ -678,6 +686,19 @@ export const PROVIDER_META: ProviderMeta[] = [
     docsUrl: "https://mcp.runwayml.com/",
     note: "Sign in with your Runway Pro or Max account. Generations spend your Runway plan credits.",
     oauth: "runway",
+    oauthOnly: true
+  },
+  {
+    key: "SUNO_ACCESS_TOKEN",
+    providerId: PROVIDER_IDS.SUNO,
+    name: "Suno",
+    description:
+      "Songs, covers, extensions, stems, sound effects and speech on your Suno account.",
+    section: "media",
+    makes: ["music", "voice"],
+    docsUrl: "https://suno.com/mcp",
+    note: "Sign in with your Suno account. Generations use your plan's credits and land in your Suno library.",
+    oauth: "suno",
     oauthOnly: true
   },
   {

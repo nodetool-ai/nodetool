@@ -78,6 +78,7 @@ const secretKeyToDisplayName: Record<string, string> = {
   RUNWAY_ACCESS_TOKEN: "Runway Sign-in",
   PIKA_ACCESS_TOKEN: "Pika Sign-in",
   KREA_ACCESS_TOKEN: "Krea Sign-in",
+  SUNO_ACCESS_TOKEN: "Suno Sign-in",
   KREA_API_KEY: "Krea API Key",
   XAI_API_KEY: "xAI API Key",
   TOGETHER_API_KEY: "Together API Key",
@@ -94,7 +95,8 @@ const gateKeyToProviderId: Record<string, string> = {
   CODEX_ACCESS_TOKEN: "codex",
   CLAUDE_SUBSCRIPTION: "claude_agent_sdk",
   RUNWAY_ACCESS_TOKEN: "runway",
-  PIKA_ACCESS_TOKEN: "pika"
+  PIKA_ACCESS_TOKEN: "pika",
+  SUNO_ACCESS_TOKEN: "suno"
 };
 
 /** The registry provider whose availability satisfies a gate key, if any. */

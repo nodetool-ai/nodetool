@@ -47,6 +47,7 @@ export const KEYED_PROVIDERS: readonly ProviderCredential[] = [
   { id: "pika", name: "Pika", credentials: ["PIKA_ACCESS_TOKEN"] },
   { id: "krea", name: "Krea (API key)", credentials: ["KREA_API_KEY"] },
   { id: "krea_account", name: "Krea (your account)", credentials: ["KREA_ACCESS_TOKEN"] },
+  { id: "suno", name: "Suno", credentials: ["SUNO_ACCESS_TOKEN"] },
   { id: "useapi", name: "useapi.net", credentials: ["USEAPI_API_TOKEN"] },
   { id: "vgenv", name: "VGenV", credentials: ["VGENV_API_KEY"] },
   { id: "toapis", name: "ToAPIs", credentials: ["TOAPIS_API_KEY"] },
@@ -106,7 +107,8 @@ export const OAUTH_CREDENTIAL_PROVIDERS: ReadonlyMap<string, string> = new Map([
   ["CODEX_ACCESS_TOKEN", "openai"],
   ["RUNWAY_ACCESS_TOKEN", "runway"],
   ["PIKA_ACCESS_TOKEN", "pika"],
-  ["KREA_ACCESS_TOKEN", "krea"]
+  ["KREA_ACCESS_TOKEN", "krea"],
+  ["SUNO_ACCESS_TOKEN", "suno"]
 ]);
 
 /** Normalized credential groups (OR of ANDs) for a keyed provider entry. */

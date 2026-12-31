@@ -2058,7 +2058,9 @@ async function handleMcpOAuthCallback(
             ? "pika"
             : spec.id === "krea"
               ? "krea"
-              : spec.id;
+              : spec.id === "suno"
+                ? "suno"
+                : spec.id;
     await OAuthCredential.replaceSingleForUserAndProvider({
       user_id: stateData.userId,
       provider: oauthProviderName,

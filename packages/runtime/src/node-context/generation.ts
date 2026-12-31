@@ -558,7 +558,8 @@ function isAccountBilledProvider(providerId: string): boolean {
     reg?.metadata.connection?.kind === "mcp" ||
     providerId === "krea_account" ||
     providerId === "pika" ||
-    providerId === "runway"
+    providerId === "runway" ||
+    providerId === "suno"
   );
 }
 
