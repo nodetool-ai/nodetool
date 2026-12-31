@@ -693,10 +693,10 @@ describe("MediaChatComposer", () => {
     const onSendMessage = jest.fn();
     renderComposer(onSendMessage);
 
-    const send = screen.getByRole("button", { name: /^send$/i });
-    expect(send).toBeDisabled();
+    expect(screen.getByRole("button", { name: /^send$/i })).toBeDisabled();
 
     await user.type(promptBox(), "hello there");
+    const send = screen.getByRole("button", { name: /^send$/i });
     expect(send).toBeEnabled();
     await user.click(send);
 
