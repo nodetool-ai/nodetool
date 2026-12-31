@@ -26,7 +26,12 @@ const sql = postgres(databaseUrl, { max: 1, idle_timeout: 5, connect_timeout: 30
 const adapter = new PostgresJsMigrationAdapter(sql);
 try {
   const runner = new MigrationRunner(adapter);
-  const applied = await runner.migrate({ validateChecksums: true });
+  // Checksums hash `up.toString()` and `down.toString()`, which differ between
+  // tsc output (`dist/migrations/versions.js`, 4-space indent) and the esbuild
+  // bundle (`db-migrate.mjs`, 2-space indent). Production databases hold
+  // historical rows from both builds, so startup migration skips checksum
+  // validation (matching SQLite startup in `packages/models/src/db.ts`).
+  const applied = await runner.migrate({ validateChecksums: false });
   if (applied.length === 0) {
     console.log("[db-migrate] Schema up to date — no migrations applied.");
   } else {
