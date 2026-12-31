@@ -263,17 +263,42 @@ export class Storyboard extends DBModel {
   toDocument(): StoryboardDocument {
     const doc = JSON.parse(this.document) as StoryboardDocument;
     // Rows persisted before these fields existed lack them.
+    doc.screenplay ??= null;
+    doc.shots ??= [];
+    doc.brief ??= "";
+    doc.style ??= "";
     doc.entityIds ??= [];
     doc.look_preset_ids ??= [];
+    doc.aspectRatio ??= "16:9";
     doc.setupStage ??= "done";
     doc.genre ??= "";
+    doc.directorModel ??= null;
+    doc.imageModel ??= null;
+    doc.videoModel ??= null;
     if (doc.screenplay) {
       doc.screenplay.shots = doc.shots;
+      const shotIds = new Set(doc.shots.map((shot) => shot.id));
+      const motionDesign = doc.screenplay.motion_design;
+      if (motionDesign) {
+        if (Array.isArray(motionDesign.transitions)) {
+          motionDesign.transitions = motionDesign.transitions.filter(
+            (t) => shotIds.has(t.from_shot_id) && shotIds.has(t.to_shot_id)
+          );
+        }
+        if (Array.isArray(motionDesign.continuities)) {
+          motionDesign.continuities = motionDesign.continuities
+            .map((c) => ({
+              ...c,
+              shot_ids: c.shot_ids.filter((id) => shotIds.has(id))
+            }))
+            .filter((c) => c.id.trim().length > 0 && c.shot_ids.length > 0);
+        }
+      }
     }
     // A shot can name an entity the board was never cast with — agents write
     // shots one at a time and forget the board. Reconcile on read so the cast
     // holds everything the shots reference.
-    doc.entityIds = [...boardEntityIdsWithShots(doc.entityIds, doc.shots ?? [])];
+    doc.entityIds = [...boardEntityIdsWithShots(doc.entityIds, doc.shots)];
     return doc;
   }
 
