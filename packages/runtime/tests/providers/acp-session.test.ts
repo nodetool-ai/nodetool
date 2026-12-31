@@ -411,4 +411,64 @@ describe("listAcpModels", () => {
     ]);
     expect(cli.killed()).toBeGreaterThan(0);
   });
+
+  it("forwards image blocks in session/prompt and MCP tool results", async () => {
+    let toolResponse: unknown = null;
+    const cli = fakeAcp(async ({ mcp, update }) => {
+      const server = mcp[0];
+      const res = await fetch(server.url, {
+        method: "POST",
+        headers: { authorization: server.headers[0].value, "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 7,
+          method: "tools/call",
+          params: { name: "view_image", arguments: {} }
+        })
+      });
+      toolResponse = await res.json();
+      update({
+        sessionUpdate: "agent_message_chunk",
+        content: { type: "text", text: "Saw image" }
+      });
+    });
+
+    const events = await collect(
+      runAcpTurn({
+        spawn: cli.spawn,
+        transport: "http",
+        cwd: null,
+        model: "gemini-4-neon-low",
+        prompt: [
+          { type: "text", text: "Describe this" },
+          { type: "image", mimeType: "image/png", data: "QUJD" }
+        ],
+        tools: [tool("view_image")],
+        executeTool: async () => ({
+          text: "Image loaded",
+          content: [
+            { type: "text", text: "Image loaded" },
+            { type: "image", mimeType: "image/jpeg", data: "WFlZ" }
+          ],
+          isError: false
+        })
+      })
+    );
+
+    const promptReq = cli.requests.find((r) => r.method === "session/prompt");
+    expect(promptReq?.params?.["prompt"]).toEqual([
+      { type: "text", text: "Describe this" },
+      { type: "image", mimeType: "image/png", data: "QUJD" }
+    ]);
+    expect(toolResponse).toMatchObject({
+      result: {
+        isError: false,
+        content: [
+          { type: "text", text: "Image loaded" },
+          { type: "image", mimeType: "image/jpeg", data: "WFlZ" }
+        ]
+      }
+    });
+    expect(events.some((e) => e.type === "text" && e.text === "Saw image")).toBe(true);
+  });
 });

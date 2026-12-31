@@ -19,8 +19,10 @@ import type {
 } from "../turn-budget.js";
 import {
   runAcpTurn,
+  type AcpPromptBlock,
   type AcpSpawner,
   type AcpToolCallInfo,
+  type AcpToolContentBlock,
   type AcpToolOutcome
 } from "./acp-session.js";
 import { beginProviderRound, tracedProviderLoop, tracedToolCall } from "./loop-tracing.js";
@@ -28,6 +30,7 @@ import {
   isProviderToolErrorResult,
   type Message,
   type MessageContent,
+  type MessageImageContent,
   type MessageTextContent,
   type ProviderStreamItem,
   type ProviderTool,
@@ -70,6 +73,11 @@ export abstract class AcpCliProvider extends BaseProvider {
    * own tools stay visible to the model even though the host rejects them.
    */
   protected readonly hostToolsOnlyPrompt: boolean = false;
+  /**
+   * Whether the CLI's ACP session accepts `image` content blocks in prompts
+   * and MCP tool results.
+   */
+  protected readonly acpSupportsImages: boolean = false;
 
   /**
    * Prepares the scratch workspace before the ACP server starts, for example
@@ -132,9 +140,14 @@ export abstract class AcpCliProvider extends BaseProvider {
     const history = args.loadFullHistory
       ? await args.loadFullHistory()
       : args.messages;
-    const prompt = buildFreshPrompt(history, systemPrompt, this.cliName, {
-      hostToolsOnly: this.hostToolsOnlyPrompt
+    const promptBlocks = buildFreshPromptBlocks(history, systemPrompt, this.cliName, {
+      hostToolsOnly: this.hostToolsOnlyPrompt,
+      allowImages: this.acpSupportsImages
     });
+    const prompt: string | readonly AcpPromptBlock[] =
+      promptBlocks.length === 1 && promptBlocks[0].type === "text"
+        ? promptBlocks[0].text
+        : promptBlocks;
     const cwd = await scratchWorkspace(this.scratchName);
     await this.prepareAcpWorkspace(cwd);
     const byName = new Map(tools.map((t) => [t.name, t]));
@@ -182,7 +195,7 @@ export abstract class AcpCliProvider extends BaseProvider {
         result = { isError: true, content: err instanceof Error ? err.message : String(err) };
       }
       if (tool?.terminal) abort.abort();
-      return outcomeOf(result);
+      return outcomeOf(result, this.acpSupportsImages);
     };
 
     try {
@@ -246,13 +259,73 @@ export abstract class AcpCliProvider extends BaseProvider {
   }
 }
 
-/** Collapse a tool result to the text and error flag MCP carries back. */
-export function outcomeOf(result: ProviderToolResult): AcpToolOutcome {
-  if (isProviderToolErrorResult(result)) {
-    const content = result.content as string | MessageContent[];
-    return { text: toolResultToText(content), isError: true };
+const DATA_URL_RE = /^data:([^;,]+);base64,(.+)$/s;
+
+/** Convert a NodeTool image content block into an ACP/MCP base64 image block. */
+export function toAcpImageBlock(
+  block: MessageImageContent
+): { type: "image"; mimeType: string; data: string } | null {
+  const { data, uri, mimeType } = block.image;
+  if (data instanceof Uint8Array) {
+    return {
+      type: "image",
+      mimeType: mimeType ?? "image/png",
+      data: Buffer.from(data).toString("base64")
+    };
   }
-  return { text: toolResultToText(result), isError: false };
+  if (isString(data) && data.length > 0) {
+    const dataUrl = DATA_URL_RE.exec(data);
+    if (dataUrl) {
+      return { type: "image", mimeType: dataUrl[1], data: dataUrl[2] };
+    }
+    return { type: "image", mimeType: mimeType ?? "image/png", data };
+  }
+  if (isString(uri)) {
+    const dataUrl = DATA_URL_RE.exec(uri);
+    if (dataUrl) {
+      return { type: "image", mimeType: dataUrl[1], data: dataUrl[2] };
+    }
+  }
+  return null;
+}
+
+/** Whether any conversation message carries an attached image block. */
+export function hasImageContent(messages: readonly Message[]): boolean {
+  return messages.some(
+    (m) =>
+      (m.role === "user" || m.role === "assistant") &&
+      Array.isArray(m.content) &&
+      m.content.some((c) => c.type === "image_url")
+  );
+}
+
+/** Collapse a tool result to the text (and optional MCP image blocks) and error flag. */
+export function outcomeOf(
+  result: ProviderToolResult,
+  allowImages = false
+): AcpToolOutcome {
+  const isError = isProviderToolErrorResult(result);
+  const rawContent = isError
+    ? (result.content as string | MessageContent[])
+    : result;
+  const text = toolResultToText(rawContent);
+  if (!allowImages || !Array.isArray(rawContent)) {
+    return { text, isError };
+  }
+  const blocks: AcpToolContentBlock[] = [];
+  let hasImage = false;
+  for (const part of rawContent) {
+    if (part.type === "text" && part.text) {
+      blocks.push({ type: "text", text: part.text });
+    } else if (part.type === "image_url") {
+      const img = toAcpImageBlock(part);
+      if (img) {
+        blocks.push(img);
+        hasImage = true;
+      }
+    }
+  }
+  return hasImage ? { text, content: blocks, isError } : { text, isError };
 }
 
 /** Flatten a message's content to plain text (text blocks only). */
@@ -265,14 +338,22 @@ export function textOf(content: Message["content"]): string {
     .join("");
 }
 
-/** The CLIs accept only text prompts. Refuse images rather than drop them. */
-export function assertTextOnly(messages: readonly Message[], cliName = "Antigravity CLI"): void {
-  const withMedia = messages.some(
-    (m) => Array.isArray(m.content) && m.content.some((c) => c.type !== "text")
+/** Refuse media blocks the CLI cannot accept rather than dropping them silently. */
+export function assertTextOnly(
+  messages: readonly Message[],
+  cliName = "Antigravity CLI",
+  allowImages = false
+): void {
+  const withUnsupported = messages.some(
+    (m) =>
+      Array.isArray(m.content) &&
+      m.content.some((c) => c.type !== "text" && !(allowImages && c.type === "image_url"))
   );
-  if (withMedia) {
+  if (withUnsupported) {
     throw new Error(
-      `The ${cliName} accepts text prompts only. Remove the attached images or media, or pick another provider.`
+      allowImages
+        ? `The ${cliName} accepts text and image prompts only. Remove other attached media, or pick another provider.`
+        : `The ${cliName} accepts text prompts only. Remove the attached images or media, or pick another provider.`
     );
   }
 }
@@ -301,14 +382,18 @@ export const HOST_TOOLS_ONLY_NOTICE =
  * delimited blocks ahead of the new user turn. `hostToolsOnly` adds
  * {@link HOST_TOOLS_ONLY_NOTICE} to the instructions.
  */
-export function buildFreshPrompt(
+/**
+ * Build ACP prompt blocks (leading text block plus any attached images).
+ */
+export function buildFreshPromptBlocks(
   messages: readonly Message[],
   systemPrompt: string,
   cliName = "Antigravity CLI",
-  options: { hostToolsOnly?: boolean } = {}
-): string {
+  options: { hostToolsOnly?: boolean; allowImages?: boolean } = {}
+): AcpPromptBlock[] {
   const convo = messages.filter((m) => m.role === "user" || m.role === "assistant");
-  assertTextOnly(convo, cliName);
+  const allowImages = options.allowImages ?? false;
+  assertTextOnly(convo, cliName, allowImages);
   const last = convo[convo.length - 1];
   const newTurn = last?.role === "user" ? textOf(last.content) : "";
   const prior = last?.role === "user" ? convo.slice(0, -1) : convo;
@@ -322,13 +407,50 @@ export function buildFreshPrompt(
   const instructions = [systemPrompt, options.hostToolsOnly ? HOST_TOOLS_ONLY_NOTICE : ""]
     .filter(Boolean)
     .join("\n\n");
-  return [
+  const text = [
     instructions ? `<instructions>\n${instructions}\n</instructions>` : "",
     transcript ? `<conversation_so_far>\n${transcript}\n</conversation_so_far>` : "",
     newTurn
   ]
     .filter(Boolean)
     .join("\n\n");
+
+  const blocks: AcpPromptBlock[] = [];
+  if (text) {
+    blocks.push({ type: "text", text });
+  }
+  if (allowImages) {
+    for (const m of convo) {
+      if (!Array.isArray(m.content)) continue;
+      for (const part of m.content) {
+        if (part.type !== "image_url") continue;
+        const img = toAcpImageBlock(part);
+        if (!img) {
+          throw new Error(
+            `The ${cliName} requires inline image data (base64 or data URL); unresolved image URLs are not supported.`
+          );
+        }
+        blocks.push(img);
+      }
+    }
+  }
+  if (blocks.length === 0) {
+    blocks.push({ type: "text", text: "" });
+  }
+  return blocks;
+}
+
+export function buildFreshPrompt(
+  messages: readonly Message[],
+  systemPrompt: string,
+  cliName = "Antigravity CLI",
+  options: { hostToolsOnly?: boolean } = {}
+): string {
+  const blocks = buildFreshPromptBlocks(messages, systemPrompt, cliName, {
+    ...options,
+    allowImages: false
+  });
+  return blocks[0]?.type === "text" ? blocks[0].text : "";
 }
 
 /**
