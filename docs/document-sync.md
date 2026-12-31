@@ -66,5 +66,6 @@ When attached, local edits apply immediately against the lazy-loaded WASM
 handle and commit through the `documents.live.*` tRPC procedures (`getSnapshot`,
 `getDeltasSince`, `applyOp`, `applyBatch`, `commitPatch`, `undo`, `redo`,
 `checkpoint`, `uiHint`) and matching `/api/documents/live/:kind/:id/*` REST
-endpoints. Remote updates arrive as incremental deltas over the resource change
-feed, and explicit saves call `documents.live.checkpoint`.
+endpoints ([request and response fields](api-reference.md#live-document-editing)).
+Remote updates arrive as incremental deltas over the resource change feed, and
+explicit saves call `documents.live.checkpoint`.
