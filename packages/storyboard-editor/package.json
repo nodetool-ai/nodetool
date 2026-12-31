@@ -177,7 +177,7 @@
     "@nodetool-ai/document-cores-wasm": "*",
     "@nodetool-ai/presets": "*",
     "@nodetool-ai/timeline-core": "*",
-    "papaparse": "^5.5.3"
+    "papaparse": "^5.7.1"
   },
   "peerDependencies": {
     "react": "^19.2.7",
