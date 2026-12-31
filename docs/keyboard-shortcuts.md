@@ -5,7 +5,7 @@ permalink: /keyboard-shortcuts
 description: "Every keyboard shortcut in the node editor, chat, assets, timeline, sketch editor, 3D model editor, and game editor, with Mac and Windows/Linux keys."
 ---
 
-Shortcuts by editor. In the app, `Ctrl + /` (Windows/Linux), `⌘ + /` (Mac), or `?` opens the sheet for the part you are in.
+Shortcuts by editor. In the app, `?` opens the shortcut sheet in the node editor, timeline, piano roll, and 3D model editor. `Ctrl + /` (Windows/Linux) or `⌘ + /` (Mac) opens Help at the node editor's shortcuts.
 
 ## Reading the tables
 
@@ -93,10 +93,8 @@ Shortcuts by editor. In the app, `Ctrl + /` (Windows/Linux), `⌘ + /` (Mac), or
 
 | Windows/Linux | Mac | Action |
 |---------------|-----|--------|
-| `1` / `2` | `1` / `2` | Toggle the Workflows or Assets panel |
 | `I` | `I` | Show or hide the Inspector |
 | `W` | `W` | Show or hide Workflow Settings |
-| `O` | `O` | Show or hide the Operator panel |
 | `L` | `L` | Toggle the Logs panel (not while editing a timeline) |
 | `Ctrl + Shift + T` | `⌘ + Shift + T` | Toggle the Trace panel |
 | `Ctrl + K` | `⌘ + K` | Open the command menu (works on every view) |
@@ -123,6 +121,9 @@ Shortcuts by editor. In the app, `Ctrl + /` (Windows/Linux), `⌘ + /` (Mac), or
 | `←` / `→` | `←` / `→` | Previous or next asset in the asset viewer |
 | `Ctrl + ←` / `→` | `Control + ←` / `→` | Jump five assets back or forward in the viewer |
 | `Ctrl + Backspace` or `Ctrl + Delete` | `⌘ + Backspace` or `⌘ + Delete` | Clear the asset search field |
+| `Ctrl + A` | `⌘ + A` | Select every visible asset (Assets page) |
+| `Delete` or `Backspace` | `Delete` or `Backspace` | Delete the selected assets, after a confirmation (Assets page) |
+| `Esc` | `Esc` | Clear the selection (Assets page) |
 
 ## Timeline editor
 
@@ -162,41 +163,75 @@ The timeline has two key layouts: Premiere Pro, the default, and Final Cut Pro. 
 | Editing | `;` / `'` | Lift / extract the in to out range |
 | Editing | `E` | Extend the selected edit point to the playhead |
 | Editing | `Ctrl + Alt + ←` / `→` | Trim the edit point one frame |
-| Editing | `Ctrl + Alt + Shift + ←` / `→` | Trim the edit point ten frames |
+| Editing | `Ctrl + Alt + Shift + ←` / `→` | Trim the edit point five frames |
 | Clipboard | `Ctrl + C` / `X` / `V` | Copy, cut, paste at the playhead |
 | Clipboard | `Ctrl + Shift + V` | Paste insert: paste and push later clips right |
 | Clipboard | `Ctrl + Alt + V` | Paste attributes of the copied clip onto the selection |
-| Move | `Alt + ←` / `→` | Nudge selected clips one frame |
-| Move | `Alt + Shift + ←` / `→` | Nudge selected clips one second |
+| Move | `Alt + ←` / `→` or `Ctrl + ←` / `→` | Nudge selected clips one frame (one grid step on the Bars ruler) |
+| Move | `Alt + Shift + ←` / `→` | Nudge selected clips one second (one bar on the Bars ruler) |
 | Playback | `Space` | Play or pause |
 | Playback | `Ctrl + Shift + Space` | Play from in to out |
-| Playback | `Shift + L` | Loop playback between in and out |
+| Playback | `Ctrl + Shift + L` | Loop playback between in and out |
 | Playback | `←` / `→` | Step the playhead one frame |
 | Playback | `J` / `K` / `L` | Shuttle back, stop, shuttle forward (press again for faster) |
 | Playback | `I` / `O` | Mark in, mark out |
 | Playback | `X` | Mark the selection, or the clip under the playhead |
 | Playback | `Shift + I` / `Shift + O` | Go to in, go to out |
 | Playback | `Shift + ←` / `→` | Step the playhead five frames |
-| Playback | `Ctrl + Shift + X` | Clear in and out |
+| Playback | `Ctrl + Shift + X` or `Alt + X` | Clear in and out |
 | Playback | `↑` / `↓` or `Page Up` / `Page Down` | Previous or next cut |
+| Playback | `Home` / `End` | Go to the sequence start or end |
 | Playback | `M` | Add a marker at the playhead |
 | Playback | `Shift + M` / `Ctrl + Shift + M` | Next or previous marker |
 | Playback | `F` | Match frame: open the clip's media in the source monitor at this frame |
 | Playback | `Shift + F` | Reveal the clip's media in Assets |
 | Keyframes | `Alt + K` | Keyframe the selected clip at the playhead |
 | Keyframes | `Alt + Shift + K` / `Ctrl + Alt + Shift + K` | Next or previous keyframe |
+| Keyframes | `Alt + C` | Key the free 3D camera at the playhead |
 | Source | `Ctrl + Shift + E` | Append the source range to the end |
 | Source | `,` | Insert the source range at the playhead |
 | Source | `.` | Overwrite with the source range at the playhead |
 | View | `=` / `-` | Zoom in or out |
 | View | `\` | Zoom to fit content |
 | View | `Ctrl + =` / `Ctrl + -` | Make tracks taller or shorter |
+| View | `Alt + M` | Switch between the video and DAW layouts (Expert mode) |
+| View | `?` | Open the shortcut sheet |
+| Workspaces | `` ` `` / ``Ctrl + ` `` | Maximize the focused panel group, or show the Program monitor full screen |
+| Workspaces | `Alt + Shift + 1` to `4` | Switch to the first to fourth workspace |
+| Workspaces | `Alt + Shift + 0` | Reset to the saved workspace |
 | History | `Ctrl + Z` | Undo |
 | History | `Ctrl + Shift + Z` or `Ctrl + Y` | Redo |
 | Mouse | `Ctrl + drag edge` | Roll the cut with its neighbour |
 | Mouse | `Alt + drag` | Disable snapping while moving or trimming |
 | Mouse | `Ctrl + drag clip` | Insert on drop and push later clips right |
 | Mouse | `Alt + drag clip` | Duplicate: leave a copy where the clip was |
+
+The Premiere Pro layout also has these actions, which the Final Cut Pro layout does not bind.
+
+| Key | Action |
+|-----|--------|
+| `Shift + ↑` / `↓` | Previous or next cut on any track |
+| `Shift + Home` / `End` | Go to the start or last frame of the selection |
+| `Ctrl + ↑` / `↓` | Select the previous or next clip |
+| `Alt + ;` / `Shift + ;` | Go to the previous or next gap |
+| `Shift + J` / `Shift + L` | Shuttle backwards or forwards slowly |
+| `Shift + K` | Play around the playhead |
+| `Shift + Space` | Play from in to out with preroll and postroll |
+| `Ctrl + Space` | Play from the playhead to out |
+| `Shift + Q` / `Shift + W` | Extend the previous or next edit to the playhead |
+| `Alt + ,` / `Alt + .` | Slide selected clips one frame |
+| `/` | Mark the selection |
+| `Alt + I` / `Alt + O` | Clear in or out |
+| `Ctrl + Alt + M` | Clear all markers |
+| `Alt + Shift + M` | Add a one-second range marker |
+| `Ctrl + M` | Add a marker from in to out |
+| `Shift + =` / `Shift + -` | Expand or minimize all tracks |
+| `Alt + =` / `Alt + -` | Make audio tracks taller or shorter |
+| `[` / `]` | Lower or raise clip volume by 1 dB |
+| `Shift + [` / `]` | Lower or raise clip volume by 6 dB |
+| `Shift + 2`, `3`, `4`, `5` | Go to Source, Timeline, Program, or Effect Controls |
+| `Shift + 8`, `9`, `0` | Go to Storyboard, Inspector, or Script |
+| `Ctrl + Shift + .` / `,` | Go to the next or previous panel |
 
 The Final Cut Pro layout changes these keys:
 
@@ -218,6 +253,7 @@ The Final Cut Pro layout changes these keys:
 | Delete | `Shift + Delete` |
 | Ripple delete | `Delete` |
 | Duplicate | `Ctrl + D` |
+| Duplicate with a 1 second gap | `Ctrl + Shift + D` |
 | Nudge one frame | `,` / `.` |
 | Toggle snapping | `N` |
 | Zoom to fit | `Shift + Z` |
@@ -230,8 +266,27 @@ The Final Cut Pro layout changes these keys:
 | Taller / shorter tracks | `Ctrl + Alt + ↑` / `↓` |
 | Loop playback | `Ctrl + L` |
 | Play from in to out | `/` |
+| Zoom in or out | `Ctrl + =` / `Ctrl + -` |
+| Nudge one second | `Shift + ,` / `.` |
+| Extend the edit point to the playhead | `Shift + X` |
+| Trim the edit point one frame | `Alt + ,` / `.` |
+| Trim the edit point five frames | `Alt + Shift + ,` / `.` |
+| Next or previous marker | `Ctrl + '` / `Ctrl + ;` |
+| Clear in and out | `Alt + X` |
 
-In both layouts, bare `←` / `→` step the playhead one frame. Shuttle, marking, marker, cut navigation, keyframe, copy and paste, undo, Slide, Hand, Zoom, Speed/Duration, audio gain, and match frame keys are the same in both layouts. See the [Video Editor](video-editor.md#keyboard-shortcuts) guide for the editor itself.
+In both layouts, bare `←` / `→` step the playhead one frame. Shuttle, mark in and out, add marker, cut navigation, keyframe, copy, cut and paste, undo, Slide, Hand, Zoom, Speed/Duration, audio gain, and match frame keys are the same in both layouts.
+
+Some keys apply only to the element that has focus:
+
+| Focus | Key | Action |
+|-------|-----|--------|
+| Preview | `Shift + ←` / `→` | Previous or next clip boundary |
+| Preview | `Home` / `End` | Go to the start or end |
+| Preview | `Esc` | Exit the expanded preview |
+| Transform handles | `← → ↑ ↓` | Move the clip one pixel, or ten with `Shift` |
+| Transform handles | `.` | Reset the transform |
+
+The piano roll has its own keys. Press `?` while it has focus to list them. See the [Video Editor](video-editor.md#keyboard-shortcuts) guide for the editor itself.
 
 ## Sketch editor
 
@@ -254,7 +309,7 @@ The sketch editor reads `Ctrl` as `⌘` on Mac. Holding `Ctrl/⌘` switches temp
 | Edit | `Ctrl + Backspace` | Fill with the background color |
 | Edit | `Alt + Backspace` | Fill with the foreground color |
 | Edit | `Ctrl + I` | Invert colors |
-| Edit | `← → ↑ ↓` | Nudge |
+| Edit | `← → ↑ ↓` | Nudge 1 px, or 10 px with `Shift` |
 | Edit | `Esc` | Cancel or deselect |
 | Selection | `Ctrl + A` | Select all |
 | Selection | `Ctrl + D` | Deselect |
@@ -264,6 +319,9 @@ The sketch editor reads `Ctrl` as `⌘` on Mac. Holding `Ctrl/⌘` switches temp
 | Canvas | `Ctrl + 1` | Zoom to 100% |
 | Canvas | `+` or `=` / `-` | Zoom in or out |
 | Canvas | `Tab` | Toggle panels |
+| Canvas | `Ctrl + R` | Show or hide rulers |
+| Canvas | `Ctrl + ;` | Show or hide guides |
+| Canvas | `Ctrl + Shift + ;` | Toggle snapping |
 | Color | `X` | Swap foreground and background colors |
 | Color | `D` | Reset colors |
 | Paint | `[` / `]` | Decrease or increase brush size |
@@ -286,17 +344,30 @@ These keys work only while the 3D model editor is the visible tab.
 
 | Windows/Linux | Mac | Action |
 |---------------|-----|--------|
-| `G` | `G` | Translate gizmo |
-| `R` | `R` | Rotate gizmo |
-| `S` | `S` | Scale gizmo |
-| `Delete` or `Backspace` | `Delete` or `Backspace` | Delete the selected object and its children |
+| `Ctrl + Z` | `⌘ + Z` | Undo |
+| `Ctrl + Shift + Z` or `Ctrl + Y` | `⌘ + Shift + Z` | Redo |
 | `Ctrl + S` | `⌘ + S` | Save the scene to the asset |
+| `G` or `W` | `G` or `W` | Move tool |
+| `R` or `E` | `R` or `E` | Rotate tool |
+| `S` | `S` | Scale tool |
+| `X` | `X` | Toggle local and world space |
+| `J` | `J` | Toggle snapping |
+| `Ctrl + D` or `Shift + D` | `⌘ + D` or `Shift + D` | Duplicate |
+| `Delete` or `Backspace` | `Delete` or `Backspace` | Delete the selected object and its children |
+| `Esc` | `Esc` | Clear the selection |
+| `H` / `Alt + H` | `H` / `⌥ + H` | Hide or show the selection, show everything |
+| `F` | `F` | Frame the selection |
+| `Home` or `Shift + A` | `Home` or `Shift + A` | Frame the whole scene |
+| `1`, `3`, `7` | `1`, `3`, `7` | Front, right, top view |
+| `Ctrl + 1`, `3`, `7` | `Control + 1`, `3`, `7` | Back, left, bottom view |
+| `Shift + G` / `Shift + W` | `Shift + G` / `Shift + W` | Toggle the grid or the wireframe overlay |
+| `?` | `?` | Open the shortcut list |
 
 See the [3D Editor](3d-editor.md) guide.
 
 ## Game editor
 
-The 2D viewport and the scene hierarchy handle keys while they have focus. The editor does not handle these keys while a game is playing.
+The 2D viewport and the scene hierarchy handle keys while they have focus. The editor does not handle these keys while a game is playing. These are the default bindings. `Ctrl/⌘ + Shift + K` opens the game command palette, where **Edit keyboard shortcuts** changes them.
 
 | Key | Action |
 |-----|--------|
@@ -321,6 +392,7 @@ The 3D viewport has its own tool keys:
 | `R` | Scale tool |
 | `F` | Frame the selection |
 | `X` | Switch the gizmo between local and world space |
+| `G` | Toggle snapping |
 | `.` | Next pivot mode: selection centre, active entity, individual origins |
 | `Ctrl/⌘ + A` / `Esc` | Select every entity in the scene, or clear the selection |
 | `End` | Align the selection to the ground |

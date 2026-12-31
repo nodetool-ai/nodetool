@@ -118,12 +118,45 @@ const META: Record<string, Partial<NodeMetadata>> = {
   "nodetool.workflows.base_node.Comment": {
     properties: [] as never,
     outputs: [] as never
+  },
+  // Types a hand-edited graph spells as the number 0 or the boolean false.
+  "0": {
+    required_settings: ["ZERO_KEY"],
+    properties: [
+      prop("model", "language_model"),
+      prop("label", "int"),
+      prop("text", "str")
+    ] as never,
+    outputs: [{ name: "output", type: { type: "str" } }] as never
+  },
+  false: {
+    is_streaming_input: true,
+    supports_dynamic_inputs: true,
+    supports_dynamic_outputs: true,
+    properties: [prop("a", "str")] as never,
+    outputs: [] as never
+  },
+  // Loaded from a package's metadata with no class registered to run it.
+  "feat.MetadataOnly": {
+    required_settings: ["FEAT_KEY"],
+    properties: [] as never,
+    outputs: [] as never
+  },
+  "feat.Untyped": {
+    properties: [{ name: "legacy", values: ["a"] }, { name: "bare" }] as never,
+    outputs: [] as never
   }
 };
 
 const CATALOG_ENTRIES: Record<string, { pack: string } | undefined> = {
   "pack.WithEntry": { pack: "feat-pack" },
-  "pack.NoEntry": undefined
+  "pack.NoEntry": undefined,
+  "pack.Blank": { pack: "" }
+};
+
+const CATALOG_PACKS: Record<string, object | undefined> = {
+  "pack.WithEntry": { installBytes: 42, installCommand: "npm i feat-pack" },
+  "pack.Blank": { installBytes: 0, installCommand: "" }
 };
 
 export interface FeatureRegistryOptions {
@@ -134,6 +167,12 @@ export interface FeatureRegistryOptions {
   noRequiredInputs?: boolean;
   /** Report one property issue per node the validator hands to the registry. */
   validating?: boolean;
+  /** Spell out in that issue everything the registry was handed. */
+  echo?: boolean;
+  /** Answer `availability` without the catalog entry and pack lookups. */
+  noCatalogDetails?: boolean;
+  /** List providers without listing their models. */
+  noModelLists?: boolean;
 }
 
 export function featureRegistry(
@@ -151,11 +190,22 @@ export function featureRegistry(
       ...partial
     } as unknown as NodeMetadata);
   }
+  const has = (type: string): boolean =>
+    // Executable with no metadata at all.
+    type === "feat.Headless" ||
+    (type !== "feat.MetadataOnly" && metas.has(type));
   const base: GraphValidationRegistry = {
-    has: (type) => metas.has(type),
+    has,
     getMetadata: (type) => metas.get(type),
-    validateNode: (node) =>
-      options.validating ? [{ message: `checked ${node.type}` } as never] : []
+    validateNode: (node, connected) => {
+      if (options.echo) {
+        const handed = JSON.stringify([node, [...(connected ?? [])]]);
+        return [{ message: `checked ${handed}` } as never];
+      }
+      return options.validating
+        ? [{ message: `checked ${node.type}` } as never]
+        : [];
+    }
   };
   if (options.bare) {
     return base;
@@ -165,16 +215,22 @@ export function featureRegistry(
     availability: (type) =>
       type in CATALOG_ENTRIES
         ? "catalog"
-        : metas.has(type)
+        : has(type)
           ? "executable"
           : "unknown",
-    catalogEntry: (type) => CATALOG_ENTRIES[type] as never,
-    catalogPack: (type) =>
-      type === "pack.WithEntry"
-        ? ({ installBytes: 42, installCommand: "npm i feat-pack" } as never)
-        : undefined,
+    ...(options.noCatalogDetails
+      ? {}
+      : {
+          catalogEntry: (type: string) => CATALOG_ENTRIES[type] as never,
+          catalogPack: (type: string) => CATALOG_PACKS[type] as never
+        }),
     listProviderIds: () => options.providers ?? ["openai", "anthropic"],
-    listModelIds: (provider, kind) => MODEL_CATALOG[`${provider}:${kind}`],
+    ...(options.noModelLists
+      ? {}
+      : {
+          listModelIds: (provider: string, kind: string) =>
+            MODEL_CATALOG[`${provider}:${kind}`]
+        }),
     ...(options.noRequiredInputs
       ? {}
       : {
@@ -207,6 +263,7 @@ export const FEATURE_GRAPHS: readonly SeedGraph[] = [
         node("ok", "feat.Media", { model: LLM("openai", "gpt-5") }),
         // Near misses: same-length ties, a prefix of exactly three characters.
         node("near", "feat.Media", { model: LLM("openai", "gpt-6") }),
+        node("firstChar", "feat.Media", { model: LLM("openai", "xpt-5") }),
         node("asr", "feat.Media", {
           model: { type: "asr_model", provider: "openai", id: "gpt-9" }
         }),
@@ -750,6 +807,111 @@ export const FEATURE_GRAPHS: readonly SeedGraph[] = [
         edge("t4", "src", "output", "plain", "absent"),
         edge("t5", "src", "output", "opaque", "anything"),
         edge("t6", "src", "output", "sink", "__control__")
+      ]
+    }
+  },
+  {
+    id: "falsy-types",
+    graph: {
+      nodes: [
+        {
+          id: 0,
+          type: 0,
+          properties: {
+            model: LLM("zero-provider", "x"),
+            label: "abc",
+            text: "t",
+            slot: "abc"
+          },
+          dynamic_inputs: {
+            label: { type: { type: "int" } },
+            slot: { type: { type: "int" } }
+          }
+        },
+        {
+          id: "flex",
+          type: false,
+          properties: {},
+          dynamic_outputs: { named: { type: { type: "str" } } }
+        },
+        node("src", "feat.Media"),
+        node("each", "nodetool.control.ForEach"),
+        node("out", "nodetool.output.Output")
+      ] as never,
+      edges: [
+        edge("m1", "src", "output", "0", "model"),
+        edge("m2", "src", "output", "0", "text"),
+        edge("m3", "src", "output", "0", "text"),
+        edge("m4", "0", "", "src", "prompt"),
+        edge("m5", "src", "output", "0", ""),
+        edge("m6", "0", "nothing", "src", "negative"),
+        edge("m7", "src", "output", "0", "nothing"),
+        edge("m8", "flex", "missing", "src", "prompt"),
+        edge("m9", "src", "output", "flex", "free"),
+        edge("m10", "each", "output", "flex", "a"),
+        edge("m11", "flex", "named", "out", "value")
+      ]
+    }
+  },
+  {
+    id: "empty-handles-and-slots",
+    graph: {
+      nodes: [
+        node("src", "feat.Media"),
+        node(
+          "body",
+          "nodetool.code.Code",
+          { code: "return { out: text + wired };" },
+          { dynamic_inputs: { text: { type: { type: "str" } } } }
+        ),
+        // Declares no output, so the consumed handles are what it must return.
+        node("quiet", "nodetool.code.Code", { code: "const x = 1;" }),
+        node("emitter", "feat.Dyn"),
+        node(
+          "spelled",
+          "feat.Dyn",
+          {},
+          {
+            dynamic_inputs: {
+              bare: "string",
+              none: null,
+              nested: { type: "list", type_args: [{ type: "string" }] }
+            }
+          }
+        ),
+        node(
+          "held",
+          "feat.Dyn",
+          { a: "abc", extra: "abc" },
+          {
+            dynamic_inputs: {
+              a: { type: { type: "int" } },
+              extra: { type: { type: "int" } }
+            }
+          }
+        ),
+        node(
+          "unknownSlots",
+          "does.Not.Exist",
+          { n: "abc" },
+          { dynamic_inputs: { n: { type: { type: "int" } } } }
+        ),
+        node("headless", "feat.Headless"),
+        node("metadataOnly", "feat.MetadataOnly"),
+        node("untyped", "feat.Untyped", { legacy: "b", bare: "c" }),
+        node("blankPack", "pack.Blank")
+      ],
+      edges: [
+        edge("e1", "src", "output", "body", ""),
+        edge("e2", "body", "", "src", "prompt"),
+        edge("e3", "src", "output", "body", "wired"),
+        edge("e4", "quiet", "ghost", "src", "negative"),
+        edge("e5", "quiet", "", "src", "opts"),
+        edge("e6", "emitter", "emitted", "src", "tags"),
+        edge("e7", "src", "output", "unknownSlots", "x"),
+        edge("e8", "src", "output", "unknownSlots", "x"),
+        edge("e9", "src", "output", "headless", "x"),
+        edge("e10", "src", "output", "headless", "x")
       ]
     }
   }

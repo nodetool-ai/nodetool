@@ -177,7 +177,7 @@ Chat agents have access to these tools:
 
 ### Tools from other MCP servers
 
-In the desktop app, add an MCP server in **Settings → Integrations → MCP integration → External servers**, and its tools join the agent's toolbelt on the next message. See [Add other MCP servers to NodeTool](mcp-server.md#add-other-mcp-servers-to-nodetool) for the fields and secrets.
+In the desktop app, add an MCP server in **Settings → Agents & tools → MCP integration → External servers**, and its tools join the agent's toolbelt on the next message. See [Add other MCP servers to NodeTool](mcp-server.md#add-other-mcp-servers-to-nodetool) for the fields and secrets.
 
 To use NodeTool from another agent instead, see [NodeTool as an MCP Server](mcp-server.md).
 

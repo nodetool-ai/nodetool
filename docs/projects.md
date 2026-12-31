@@ -10,7 +10,7 @@ A project is a folder. In the desktop app it is a real folder on your disk, `~/N
 | | Desktop app | NodeTool Cloud |
 |---|---|---|
 | Where the folder is | `~/NodeTool/<project name>` on your disk, or a folder you choose | Cloud storage, one folder per project |
-| Choose the place | **Location** in **New project**, or **PROJECTS DIR** under **Settings → Integrations → Folders** | No |
+| Choose the place | **Location** in **New project**, or **PROJECTS DIR** under **Settings → Connections & services → Folders** | No |
 | Open a folder you already have | **New project → Open folder…** | No |
 | Use the files in other apps | Yes: Finder, File Explorer, git, a text editor | No. The **Project files** panel and the asset browser show them |
 

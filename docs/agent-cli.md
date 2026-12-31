@@ -112,7 +112,7 @@ nodetool agent run -p openai -m gpt-5.4-mini -o "Task" --json 2>events.jsonl
 
 ## API keys
 
-Keys come from the secret store (`nodetool secrets store OPENAI_API_KEY`) or the
+Keys come from the secret store (`nodetool secrets set OPENAI_API_KEY`, with the value on stdin) or the
 environment:
 
 ```bash

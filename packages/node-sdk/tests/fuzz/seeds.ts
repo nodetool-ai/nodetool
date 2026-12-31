@@ -1614,12 +1614,19 @@ export const SEED_ANALYZER_BODIES: readonly { id: string; code: string }[] = [
   {
     id: "surface-nodetool-assign",
     code: "nodetool.x = 1; tools.y = 2; nodetool = 3;"
-  }
+  },
+  // The text never spells the name, so only the parser would see it.
+  { id: "surface-escaped-name", code: "\\u006eodetool.text.concat(a);" }
 ];
 
 export interface PropertySeed {
   id: string;
-  declared: readonly { name: string; type: string; required?: boolean }[];
+  declared: readonly {
+    name: string;
+    type: string;
+    required?: boolean;
+    default?: unknown;
+  }[];
   properties: Record<string, unknown>;
   dynamicSlots?: Record<string, unknown>;
   dynamicValues?: Record<string, unknown>;
@@ -1978,5 +1985,35 @@ export const SEED_PROPERTY_CASES: readonly PropertySeed[] = [
     id: "scalar-str-number",
     declared: [{ name: "p", type: "str" }],
     properties: { p: 4 }
+  },
+  {
+    id: "untyped-required",
+    declared: [{ name: "p", type: "", required: true }],
+    properties: {}
+  },
+  {
+    id: "placeholder-default-required",
+    declared: [
+      { name: "p", type: "image", default: { type: "image", uri: "" } },
+      { name: "q", type: "dict", default: {} }
+    ],
+    properties: {}
+  },
+  {
+    id: "model-value-on-plain-property",
+    declared: [{ name: "p", type: "str" }],
+    properties: { p: { type: "image_model" } }
+  },
+  {
+    id: "model-kind-mismatch",
+    declared: [{ name: "p", type: "language_model" }],
+    properties: { p: { type: "image_model", provider: "openai", id: "x" } }
+  },
+  {
+    id: "bare-string-slot",
+    declared: [],
+    properties: {},
+    dynamicSlots: { x: "int" },
+    dynamicValues: { x: "abc" }
   }
 ];

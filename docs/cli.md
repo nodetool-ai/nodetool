@@ -297,6 +297,9 @@ over MsgPack WebSockets. Configure its tokens and master key as described in the
 nodetool serve --host 127.0.0.1 --port 7777
 ```
 
+Its routes, `/ws` commands and errors are in the
+[API Reference](api-reference.md#lean-execution-server-nodetool-serve).
+
 For the classic application API, explicitly install `cli-server` and use
 `nodetool server serve`.
 

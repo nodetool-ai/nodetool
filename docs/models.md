@@ -11,7 +11,7 @@ Local models run on your computer with no key and no per-use cost. Download them
 
 ## Where to start
 
-Open **More** on the left rail, choose **Model Manager**, and use **Get Started**. It detects your hardware, lists the engines that work on it, and suggests models that fit. Downloads show under **Downloads** in **More**. Engines that run as a separate program (Ollama, vLLM, LM Studio, llama.cpp `llama-server`) are connected in **Settings → Integrations → Local Model Servers**, as described in [Providers](providers.md#ollama).
+Open **More** on the left rail, choose **Model Manager**, and use **Get Started**. It detects your hardware, lists the engines that work on it, and suggests models that fit. Downloads show under **Downloads** in **More**. Engines that run as a separate program (Ollama, vLLM, LM Studio, llama.cpp `llama-server`) are connected under **On this computer** in **Settings → Models & Providers**, as described in [Providers](providers.md#ollama).
 
 ## Local inference engines
 
@@ -70,4 +70,4 @@ Image models can also load add-on files such as LoRAs (small style or subject ad
 
 - **Model not downloaded:** download it in the [Models Manager](models-manager.md) first.
 - **Out of memory:** pick a smaller or more compressed model, or a cloud model from [Models & Providers](models-and-providers.md).
-- **Engine not found:** start Ollama or your `llama-server`, then check the address in **Settings → Integrations → Local Model Servers**.
+- **Engine not found:** start Ollama or your `llama-server`, then check the address under **On this computer** in **Settings → Models & Providers**.

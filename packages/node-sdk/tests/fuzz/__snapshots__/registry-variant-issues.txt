@@ -1,0 +1,204 @@
+# model-selection echo Workflow has 27 error(s).
+property ok checked [{"id":"ok","type":"feat.Media","properties":{"model":{"type":"language_model","provider":"openai","id":"gpt-5"}}},[]]
+property near checked [{"id":"near","type":"feat.Media","properties":{"model":{"type":"language_model","provider":"openai","id":"gpt-6"}}},[]]
+property firstChar checked [{"id":"firstChar","type":"feat.Media","properties":{"model":{"type":"language_model","provider":"openai","id":"xpt-5"}}},[]]
+property asr checked [{"id":"asr","type":"feat.Media","properties":{"model":{"type":"asr_model","provider":"openai","id":"gpt-9"}}},[]]
+property tts checked [{"id":"tts","type":"feat.Media","properties":{"model":{"type":"tts_model","provider":"openai","id":"nothing"}}},[]]
+property img checked [{"id":"img","type":"feat.Media","properties":{"model":{"type":"image_model","provider":"openai","id":"anything"}}},[]]
+property online checked [{"id":"online","type":"feat.Media","properties":{"model":{"type":"language_model","provider":"anthropic","id":"claude-whatever"}}},[]]
+property noProvider checked [{"id":"noProvider","type":"feat.Media","properties":{"model":{"type":"language_model","id":"gpt-5"}}},[]]
+property noId checked [{"id":"noId","type":"feat.Media","properties":{"model":{"type":"language_model","provider":"openai"}}},[]]
+property empty checked [{"id":"empty","type":"feat.Media","properties":{"model":{"type":"language_model","provider":"","id":""}}},[]]
+property badProvider checked [{"id":"badProvider","type":"feat.Media","properties":{"model":{"type":"language_model","provider":"nope","id":"gpt-5"}}},[]]
+property listed checked [{"id":"listed","type":"feat.Media","properties":{"models":[{"type":"language_model","provider":"openai","id":"gpt-5"},{"type":"language_model","provider":"openai","id":"o4"}]}},[]]
+property nested checked [{"id":"nested","type":"feat.Media","properties":{"config":{"inner":{"model":{"type":"language_model","provider":"openai","id":"gpt-4x"}}}}},[]]
+property tooDeep checked [{"id":"tooDeep","type":"feat.Media","properties":{"config":{"a":{"b":{"c":{"d":{"model":{"type":"language_model","provider":"nope","id":"x"}}}}}}}},[]]
+property listDeep checked [{"id":"listDeep","type":"feat.Media","properties":{"models":[[[[[{"type":"language_model","provider":"nope","id":"x"}]]]]]}},[]]
+property dyn checked [{"id":"dyn","type":"feat.Dyn","properties":{},"dynamic_properties":{"extra":{"type":"language_model","provider":"nope","id":"x"}}},["extra"]]
+property notModel checked [{"id":"notModel","type":"feat.Media","properties":{"config":{"type":"language","provider":"nope","id":"x"},"prompt":[null,3,"text"]}},[]]
+unknown_model near Property "model" selects model "gpt-6", which provider "openai" does not offer. Did you mean: gpt-4, gpt-5, gpt-4o?
+unknown_model firstChar Property "model" selects model "xpt-5", which provider "openai" does not offer.
+unknown_model asr Property "model" selects model "gpt-9", which provider "openai" does not offer. Did you mean: gpt?
+unknown_model tts Property "model" selects model "nothing", which provider "openai" does not offer.
+missing_provider noProvider Property "model" selects model "gpt-5" but names no provider; the runtime cannot resolve a model id on its own
+unknown_provider badProvider Property "model" selects provider "nope", which is not registered. Known providers: anthropic, openai
+unknown_model listed Property "models[1]" selects model "o4", which provider "openai" does not offer.
+unknown_model nested Property "config.inner.model" selects model "gpt-4x", which provider "openai" does not offer. Did you mean: gpt-4o, gpt-4, gpt-4o-long-name?
+unknown_provider dyn Property "extra" selects provider "nope", which is not registered. Known providers: anthropic, openai
+dangling_edge - Edge "w1" target node "wiredModel" does not exist
+untyped_dynamic_slot dyn Edge "w2" targets dynamic input "extra" on feat.Dyn, which declares no type — the connection is not type-checked
+# model-selection noCatalogDetails Workflow has 10 error(s).
+unknown_model near Property "model" selects model "gpt-6", which provider "openai" does not offer. Did you mean: gpt-4, gpt-5, gpt-4o?
+unknown_model firstChar Property "model" selects model "xpt-5", which provider "openai" does not offer.
+unknown_model asr Property "model" selects model "gpt-9", which provider "openai" does not offer. Did you mean: gpt?
+unknown_model tts Property "model" selects model "nothing", which provider "openai" does not offer.
+missing_provider noProvider Property "model" selects model "gpt-5" but names no provider; the runtime cannot resolve a model id on its own
+unknown_provider badProvider Property "model" selects provider "nope", which is not registered. Known providers: anthropic, openai
+unknown_model listed Property "models[1]" selects model "o4", which provider "openai" does not offer.
+unknown_model nested Property "config.inner.model" selects model "gpt-4x", which provider "openai" does not offer. Did you mean: gpt-4o, gpt-4, gpt-4o-long-name?
+unknown_provider dyn Property "extra" selects provider "nope", which is not registered. Known providers: anthropic, openai
+dangling_edge - Edge "w1" target node "wiredModel" does not exist
+untyped_dynamic_slot dyn Edge "w2" targets dynamic input "extra" on feat.Dyn, which declares no type — the connection is not type-checked
+# model-selection noModelLists Workflow has 4 error(s).
+missing_provider noProvider Property "model" selects model "gpt-5" but names no provider; the runtime cannot resolve a model id on its own
+unknown_provider badProvider Property "model" selects provider "nope", which is not registered. Known providers: anthropic, openai
+unknown_provider dyn Property "extra" selects provider "nope", which is not registered. Known providers: anthropic, openai
+dangling_edge - Edge "w1" target node "wiredModel" does not exist
+untyped_dynamic_slot dyn Edge "w2" targets dynamic input "extra" on feat.Dyn, which declares no type — the connection is not type-checked
+# model-selection oneProvider Workflow has 11 error(s).
+unknown_model near Property "model" selects model "gpt-6", which provider "openai" does not offer. Did you mean: gpt-4, gpt-5, gpt-4o?
+unknown_model firstChar Property "model" selects model "xpt-5", which provider "openai" does not offer.
+unknown_model asr Property "model" selects model "gpt-9", which provider "openai" does not offer. Did you mean: gpt?
+unknown_model tts Property "model" selects model "nothing", which provider "openai" does not offer.
+unknown_provider online Property "model" selects provider "anthropic", which is not registered. Known providers: openai
+missing_provider noProvider Property "model" selects model "gpt-5" but names no provider; the runtime cannot resolve a model id on its own
+unknown_provider badProvider Property "model" selects provider "nope", which is not registered. Known providers: openai
+unknown_model listed Property "models[1]" selects model "o4", which provider "openai" does not offer.
+unknown_model nested Property "config.inner.model" selects model "gpt-4x", which provider "openai" does not offer. Did you mean: gpt-4o, gpt-4, gpt-4o-long-name?
+unknown_provider dyn Property "extra" selects provider "nope", which is not registered. Known providers: openai
+dangling_edge - Edge "w1" target node "wiredModel" does not exist
+untyped_dynamic_slot dyn Edge "w2" targets dynamic input "extra" on feat.Dyn, which declares no type — the connection is not type-checked
+# credentials echo Workflow has 14 error(s).
+unknown_node missingType Node "missingType" has no type
+pack_not_installed packed Node type "pack.WithEntry" belongs to pack "feat-pack", which is not installed
+pack_not_installed packedBare Node type "pack.NoEntry" belongs to pack "unknown", which is not installed
+unknown_node fakeComment Unknown node type "nodetool.workflows.base_node.Other" (not in the registry; Python-only nodes are not validated statically)
+unknown_node shortComment Unknown node type "Comment" (not in the registry; Python-only nodes are not validated statically)
+unknown_node ghost Unknown node type "does.Not.Exist" (not in the registry; Python-only nodes are not validated statically)
+property needs checked [{"id":"needs","type":"feat.Media","properties":{}},[]]
+property again checked [{"id":"again","type":"feat.Media","properties":{}},[]]
+property plain checked [{"id":"plain","type":"feat.Listy","properties":{}},[]]
+property code checked [{"id":"code","type":"nodetool.code.Code","properties":{"code":"return {};","secrets":["SECRET_A","",4,"SECRET_A","FEAT_KEY"]}},[]]
+property codeNoSecrets checked [{"id":"codeNoSecrets","type":"nodetool.code.Code","properties":{"code":"return {};","secrets":"SECRET_A"}},[]]
+property packed checked [{"id":"packed","type":"pack.WithEntry","properties":{}},[]]
+property packedBare checked [{"id":"packedBare","type":"pack.NoEntry","properties":{}},[]]
+property comment checked [{"id":"comment","type":"nodetool.workflows.base_node.Comment","properties":{}},[]]
+# credentials noCatalogDetails Workflow has 6 error(s).
+unknown_node missingType Node "missingType" has no type
+pack_not_installed packed Node type "pack.WithEntry" belongs to pack "unknown", which is not installed
+pack_not_installed packedBare Node type "pack.NoEntry" belongs to pack "unknown", which is not installed
+unknown_node fakeComment Unknown node type "nodetool.workflows.base_node.Other" (not in the registry; Python-only nodes are not validated statically)
+unknown_node shortComment Unknown node type "Comment" (not in the registry; Python-only nodes are not validated statically)
+unknown_node ghost Unknown node type "does.Not.Exist" (not in the registry; Python-only nodes are not validated statically)
+# credentials noModelLists Workflow has 6 error(s).
+unknown_node missingType Node "missingType" has no type
+pack_not_installed packed Node type "pack.WithEntry" belongs to pack "feat-pack", which is not installed
+pack_not_installed packedBare Node type "pack.NoEntry" belongs to pack "unknown", which is not installed
+unknown_node fakeComment Unknown node type "nodetool.workflows.base_node.Other" (not in the registry; Python-only nodes are not validated statically)
+unknown_node shortComment Unknown node type "Comment" (not in the registry; Python-only nodes are not validated statically)
+unknown_node ghost Unknown node type "does.Not.Exist" (not in the registry; Python-only nodes are not validated statically)
+# credentials oneProvider Workflow has 6 error(s).
+unknown_node missingType Node "missingType" has no type
+pack_not_installed packed Node type "pack.WithEntry" belongs to pack "feat-pack", which is not installed
+pack_not_installed packedBare Node type "pack.NoEntry" belongs to pack "unknown", which is not installed
+unknown_node fakeComment Unknown node type "nodetool.workflows.base_node.Other" (not in the registry; Python-only nodes are not validated statically)
+unknown_node shortComment Unknown node type "Comment" (not in the registry; Python-only nodes are not validated statically)
+unknown_node ghost Unknown node type "does.Not.Exist" (not in the registry; Python-only nodes are not validated statically)
+# linked-scripts echo Workflow has 7 error(s) and 5 warning(s).
+property linked checked [{"id":"linked","type":"nodetool.code.Code","properties":{"code":"return { out: 1 };","script":{"id":"script-1","version":2}},"dynamic_inputs":{"text":{"type":{"type":"str"}}}},["text"]]
+js_script_unverified linked Node "linked" is linked to JS script script-1 v2, whose freshness cannot be verified here — no script store is available. The node runs the body it copied at link time.
+code_unused_input linked Node "linked": Input "text" is never read by the code.
+property drifted checked [{"id":"drifted","type":"nodetool.code.Code","properties":{"code":"return {};","script":{"id":"script-1","version":2}},"dynamic_inputs":{"extra":{"type":{"type":"str"}}}},[]]
+js_script_unverified drifted Node "drifted" is linked to JS script script-1 v2, whose freshness cannot be verified here — no script store is available. The node runs the body it copied at link time.
+code_unused_input drifted Node "drifted": Input "extra" is never read by the code.
+property gone checked [{"id":"gone","type":"nodetool.code.Code","properties":{"code":"return {};","script":{"id":"script-gone","version":1}}},[]]
+js_script_unverified gone Node "gone" is linked to JS script script-gone v1, whose freshness cannot be verified here — no script store is available. The node runs the body it copied at link time.
+property unlinked checked [{"id":"unlinked","type":"nodetool.code.Code","properties":{"code":"return {};","script":{}}},[]]
+property wiredCode checked [{"id":"wiredCode","type":"nodetool.code.Code","properties":{"code":"return {};"}},["code"]]
+property src checked [{"id":"src","type":"feat.Media","properties":{}},[]]
+property sink checked [{"id":"sink","type":"feat.Media","properties":{}},["prompt","negative"]]
+# linked-scripts noCatalogDetails Workflow is valid with 5 warning(s).
+js_script_unverified linked Node "linked" is linked to JS script script-1 v2, whose freshness cannot be verified here — no script store is available. The node runs the body it copied at link time.
+code_unused_input linked Node "linked": Input "text" is never read by the code.
+js_script_unverified drifted Node "drifted" is linked to JS script script-1 v2, whose freshness cannot be verified here — no script store is available. The node runs the body it copied at link time.
+code_unused_input drifted Node "drifted": Input "extra" is never read by the code.
+js_script_unverified gone Node "gone" is linked to JS script script-gone v1, whose freshness cannot be verified here — no script store is available. The node runs the body it copied at link time.
+# linked-scripts noModelLists Workflow is valid with 5 warning(s).
+js_script_unverified linked Node "linked" is linked to JS script script-1 v2, whose freshness cannot be verified here — no script store is available. The node runs the body it copied at link time.
+code_unused_input linked Node "linked": Input "text" is never read by the code.
+js_script_unverified drifted Node "drifted" is linked to JS script script-1 v2, whose freshness cannot be verified here — no script store is available. The node runs the body it copied at link time.
+code_unused_input drifted Node "drifted": Input "extra" is never read by the code.
+js_script_unverified gone Node "gone" is linked to JS script script-gone v1, whose freshness cannot be verified here — no script store is available. The node runs the body it copied at link time.
+# linked-scripts oneProvider Workflow is valid with 5 warning(s).
+js_script_unverified linked Node "linked" is linked to JS script script-1 v2, whose freshness cannot be verified here — no script store is available. The node runs the body it copied at link time.
+code_unused_input linked Node "linked": Input "text" is never read by the code.
+js_script_unverified drifted Node "drifted" is linked to JS script script-1 v2, whose freshness cannot be verified here — no script store is available. The node runs the body it copied at link time.
+code_unused_input drifted Node "drifted": Input "extra" is never read by the code.
+js_script_unverified gone Node "gone" is linked to JS script script-gone v1, whose freshness cannot be verified here — no script store is available. The node runs the body it copied at link time.
+# empty-handles-and-slots echo Workflow has 21 error(s) and 3 warning(s).
+unknown_node unknownSlots Unknown node type "does.Not.Exist" (not in the registry; Python-only nodes are not validated statically)
+unknown_node metadataOnly Unknown node type "feat.MetadataOnly" (not in the registry; Python-only nodes are not validated statically)
+pack_not_installed blankPack Node type "pack.Blank" belongs to pack "", which is not installed
+property src checked [{"id":"src","type":"feat.Media","properties":{}},["prompt","negative","opts","tags"]]
+property body checked [{"id":"body","type":"nodetool.code.Code","properties":{"code":"return { out: text + wired };"},"dynamic_inputs":{"text":{"type":{"type":"str"}}}},["wired"]]
+code_undefined_name body Node "body": The code reads "text", "wired" as bare names, but they are inputs of this node — inputs arrive on the `inputs` object. Use `inputs.text`, `inputs.wired`.
+property quiet checked [{"id":"quiet","type":"nodetool.code.Code","properties":{"code":"const x = 1;"}},[]]
+code_no_return quiet Node "quiet": The code never returns, so the output "ghost" stays empty. End it with `return { ghost };`.
+property emitter checked [{"id":"emitter","type":"feat.Dyn","properties":{}},[]]
+property spelled checked [{"id":"spelled","type":"feat.Dyn","properties":{},"dynamic_inputs":{"bare":"string","none":null,"nested":{"type":"list","type_args":[{"type":"string"}]}}},[]]
+slot_type_alias spelled Dynamic input "bare" is typed "string", which is not a NodeTool type — use "str". A handle typed with an unknown name will not connect.
+slot_type_alias spelled Dynamic input "nested" is typed "string", which is not a NodeTool type — use "str". A handle typed with an unknown name will not connect.
+property held checked [{"id":"held","type":"feat.Dyn","properties":{"a":"abc","extra":"abc"},"dynamic_inputs":{"a":{"type":{"type":"int"}},"extra":{"type":{"type":"int"}}}},[]]
+property headless checked [{"id":"headless","type":"feat.Headless","properties":{}},["x"]]
+property untyped checked [{"id":"untyped","type":"feat.Untyped","properties":{"legacy":"b","bare":"c"}},[]]
+invalid_choice untyped "legacy" is "b", which feat.Untyped does not accept. It takes: "a".
+property blankPack checked [{"id":"blankPack","type":"pack.Blank","properties":{}},[]]
+fan_in headless Handle "x" on node "headless" receives 2 edges but its type "unknown" is not a list; the kernel's correlation analysis rejects this at run time. To gather several values into one list, wire each edge into a list-typed input instead: `value` on nodetool.constant.List accepts any number of edges and outputs them as one list. nodetool.control.Collect gathers the items of a single stream.
+cycle src Cycle detected in graph; a cycle may only close on the "next" or "condition" input of a Loop node. Involved nodes: src, body, unknownSlots, headless
+missing_handle body Edge "e1" names no target handle on node "body" — it cannot be routed
+missing_handle body Edge "e2" names no source handle on node "body" — it cannot be routed
+untyped_dynamic_slot body Edge "e3" targets dynamic input "wired" on nodetool.code.Code, which declares no type — the connection is not type-checked
+missing_handle quiet Edge "e5" names no source handle on node "quiet" — it cannot be routed
+dynamic_type_mismatch held Dynamic input "extra" on node "held" is declared as int but holds a string
+dynamic_type_mismatch unknownSlots Dynamic input "n" on node "unknownSlots" is declared as int but holds a string
+# empty-handles-and-slots noCatalogDetails Workflow has 12 error(s) and 3 warning(s).
+unknown_node unknownSlots Unknown node type "does.Not.Exist" (not in the registry; Python-only nodes are not validated statically)
+unknown_node metadataOnly Unknown node type "feat.MetadataOnly" (not in the registry; Python-only nodes are not validated statically)
+pack_not_installed blankPack Node type "pack.Blank" belongs to pack "unknown", which is not installed
+code_undefined_name body Node "body": The code reads "text", "wired" as bare names, but they are inputs of this node — inputs arrive on the `inputs` object. Use `inputs.text`, `inputs.wired`.
+code_no_return quiet Node "quiet": The code never returns, so the output "ghost" stays empty. End it with `return { ghost };`.
+slot_type_alias spelled Dynamic input "bare" is typed "string", which is not a NodeTool type — use "str". A handle typed with an unknown name will not connect.
+slot_type_alias spelled Dynamic input "nested" is typed "string", which is not a NodeTool type — use "str". A handle typed with an unknown name will not connect.
+invalid_choice untyped "legacy" is "b", which feat.Untyped does not accept. It takes: "a".
+fan_in headless Handle "x" on node "headless" receives 2 edges but its type "unknown" is not a list; the kernel's correlation analysis rejects this at run time. To gather several values into one list, wire each edge into a list-typed input instead: `value` on nodetool.constant.List accepts any number of edges and outputs them as one list. nodetool.control.Collect gathers the items of a single stream.
+cycle src Cycle detected in graph; a cycle may only close on the "next" or "condition" input of a Loop node. Involved nodes: src, body, unknownSlots, headless
+missing_handle body Edge "e1" names no target handle on node "body" — it cannot be routed
+missing_handle body Edge "e2" names no source handle on node "body" — it cannot be routed
+untyped_dynamic_slot body Edge "e3" targets dynamic input "wired" on nodetool.code.Code, which declares no type — the connection is not type-checked
+missing_handle quiet Edge "e5" names no source handle on node "quiet" — it cannot be routed
+dynamic_type_mismatch held Dynamic input "extra" on node "held" is declared as int but holds a string
+dynamic_type_mismatch unknownSlots Dynamic input "n" on node "unknownSlots" is declared as int but holds a string
+# empty-handles-and-slots noModelLists Workflow has 12 error(s) and 3 warning(s).
+unknown_node unknownSlots Unknown node type "does.Not.Exist" (not in the registry; Python-only nodes are not validated statically)
+unknown_node metadataOnly Unknown node type "feat.MetadataOnly" (not in the registry; Python-only nodes are not validated statically)
+pack_not_installed blankPack Node type "pack.Blank" belongs to pack "", which is not installed
+code_undefined_name body Node "body": The code reads "text", "wired" as bare names, but they are inputs of this node — inputs arrive on the `inputs` object. Use `inputs.text`, `inputs.wired`.
+code_no_return quiet Node "quiet": The code never returns, so the output "ghost" stays empty. End it with `return { ghost };`.
+slot_type_alias spelled Dynamic input "bare" is typed "string", which is not a NodeTool type — use "str". A handle typed with an unknown name will not connect.
+slot_type_alias spelled Dynamic input "nested" is typed "string", which is not a NodeTool type — use "str". A handle typed with an unknown name will not connect.
+invalid_choice untyped "legacy" is "b", which feat.Untyped does not accept. It takes: "a".
+fan_in headless Handle "x" on node "headless" receives 2 edges but its type "unknown" is not a list; the kernel's correlation analysis rejects this at run time. To gather several values into one list, wire each edge into a list-typed input instead: `value` on nodetool.constant.List accepts any number of edges and outputs them as one list. nodetool.control.Collect gathers the items of a single stream.
+cycle src Cycle detected in graph; a cycle may only close on the "next" or "condition" input of a Loop node. Involved nodes: src, body, unknownSlots, headless
+missing_handle body Edge "e1" names no target handle on node "body" — it cannot be routed
+missing_handle body Edge "e2" names no source handle on node "body" — it cannot be routed
+untyped_dynamic_slot body Edge "e3" targets dynamic input "wired" on nodetool.code.Code, which declares no type — the connection is not type-checked
+missing_handle quiet Edge "e5" names no source handle on node "quiet" — it cannot be routed
+dynamic_type_mismatch held Dynamic input "extra" on node "held" is declared as int but holds a string
+dynamic_type_mismatch unknownSlots Dynamic input "n" on node "unknownSlots" is declared as int but holds a string
+# empty-handles-and-slots oneProvider Workflow has 12 error(s) and 3 warning(s).
+unknown_node unknownSlots Unknown node type "does.Not.Exist" (not in the registry; Python-only nodes are not validated statically)
+unknown_node metadataOnly Unknown node type "feat.MetadataOnly" (not in the registry; Python-only nodes are not validated statically)
+pack_not_installed blankPack Node type "pack.Blank" belongs to pack "", which is not installed
+code_undefined_name body Node "body": The code reads "text", "wired" as bare names, but they are inputs of this node — inputs arrive on the `inputs` object. Use `inputs.text`, `inputs.wired`.
+code_no_return quiet Node "quiet": The code never returns, so the output "ghost" stays empty. End it with `return { ghost };`.
+slot_type_alias spelled Dynamic input "bare" is typed "string", which is not a NodeTool type — use "str". A handle typed with an unknown name will not connect.
+slot_type_alias spelled Dynamic input "nested" is typed "string", which is not a NodeTool type — use "str". A handle typed with an unknown name will not connect.
+invalid_choice untyped "legacy" is "b", which feat.Untyped does not accept. It takes: "a".
+fan_in headless Handle "x" on node "headless" receives 2 edges but its type "unknown" is not a list; the kernel's correlation analysis rejects this at run time. To gather several values into one list, wire each edge into a list-typed input instead: `value` on nodetool.constant.List accepts any number of edges and outputs them as one list. nodetool.control.Collect gathers the items of a single stream.
+cycle src Cycle detected in graph; a cycle may only close on the "next" or "condition" input of a Loop node. Involved nodes: src, body, unknownSlots, headless
+missing_handle body Edge "e1" names no target handle on node "body" — it cannot be routed
+missing_handle body Edge "e2" names no source handle on node "body" — it cannot be routed
+untyped_dynamic_slot body Edge "e3" targets dynamic input "wired" on nodetool.code.Code, which declares no type — the connection is not type-checked
+missing_handle quiet Edge "e5" names no source handle on node "quiet" — it cannot be routed
+dynamic_type_mismatch held Dynamic input "extra" on node "held" is declared as int but holds a string
+dynamic_type_mismatch unknownSlots Dynamic input "n" on node "unknownSlots" is declared as int but holds a string

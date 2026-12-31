@@ -38,7 +38,7 @@ One runbook per provider for adding models and nodes. Each guide names the files
 
 ## Provider capabilities
 
-Each provider lists the operations it implements by overriding `BaseProvider.declaredCapabilities()` in `packages/runtime/src/providers/base-provider.ts`. `getCapabilities()` always adds the two chat methods, so providers with no chat models (Meshy, Rodin, Higgsfield) throw when asked to chat. Some providers declare more than the user-facing [capability tables](../../providers.md#capability-matrix) show. Video-to-video, lip sync, upscaling, and music are examples. They surface through agent tools and dedicated nodes, not the generic pickers.
+Each provider lists the operations it implements by overriding `BaseProvider.declaredCapabilities()` in `packages/runtime/src/providers/base-provider.ts`. `getCapabilities()` always adds the two chat methods, so providers with no chat models (Meshy, Rodin, Higgsfield) throw when asked to chat. Some providers declare more than the user-facing [capability tables](../../providers.md#capability-matrix) show. Video-to-video, lip sync, upscaling, and music are examples. The tables have no column for them. Generic nodes such as `nodetool.video.LipSync` and `nodetool.audio.TextToMusic` run them.
 
 To make a model usable outside the node graph (an agent, the `generate` CLI command, the generation API), implement the matching method on the provider and declare its capability. The contract test `packages/runtime/tests/providers/provider-capabilities-contract.test.ts` fails when a declared capability has no implementation or a model in the provider's catalog offers an undeclared task. KIE chat is a fixed gateway list, `KIE_CHAT_MODELS` in `kie-provider.ts`.
 
@@ -135,6 +135,7 @@ The provider card in **Settings → Models & Providers** shows remaining credit 
 | Comfy Cloud | `GET cloud.comfy.org/api/billing/usage/timeseries` | `summary.balance`, in cents. |
 | Giky | `GET /v1/balance` | Prepaid balance in USD. An unlimited key reports nothing. |
 | Studio Router | `GET /v1/balance` | Prepaid balance in USD, or what is left of the key's spend cap when that is lower. |
+| Black Forest Labs | `GET /v1/credits` | Credits left. |
 
 ### Failure classification
 
@@ -142,7 +143,7 @@ The provider card in **Settings → Models & Providers** shows remaining credit 
 
 ## Adding a new provider
 
-Every provider is a class in `packages/runtime/src/providers/` extending `BaseProvider` (or `OpenAIProvider` / `AnthropicProvider` for OpenAI- or Anthropic-compatible APIs), registered in `provider-registry.ts` with the environment variables it needs. Follow the guide for the closest mechanism above.
+Every provider is a class in `packages/runtime/src/providers/` extending `BaseProvider` (or `OpenAIProvider` / `AnthropicProvider` for OpenAI- or Anthropic-compatible APIs), registered in `builtin-registry.ts` with the environment variables it needs. Follow the guide for the closest mechanism above.
 
 ## Before you open a PR
 
