@@ -8,9 +8,8 @@
 import React from "react";
 import { cleanup, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { ThemeProvider } from "@mui/material/styles";
 import { EnglishEditorLocaleProvider } from "@nodetool-ai/editor-kit/locale";
-import { ThemeNodetool } from "@nodetool-ai/ui";
+import { ThemeRoot } from "@nodetool-ai/ui";
 import type { TrackEffect } from "@nodetool-ai/timeline";
 
 import english from "../../src/locales/en.js";
@@ -41,20 +40,20 @@ function renderPopover(effect: TrackEffect): void {
   document.body.appendChild(anchor);
   render(
     <EnglishEditorLocaleProvider english={english}>
-      <ThemeProvider theme={ThemeNodetool}>
+      <ThemeRoot>
         <TimelineProvider instance={instance}>
           <EffectDevicePopover
             open={{ trackId: null, effectId: effect.id, anchor }}
             onClose={() => undefined}
           />
         </TimelineProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     </EnglishEditorLocaleProvider>
   );
 }
 
 const paperOf = (element: HTMLElement): HTMLElement => {
-  const paper = element.closest(".MuiPopover-paper");
+  const paper = element.closest(".nt-popover-popup");
   if (!(paper instanceof HTMLElement)) throw new Error("no popover paper");
   return paper;
 };
@@ -63,14 +62,14 @@ describe("EffectDevicePopover", () => {
   it("opens a FableSynth device in a window, not a popover (D67)", () => {
     renderPopover({ ...makeFableEffect("ott"), id: "fx-ott" });
     const view = screen.getByTestId("device-view");
-    expect(view.closest(".MuiPopover-paper")).toBeNull();
-    expect(view.closest(".MuiDialog-root")).not.toBeNull();
+    expect(view.closest(".nt-popover-popup")).toBeNull();
+    expect(view.closest(".nt-dialog")).not.toBeNull();
   });
 
   it("opens an effect with more than 3 parameters in a window", () => {
     renderPopover({ id: "fx-comp", type: "compressor", enabled: true, thresholdDb: -24, ratio: 4, attackMs: 3, releaseMs: 250, kneeDb: 30 } as TrackEffect);
-    expect(screen.queryByRole("heading", { name: "Compressor" })?.closest(".MuiPopover-paper") ?? null).toBeNull();
-    expect(document.querySelector(".MuiDialog-root")).not.toBeNull();
+    expect(screen.queryByRole("heading", { name: "Compressor" })?.closest(".nt-popover-popup") ?? null).toBeNull();
+    expect(document.querySelector(".nt-dialog")).not.toBeNull();
   });
 
   it("keeps a built-in effect's editor at its natural width", () => {

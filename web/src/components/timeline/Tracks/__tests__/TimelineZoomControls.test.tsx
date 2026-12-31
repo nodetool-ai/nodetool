@@ -38,7 +38,7 @@ it("keeps the zoom slider and step buttons aligned at the production theme size"
     /\.nt-timeline-zoom-step-btn\s*\{[^}]*width:\s*var\(--nt-control-height-xs\);[^}]*height:\s*var\(--nt-control-height-xs\);/
   );
   expect(
-    screen.getByRole("slider", { name: "Horizontal zoom" }).closest(".MuiSlider-root")
+    screen.getByRole("slider", { name: "Horizontal zoom" }).closest(".nt-slider")
   ).toHaveClass("nt-timeline-zoom-slider");
   expect(css).toMatch(
     /\.nt-timeline-zoom-slider\s*\{[^}]*height:\s*var\(--nt-control-height-xs\);[^}]*margin:\s*0;/

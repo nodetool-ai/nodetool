@@ -1,4 +1,6 @@
 import { ThemeRoot } from "@nodetool-ai/ui";
+import fs from "node:fs";
+import path from "node:path";
 import React from "react";
 import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -126,5 +128,12 @@ it("gives live tool calls the chat's timeline styles", () => {
     activeInvocation: { main: "live" }, transcripts: { live: [{ kind: "tool", id: "call-a", name: "generate_image", label: "Generate Image", status: "running" }] } }, { instanceId: "instance-a" });
   runtime.store.getState().setRunReference("main", { runId: RUN, traceId: "c".repeat(32), invocationId: "live" });
   const { container } = renderWidget(runtime);
-  expect(container.querySelector(".tool-row")).toHaveStyle({ display: "grid" });
+  const toolRow = container.querySelector(".tool-row");
+  expect(toolRow).not.toBeNull();
+  expect(toolRow?.closest(".chat-messages-list")).not.toBeNull();
+  const chatCss = fs.readFileSync(
+    path.resolve(__dirname, "../../../chat/thread/ChatThreadView.css"),
+    "utf8"
+  );
+  expect(chatCss).toMatch(/\.chat-messages-list\s+\.tool-row\s*\{[^}]*display:\s*grid;/);
 });

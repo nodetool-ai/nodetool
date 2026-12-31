@@ -63,7 +63,7 @@ describe("ModelMenuDialogBase responsive layout", () => {
     expect(screen.getByText("Select language model")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /close/i })).toBeInTheDocument();
 
-    const paper = document.querySelector(".MuiPopover-paper") as HTMLElement;
+    const paper = document.querySelector(".nt-popover-popup") as HTMLElement;
     expect(paper.style.width).toBe("100vw");
     expect(paper.style.height).toBe("100dvh");
 
@@ -78,7 +78,7 @@ describe("ModelMenuDialogBase responsive layout", () => {
 
     expect(screen.queryByText("Select language model")).not.toBeInTheDocument();
 
-    const paper = document.querySelector(".MuiPopover-paper") as HTMLElement;
+    const paper = document.querySelector(".nt-popover-popup") as HTMLElement;
     expect(paper.style.width).toBe("640px");
 
     expect(

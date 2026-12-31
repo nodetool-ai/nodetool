@@ -8,7 +8,7 @@
  */
 
 import { render } from "../render.js";
-import { ThemeProvider, createTheme } from "@mui/material/styles";
+import { ThemeRoot } from "@nodetool-ai/ui";
 
 import { ConnectedStatusBar } from "../../src/components/editor-shell/ConnectedStatusBar.js";
 import { useSketchStore } from "../instance.js";
@@ -24,9 +24,9 @@ vi.mock("@nodetool-ai/ui", async () => ({
 
 function renderBar() {
   return render(
-    <ThemeProvider theme={createTheme({ cssVariables: true })}>
+    <ThemeRoot>
       <ConnectedStatusBar />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 }
 

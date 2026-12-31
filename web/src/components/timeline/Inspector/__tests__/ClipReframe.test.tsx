@@ -44,6 +44,10 @@ function setup(playheadMs: number) {
 }
 
 describe("ClipReframe", () => {
+  beforeEach(() => {
+    localStorage.clear();
+  });
+
   it("starts each clip from neutral framing", () => {
     const { select } = setup(1500);
     const zoom = () => screen.getByRole("slider", { name: "Zoom" });

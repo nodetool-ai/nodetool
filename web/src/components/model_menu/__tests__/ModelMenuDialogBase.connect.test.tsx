@@ -193,6 +193,8 @@ describe("current model", () => {
 
   it("marks nothing without a selected model", () => {
     render(ui({ models: [gpt, claude] }));
-    expect(document.querySelector("[aria-current='true']")).toBeNull();
+    expect(
+      document.querySelector(".model-menu__model-item[aria-current='true']")
+    ).toBeNull();
   });
 });

@@ -305,7 +305,7 @@ describe("ProviderCard registry availability", () => {
     renderCard(oauthMeta, true);
 
     const manageButton = screen.getByRole("button", { name: /^manage$/i });
-    expect(manageButton).toHaveClass("MuiButton-outlined");
+    expect(manageButton).toHaveClass("nt-editor-button--outlined");
     expect(
       screen.queryByRole("button", { name: /^test$/i })
     ).not.toBeInTheDocument();

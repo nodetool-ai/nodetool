@@ -11,8 +11,7 @@
 import React from "react";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { ThemeProvider } from "@mui/material/styles";
-import { ThemeNodetool } from "@nodetool-ai/ui";
+import { ThemeRoot } from "@nodetool-ai/ui";
 import {
   computeModel3DBakeHash,
   DEFAULT_MODEL3D_STYLE,
@@ -207,7 +206,7 @@ afterEach(cleanup);
 function renderPreview() {
   const instance = createTimelineInstance();
   return render(
-    <ThemeProvider theme={ThemeNodetool}>
+    <ThemeRoot>
       <EnglishEditorLocaleProvider english={english}>
         <EditorHostProvider host={createMemoryHost()}>
           <TimelineProvider instance={instance}>
@@ -215,7 +214,7 @@ function renderPreview() {
           </TimelineProvider>
         </EditorHostProvider>
       </EnglishEditorLocaleProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 }
 

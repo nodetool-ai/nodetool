@@ -140,6 +140,8 @@ it("neither records nor re-renders while it sits in a background dock tab", () =
     <GameProfilerPanel profiler={profiler} document={document} source={source} />
   </Profiler></ThemeRoot>, { container: host });
   try {
+    // Flush one-time mount layout timers (e.g. Base UI ScrollArea) before measuring hidden commits.
+    act(() => { jest.advanceTimersByTime(GAME_PROFILER_REFRESH_MS); });
     commits.mockClear();
     expect(profiler.recording()).toBe(false);
     act(() => {

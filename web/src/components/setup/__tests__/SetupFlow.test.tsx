@@ -1193,8 +1193,12 @@ describe("SetupFlow", () => {
 
     const primary = screen.getByRole("button", { name: "Continue" });
     await user.click(primary);
+    // jsdom ignores .blur() on a disabled button; bounce through an enabled
+    // control so document.activeElement drops to document.body as in a browser.
     act(() => {
-      (document.activeElement as HTMLElement | null)?.blur();
+      const cancel = screen.getByRole("button", { name: "Cancel" });
+      cancel.focus();
+      cancel.blur();
     });
     expect(document.body).toHaveFocus();
     await act(async () => {

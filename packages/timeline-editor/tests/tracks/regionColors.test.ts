@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { createTheme } from "@mui/material/styles";
+import { paletteDark } from "@nodetool-ai/ui";
 import {
   contrastInkTone,
   mixHex,
@@ -16,10 +16,11 @@ describe("regionColors", () => {
   });
 
   it("gives neighbouring tracks distinct colors", () => {
-    const theme = createTheme();
-    const colors = [0, 1, 2, 3, 4, 5].map((i) => trackRegionColor(theme, "dark", i));
+    const colors = [0, 1, 2, 3, 4, 5].map((i) =>
+      trackRegionColor({ palette: paletteDark }, "dark", i)
+    );
     expect(new Set(colors).size).toBe(6);
-    expect(trackRegionColor(theme, "dark", 6)).toBe(colors[0]);
+    expect(trackRegionColor({ palette: paletteDark }, "dark", 6)).toBe(colors[0]);
   });
 
   it("draws content lighter than the body in dark mode and darker in light mode", () => {
@@ -45,8 +46,7 @@ describe("muted region palette", () => {
     }
   });
 
-  it("normalizes named, rgb, and hsl CSS colors so MUI getContrastText never throws", () => {
-    const theme = createTheme();
+  it("normalizes named, rgb, and hsl CSS colors so contrast resolution never throws", () => {
     const common = { black: "#000000", white: "#ffffff" };
     expect(normalizeCssColorToHex("white")).toBe("#ffffff");
     expect(normalizeCssColorToHex("rgb(255, 0, 128)")).toBe("#ff0080");
@@ -60,7 +60,6 @@ describe("muted region palette", () => {
       for (const mode of ["dark", "light"] as const) {
         const result = regionColors(raw, mode, mode === "dark" ? "#101113" : "#ffffff", common);
         expect(result.band).toMatch(/^#[0-9a-f]{6}$/i);
-        expect(() => theme.palette.getContrastText(result.band)).not.toThrow();
         expect(contrastInkTone(result.band)).toMatch(/^(light|dark)$/);
       }
     }

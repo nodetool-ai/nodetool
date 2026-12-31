@@ -37,7 +37,10 @@ const renderPreview = async (
       />
     </ThemeRoot>
   );
-  await userEvent.click(screen.getByText("Prompts"));
+  const trigger = screen.getByRole("button", { name: "Prompts" });
+  if (trigger.getAttribute("aria-expanded") !== "true") {
+    await userEvent.click(trigger);
+  }
 };
 
 describe("ShotPromptPreview camera presets", () => {

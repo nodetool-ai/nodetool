@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { ThemeRoot } from "@nodetool-ai/ui";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -32,11 +34,15 @@ it("keeps the full title accessible while truncating its compact label", () => {
 
   expect(screen.getByRole("button", { name })).toBeInTheDocument();
   const label = screen.getByTitle(name);
-  expect(label).toHaveStyle({
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap"
-  });
+  expect(label).toHaveClass("nt-project-doc-card-name");
+  const css = readFileSync(
+    join(__dirname, "../ProjectDocumentCard.css"),
+    "utf8"
+  );
+  const nameRule = css.match(/\.nt-project-doc-card-name\s*\{([^}]*)\}/)?.[1];
+  expect(nameRule).toMatch(/overflow:\s*hidden/);
+  expect(nameRule).toMatch(/text-overflow:\s*ellipsis/);
+  expect(nameRule).toMatch(/white-space:\s*nowrap/);
 });
 
 it("says when the document was last edited", () => {
@@ -72,7 +78,16 @@ it("shows a compact card's edit time on its title row, so it is in view with the
 
   const time = screen.getByTitle("Edited 2 hours ago");
   expect(time.parentElement).toContainElement(screen.getByTitle(name));
-  expect(time).toHaveStyle({ whiteSpace: "nowrap", flexShrink: "0" });
+  expect(time).toHaveClass("nt-web-project-document-card-091b4a-sx-4");
+  const css = readFileSync(
+    join(__dirname, "../ProjectDocumentCard.css"),
+    "utf8"
+  );
+  const timeRule = css.match(
+    /\.nt-web-project-document-card-091b4a-sx-4\s*\{([^}]*)\}/
+  )?.[1];
+  expect(timeRule).toMatch(/white-space:\s*nowrap/);
+  expect(timeRule).toMatch(/flex-shrink:\s*0/);
 });
 
 const renderCard = (

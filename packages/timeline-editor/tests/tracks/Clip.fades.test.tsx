@@ -10,8 +10,7 @@ import { describe, it, expect, beforeEach, beforeAll, vi, afterEach } from "vite
 import { installPointerEvent } from "./_helpers.js";
 import { cleanup, screen, fireEvent } from "@testing-library/react";
 import { renderTimeline as render } from "./_helpers.js";
-import { ThemeProvider } from "@mui/material/styles";
-import { ThemeNodetool as mockTheme } from "@nodetool-ai/ui";
+import { ThemeRoot } from "@nodetool-ai/ui";
 
 vi.mock("../../src/components/Tracks/useClipThumbnails.js", () => ({ useClipThumbnails: () => null }));
 vi.mock("../../src/components/Tracks/useAudioPeaks.js", () => ({ useAudioPeaks: () => ({ peaks: null, durationMs: null }) }));
@@ -70,11 +69,11 @@ const seed = (clip: TimelineClip = makeClip()) => {
 
 const renderLanes = () =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <div data-timeline-lanes="true">
         <TrackLane track={track} />
       </div>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 const clipState = (): TimelineClip => {

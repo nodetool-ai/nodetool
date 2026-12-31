@@ -137,7 +137,7 @@ describe("WorkspaceTabBar", () => {
 
     const newTab = screen.getByRole("button", { name: "Open or create a tab" });
     expect(newTab).toHaveTextContent("New");
-    expect(newTab).toHaveClass("MuiButton-outlined");
+    expect(newTab).toHaveClass("nt-editor-button--outlined");
     expect(newTab).toHaveAttribute("aria-expanded", "false");
     const lastTab = screen.getAllByRole("tab").at(-1) as HTMLElement;
     expect(

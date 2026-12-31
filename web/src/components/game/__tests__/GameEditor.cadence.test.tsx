@@ -107,9 +107,16 @@ it.each(["2d", "3d"] as const)("commits the actual %s editor at the HUD cadence 
   });
   const cancel = jest.spyOn(window, "cancelAnimationFrame").mockImplementation((id) => { callbacks.delete(id); });
   const commits: string[] = [];
+  let totalCommits = 0;
   const view = render(<MemoryRouter><ThemeRoot><QueryClientProvider client={queries}>
-    <trpc.Provider client={client} queryClient={queries}><Profiler id="actual-game-editor" onRender={() => {
-      commits.push(window.document.querySelector("footer")?.textContent ?? "");
+    <trpc.Provider client={client} queryClient={queries}><Profiler id="actual-game-editor" onRender={(_id, phase) => {
+      totalCommits += 1;
+      // Base UI primitives (e.g. Tooltip.Trigger) can flush a synchronous nested-update
+      // within the same commit; count top-level updates for cadence while still asserting
+      // zero commits of any phase on non-boundary ticks.
+      if (phase !== "nested-update") {
+        commits.push(window.document.querySelector("footer")?.textContent ?? "");
+      }
     }}><GameEditor refId={document.id} active /></Profiler></trpc.Provider>
   </QueryClientProvider></ThemeRoot></MemoryRouter>);
   try {
@@ -132,17 +139,23 @@ it.each(["2d", "3d"] as const)("commits the actual %s editor at the HUD cadence 
     };
     await advance(); // Establish the clock anchor before the measured interval.
     commits.length = 0;
+    totalCommits = 0;
     mockRenderedTicks.length = 0;
     let previousTick = 0;
     let measuredUpdates = 0;
     for (let callback = 0; callback < 130 && previousTick < 60; callback++) {
       const before = commits.length;
+      const beforeTotal = totalCommits;
       await advance();
       const tick = mockRenderedTicks.at(-1) ?? previousTick;
       expect(tick - previousTick).toBeLessThanOrEqual(1);
       const boundary = Math.floor(tick / 6) - Math.floor(previousTick / 6);
       expect(commits.length - before).toBe(boundary);
-      if (boundary) { expect(view.container.querySelector("footer")).toHaveTextContent(`Tick ${tick} `); }
+      if (boundary === 0) {
+        expect(totalCommits - beforeTotal).toBe(0);
+      } else {
+        expect(view.container.querySelector("footer")).toHaveTextContent(`Tick ${tick} `);
+      }
       measuredUpdates += boundary;
       previousTick = tick;
     }

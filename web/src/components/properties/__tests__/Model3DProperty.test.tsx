@@ -3,16 +3,6 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { DRAG_DATA_MIME } from "../../../lib/dragdrop";
 
 // Mocks
-jest.mock("../../themes/ThemeNodetool", () => ({
-  __esModule: true,
-  default: {
-    palette: {},
-    fontSizeNormal: "",
-    fontFamily1: "",
-    fontSizeSmall: "",
-    fontSizeSmaller: ""
-  }
-}));
 jest.mock("../../../config/data_types", () => ({}));
 jest.mock("../../../contexts/NodeContext", () => ({
   useOptionalNodes: jest.fn((selector) => {

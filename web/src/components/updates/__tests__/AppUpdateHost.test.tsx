@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { ThemeRoot } from "@nodetool-ai/ui";
 import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -863,17 +865,14 @@ describe("AppUpdateHost", () => {
         ).toBeVisible();
         expect(screen.getByRole("button", { name: "Report" })).toBeVisible();
 
-        const bannerClasses = Array.from(banner.classList).filter((cls) =>
-          cls.startsWith("css-")
+        expect(banner).toHaveClass("nt-web-app-update-host-07acf9-sx-1");
+        const bannerCss = readFileSync(
+          join(__dirname, "../AppUpdateHost.css"),
+          "utf8"
         );
-        const bannerCss = Array.from(document.styleSheets)
-          .flatMap((sheet) => Array.from(sheet.cssRules))
-          .map((rule) => rule.cssText)
-          .filter((cssText) =>
-            bannerClasses.some((cls) => cssText.includes(cls))
-          )
-          .join("\n");
-        expect(bannerCss).toMatch(/max-height:\s*calc\(100vh\s*-\s*32px\)/);
+        expect(bannerCss).toMatch(
+          /max-height:\s*calc\(100vh\s*-\s*var\(--nt-space-xxxl\)\)/
+        );
         expect(bannerCss).toMatch(/max-width:/);
         expect(bannerCss).toMatch(/overflow:\s*hidden/);
 
@@ -962,24 +961,22 @@ describe("AppUpdateHost", () => {
     const banner = await screen.findByRole("status", {
       name: "Application update"
     });
-    const bannerClasses = Array.from(banner.classList).filter((cls) =>
-      cls.startsWith("css-")
+    expect(banner).toHaveClass("nt-web-app-update-host-07acf9-sx-1");
+
+    const bannerCss = readFileSync(
+      join(__dirname, "../AppUpdateHost.css"),
+      "utf8"
     );
-    expect(bannerClasses.length).toBeGreaterThan(0);
 
-    const bannerCss = Array.from(document.styleSheets)
-      .flatMap((sheet) => Array.from(sheet.cssRules))
-      .map((rule) => rule.cssText)
-      .filter((cssText) => bannerClasses.some((cls) => cssText.includes(cls)))
-      .join("\n");
-
-    expect(bannerCss).toMatch(/left:\s*12px/);
-    expect(bannerCss).toMatch(/right:\s*12px/);
-    expect(bannerCss).toMatch(/bottom:\s*12px/);
-    expect(bannerCss).toMatch(/right:\s*16px/);
-    expect(bannerCss).toMatch(/bottom:\s*16px/);
+    expect(bannerCss).toMatch(/left:\s*var\(--nt-space-lg\)/);
+    expect(bannerCss).toMatch(/right:\s*var\(--nt-space-lg\)/);
+    expect(bannerCss).toMatch(/bottom:\s*var\(--nt-space-lg\)/);
+    expect(bannerCss).toMatch(/right:\s*var\(--nt-space-xl\)/);
+    expect(bannerCss).toMatch(/bottom:\s*var\(--nt-space-xl\)/);
     expect(bannerCss).not.toMatch(/(?:left|right|bottom):\s*[34]px/);
-    expect(bannerCss).toMatch(/max-height:\s*calc\(100vh\s*-\s*32px\)/);
+    expect(bannerCss).toMatch(
+      /max-height:\s*calc\(100vh\s*-\s*var\(--nt-space-xxxl\)\)/
+    );
     expect(bannerCss).toMatch(/overflow:\s*hidden/);
   });
 

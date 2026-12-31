@@ -10,11 +10,9 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
  */
 
 import { renderTimeline as render } from "./_helpers.js";
-import { ThemeProvider } from "@mui/material/styles";
-import type { Theme } from "@mui/material/styles";
 import type { TimelineClip } from "@nodetool-ai/timeline";
 
-import { ThemeNodetool as mockTheme } from "@nodetool-ai/ui";
+import { paletteDark, ThemeRoot } from "@nodetool-ai/ui";
 
 vi.mock("../../src/components/Tracks/useClipThumbnails.js", () => ({
   useClipThumbnails: () => null
@@ -33,35 +31,7 @@ import { ClipBody, CLIP_STATUS_MAP } from "../../src/components/Tracks/ClipBody.
 import { MidiNotesCanvas } from "../../src/components/Tracks/MidiNotesCanvas.js";
 
 const PRIMARY = "#77b4e6";
-const SUCCESS = "#4caf50";
-
-const cssVarTheme = ((): Theme => {
-  const base = mockTheme as unknown as Record<string, unknown> & {
-    vars: { palette: Record<string, unknown> };
-  };
-  const palette = {
-    primary: { main: PRIMARY },
-    success: { main: SUCCESS }
-  };
-  return {
-    ...base,
-    vars: {
-      ...(base.vars ?? {}),
-      palette: {
-        ...(base.vars?.palette ?? {}),
-        primary: {
-          ...(base.vars?.palette?.primary as object ?? {}),
-          main: "var(--palette-primary-main)"
-        },
-        success: {
-          ...(base.vars?.palette?.success as object ?? {}),
-          main: "var(--palette-success-main)"
-        }
-      }
-    },
-    colorSchemes: { dark: { palette }, light: { palette } }
-  } as unknown as Theme;
-})();
+const SUCCESS = paletteDark.success.main;
 
 let fillStyles: string[] = [];
 let getContextSpy: ReturnType<typeof vi.spyOn>;
@@ -113,7 +83,7 @@ const makeClip = (overrides: Partial<TimelineClip>): TimelineClip => ({
 describe("clip canvases resolve theme colours to plain values", () => {
   it("draws midi notes in the colour it is given", () => {
     render(
-      <ThemeProvider theme={cssVarTheme}>
+      <ThemeRoot>
         <MidiNotesCanvas
           notes={[
             { id: "n1", pitch: 60, startTick: 0, durationTick: 960, velocity: 100 },
@@ -125,14 +95,14 @@ describe("clip canvases resolve theme colours to plain values", () => {
           widthPx={400}
           color={PRIMARY}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(fillStyles).toEqual([PRIMARY]);
   });
 
   it("draws the audio waveform in the success colour, not a CSS variable", () => {
     render(
-      <ThemeProvider theme={cssVarTheme}>
+      <ThemeRoot>
         <ClipBody
           clip={makeClip({ currentAssetId: "a1" })}
           leftPx={0}
@@ -162,7 +132,7 @@ describe("clip canvases resolve theme colours to plain values", () => {
           interactionLocked={false}
           trackIndex={0}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     expect(fillStyles).toContain(SUCCESS);
     expect(fillStyles.some((s) => s.startsWith("var("))).toBe(false);

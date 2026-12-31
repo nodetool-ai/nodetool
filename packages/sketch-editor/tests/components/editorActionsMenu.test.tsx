@@ -10,20 +10,18 @@
 import React from "react";
 import { render, screen } from "../render.js";
 import { userEvent } from "@testing-library/user-event";
-import { ThemeProvider, createTheme } from "@mui/material/styles";
-
 import { ConnectedEditorActions } from "../../src/components/editor-shell/ConnectedEditorActions.js";
-import { EditorMenuItem } from "@nodetool-ai/ui";
+import { EditorMenuItem, ThemeRoot } from "@nodetool-ai/ui";
 import { useSketchStore } from "../instance.js";
 import { SketchSlots } from "../../src/slots.js";
 
 function renderActions(menuItems?: (close: () => void) => React.ReactNode[]) {
   return render(
-    <ThemeProvider theme={createTheme({ cssVariables: true })}>
+    <ThemeRoot>
       <SketchSlots.Provider value={{ Assistant: () => null }}>
         <ConnectedEditorActions menuItems={menuItems} />
       </SketchSlots.Provider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 }
 

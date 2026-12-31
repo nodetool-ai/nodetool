@@ -331,7 +331,7 @@ describe("AppRuntimeView (Puck Render)", () => {
   });
 
   it("applies the theme the document selects", () => {
-    renderView({
+    const { container } = renderView({
       schemaVersion: 3,
       ui: data,
       operations: [],
@@ -340,11 +340,9 @@ describe("AppRuntimeView (Puck Render)", () => {
       theme: { id: "centered" }
     });
     // The "centered" theme caps the content column; the default does not.
-    const css = Array.from(document.querySelectorAll("style"))
-      .flatMap((el) => Array.from(el.sheet?.cssRules ?? []))
-      .map((rule) => rule.cssText)
-      .join("");
-    expect(css).toMatch(/max-width:\s*720px/);
+    const frame = container.querySelector(".nt-app-root-frame");
+    expect(frame).toHaveAttribute("data-centered", "true");
+    expect(frame).toHaveStyle({ maxWidth: "720px" });
   });
 
   it("surfaces the active invocation's error as a dismissible banner", async () => {

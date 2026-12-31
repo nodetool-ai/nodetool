@@ -194,7 +194,7 @@ describe("ProviderOnboardingDialog on a local install", () => {
     renderDialog();
     expect(screen.queryByRole("button", { name: "Next: Chrome extension" })).toBeNull();
     const done = screen.getByRole("button", { name: "Done" });
-    expect(done).toHaveClass("MuiButton-contained");
+    expect(done).toHaveClass("nt-editor-button--contained");
     await userEvent.click(done);
     expect(isOpen()).toBe(false);
   });
@@ -204,7 +204,7 @@ describe("ProviderOnboardingDialog on a local install", () => {
     renderDialog();
     expect(screen.queryByRole("button", { name: "Next: Chrome extension" })).toBeNull();
     const done = screen.getByRole("button", { name: "Done" });
-    expect(done).toHaveClass("MuiButton-contained");
+    expect(done).toHaveClass("nt-editor-button--contained");
     await userEvent.click(done);
     expect(isOpen()).toBe(false);
   });

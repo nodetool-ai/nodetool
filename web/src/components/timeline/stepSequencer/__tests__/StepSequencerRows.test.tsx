@@ -75,7 +75,8 @@ beforeEach(() => localStorage.clear());
 async function pickAddRow(user: ReturnType<typeof userEvent.setup>, group: RegExp, item: RegExp | string) {
   await user.click(screen.getByTestId("add-row"));
   await user.click(await screen.findByRole("menuitem", { name: group }));
-  await user.click(await screen.findByRole("menuitem", { name: item }));
+  const matches = await screen.findAllByRole("menuitem", { name: item });
+  await user.click(matches[matches.length - 1]!);
 }
 
 describe("Step Sequencer rows, round 4", () => {

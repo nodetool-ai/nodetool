@@ -5,7 +5,7 @@
  * what keeps the two paths from drifting (criterion 6).
  */
 import { ThemeRoot } from "@nodetool-ai/ui";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import {
@@ -184,11 +184,15 @@ describe("script ReviewStep", () => {
     });
   });
 
-  it("says what a rewrite will cost before it is pressed (F23)", () => {
+  it("says what a rewrite will cost before it is pressed (F23)", async () => {
     renderStep();
-    expect(
-      screen.getByRole("group", { name: "Before you generate" })
-    ).toHaveAttribute("title", expect.stringContaining("Rewrite 6 words"));
+    const summary = screen.getByRole("group", { name: "Before you generate" });
+    act(() => {
+      summary.focus();
+    });
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      /Rewrite 6 words/
+    );
   });
 
   it("prices the script a rewrite sends, not only the brief (F7)", () => {

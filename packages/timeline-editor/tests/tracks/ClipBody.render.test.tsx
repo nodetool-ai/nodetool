@@ -11,10 +11,9 @@ import { describe, it, expect, beforeEach, vi, afterEach } from "vitest";
 
 import { cleanup, screen } from "@testing-library/react";
 import { renderTimeline as render } from "./_helpers.js";
-import { ThemeProvider } from "@mui/material/styles";
 import type { TimelineClip } from "@nodetool-ai/timeline";
 
-import { ThemeNodetool as mockTheme } from "@nodetool-ai/ui";
+import { ThemeRoot } from "@nodetool-ai/ui";
 import type { ClipThumbnail } from "../../src/components/Tracks/clipThumbnails.js";
 
 let mockThumbnails: ClipThumbnail[] | null = null;
@@ -50,7 +49,7 @@ const renderBody = (
   props: { widthPx?: number; isSelected?: boolean; fade?: boolean } = {}
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
       <ClipBody
         clip={clip}
         leftPx={0}
@@ -91,7 +90,7 @@ const renderBody = (
             : undefined
         }
       />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

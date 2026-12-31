@@ -13,8 +13,7 @@ import { describe, it, test, expect, beforeEach, afterEach, beforeAll, vi } from
 import { installPointerEvent } from "./_helpers.js";
 import { cleanup, act, createEvent, screen, fireEvent } from "@testing-library/react";
 import { renderTimeline as render } from "./_helpers.js";
-import { ThemeProvider } from "@mui/material/styles";
-import { ThemeNodetool as mockTheme } from "@nodetool-ai/ui";
+import { ThemeRoot } from "@nodetool-ai/ui";
 
 vi.mock("../../src/components/Tracks/useClipThumbnails.js", () => ({ useClipThumbnails: () => null }));
 vi.mock("../../src/components/Tracks/useAudioPeaks.js", () => ({ useAudioPeaks: () => ({ peaks: null, durationMs: null }) }));
@@ -105,13 +104,13 @@ const seed = ({ lockTrackB = false } = {}) => {
 const renderLanes = () => {
   const { tracks } = useTimelineStore.getState();
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
         <div data-timeline-lanes="true">
           {tracks.map((t) => (
             <TrackLane key={t.id} track={t} />
           ))}
         </div>
-      </ThemeProvider>,
+      </ThemeRoot>,
     {
       bindings: {
         deserializeDragData: (dt) => {

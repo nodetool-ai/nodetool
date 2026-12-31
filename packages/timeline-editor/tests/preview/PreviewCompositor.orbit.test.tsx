@@ -11,8 +11,7 @@
 import React from "react";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { ThemeProvider } from "@mui/material/styles";
-import { ThemeNodetool } from "@nodetool-ai/ui";
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { DEFAULT_MODEL3D_STYLE, makeClip, makeTrack } from "@nodetool-ai/timeline";
 import type {
   ClipModel3DCamera,
@@ -198,7 +197,7 @@ afterEach(cleanup);
 async function mountPreview() {
   const instance = createTimelineInstance();
   const view = render(
-    <ThemeProvider theme={ThemeNodetool}>
+    <ThemeRoot>
       <EnglishEditorLocaleProvider english={english}>
         <EditorHostProvider host={createMemoryHost()}>
           <TimelineProvider instance={instance}>
@@ -206,7 +205,7 @@ async function mountPreview() {
           </TimelineProvider>
         </EditorHostProvider>
       </EnglishEditorLocaleProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   await act(async () => {
     await Promise.resolve();

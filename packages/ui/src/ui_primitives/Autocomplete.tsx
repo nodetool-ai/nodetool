@@ -604,12 +604,19 @@ function AutocompleteInternal<
   const handleInputBlur = useCallback(
     (event: React.FocusEvent<HTMLInputElement>) => {
       onBlur?.(event as unknown as React.FocusEvent<HTMLDivElement>);
-      if (autoSelect && isFreeSolo && !isMultiple) {
-        const trimmed = currentInputValue;
-        const currentLabel =
-          currentValue != null ? resolveLabel(currentValue as T | string) : "";
-        if (trimmed !== currentLabel) {
-          commitValue(event, trimmed, "blur");
+      if (autoSelect && isFreeSolo) {
+        if (isMultiple) {
+          if (currentInputValue.trim() !== "") {
+            commitValue(event, [...selectedValues, currentInputValue], "blur");
+            emitInputValue(event, "", "reset");
+          }
+        } else {
+          const trimmed = currentInputValue;
+          const currentLabel =
+            currentValue != null ? resolveLabel(currentValue as T | string) : "";
+          if (trimmed !== currentLabel) {
+            commitValue(event, trimmed, "blur");
+          }
         }
       } else if (effectiveClearOnBlur) {
         if (isMultiple) {
@@ -636,6 +643,7 @@ function AutocompleteInternal<
       isMultiple,
       currentInputValue,
       currentValue,
+      selectedValues,
       resolveLabel,
       commitValue,
       effectiveClearOnBlur,
@@ -890,6 +898,13 @@ function AutocompleteInternal<
         }
       : undefined;
 
+  const {
+    className: listboxClassName,
+    style: listboxStyle,
+    container: _listboxContainer,
+    ...listboxRest
+  } = slotProps?.listbox ?? {};
+
   return (
     <div
       data-nt-ui="base"
@@ -1081,12 +1096,13 @@ function AutocompleteInternal<
                 </div>
               ) : (
                 <ul
+                  {...(listboxRest as React.HTMLAttributes<HTMLUListElement>)}
                   id={listboxId}
                   role="listbox"
                   data-nt-part="list"
                   aria-multiselectable={isMultiple ? "true" : undefined}
-                  className={cn("nt-autocomplete-listbox", slotProps?.listbox?.className)}
-                  style={slotProps?.listbox?.style}
+                  className={cn("nt-autocomplete-listbox", listboxClassName)}
+                  style={listboxStyle}
                 >
                   {groupedEntries
                     ? groupedEntries.map(([groupName, entries]) => (

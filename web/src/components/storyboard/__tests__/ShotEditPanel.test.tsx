@@ -11,9 +11,10 @@ import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import {
   act,
+  cleanup,
   render,
   screen,
-  waitForElementToBeRemoved,
+  waitFor,
   within
 } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
@@ -257,7 +258,11 @@ beforeEach(() => {
   lineIsVoiced = true;
 });
 
-afterEach(() => {
+afterEach(async () => {
+  cleanup();
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
   detachKeys();
   useStoryboardStore.getState().removeBoard(BOARD);
 });
@@ -430,7 +435,7 @@ describe("ShotEditPanel fields (criterion 14)", () => {
       within(dialog).getByRole("option", { name: "handheld" })
     );
     await userEvent.click(within(dialog).getByRole("button", { name: "Done" }));
-    await waitForElementToBeRemoved(() => screen.queryByRole("dialog"), {
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument(), {
       timeout: 5000
     });
     await userEvent.keyboard("{Control>}s{/Control}");
@@ -828,7 +833,7 @@ describe("ShotEditPanel placement (it is a row of the board, not a dialog)", () 
 
     // Choose Keep editing: stays open, preserves valid draft fields, focuses duration input.
     await userEvent.click(within(dialog).getByRole("button", { name: /keep editing/i }));
-    await waitForElementToBeRemoved(() => screen.queryByRole("dialog"));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
     expect(screen.getByLabelText("Description")).toHaveValue("Updated lighthouse note");
     expect(screen.getByLabelText("Shot duration in seconds")).toHaveFocus();
 

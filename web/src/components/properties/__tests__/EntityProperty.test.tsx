@@ -139,8 +139,8 @@ describe("EntityProperty", () => {
       value: [nova, studio]
     });
 
-    const chip = screen.getByText("Nova").closest(".MuiChip-root");
-    const remove = chip?.querySelector(".MuiChip-deleteIcon");
+    const chip = screen.getByText("Nova").closest(".nt-chip");
+    const remove = chip?.querySelector(".nt-chip-delete-icon");
     await user.click(remove as Element);
 
     expect(onChange).toHaveBeenCalledWith([studio]);
@@ -150,8 +150,8 @@ describe("EntityProperty", () => {
     const user = userEvent.setup();
     const { onChange } = renderProperty({ value: nova });
 
-    const chip = screen.getByText("Nova").closest(".MuiChip-root");
-    const remove = chip?.querySelector(".MuiChip-deleteIcon");
+    const chip = screen.getByText("Nova").closest(".nt-chip");
+    const remove = chip?.querySelector(".nt-chip-delete-icon");
     await user.click(remove as Element);
 
     expect(onChange).toHaveBeenCalledWith(null);

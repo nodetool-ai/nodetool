@@ -10,8 +10,7 @@ import "@testing-library/jest-dom/vitest";
 import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from "vitest";
-import { ThemeProvider } from "@mui/material/styles";
-import { ThemeNodetool } from "@nodetool-ai/ui";
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { createMemoryHost } from "@nodetool-ai/editor-host-memory";
 import { EditorHostProvider } from "@nodetool-ai/editor-kit/host";
 import { EnglishEditorLocaleProvider } from "@nodetool-ai/editor-kit/locale";
@@ -87,7 +86,7 @@ let instance: TimelineInstance;
 
 const renderTransport = () =>
   render(
-    <ThemeProvider theme={ThemeNodetool}>
+    <ThemeRoot>
       <EnglishEditorLocaleProvider english={english}>
         <EditorHostProvider host={createMemoryHost()}>
           <TimelineProvider instance={instance}>
@@ -95,7 +94,7 @@ const renderTransport = () =>
           </TimelineProvider>
         </EditorHostProvider>
       </EnglishEditorLocaleProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
 beforeEach(() => {

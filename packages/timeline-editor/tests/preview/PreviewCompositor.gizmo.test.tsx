@@ -8,8 +8,7 @@
 import React from "react";
 import { act, cleanup, render } from "@testing-library/react";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { ThemeProvider } from "@mui/material/styles";
-import { ThemeNodetool } from "@nodetool-ai/ui";
+import { ThemeRoot } from "@nodetool-ai/ui";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 import type { TimelineClip, TimelineTrack } from "@nodetool-ai/timeline";
 import {
@@ -242,7 +241,7 @@ describe("PreviewCompositor — the transform gizmo", () => {
     state.gizmoProps = [];
     const instance = createTimelineInstance();
     const view = render(
-      <ThemeProvider theme={ThemeNodetool}>
+      <ThemeRoot>
         <EnglishEditorLocaleProvider english={english}>
           <EditorHostProvider host={createMemoryHost()}>
             <TimelineProvider instance={instance}>
@@ -250,7 +249,7 @@ describe("PreviewCompositor — the transform gizmo", () => {
             </TimelineProvider>
           </EditorHostProvider>
         </EnglishEditorLocaleProvider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
     await act(async () => {
       for (let i = 0; i < 6; i += 1) await Promise.resolve();

@@ -119,10 +119,10 @@ describe("BrowserExtensionSettingsMenu", () => {
     expect(screen.queryByText(/Connect to Chrome/i)).not.toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /Connect extension/i })
-    ).toHaveClass("MuiButton-outlined");
+    ).toHaveClass("nt-editor-button--outlined");
     expect(
       screen.getByRole("button", { name: /Download extension/i })
-    ).toHaveClass("MuiButton-outlined");
+    ).toHaveClass("nt-editor-button--outlined");
 
     // Expanding Developer details reveals the build path and omits legacy native-bridge repair on websocket transport.
     await user.click(screen.getByRole("button", { name: /Developer details/i }));
@@ -171,7 +171,7 @@ describe("BrowserExtensionSettingsMenu", () => {
     const connectButton = screen.getByRole("button", {
       name: /Connect extension/i
     });
-    expect(connectButton).toHaveClass("MuiButton-contained");
+    expect(connectButton).toHaveClass("nt-editor-button--contained");
 
     await user.click(connectButton);
 
@@ -323,7 +323,7 @@ describe("BrowserExtensionSettingsMenu", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /Download extension/i })
-    ).toHaveClass("MuiButton-contained");
+    ).toHaveClass("nt-editor-button--contained");
 
     // Legacy native-bridge repair stays tucked inside Developer details for native transport users.
     expect(
@@ -360,7 +360,7 @@ describe("BrowserExtensionSettingsMenu", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /Download extension/i })
-    ).toHaveClass("MuiButton-contained");
+    ).toHaveClass("nt-editor-button--contained");
   });
 
   it("shows amber Version mismatch pill and guidance when the connected extension is ahead of NodeTool", () => {
@@ -395,7 +395,7 @@ describe("BrowserExtensionSettingsMenu", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /Download extension/i })
-    ).toHaveClass("MuiButton-contained");
+    ).toHaveClass("nt-editor-button--contained");
   });
 
   it("shows amber Reconnect required pill with primary Connect extension CTA and tucked Repair native bridge when host is outdated", async () => {
@@ -432,7 +432,7 @@ describe("BrowserExtensionSettingsMenu", () => {
     ).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /Connect extension/i })
-    ).toHaveClass("MuiButton-contained");
+    ).toHaveClass("nt-editor-button--contained");
 
     await user.click(screen.getByRole("button", { name: /Developer details/i }));
     await user.click(

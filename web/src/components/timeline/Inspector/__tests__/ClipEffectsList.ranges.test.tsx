@@ -88,10 +88,10 @@ describe("ClipEffectsList grain", () => {
     const softness = screen.getByRole("slider", { name: "Softness" });
     expect(roughness).toHaveAttribute("aria-valuenow", "0.5");
     expect(softness).toHaveAttribute("aria-valuenow", "0.25");
-    expect(roughness).toHaveAttribute("aria-valuemin", "0");
-    expect(roughness).toHaveAttribute("aria-valuemax", "1");
-    expect(softness).toHaveAttribute("aria-valuemin", "0");
-    expect(softness).toHaveAttribute("aria-valuemax", "1");
+    expect(roughness).toHaveAttribute("min", "0");
+    expect(roughness).toHaveAttribute("max", "1");
+    expect(softness).toHaveAttribute("min", "0");
+    expect(softness).toHaveAttribute("max", "1");
 
     fireEvent.change(roughness, { target: { value: "0.7" } });
     expect(patchClip).toHaveBeenLastCalledWith(clip.id, {

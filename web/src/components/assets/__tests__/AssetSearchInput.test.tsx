@@ -1,3 +1,5 @@
+import fs from "fs";
+import path from "path";
 import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, waitFor } from "@testing-library/react";
@@ -85,9 +87,16 @@ it("uses the compact label font size to match toolbar controls", () => {
       <AssetSearchInput onLocalSearchChange={jest.fn()} />
     </ThemeRoot>
   );
-  expect(
-    screen.getByRole("textbox", { name: "Search all assets" })
-  ).toHaveStyle({ fontSize: "var(--fontSizeSmall)" });
+  const input = screen.getByRole("textbox", { name: "Search all assets" });
+  expect(input).toHaveClass("nt-search-input-control");
+  expect(input.closest(".nt-search-input")).toHaveClass("nt-search-input--dense");
+  const css = fs.readFileSync(
+    path.resolve(__dirname, "../../../../../packages/ui/src/styles/formInputs.css"),
+    "utf8"
+  );
+  expect(css).toMatch(
+    /\.nt-search-input--dense\s+\.nt-search-input-control\s*\{[^}]*font-size:\s*var\(--nt-font-size-label\)/
+  );
 });
 
 it("retains next_cursor and total_count when running a global search", async () => {

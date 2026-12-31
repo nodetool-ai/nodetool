@@ -268,9 +268,11 @@ describe("useStoryboardSetupFlow", () => {
       name: "Before you generate"
     });
     expect(summary).toHaveTextContent(/\$.*30–60s/);
-    expect(summary).toHaveAttribute(
-      "title",
-      expect.stringContaining("Write a 6-shot screenplay")
+    act(() => {
+      summary.focus();
+    });
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      /Write a 6-shot screenplay/
     );
     const settings = screen.getByRole("group", {
       name: "Generation settings"

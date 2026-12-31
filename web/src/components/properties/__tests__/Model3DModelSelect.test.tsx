@@ -1,5 +1,5 @@
 import { ThemeRoot } from "@nodetool-ai/ui";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { act, render, screen, fireEvent } from "@testing-library/react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import Model3DModelSelect from "../Model3DModelSelect";
 
@@ -28,7 +28,7 @@ it("lists the 3D models the server's models.model3d procedure returns", async ()
   expect(mockModel3d).toHaveBeenCalledTimes(1);
 });
 
-it("ticks only the selected provider's model when two providers share an id", () => {
+it("ticks only the selected provider's model when two providers share an id", async () => {
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false, staleTime: Infinity } }
   });
@@ -39,7 +39,7 @@ it("ticks only the selected provider's model when two providers share an id", ()
       { id: "shared", name: "Shared B", provider: "beta" }
     ]
   );
-  render(
+  const { unmount } = render(
     <QueryClientProvider client={queryClient}>
       <ThemeRoot>
         <Model3DModelSelect onChange={jest.fn()} value="shared" provider="beta" />
@@ -48,9 +48,16 @@ it("ticks only the selected provider's model when two providers share an id", ()
   );
 
   fireEvent.click(screen.getByText("Shared B"));
+  await act(async () => {
+    await Promise.resolve();
+  });
 
   const selected = screen
     .getAllByRole("menuitem")
-    .filter((item) => item.classList.contains("Mui-selected"));
+    .filter((item) => item.classList.contains("nt-menu-item--selected"));
   expect(selected.map((item) => item.textContent)).toEqual(["Shared B"]);
+  unmount();
+  await act(async () => {
+    await Promise.resolve();
+  });
 });

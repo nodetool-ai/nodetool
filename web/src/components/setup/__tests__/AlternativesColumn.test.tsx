@@ -59,7 +59,6 @@ describe("AlternativesColumn", () => {
 
     const card = screen.getByRole("button", { name: /Upload your file/ });
     expect(card).toHaveAttribute("aria-disabled", "true");
-    expect(card).toHaveAttribute("title", "Imports arrive in P5");
 
     await user.hover(card);
     expect(await screen.findByRole("tooltip")).toHaveTextContent(

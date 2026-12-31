@@ -129,7 +129,7 @@ describe("HomeSetupMenu", () => {
     mockProviders = [{ provider: "openai", capabilities: ["generate_message"] }];
 
     // With detected local agents still present, Set up shows only the agents row.
-    const { rerender } = renderMenu();
+    const { unmount } = renderMenu();
     await user.click(screen.getByRole("button", { name: "Set up" }));
     expect(
       screen.queryByRole("menuitem", { name: /Connect an AI provider/i })
@@ -142,13 +142,8 @@ describe("HomeSetupMenu", () => {
 
     // When no local agents are detected and a provider is connected, Set up disappears.
     mockAgents = [];
-    rerender(
-      <QueryClientProvider client={new QueryClient()}>
-        <ThemeRoot>
-          <HomeSetupMenu />
-        </ThemeRoot>
-      </QueryClientProvider>
-    );
+    unmount();
+    renderMenu();
     expect(screen.queryByRole("button", { name: "Set up" })).not.toBeInTheDocument();
   });
 

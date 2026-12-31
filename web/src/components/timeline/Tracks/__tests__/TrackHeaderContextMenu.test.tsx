@@ -47,7 +47,7 @@ function openMenu(trackId: string): HTMLElement {
     clientX: 40,
     clientY: 20
   });
-  return screen.getByTestId(`track-context-menu-${trackId}`);
+  return screen.getByRole("menu");
 }
 
 const MENU_LABELS = [
@@ -218,9 +218,7 @@ describe("TrackHeader context menu", () => {
 
     fireEvent.contextMenu(screen.getByTestId(`track-header-${v1}`));
 
-    expect(
-      screen.queryByTestId(`track-context-menu-${v1}`)
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 
   it("a touch hold on the header opens the same menu", () => {
@@ -242,7 +240,7 @@ describe("TrackHeader context menu", () => {
       jest.advanceTimersByTime(600);
     });
 
-    expect(screen.getByTestId(`track-context-menu-${v1}`)).toBeInTheDocument();
+    expect(screen.getByRole("menu")).toBeInTheDocument();
   });
 
   it("a touch hold on the resize handle does not open the menu", () => {
@@ -265,8 +263,6 @@ describe("TrackHeader context menu", () => {
       jest.advanceTimersByTime(600);
     });
 
-    expect(
-      screen.queryByTestId(`track-context-menu-${v1}`)
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   });
 });

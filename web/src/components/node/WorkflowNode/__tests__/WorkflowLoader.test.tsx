@@ -143,7 +143,7 @@ describe("WorkflowLoader cycles", () => {
     const host = openWorkflow("A", {});
 
     await renderLoader(host);
-    fireEvent.mouseDown(screen.getByLabelText("Select workflow"));
+    fireEvent.click(screen.getByRole("button", { name: "Open" }));
 
     expect(screen.queryByRole("option", { name: "Workflow A" })).toBeNull();
     await act(async () => {

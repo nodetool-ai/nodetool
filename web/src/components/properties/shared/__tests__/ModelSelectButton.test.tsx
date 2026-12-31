@@ -29,9 +29,12 @@ describe("ModelSelectButton", () => {
       button.focus();
     });
     expect(button).toHaveFocus();
-    expect(button).toHaveClass("Mui-focusVisible");
+    expect(button.matches(":focus-visible")).toBe(true);
     expect(
       button.querySelector(".MuiTouchRipple-ripplePulsate")
+    ).not.toBeInTheDocument();
+    expect(
+      button.querySelector(".MuiTouchRipple-root")
     ).not.toBeInTheDocument();
     jest.restoreAllMocks();
   });

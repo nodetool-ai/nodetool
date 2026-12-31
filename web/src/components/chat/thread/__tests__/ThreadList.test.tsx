@@ -132,8 +132,8 @@ describe("ThreadList", () => {
     // The popover keeps a full-viewport invisible backdrop while it is open.
     // Below that backdrop the dialog's buttons take keyboard activation but no
     // clicks, which is how deleting a conversation by mouse silently no-opped.
-    expect(layerOf(".MuiDialog-root")).toBeGreaterThan(
-      layerOf(".MuiPopover-root")
+    expect(layerOf(".nt-dialog")).toBeGreaterThan(
+      layerOf(".nt-popover-positioner")
     );
   });
 

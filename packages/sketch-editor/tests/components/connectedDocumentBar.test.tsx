@@ -8,10 +8,8 @@
 
 import { render, screen, within } from "../render.js";
 import { userEvent } from "@testing-library/user-event";
-import { ThemeProvider, createTheme } from "@mui/material/styles";
-
 import { ConnectedDocumentBar } from "../../src/components/editor-shell/ConnectedDocumentBar.js";
-import { DocumentBar, EditorButton } from "@nodetool-ai/ui";
+import { DocumentBar, EditorButton, ThemeRoot } from "@nodetool-ai/ui";
 
 import { SketchSlots } from "../../src/slots.js";
 
@@ -20,7 +18,7 @@ describe("ConnectedDocumentBar", () => {
     const user = userEvent.setup();
     const onUndo = vi.fn();
     render(
-      <ThemeProvider theme={createTheme({ cssVariables: true })}>
+      <ThemeRoot>
         <SketchSlots.Provider value={{ Assistant: () => null }}>
         <ConnectedDocumentBar
           render={(slots) => <DocumentBar title="Poster" {...slots} />}
@@ -29,7 +27,7 @@ describe("ConnectedDocumentBar", () => {
           inlineActions={<EditorButton variant="contained">Save to image</EditorButton>}
         />
         </SketchSlots.Provider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     const bar = screen.getByRole("toolbar", { name: "Poster document" });

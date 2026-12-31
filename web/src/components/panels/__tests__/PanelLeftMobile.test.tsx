@@ -175,7 +175,7 @@ it("renders the unified Browse sheet with a collapsed project switcher and lists
   // No redundant "In Project A" heading; Home is marked active by highlight only (no extra status dot).
   expect(screen.queryByText("In Project A")).toBeNull();
   const homeBtn = screen.getByRole("button", { name: /^Home$/ });
-  expect(homeBtn).toHaveClass("Mui-selected");
+  expect(homeBtn).toHaveClass("nt-list-item__button--selected");
   expect(homeBtn.querySelector('[role="status"]')).toBeNull();
   expect(
     screen.getByRole("button", { name: /^Documents$/ })

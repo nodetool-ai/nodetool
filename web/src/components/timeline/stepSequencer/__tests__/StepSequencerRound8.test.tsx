@@ -301,7 +301,7 @@ describe("Step Sequencer review round 8", () => {
         const found = new Map<string, string>();
         const collect = () => {
           for (const el of document.querySelectorAll<HTMLElement>("[data-testid^='step-cmd-']")) {
-            found.set(el.dataset.testid!.slice("step-cmd-".length), el.querySelector(".MuiListItemText-primary")?.textContent ?? "");
+            found.set(el.dataset.testid!.slice("step-cmd-".length), el.querySelector(".nt-menu-item-label")?.textContent ?? "");
           }
         };
         collect();

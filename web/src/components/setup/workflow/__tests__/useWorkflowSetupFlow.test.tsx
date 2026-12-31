@@ -307,9 +307,9 @@ describe("useWorkflowSetupFlow", () => {
     const summary = await screen.findByRole("group", {
       name: "Before you generate"
     });
-    expect(summary).toHaveAttribute(
-      "title",
-      expect.stringContaining("inputs, processing steps and outputs")
+    await userEvent.hover(summary);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "inputs, processing steps and outputs"
     );
     expect(summary).toHaveTextContent("Cost unknown");
     expect(
@@ -689,9 +689,9 @@ describe("useWorkflowSetupFlow", () => {
     const summary = await screen.findByRole("group", {
       name: "Before you generate"
     });
-    expect(summary).toHaveAttribute(
-      "title",
-      expect.stringContaining("up to 3 planner calls")
+    await userEvent.hover(summary);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "up to 3 planner calls"
     );
   });
 

@@ -6,10 +6,8 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { act, cleanup, fireEvent } from "@testing-library/react";
 import { renderTimeline } from "./_helpers.js";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip } from "@nodetool-ai/timeline";
 
-import { ThemeNodetool as mockTheme } from "@nodetool-ai/ui";
 import { TracksRegion } from "../../src/components/Tracks/TracksRegion.js";
 import { createTimelineInstance, TimelineProvider } from "./_helpers.js";
 import { useTimelineStore } from "./_helpers.js";

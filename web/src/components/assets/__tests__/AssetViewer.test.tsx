@@ -1,6 +1,6 @@
 import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { render, screen, fireEvent, act, cleanup } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import type { Asset } from "../../../stores/ApiTypes";
 
@@ -109,6 +109,13 @@ beforeEach(() => {
     });
 });
 
+afterEach(async () => {
+  cleanup();
+  await act(async () => {
+    await Promise.resolve();
+  });
+});
+
 describe("AssetViewer", () => {
   it("marks a missing asset Missing, relinks it, and closes after Remove", async () => {
     const missing = asset("m1", { offline: true });
@@ -202,7 +209,7 @@ describe("AssetViewer", () => {
     expect(screen.queryByTestId("info-panel")).not.toBeInTheDocument();
   });
 
-  it("folds its own actions into one menu after a caller's actions", () => {
+  it("folds its own actions into one menu after a caller's actions", async () => {
     const { onClose } = renderViewer({
       renderActions: (current) => (
         <button type="button">{`Shot action for ${current.id}`}</button>
@@ -218,6 +225,9 @@ describe("AssetViewer", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "More actions" }));
     fireEvent.click(screen.getByRole("menuitem", { name: "Edit image" }));
+    await act(async () => {
+      await Promise.resolve();
+    });
     expect(mockOpenTab).toHaveBeenCalledWith(
       expect.objectContaining({ type: "image", ref: "a1" })
     );

@@ -8,8 +8,7 @@ import {
   act
 } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
-import { ThemeProvider } from "@mui/material/styles";
-import { ThemeNodetool } from "@nodetool-ai/ui";
+import { ThemeRoot } from "@nodetool-ai/ui";
 import {
   editorHostKey,
   EditorHostProvider,
@@ -103,14 +102,14 @@ it("isolates sibling host ports, dock toggles and keyboard scope, preserving fie
   const left = makeHost("left");
   const right = makeHost("right");
   render(
-    <ThemeProvider theme={ThemeNodetool}>
+    <ThemeRoot>
       <EditorHostProvider host={left}>
         <View />
       </EditorHostProvider>
       <EditorHostProvider host={right}>
         <View />
       </EditorHostProvider>
-    </ThemeProvider>
+    </ThemeRoot>
   );
   expect(screen.queryByText("Generate")).toBeNull();
   fireEvent.click(screen.getByText("right inspector"));

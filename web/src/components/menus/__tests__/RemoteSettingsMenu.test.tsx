@@ -646,9 +646,14 @@ describe("RemoteSettingsMenu", () => {
       );
       expect(screen.getByText("Embedding provider")).toBeInTheDocument();
       // Unset enum fields render an explicit automatic default option rather than blank.
-      expect(
-        screen.getAllByRole("option", { name: "Default (automatic)" }).length
-      ).toBeGreaterThanOrEqual(2);
+      for (const comboboxName of ["Semantic search", "Embedding provider"]) {
+        const trigger = screen.getByRole("combobox", { name: comboboxName });
+        await user.click(trigger);
+        expect(
+          await screen.findByRole("option", { name: "Default (automatic)" })
+        ).toBeInTheDocument();
+        await user.keyboard("{Escape}");
+      }
       // Unconfigured web search uses a calm status chip with no raw cross mark.
       expect(screen.getByText("Not configured")).toBeInTheDocument();
       expect(screen.queryByText(/✗/)).not.toBeInTheDocument();

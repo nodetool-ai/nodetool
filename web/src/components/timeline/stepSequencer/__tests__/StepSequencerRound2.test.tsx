@@ -167,9 +167,20 @@ describe("Step Sequencer review round 2", () => {
   });
 
   it("M/S is one evenly bordered pill: the group draws the border", () => {
-    // jsdom does not resolve MUI's option border cascade, so this checks the
-    // group border; the screenshot checks the options.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const fs = require("fs") as typeof import("fs");
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const path = require("path") as typeof import("path");
     setup();
-    expect(getComputedStyle(screen.getByTestId("mute-kick").parentElement!).borderStyle).toBe("solid");
+    const group = screen.getByTestId("mute-kick").parentElement!;
+    expect(group).toHaveClass("nt-toggle-group", "nt-toggle-group--segmented");
+    expect(group).toHaveAttribute("data-nt-ui", "base");
+    const css = fs.readFileSync(
+      path.resolve(__dirname, "../../../../../../packages/ui/src/styles/interactiveControls.css"),
+      "utf8"
+    );
+    expect(css).toMatch(
+      /\.nt-toggle-group\[data-nt-ui="base"\]\.nt-toggle-group--segmented\s*\{[^}]*border:\s*1px solid/
+    );
   });
 });

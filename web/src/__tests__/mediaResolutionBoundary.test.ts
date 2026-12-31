@@ -136,7 +136,7 @@ describe("locator-aware primitives", () => {
       const source = read(`components/ui_primitives/${name}.tsx`);
       expect(source).toContain("useResolvedMediaUri");
       expect(source).toContain("locator");
-      expect(source).toContain("@nodetool-ai/ui/media");
+      expect(source).toContain('"@nodetool-ai/ui"');
       const primitive = readFileSync(join(UI, name + ".tsx"), "utf8");
       expect(primitive).toContain("src?: ResolvedMediaUrl");
       expect(primitive).not.toContain("locator?:");

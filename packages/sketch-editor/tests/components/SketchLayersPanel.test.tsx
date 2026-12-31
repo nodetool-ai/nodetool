@@ -3,7 +3,7 @@
  */
 import { render, screen, createEvent, fireEvent } from "../render.js";
 import { userEvent } from "@testing-library/user-event";
-import { ThemeProvider, createTheme } from "@mui/material/styles";
+import { ThemeRoot } from "@nodetool-ai/ui";
 import SketchLayersPanel from "../../src/components/SketchLayersPanel.js";
 import { createDefaultLayer } from "../../src/components/types/index.js";
 import type { BlendMode } from "../../src/components/types/index.js";
@@ -24,10 +24,7 @@ function buildPanelProps({
   activeLayerIndex?: number;
   visibleByIndex?: boolean[];
 } = {}) {
-  const theme = createTheme({
-    cssVariables: true
-  });
-    const layers = Array.from({ length: layerCount }, (_, index) => {
+  const layers = Array.from({ length: layerCount }, (_, index) => {
       const layer = createDefaultLayer(`Layer ${index + 1}`, "raster", 64, 64);
       layer.blendMode = index === activeLayerIndex ? blendMode : "normal";
       if (visibleByIndex?.[index] !== undefined) {
@@ -78,7 +75,7 @@ function buildPanelProps({
     onDeleteSelectedLayers: vi.fn()
   };
 
-  return { theme, layer, layers, props };
+  return { layer, layers, props };
 }
 
 function renderPanel(options: {
@@ -88,12 +85,12 @@ function renderPanel(options: {
   activeLayerIndex?: number;
   visibleByIndex?: boolean[];
 } = {}) {
-  const { theme, layer, layers, props } = buildPanelProps(options);
+  const { layer, layers, props } = buildPanelProps(options);
 
   render(
-    <ThemeProvider theme={theme}>
+    <ThemeRoot>
       <SketchLayersPanel {...props} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 
   return { layer, layers, props };
@@ -101,7 +98,7 @@ function renderPanel(options: {
 
 describe("SketchLayersPanel imported layer source line", () => {
   it("names the image by its layer, not by its storage path", () => {
-    const { theme, layer, props } = buildPanelProps();
+    const { layer, props } = buildPanelProps();
     layer.name = "Variation 1";
     layer.imageReference = {
       uri: "/api/storage/1/188b129a59e34295b5f58b9f7dfca44c.png",
@@ -110,9 +107,9 @@ describe("SketchLayersPanel imported layer source line", () => {
       objectFit: "contain"
     };
     const { container } = render(
-      <ThemeProvider theme={theme}>
+      <ThemeRoot>
         <SketchLayersPanel {...props} />
-      </ThemeProvider>
+      </ThemeRoot>
     );
     const line = container.querySelector(
       ".sketch-layers-panel__active-layer-ref"
@@ -126,7 +123,7 @@ describe("SketchLayersPanel imported layer source line", () => {
 describe("SketchLayersPanel From image layer", () => {
   it("defaults the output aspect to the source photo's ratio", () => {
     useSketchSessionStore.getState().reset();
-    const { theme, layer, props } = buildPanelProps();
+    const { layer, props } = buildPanelProps();
     layer.name = "holiday-photo.jpg";
     layer.imageReference = {
       uri: "/api/storage/1/holiday-photo.jpg",
@@ -135,11 +132,11 @@ describe("SketchLayersPanel From image layer", () => {
       objectFit: "contain"
     };
     render(
-      <ThemeProvider theme={theme}>
+      <ThemeRoot>
         <SketchSlots.Provider value={{ directGeneration: { start: vi.fn(), cancel: vi.fn() } }}>
           <SketchLayersPanel {...props} />
         </SketchSlots.Provider>
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     fireEvent.click(screen.getByTestId("layers-panel-add-image-to-image"));
@@ -197,17 +194,17 @@ describe("SketchLayersPanel blend mode quick cycling", () => {
 describe("SketchLayersPanel merge selected affordances", () => {
   it("invokes merge-selected from the layer context menu for valid multi-layer selections", async () => {
     const user = userEvent.setup();
-    const { theme, layers, props } = buildPanelProps({ layerCount: 3 });
+    const { layers, props } = buildPanelProps({ layerCount: 3 });
     const selectedIds = layers.map((layer) => layer.id);
 
     render(
-      <ThemeProvider theme={theme}>
+      <ThemeRoot>
         <SketchLayersPanel
           {...props}
           activeLayerId={selectedIds[2]}
           selectedLayerIds={selectedIds}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     // Merge actions now live in the layer right-click context menu (the bottom
@@ -219,17 +216,17 @@ describe("SketchLayersPanel merge selected affordances", () => {
   });
 
   it("offers Merge Selected in the layer context menu for selected multi-layer targets", () => {
-    const { theme, layers, props } = buildPanelProps({ layerCount: 3 });
+    const { layers, props } = buildPanelProps({ layerCount: 3 });
     const selectedIds = layers.map((layer) => layer.id);
 
     render(
-      <ThemeProvider theme={theme}>
+      <ThemeRoot>
         <SketchLayersPanel
           {...props}
           activeLayerId={selectedIds[1]}
           selectedLayerIds={selectedIds}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     fireEvent.contextMenu(screen.getByText("Layer 2"));
@@ -314,17 +311,17 @@ describe("SketchLayersPanel layer context menu target", () => {
   });
 
   it("keeps a multi-layer selection when right-clicking one of its layers", () => {
-    const { theme, layers, props } = buildPanelProps({ layerCount: 3 });
+    const { layers, props } = buildPanelProps({ layerCount: 3 });
     const selectedIds = layers.map((layer) => layer.id);
 
     render(
-      <ThemeProvider theme={theme}>
+      <ThemeRoot>
         <SketchLayersPanel
           {...props}
           activeLayerId={selectedIds[0]}
           selectedLayerIds={selectedIds}
         />
-      </ThemeProvider>
+      </ThemeRoot>
     );
 
     fireEvent.contextMenu(screen.getByText("Layer 2"));

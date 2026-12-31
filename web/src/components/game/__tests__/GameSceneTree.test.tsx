@@ -51,10 +51,15 @@ describe("GameSceneTree", () => {
     const group = screen.getByRole("button", { name: "Entities in Room" });
     const parent = screen.getByRole("button", { name: "Parent" });
     const child = screen.getByRole("button", { name: "Child" });
-    const groupIndent = parseFloat(getComputedStyle(group.parentElement!).paddingLeft) +
-      parseFloat(getComputedStyle(group).paddingLeft);
-    const parentIndent = parseFloat(getComputedStyle(parent.parentElement!).paddingLeft);
-    const childIndent = parseFloat(getComputedStyle(child.parentElement!).paddingLeft);
+    const groupIndent = parseFloat(
+      group.parentElement!.style.getPropertyValue("--nt-tree-row-pl") || "0"
+    );
+    const parentIndent = parseFloat(
+      parent.parentElement!.style.getPropertyValue("--nt-tree-row-pl") || "0"
+    );
+    const childIndent = parseFloat(
+      child.parentElement!.style.getPropertyValue("--nt-tree-row-pl") || "0"
+    );
 
     const treeCss = fs.readFileSync(
       path.resolve(__dirname, "../panels/hierarchy/GameSceneTree.css"),

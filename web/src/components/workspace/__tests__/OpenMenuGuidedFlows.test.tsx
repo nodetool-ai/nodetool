@@ -94,7 +94,7 @@ describe("OpenMenu guided flows", () => {
 
     const collapsedItems = screen
       .getAllByRole("menuitem")
-      .map((item) => item.querySelector(".MuiListItemText-primary")?.textContent);
+      .map((item) => item.querySelector(".nt-menu-item-label")?.textContent);
 
     expect(collapsedItems).toEqual([
       "Canvas",
@@ -116,7 +116,7 @@ describe("OpenMenu guided flows", () => {
 
     const expandedItems = screen
       .getAllByRole("menuitem")
-      .map((item) => item.querySelector(".MuiListItemText-primary")?.textContent);
+      .map((item) => item.querySelector(".nt-menu-item-label")?.textContent);
 
     expect(expandedItems).toEqual([
       "Canvas",

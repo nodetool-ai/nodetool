@@ -5,7 +5,7 @@
  */
 import { ThemeRoot } from "@nodetool-ai/ui";
 import { createAppI18n } from "../../../../i18n/i18n";
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
@@ -188,7 +188,11 @@ beforeEach(() => {
   } as unknown as ScriptAgentHandler);
 });
 
-afterEach(() => {
+afterEach(async () => {
+  cleanup();
+  await act(async () => {
+    await Promise.resolve();
+  });
   setScriptAgentHandler(SCRIPT_ID, null);
 });
 
@@ -250,11 +254,9 @@ describe("useScriptSetupFlow", () => {
       screen.getByRole("group", { name: "Generation settings" })
     ).toHaveTextContent("gpt-5-mini");
     // Lines on the script and no import: the button rewrites them (F13).
-    expect(summary).toHaveAttribute(
-      "title",
-      expect.stringContaining(
-        "Rewrite your 1 line for about 60 seconds of speech, keeping your edits as context"
-      )
+    await userEvent.hover(summary);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Rewrite your 1 line for about 60 seconds of speech, keeping your edits as context"
     );
     expect(summary).toHaveTextContent("30–60s");
     expect(write).not.toHaveBeenCalled();
@@ -272,9 +274,9 @@ describe("useScriptSetupFlow", () => {
     const summary = await screen.findByRole("group", {
       name: "Before you generate"
     });
-    expect(summary).toHaveAttribute(
-      "title",
-      expect.stringContaining("Write a text script for about 60 seconds")
+    await userEvent.hover(summary);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      "Write a text script for about 60 seconds"
     );
   });
 

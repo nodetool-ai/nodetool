@@ -155,9 +155,9 @@ describe("SketchEditor dock", () => {
       expect(screen.getAllByTestId("sketch-simple-layer").length).toBeGreaterThan(0);
       expect(screen.queryByRole("tab")).not.toBeInTheDocument();
       expect(screen.queryByTestId("sketch-status-bar")).not.toBeInTheDocument();
-      const tools = document.querySelectorAll(".sketch-toolbar .MuiToggleButton-root");
-      expect(Array.from(tools).map((b) => b.getAttribute("value"))).toEqual([
-        "select", "brush", "eraser", "shape", "move"
+      const tools = document.querySelectorAll(".sketch-toolbar .nt-toggle-option");
+      expect(Array.from(tools).map((b) => b.getAttribute("aria-label"))).toEqual([
+        "Select", "Brush", "Eraser", "Shape", "Move"
       ]);
       expect(document.querySelector(".sketch-editor__canvas-region")).toBeInTheDocument();
     });

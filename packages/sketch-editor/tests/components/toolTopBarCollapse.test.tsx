@@ -10,7 +10,7 @@
 import { stub } from "../doubles.js";
 import { render, screen } from "../render.js";
 import { userEvent } from "@testing-library/user-event";
-import { ThemeProvider, createTheme } from "@mui/material/styles";
+import { ThemeRoot } from "@nodetool-ai/ui";
 
 import { ConnectedToolTopBar } from "../../src/components/editor-shell/ConnectedToolTopBar.js";
 import type { ConnectedToolTopBarProps } from "../../src/components/editor-shell/ConnectedToolTopBar.js";
@@ -53,9 +53,9 @@ const props: ConnectedToolTopBarProps = {
 
 function renderBar() {
   return render(
-    <ThemeProvider theme={createTheme({ cssVariables: true })}>
+    <ThemeRoot>
       <ConnectedToolTopBar {...props} />
-    </ThemeProvider>
+    </ThemeRoot>
   );
 }
 

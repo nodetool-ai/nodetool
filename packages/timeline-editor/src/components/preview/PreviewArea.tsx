@@ -1443,6 +1443,7 @@ export const PreviewArea: React.FC<PreviewAreaProps> = memo(
             anchorEl={volumeAnchor}
             onClose={() => setVolumeAnchor(null)}
             placement="top-right"
+            disableAutoFocus
           >
             <FlexRow align="center" gap={SPACING.sm} className="nt-timeline-popover-slider">
               <ToolbarIconButton

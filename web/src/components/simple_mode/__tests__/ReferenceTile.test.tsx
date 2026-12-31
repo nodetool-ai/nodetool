@@ -30,7 +30,11 @@ describe("ReferenceTile", () => {
     );
 
     const img = screen.getByRole("img", { name: "Marta" });
-    expect(img).toHaveStyle({ objectFit: "cover" });
+    expect(img).toHaveClass("nt-responsive-image__img");
+    expect(img).not.toHaveClass("nt-responsive-image__img--fit-contain");
+    expect(img.closest(".nt-web-reference-tile-thumb")).not.toHaveClass(
+      "nt-web-reference-tile-thumb--portrait"
+    );
 
     Object.defineProperty(img, "naturalWidth", {
       configurable: true,
@@ -42,6 +46,9 @@ describe("ReferenceTile", () => {
     });
     fireEvent.load(img);
 
-    expect(img).toHaveStyle({ objectFit: "contain" });
+    expect(img).toHaveClass("nt-responsive-image__img--fit-contain");
+    expect(img.closest(".nt-web-reference-tile-thumb")).toHaveClass(
+      "nt-web-reference-tile-thumb--portrait"
+    );
   });
 });

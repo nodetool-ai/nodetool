@@ -1,11 +1,10 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { afterEach, describe, expect, it } from "vitest";
 import { createMemoryHost } from "@nodetool-ai/editor-host-memory";
 import { EditorHostProvider } from "@nodetool-ai/editor-kit/host";
 import { EnglishEditorLocaleProvider } from "@nodetool-ai/editor-kit/locale";
-import { ThemeNodetool } from "@nodetool-ai/ui";
+import { ThemeRoot } from "@nodetool-ai/ui";
 import type { Asset } from "@nodetool-ai/protocol";
 import type { TimelineSequence, TimelineTrack } from "@nodetool-ai/timeline";
 import { TimelineBindingsContext, type TimelineBindings } from "../src/bindings.js";
@@ -46,13 +45,13 @@ function renderLane(bindings: TimelineBindings = {}) {
   const rendered = render(
     <EditorHostProvider host={host}>
       <EnglishEditorLocaleProvider english={english}>
-        <ThemeProvider theme={ThemeNodetool}>
+        <ThemeRoot>
           <TimelineProvider instance={instance}>
             <TimelineBindingsContext.Provider value={bindings}>
               <TrackLane track={videoTrack} />
             </TimelineBindingsContext.Provider>
           </TimelineProvider>
-        </ThemeProvider>
+        </ThemeRoot>
       </EnglishEditorLocaleProvider>
     </EditorHostProvider>
   );

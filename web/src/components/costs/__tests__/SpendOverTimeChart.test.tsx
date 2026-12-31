@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { ThemeRoot } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
 import { MAX_X_LABELS, SpendOverTimeChart } from "../SpendOverTimeChart";
@@ -41,6 +43,15 @@ describe("SpendOverTimeChart x axis", () => {
     renderChart(daysEndingOct13(90));
 
     const label = screen.getAllByTestId("spend-axis-date")[0];
-    expect(label).toHaveStyle({ position: "absolute", whiteSpace: "nowrap" });
+    expect(label).toHaveClass("nt-web-spend-over-time-chart-31cda9-sx-13");
+    const css = readFileSync(
+      join(__dirname, "../SpendOverTimeChart.css"),
+      "utf8"
+    );
+    const ruleMatch = css.match(
+      /\.nt-web-spend-over-time-chart-31cda9-sx-13\s*\{([^}]*)\}/
+    );
+    expect(ruleMatch?.[1]).toMatch(/position:\s*absolute/);
+    expect(ruleMatch?.[1]).toMatch(/white-space:\s*nowrap/);
   });
 });

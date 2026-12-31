@@ -65,8 +65,8 @@ describe("OptionCardGrid", () => {
 
     const card = screen.getByRole("radio", { name: /Musical/ });
     expect(card).toHaveAttribute("aria-disabled", "true");
-    expect(card).toHaveAttribute(
-      "title",
+    await user.hover(card);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
       "Available once the score flow ships"
     );
 

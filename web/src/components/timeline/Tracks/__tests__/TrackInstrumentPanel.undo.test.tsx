@@ -51,7 +51,7 @@ beforeEach(() => {
 });
 
 describe("TrackInstrumentPanel knob undo", () => {
-  it("records a whole knob drag as one undo entry", () => {
+  it("records a whole knob drag as one undo entry", async () => {
     let trackId = "";
     act(() => {
       const s = useTimelineStore.getState();
@@ -62,7 +62,7 @@ describe("TrackInstrumentPanel knob undo", () => {
       getTimelineTemporal().clear();
     });
 
-    render(
+    const { unmount } = render(
       <ThemeRoot>
         <TrackInstrumentPanel trackId={trackId} />
       </ThemeRoot>
@@ -82,5 +82,8 @@ describe("TrackInstrumentPanel knob undo", () => {
 
     act(() => getTimelineTemporal().undo());
     expect(useTimelineStore.getState().tracks[0].instrument).toEqual(before);
+
+    unmount();
+    await act(async () => {});
   });
 });

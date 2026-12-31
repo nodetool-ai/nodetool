@@ -240,7 +240,7 @@ it("loads older runs when the run list is scrolled to its end and keeps the star
   await screen.findByRole("list", { name: "Server spans" });
   expect(screen.queryByRole("button", { name: "Older runs" })).not.toBeInTheDocument();
   expect(screen.getByText(/3 spans · 1 event/)).not.toHaveTextContent("started");
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: "Run" }));
+  fireEvent.click(screen.getByRole("combobox", { name: "Run" }));
   const listbox = await screen.findByRole("listbox");
   Object.defineProperties(listbox, { scrollHeight: { configurable: true, value: 400 }, clientHeight: { configurable: true, value: 200 }, scrollTop: { configurable: true, writable: true, value: 200 } });
   fireEvent.scroll(listbox);

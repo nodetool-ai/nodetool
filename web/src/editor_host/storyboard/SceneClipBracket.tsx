@@ -252,16 +252,20 @@ const PlayLabel = ({ playing }: { playing: boolean }): React.ReactElement => {
   const { t } = useTranslation();
   return (
     <Box component="span" className="nt-web-scene-clip-bracket-dc857f-sx-4">
-      {(["play", "pause"] as const).map((name) => (
-        <Box
-          key={name}
-          component="span"
-          data-hidden={(name === "pause") !== playing || undefined}
-          className="nt-web-scene-clip-bracket-dc857f-sx-5"
-        >
-          {t(`sceneClipBracket.${name}`)}
-        </Box>
-      ))}
+      {(["play", "pause"] as const).map((name) => {
+        const hidden = (name === "pause") !== playing;
+        return (
+          <Box
+            key={name}
+            component="span"
+            data-hidden={hidden || undefined}
+            aria-hidden={hidden || undefined}
+            className="nt-web-scene-clip-bracket-dc857f-sx-5"
+          >
+            {t(`sceneClipBracket.${name}`)}
+          </Box>
+        );
+      })}
     </Box>
   );
 };

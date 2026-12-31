@@ -8,6 +8,8 @@
  * stub keeps the one seam that matters: the `onExportImage` callback the pad
  * hands the session, which is how a flattened drawing reaches the binding.
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { ThemeRoot } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen } from "@testing-library/react";
@@ -217,7 +219,15 @@ describe("SketchPadWidget", () => {
     );
 
     const pane = screen.getByTestId("sketch-canvas").parentElement;
-    expect(pane).toHaveStyle({ pointerEvents: "none" });
+    expect(pane).toHaveAttribute("data-interactive", "false");
+    expect(pane).toHaveClass("nt-web-sketch-pad-surface-b14e29-sx-5");
+    const css = readFileSync(
+      join(__dirname, "../SketchPadSurface.css"),
+      "utf8"
+    );
+    expect(css).toMatch(
+      /\.nt-web-sketch-pad-surface-b14e29-sx-5\[data-interactive="false"\]\s*\{[^}]*pointer-events:\s*none/
+    );
     expect(container).toBeTruthy();
   });
 

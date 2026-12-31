@@ -3,11 +3,9 @@ import "@testing-library/jest-dom/vitest";
 import { it, expect, vi, afterEach } from "vitest";
 import { act, cleanup, fireEvent, screen } from "@testing-library/react";
 import { renderTimeline as render } from "./_helpers.js";
-import { ThemeProvider } from "@mui/material/styles";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
 
 import { installPointerEvent } from "./_helpers.js";
-import { ThemeNodetool as mockTheme } from "@nodetool-ai/ui";
 import { createTimelineInstance, TimelineProvider } from "./_helpers.js";
 import { useTimelineStore } from "./_helpers.js";
 import { useTimelineUIStore } from "./_helpers.js";

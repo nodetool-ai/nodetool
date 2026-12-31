@@ -1,12 +1,11 @@
 import React, { useEffect, type ReactNode } from "react";
 import { fireEvent, render as renderReact, screen } from "@testing-library/react";
-import { ThemeProvider } from "@mui/material/styles";
 import { vi } from "vitest";
 import { createMemoryHost } from "@nodetool-ai/editor-host-memory";
 import { EditorHostProvider } from "@nodetool-ai/editor-kit/host";
 import { createInstanceHook } from "@nodetool-ai/editor-kit/instanceStoreHook";
 import { EnglishEditorLocaleProvider } from "@nodetool-ai/editor-kit/locale";
-import { ThemeNodetool } from "@nodetool-ai/ui";
+import { ThemeRoot } from "@nodetool-ai/ui";
 import type { TimelineClip, TimelineTrack } from "@nodetool-ai/timeline";
 
 import { TimelineBindingsContext, type TimelineBindings } from "../../src/bindings.js";
@@ -142,7 +141,7 @@ export function TimelineTestWrapper({
   return (
     <EditorHostProvider host={host}>
       <EnglishEditorLocaleProvider english={english}>
-        <ThemeProvider theme={ThemeNodetool}>
+        <ThemeRoot>
           <TimelineProvider instance={activeInstance}>
             {bindings ? (
               <TimelineBindingsContext.Provider value={bindings}>
@@ -152,7 +151,7 @@ export function TimelineTestWrapper({
               children
             )}
           </TimelineProvider>
-        </ThemeProvider>
+        </ThemeRoot>
       </EnglishEditorLocaleProvider>
     </EditorHostProvider>
   );

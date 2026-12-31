@@ -2,7 +2,7 @@
  * @jest-environment jsdom
  */
 import { ThemeRoot } from "@nodetool-ai/ui";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import "@testing-library/jest-dom";
 import SketchModal from "../SketchModal";
 import { useSketchStore } from "../../stores/SketchInstance";
@@ -55,6 +55,13 @@ describe("SketchModal", () => {
     mockSketchEditorRenderState.renders = 0;
     act(() => {
       useSketchStore.getState().resetDocument();
+    });
+  });
+
+  afterEach(async () => {
+    cleanup();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
     });
   });
 

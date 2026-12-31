@@ -196,12 +196,12 @@ describe("ArrayView", () => {
   });
 
   describe("component structure", () => {
-    it("wraps content in Paper component", () => {
+    it("wraps content in Surface component", () => {
       const array = createNPArray([1, 2, 3], "int64", [3]);
 
       const { container } = renderWithTheme(<ArrayView array={array} />);
 
-      const paperElement = container.querySelector(".MuiPaper-root");
+      const paperElement = container.querySelector(".nt-surface");
       expect(paperElement).toBeInTheDocument();
     });
 

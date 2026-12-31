@@ -4,8 +4,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { cleanup, screen } from "@testing-library/react";
 import { renderTimeline as render } from "./_helpers.js";
 import userEvent from "@testing-library/user-event";
-import { ThemeProvider } from "@mui/material/styles";
-import { ThemeNodetool as mockTheme } from "@nodetool-ai/ui";
+import { ThemeRoot } from "@nodetool-ai/ui";
 import type { TimelineClip } from "@nodetool-ai/timeline";
 import { ClipContextMenu } from "../../src/components/Tracks/ClipContextMenu.js";
 import { useTimelineStore } from "./_helpers.js";
@@ -46,7 +45,7 @@ const renderMenu = (
   props: Partial<React.ComponentProps<typeof ClipContextMenu>> = {}
 ) =>
   render(
-    <ThemeProvider theme={mockTheme}>
+    <ThemeRoot>
         <ClipContextMenu
           clipId="clip-1"
           position={{ x: 10, y: 10 }}
@@ -60,7 +59,7 @@ const renderMenu = (
           onError={vi.fn()}
           {...props}
         />
-      </ThemeProvider>,
+      </ThemeRoot>,
     {
       bindings: {
         inStudio: false,

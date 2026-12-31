@@ -1,17 +1,6 @@
 import { render, screen } from "@testing-library/react";
 
 // Mocks
-jest.mock("../../themes/ThemeNodetool", () => ({
-  __esModule: true,
-  default: {
-    palette: {},
-    fontSizeNormal: "",
-    fontFamily1: "",
-    fontFamily2: "",
-    fontSizeSmall: "",
-    fontSizeSmaller: ""
-  }
-}));
 jest.mock("../../../config/data_types", () => ({}));
 jest.mock("../../../contexts/NodeContext", () => ({
   useNodes: jest.fn((selector) => {

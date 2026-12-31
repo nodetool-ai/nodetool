@@ -124,16 +124,23 @@ describe("TimelineInspector section headers", () => {
 
     const media = screen.getByRole("button", { name: /^media$/i });
     await user.click(media);
-    const mediaBody = media.parentElement?.querySelector(".MuiCollapse-wrapperInner > div");
+    const mediaBody = media.parentElement?.querySelector(
+      ".nt-collapsible__panel .nt-collapse__content > div"
+    );
     expect(mediaBody).toBeTruthy();
     expect(mediaBody).toHaveClass(INSPECTOR_SECTION_CONTENT_CLASS);
 
     const timing = screen.getByRole("button", { name: /^timing$/i });
     await user.click(timing);
-    const timingBody = timing.parentElement?.querySelector(".MuiCollapse-wrapperInner > div");
+    const timingBody = timing.parentElement?.querySelector(
+      ".nt-collapsible__panel .nt-collapse__content > div"
+    );
     expect(timingBody).toBeTruthy();
     expect(timingBody).toHaveClass(INSPECTOR_SECTION_CONTENT_CLASS);
-    expect(getComputedStyle(screen.getByText("Hidden").parentElement!).display).toBe("flex");
+    expect(screen.getByText("Hidden").parentElement).toHaveClass(
+      "nt-inspector-field-row",
+      "nt-inspector-field-row--inline"
+    );
   });
 
   it("toggles the color effect via the header checkbox without folding the section", async () => {
