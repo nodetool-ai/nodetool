@@ -55,7 +55,7 @@ const MiniNode: React.FC<MiniNodeProps & { genericNode: string }> = memo(functio
         fill={color.text}
         fontSize={10}
         fontWeight={status !== "unchanged" ? "bold" : "normal"}
-        style={{ pointerEvents: "none" }}
+        className="nt-graph-visual-diff-node-label"
       >
         {node.type?.split(".").pop() || genericNode}
       </text>
@@ -235,7 +235,7 @@ export const GraphVisualDiff: React.FC<GraphVisualDiffProps> = ({
       className="nt-graph-visual-diff-surface nt-web-graph-visual-diff-43068d-sx-1"
     >
       <FlexColumn className="nt-web-graph-visual-diff-43068d-sx-2">
-        <svg width={width} height={height} style={{ display: "block" }}>
+        <svg width={width} height={height} className="nt-graph-visual-diff-svg">
           <defs>
             <marker
               id="arrowhead-added"

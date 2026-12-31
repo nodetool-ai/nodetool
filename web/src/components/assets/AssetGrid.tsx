@@ -17,7 +17,6 @@ import {
   SPACING,
   SPACING_PX,
   UploadButton,
-  getSpacingPx,
   ToolbarIconButton
 } from "../ui_primitives";
 import { useDrawPalette } from "@nodetool-ai/ui";
@@ -336,7 +335,7 @@ const SelectedItemsInfo: React.FC<{
           {t("selection.selected", { count: selectedAssetIds.length })}
           {totalSize > 0 && (
             <Tooltip title={t("selection.totalSize")} disableInteractive>
-              <span style={{ marginLeft: getSpacingPx(SPACING.md), opacity: 0.7 }}>
+              <span className="selected-total-size">
                 ({formatFileSize(totalSize)})
               </span>
             </Tooltip>

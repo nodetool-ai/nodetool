@@ -74,18 +74,7 @@ const OwnAppCard = memo(function OwnAppCard({
         <button
           type="button"
           onClick={() => onUse(app)}
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            flex: 1,
-            width: "100%",
-            padding: 0,
-            border: "none",
-            background: "transparent",
-            color: "inherit",
-            textAlign: "left",
-            cursor: "pointer"
-          }}
+          className="nt-apps-page-card-trigger"
         >
           <PortalCardThumbnail
             locator={null}
@@ -155,18 +144,7 @@ const ExampleAppGridCard = memo(function ExampleAppGridCard({
         <button
           type="button"
           onClick={() => onUse(app)}
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            flex: 1,
-            width: "100%",
-            padding: 0,
-            border: "none",
-            background: "transparent",
-            color: "inherit",
-            textAlign: "left",
-            cursor: "pointer"
-          }}
+          className="nt-apps-page-card-trigger"
         >
           <PortalCardThumbnail
             locator={app.thumbnailUrl}

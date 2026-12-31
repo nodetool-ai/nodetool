@@ -19,4 +19,10 @@
   .nt-web-empty-collection-state-4133cf-sx-5 {
     margin-block: var(--nt-space-lg);
   }
+
+  .nt-empty-collection-list {
+    padding-left: var(--nt-space-xl);
+    margin-bottom: var(--nt-space-xs);
+    list-style: disc;
+  }
 }

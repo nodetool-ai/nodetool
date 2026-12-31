@@ -497,7 +497,7 @@ const AssetViewer: React.FC<AssetViewerProps> = (props) => {
 
         {/* Show ImageComparer when both assets selected, otherwise show normal viewer */}
         {compareAssetA && compareAssetB ? (
-          <div style={{ width: "100%", height: "calc(100% - 120px)" }}>
+          <div className="asset-compare-container">
             <ImageComparer
               imageA={compareAssetA.get_url || ""}
               imageB={compareAssetB.get_url || ""}
@@ -514,7 +514,6 @@ const AssetViewer: React.FC<AssetViewerProps> = (props) => {
           <div
             ref={swipe.wrapperRef}
             className="asset-swipe-area"
-            style={{ display: "contents" }}
             onTouchStart={swipe.onTouchStart}
             onTouchMove={swipe.onTouchMove}
             onTouchEnd={swipe.onTouchEnd}

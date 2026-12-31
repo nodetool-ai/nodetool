@@ -294,6 +294,10 @@
     cursor: pointer;
   }
 
+  .workspace-tabbar.is-mobile .right-actions .mobile-new-tab:hover {
+    background-color: transparent;
+  }
+
   .workspace-tabbar.is-mobile .mobile-new-tab:hover .mobile-new-tab-pill {
     background-color: var(
       --palette-primary-dark,
@@ -301,6 +305,7 @@
     );
   }
 
+  .workspace-tabbar.is-mobile .right-actions .mobile-new-tab:focus-visible,
   .workspace-tabbar.is-mobile .mobile-new-tab:focus-visible {
     outline: none;
   }

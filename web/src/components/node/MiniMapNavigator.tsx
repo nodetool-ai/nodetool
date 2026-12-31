@@ -123,12 +123,7 @@ const MiniMapNavigator: React.FC = () => {
   return (
     <>
       <div className="minimap-navigator nt-web-mini-map-navigator-f16469-minimap-style">
-        <div
-          style={{
-            position: "relative",
-            display: "inline-block"
-          }}
-        >
+        <div className="nt-minimap-inner">
           <MiniMap
             nodeColor={nodeColor}
             maskColor={maskColor}
@@ -137,11 +132,7 @@ const MiniMapNavigator: React.FC = () => {
             nodeBorderRadius={8}
             zoomable
             pannable
-            style={{
-              backgroundColor: "var(--nt-color-surface)",
-              border: "1px solid var(--nt-color-divider)",
-              borderRadius: BORDER_RADIUS.lg
-            }}
+            className="nt-minimap-surface"
           />
 
           <FlexRow

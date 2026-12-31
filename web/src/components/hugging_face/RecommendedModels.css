@@ -33,4 +33,8 @@
     margin-right: var(--nt-space-micro);
     font-size: inherit;
   }
+
+  .recommended-models-folder-actions {
+    margin-top: var(--nt-space-md);
+  }
 }

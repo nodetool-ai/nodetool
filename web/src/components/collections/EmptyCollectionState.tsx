@@ -3,9 +3,7 @@ import {
   Text,
   FlexColumn,
   Divider,
-  Box,
-  SPACING,
-  getSpacingPx
+  Box
 } from "../ui_primitives";
 import "./EmptyCollectionState.css";
 
@@ -32,13 +30,7 @@ const EmptyCollectionState = () => {
         <Text size="big">{t("i18n-next1.collections.emptyTitle")}</Text>
 
         <Text>{t("i18n-next1.collections.capabilitiesIntro")}</Text>
-        <ul
-          style={{
-            paddingLeft: getSpacingPx(SPACING.xl),
-            marginBottom: getSpacingPx(SPACING.xs),
-            listStyle: "disc"
-          }}
-        >
+        <ul className="nt-empty-collection-list">
           <li>{t("i18n-next1.collections.capabilityIndex")}</li>
           <li>{t("i18n-next1.collections.capabilitySearch")}</li>
           <li>{t("i18n-next1.collections.capabilityFilter")}</li>

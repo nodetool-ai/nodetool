@@ -161,7 +161,7 @@ const RecommendedModelsInner: React.FC<RecommendedModelsProps> = ({
       </Text>
 
       {isLocalhost && isFileExplorerAvailable() && (
-        <FlexRow gap={2} style={{ marginTop: 8 }}>
+        <FlexRow gap={2} className="recommended-models-folder-actions">
           <EditorButton
             variant="outlined"
             density="normal"

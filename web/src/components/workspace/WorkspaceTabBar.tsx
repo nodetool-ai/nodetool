@@ -24,7 +24,7 @@ import { useWorkspaceDocumentClose } from "../../hooks/useWorkspaceDocumentClose
 import { HEADER_HEIGHT, TOOLBAR_WIDTH } from "../../config/constants";
 import { AddOutlinedIcon } from "@nodetool-ai/ui/icons";
 
-import { EditorButton, Tooltip } from "../ui_primitives";
+import { EditorButton, ToolbarIconButton, Tooltip } from "../ui_primitives";
 import NotificationButton from "../panels/NotificationButton";
 import SettingsHeaderButton from "../panels/SettingsHeaderButton";
 import OpenMenu from "./OpenMenu";
@@ -206,11 +206,11 @@ const WorkspaceTabBar = React.memo(function WorkspaceTabBar() {
   // Phones render a crisp 32px primary "+" pill inside a 44px touch target on
   // the right of the single header row.
   const mobileNewTabButton = (
-    <button
+    <ToolbarIconButton
       ref={newTabButtonRef}
-      type="button"
+      nodrag={false}
       className="mobile-new-tab"
-      aria-label={t("i18n-next51.tabBar.openOrCreateTab")}
+      ariaLabel={t("i18n-next51.tabBar.openOrCreateTab")}
       aria-haspopup="menu"
       aria-expanded={menuOpen}
       onClick={toggleMenu}
@@ -218,7 +218,7 @@ const WorkspaceTabBar = React.memo(function WorkspaceTabBar() {
       <span className="mobile-new-tab-pill" aria-hidden>
         <AddOutlinedIcon aria-hidden />
       </span>
-    </button>
+    </ToolbarIconButton>
   );
 
   const openMenu = (

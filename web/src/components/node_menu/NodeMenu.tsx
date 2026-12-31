@@ -19,8 +19,6 @@ import {
   FlexColumn,
   FlexRow,
   Box,
-  SPACING,
-  getSpacingPx,
   ResizeHandle
 } from "../ui_primitives";
 import { useShallow } from "zustand/react/shallow";
@@ -265,9 +263,7 @@ const NodeMenu = ({ focusSearchInput = false }: NodeMenuProps) => {
                 onPressEnter={handleEnter}
                 searchResults={searchResults}
               />
-              <div
-                style={{ marginLeft: getSpacingPx(SPACING.md), flex: "1 1 auto", minWidth: 0 }}
-              >
+              <div className="type-filter-chips-wrap">
                 <TypeFilterChips
                   selectedInputType={selectedInputType}
                   selectedOutputType={selectedOutputType}

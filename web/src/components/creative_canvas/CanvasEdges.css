@@ -65,4 +65,20 @@
     outline: 2px solid var(--nt-color-primary);
     outline-offset: 2px;
   }
+
+  .nt-canvas-edges-svg {
+    position: absolute;
+    inset: 0;
+    overflow: visible;
+    pointer-events: none;
+  }
+
+  .nt-canvas-edge-line {
+    pointer-events: none;
+  }
+
+  .nt-canvas-edge-hit {
+    pointer-events: stroke;
+    cursor: pointer;
+  }
 }

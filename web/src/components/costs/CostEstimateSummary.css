@@ -33,6 +33,9 @@
     letter-spacing: 0.06em;
     color: var(--nt-color-text-secondary);
   }
+  .nt-web-cost-estimate-summary-334cd0-styles .cost-col-head.is-right {
+    text-align: right;
+  }
   .nt-web-cost-estimate-summary-334cd0-styles .cost-cell-node {
     font-family: var(--nt-font-sans);
     font-size: var(--nt-font-size-label);

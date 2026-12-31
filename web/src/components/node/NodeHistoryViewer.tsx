@@ -665,7 +665,7 @@ const NodeHistoryViewerInternal: React.FC<NodeHistoryViewerProps> = ({
       <div className="body">
         {effectiveView === "single" ? (
           <MediaOverlaySuppressProvider value={overlayValue}>
-            <div style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
+            <div className="single-view">
               {renderSingle(valueToRender)}
             </div>
           </MediaOverlaySuppressProvider>

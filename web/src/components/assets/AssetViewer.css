@@ -77,6 +77,15 @@
     top: 20px;
   }
 
+  .asset-viewer-dialog .asset-compare-container {
+    width: 100%;
+    height: calc(100% - 120px);
+  }
+
+  .asset-viewer-dialog .asset-swipe-area {
+    display: contents;
+  }
+
   .asset-viewer-dialog .actions {
     z-index: var(--nt-z-tooltip);
     position: absolute;

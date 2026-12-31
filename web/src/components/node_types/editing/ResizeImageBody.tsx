@@ -8,7 +8,7 @@ import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "
 import { useTranslation } from "react-i18next";
 import { LinkIcon, LinkOffIcon } from "@nodetool-ai/ui/icons";
 
-import { SPACING, FlexRow, NodeSlider, StateIconButton, ToggleGroup, ToggleOption, MediaLabel } from "../../ui_primitives";
+import { SPACING, FlexRow, NodeSlider, StateIconButton, ToggleGroup, ToggleOption, MediaLabel, EditorButton } from "../../ui_primitives";
 import HandleColumn from "../../node/HandleColumn";
 import ImagePreview from "./ImagePreview";
 import { NodeOutputs } from "../../node/NodeOutputs";
@@ -246,15 +246,16 @@ const ResizeImageBodyInner: React.FC<ResizeImageBodyProps> = ({
               {PRESETS.map((size) => {
                 const active = widthValue === size && heightValue === size;
                 return (
-                  <button
+                  <EditorButton
                     key={size}
-                    type="button"
+                    variant="text"
+                    density="compact"
                     className={`preset-chip nodrag${active ? " active" : ""}`}
                     onClick={() => applyPreset(size)}
                     aria-label={t("i18n-next46.resizeImage.setSize", { size })}
                   >
                     {size}
-                  </button>
+                  </EditorButton>
                 );
               })}
             </div>

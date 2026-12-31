@@ -393,7 +393,7 @@ const AssistantChatPanel = ({
   return (
     <div className="nt-web-assistant-chat-panel-747046-styles">
       {compactHeaderHost ? createPortal(headerNode, compactHeaderHost) : headerNode}
-      <div style={{ flex: 1, minHeight: 0 }}>
+      <div className="assistant-chat-body">
         <ChatView
           status={chatStatus}
           messages={messages}

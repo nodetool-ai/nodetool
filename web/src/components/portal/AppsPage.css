@@ -10,4 +10,17 @@
   .nt-web-apps-page-55cfa4-sx-2 {
     flex: 1;
   }
+
+  .nt-apps-page-card-trigger {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    width: 100%;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
 }

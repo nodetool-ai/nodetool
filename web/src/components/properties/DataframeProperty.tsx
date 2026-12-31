@@ -148,7 +148,7 @@ const DataframeProperty = ({
       <div className="property-header">
         <ButtonGroup className="button-group">
           <EditorButton className="add-column" onClick={addColumn}>
-            <TableRowsIcon style={{ rotate: "90deg" }} /> {t("dataframe.addColumn")}
+            <TableRowsIcon /> {t("dataframe.addColumn")}
           </EditorButton>
         </ButtonGroup>
         {isHovered && (

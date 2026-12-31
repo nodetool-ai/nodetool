@@ -8,8 +8,6 @@ import {
   Caption,
   Box,
   Popover,
-  SPACING,
-  getSpacingPx,
   activateOnKey
 } from "../ui_primitives";
 import "./CollectionHeader.css";
@@ -50,13 +48,7 @@ const CollectionHeader = () => {
           <Caption color="secondary">
             {t("i18n-next30.collections.headerDescription")}
           </Caption>
-          <ul
-            style={{
-              marginTop: getSpacingPx(SPACING.xs),
-              paddingLeft: getSpacingPx(SPACING.xl),
-              listStyle: "disc"
-            }}
-          >
+          <ul className="nt-collection-header-list">
             <li>{t("i18n-next30.collections.fileTypesText")}</li>
             <li>{t("i18n-next30.collections.fileTypesStructured")}</li>
           </ul>

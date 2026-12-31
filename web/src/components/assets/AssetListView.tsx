@@ -384,7 +384,6 @@ const AssetListView: React.FC<AssetListViewProps> = ({
               handleDeselectAssets();
             }
           }}
-          style={{ overflow: "auto" }}
         >
           <div
             style={{

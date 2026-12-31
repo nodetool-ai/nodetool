@@ -284,7 +284,7 @@ export const ComfyWorkflowLoader: React.FC<ComfyWorkflowLoaderProps> = memo(
                 {schema.available_params.length > 0 && (
                   <>
                     <Caption>{t("i18n-next39.nodeEditor.comfy.exposeParameters")}</Caption>
-                    <ScrollArea style={{ maxHeight: 180 }}>
+                    <ScrollArea className="nt-comfy-params-scroll">
                       <FlexColumn gap={SPACING.none}>
                         {schema.available_params.map((param) => (
                           <Checkbox

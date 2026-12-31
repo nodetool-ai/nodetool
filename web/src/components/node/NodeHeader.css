@@ -71,6 +71,11 @@
     white-space: nowrap;
   }
 
+  .node-header .node-code-badge {
+    display: inline-flex;
+    flex-shrink: 0;
+  }
+
   .node-header .node-title-input {
     width: 100%;
     background: transparent;

@@ -54,10 +54,7 @@ export const HuggingFaceLink: React.FC<{
           <img
             src={huggingfaceColorIcon}
             alt={t("screen_models.huggingFace.huggingFaceLogoAlt")}
-            style={{
-              width: "1.25em",
-              height: "auto"
-            }}
+            className="model-external-link-img"
           />
         </EditorButton>
       </Tooltip>
@@ -85,11 +82,7 @@ export const OllamaLink: React.FC<{
         <img
           src={resolveStaticMediaUri("/ollama.png") ?? undefined}
           alt={t("screen_models.huggingFace.ollamaLogoAlt")}
-          style={{
-            width: "1.25em",
-            height: "auto",
-            filter: "none"
-          }}
+          className="model-external-link-img model-external-link-img--no-filter"
         />
       </EditorButton>
     </Tooltip>

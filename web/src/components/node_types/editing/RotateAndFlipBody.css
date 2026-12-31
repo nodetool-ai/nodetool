@@ -53,4 +53,7 @@
   .nt-web-rotate-and-flip-body-cbdaa2-styles .outputs-row {
     flex: 0 0 auto;
   }
+  .nt-web-rotate-and-flip-body-cbdaa2-styles .flip-v-icon {
+    transform: rotate(90deg);
+  }
 }

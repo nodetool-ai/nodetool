@@ -5,11 +5,11 @@ import { useTranslation } from "react-i18next";
 import { CloseOutlinedIcon as CloseIcon, FullscreenIcon, FullscreenExitIcon, TableRowsIcon, SearchIcon } from "@nodetool-ai/ui/icons";
 
 import {
-  Tooltip,
   SPACING,
   ResizeHandle,
   NavButton,
   NodeTextField,
+  ToolbarIconButton,
   CloseButton as CloseButtonPrimitive
 } from "../ui_primitives";
 import isEqual from "../../utils/isEqual";
@@ -171,31 +171,31 @@ const DataframeEditorModal = ({
             </div>
             <div className="actions">
               <div className="toolbar-group">
-                <Tooltip
-                  title={isFullscreen ? t("dataframe.exitFullscreen") : t("dataframe.fullscreen")}
-                >
-                  <button
-                    type="button"
-                    className="button"
-                    onClick={toggleFullscreen}
-                    aria-label={isFullscreen ? t("dataframe.exitFullscreen") : t("dataframe.fullscreen")}
-                  >
-                    {isFullscreen ? <FullscreenExitIcon /> : <FullscreenIcon />}
-                  </button>
-                </Tooltip>
-                <Tooltip
-                  title={t("dataframe.closeEditor")}
+                <ToolbarIconButton
+                  className="button"
+                  tooltip={
+                    isFullscreen
+                      ? t("dataframe.exitFullscreen")
+                      : t("dataframe.fullscreen")
+                  }
+                  ariaLabel={
+                    isFullscreen
+                      ? t("dataframe.exitFullscreen")
+                      : t("dataframe.fullscreen")
+                  }
+                  icon={
+                    isFullscreen ? <FullscreenExitIcon /> : <FullscreenIcon />
+                  }
+                  onClick={toggleFullscreen}
+                />
+                <ToolbarIconButton
+                  className="button button-close"
+                  tooltip={t("dataframe.closeEditor")}
                   shortcut={["Esc"]}
-                >
-                  <button
-                    type="button"
-                    className="button button-close"
-                    onClick={onClose}
-                    aria-label={t("dataframe.closeEditor")}
-                  >
-                    <CloseIcon />
-                  </button>
-                </Tooltip>
+                  ariaLabel={t("dataframe.closeEditor")}
+                  icon={<CloseIcon />}
+                  onClick={onClose}
+                />
               </div>
             </div>
           </div>
@@ -208,7 +208,7 @@ const DataframeEditorModal = ({
                     <NavButton 
                       className="add-column" 
                       onClick={addColumn}
-                      icon={<TableRowsIcon style={{ rotate: "90deg" }} />}
+                      icon={<TableRowsIcon />}
                       label={t("dataframe.addColumn")}
                     />
                   </div>

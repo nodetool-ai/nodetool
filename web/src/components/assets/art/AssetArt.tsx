@@ -181,7 +181,7 @@ const ArtSvg = ({ children }: { children: ReactNode }) => (
     preserveAspectRatio="xMidYMid meet"
     width="100%"
     height="100%"
-    style={{ display: "block" }}
+    className="nt-asset-art-svg"
   >
     {children}
   </svg>

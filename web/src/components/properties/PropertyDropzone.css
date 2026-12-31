@@ -68,6 +68,7 @@
   }
 
   .nt-property-dropzone .dropzone .image-preview-surface {
+    position: relative;
     background-color: var(--nt-color-bg);
     background-image:
       linear-gradient(45deg, var(--nt-color-overlay) 25%, transparent 25%),
@@ -87,6 +88,16 @@
     object-fit: contain;
     display: block;
     border-radius: var(--nt-radius-sm);
+  }
+
+  .nt-property-dropzone .dropzone .audio-drop audio {
+    width: 100%;
+    height: 20px;
+  }
+
+  .nt-property-dropzone .dropzone video {
+    width: 100%;
+    height: auto;
   }
 
   .nt-property-dropzone .prop-drop {

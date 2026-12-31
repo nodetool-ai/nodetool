@@ -28,9 +28,8 @@ const VideoChunk: React.FC<{ source: string | undefined; ariaLabel: string }> = 
       preload="metadata"
       // nodrag/nopan stop ReactFlow's drag from capturing the pointer so
       // the native controls (scrub, volume) get the mouse events.
-      className="nodrag nopan"
+      className="nodrag nopan nt-chunk-video"
       aria-label={ariaLabel}
-      style={{ width: "100%" }}
     />
   );
 };
@@ -48,7 +47,7 @@ export const ChunkRenderer: React.FC<Props> = memo(({ chunk }) => {
       <iframe
         srcDoc={(chunk.content as string) ?? ""}
         sandbox=""
-        style={{ width: "100%", minHeight: 320, border: "none" }}
+        className="nt-chunk-iframe"
         title={t("i18n-next37.chunkRenderer.htmlChunkOutput")}
       />
     );

@@ -420,6 +420,16 @@
     box-shadow: inset 0 1px 0 var(--nt-color-overlay-subtle);
   }
 
+  .text-editor-modal .editor-monaco-wrapper {
+    height: 100%;
+  }
+
+  .text-editor-modal .editor-lexical-wrapper {
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+  }
+
   .text-editor-modal .editor-monaco-error {
     height: 100%;
     display: flex;

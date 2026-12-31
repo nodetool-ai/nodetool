@@ -52,4 +52,8 @@
       transition: none;
     }
   }
+
+  .nt-workflow-mini-preview-svg {
+    display: block;
+  }
 }

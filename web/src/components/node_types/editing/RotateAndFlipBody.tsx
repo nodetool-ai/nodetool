@@ -141,13 +141,13 @@ const RotateAndFlipBodyInner: React.FC<RotateAndFlipBodyProps> = ({
               icon={
                 <FlipIcon
                   fontSize="small"
-                  style={{ transform: "rotate(90deg)" }}
+                  className="flip-v-icon"
                 />
               }
               activeIcon={
                 <FlipIcon
                   fontSize="small"
-                  style={{ transform: "rotate(90deg)" }}
+                  className="flip-v-icon"
                 />
               }
               tooltip={t("i18n-next46.rotateAndFlip.flipVertical")}

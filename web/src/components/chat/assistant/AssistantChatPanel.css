@@ -79,4 +79,8 @@
     max-width: 100%;
     padding-bottom: var(--nt-space-md);
   }
+  .nt-web-assistant-chat-panel-747046-styles .assistant-chat-body {
+    flex: 1;
+    min-height: 0;
+  }
 }

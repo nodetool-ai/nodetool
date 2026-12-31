@@ -133,7 +133,7 @@ const ModelPackCard: React.FC<ModelPackCardProps> = ({
             }`}
           />
           <Box className="nt-web-model-pack-card-ea6c68-sx-4">
-            <FlexRow align="center" gap={1} style={{ marginBottom: 2 }}>
+            <FlexRow align="center" gap={1} className="model-pack-card-title-row">
               <Text size="normal" weight={600}>
                 {pack.title}
               </Text>

@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 
 import { FONT_WEIGHT } from "../../ui_primitives";
 import type { TextPreview, TokenKind } from "./textPreview";
+import "./AssetArt.css";
 
 /** Paper is light in both themes, so its inks are fixed too. */
 const ink = (percent: number, color = "var(--nt-color-black)"): string =>
@@ -141,7 +142,7 @@ export const TextPage = ({
       preserveAspectRatio="xMidYMin slice"
       width="100%"
       height="100%"
-      style={{ display: "block" }}
+      className="nt-asset-art-svg"
     >
       <rect x="8" y="8" width="84" height="100" rx="2.5" fill={PAPER} />
       {/* Clips long lines at the page's edge. */}
@@ -159,7 +160,7 @@ const FilePage = ({ label, color }: { label: string; color: string }) => (
     preserveAspectRatio="xMidYMid meet"
     width="100%"
     height="100%"
-    style={{ display: "block" }}
+    className="nt-asset-art-svg"
   >
     <path
       d="M31 12a4 4 0 0 1 4-4h20l14 14v38a4 4 0 0 1-4 4H35a4 4 0 0 1-4-4z"

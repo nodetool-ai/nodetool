@@ -2,6 +2,7 @@ import React, { useMemo, useRef, memo } from "react";
 import { useTranslation } from "react-i18next";
 import { ImageComparer } from "../../widgets";
 import { createImageUrl, ImageData } from "../../../utils/imageUtils";
+import "./output.css";
 
 export interface ImageComparisonData {
   type: "image_comparison";
@@ -43,7 +44,7 @@ export const ImageComparisonRenderer: React.FC<ImageComparisonRendererProps> = (
   }
 
   return (
-    <div style={{ width: "100%", height: "100%", minHeight: "200px" }}>
+    <div className="nt-image-comparison-wrap">
       <ImageComparer
         imageA={imageAUrl}
         imageB={imageBUrl}

@@ -4,9 +4,7 @@ import {
   Text,
   EditorButton,
   Box,
-  ListGroup,
-  SPACING,
-  getSpacingPx
+  ListGroup
 } from "../ui_primitives";
 import { NodeMetadata } from "../../stores/ApiTypes";
 import NamespacePanel from "./NamespacePanel";
@@ -74,13 +72,7 @@ const NoSelectionContent = memo(function NoSelectionContent({
             size="small"
             variant="outlined"
             onClick={openPacksPanel}
-            style={{
-              marginTop: getSpacingPx(SPACING.md),
-              marginBottom: getSpacingPx(SPACING.md),
-              textTransform: "none",
-              lineHeight: "1.5",
-              padding: getSpacingPx(SPACING.xl)
-            }}
+            className="node-packs-install-btn"
           >
             {t("namespaceList.installPacks")}
           </EditorButton>

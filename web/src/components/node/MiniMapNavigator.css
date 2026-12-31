@@ -37,4 +37,15 @@
     right: 20px;
     z-index: var(--nt-z-dropdown);
   }
+
+  .nt-minimap-inner {
+    position: relative;
+    display: inline-block;
+  }
+
+  .nt-minimap-surface {
+    background-color: var(--nt-color-surface);
+    border: 1px solid var(--nt-color-divider);
+    border-radius: var(--nt-radius-lg);
+  }
 }

@@ -30,4 +30,8 @@
   .nt-web-calendar-event-view-f70935-sx-7 {
     white-space: pre-wrap;
   }
+
+  .nt-calendar-event-chip-wrap {
+    margin-block: var(--nt-space-md);
+  }
 }

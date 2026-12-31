@@ -29,6 +29,10 @@
     flex: 1;
   }
 
+  .model-pack-card-title-row {
+    margin-bottom: var(--nt-space-micro);
+  }
+
   .nt-web-model-pack-card-ea6c68-sx-5 {
     color: var(--nt-color-success);
     font-size: var(--nt-icon-size-lg);

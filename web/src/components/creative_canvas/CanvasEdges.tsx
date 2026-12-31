@@ -257,12 +257,7 @@ export const CanvasEdgesLayer = memo(
         <svg
           width="100%"
           height="100%"
-          style={{
-            position: "absolute",
-            inset: 0,
-            overflow: "visible",
-            pointerEvents: "none"
-          }}
+          className="nt-canvas-edges-svg"
         >
           <defs>
             <marker
@@ -325,7 +320,7 @@ export const CanvasEdgesLayer = memo(
                   strokeLinecap="round"
                   opacity={history ? 0.7 : 1}
                   markerEnd={`url(#${markerId})`}
-                  style={{ pointerEvents: "none" }}
+                  className="nt-canvas-edge-line"
                 />
                 {!history && (
                   <path
@@ -334,7 +329,7 @@ export const CanvasEdgesLayer = memo(
                     stroke="transparent"
                     strokeWidth={16}
                     data-stage-interactive="drag select"
-                    style={{ pointerEvents: "stroke", cursor: "pointer" }}
+                    className="nt-canvas-edge-hit"
                     onClick={(event) => {
                       event.stopPropagation();
                       onSelectEdge(rel.id);

@@ -203,7 +203,7 @@ const NodeHeaderImpl: React.FC<NodeHeaderProps> = ({
               }
               placement="top"
             >
-              <span style={{ display: "inline-flex", flexShrink: 0 }}>
+              <span className="node-code-badge">
                 <Chip compact label="C" />
               </span>
             </Tooltip>

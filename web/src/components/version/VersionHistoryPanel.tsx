@@ -31,8 +31,6 @@ import {
   ToggleGroup,
   ToggleOption,
   Tooltip,
-  SPACING,
-  getSpacingPx,
   PanelHeader
 } from "../ui_primitives";
 import "./VersionHistoryPanel.css";
@@ -281,14 +279,7 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
 
   if (isLoading) {
     return (
-      <div
-        style={{
-          backgroundColor: "var(--nt-color-bg)",
-          width: "100%",
-          height: "100%",
-          padding: getSpacingPx(SPACING.xxl)
-        }}
-      >
+      <div className="nt-version-history-loading">
         <FlexColumn align="center" justify="center" fullHeight>
           <LoadingSpinner size="medium" text={t("versionHistory.loading")} />
         </FlexColumn>
@@ -316,16 +307,7 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
   }
 
   return (
-    <div
-      className="version-history-panel"
-      style={{
-        width: "100%",
-        height: "100%",
-        display: "flex",
-        flexDirection: "column",
-        overflow: "hidden"
-      }}
-    >
+    <div className="version-history-panel">
       <PanelHeader
         title={t("versionHistory.title")}
         count={versions.length}
@@ -370,10 +352,7 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
       </PanelHeader>
 
       {isCompareMode && !compareVersionId && (
-        <div style={{
-          padding: `${getSpacingPx(SPACING.xs)} ${getSpacingPx(SPACING.lg)}`,
-          backgroundColor: "rgba(var(--palette-info-mainChannel) / 0.08)"
-        }}>
+        <div className="nt-version-history-compare-banner">
           <Caption size="smaller" color="primary">
             {!selectedVersionId
               ? t("versionHistory.selectFirst")
@@ -382,24 +361,8 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
         </div>
       )}
 
-      <div
-        style={{
-          flex: 1,
-          display: "flex",
-          minHeight: 0,
-          overflow: "hidden"
-        }}
-      >
-        <div
-          className="version-list-pane"
-          style={{
-            width: 360,
-            flexShrink: 0,
-            borderRight: "1px solid var(--nt-color-divider)",
-            overflowY: "auto",
-            overflowX: "hidden"
-          }}
-        >
+      <div className="nt-version-history-body">
+        <div className="version-list-pane">
           {versions.length === 0 ? (
             <EmptyState
               size="small"
@@ -426,15 +389,7 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
           )}
         </div>
 
-        <div
-          className="version-preview-pane"
-          style={{
-            flex: 1,
-            minWidth: 0,
-            overflow: "auto",
-            padding: `${getSpacingPx(SPACING.xl)} ${getSpacingPx(SPACING.xxl)}` // was 16px 20px
-          }}
-        >
+        <div className="version-preview-pane">
           {diff && selectedVersion && compareVersion ? (
             <FlexColumn gap={2} fullHeight>
               <div>
@@ -473,7 +428,7 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
             </FlexColumn>
           ) : selectedVersion ? (
             <FlexColumn gap={2}>
-              <div style={{ display: "flex", alignItems: "baseline", gap: getSpacingPx(SPACING.md), flexWrap: "wrap" }}>
+              <div className="nt-version-history-meta-row">
                 <Text size="big" weight={600}>
                   v{selectedVersion.version}</Text>
                 <Chip
@@ -515,7 +470,7 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
                 height={320}
               />
 
-              <div style={{ display: "flex", gap: getSpacingPx(SPACING.md), marginTop: getSpacingPx(SPACING.md) }}>
+              <div className="nt-version-history-actions-row">
                 <EditorButton
                   density="compact"
                   variant="contained"

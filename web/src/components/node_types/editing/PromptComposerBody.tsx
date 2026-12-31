@@ -31,7 +31,7 @@ import { OnChangePlugin } from "@lexical/react/LexicalOnChangePlugin";
 import { LexicalErrorBoundary } from "@lexical/react/LexicalErrorBoundary";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 
-import { SPACING, DynamicInputButton, Tooltip } from "../../ui_primitives";
+import { SPACING, DynamicInputButton, EditorButton } from "../../ui_primitives";
 import { NodeInputs } from "../../node/NodeInputs";
 import { NodeOutputs } from "../../node/NodeOutputs";
 import NodeProgress from "../../node/NodeProgress";
@@ -100,32 +100,29 @@ const VariableInsertBar: React.FC<{
         </span>
       )}
       {variables.map(({ name, source }) => (
-        <Tooltip
+        <EditorButton
           key={name}
-          title={
+          variant="text"
+          density="compact"
+          className={`variable-insert-chip nodrag${
+            source === "graph" ? " variable-insert-chip--graph" : ""
+          }`}
+          tooltip={
             source === "graph"
               ? t("i18n-next34.promptComposer.setByVariableNode")
-              : ""
+              : undefined
           }
-          describeChild
+          onClick={() => insertVariable(name)}
+          aria-label={
+            source === "graph"
+              ? t("i18n-next34.promptComposer.insertVariableFromNode", {
+                  name
+                })
+              : t("i18n-next34.promptComposer.insertVariable", { name })
+          }
         >
-          <button
-            type="button"
-            className={`variable-insert-chip nodrag${
-              source === "graph" ? " variable-insert-chip--graph" : ""
-            }`}
-            onClick={() => insertVariable(name)}
-            aria-label={
-              source === "graph"
-                ? t("i18n-next34.promptComposer.insertVariableFromNode", {
-                    name
-                  })
-                : t("i18n-next34.promptComposer.insertVariable", { name })
-            }
-          >
-            {`{{ ${name} }}`}
-          </button>
-        </Tooltip>
+          {`{{ ${name} }}`}
+        </EditorButton>
       ))}
       <DynamicInputButton
         itemLabel={t("i18n-next34.promptComposer.variable")}

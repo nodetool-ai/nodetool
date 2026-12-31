@@ -199,7 +199,7 @@ const ChatPanelHeader: React.FC<ChatPanelHeaderProps> = ({
         placement="bottom-right"
         paperStyle={{ width: 320, maxHeight: 420 }}
       >
-        <ScrollArea style={{ maxHeight: 420 }}>
+        <ScrollArea className="chat-panel-threads-scroll">
           <ThreadList
             threads={threadsWithMessages}
             currentThreadId={selectedThreadId}

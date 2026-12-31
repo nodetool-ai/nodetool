@@ -89,6 +89,10 @@
     margin-top: 0;
     font-size: var(--nt-font-size-caption);
   }
+  .nt-web-download-progress-80afda-styles .download-progress-text.download-size {
+    margin-top: var(--nt-space-md);
+    font-family: var(--nt-font-mono);
+  }
   .nt-web-download-progress-80afda-styles .download-status {
     padding: var(--nt-space-sm) 0 var(--nt-space-xs);
     font-family: var(--nt-font-mono);

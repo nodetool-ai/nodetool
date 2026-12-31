@@ -1,7 +1,7 @@
 
 import React, { useCallback, useMemo, useState, useEffect, memo } from "react";
 import { useTranslation } from "react-i18next";
-import { Tooltip, Text, Caption, EditorButton, LoadingSpinner, Chip, CloseButton, FlexRow, FlexColumn, CopyButton, Box, SPACING, getSpacingPx } from "../ui_primitives";
+import { Tooltip, Text, Caption, EditorButton, LoadingSpinner, Chip, CloseButton, FlexRow, FlexColumn, CopyButton, Box, SPACING } from "../ui_primitives";
 import { ProgressBar } from "../ui_primitives";
 import { WarningAmberIcon } from "@nodetool-ai/ui/icons";
 import { useModelDownloadStore } from "../../stores/ModelDownloadStore";
@@ -353,10 +353,6 @@ export const DownloadProgress: React.FC<{
               <Text
                 className="download-progress-text download-size"
                 size="small"
-                style={{
-                  marginTop: getSpacingPx(SPACING.md),
-                  fontFamily: "var(--fontFamily2)"
-                }}
               >
                 {t("i18n-next7.downloadProgress.size", { downloaded: (download.downloadedBytes / 1024 / 1024).toFixed(2), total: (download.totalBytes / 1024 / 1024).toFixed(2) })}
               </Text>

@@ -11,7 +11,7 @@
 import React, { memo, useCallback, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 
-import { SPACING, MediaLabel, FlexRow } from "../../ui_primitives";
+import { SPACING, MediaLabel, FlexRow, EditorButton } from "../../ui_primitives";
 import HandleColumn from "../../node/HandleColumn";
 import ImagePreview from "./ImagePreview";
 import { NodeOutputs } from "../../node/NodeOutputs";
@@ -156,15 +156,16 @@ const FitBodyInner: React.FC<FitBodyProps> = ({
         {PRESETS.map((size) => {
           const active = widthValue === size && heightValue === size;
           return (
-            <button
+            <EditorButton
               key={size}
-              type="button"
+              variant="text"
+              density="compact"
               className={`preset-chip nodrag${active ? " active" : ""}`}
               onClick={() => applyPreset(size)}
               aria-label={t("i18n-next46.fit.setSize", { size })}
             >
               {size}
-            </button>
+            </EditorButton>
           );
         })}
       </div>

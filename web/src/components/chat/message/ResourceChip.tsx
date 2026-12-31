@@ -12,7 +12,7 @@ import React, { useMemo } from "react";
 import { type IconComponent as SvgIconComponent, AccountTreeOutlinedIcon, AppsOutlinedIcon, BrushOutlinedIcon, AudiotrackOutlinedIcon, ChatBubbleOutlineRoundedIcon, CodeOutlinedIcon, DescriptionOutlinedIcon, ImageOutlinedIcon, InsertDriveFileOutlinedIcon, MovieOutlinedIcon, PictureAsPdfOutlinedIcon, SportsEsportsOutlinedIcon, StorageRoundedIcon, ViewCarouselOutlinedIcon, ViewInArOutlinedIcon } from "@nodetool-ai/ui/icons";
 import { parseResourceUri, type ResourceKind, type ResourceUri } from "@nodetool-ai/protocol";
 
-import { BORDER_RADIUS, Chip, Tooltip } from "../../ui_primitives";
+import { Chip, Tooltip } from "../../ui_primitives";
 import { useResolvedThumbnailUri } from "../../../hooks/useResolvedMediaUri";
 import { canOpenResource, openResource } from "../../../lib/chat/openResource";
 import "./ResourceChip.css";
@@ -121,10 +121,7 @@ const ResourceChip: React.FC<ResourceChipProps> = ({ uri, label }) => {
               width={THUMBNAIL_SIZE}
               height={THUMBNAIL_SIZE}
               loading="lazy"
-              style={{
-                objectFit: "cover",
-                borderRadius: BORDER_RADIUS.xs
-              }}
+              className="nt-resource-chip-thumb"
             />
           ) : (
             <Icon fontSize="inherit" />

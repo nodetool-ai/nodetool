@@ -325,7 +325,7 @@ const PropertyDropzone = ({
               open={openViewer}
               onClose={handleCloseViewer}
             />
-            <div className="image-preview-surface" style={{ position: "relative" }}>
+            <div className="image-preview-surface">
               <img
                 ref={imageRef}
                 src={imageSource}
@@ -364,7 +364,6 @@ const PropertyDropzone = ({
                   onClose={handleCloseViewer}
                 />
                 <audio
-                  style={{ width: "100%", height: "20px" }}
                   onVolumeChange={handleVolumeChange}
                   src={uri as string}
                   aria-label={filename || t("propertyDropzone.audio")}
@@ -392,7 +391,6 @@ const PropertyDropzone = ({
                   onClose={handleCloseViewer}
                 />
                 <video
-                  style={{ width: "100%", height: "auto" }}
                   controls
                   playsInline
                   preload="metadata"

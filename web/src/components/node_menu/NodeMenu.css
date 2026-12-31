@@ -99,6 +99,12 @@
     flex-grow: 0;
   }
 
+  .floating-node-menu .type-filter-chips-wrap {
+    margin-left: var(--nt-space-md);
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .floating-node-menu {
       transition: none;

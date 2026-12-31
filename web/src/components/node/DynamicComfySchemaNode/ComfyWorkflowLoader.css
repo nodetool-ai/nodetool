@@ -19,4 +19,8 @@
   .nt-web-comfy-workflow-loader-18ae04-sx-4 {
     margin-top: var(--nt-space-xs);
   }
+
+  .nt-comfy-params-scroll {
+    max-height: 180px;
+  }
 }

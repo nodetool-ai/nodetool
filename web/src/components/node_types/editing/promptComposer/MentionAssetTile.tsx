@@ -18,7 +18,7 @@ import React, {
 import { useTranslation } from "react-i18next";
 import { ImageIcon, AudiotrackIcon, MovieIcon, InsertDriveFileIcon, FolderOutlinedIcon as FolderIcon, EditOutlinedIcon as EditIcon, PlayArrowIcon } from "@nodetool-ai/ui/icons";
 
-import { Tooltip } from "../../../ui_primitives";
+import { ToolbarIconButton, Tooltip } from "../../../ui_primitives";
 import type { Asset } from "../../../../stores/ApiTypes";
 import "./MentionAssetTile.css";
 
@@ -155,8 +155,7 @@ export const MentionAssetTile: React.FC<MentionAssetTileProps> = React.memo(({
           </span>
         )}
         {!editing && (
-          <button
-            type="button"
+          <ToolbarIconButton
             className="rename-button"
             aria-label={t("i18n-next34.assetMention.rename", {
               name: displayName
@@ -165,9 +164,8 @@ export const MentionAssetTile: React.FC<MentionAssetTileProps> = React.memo(({
               e.stopPropagation();
               startEditing();
             }}
-          >
-            <EditIcon />
-          </button>
+            icon={<EditIcon />}
+          />
         )}
       </div>
       <div className="name-row">

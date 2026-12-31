@@ -72,4 +72,8 @@
     background-color: var(--nt-color-action-hover);
     color: var(--nt-color-text);
   }
+
+  .nt-collection-item-spacer {
+    flex-grow: 1;
+  }
 }

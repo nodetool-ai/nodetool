@@ -99,6 +99,25 @@
     gap: var(--nt-space-micro);
   }
 
+  .nt-canvas-note-pin-svg {
+    position: absolute;
+    top: 0;
+    left: 0;
+    overflow: visible;
+    pointer-events: none;
+  }
+
+  .nt-canvas-ink-svg {
+    overflow: visible;
+    display: block;
+    pointer-events: none;
+  }
+
+  .nt-canvas-ink-stroke {
+    pointer-events: visibleStroke;
+    cursor: pointer;
+  }
+
   .nt-web-canvas-nodes-62f4ec-sx-9[data-set-aside="true"] {
     opacity: 0.5;
   }

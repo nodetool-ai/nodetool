@@ -16,8 +16,7 @@ import {
   Text,
   Tooltip,
   ToolbarIconButton,
-  SPACING,
-  getSpacingPx
+  SPACING
 } from "../ui_primitives";
 import { SaveType } from "../../stores/VersionHistoryStore";
 import { relativeTime } from "../../utils/formatDateAndTime";
@@ -113,7 +112,7 @@ const VersionListItem = React.memo(function VersionListItem({
       paddingX={SPACING.md}
       paddingY={SPACING.xs}
     >
-      <div style={{ flexShrink: 0 }}>
+      <div className="nt-version-list-item-thumb">
         <WorkflowMiniPreview
           workflow={version}
           width={60}
@@ -121,8 +120,8 @@ const VersionListItem = React.memo(function VersionListItem({
         />
       </div>
 
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ display: "flex", alignItems: "center", gap: getSpacingPx(SPACING.sm) }}>
+      <div className="nt-version-list-item-body">
+        <div className="nt-version-list-item-title-row">
           <Text size="small">v{version.version}</Text>
           <Chip
             label={getSaveTypeLabel(version.save_type, t)}
@@ -130,7 +129,7 @@ const VersionListItem = React.memo(function VersionListItem({
             variant="outlined"
           />
         </div>
-        <div style={{ display: "flex", alignItems: "center", gap: getSpacingPx(SPACING.xs) }}>
+        <div className="nt-version-list-item-meta-row">
           <Tooltip title={fullDate}>
             <span>
               <Caption size="smaller" color="muted">{timeAgo}</Caption>

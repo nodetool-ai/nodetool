@@ -81,6 +81,11 @@
     margin: 0 0 0 var(--nt-space-md);
   }
 
+  .asset-grid-container .selected-total-size {
+    margin-left: var(--nt-space-md);
+    opacity: 0.7;
+  }
+
   .asset-grid-container .folder-list-container {
     padding: 0;
   }

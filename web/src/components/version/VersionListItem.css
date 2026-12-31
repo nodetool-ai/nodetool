@@ -19,4 +19,25 @@
     padding: var(--nt-space-micro);
     --nt-icon-size: var(--nt-icon-size-xs);
   }
+
+  .nt-version-list-item-thumb {
+    flex-shrink: 0;
+  }
+
+  .nt-version-list-item-body {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .nt-version-list-item-title-row {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-sm);
+  }
+
+  .nt-version-list-item-meta-row {
+    display: flex;
+    align-items: center;
+    gap: var(--nt-space-xs);
+  }
 }

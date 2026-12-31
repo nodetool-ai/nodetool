@@ -67,6 +67,10 @@
     gap: var(--nt-space-md);
   }
 
+  .search-result-item .io-item--more {
+    border-color: var(--nt-color-text-secondary);
+  }
+
   .search-result-item .result-title {
     font-size: var(--nt-font-size-body);
     font-weight: var(--nt-font-weight-normal);

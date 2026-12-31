@@ -12,4 +12,9 @@
   .nt-web-resource-chip-4449b4-sx-1[data-navigable="true"] {
     cursor: pointer;
   }
+
+  .nt-resource-chip-thumb {
+    object-fit: cover;
+    border-radius: var(--nt-radius-xs);
+  }
 }

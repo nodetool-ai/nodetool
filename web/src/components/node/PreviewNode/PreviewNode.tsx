@@ -297,7 +297,6 @@ const PreviewNode: React.FC<PreviewNodeProps> = (props) => {
           } nodrag`}
           role="region"
           aria-label={t("i18n-next37.previewNode.ariaLabel")}
-          style={{ width: "100%", height: "100%" }}
           tabIndex={0}
           onFocus={handleContentFocus}
           onBlur={handleContentBlur}

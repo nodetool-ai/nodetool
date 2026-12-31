@@ -30,4 +30,7 @@
     font-size: var(--nt-font-size-label);
     --nt-icon-size: var(--nt-font-size-label);
   }
+  .nt-web-record-type-property-1c9901-styles .add-column-icon {
+    rotate: 90deg;
+  }
 }

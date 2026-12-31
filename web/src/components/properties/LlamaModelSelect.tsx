@@ -8,9 +8,7 @@ import {
   Caption,
   LoadingSpinner,
   FlexRow,
-  MenuItemPrimitive,
-  SPACING,
-  getSpacingPx
+  MenuItemPrimitive
 } from "../ui_primitives";
 import { useOllamaModels } from "../../hooks/useOllamaModels";
 import type { LlamaModelValue } from "../../stores/ApiTypes";
@@ -121,7 +119,7 @@ const LlamaModelSelect = ({ onChange, value }: LlamaModelSelectProps) => {
             <LoadingSpinner size="medium" />
           </FlexRow>
         ) : ollamaError ? (
-          <div style={{ padding: getSpacingPx(SPACING.md), maxWidth: 300 }}>
+          <div className="nt-web-llama-model-select-error">
             <ErrorBanner
               title={t("llama.loadErrorTitle")}
               report={{

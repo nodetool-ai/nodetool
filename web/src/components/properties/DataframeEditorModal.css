@@ -333,6 +333,7 @@
   .dataframe-editor-modal .add-column-group button svg {
     --nt-icon-size: var(--nt-icon-size-sm);
     margin-right: var(--nt-space-sm);
+    rotate: 90deg;
   }
 
   @media (max-width: 1200px) {

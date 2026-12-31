@@ -96,7 +96,7 @@ const PadBodyInner: React.FC<PadBodyProps> = ({
 
       <div className="controls">
         <span className="ctrl-label">{t("i18n-next80.pad.fill")}</span>
-        <div style={{ gridColumn: "2 / 4" }}>
+        <div className="color-picker-slot">
           <ColorPicker
             color={colorValue}
             onColorChange={handleColorChange}

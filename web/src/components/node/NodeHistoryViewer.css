@@ -72,6 +72,11 @@
     min-width: 0;
     display: flex;
   }
+  .nt-web-node-history-viewer-723471-styles .single-view {
+    flex: 1;
+    min-width: 0;
+    min-height: 0;
+  }
   .nt-web-node-history-viewer-723471-styles .grid {
     flex: 1;
     display: flex;

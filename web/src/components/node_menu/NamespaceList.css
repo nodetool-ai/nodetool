@@ -46,6 +46,17 @@
     width: 100%;
   }
 
+  .nt-namespace-list-root .node-packs-install-btn {
+    margin-block: var(--nt-space-md);
+    text-transform: none;
+    line-height: 1.5;
+    padding: var(--nt-space-xl);
+  }
+
+  .nt-namespace-list-root .no-selection .explanation .explanation-first-heading {
+    margin-top: 0;
+  }
+
   .nt-namespace-list-root .list-box {
     display: flex;
     flex-direction: row;

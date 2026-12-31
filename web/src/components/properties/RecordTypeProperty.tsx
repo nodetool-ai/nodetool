@@ -54,7 +54,7 @@ const RecordTypeProperty = ({ value, onChange }: PropertyProps) => {
     <div className="nt-web-record-type-property-1c9901-styles">
       <ButtonGroup className="button-group">
         <EditorButton onClick={addColumn}>
-          <TableRowsIcon style={{ rotate: "90deg" }} /> {t("record.addColumn")}
+          <TableRowsIcon className="add-column-icon" /> {t("record.addColumn")}
         </EditorButton>
       </ButtonGroup>
       <ColumnsManager

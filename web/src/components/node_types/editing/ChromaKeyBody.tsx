@@ -95,7 +95,7 @@ const ChromaKeyBodyInner: React.FC<ChromaKeyBodyProps> = ({
 
       <div className="controls">
         <span className="ctrl-label">{t("i18n-next80.chromaKey.keyColor")}</span>
-        <span style={{ gridColumn: "2 / 4", display: "flex", alignItems: "center" }}>
+        <span className="color-picker-slot">
           <ColorPicker
             color={hexColor}
             onColorChange={handleColorChange}

@@ -282,7 +282,7 @@ const RenderNodes: React.FC<RenderNodesProps> = ({
       ) : (
         <div className="no-selection">
           <div className="explanation">
-            <Text size="normal" weight={600} style={{ marginTop: 0 }}>
+            <Text size="normal" weight={600} className="explanation-first-heading">
               {t("i18n-next74.nodeMenu.renderNodes.browseNodes")}
             </Text>
             <ul>

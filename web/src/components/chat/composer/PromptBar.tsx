@@ -20,7 +20,7 @@ import useMediaQuery, { mediaQueryDown } from "../../../hooks/useMediaQuery";
 import { AddOutlinedIcon as AddIcon, AppsIcon, ArrowUpwardIcon, AttachFileOutlinedIcon, AutoAwesomeIcon } from "@nodetool-ai/ui/icons";
 import { isModelSelected, type Entity } from "@nodetool-ai/protocol";
 
-import { Caption, ContextMenu, EditorButton, FlexColumn, FlexRow, LoadingSpinner, MenuItemPrimitive, SPACING, StatusDot, Text, Tooltip } from "../../ui_primitives";
+import { Caption, ContextMenu, EditorButton, FlexColumn, FlexRow, LoadingSpinner, MenuItemPrimitive, SPACING, StatusDot, Text, ToolbarIconButton, Tooltip } from "../../ui_primitives";
 import useGlobalChatStore from "../../../stores/GlobalChatStore";
 import useMediaGenerationStore from "../../../stores/MediaGenerationStore";
 import type { MediaGenerationRequest } from "../../../stores/MediaGenerationStore";
@@ -2004,19 +2004,14 @@ const PromptBar: React.FC<PromptBarProps> = ({
               {isBusy && onStop ? (
                 <StopGenerationButton onClick={onStop} />
               ) : isChatMode ? (
-                <Tooltip title={t("i18n-next54.composer.send")}>
-                  <span>
-                    <button
-                      type="button"
-                      className="media-send-btn"
-                      onClick={handleSend}
-                      disabled={isDisabled || (!canSendChat && !isVoiceActive)}
-                      aria-label={t("i18n-next54.composer.send")}
-                    >
-                      <ArrowUpwardIcon fontSize="small" />
-                    </button>
-                  </span>
-                </Tooltip>
+                <ToolbarIconButton
+                  className="media-send-btn"
+                  tooltip={t("i18n-next54.composer.send")}
+                  aria-label={t("i18n-next54.composer.send")}
+                  onClick={handleSend}
+                  disabled={isDisabled || (!canSendChat && !isVoiceActive)}
+                  icon={<ArrowUpwardIcon fontSize="small" />}
+                />
               ) : (
                 generateButton
               )}

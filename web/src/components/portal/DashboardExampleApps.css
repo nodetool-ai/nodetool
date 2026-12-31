@@ -138,6 +138,19 @@
     flex: 1;
   }
 
+  .nt-dashboard-example-apps-card-trigger {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    width: 100%;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
   @media (prefers-reduced-motion: reduce) {
     .nt-dashboard-example-apps .app-card {
       transition: none;

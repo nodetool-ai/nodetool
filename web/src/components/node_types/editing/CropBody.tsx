@@ -26,7 +26,7 @@ import React, {
 import { useTranslation } from "react-i18next";
 import { ImageIcon, RestartAltIcon } from "@nodetool-ai/ui/icons";
 
-import { SPACING, CheckerDropzone, NodeSelect, NodeMenuItem, type SelectChangeEvent, Tooltip } from "../../ui_primitives";
+import { SPACING, CheckerDropzone, NodeSelect, NodeMenuItem, type SelectChangeEvent, ToolbarIconButton } from "../../ui_primitives";
 import HandleColumn from "../../node/HandleColumn";
 import { NodeOutputs } from "../../node/NodeOutputs";
 import NodeProgress from "../../node/NodeProgress";
@@ -601,16 +601,13 @@ const CropBodyInner: React.FC<CropBodyProps> = ({
             />
           </div>
         </div>
-        <Tooltip title={t("i18n-next46.crop.resetCrop")} describeChild>
-          <button
-            type="button"
-            className="reset-btn"
-            onClick={handleReset}
-            aria-label={t("i18n-next46.crop.resetCrop")}
-          >
-            <RestartAltIcon fontSize="small" />
-          </button>
-        </Tooltip>
+        <ToolbarIconButton
+          className="reset-btn"
+          onClick={handleReset}
+          tooltip={t("i18n-next46.crop.resetCrop")}
+          aria-label={t("i18n-next46.crop.resetCrop")}
+          icon={<RestartAltIcon fontSize="small" />}
+        />
       </div>
 
       {!isOutputNode && (

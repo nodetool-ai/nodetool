@@ -639,7 +639,7 @@ const ChatView = ({
               }
             />
           ) : (
-            noMessagesPlaceholder ?? <div style={{ flex: 1 }} />
+            noMessagesPlaceholder ?? <div className="chat-empty-spacer" />
           )}
         </div>
 

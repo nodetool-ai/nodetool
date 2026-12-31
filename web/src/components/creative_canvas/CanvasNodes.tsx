@@ -335,7 +335,7 @@ const NoteNodeView = ({ id, data }: CanvasNodeProps): React.ReactElement => {
           aria-hidden
           width={1}
           height={1}
-          style={{ position: "absolute", top: 0, left: 0, overflow: "visible", pointerEvents: "none" }}
+          className="nt-canvas-note-pin-svg"
         >
           <line
             x1={line.from.x}
@@ -535,7 +535,7 @@ const InkNodeView = ({ data, selected, focused }: CanvasNodeProps): React.ReactE
     <svg
       width={item.width}
       height={item.height}
-      style={{ overflow: "visible", display: "block", pointerEvents: "none" }}
+      className="nt-canvas-ink-svg"
     >
       {selected && (
         <path
@@ -563,7 +563,7 @@ const InkNodeView = ({ data, selected, focused }: CanvasNodeProps): React.ReactE
         />
       )}
       <path
-        className="nt-stage-stroke-path"
+        className="nt-stage-stroke-path nt-canvas-ink-stroke"
         d={d}
         pathLength={1}
         fill="none"
@@ -571,7 +571,6 @@ const InkNodeView = ({ data, selected, focused }: CanvasNodeProps): React.ReactE
         strokeWidth={INK_WIDTH}
         strokeLinecap="round"
         strokeLinejoin="round"
-        style={{ pointerEvents: "visibleStroke", cursor: "pointer" }}
       />
     </svg>
     <InkWords item={item} color={strokeColor} />

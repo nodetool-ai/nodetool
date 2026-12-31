@@ -54,6 +54,7 @@
     min-height: 1.4em;
     border: none;
     outline: none;
+    overflow: hidden;
     resize: none;
     font-size: var(--nt-font-size-label);
     line-height: 1.5;
@@ -94,6 +95,7 @@
     justify-content: center;
     flex-shrink: 0;
     width: 18px;
+    min-width: 18px;
     height: 18px;
     margin-left: var(--nt-space-md);
     color: var(--nt-color-text-disabled);

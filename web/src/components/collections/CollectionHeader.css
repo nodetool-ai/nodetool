@@ -14,4 +14,10 @@
     padding: var(--nt-space-md);
     max-width: 400px;
   }
+
+  .nt-collection-header-list {
+    margin-top: var(--nt-space-xs);
+    padding-left: var(--nt-space-xl);
+    list-style: disc;
+  }
 }

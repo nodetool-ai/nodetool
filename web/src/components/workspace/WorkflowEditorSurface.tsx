@@ -603,13 +603,7 @@ const WorkflowEditorSurface = ({
               />
               <div
                 ref={setCanvasHost}
-                style={{
-                  flex: 1,
-                  minHeight: 0,
-                  position: "relative",
-                  width: "100%",
-                  height: "100%"
-                }}
+                className="nt-workflow-editor-canvas-host"
               >
                 {active && (
                   <div
@@ -640,7 +634,7 @@ const WorkflowEditorSurface = ({
                     does, and for the same reason: the parent editor stays
                     mounted underneath so returning to it keeps its viewport. */}
                 {activeSubgraph && !showChain && (
-                  <div style={{ position: "absolute", inset: 0 }}>
+                  <div className="nt-workflow-editor-subgraph-overlay">
                     <SubgraphTabContent
                       key={activeSubgraph.key}
                       tab={activeSubgraph}
@@ -649,14 +643,7 @@ const WorkflowEditorSurface = ({
                   </div>
                 )}
                 {showChain && (
-                  <div
-                    style={{
-                      position: "absolute",
-                      inset: 0,
-                      display: "flex",
-                      flexDirection: "column"
-                    }}
-                  >
+                  <div className="nt-workflow-editor-chain-overlay">
                     <WorkflowChainSurface
                       workflowId={workflowId}
                       nodeStore={nodeStore}

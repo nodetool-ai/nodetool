@@ -2,7 +2,7 @@ import { memo, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNodes } from "../../contexts/NodeContext";
 import { CloseOutlinedIcon as CloseIcon } from "@nodetool-ai/ui/icons";
-import { CountBadge, Tooltip } from "../ui_primitives";
+import { CountBadge, ToolbarIconButton } from "../ui_primitives";
 import { isImeComposing } from "../../utils/ime";
 import "./EditableTitle.css";
 
@@ -120,7 +120,6 @@ const EditableTitle = memo(function EditableTitle({
           onKeyDown={handleKeyDown}
           onInput={handleInput}
           onBlur={handleBlur}
-          style={{ overflow: "hidden", resize: "none" }}
         />
       ) : (
         <>
@@ -129,19 +128,13 @@ const EditableTitle = memo(function EditableTitle({
               t("i18n-next36.nodeEditor.editableTitle.step", { step })
             )}
           </div>
-          <Tooltip
-            title={t("i18n-next36.nodeEditor.editableTitle.deleteNote")}
-            describeChild
-          >
-            <button
-              type="button"
-              className="remove-title"
-              onClick={handleRemoveTitle}
-              aria-label={t("i18n-next36.nodeEditor.editableTitle.deleteNote")}
-            >
-              <CloseIcon className="icon" />
-            </button>
-          </Tooltip>
+          <ToolbarIconButton
+            className="remove-title"
+            onClick={handleRemoveTitle}
+            tooltip={t("i18n-next36.nodeEditor.editableTitle.deleteNote")}
+            aria-label={t("i18n-next36.nodeEditor.editableTitle.deleteNote")}
+            icon={<CloseIcon className="icon" />}
+          />
         </>
       )}
     </div>

@@ -319,10 +319,7 @@ const SearchResultItem = memo(function SearchResultItem({
                   </span>
                 ))}
                 {node.properties.length > 6 && (
-                  <span
-                    className="io-item"
-                    style={{ borderColor: "var(--palette-grey-500)" }}
-                  >
+                  <span className="io-item io-item--more">
                     +{node.properties.length - 6}
                   </span>
                 )}

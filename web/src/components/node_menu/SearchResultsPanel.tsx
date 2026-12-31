@@ -8,6 +8,7 @@ import usePendingNodeCreateStore from "../../stores/PendingNodeCreateStore";
 import { serializeDragData } from "../../lib/dragdrop";
 import { useDragDropStore } from "../../lib/dragdrop/store";
 import { EmptyState } from "../ui_primitives";
+import "./SearchResultsPanel.css";
 
 interface SearchResultsPanelProps {
   searchNodes: NodeMetadata[];
@@ -87,12 +88,7 @@ const SearchResultsPanel: React.FC<SearchResultsPanelProps> = ({
   return (
     <div
       ref={scrollRef}
-      style={{
-        height: "100%",
-        width: "100%",
-        overflowY: "auto",
-        overflowX: "hidden",
-      }}
+      className="nt-search-results-scroll"
     >
       <div
         style={{

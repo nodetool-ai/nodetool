@@ -491,12 +491,6 @@ const ModelListIndex: React.FC = () => {
                 <div
                   ref={scrollRef}
                   className="model-list"
-                  style={{
-                    flex: 1,
-                    minHeight: 0,
-                    width: "100%",
-                    overflow: "auto"
-                  }}
                 >
                   <div
                     style={{

@@ -12,4 +12,9 @@
     color: var(--nt-color-primary);
     text-decoration: underline;
   }
+
+  .nt-web-llama-model-select-error {
+    padding: var(--nt-space-md);
+    max-width: 300px;
+  }
 }

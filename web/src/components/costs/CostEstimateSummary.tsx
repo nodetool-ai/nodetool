@@ -69,10 +69,10 @@ const CostEstimateSummaryInternal: React.FC<CostEstimateSummaryProps> = ({
           <span className="cost-col-head">
             {t("i18n-next71.costEstimateSummary.providerModel")}
           </span>
-          <span className="cost-col-head" style={{ textAlign: "right" }}>
+          <span className="cost-col-head is-right">
             {t("i18n-next71.costEstimateSummary.units")}
           </span>
-          <span className="cost-col-head" style={{ textAlign: "right" }}>
+          <span className="cost-col-head is-right">
             {t("i18n-next71.costEstimateSummary.cost")}
           </span>
         </div>

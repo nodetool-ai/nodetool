@@ -190,7 +190,7 @@ const RowItem = memo(({
                 maxHeight={300}
               >
                 <FlexColumn gap={0} className="nt-web-logs-table-03a603-sx-2">
-                  <pre style={{ margin: 0, fontSize: "var(--fontSizeSmall)", fontFamily: "var(--fontFamily2)" }}>
+                  <pre className="nt-logs-table-data-pre">
                     {JSON.stringify(row.data, null, 2)}
                   </pre>
                   <FlexRow justify="flex-end" className="nt-web-logs-table-03a603-sx-3">
@@ -363,7 +363,7 @@ export const LogsTable: React.FC<LogsTableProps> = ({
           <div className="header" style={{ gridTemplateColumns: columns }}>
             <span>{t("batch2_10.logs.message")}</span>
             {showTimestampColumn && <span>{t("batch2_10.logs.time")}</span>}
-            <span style={{ textAlign: "right" }}></span>
+            <span className="nt-logs-table-header-actions"></span>
           </div>
           <FlexColumn className="list-container nt-web-logs-table-03a603-sx-5" fullWidth>
             {filteredRows.length === 0 ? (
@@ -375,7 +375,7 @@ export const LogsTable: React.FC<LogsTableProps> = ({
                 ref={listRef}
                 onScroll={handleScroll}
                 direction="both"
-                style={{ width: "100%", height: "100%" }}
+                className="nt-logs-table-virtual-list"
                 items={filteredRows}
                 estimateSize={estimateSize}
                 overscan={VIRTUAL_SCROLL_OVERSCAN_SMALL}

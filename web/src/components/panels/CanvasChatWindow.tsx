@@ -14,7 +14,7 @@ import {
   EditorButton,
   FlexColumn,
   Text,
-  Tooltip,
+  ToolbarIconButton,
   FlexRow,
   ScrollArea,
   SearchInput,
@@ -433,47 +433,35 @@ const CanvasChatWindow: React.FC<CanvasChatWindowProps> = ({
           {title || t("i18n-next5.conversation.title")}
         </Text>
         <FlexRow gap={SPACING.micro} align="center" className="nt-web-canvas-chat-window-7d92c3-sx-2">
-          <Tooltip title={t("i18n-next5.conversation.openWorkspaceTab")}>
-            <button
-              type="button"
-              className="chat-window-btn"
-              onClick={handleExpand}
-              aria-label={t("i18n-next5.conversation.openWorkspaceTab")}
-            >
-              <OpenInFullIcon />
-            </button>
-          </Tooltip>
-          <Tooltip title={t("i18n-next5.conversation.showThreads")}>
-            <button
-              type="button"
-              className={cn("chat-window-btn", threadsOpen && "active")}
-              onClick={() => setThreadsOpen(!threadsOpen)}
-              aria-label={t("i18n-next5.conversation.showThreads")}
-              aria-pressed={threadsOpen}
-            >
-              <HistoryIcon />
-            </button>
-          </Tooltip>
-          <Tooltip title={t("i18n-next5.conversation.newConversation")}>
-            <button
-              type="button"
-              className="chat-window-btn"
-              onClick={() => void handleNewConversation()}
-              aria-label={t("i18n-next5.conversation.newConversation")}
-            >
-              <EditNoteIcon />
-            </button>
-          </Tooltip>
-          <Tooltip title={t("i18n-next5.conversation.close")}>
-            <button
-              type="button"
-              className="chat-window-btn"
-              onClick={onClose}
-              aria-label={t("i18n-next5.conversation.close")}
-            >
-              <CloseIcon />
-            </button>
-          </Tooltip>
+          <ToolbarIconButton
+            className="chat-window-btn"
+            tooltip={t("i18n-next5.conversation.openWorkspaceTab")}
+            aria-label={t("i18n-next5.conversation.openWorkspaceTab")}
+            onClick={handleExpand}
+            icon={<OpenInFullIcon />}
+          />
+          <ToolbarIconButton
+            className={cn("chat-window-btn", threadsOpen && "active")}
+            tooltip={t("i18n-next5.conversation.showThreads")}
+            aria-label={t("i18n-next5.conversation.showThreads")}
+            aria-pressed={threadsOpen}
+            onClick={() => setThreadsOpen(!threadsOpen)}
+            icon={<HistoryIcon />}
+          />
+          <ToolbarIconButton
+            className="chat-window-btn"
+            tooltip={t("i18n-next5.conversation.newConversation")}
+            aria-label={t("i18n-next5.conversation.newConversation")}
+            onClick={() => void handleNewConversation()}
+            icon={<EditNoteIcon />}
+          />
+          <ToolbarIconButton
+            className="chat-window-btn"
+            tooltip={t("i18n-next5.conversation.close")}
+            aria-label={t("i18n-next5.conversation.close")}
+            onClick={onClose}
+            icon={<CloseIcon />}
+          />
         </FlexRow>
       </div>
 
@@ -539,16 +527,13 @@ const CanvasChatWindow: React.FC<CanvasChatWindowProps> = ({
                 fullWidth
                 showClear={false}
               />
-              <Tooltip title={t("i18n-next5.conversation.closeThreads")}>
-                <button
-                  type="button"
-                  className="chat-window-btn"
-                  onClick={() => setThreadsOpen(false)}
-                  aria-label={t("i18n-next5.conversation.closeThreads")}
-                >
-                  <CloseIcon />
-                </button>
-              </Tooltip>
+              <ToolbarIconButton
+                className="chat-window-btn"
+                tooltip={t("i18n-next5.conversation.closeThreads")}
+                aria-label={t("i18n-next5.conversation.closeThreads")}
+                onClick={() => setThreadsOpen(false)}
+                icon={<CloseIcon />}
+              />
             </div>
             <ScrollArea fullHeight>
               <ThreadList

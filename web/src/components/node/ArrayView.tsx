@@ -1,7 +1,7 @@
 import React, { memo, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import { NPArray } from "../../stores/ApiTypes";
-import { Text, FlexColumn, Surface, BORDER_RADIUS } from "../ui_primitives";
+import { Text, FlexColumn, Surface } from "../ui_primitives";
 import isEqual from "../../utils/isEqual";
 import "./ArrayView.css";
 
@@ -30,14 +30,7 @@ const ArrayView: React.FC<ArrayViewProps> = ({ array }) => {
         {t("i18n-next66.node.arrayView.shape")}: {shape?.join(", ")}
       </Text>
       <FlexColumn gap={1}>
-        <pre
-          style={{
-            padding: 8,
-            borderRadius: BORDER_RADIUS.sm,
-            overflow: "auto",
-            maxHeight: "200px"
-          }}
-        >
+        <pre className="nt-array-view-pre">
           {formattedValue}
         </pre>
       </FlexColumn>

@@ -90,6 +90,17 @@
     display: contents;
   }
 
+  .chroma-key-body .color-picker-slot {
+    grid-column: 2 / 4;
+    display: flex;
+    align-items: center;
+  }
+
+  /* PadBody */
+  .pad-body .color-picker-slot {
+    grid-column: 2 / 4;
+  }
+
   /* ColorOverlayBody, DropShadowBody, OutlineBody, GeneratorBody */
   .color-overlay-body .color-row,
   .drop-shadow-body .color-row,

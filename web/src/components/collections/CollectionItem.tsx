@@ -196,7 +196,7 @@ const CollectionItem = ({
             {collection.metadata?.embedding_model as React.ReactNode}
           </Caption>
         </Tooltip>
-        <div style={{ flexGrow: 1 }} />
+        <div className="nt-collection-item-spacer" />
         {isEditingWorkflow ? (
           <WorkflowSelect
             onChange={onWorkflowChange}

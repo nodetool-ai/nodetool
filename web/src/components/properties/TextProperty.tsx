@@ -10,15 +10,7 @@ const TextProperty = (props: PropertyProps) => {
   const id = `textfield-${props.property.name}-${props.propertyIndex}`;
   const assetId: string | undefined = props.value?.asset_id ?? undefined;
   return (
-    <div
-     
-      className="nowheel nopan nt-web-text-property-b7c924-styles"
-      style={{
-        width: "100%",
-        padding: "0",
-        margin: "0"
-      }}
-    >
+    <div className="nowheel nopan nt-web-text-property-b7c924-styles">
       <PropertyLabel
         name={props.property.name}
         description={props.property.description}

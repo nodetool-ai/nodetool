@@ -52,7 +52,7 @@ const CalendarEventView: React.FC<CalendarEventViewProps> = ({ event }) => {
       )}
 
       {event.calendar && (
-        <div style={{ marginBottom: 8, marginTop: 8 }}>
+        <div className="nt-calendar-event-chip-wrap">
           <Chip label={event.calendar} size="small" variant="outlined" />
         </div>
       )}

@@ -2,4 +2,8 @@
   .nt-web-chat-panel-header-674f5f-sx-1 .panel-header-actions svg {
     font-size: var(--nt-font-size-body);
   }
+
+  .chat-panel-threads-scroll {
+    max-height: 420px;
+  }
 }

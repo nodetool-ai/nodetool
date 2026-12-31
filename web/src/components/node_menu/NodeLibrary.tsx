@@ -8,13 +8,12 @@ import {
 } from "react";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useTranslation } from "react-i18next";
-import { SearchIcon, ClearIcon } from "@nodetool-ai/ui/icons";
-
 import {
   Box,
   PanelHeader,
   EmptyState,
   ScrollArea,
+  SearchInput,
   TabGroup,
   type TabItem
 } from "../ui_primitives";
@@ -323,25 +322,17 @@ const NodeLibrary = memo<NodeLibraryProps>(
         ) : (
           <>
             <div className="nl-search">
-              <SearchIcon className="nl-search-icon" />
-              <input
+              <SearchInput
                 ref={searchRef}
-                type="text"
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onChange={setQuery}
+                onClear={() => setQuery("")}
                 placeholder={t("nodeLibrary.search")}
-                aria-label={t("nodeLibrary.search")}
+                ariaLabel={t("nodeLibrary.search")}
+                clearTooltip={t("nodeLibrary.clearSearch")}
+                fullWidth
+                className="nl-search-input"
               />
-              {query && (
-                <button
-                  type="button"
-                  className="nl-search-clear"
-                  onClick={() => setQuery("")}
-                  aria-label={t("nodeLibrary.clearSearch")}
-                >
-                  <ClearIcon />
-                </button>
-              )}
               {providerOptions.length > 1 && (
                 <NodeProviderFilter
                   options={providerOptions}

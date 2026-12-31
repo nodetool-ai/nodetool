@@ -3,12 +3,11 @@ import { useTranslation } from "react-i18next";
 import { useQuery } from "@tanstack/react-query";
 import { useAssetStore } from "../../stores/AssetStore";
 import TextEditorModal from "./TextEditorModal";
-import { Tooltip, Text, getSpacingPx, SPACING } from "../ui_primitives";
+import { EditorButton, Text } from "../ui_primitives";
 import isEqual from "../../utils/isEqual";
 import "./TextAssetDisplay.css";
 
 const MAX_TEXT_LENGTH = 1000;
-const MAX_TEXT_HEIGHT = 50;
 
 interface TextAssetDisplayProps {
   assetId: string;
@@ -43,19 +42,14 @@ const TextAssetDisplay = ({ assetId }: TextAssetDisplayProps) => {
   }, [data, t]);
 
   return (
-    <div
-      style={{
-        width: "100%",
-        padding: getSpacingPx(SPACING.md),
-        maxHeight: MAX_TEXT_HEIGHT,
-        overflow: "auto"
-      }}
-    >
-      <Tooltip title={t("text.openEditor")}>
-        <button type="button" className="button-expand" onClick={toggleExpand}>
-          {isExpanded ? "↙" : "↗"}
-        </button>
-      </Tooltip>
+    <div className="nt-text-asset-display">
+      <EditorButton
+        className="button-expand"
+        tooltip={t("text.openEditor")}
+        onClick={toggleExpand}
+      >
+        {isExpanded ? "↙" : "↗"}
+      </EditorButton>
       <Text
         className="text nt-web-text-asset-display-b9eae7-sx-1"
        

@@ -3,7 +3,7 @@ import { UnifiedModel } from "../stores/ApiTypes";
 import { formatByteSize } from "./formatUtils";
 import ModelIcon from "../icons/data_types/nodetool/model.svg";
 import { PetsIcon } from "@nodetool-ai/ui/icons";
-import { SPACING, getSpacingPx, ICON_SIZE } from "../components/ui_primitives";
+import "./modelFormatting.css";
 
 export const prettifyModelType = (type: string): JSX.Element | string => {
   if (type === "All") {return type;}
@@ -14,11 +14,7 @@ export const prettifyModelType = (type: string): JSX.Element | string => {
         <img
           src="/ollama.png"
           alt="Ollama"
-          style={{
-            width: "16px",
-            marginRight: getSpacingPx(SPACING.md),
-            filter: "invert(1)"
-          }}
+          className="nt-model-format-icon-ollama"
         />
         Ollama
       </>
@@ -28,7 +24,7 @@ export const prettifyModelType = (type: string): JSX.Element | string => {
   if (type === "llama_cpp") {
     return (
       <>
-        <PetsIcon style={{ fontSize: ICON_SIZE.md, marginRight: 8 }} />
+        <PetsIcon className="nt-model-format-icon-llama-cpp" />
         Llama cpp
       </>
     );
@@ -42,7 +38,7 @@ export const prettifyModelType = (type: string): JSX.Element | string => {
         <img
           src="https://huggingface.co/front/assets/huggingface_logo-noborder.svg"
           alt="Hugging Face"
-          style={{ width: "20px", marginRight: getSpacingPx(SPACING.md) }}
+          className="nt-model-format-icon-hf"
         />
         {parts
           .map((part) =>
@@ -61,11 +57,7 @@ export const prettifyModelType = (type: string): JSX.Element | string => {
       <img
         src={ModelIcon}
         alt="Model"
-        style={{
-          width: "20px",
-          marginRight: getSpacingPx(SPACING.md),
-          filter: "invert(1)"
-        }}
+        className="nt-model-format-icon-default"
       />
       {type
         .split("_")

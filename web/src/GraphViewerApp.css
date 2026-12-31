@@ -1,0 +1,28 @@
+@layer nt.editors {
+  .nt-graph-viewer-canvas {
+    width: 100vw;
+    height: 100vh;
+  }
+
+  .nt-graph-viewer-error {
+    width: 100vw;
+    height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: var(--nt-color-bg);
+    color: var(--nt-color-error);
+    font-family: var(--nt-font-mono);
+    font-size: var(--nt-font-size-body);
+  }
+
+  .nt-graph-viewer-loading {
+    width: 100vw;
+    height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background-color: var(--nt-color-bg);
+    color: var(--nt-color-text-secondary);
+  }
+}

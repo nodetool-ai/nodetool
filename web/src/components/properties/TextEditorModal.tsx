@@ -8,7 +8,9 @@ import {
   LoadingSpinner,
   SPACING,
   ResizeHandle,
-  CopyButton
+  CopyButton,
+  EditorButton,
+  ToolbarIconButton
 } from "../ui_primitives";
 import { CodeHighlightNode, CodeNode } from "@lexical/code";
 import { LexicalComposer } from "@lexical/react/LexicalComposer";
@@ -713,104 +715,84 @@ const TextEditorModal = ({
             </div>
             <div className="actions">
               {!readOnly && (
-                <Tooltip title={t("i18n-next1.textEditor.revert")}>
-                  <button
-                    type="button"
-                    className="button"
-                    onClick={handleRevert}
-                    aria-label={t("i18n-next1.textEditor.revert")}
-                  >
-                    <HistoryIcon />
-                  </button>
-                </Tooltip>
-              )}
-              <Tooltip title={t("i18n-next1.textEditor.download")}>
-                <button
-                  type="button"
+                <ToolbarIconButton
                   className="button"
-                  onClick={handleDownload}
-                  aria-label={t("i18n-next1.textEditor.download")}
-                >
-                  <DownloadIcon />
-                </button>
-              </Tooltip>
-              <Tooltip
-                title={
+                  tooltip={t("i18n-next1.textEditor.revert")}
+                  ariaLabel={t("i18n-next1.textEditor.revert")}
+                  icon={<HistoryIcon />}
+                  onClick={handleRevert}
+                />
+              )}
+              <ToolbarIconButton
+                className="button"
+                tooltip={t("i18n-next1.textEditor.download")}
+                ariaLabel={t("i18n-next1.textEditor.download")}
+                icon={<DownloadIcon />}
+                onClick={handleDownload}
+              />
+              <ToolbarIconButton
+                className="button"
+                active={assistantVisible}
+                tooltip={
                   assistantVisible
                     ? t("i18n-next1.textEditor.hideAssistant")
                     : t("i18n-next1.textEditor.showAssistant")
                 }
-              >
-                <button
-                  type="button"
-                  className={`button ${assistantVisible ? "active" : ""}`}
-                  onClick={toggleAssistantVisible}
-                  aria-label={
-                    assistantVisible
-                      ? t("i18n-next1.textEditor.hideAssistant")
-                      : t("i18n-next1.textEditor.showAssistant")
-                  }
-                >
-                  {assistantVisible ? (
+                ariaLabel={
+                  assistantVisible
+                    ? t("i18n-next1.textEditor.hideAssistant")
+                    : t("i18n-next1.textEditor.showAssistant")
+                }
+                icon={
+                  assistantVisible ? (
                     <ChatBubbleIcon />
                   ) : (
                     <ChatBubbleOutlineIcon />
-                  )}
-                </button>
-              </Tooltip>
-              <Tooltip
-                title={
+                  )
+                }
+                onClick={toggleAssistantVisible}
+              />
+              <ToolbarIconButton
+                className="button"
+                active={focusMode}
+                tooltip={
                   focusMode
                     ? t("i18n-next1.textEditor.exitFocusMode")
                     : t("i18n-next1.textEditor.focusModeTooltip")
                 }
-              >
-                <button
-                  type="button"
-                  className={`button ${focusMode ? "active" : ""}`}
-                  onClick={() => setFocusMode((v) => !v)}
-                  aria-label={
-                    focusMode
-                      ? t("i18n-next1.textEditor.exitFocusMode")
-                      : t("i18n-next1.textEditor.focusMode")
-                  }
-                >
-                  {focusMode ? <OpenInFullIcon /> : <CloseFullscreenIcon />}
-                </button>
-              </Tooltip>
-              <Tooltip
-                title={
+                ariaLabel={
+                  focusMode
+                    ? t("i18n-next1.textEditor.exitFocusMode")
+                    : t("i18n-next1.textEditor.focusMode")
+                }
+                icon={focusMode ? <OpenInFullIcon /> : <CloseFullscreenIcon />}
+                onClick={() => setFocusMode((v) => !v)}
+              />
+              <ToolbarIconButton
+                className="button"
+                tooltip={
                   isFullscreen
                     ? t("i18n-next1.textEditor.exitFullscreen")
                     : t("i18n-next1.textEditor.fullscreen")
                 }
-              >
-                <button
-                  type="button"
-                  className="button"
-                  onClick={toggleFullscreen}
-                  aria-label={
-                    isFullscreen
-                      ? t("i18n-next1.textEditor.exitFullscreen")
-                      : t("i18n-next1.textEditor.fullscreen")
-                  }
-                >
-                  {isFullscreen ? <FullscreenExitIcon /> : <FullscreenIcon />}
-                </button>
-              </Tooltip>
-              <Tooltip
-                title={t("i18n-next1.textEditor.closeEditor")}
+                ariaLabel={
+                  isFullscreen
+                    ? t("i18n-next1.textEditor.exitFullscreen")
+                    : t("i18n-next1.textEditor.fullscreen")
+                }
+                icon={
+                  isFullscreen ? <FullscreenExitIcon /> : <FullscreenIcon />
+                }
+                onClick={toggleFullscreen}
+              />
+              <ToolbarIconButton
+                className="button button-close"
+                tooltip={t("i18n-next1.textEditor.closeEditor")}
                 shortcut={["Esc"]}
-              >
-                <button
-                  type="button"
-                  className="button button-close"
-                  onClick={onClose}
-                  aria-label={t("i18n-next1.textEditor.closeEditor")}
-                >
-                  <CloseIcon />
-                </button>
-              </Tooltip>
+                ariaLabel={t("i18n-next1.textEditor.closeEditor")}
+                icon={<CloseIcon />}
+                onClick={onClose}
+              />
             </div>
           </div>
 
@@ -818,26 +800,21 @@ const TextEditorModal = ({
             <div className="modal-toolbar">
               <div className="toolbar-side">
                 {!readOnly && (
-                  <Tooltip
-                    title={
+                  <ToolbarIconButton
+                    className="tool-btn icon-only"
+                    tooltip={
                       isCodeEditor
                         ? t("i18n-next1.textEditor.switchRichText")
                         : t("i18n-next1.textEditor.switchCodeEditor")
                     }
-                  >
-                    <button
-                      type="button"
-                      className="tool-btn icon-only"
-                      onClick={handleToggleEditorMode}
-                      aria-label={
-                        isCodeEditor
-                          ? t("i18n-next1.textEditor.switchRichText")
-                          : t("i18n-next1.textEditor.switchCodeEditor")
-                      }
-                    >
-                      {isCodeEditor ? <TextFieldsIcon /> : <CodeIcon />}
-                    </button>
-                  </Tooltip>
+                    ariaLabel={
+                      isCodeEditor
+                        ? t("i18n-next1.textEditor.switchRichText")
+                        : t("i18n-next1.textEditor.switchCodeEditor")
+                    }
+                    icon={isCodeEditor ? <TextFieldsIcon /> : <CodeIcon />}
+                    onClick={handleToggleEditorMode}
+                  />
                 )}
                 <InspectorSelect
                   label={t("i18n-next1.textEditor.language")}
@@ -846,75 +823,64 @@ const TextEditorModal = ({
                   onChange={setLanguage}
                 />
                 <span className="toolbar-divider" />
-                <button
-                  type="button"
+                <EditorButton
                   className="tool-btn"
+                  startIcon={<SearchIcon />}
                   onClick={handleFindClick}
                 >
-                  <SearchIcon />
                   {t("i18n-next1.textEditor.find")}
-                </button>
+                </EditorButton>
                 {!readOnly && (
-                  <button
-                    type="button"
+                  <EditorButton
                     className="tool-btn"
+                    startIcon={<FormatAlignLeftIcon />}
                     onClick={handleFormatClick}
                   >
-                    <FormatAlignLeftIcon />
                     {t("i18n-next1.textEditor.format")}
-                  </button>
+                  </EditorButton>
                 )}
-                <button
-                  type="button"
+                <EditorButton
                   className={`tool-btn ${wordWrapEnabled ? "active" : ""}`}
+                  startIcon={<WrapTextIcon />}
                   onClick={handleToggleWordWrap}
                 >
-                  <WrapTextIcon />
                   {t("i18n-next1.textEditor.wrap")}
-                </button>
+                </EditorButton>
                 <span className="toolbar-divider" />
-                <button
-                  type="button"
+                <EditorButton
                   className={`tool-btn ${showVariablesPanel ? "active" : ""}`}
+                  startIcon={<DataObjectIcon />}
                   onClick={toggleVariables}
                 >
-                  <DataObjectIcon />
                   {t("i18n-next1.textEditor.variables")}
-                </button>
+                </EditorButton>
                 {!readOnly && (
-                  <button
-                    type="button"
+                  <EditorButton
                     className="tool-btn"
+                    startIcon={<AddIcon />}
                     onClick={handleInsertVarClick}
                   >
-                    <AddIcon />
                     {t("i18n-next1.textEditor.insertVariable")}
-                  </button>
+                  </EditorButton>
                 )}
               </div>
               <div className="toolbar-side">
                 <div className="font-controls">
-                  <Tooltip title={t("i18n-next1.textEditor.decreaseFontSize")}>
-                    <button
-                      type="button"
-                      className="button-ghost"
-                      onClick={() => changeFontSize(-1)}
-                      aria-label={t("i18n-next1.textEditor.decreaseFontSize")}
-                    >
-                      <TextDecreaseIcon />
-                    </button>
-                  </Tooltip>
+                  <ToolbarIconButton
+                    className="button-ghost"
+                    tooltip={t("i18n-next1.textEditor.decreaseFontSize")}
+                    ariaLabel={t("i18n-next1.textEditor.decreaseFontSize")}
+                    icon={<TextDecreaseIcon />}
+                    onClick={() => changeFontSize(-1)}
+                  />
                   <span className="font-size-value">{fontSize}</span>
-                  <Tooltip title={t("i18n-next1.textEditor.increaseFontSize")}>
-                    <button
-                      type="button"
-                      className="button-ghost"
-                      onClick={() => changeFontSize(1)}
-                      aria-label={t("i18n-next1.textEditor.increaseFontSize")}
-                    >
-                      <TextIncreaseIcon />
-                    </button>
-                  </Tooltip>
+                  <ToolbarIconButton
+                    className="button-ghost"
+                    tooltip={t("i18n-next1.textEditor.increaseFontSize")}
+                    ariaLabel={t("i18n-next1.textEditor.increaseFontSize")}
+                    icon={<TextIncreaseIcon />}
+                    onClick={() => changeFontSize(1)}
+                  />
                 </div>
                 <CopyButton value={currentText} buttonSize="small" />
               </div>
@@ -943,7 +909,7 @@ const TextEditorModal = ({
               <EditorInsertionProvider value={insertIntoEditor}>
                 <div className="editor-pane">
                   {isCodeEditor ? (
-                    <div style={{ height: "100%" }}>
+                    <div className="editor-monaco-wrapper">
                       {MonacoEditor ? (
                         <MonacoEditor
                           value={currentText}
@@ -979,13 +945,7 @@ const TextEditorModal = ({
                     </div>
                   ) : (
                     <LexicalComposer initialConfig={editorConfig}>
-                      <div
-                        style={{
-                          height: "100%",
-                          display: "flex",
-                          flexDirection: "column"
-                        }}
-                      >
+                      <div className="editor-lexical-wrapper">
                         <EditorController
                           onCanUndoChange={setCanUndo}
                           onCanRedoChange={setCanRedo}
@@ -1055,30 +1015,20 @@ const TextEditorModal = ({
                           </div>
                         </div>
                         <div className="assistant-head-actions">
-                          <Tooltip title={t("i18n-next1.textEditor.newChat")}>
-                            <button
-                              type="button"
-                              className="button-ghost"
-                              onClick={() => void createNewThread()}
-                              aria-label={t("i18n-next1.textEditor.newChat")}
-                            >
-                              <AddIcon />
-                            </button>
-                          </Tooltip>
-                          <Tooltip
-                            title={t("i18n-next1.textEditor.hideAssistant")}
-                          >
-                            <button
-                              type="button"
-                              className="button-ghost"
-                              onClick={toggleAssistantVisible}
-                              aria-label={t(
-                                "i18n-next1.textEditor.hideAssistant"
-                              )}
-                            >
-                              <ChevronRightIcon />
-                            </button>
-                          </Tooltip>
+                          <ToolbarIconButton
+                            className="button-ghost"
+                            tooltip={t("i18n-next1.textEditor.newChat")}
+                            ariaLabel={t("i18n-next1.textEditor.newChat")}
+                            icon={<AddIcon />}
+                            onClick={() => void createNewThread()}
+                          />
+                          <ToolbarIconButton
+                            className="button-ghost"
+                            tooltip={t("i18n-next1.textEditor.hideAssistant")}
+                            ariaLabel={t("i18n-next1.textEditor.hideAssistant")}
+                            icon={<ChevronRightIcon />}
+                            onClick={toggleAssistantVisible}
+                          />
                         </div>
                       </div>
                       <ChatView

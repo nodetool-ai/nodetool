@@ -147,4 +147,8 @@
     z-index: var(--nt-z-dropdown);
     max-width: 800px;
   }
+
+  .chat-view .chat-empty-spacer {
+    flex: 1;
+  }
 }

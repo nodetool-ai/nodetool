@@ -28,6 +28,10 @@
   }
 
   .nt-model-list-index .model-list {
+    flex: 1;
+    min-height: 0;
+    width: 100%;
+    overflow: auto;
     padding-bottom: var(--nt-space-xl);
   }
 

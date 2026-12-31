@@ -2,7 +2,7 @@ import { memo, useEffect, useRef, useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import { useGlobalCombo } from "../../stores/KeyPressedStore";
 
-import { Text, Caption, Box, ListGroup, ListItemRow, Tooltip, EmptyState, SearchInput } from "../ui_primitives";
+import { Text, Caption, Box, ListGroup, ListItemRow, ToolbarIconButton, EmptyState, SearchInput } from "../ui_primitives";
 import { SearchIcon, ArrowUpwardIcon, ArrowDownwardIcon } from "@nodetool-ai/ui/icons";
 import { CloseButton } from "../ui_primitives";
 import { useFindInWorkflow } from "../../hooks/useFindInWorkflow";
@@ -129,38 +129,24 @@ const FindInWorkflowDialog: React.FC<FindInWorkflowDialogProps> = memo(
             />
           </Box>
           <Box className="navigation-buttons">
-            <Tooltip
-              title={t("i18n-next32.findInWorkflow.previousMatch")}
+            <ToolbarIconButton
+              className="nav-button"
+              tooltip={t("i18n-next32.findInWorkflow.previousMatch")}
               shortcut={["Shift", "Enter"]}
-              describeChild
+              onClick={navigatePrevious}
               disabled={results.length === 0}
-            >
-              <button
-                type="button"
-                className="nav-button"
-                onClick={navigatePrevious}
-                disabled={results.length === 0}
-                aria-label={t("i18n-next32.findInWorkflow.previousMatch")}
-              >
-                <ArrowUpwardIcon fontSize="small" />
-              </button>
-            </Tooltip>
-            <Tooltip
-              title={t("i18n-next32.findInWorkflow.nextMatch")}
+              aria-label={t("i18n-next32.findInWorkflow.previousMatch")}
+              icon={<ArrowUpwardIcon fontSize="small" />}
+            />
+            <ToolbarIconButton
+              className="nav-button"
+              tooltip={t("i18n-next32.findInWorkflow.nextMatch")}
               shortcut={["Enter"]}
-              describeChild
+              onClick={navigateNext}
               disabled={results.length === 0}
-            >
-              <button
-                type="button"
-                className="nav-button"
-                onClick={navigateNext}
-                disabled={results.length === 0}
-                aria-label={t("i18n-next32.findInWorkflow.nextMatch")}
-              >
-                <ArrowDownwardIcon fontSize="small" />
-              </button>
-            </Tooltip>
+              aria-label={t("i18n-next32.findInWorkflow.nextMatch")}
+              icon={<ArrowDownwardIcon fontSize="small" />}
+            />
           </Box>
           <CloseButton
             onClick={closeFind}

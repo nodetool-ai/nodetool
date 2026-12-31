@@ -398,7 +398,6 @@ const AssetGridContent: React.FC<AssetGridContentProps> = memo(({
       <div
         ref={listScrollRef}
         className="asset-list autosizer-list"
-        style={{ overflow: "auto" }}
       >
         <div
           style={{

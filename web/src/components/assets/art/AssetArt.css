@@ -15,4 +15,8 @@
       color-mix(in srgb, var(--asset-art-color) 7%, var(--nt-color-surface))
     );
   }
+
+  .nt-asset-art-svg {
+    display: block;
+  }
 }

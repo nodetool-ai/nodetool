@@ -78,18 +78,7 @@ const ExampleAppCard = memo(function ExampleAppCard({
         <button
           type="button"
           onClick={() => onUse(app)}
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            flex: 1,
-            width: "100%",
-            padding: 0,
-            border: "none",
-            background: "transparent",
-            color: "inherit",
-            textAlign: "left",
-            cursor: "pointer"
-          }}
+          className="nt-dashboard-example-apps-card-trigger"
         >
           <span className="app-thumb" aria-hidden>
             {src && !thumbFailed ? (

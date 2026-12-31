@@ -69,6 +69,7 @@
   .dataframe-editor button.add-column svg {
     --nt-icon-size: var(--nt-icon-size-xs);
     margin-right: var(--nt-space-md);
+    rotate: 90deg;
   }
 
   .dataframe-editor .dropzone {

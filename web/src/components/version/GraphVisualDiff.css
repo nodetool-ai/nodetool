@@ -27,4 +27,12 @@
   .nt-web-graph-visual-diff-43068d-sx-5 {
     font-size: var(--nt-font-size-caption);
   }
+
+  .nt-graph-visual-diff-node-label {
+    pointer-events: none;
+  }
+
+  .nt-graph-visual-diff-svg {
+    display: block;
+  }
 }

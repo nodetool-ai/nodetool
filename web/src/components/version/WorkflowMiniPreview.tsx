@@ -263,7 +263,7 @@ export const WorkflowMiniPreview: React.FC<WorkflowMiniPreviewProps> = ({
         height="100%"
         viewBox={`0 0 ${viewBoxWidth} ${viewBoxHeight}`}
         preserveAspectRatio="xMidYMid meet"
-        style={{ display: "block" }}
+        className="nt-workflow-mini-preview-svg"
       >
         <defs>
           {/* Faint dot grid — gives the schematic a node-editor minimap feel */}
