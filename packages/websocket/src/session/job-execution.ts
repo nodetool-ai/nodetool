@@ -1,5 +1,11 @@
 import { drainMergedStreamFrames } from "../lib/stream-frame-coalesce.js";
-import { ROOT_CONTEXT, propagation, trace, isSpanContextValid } from "@opentelemetry/api";
+import {
+  ROOT_CONTEXT,
+  propagation,
+  trace,
+  isSpanContextValid,
+  type SpanContext
+} from "@opentelemetry/api";
 import { collapseComfyGraph, exposeComfyInterface, missingPackDetailsOf, type JobUpdate } from "@nodetool-ai/protocol";
 import { getRegisteredRunTrace } from "@nodetool-ai/models";
 import {
@@ -123,6 +129,13 @@ const log = createLogger("nodetool.websocket.runner");
 
 const TERMINAL_JOB_STATUSES = ["completed", "failed", "cancelled", "error"];
 
+/** The node frames a run relays, each mapped to the field that carries media. */
+const NODE_FRAME_PAYLOAD_FIELDS = new Map([
+  ["node_update", "result"],
+  ["output_update", "value"],
+  ["generation_complete", "outputs"]
+]);
+
 /**
  * Latest in-process execution ownership token per `(userId, jobId)`. When a
  * replacement execution reopens an existing `jobId`, updating this map
@@ -133,6 +146,13 @@ const currentExecutionTokenByJobKey = new Map<string, string>();
 
 function executionOwnerKey(userId: string, jobId: string): string {
   return `${userId}\u0000${jobId}`;
+}
+
+/** Drop the ownership token, unless a newer execution has replaced it. */
+function releaseExecutionToken(ownerKey: string, runToken: string): void {
+  if (currentExecutionTokenByJobKey.get(ownerKey) === runToken) {
+    currentExecutionTokenByJobKey.delete(ownerKey);
+  }
 }
 
 async function updateCancelledJobCostOnly(
@@ -285,6 +305,31 @@ export interface ActiveJob {
   applicationId?: string | null;
   appRunFold?: ReturnType<typeof createAppRunFold>;
   finishAppTrace?: (status: "completed" | "failed" | "cancelled", error?: string | null, costUsd?: number | null) => Promise<void>;
+}
+
+/** Whether the request asks for a Job row. */
+function persistsJobRow(req: RunJobRequest): boolean {
+  return (
+    resolveRunJobExecutionOptions(
+      req.execution_options,
+      req.require_terminal_result === true
+    ).persistence === "job"
+  );
+}
+
+/** Whether a registered run owns a Job row. */
+function persistsActiveJobRow(active: ActiveJob): boolean {
+  const persistence =
+    active.executionOptions?.persistence ??
+    DEFAULT_RUN_JOB_EXECUTION_OPTIONS.persistence;
+  return persistence === "job";
+}
+
+/** The outcome an app ledger records. A run that never failed or stopped completed. */
+function settlementStatus(
+  status: ActiveJob["status"]
+): "completed" | "failed" | "cancelled" {
+  return status === "running" ? "completed" : status;
 }
 
 export function createRelayActivityWaiter(
@@ -759,11 +804,14 @@ export class JobExecutionManager {
     signal: AbortSignal,
     onLateResolve?: (value: T) => void
   ): Promise<T> {
-    if (signal.aborted) {
+    const handToLateHandler = (): void => {
       promise.then(
         (value) => onLateResolve?.(value),
         () => {}
       );
+    };
+    if (signal.aborted) {
+      handToLateHandler();
       return Promise.reject(JobExecutionManager.createStartupAbortError());
     }
     return new Promise<T>((resolve, reject) => {
@@ -771,10 +819,7 @@ export class JobExecutionManager {
       const onAbort = (): void => {
         if (settled) return;
         settled = true;
-        promise.then(
-          (value) => onLateResolve?.(value),
-          () => {}
-        );
+        handToLateHandler();
         reject(JobExecutionManager.createStartupAbortError());
       };
       signal.addEventListener("abort", onAbort, { once: true });
@@ -832,11 +877,7 @@ export class JobExecutionManager {
       await settleAppRun(userId, resolvedAppRunId, { status: "cancelled" });
     }
     if (handle.persistence === "job") {
-      try {
-        await Job.markCancelledIfActive(handle.jobId, userId);
-      } catch (err) {
-        this.session.logError("cancel persistence failed", err);
-      }
+      await this.markJobCancelled(handle.jobId);
     }
     await this.session.send({
       type: "job_update",
@@ -844,6 +885,15 @@ export class JobExecutionManager {
       job_id: handle.jobId,
       workflow_id: handle.workflowId
     });
+  }
+
+  /** Cancel the job's row if it has not finished. Never throws. */
+  private async markJobCancelled(jobId: string): Promise<void> {
+    try {
+      await Job.markCancelledIfActive(jobId, this.session.requireUserId());
+    } catch (err) {
+      this.session.logError("cancel persistence failed", err);
+    }
   }
 
   /**
@@ -1765,12 +1815,7 @@ export class JobExecutionManager {
     req: RunJobRequest,
     jobId: string
   ): Promise<void> {
-    if (
-      resolveRunJobExecutionOptions(
-        req.execution_options,
-        req.require_terminal_result === true
-      ).persistence !== "job"
-    ) {
+    if (!persistsJobRow(req)) {
       return;
     }
 
@@ -1936,6 +1981,13 @@ export class JobExecutionManager {
       req.execution_options,
       req.require_terminal_result === true
     );
+    const failBeforeRun = (error: unknown): Promise<void> =>
+      this.emitBeforeRunFailure(
+        jobId,
+        workflowId,
+        error,
+        executionOptions.persistence === "job"
+      );
     if (starting.cancelled) {
       await this.emitStartingCancellation(starting);
       return;
@@ -1944,12 +1996,7 @@ export class JobExecutionManager {
     try {
       projectId = await this.resolveJobProject(req);
     } catch (error) {
-      await this.emitBeforeRunFailure(
-        jobId,
-        workflowId,
-        error,
-        executionOptions.persistence === "job"
-      );
+      await failBeforeRun(error);
       return;
     }
     if (starting.cancelled) {
@@ -2012,12 +2059,7 @@ export class JobExecutionManager {
           await this.emitStartingCancellation(starting);
           return;
         }
-        await this.emitBeforeRunFailure(
-          jobId,
-          workflowId,
-          err,
-          executionOptions.persistence === "job"
-        );
+        await failBeforeRun(err);
         return;
       }
     }
@@ -2041,12 +2083,7 @@ export class JobExecutionManager {
         return;
       }
       if (!folder.ok) {
-        await this.emitBeforeRunFailure(
-          jobId,
-          workflowId,
-          new Error(folder.reason),
-          executionOptions.persistence === "job"
-        );
+        await failBeforeRun(new Error(folder.reason));
         return;
       }
       workspace = folder.workspace;
@@ -2104,77 +2141,16 @@ export class JobExecutionManager {
     const runToken = randomUUID();
     const ownerKey = executionOwnerKey(userId, jobId);
     currentExecutionTokenByJobKey.set(ownerKey, runToken);
-    const instanceId = getInstanceId();
     if (executionOptions.persistence === "job") {
-      try {
-        const existing = await Job.get(jobId);
-        if (existing && existing.user_id !== userId) {
-          if (currentExecutionTokenByJobKey.get(ownerKey) === runToken) {
-            currentExecutionTokenByJobKey.delete(ownerKey);
-          }
-          // The client chose this job_id. Another user's row under it must
-          // not be flipped to running or written with this run's results.
-          this.session.sendDetached({
-            type: "job_update",
-            status: "failed",
-            job_id: jobId,
-            workflow_id: workflowId,
-            error: "Job id already in use",
-            error_code: ApiErrorCode.ALREADY_EXISTS
-          });
-          return;
-        }
-        if (existing) {
-          if (existing.status === "cancelled") {
-            if (currentExecutionTokenByJobKey.get(ownerKey) === runToken) {
-              currentExecutionTokenByJobKey.delete(ownerKey);
-            }
-            if (appRun) {
-              await settleAppRun(userId, appRun.id, { status: "cancelled" });
-            }
-            log.info("Skipping start of cancelled job", { jobId });
-            this.session.sendDetached({
-              type: "job_update",
-              status: "cancelled",
-              job_id: jobId,
-              workflow_id: workflowId
-            });
-            return;
-          }
-          // Was persisted as "queued" while waiting for a slot — flip it to
-          // running now that it's actually starting. The stamp goes on here
-          // too: the queued row may have been written by another instance.
-          if (existing.status === "queued") {
-            existing.project_id = projectId ?? "default";
-          }
-          existing.markRunning();
-          existing.runner_instance = instanceId;
-          existing.metadata_json = {
-            ...(existing.metadata_json ?? {}),
-            run_token: runToken
-          };
-          await existing.save();
-        } else {
-          await Job.create({
-            id: jobId,
-            workflow_id: workflowId ?? "",
-            user_id: userId,
-            status: "running",
-            name: req.job_name ?? "",
-            started_at: new Date().toISOString(),
-            params: req.params ?? {},
-            // The graph as submitted, not the hydrated one: hydration drops
-            // editor-only nodes (groups, comments), and "Open as it was when
-            // made" reopens this graph in the editor.
-            graph: rawGraph,
-            metadata_json: { run_token: runToken },
-            project_id: projectId ?? "default",
-            runner_instance: instanceId
-          });
-        }
-      } catch (error) {
-        this.session.logError("runJob persistence failed", error);
-        // Persistence is best-effort in TS runtime mode.
+      const mayStart = await this.claimJobRow(req, rawGraph, {
+        jobId,
+        userId,
+        projectId,
+        runToken,
+        appRunId: appRun?.id
+      });
+      if (!mayStart) {
+        return;
       }
     }
     const persistenceMs = performance.now() - phaseStartedAt;
@@ -2253,33 +2229,38 @@ export class JobExecutionManager {
         });
       }
     };
-    const clearStartupOwnerToken = (): void => {
-      if (currentExecutionTokenByJobKey.get(ownerKey) === runToken) {
-        currentExecutionTokenByJobKey.delete(ownerKey);
-      }
+    /** Close what start-up opened for a run that never reached its session. */
+    const abandonStartup = async (
+      status: "failed" | "cancelled",
+      error?: string
+    ): Promise<void> => {
+      await settleStartupWorkflowTrace(status, error ?? null);
+      await finishAppTrace?.(status, error);
+      releaseExecutionToken(ownerKey, runToken);
     };
 
     try {
       await ensureRunTraceTelemetry();
-      const incomingParent = req.traceparent ? trace.getSpanContext(propagation.extract(ROOT_CONTEXT, { traceparent: req.traceparent })) : undefined;
-      const acceptedParent = incomingParent && isSpanContextValid(incomingParent) && !this.session.appSession && appRun && incomingParent.traceId === appRun.trace_id && await getRegisteredRunTrace(userId, incomingParent.traceId, appRun.id) ? incomingParent : undefined;
-      finishAppTrace = appRun ? await openAppRunTrace(context, appRun, acceptedParent) : undefined;
+      if (appRun) {
+        const parent = await this.acceptedTraceParent(
+          req.traceparent,
+          userId,
+          appRun
+        );
+        finishAppTrace = await openAppRunTrace(context, appRun, parent);
+      }
       if (executionOptions.persistence === "job") {
         await registerWorkflowRunTrace(context, { jobId, workflowId: workflowId ?? null, inlineGraph: Boolean(req.graph), origin: this.session.appSession ? "public" : "ui" });
         workflowTraceRegistered = true;
       }
     } catch (error) {
       const errorMessage = error instanceof Error ? error.message : String(error);
-      await settleStartupWorkflowTrace("failed", errorMessage);
-      await finishAppTrace?.("failed", errorMessage);
-      clearStartupOwnerToken();
-      await this.emitBeforeRunFailure(jobId, workflowId, error, executionOptions.persistence === "job");
+      await abandonStartup("failed", errorMessage);
+      await failBeforeRun(error);
       return;
     }
     if (starting.cancelled) {
-      await settleStartupWorkflowTrace("cancelled", null);
-      await finishAppTrace?.("cancelled");
-      clearStartupOwnerToken();
+      await abandonStartup("cancelled");
       await this.emitStartingCancellation(starting, appRun?.id);
       return;
     }
@@ -2316,37 +2297,26 @@ export class JobExecutionManager {
           lateSession?.cancel();
         }
       );
-      if (nativeSession) {
-        session = nativeSession;
-      } else {
-        session = await JobExecutionManager.raceStartupWithSignal(
+      session =
+        nativeSession ??
+        (await JobExecutionManager.raceStartupWithSignal(
           ExecutionSession.create(sessionOptions),
           starting.controller.signal,
           (lateSession) => {
             lateSession.cancel();
           }
-        );
-      }
+        ));
       workflowTraceOwnershipTransferred = true;
     } catch (err) {
       if (starting.cancelled) {
-        await settleStartupWorkflowTrace("cancelled", null);
-        await finishAppTrace?.("cancelled");
-        clearStartupOwnerToken();
+        await abandonStartup("cancelled");
         await this.emitStartingCancellation(starting, appRun?.id);
         return;
       }
       const errorMessage = err instanceof Error ? err.message : String(err);
-      await settleStartupWorkflowTrace("failed", errorMessage);
-      await finishAppTrace?.("failed", errorMessage);
-      clearStartupOwnerToken();
+      await abandonStartup("failed", errorMessage);
       if (!isExecutionPreflightError(err)) throw err;
-      await this.emitBeforeRunFailure(
-        jobId,
-        workflowId,
-        err,
-        executionOptions.persistence === "job"
-      );
+      await failBeforeRun(err);
       return;
     }
 
@@ -2438,6 +2408,125 @@ export class JobExecutionManager {
   }
 
   /**
+   * Write the run's Job row before the run can start. False means the run must
+   * not start, because another user owns the id or the row was cancelled while
+   * the job waited. The client has been told which. A failed write lets the run
+   * start: persistence is best-effort in TS runtime mode.
+   */
+  private async claimJobRow(
+    req: RunJobRequest,
+    rawGraph: RawGraphData,
+    run: {
+      jobId: string;
+      userId: string;
+      projectId: string | null;
+      runToken: string;
+      appRunId: string | undefined;
+    }
+  ): Promise<boolean> {
+    const { jobId, userId, projectId, runToken, appRunId } = run;
+    const workflowId = req.workflow_id ?? null;
+    const ownerKey = executionOwnerKey(userId, jobId);
+    const instanceId = getInstanceId();
+    try {
+      const existing = await Job.get(jobId);
+      if (!existing) {
+        await Job.create({
+          id: jobId,
+          workflow_id: workflowId ?? "",
+          user_id: userId,
+          status: "running",
+          name: req.job_name ?? "",
+          started_at: new Date().toISOString(),
+          params: req.params ?? {},
+          // The graph as submitted, not the hydrated one: hydration drops
+          // editor-only nodes (groups, comments), and "Open as it was when
+          // made" reopens this graph in the editor.
+          graph: rawGraph,
+          metadata_json: { run_token: runToken },
+          project_id: projectId ?? "default",
+          runner_instance: instanceId
+        });
+        return true;
+      }
+      if (existing.user_id !== userId) {
+        releaseExecutionToken(ownerKey, runToken);
+        // The client chose this job_id. Another user's row under it must
+        // not be flipped to running or written with this run's results.
+        this.session.sendDetached({
+          type: "job_update",
+          status: "failed",
+          job_id: jobId,
+          workflow_id: workflowId,
+          error: "Job id already in use",
+          error_code: ApiErrorCode.ALREADY_EXISTS
+        });
+        return false;
+      }
+      if (existing.status === "cancelled") {
+        releaseExecutionToken(ownerKey, runToken);
+        if (appRunId) {
+          await settleAppRun(userId, appRunId, { status: "cancelled" });
+        }
+        log.info("Skipping start of cancelled job", { jobId });
+        this.session.sendDetached({
+          type: "job_update",
+          status: "cancelled",
+          job_id: jobId,
+          workflow_id: workflowId
+        });
+        return false;
+      }
+      // Was persisted as "queued" while waiting for a slot — flip it to
+      // running now that it's actually starting. The stamp goes on here
+      // too: the queued row may have been written by another instance.
+      if (existing.status === "queued") {
+        existing.project_id = projectId ?? "default";
+      }
+      existing.markRunning();
+      existing.runner_instance = instanceId;
+      existing.metadata_json = {
+        ...(existing.metadata_json ?? {}),
+        run_token: runToken
+      };
+      await existing.save();
+    } catch (error) {
+      this.session.logError("runJob persistence failed", error);
+    }
+    return true;
+  }
+
+  /**
+   * The caller's `traceparent`, when it names a span on this app run's own
+   * registered trace. An app session's visitor never chooses a parent.
+   */
+  private async acceptedTraceParent(
+    traceparent: string | undefined,
+    userId: string,
+    appRun: NonNullable<Awaited<ReturnType<typeof getAppRun>>>
+  ): Promise<SpanContext | undefined> {
+    if (!traceparent || this.session.appSession) {
+      return undefined;
+    }
+    const parent = trace.getSpanContext(
+      propagation.extract(ROOT_CONTEXT, { traceparent })
+    );
+    if (
+      !parent ||
+      !isSpanContextValid(parent) ||
+      parent.traceId !== appRun.trace_id
+    ) {
+      return undefined;
+    }
+    const registered = await getRegisteredRunTrace(
+      userId,
+      parent.traceId,
+      appRun.id
+    );
+    return registered ? parent : undefined;
+  }
+
+  /**
    * A run whose start was mid-flight when `disconnect()` fired registers
    * AFTER that walk of `activeJobs`, so nothing detached it and nothing
    * armed its grace timer — it would execute unattended forever, delivering
@@ -2525,10 +2614,10 @@ export class JobExecutionManager {
       }
       const ownerUserId = active.runSession?.userId ?? this.session.userId;
       if (ownerUserId !== null && active.runToken !== undefined) {
-        const ownerKey = executionOwnerKey(ownerUserId, active.jobId);
-        if (currentExecutionTokenByJobKey.get(ownerKey) === active.runToken) {
-          currentExecutionTokenByJobKey.delete(ownerKey);
-        }
+        releaseExecutionToken(
+          executionOwnerKey(ownerUserId, active.jobId),
+          active.runToken
+        );
       }
       this.releaseJob(active.jobId, active);
     }
@@ -2585,10 +2674,7 @@ export class JobExecutionManager {
     active: ActiveJob,
     outputs?: Record<string, unknown>
   ): Promise<void> {
-    if (
-      (active.executionOptions?.persistence ??
-        DEFAULT_RUN_JOB_EXECUTION_OPTIONS.persistence) !== "job"
-    ) {
+    if (!persistsActiveJobRow(active)) {
       return;
     }
     if (this.isExecutionSuperseded(active)) {
@@ -2614,43 +2700,45 @@ export class JobExecutionManager {
         // A DB-only cancel (tRPC `jobs.cancel`) can finalize the row as cancelled
         // while the job is still executing in memory. Don't overwrite that with a
         // completed/failed status when the in-flight run finishes.
-        if (job.status !== "cancelled") {
-          if (active.status === "completed") {
-            job.markCompleted();
-            if (outputs !== undefined) {
-              job.metadata_json = {
-                ...(job.metadata_json ?? {}),
-                ...(active.runToken !== undefined && {
-                  run_token: active.runToken
-                }),
-                outputs: persistableOutputs(withoutInlineAssetBytes(outputs))
-              };
-            }
-          } else if (active.status === "failed") {
-            job.markFailed(active.error ?? "Unknown error");
-            shouldCaptureFailure = true;
-            failureUserId = job.user_id;
-          } else if (active.status === "cancelled") {
-            job.markCancelled();
+        if (job.status === "cancelled") {
+          if (measuredCost !== null) {
+            await updateCancelledJobCostOnly(active.jobId, measuredCost);
           }
-          job.cost = measuredCost;
-          if (typeof job.saveIfActive === "function") {
-            const saved = await job.saveIfActive();
-            if (!saved) {
-              shouldCaptureFailure = false;
-              const reloadedStatus = (job as Job).status;
-              if (
-                reloadedStatus === "cancelled" &&
-                measuredCost !== null &&
-                this.ownsPersistedJobRow(active, job)
-              ) {
-                await updateCancelledJobCostOnly(active.jobId, measuredCost);
-              }
-            }
-          } else {
-            await job.save();
+          return;
+        }
+        if (active.status === "completed") {
+          job.markCompleted();
+          if (outputs !== undefined) {
+            job.metadata_json = {
+              ...(job.metadata_json ?? {}),
+              ...(active.runToken !== undefined && {
+                run_token: active.runToken
+              }),
+              outputs: persistableOutputs(withoutInlineAssetBytes(outputs))
+            };
           }
-        } else if (measuredCost !== null) {
+        } else if (active.status === "failed") {
+          job.markFailed(active.error ?? "Unknown error");
+          shouldCaptureFailure = true;
+          failureUserId = job.user_id;
+        } else if (active.status === "cancelled") {
+          job.markCancelled();
+        }
+        job.cost = measuredCost;
+        const saved =
+          typeof job.saveIfActive === "function"
+            ? await job.saveIfActive()
+            : (await job.save(), true);
+        if (saved) {
+          return;
+        }
+        shouldCaptureFailure = false;
+        const reloadedStatus = (job as Job).status;
+        if (
+          reloadedStatus === "cancelled" &&
+          measuredCost !== null &&
+          this.ownsPersistedJobRow(active, job)
+        ) {
           await updateCancelledJobCostOnly(active.jobId, measuredCost);
         }
       });
@@ -2681,17 +2769,16 @@ export class JobExecutionManager {
    * the estimate standing rather than handing the spend back. Never throws.
    */
   private async settleApplicationInvocation(active: ActiveJob): Promise<void> {
-    await active.finishAppTrace?.(active.status === "failed" ? "failed" : active.status === "cancelled" ? "cancelled" : "completed", active.error, this.runMeasuredCost(active));
+    await active.finishAppTrace?.(
+      settlementStatus(active.status),
+      active.error,
+      this.runMeasuredCost(active)
+    );
     const identity = active.context.appRunContext;
     if (identity) {
       try {
         const settlement: Parameters<typeof settleAppRun>[2] = {
-          status:
-            active.status === "failed"
-              ? "failed"
-              : active.status === "cancelled"
-                ? "cancelled"
-                : "completed",
+          status: settlementStatus(active.status),
           error: active.context.runTraceContext?.policy.contentSuppressed && active.error ? "Execution failed" : active.error ?? null,
           actualUsd: this.runMeasuredCost(active),
           outputs: active.appRunFold?.outputs() ?? {},
@@ -2705,7 +2792,6 @@ export class JobExecutionManager {
         }
         await settleAppRun(identity.userId, identity.appRunId, settlement);
         await reconcileAppRunCost(identity.userId, identity.appRunId);
-        return;
       } catch (error) {
         if (!(error instanceof AppRunError) || error.code !== "not_found") {
           this.session.logError("app run settlement failed", error);
@@ -2719,11 +2805,7 @@ export class JobExecutionManager {
         active.applicationId,
         active.jobId,
         this.runMeasuredCost(active),
-        active.status === "failed"
-          ? "failed"
-          : active.status === "cancelled"
-            ? "cancelled"
-            : "completed"
+        settlementStatus(active.status)
       );
     } catch (error) {
       this.session.logError("application invocation settlement failed", error);
@@ -2737,39 +2819,19 @@ export class JobExecutionManager {
     let terminalSeen = false;
     let terminalWithResultSeen = false;
     let outputUpdateSeen = false;
-    let finalOutputs: Record<string, unknown[]> = {};
-    let terminalErrorCode: string | undefined;
-    let terminalValidationIssues: ActiveJobRunResult["validationIssues"];
-    let terminalMissingPack: Record<string, unknown> | undefined;
+    let runResult: ActiveJobRunResult | undefined;
     // Per-node arrival counter for `generation_complete.index` within this job.
     // The function is scoped to one job, so keying by node_id alone yields a
     // per-(job_id, node_id) monotonic index. DB-ordering reconciliation is a
     // later step (RFC Decision 8); this is the in-memory arrival order.
     const generationIndexByNode = new Map<string, number>();
-    // Arrival positions already autosaved in THIS run, keyed `${nodeId} ${index}`.
-    // A single generation_complete can persist several assets (a `list[image]`
-    // output, or media + text), so dedupe by the event's arrival index — NOT by
-    // a total asset count, which would under-save the next event (RFC D8).
-    const autosavedSlots = new Set<string>();
     // Cross-run replay dedupe: the `generation_index` values already persisted
     // for a node by a PRIOR run. Warmed with ONE `Asset.paginate` on a node's
     // first generation_complete, then reused for every later variant — so an
     // N-variant run does one query per node, not one per variant (RFC D8).
     const persistedIndexByNode = new Map<string, Set<number>>();
 
-    // The kernel opens every run with the same running update. Authoritative
-    // SDK runs relay that one and avoid an otherwise duplicate WebSocket
-    // frame. Legacy clients keep the eager acknowledgement.
     let runningSeen = false;
-    if (!active.requireTerminalResult) {
-      await this.session.send({
-        type: "job_update",
-        status: "running",
-        job_id: active.jobId,
-        workflow_id: active.workflowId
-      });
-      runningSeen = true;
-    }
     // Guard the framing contract for authoritative runs: a terminal update
     // must never be the first job_update a client sees. The kernel emits
     // running before it can fail, but a run that dies before the kernel
@@ -2785,15 +2847,18 @@ export class JobExecutionManager {
         workflow_id: active.workflowId
       });
     };
+    // The kernel opens every run with the same running update. Authoritative
+    // SDK runs relay that one and avoid an otherwise duplicate WebSocket
+    // frame. Legacy clients keep the eager acknowledgement.
+    if (!active.requireTerminalResult) {
+      await ensureRunningFrame();
+    }
 
     const executionSettled = executePromise
       .then((result) => {
         active.status = result.status;
         active.error = result.error;
-        finalOutputs = result.outputs ?? {};
-        terminalErrorCode = result.errorCode;
-        terminalValidationIssues = result.validationIssues;
-        terminalMissingPack = result.missingPack;
+        runResult = result;
       })
       .catch((err) => {
         this.session.logError("job execution failed", err);
@@ -2865,11 +2930,8 @@ export class JobExecutionManager {
 
         // Skip messages for constant/input nodes — they produce trivial
         // outputs that don't need to be relayed to the frontend.
-        if (
-          outbound.type === "output_update" ||
-          outbound.type === "node_update" ||
-          outbound.type === "generation_complete"
-        ) {
+        const payloadField = NODE_FRAME_PAYLOAD_FIELDS.get(String(outbound.type));
+        if (payloadField !== undefined) {
           const nodeId = String(outbound.node_id ?? "");
           const node = graphNodeMap.get(nodeId);
           const nodeType = isString(node?.type) ? node.type : "";
@@ -2900,15 +2962,6 @@ export class JobExecutionManager {
             // not by the terminal node_update{completed} — so an N-execution
             // run persists N distinct generations.
             //
-            // Replay dedupe (D8) is keyed on the event's arrival `index`, NOT on
-            // a total asset count: a single generation_complete can persist
-            // several assets (a `list[image]` output, or media + a text asset),
-            // so a count-vs-index gate would under-save the very first run. Two
-            // guards, both keyed by (nodeId, index):
-            //   - in-run: skip if this arrival slot was already saved this run;
-            //   - cross-run: skip if an asset for (jobId, nodeId) already carries
-            //     metadata.generation_index === arrivalIndex (a reconnect replay
-            //     re-streams the same events with arrivalIndex back at 0..N-1).
             // Server-only (D9): this is the websocket runner; the browser never
             // reaches runJob, so no browser autosave is introduced here.
             if (
@@ -2916,74 +2969,13 @@ export class JobExecutionManager {
               meta?.auto_save_asset &&
               outbound.outputs != null
             ) {
-              const userId = this.session.requireUserId();
-              const slotKey = `${nodeId} ${arrivalIndex}`;
-              // Warm the cross-run replay set once per node (on its first
-              // generation_complete), then reconcile every later variant
-              // against the in-memory set — one DB read per node, not per slot.
-              let persistedIndices = persistedIndexByNode.get(nodeId);
-              if (persistedIndices === undefined) {
-                persistedIndices = new Set<number>();
-                // Best-effort like every other persistence on this path: a
-                // DB-free run (session persistence in the reliability harness,
-                // a misconfigured deployment) must degrade to skipping the
-                // replay dedupe, not kill the drain loop and fail the job.
-                try {
-                  const [persisted] = await Asset.paginate(userId, {
-                    jobId: active.jobId,
-                    nodeId,
-                    limit: 1000
-                  });
-                  for (const a of persisted) {
-                    const gi = (
-                      a.metadata as { generation_index?: unknown } | null
-                    )?.generation_index;
-                    if (isNumber(gi)) persistedIndices.add(gi);
-                  }
-                } catch (err) {
-                  log.warn("generation replay-dedupe read failed", {
-                    nodeId,
-                    error: err instanceof Error ? err.message : String(err)
-                  });
-                }
-                persistedIndexByNode.set(nodeId, persistedIndices);
-              }
-
-              if (
-                !autosavedSlots.has(slotKey) &&
-                !persistedIndices.has(arrivalIndex)
-              ) {
-                autosavedSlots.add(slotKey);
-                try {
-                  await autoSaveAssets(
-                    outbound.outputs as Record<string, unknown>,
-                    {
-                      userId,
-                      workflowId: active.workflowId,
-                      projectId: active.context.projectId,
-                      jobId: active.jobId,
-                      nodeId,
-                      nodeName:
-                        graphNodeTitle(graphNodeMap.get(nodeId)) ??
-                        (isString(outbound.node_name)
-                          ? outbound.node_name
-                          : undefined),
-                      textOutputName: primaryTextOutputName(meta),
-                      generationIndex: arrivalIndex,
-                      properties:
-                        (outbound.properties as Record<
-                          string,
-                          unknown
-                        > | null) ?? undefined,
-                      nodeType: isString(outbound.node_type)
-                        ? outbound.node_type
-                        : undefined
-                    }
-                  );
-                } catch (err) {
-                  log.warn("autoSaveAssets error", { error: String(err) });
-                }
-              }
+              await this.autosaveGeneration(active, outbound, {
+                nodeId,
+                arrivalIndex,
+                node,
+                meta,
+                persistedIndexByNode
+              });
             }
           }
 
@@ -3004,37 +2996,21 @@ export class JobExecutionManager {
             outputUpdateSeen = true;
           }
 
+          // Node errors are relayed at every event detail.
           const isNodeError =
             outbound.type === "node_update" && outbound.status === "error";
-          if (
-            !isNodeError &&
-            (active.executionOptions.eventDetail === "terminal" ||
-              (active.executionOptions.eventDetail === "outputs" &&
-                (outbound.type === "node_update" ||
-                  outbound.type === "generation_complete")))
-          ) {
+          const { eventDetail } = active.executionOptions;
+          const withheldByDetail =
+            eventDetail === "terminal" ||
+            (eventDetail === "outputs" && outbound.type !== "output_update");
+          if (withheldByDetail && !isNodeError) {
             continue;
           }
 
           // Materialize binary assets to temp URLs before sending over WebSocket
-          if (outbound.type === "node_update" && outbound.result != null) {
-            outbound.result = await active.context.normalizeOutputValue(
-              outbound.result
-            );
-          }
-          if (outbound.type === "output_update" && outbound.value != null) {
-            outbound.value = await active.context.normalizeOutputValue(
-              outbound.value
-            );
-          }
-          // Normalize generation_complete.outputs the same way node_update.result
-          // is treated (raw bytes → temp URLs) before sending over the wire.
-          if (
-            outbound.type === "generation_complete" &&
-            outbound.outputs != null
-          ) {
-            outbound.outputs = await active.context.normalizeOutputValue(
-              outbound.outputs
+          if (outbound[payloadField] != null) {
+            outbound[payloadField] = await active.context.normalizeOutputValue(
+              outbound[payloadField]
             );
           }
         }
@@ -3052,27 +3028,26 @@ export class JobExecutionManager {
           (active.requireTerminalResult &&
             status === "completed" &&
             outbound.result === undefined);
-        if (!suppressProvisionalCompletion) {
-          if (outbound.type === "job_update") {
-            if (status === "running") {
-              runningSeen = true;
-            } else if (TERMINAL_JOB_STATUSES.includes(status)) {
-              if (active.context.appRunContext) {
-                await executionSettled;
-                await this.settleApplicationInvocation(active);
-              }
-              await ensureRunningFrame();
-            }
-          }
-          active.appRunFold?.fold(outbound);
-          await this.session.send(outbound);
+        if (suppressProvisionalCompletion) {
+          continue;
         }
-        if (outbound.type === "job_update" && !suppressProvisionalCompletion) {
-          if (TERMINAL_JOB_STATUSES.includes(status)) {
-            terminalSeen = true;
-            if (outbound.result !== undefined) {
-              terminalWithResultSeen = true;
-            }
+        // `status` is empty for anything but a job_update.
+        const isTerminal = TERMINAL_JOB_STATUSES.includes(status);
+        if (status === "running") {
+          runningSeen = true;
+        } else if (isTerminal) {
+          if (active.context.appRunContext) {
+            await executionSettled;
+            await this.settleApplicationInvocation(active);
+          }
+          await ensureRunningFrame();
+        }
+        active.appRunFold?.fold(outbound);
+        await this.session.send(outbound);
+        if (isTerminal) {
+          terminalSeen = true;
+          if (outbound.result !== undefined) {
+            terminalWithResultSeen = true;
           }
         }
       }
@@ -3084,7 +3059,10 @@ export class JobExecutionManager {
     // The authoritative terminal snapshot is consumed in every event-detail
     // mode. Keep it just as client-safe as streamed output_update values;
     // otherwise Outputs/Full can replace a working temp URL with raw media.
-    if (Object.keys(finalOutputs).length > 0) {
+    let finalOutputs = runResult?.outputs ?? {};
+    // Normalizing keeps every key, so this holds for the normalized outputs too.
+    const hasFinalOutputs = Object.keys(finalOutputs).length > 0;
+    if (hasFinalOutputs) {
       finalOutputs = await this.normalizeFinalOutputs(active, finalOutputs);
     }
     if (active.appRunFold) {
@@ -3106,7 +3084,7 @@ export class JobExecutionManager {
     if (
       active.executionOptions.eventDetail !== "terminal" &&
       !outputUpdateSeen &&
-      Object.keys(finalOutputs).length > 0
+      hasFinalOutputs
     ) {
       await this.sendOutputUpdates(active, finalOutputs);
     }
@@ -3116,10 +3094,7 @@ export class JobExecutionManager {
       await this.settleApplicationInvocation(active);
     }
 
-    if (
-      !terminalSeen ||
-      (!terminalWithResultSeen && Object.keys(finalOutputs).length > 0)
-    ) {
+    if (!terminalSeen || (!terminalWithResultSeen && hasFinalOutputs)) {
       await ensureRunningFrame();
       const terminalUpdate: Record<string, unknown> = {
         type: "job_update",
@@ -3129,14 +3104,14 @@ export class JobExecutionManager {
         error: active.error,
         result: { outputs: finalOutputs }
       };
-      if (terminalValidationIssues && terminalValidationIssues.length > 0) {
-        terminalUpdate.validation_issues = terminalValidationIssues;
+      if (runResult?.validationIssues?.length) {
+        terminalUpdate.validation_issues = runResult.validationIssues;
       }
-      if (terminalErrorCode) {
-        terminalUpdate.error_code = terminalErrorCode;
+      if (runResult?.errorCode) {
+        terminalUpdate.error_code = runResult.errorCode;
       }
-      if (terminalMissingPack) {
-        terminalUpdate.missing_pack = terminalMissingPack;
+      if (runResult?.missingPack) {
+        terminalUpdate.missing_pack = runResult.missingPack;
       }
       await this.session.send(terminalUpdate);
     }
@@ -3165,6 +3140,93 @@ export class JobExecutionManager {
     await this.settleApplicationInvocation(active);
     // Slot release + queue drain happen in the streamJobMessages wrapper's
     // finally, so they run even if the drain loop above throws.
+  }
+
+  /**
+   * Persist one generation, unless a prior run of this job already saved its
+   * arrival index. Such a reconnect replay re-streams the same events with the
+   * index back at 0..N-1. Dedupe is by index and not by a total asset count,
+   * because one generation_complete can persist several assets (a `list[image]`
+   * output, or media + text). Never throws once the user is known.
+   */
+  private async autosaveGeneration(
+    active: ActiveJob,
+    outbound: Record<string, unknown>,
+    generation: {
+      nodeId: string;
+      arrivalIndex: number;
+      node: unknown;
+      meta: Parameters<typeof primaryTextOutputName>[0];
+      persistedIndexByNode: Map<string, Set<number>>;
+    }
+  ): Promise<void> {
+    const { nodeId, arrivalIndex, persistedIndexByNode } = generation;
+    const userId = this.session.requireUserId();
+    let persistedIndices = persistedIndexByNode.get(nodeId);
+    if (persistedIndices === undefined) {
+      persistedIndices = await this.readGenerationIndices(
+        userId,
+        active.jobId,
+        nodeId
+      );
+      persistedIndexByNode.set(nodeId, persistedIndices);
+    }
+    if (persistedIndices.has(arrivalIndex)) {
+      return;
+    }
+    try {
+      await autoSaveAssets(outbound.outputs as Record<string, unknown>, {
+        userId,
+        workflowId: active.workflowId,
+        projectId: active.context.projectId,
+        jobId: active.jobId,
+        nodeId,
+        nodeName:
+          graphNodeTitle(generation.node) ??
+          (isString(outbound.node_name) ? outbound.node_name : undefined),
+        textOutputName: primaryTextOutputName(generation.meta),
+        generationIndex: arrivalIndex,
+        properties:
+          (outbound.properties as Record<string, unknown> | null) ?? undefined,
+        nodeType: isString(outbound.node_type) ? outbound.node_type : undefined
+      });
+    } catch (err) {
+      log.warn("autoSaveAssets error", { error: String(err) });
+    }
+  }
+
+  /**
+   * The `generation_index` values already saved for a node of this job. Best
+   * effort like every persistence on this path: a DB-free run (session
+   * persistence in the reliability harness, a misconfigured deployment) skips
+   * the replay dedupe and does not fail the job.
+   */
+  private async readGenerationIndices(
+    userId: string,
+    jobId: string,
+    nodeId: string
+  ): Promise<Set<number>> {
+    const indices = new Set<number>();
+    try {
+      const [persisted] = await Asset.paginate(userId, {
+        jobId,
+        nodeId,
+        limit: 1000
+      });
+      for (const a of persisted) {
+        const index = (a.metadata as { generation_index?: unknown } | null)
+          ?.generation_index;
+        if (isNumber(index)) {
+          indices.add(index);
+        }
+      }
+    } catch (err) {
+      log.warn("generation replay-dedupe read failed", {
+        nodeId,
+        error: err instanceof Error ? err.message : String(err)
+      });
+    }
+    return indices;
   }
 
   async reconnectJob(
@@ -3205,96 +3267,102 @@ export class JobExecutionManager {
 
     const active = this.activeJobs.get(jobId);
     if (!active) {
-      // No session and no in-memory job: the run ended long enough ago that
-      // retention elapsed, or this process never had it. A row that already
-      // reached a settled outcome is echoed verbatim — a completed run stays
-      // completed, and the replay-unavailable note rides alongside as an
-      // `error` string explaining only the missing events.
-      //
-      // Every other row status (queued, scheduled, running) is reported as
-      // failed: nothing is left that could
-      // ever send this client another frame, and reporting the row as-is
-      // parks the UI in a state that never settles — a `queued` row from a
-      // dead connection's drained queue reads as "running" with a live Stop
-      // button forever.
-      // Ownership rule as in the jobs router: another user's row is
-      // indistinguishable from a missing one — it must be neither reported
-      // nor settled below.
-      const row = (await Job.get(jobId)) as Job | null;
-      const job =
-        row && row.user_id === this.session.requireUserId() ? row : null;
-      const settled =
-        job != null &&
-        (job.status === "completed" ||
-          job.status === "failed" ||
-          job.status === "cancelled");
-      const replayUnavailable =
-        job != null && job.status !== "failed" && job.status !== "cancelled";
-      // A non-settled row with no session and no in-memory job is a zombie:
-      // nothing is left that could ever finish it. Persist the failure when
-      // this instance owns the row (or nothing claims it), so the row stops
-      // advertising an in-flight run — otherwise every reload rediscovers it,
-      // reattaches, and re-reports the same loss forever. A row claimed by
-      // another instance is left alone: on a multi-instance deployment this
-      // connection may simply have been balanced away from a run that is
-      // still executing.
-      if (job && !settled) {
-        const instanceId = getInstanceId();
-        const ownedHere =
-          !job.runner_instance ||
-          !instanceId ||
-          job.runner_instance === instanceId;
-        if (ownedHere) {
-          try {
-            job.markFailed(
-              "Run was lost after the execution connection went away."
-            );
-            await job.save();
-          } catch (error) {
-            this.session.logError("stale job row cleanup failed", error);
-          }
-        }
-      }
-      await this.session.send({
-        type: "job_update",
-        status: settled ? job.status : "failed",
-        job_id: jobId,
-        workflow_id: workflowId ?? job?.workflow_id ?? null,
-        ...(job
-          ? replayUnavailable
-            ? {
-                error:
-                  "Job event replay is unavailable after the execution connection was lost."
-              }
-            : job.error
-              ? { error: job.error }
-              : {}
-          : { error: `Job ${jobId} not found` })
-      });
+      await this.reportLostJob(jobId, workflowId);
       return;
     }
 
+    const scope = {
+      job_id: jobId,
+      workflow_id: workflowId ?? active.workflowId
+    };
     await this.session.send({
       type: "job_update",
       status: active.status,
-      job_id: jobId,
-      workflow_id: workflowId ?? active.workflowId
+      ...scope
     });
 
-    for (const status of Object.values(active.context.getNodeStatuses())) {
-      await this.session.send({
-        ...status,
-        job_id: jobId,
-        workflow_id: workflowId ?? active.workflowId
-      });
+    const resend = async (statuses: Record<string, object>): Promise<void> => {
+      for (const status of Object.values(statuses)) {
+        await this.session.send({ ...status, ...scope });
+      }
+    };
+    await resend(active.context.getNodeStatuses());
+    await resend(active.context.getEdgeStatuses());
+  }
+
+  /**
+   * Answer a reconnect for a run this process holds no session or job for: the
+   * run ended long enough ago that retention elapsed, or this process never had
+   * it.
+   *
+   * A row that already reached a settled outcome is echoed verbatim — a
+   * completed run stays completed, and the replay-unavailable note rides
+   * alongside as an `error` string explaining only the missing events.
+   *
+   * Every other row status (queued, scheduled, running) is reported as failed:
+   * nothing is left that could ever send this client another frame, and
+   * reporting the row as-is parks the UI in a state that never settles — a
+   * `queued` row from a dead connection's drained queue reads as "running" with
+   * a live Stop button forever.
+   */
+  private async reportLostJob(
+    jobId: string,
+    workflowId: string | undefined
+  ): Promise<void> {
+    // Ownership rule as in the jobs router: another user's row is
+    // indistinguishable from a missing one — it must be neither reported
+    // nor settled below.
+    const row = (await Job.get(jobId)) as Job | null;
+    const job =
+      row && row.user_id === this.session.requireUserId() ? row : null;
+    const settled =
+      job != null &&
+      (job.status === "completed" ||
+        job.status === "failed" ||
+        job.status === "cancelled");
+    const replayUnavailable =
+      job != null && job.status !== "failed" && job.status !== "cancelled";
+    // A non-settled row with no session and no in-memory job is a zombie:
+    // nothing is left that could ever finish it. Persist the failure when
+    // this instance owns the row (or nothing claims it), so the row stops
+    // advertising an in-flight run — otherwise every reload rediscovers it,
+    // reattaches, and re-reports the same loss forever. A row claimed by
+    // another instance is left alone: on a multi-instance deployment this
+    // connection may simply have been balanced away from a run that is
+    // still executing.
+    if (job && !settled) {
+      const instanceId = getInstanceId();
+      const ownedHere =
+        !job.runner_instance ||
+        !instanceId ||
+        job.runner_instance === instanceId;
+      if (ownedHere) {
+        try {
+          job.markFailed(
+            "Run was lost after the execution connection went away."
+          );
+          await job.save();
+        } catch (error) {
+          this.session.logError("stale job row cleanup failed", error);
+        }
+      }
     }
-    for (const status of Object.values(active.context.getEdgeStatuses())) {
-      await this.session.send({
-        ...status,
-        job_id: jobId,
-        workflow_id: workflowId ?? active.workflowId
-      });
+    let error: string | null | undefined;
+    if (!job) {
+      error = `Job ${jobId} not found`;
+    } else if (replayUnavailable) {
+      error =
+        "Job event replay is unavailable after the execution connection was lost.";
+    } else {
+      error = job.error;
     }
+    await this.session.send({
+      type: "job_update",
+      status: settled ? job.status : "failed",
+      job_id: jobId,
+      workflow_id: workflowId ?? job?.workflow_id ?? null,
+      ...(error && { error })
+    });
   }
 
   async cancelJob(
@@ -3320,17 +3388,8 @@ export class JobExecutionManager {
       const cancelledWorkflowId = queued.workflow_id ?? workflowId ?? null;
       // Mark the persisted queued row cancelled so it leaves the queue in
       // jobs.list too (not just the in-memory queue).
-      if (
-        resolveRunJobExecutionOptions(
-          queued.execution_options,
-          queued.require_terminal_result === true
-        ).persistence === "job"
-      ) {
-        try {
-          await Job.markCancelledIfActive(jobId, this.session.requireUserId());
-        } catch (err) {
-          this.session.logError("cancel persistence failed", err);
-        }
+      if (persistsJobRow(queued)) {
+        await this.markJobCancelled(jobId);
       }
       await this.session.send({
         type: "job_update",
@@ -3359,11 +3418,7 @@ export class JobExecutionManager {
         await settleAppRun(userId, appRunId, { status: "cancelled" });
       }
       if (starting.persistence === "job") {
-        try {
-          await Job.markCancelledIfActive(jobId, userId);
-        } catch (err) {
-          this.session.logError("cancel persistence failed", err);
-        }
+        await this.markJobCancelled(jobId);
       }
       return {
         message: "Job cancellation requested",
@@ -3385,11 +3440,7 @@ export class JobExecutionManager {
       );
       if (registered && registered.status === "running") {
         registered.cancel();
-        try {
-          await Job.markCancelledIfActive(jobId, this.session.requireUserId());
-        } catch (err) {
-          this.session.logError("cancel persistence failed", err);
-        }
+        await this.markJobCancelled(jobId);
         return {
           message: "Job cancellation requested",
           job_id: jobId,
@@ -3437,17 +3488,9 @@ export class JobExecutionManager {
     // pin (`lifecycle.running-after-job-terminal`), and what left canvas
     // nodes stuck spinning after a Stop. The `cancel_job` RPC response is the
     // immediate acknowledgement; the ordered terminal arrives a beat later.
-    if (
-      (active.executionOptions?.persistence ??
-        DEFAULT_RUN_JOB_EXECUTION_OPTIONS.persistence) === "job"
-    ) {
-      try {
-        await Job.markCancelledIfActive(jobId, this.session.requireUserId());
-      } catch (err) {
-        this.session.logError("cancel persistence failed", err);
-      }
+    if (persistsActiveJobRow(active)) {
+      await this.markJobCancelled(jobId);
     }
-    const cancelledWorkflowId = workflowId ?? active.workflowId ?? null;
 
     // Do NOT set active.finished = true here. Let the runner's cancellation
     // propagate through executePromise's .finally() callback so that
@@ -3455,7 +3498,7 @@ export class JobExecutionManager {
     return {
       message: "Job cancellation requested",
       job_id: jobId,
-      workflow_id: cancelledWorkflowId ?? ""
+      workflow_id: workflowId ?? active.workflowId ?? ""
     };
   }
 
