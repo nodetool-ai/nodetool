@@ -14,13 +14,14 @@ try {
   // Use the same web render entry and instrument exclusions as P1's DSP oracle.
   const entry = path.join(work, 'web-render.mjs');
   await build({
-    entryPoints: [path.join(repo, 'web/src/components/timeline/render/renderAudio.ts')],
+    entryPoints: [path.join(repo, 'packages/timeline-editor/src/components/render/renderAudio.ts')],
     outfile: entry, bundle: true, platform: 'node', format: 'esm',
     alias: { '@nodetool-ai/timeline': path.join(repo, 'packages/timeline/src/index.ts') },
     plugins: [{ name: 'no-instruments', setup(b) {
-      b.onResolve({ filter: /(?:fableFxUnit|samplerAudio|vstRender|registerFablesynthDevices|liveDevice)$/ }, args =>
+      b.onResolve({ filter: /(?:fableFxUnit|samplerAudio|vstRender|registerFablesynthDevices|fablesynthDevices|liveDevice)(?:\.js)?$/ }, args =>
         ({ path: args.path, namespace: 'out-of-scope' }));
       b.onLoad({ filter: /.*/, namespace: 'out-of-scope' }, () => ({ contents: `
+        export const fablesynthDevices = {};
         export const liveDeviceFactory = () => undefined;
         export const usesFableFx = () => false;
         export const preloadFableFx = async () => {};

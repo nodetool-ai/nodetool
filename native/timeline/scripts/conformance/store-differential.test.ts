@@ -9,8 +9,8 @@ import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import { checkIds, inputIds, normalize } from "./normalize.ts";
-import { createTimelineStore } from "../../../../web/src/stores/timeline/TimelineStore.ts";
-import { planSlip } from "../../../../web/src/components/timeline/Tracks/useClipSourceSlip.ts";
+import { createTimelineStore } from "../../../../packages/timeline-editor/src/stores/TimelineStore.ts";
+import { planSlip } from "../../../../packages/timeline-editor/src/components/Tracks/useClipSourceSlip.ts";
 
 const CASES = Number(process.env.NT_DIFF_CASES ?? 300);
 const bin = process.env.NT_TIMELINE_OPS!;

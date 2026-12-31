@@ -7,10 +7,10 @@ import assert from 'node:assert/strict';
 const outputDir = path.resolve(process.argv[2]);
 const outfile = path.join(outputDir, 'w-reference.mjs');
 await build({stdin:{contents:`
-import * as constants from './web/src/components/timeline/Tracks/trackEffectsConstants.ts';
+import * as constants from './packages/timeline-editor/src/components/Tracks/trackEffectsConstants.ts';
 import {paletteDark} from './web/src/components/themes/paletteDark.ts';
 import {makeTrackEffect} from './packages/timeline/src/defaults.ts';
-import {makeFableEffect,FABLE_FX_KINDS} from './web/src/components/timeline/daw/fx/fableFxParams.ts';
+import {makeFableEffect,FABLE_FX_KINDS} from './packages/timeline-editor/src/components/daw/fx/fableFxParams.ts';
 export {constants,makeTrackEffect,makeFableEffect,FABLE_FX_KINDS,paletteDark};`,resolveDir:root},
  outfile,bundle:true,platform:'node',format:'esm',plugins:[{name:'timeline-exports',setup(b){
  b.onResolve({filter:/^@nodetool-ai\/timeline$/},()=>({path:'timeline',namespace:'oracle'}));

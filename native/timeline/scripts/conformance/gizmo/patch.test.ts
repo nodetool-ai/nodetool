@@ -1,7 +1,7 @@
 import { execFileSync } from "node:child_process";
 import { expect, it } from "vitest";
 import { makeClip, setKeyframes, type ClipTransform, type TimelineClip } from "@nodetool-ai/timeline";
-import { gizmoTransformPatch } from "../../../../../web/src/components/timeline/Inspector/keyframeRows";
+import { gizmoTransformPatch } from "../../../../../packages/timeline-editor/src/components/Inspector/keyframeRows";
 
 it("matches the web gizmoTransformPatch including easing, zero scales, and raw animation metadata", () => {
   let seed = 79;

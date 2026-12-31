@@ -2,8 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { DocumentOp } from '@nodetool-ai/protocol';
 import type { TimelineClip, TimelineTrack } from '../../../../../packages/timeline/src/types';
-import { mergeTimelineDocuments, type TimelineMergeDoc } from '../../../../../web/src/stores/timeline/merge';
-import { timelineMergeDocumentOf, timelineMergeDocumentOfSequence } from '../../../../../web/src/hooks/timeline/timelineExternalMerge';
+import { mergeTimelineDocuments, type TimelineMergeDoc } from '../../../../../packages/timeline-editor/src/stores/merge';
+import { timelineMergeDocumentOf, timelineMergeDocumentOfSequence } from '../../../../../packages/timeline-editor/src/hooks/timelineExternalMerge';
 
 const track = (id: string, index = 0): TimelineTrack => ({
   id, name: `Track ${id}`, type: 'video', index, visible: true, locked: false

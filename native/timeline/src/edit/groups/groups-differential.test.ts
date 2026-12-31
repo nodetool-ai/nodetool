@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { makeClip, makeTrack } from '@nodetool-ai/timeline';
-import { childSpanMs } from '../../../../../web/src/components/timeline/Tracks/GroupBracket.tsx';
-import { createTimelineStore } from '../../../../../web/src/stores/timeline/TimelineStore.ts';
+import { childSpanMs } from '../../../../../packages/timeline-editor/src/components/Tracks/GroupBracket.tsx';
+import { createTimelineStore } from '../../../../../packages/timeline-editor/src/stores/TimelineStore.ts';
 import { edit, equalClips, native } from '../clipboard/oracle.ts';
 
 function document(i = 1) {

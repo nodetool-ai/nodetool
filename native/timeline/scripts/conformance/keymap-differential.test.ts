@@ -9,7 +9,7 @@ import { appendFileSync } from "node:fs";
 import {
   resolveTimelineAction,
   TIMELINE_KEYBOARD_PRESETS
-} from "../../../../web/src/components/timeline/timelineKeymap.ts";
+} from "../../../../packages/timeline-editor/src/components/timelineKeymap.ts";
 
 const KEYS = [
   ..."abcdefghijklmnopqrstuvwxyz".split(""),

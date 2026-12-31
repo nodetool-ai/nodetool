@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
-import { assetToClip } from '../../../../web/src/components/timeline/dnd/assetToClipAdapter';
-import { snapAssetDropMs } from '../../../../web/src/components/timeline/Tracks/dropSnap';
+import { assetToClip } from '../../../../packages/timeline-editor/src/components/dnd/assetToClipAdapter';
+import { snapAssetDropMs } from '../../../../packages/timeline-editor/src/components/Tracks/dropSnap';
 import { makeClip } from '@nodetool-ai/timeline';
 import type { Asset } from '../../../../web/src/stores/ApiTypes';
 

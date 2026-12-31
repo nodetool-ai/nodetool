@@ -72,7 +72,7 @@ test("effects shared with the web retain the same creation defaults", () => {
   const native = fs.readFileSync(new URL("./ClipEffectsCatalog.js",import.meta.url),"utf8").replace(/^\.pragma library\s*/,"");
   const context = vm.createContext({});
   vm.runInContext(native+"\nglobalThis.catalogue = {makeEffect, addableEffects, effectLabels};",context);
-  const web = fs.readFileSync(new URL("../../../../../web/src/components/timeline/Inspector/ClipEffectsList.tsx",import.meta.url),"utf8");
+  const web = fs.readFileSync(new URL("../../../../../packages/timeline-editor/src/components/Inspector/ClipEffectsList.tsx",import.meta.url),"utf8");
   const functionSource = web.slice(web.indexOf("function makeEffect("),web.indexOf("const SCRUB_PX"));
   const defaults = [...web.matchAll(/^const DEFAULT_\w+ = [^;]+;/gm)].map(match => match[0]).join("\n");
   const oracle = vm.createContext({crypto});

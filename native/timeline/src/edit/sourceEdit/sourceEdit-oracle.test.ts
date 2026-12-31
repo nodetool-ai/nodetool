@@ -4,9 +4,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { makeClip, makeTrack } from "@nodetool-ai/timeline";
-import { createTimelineStore } from "../../../../../web/src/stores/timeline/TimelineStore";
-import { createTimelineUIStore } from "../../../../../web/src/stores/timeline/TimelineUIStore";
-import { performSourceEdit, type SourceEditKind } from "../../../../../web/src/components/timeline/sourceEdit";
+import { createTimelineStore } from "../../../../../packages/timeline-editor/src/stores/TimelineStore";
+import { createTimelineUIStore } from "../../../../../packages/timeline-editor/src/stores/TimelineUIStore";
+import { performSourceEdit, type SourceEditKind } from "../../../../../packages/timeline-editor/src/components/sourceEdit";
 import type { Asset } from "../../../../../web/src/stores/ApiTypes";
 import { checkIds, inputIds, normalize } from "../../../scripts/conformance/normalize";
 

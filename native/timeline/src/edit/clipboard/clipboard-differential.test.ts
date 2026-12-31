@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { makeClip, makeTrack, findGap } from '@nodetool-ai/timeline';
-import { copyClipsToClipboard, hasClipboardClips, firstClipboardClip, buildPastedClips, cloneClips, cloneClipsToTrack } from '../../../../../web/src/stores/timeline/clipboardOps.ts';
-import { attributeGroupApplies, attributePatch, PASTE_ATTRIBUTE_GROUPS } from '../../../../../web/src/stores/timeline/pasteAttributes.ts';
-import { createTimelineStore, lockedUserTargetIds, targetedTrackIds } from '../../../../../web/src/stores/timeline/TimelineStore.ts';
+import { copyClipsToClipboard, hasClipboardClips, firstClipboardClip, buildPastedClips, cloneClips, cloneClipsToTrack } from '../../../../../packages/timeline-editor/src/stores/clipboardOps.ts';
+import { attributeGroupApplies, attributePatch, PASTE_ATTRIBUTE_GROUPS } from '../../../../../packages/timeline-editor/src/stores/pasteAttributes.ts';
+import { createTimelineStore, lockedUserTargetIds, targetedTrackIds } from '../../../../../packages/timeline-editor/src/stores/TimelineStore.ts';
 import { groupDescendantIds, isGroupClip } from '@nodetool-ai/timeline';
 import { edit, equalClips, native } from './oracle.ts';
 

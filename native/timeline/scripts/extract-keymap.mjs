@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const repo = path.resolve(here, "..", "..", "..");
-const source = path.join(repo, "web/src/components/timeline/timelineKeymap.ts");
+const source = path.join(repo, "packages/timeline-editor/src/components/timelineKeymap.ts");
 const tsx = path.join(repo, "node_modules/.bin/tsx");
 const program = `
 import { TIMELINE_KEYMAPS, TIMELINE_KEYBOARD_PRESETS } from ${JSON.stringify(source)};
@@ -29,7 +29,7 @@ const json = execFileSync(tsx, ["--eval", program], { encoding: "utf8" });
 
 // The dialog module imports React and the UI kit, so the groups are read as
 // the object literal they are, not imported.
-const dialog = readFileSync(path.join(repo, "web/src/components/timeline/TimelineShortcutsDialog.tsx"), "utf8");
+const dialog = readFileSync(path.join(repo, "web/src/editor_host/timeline/components/TimelineShortcutsDialog.tsx"), "utf8");
 const literal = dialog.match(/TIMELINE_SHORTCUT_GROUPS: readonly Group\[\] = (\[[\s\S]*?\n\]);/);
 if (!literal) {
   console.error("TIMELINE_SHORTCUT_GROUPS not found in TimelineShortcutsDialog.tsx");

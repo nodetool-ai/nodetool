@@ -25,13 +25,14 @@ Object.assign(globalThis, webAudio);
 // Only out-of-scope MIDI/worklet/browser host imports are stubbed. The render,
 // graph, effect nodes, fades, clip selection and IR generator are real web code.
 await build({
-  entryPoints: [path.join(root, 'web/src/components/timeline/render/renderAudio.ts')],
+  entryPoints: [path.join(root, 'packages/timeline-editor/src/components/render/renderAudio.ts')],
   outfile: path.join(work, 'web-render.mjs'), bundle: true, platform: 'node', format: 'esm',
   alias: { '@nodetool-ai/timeline': path.join(root, 'packages/timeline/src/index.ts') },
   plugins: [{ name: 'no-instruments', setup(b) {
-    b.onResolve({ filter: /(?:fableFxUnit|samplerAudio|vstRender|registerFablesynthDevices|liveDevice)$/ }, args =>
+    b.onResolve({ filter: /(?:fableFxUnit|samplerAudio|vstRender|registerFablesynthDevices|fablesynthDevices|liveDevice)(?:\.js)?$/ }, args =>
       ({ path: args.path, namespace: 'out-of-scope' }));
     b.onLoad({ filter: /.*/, namespace: 'out-of-scope' }, () => ({ contents: `
+      export const fablesynthDevices = {};
       export const liveDeviceFactory = () => undefined;
       export const usesFableFx = () => false;
       export const preloadFableFx = async () => {};

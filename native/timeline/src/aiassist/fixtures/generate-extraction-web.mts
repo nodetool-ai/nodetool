@@ -1,4 +1,4 @@
-import { buildScriptFromTimeline } from '../../../../../web/src/components/script/extractScript.ts';
+import { buildScriptFromTimeline } from '../../../../../web/src/editor_host/script/extractScript.ts';
 import { writeFileSync } from 'node:fs';
 const fixedDate = new Date('2023-11-14T22:13:20.000Z');
 const OriginalDate = Date;

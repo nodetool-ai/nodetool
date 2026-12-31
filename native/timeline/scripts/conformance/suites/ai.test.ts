@@ -5,7 +5,7 @@ import { createExtensionRequest, extensionGenerateMediaData } from '../../../../
 import { applyExtensionToClips, captureExtensionSource } from '../../../../../packages/timeline/src/extension';
 import { createLineDeliveryRequest, lineDeliveryGenerateMediaData } from '../../../../../packages/timeline/src/lineDelivery';
 import { applyTakeToClip } from '../../../../../packages/timeline/src/takes';
-import { imageToVideoSettings } from '../../../../../web/src/hooks/timeline/imageToVideoSettings';
+import { imageToVideoSettings } from '../../../../../web/src/editor_host/timeline/hooks/imageToVideoSettings';
 import type { ClipVersion, TimelineClip } from '../../../../../packages/timeline/src/types';
 
 const binary = process.env.NT_AI_ORACLE;

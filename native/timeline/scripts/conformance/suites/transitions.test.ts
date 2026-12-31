@@ -2,13 +2,13 @@ import { execFileSync } from 'node:child_process';
 import React from 'react';
 import { render, fireEvent, cleanup } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { createTimelineStore } from '../../../../../web/src/stores/timeline/TimelineStore';
-import { TimelineProvider, createTimelineInstance, useTimelineStore } from '../../../../../web/src/stores/timeline/TimelineInstance';
-import { ClipTransitionSection } from '../../../../../web/src/components/timeline/Inspector/ClipTransitionSection';
+import { createTimelineStore } from '../../../../../packages/timeline-editor/src/stores/TimelineStore';
+import { TimelineProvider, createTimelineInstance, useTimelineStore } from '../../../../../packages/timeline-editor/src/stores/TimelineInstance';
+import { ClipTransitionSection } from '../../../../../packages/timeline-editor/src/components/Inspector/ClipTransitionSection';
 import type { TimelineClip, TimelineTrack } from '../../../../../packages/timeline/src/types';
 
 const { sourceLengths } = vi.hoisted(() => ({ sourceLengths: new Map<string, number>() }));
-vi.mock('../../../../../web/src/components/timeline/Tracks/useClipSourceDuration', async importOriginal => ({
+vi.mock('../../../../../packages/timeline-editor/src/components/Tracks/useClipSourceDuration', async importOriginal => ({
   ...await importOriginal<Record<string, unknown>>(), getKnownSourceDurationMs: (id: string) => sourceLengths.get(id)
 }));
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }));
@@ -19,7 +19,7 @@ vi.mock('../../../../../web/src/components/ui_primitives', () => {
     BatchedColorInput: ({ value, onChange, ariaLabel, disabled }: { value: string; onChange: (v: string) => void; ariaLabel: string; disabled: boolean }) =>
       React.createElement('input', { value, disabled, 'aria-label': ariaLabel, onChange: (e: React.ChangeEvent<HTMLInputElement>) => onChange(e.target.value) }) };
 });
-vi.mock('../../../../../web/src/components/timeline/Inspector/InspectorPrimitives', () => ({
+vi.mock('../../../../../packages/timeline-editor/src/components/Inspector/InspectorPrimitives', () => ({
   InspectorDivider: () => null, InspectorSectionTitle: () => null,
   InspectorRow: ({ children }: { children?: React.ReactNode }) => React.createElement('div', null, children),
   InspectorSelect: ({ value, options, onChange, label, disabled }: { value: string; options: { value: string; label: string }[]; onChange: (v: string) => void; label: string; disabled: boolean }) =>

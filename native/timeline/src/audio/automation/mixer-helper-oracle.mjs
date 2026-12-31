@@ -6,7 +6,7 @@ import { build, transform } from 'esbuild';
 const root=path.resolve(path.dirname(fileURLToPath(import.meta.url)),'../../../../..');
 const qml=vm.runInNewContext(fs.readFileSync(path.join(root,'native/timeline/qml/mixer/faderTaper.js'),'utf8').replace(/^\.pragma library\s*/, '')+
  '\n({dbToFaderPosition,faderPositionToDb,formatDb,parseDb,formatPan,panValueText})');
-const result=await build({entryPoints:[path.join(root,'web/src/components/timeline/daw/mixer/faderTaper.ts')],bundle:true,format:'esm',platform:'node',write:false});
+const result=await build({entryPoints:[path.join(root,'packages/timeline-editor/src/components/daw/mixer/faderTaper.ts')],bundle:true,format:'esm',platform:'node',write:false});
 const web=await import('data:text/javascript;base64,'+Buffer.from(result.outputFiles[0].text).toString('base64'));
 let count=0;
 function check(name,arg) {
@@ -27,7 +27,7 @@ for(const value of ['','bad','-inf','inf','∞','-∞',' -6 dB ','+3.5db','−9'
 if(!count)throw Error('Empty comparison');
 console.log(`PASS ${count} QML/web fader taper, readout and pan comparisons (absolute tolerance 1e-12)`);
 
-const editor=fs.readFileSync(path.join(root,'web/src/components/timeline/Tracks/TrackEffectsPanel.tsx'),'utf8');
+const editor=fs.readFileSync(path.join(root,'packages/timeline-editor/src/components/Tracks/TrackEffectsPanel.tsx'),'utf8');
 function declaration(name) {
  const start=editor.indexOf('const '+name+' =');
  const end=editor.indexOf('\n};',start);

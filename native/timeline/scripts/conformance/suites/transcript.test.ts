@@ -5,8 +5,8 @@ import { describe, expect, it } from 'vitest';
 import { makeClip, makeTrack, type TimelineClip } from '@nodetool-ai/timeline';
 import { clipCaption } from '../../../../../packages/protocol/src/api-schemas/timeline';
 import { captionCues, CAPTION_CUE_GAP_MS, CAPTION_CUE_MAX_WORDS } from '../../../../../packages/timeline/src/render/sceneModel';
-import { createTimelineStore } from '../../../../../web/src/stores/timeline/TimelineStore';
-import { buildTranscriptDoc, resolveSelectionRange } from '../../../../../web/src/stores/timeline/transcriptOps';
+import { createTimelineStore } from '../../../../../packages/timeline-editor/src/stores/TimelineStore';
+import { buildTranscriptDoc, resolveSelectionRange } from '../../../../../packages/timeline-editor/src/stores/transcriptOps';
 import { checkIds, inputIds, normalize } from '../normalize';
 
 type Doc = { id: string; fps: number; width: number; height: number; durationMs: number; tracks: ReturnType<typeof makeTrack>[]; clips: TimelineClip[]; mediaTracks: never[] };

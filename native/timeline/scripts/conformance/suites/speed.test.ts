@@ -2,14 +2,14 @@ import { execFileSync } from 'node:child_process';
 import { describe, expect, it, vi } from 'vitest';
 import React from 'react';
 import { render, fireEvent, cleanup } from '@testing-library/react';
-import { TimelineProvider, createTimelineInstance, useTimelineStore } from '../../../../../web/src/stores/timeline/TimelineInstance';
-import { SpeedDurationDialog } from '../../../../../web/src/components/timeline/clipDialogs/SpeedDurationDialog';
-import { ClipTimeRemapSection } from '../../../../../web/src/components/timeline/Inspector/ClipTimeRemap';
+import { TimelineProvider, createTimelineInstance, useTimelineStore } from '../../../../../packages/timeline-editor/src/stores/TimelineInstance';
+import { SpeedDurationDialog } from '../../../../../packages/timeline-editor/src/components/clipDialogs/SpeedDurationDialog';
+import { ClipTimeRemapSection } from '../../../../../packages/timeline-editor/src/components/Inspector/ClipTimeRemap';
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, args?: { number?: number }) => args?.number ? key + ':' + args.number : key }) }));
 import { retimeClipSpeed } from '../../../../../packages/timeline/src/clipSpeed';
 import { clipSourceMsAt, timeRemapAudioSegments } from '../../../../../packages/timeline/src/timeRemap';
 import type { TimelineClip, TimelineTrack } from '../../../../../packages/timeline/src/types';
-import { createTimelineStore } from '../../../../../web/src/stores/timeline/TimelineStore';
+import { createTimelineStore } from '../../../../../packages/timeline-editor/src/stores/TimelineStore';
 
 // Only the presentation primitives are replaced. All edits run inside the real component and store.
 vi.mock('../../../../../web/src/components/ui_primitives', () => {
@@ -23,7 +23,7 @@ vi.mock('../../../../../web/src/components/ui_primitives', () => {
     Button: ({ children, onClick, disabled }: { children: React.ReactNode; onClick: () => void; disabled?: boolean }) => React.createElement('button', { onClick, disabled }, children),
     DeleteButton: ({ onClick, disabled, ariaLabel }: { onClick: () => void; disabled: boolean; ariaLabel: string }) => React.createElement('button', { onClick, disabled, 'aria-label': ariaLabel }) };
 });
-vi.mock('../../../../../web/src/components/timeline/Inspector/InspectorPrimitives', () => ({
+vi.mock('../../../../../packages/timeline-editor/src/components/Inspector/InspectorPrimitives', () => ({
   InspectorDivider: () => null, InspectorRow: ({ children }: { children: React.ReactNode }) => React.createElement('div', null, children),
   INSPECTOR_ROW_BUTTON_SX: {},
   InspectorSectionTitle: ({ checked, onCheckedChange, checkboxDisabled }: { checked: boolean; onCheckedChange: (v: boolean) => void; checkboxDisabled: boolean }) => React.createElement('input', { type: 'checkbox', checked, disabled: checkboxDisabled, onChange: (e: React.ChangeEvent<HTMLInputElement>) => onCheckedChange(e.target.checked) }),
