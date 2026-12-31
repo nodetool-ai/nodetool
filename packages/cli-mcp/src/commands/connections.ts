@@ -130,69 +130,103 @@ function resolveAuthToken(token?: string): string | undefined {
   return raw && raw.length > 0 ? raw : undefined;
 }
 
-function stripSensitiveFields<T>(value: T): T {
-  if (Array.isArray(value)) {
-    return value.map((item) => stripSensitiveFields(item)) as T;
-  }
-  if (value && typeof value === "object") {
-    const out: Record<string, unknown> = {};
-    for (const [key, entry] of Object.entries(value as Record<string, unknown>)) {
-      if (SENSITIVE_FIELDS.has(key.toLowerCase())) continue;
-      out[key] = stripSensitiveFields(entry);
+type JsonPrimitive = string | number | boolean | null;
+type JsonValue = JsonPrimitive | JsonObject | JsonValue[];
+interface JsonObject {
+  [key: string]: JsonValue;
+}
+
+type McpConnectionRequestInput =
+  | {
+      server_id: string;
+      mcp_url?: string;
+      name?: string;
+      scopes?: string[];
+      manual?: boolean;
     }
-    return out as T;
+  | {
+      redirect_url?: string;
+      code?: string;
+      state?: string;
+      iss?: string;
+    }
+  | { server_id: string };
+
+function isJsonObject(value: JsonValue): value is JsonObject {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isJsonString(value: JsonValue): value is string {
+  return typeof value === "string";
+}
+
+function stripSensitiveJson(value: JsonValue): JsonValue {
+  if (Array.isArray(value)) {
+    return value.map((item) => stripSensitiveJson(item));
+  }
+  if (isJsonObject(value)) {
+    const out: JsonObject = {};
+    for (const [key, entry] of Object.entries(value)) {
+      if (SENSITIVE_FIELDS.has(key.toLowerCase())) continue;
+      out[key] = stripSensitiveJson(entry);
+    }
+    return out;
   }
   return value;
 }
 
-function parseJsonSafe(text: string): unknown {
-  if (!text.trim()) return {};
+function parseJsonSafe(text: string): JsonValue {
+  if (!text.trim()) {
+    const empty: JsonObject = {};
+    return empty;
+  }
   try {
-    return JSON.parse(text);
+    // SAFETY: JSON.parse returns a valid JSON value (primitive, array, or plain object).
+    return JSON.parse(text) as JsonValue;
   } catch {
-    return { message: text.slice(0, 300) };
+    const fallback: JsonObject = { message: text.slice(0, 300) };
+    return fallback;
   }
 }
 
-function extractErrorMessage(body: unknown, status: number): string {
-  if (body && typeof body === "object") {
-    const record = body as Record<string, unknown>;
-    if (record.error && typeof record.error === "object") {
-      const errObj = record.error as Record<string, unknown>;
-      if (typeof errObj.message === "string" && errObj.message.trim()) {
-        return errObj.message.trim();
+function extractErrorMessage(body: JsonValue, status: number): string {
+  if (isJsonObject(body)) {
+    const errField = body.error;
+    if (errField !== undefined && isJsonObject(errField)) {
+      const errMessage = errField.message;
+      if (errMessage !== undefined && isJsonString(errMessage) && errMessage.trim()) {
+        return errMessage.trim();
       }
-      if (errObj.json && typeof errObj.json === "object") {
-        const jsonErr = errObj.json as Record<string, unknown>;
-        if (typeof jsonErr.message === "string" && jsonErr.message.trim()) {
-          return jsonErr.message.trim();
+      const errJson = errField.json;
+      if (errJson !== undefined && isJsonObject(errJson)) {
+        const jsonMessage = errJson.message;
+        if (jsonMessage !== undefined && isJsonString(jsonMessage) && jsonMessage.trim()) {
+          return jsonMessage.trim();
         }
       }
     }
     for (const field of ["detail", "message", "error"]) {
-      if (typeof record[field] === "string" && record[field].trim()) {
-        return record[field].trim();
+      const candidate = body[field];
+      if (candidate !== undefined && isJsonString(candidate) && candidate.trim()) {
+        return candidate.trim();
       }
     }
   }
   return `Request failed with HTTP ${status}`;
 }
 
-function unwrapTrpcData<T>(body: unknown): T {
-  if (body && typeof body === "object") {
-    const record = body as Record<string, unknown>;
-    if (record.result && typeof record.result === "object") {
-      const result = record.result as Record<string, unknown>;
-      if ("data" in result) {
-        const data = result.data;
-        if (data && typeof data === "object" && "json" in (data as Record<string, unknown>)) {
-          return (data as { json: T }).json;
-        }
-        return data as T;
+function unwrapTrpcData(body: JsonValue): JsonValue {
+  if (isJsonObject(body)) {
+    const result = body.result;
+    if (result !== undefined && isJsonObject(result) && "data" in result) {
+      const data = result.data;
+      if (data !== undefined && isJsonObject(data) && "json" in data) {
+        return data.json;
       }
+      return data;
     }
   }
-  return body as T;
+  return body;
 }
 
 export class McpConnectionsClient {
@@ -206,26 +240,22 @@ export class McpConnectionsClient {
     this.fetchImpl = options.fetchImpl ?? fetch;
   }
 
-  private headers(hasBody = false): Record<string, string> {
-    const headers: Record<string, string> = {
+  private headers(hasBody = false): Headers {
+    const headers = new Headers({
       accept: "application/json"
-    };
+    });
     if (hasBody) {
-      headers["content-type"] = "application/json";
+      headers.set("content-type", "application/json");
     }
     if (this.token) {
-      headers.authorization = `Bearer ${this.token}`;
+      headers.set("authorization", `Bearer ${this.token}`);
     }
     return headers;
   }
 
-  private async trpcQuery<T>(procedure: string, input?: unknown): Promise<T> {
-    const query =
-      input === undefined
-        ? ""
-        : `?input=${encodeURIComponent(JSON.stringify(input))}`;
+  private async trpcQuery<T>(procedure: string): Promise<T> {
     const response = await this.fetchImpl(
-      `${this.baseUrl}/trpc/${procedure}${query}`,
+      `${this.baseUrl}/trpc/${procedure}`,
       {
         method: "GET",
         headers: this.headers(false)
@@ -235,10 +265,15 @@ export class McpConnectionsClient {
     if (!response.ok) {
       throw new Error(extractErrorMessage(body, response.status));
     }
-    return stripSensitiveFields(unwrapTrpcData<T>(body));
+    const unwrapped = stripSensitiveJson(unwrapTrpcData(body));
+    // SAFETY: Caller specifies the response shape matching the server tRPC query.
+    return unwrapped as T;
   }
 
-  private async trpcMutation<T>(procedure: string, input: unknown): Promise<T> {
+  private async trpcMutation<T>(
+    procedure: string,
+    input: McpConnectionRequestInput
+  ): Promise<T> {
     const response = await this.fetchImpl(`${this.baseUrl}/trpc/${procedure}`, {
       method: "POST",
       headers: this.headers(true),
@@ -248,10 +283,15 @@ export class McpConnectionsClient {
     if (!response.ok) {
       throw new Error(extractErrorMessage(body, response.status));
     }
-    return stripSensitiveFields(unwrapTrpcData<T>(body));
+    const unwrapped = stripSensitiveJson(unwrapTrpcData(body));
+    // SAFETY: Caller specifies the response shape matching the server tRPC mutation.
+    return unwrapped as T;
   }
 
-  private async postJson<T>(path: string, input: unknown): Promise<T> {
+  private async postJson<T>(
+    path: string,
+    input: McpConnectionRequestInput
+  ): Promise<T> {
     const response = await this.fetchImpl(`${this.baseUrl}${path}`, {
       method: "POST",
       headers: this.headers(true),
@@ -261,7 +301,9 @@ export class McpConnectionsClient {
     if (!response.ok) {
       throw new Error(extractErrorMessage(body, response.status));
     }
-    return stripSensitiveFields(body as T);
+    const sanitized = stripSensitiveJson(body);
+    // SAFETY: Caller specifies the response shape matching the server HTTP endpoint.
+    return sanitized as T;
   }
 
   async list(): Promise<McpConnectionsListResult> {
@@ -338,10 +380,6 @@ function parseScopesOption(raw: string | undefined): string[] | undefined {
   return scopes.length > 0 ? scopes : undefined;
 }
 
-function formatError(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
-
 export function registerMcpConnectionCommands(
   mcp: Command,
   options: { fetchImpl?: typeof fetch } = {}
@@ -397,7 +435,7 @@ export function registerMcpConnectionCommands(
       }
       console.log();
     } catch (error) {
-      const message = formatError(error);
+      const message = error instanceof Error ? error.message : String(error);
       if (opts.json) {
         console.log(JSON.stringify({ ok: false, error: message }, null, 2));
       } else {
@@ -467,7 +505,7 @@ export function registerMcpConnectionCommands(
         );
       }
     } catch (error) {
-      const message = formatError(error);
+      const message = error instanceof Error ? error.message : String(error);
       if (opts.json) {
         console.log(JSON.stringify({ ok: false, error: message }, null, 2));
       } else {
@@ -502,7 +540,7 @@ export function registerMcpConnectionCommands(
         );
       }
     } catch (error) {
-      const message = formatError(error);
+      const message = error instanceof Error ? error.message : String(error);
       if (opts.json) {
         console.log(JSON.stringify({ ok: false, error: message }, null, 2));
       } else {
@@ -530,7 +568,7 @@ export function registerMcpConnectionCommands(
           : `No active OAuth connection found for ${serverId}.`
       );
     } catch (error) {
-      const message = formatError(error);
+      const message = error instanceof Error ? error.message : String(error);
       if (opts.json) {
         console.log(JSON.stringify({ ok: false, error: message }, null, 2));
       } else {

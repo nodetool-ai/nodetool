@@ -534,11 +534,19 @@ function durableOutputForTerminal(
   const attached = getAttachedGenerationOutputs(output);
   if (attached && attached.length > 0) {
     return {
-      outputs: attached.map((item) => ({
-        kind: item.kind,
-        ...(item.url ? { url: item.url } : {}),
-        ...(item.mimeType ? { mimeType: item.mimeType } : {})
-      }))
+      outputs: attached.map((item) => {
+        const entry: { kind: typeof item.kind; url?: string; mimeType?: string } =
+          {
+            kind: item.kind
+          };
+        if (item.url) {
+          entry.url = item.url;
+        }
+        if (item.mimeType) {
+          entry.mimeType = item.mimeType;
+        }
+        return entry;
+      })
     };
   }
   if (output instanceof Uint8Array) {

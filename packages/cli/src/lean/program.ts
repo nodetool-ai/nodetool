@@ -874,7 +874,10 @@ export function createProgram(options: CliOptions = {}): Command {
           if (!encrypted_access_token) {
             continue;
           }
-          const hasRefresh = typeof encrypted_refresh_token === "string" && encrypted_refresh_token.length > 0;
+          const hasRefresh =
+            encrypted_refresh_token !== null &&
+            encrypted_refresh_token !== undefined &&
+            encrypted_refresh_token.length > 0;
           const expiryMs = expires_at ? Date.parse(expires_at) : Number.NaN;
           const isExpired = Number.isFinite(expiryMs) && expiryMs <= now;
           if (isExpired && !hasRefresh) {

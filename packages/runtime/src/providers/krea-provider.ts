@@ -1886,13 +1886,16 @@ export class KreaProvider extends BaseProvider {
       const id = normalizeKreaModelId(rawId);
       const name = String(entry.name ?? entry.title ?? id);
       const endFrame = requiresEndFrameInput(entry) ? "required" : undefined;
-      rows.push({
+      const row: VideoModel = {
         id,
         name: name.startsWith("Krea") ? name : `Krea · ${name}`,
         provider: this.provider,
-        supportedTasks: tasks,
-        ...(endFrame ? { endFrame } : {})
-      });
+        supportedTasks: tasks
+      };
+      if (endFrame) {
+        row.endFrame = endFrame;
+      }
+      rows.push(row);
     }
     return rows;
   }
@@ -1978,12 +1981,15 @@ export class KreaProvider extends BaseProvider {
       const id = normalizeKreaModelId(rawId);
       const name = String(entry.name ?? entry.title ?? id);
       const voices = readStringArray(entry.voices);
-      rows.push({
+      const row: TTSModel = {
         id,
         name: name.startsWith("Krea") ? name : `Krea · ${name}`,
-        provider: this.provider,
-        ...(voices ? { voices } : {})
-      });
+        provider: this.provider
+      };
+      if (voices) {
+        row.voices = voices;
+      }
+      rows.push(row);
     }
     return rows;
   }

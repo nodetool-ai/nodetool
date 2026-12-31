@@ -482,10 +482,14 @@ function collectKlingResultOutputs(
       if (outcome.pending) sawPending = true;
     }
     if (cancelledOutcome) return cancelledOutcome;
-    return {
-      ...(sawExplicitFailure ? { explicitFailure: true } : {}),
-      ...(sawPending ? { pending: true } : {})
-    };
+    const outcome: { explicitFailure?: boolean; pending?: boolean } = {};
+    if (sawExplicitFailure) {
+      outcome.explicitFailure = true;
+    }
+    if (sawPending) {
+      outcome.pending = true;
+    }
+    return outcome;
   }
 
   const parsed = jsonObjectSchema.safeParse(data);
@@ -531,7 +535,11 @@ function collectKlingResultOutputs(
         (existing) => existing.id === id && existing.url === url
       );
       if (!alreadyPresent) {
-        outputs.push({ ...(id ? { id } : {}), url });
+        const entry: { id?: string; url: string } = { url };
+        if (id) {
+          entry.id = id;
+        }
+        outputs.push(entry);
       }
     }
   }
@@ -583,10 +591,14 @@ function collectKlingResultOutputs(
   }
 
   if (cancelledOutcome) return cancelledOutcome;
-  return {
-    ...(sawExplicitFailure ? { explicitFailure: true } : {}),
-    ...(sawPending ? { pending: true } : {})
-  };
+  const outcome: { explicitFailure?: boolean; pending?: boolean } = {};
+  if (sawExplicitFailure) {
+    outcome.explicitFailure = true;
+  }
+  if (sawPending) {
+    outcome.pending = true;
+  }
+  return outcome;
 }
 
 function inspectKlingTask(data: unknown, video: boolean): KlingTaskInspection {
@@ -1137,11 +1149,20 @@ export const KLING_SERVICE_PROFILE: McpServiceProfile<
     const inspected = inspectKlingTask(state, isVideo);
     const outputs: McpOutput[] | undefined =
       inspected.outputs.length > 0
-        ? inspected.outputs.map((item) => ({
-            ...(item.id ? { id: item.id } : {}),
-            kind: isVideo ? "video" : "image",
-            url: item.url
-          }))
+        ? inspected.outputs.map((item) => {
+            const output: {
+              id?: string;
+              kind: "video" | "image";
+              url: string;
+            } = {
+              kind: isVideo ? "video" : "image",
+              url: item.url
+            };
+            if (item.id) {
+              output.id = item.id;
+            }
+            return output;
+          })
         : undefined;
     return {
       state: inspected.state,

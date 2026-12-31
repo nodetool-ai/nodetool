@@ -203,17 +203,20 @@ export const externalMcpRouter = router({
     .mutation(async ({ ctx, input }) => {
       let updated: McpConnection | null;
       try {
+        const consentUpdate: {
+          generation_enabled?: boolean;
+          background_enabled?: boolean;
+        } = {};
+        if (input.generation_enabled !== undefined) {
+          consentUpdate.generation_enabled = input.generation_enabled;
+        }
+        if (input.background_enabled !== undefined) {
+          consentUpdate.background_enabled = input.background_enabled;
+        }
         updated = await McpConnection.updateConsentFlags(
           ctx.userId,
           input.server_id,
-          {
-            ...(input.generation_enabled !== undefined
-              ? { generation_enabled: input.generation_enabled }
-              : {}),
-            ...(input.background_enabled !== undefined
-              ? { background_enabled: input.background_enabled }
-              : {})
-          }
+          consentUpdate
         );
       } catch (err) {
         if (err instanceof McpAccountUnverifiedError) {

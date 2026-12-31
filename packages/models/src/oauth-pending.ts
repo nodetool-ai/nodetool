@@ -296,13 +296,17 @@ export const OauthPending = {
     const nowIso = new Date(now).toISOString();
     const payload: OauthPendingPayload = {
       kind: "client_status",
-      status: result.status,
-      ...(result.error !== undefined ? { error: result.error } : {}),
-      ...(result.server_id !== undefined ? { server_id: result.server_id } : {}),
-      ...(result.account_label !== undefined
-        ? { account_label: result.account_label }
-        : {})
+      status: result.status
     };
+    if (result.error !== undefined) {
+      payload.error = result.error;
+    }
+    if (result.server_id !== undefined) {
+      payload.server_id = result.server_id;
+    }
+    if (result.account_label !== undefined) {
+      payload.account_label = result.account_label;
+    }
     await getPortableDb()
       .insert(oauthPendingEntries)
       .values({
@@ -362,16 +366,24 @@ export const OauthPending = {
         return { status: "pending" };
       }
       if (p.status === "completed" || p.status === "failed") {
-        return {
-          status: p.status,
-          ...(typeof p.error === "string" ? { error: p.error } : {}),
-          ...(typeof p.server_id === "string"
-            ? { server_id: p.server_id }
-            : {}),
-          ...(typeof p.account_label === "string" || p.account_label === null
-            ? { account_label: p.account_label }
-            : {})
+        const result: {
+          status: "completed" | "failed";
+          error?: string;
+          server_id?: string;
+          account_label?: string | null;
+        } = {
+          status: p.status
         };
+        if (typeof p.error === "string") {
+          result.error = p.error;
+        }
+        if (typeof p.server_id === "string") {
+          result.server_id = p.server_id;
+        }
+        if (typeof p.account_label === "string" || p.account_label === null) {
+          result.account_label = p.account_label;
+        }
+        return result;
       }
     }
 

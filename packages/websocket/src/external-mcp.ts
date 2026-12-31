@@ -991,30 +991,36 @@ function buildServerInfoFromConfig(
     authType === "oauth"
       ? conn !== undefined && conn.state === "connected"
       : undefined;
-  return {
+  const info: ExternalMcpServerInfo & {
+    rowVersion?: number;
+    signInAt?: string;
+  } = {
     id: config.id,
     name: config.name,
-    transport: config.transport.type,
-    ...(config.transport.type === "http"
-      ? { url: config.transport.url, authType, connected }
-      : { stdioArgs: config.transport.args }),
-    ...(conn
-      ? {
-          connectionId: conn.id,
-          signInAt: conn.created_at,
-          rowVersion: conn.row_version,
-          ...(conn.account_ref !== null
-            ? { accountRef: conn.account_ref }
-            : {}),
-          ...(conn.account_label !== null
-            ? { accountLabel: conn.account_label }
-            : {}),
-          generationEnabled: conn.generation_enabled,
-          backgroundEnabled: conn.background_enabled,
-          reconnectRequired: conn.state !== "connected"
-        }
-      : {})
+    transport: config.transport.type
   };
+  if (config.transport.type === "http") {
+    info.url = config.transport.url;
+    info.authType = authType;
+    info.connected = connected;
+  } else {
+    info.stdioArgs = config.transport.args;
+  }
+  if (conn) {
+    info.connectionId = conn.id;
+    info.signInAt = conn.created_at;
+    info.rowVersion = conn.row_version;
+    if (conn.account_ref !== null) {
+      info.accountRef = conn.account_ref;
+    }
+    if (conn.account_label !== null) {
+      info.accountLabel = conn.account_label;
+    }
+    info.generationEnabled = conn.generation_enabled;
+    info.backgroundEnabled = conn.background_enabled;
+    info.reconnectRequired = conn.state !== "connected";
+  }
+  return info;
 }
 
 function findMatchingProfile(
@@ -1137,14 +1143,21 @@ export async function resolveAndPersistProfileAccount(
     );
     const account = await profile.account(api);
     if (account.accountRef !== null || account.accountLabel !== null) {
-      const updated = await McpConnection.updateAccountInfo(userId, serverId, {
-        ...(account.accountRef !== null
-          ? { account_ref: account.accountRef }
-          : {}),
-        ...(account.accountLabel !== null
-          ? { account_label: account.accountLabel }
-          : {})
-      });
+      const accountUpdate: {
+        account_ref?: string;
+        account_label?: string;
+      } = {};
+      if (account.accountRef !== null) {
+        accountUpdate.account_ref = account.accountRef;
+      }
+      if (account.accountLabel !== null) {
+        accountUpdate.account_label = account.accountLabel;
+      }
+      const updated = await McpConnection.updateAccountInfo(
+        userId,
+        serverId,
+        accountUpdate
+      );
       if (updated) {
         clearProviderCache();
         clearMcpGenerationCatalogCache();

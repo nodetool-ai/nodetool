@@ -1176,16 +1176,19 @@ export class StreamableHttpMcpClient {
             setErrorBillingCredential(err, token);
             throw err;
           }
-          tools.push({
-            name: raw.name,
-            ...(typeof raw.title === "string" ? { title: raw.title } : {}),
-            ...(typeof raw.description === "string"
-              ? { description: raw.description }
-              : {}),
-            ...(isJsonRecord(raw.inputSchema)
-              ? { inputSchema: raw.inputSchema }
-              : {})
-          });
+          const tool: McpToolDefinition = {
+            name: raw.name
+          };
+          if (typeof raw.title === "string") {
+            tool.title = raw.title;
+          }
+          if (typeof raw.description === "string") {
+            tool.description = raw.description;
+          }
+          if (isJsonRecord(raw.inputSchema)) {
+            tool.inputSchema = raw.inputSchema;
+          }
+          tools.push(tool);
         }
         cursor =
           typeof result.nextCursor === "string" && result.nextCursor.length > 0

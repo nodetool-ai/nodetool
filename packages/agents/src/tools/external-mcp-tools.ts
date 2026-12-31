@@ -589,11 +589,19 @@ export class McpClientPool {
       signal !== undefined && timeoutSignal !== undefined
         ? AbortSignal.any([signal, timeoutSignal])
         : (signal ?? timeoutSignal);
+    const callOptions: { signal?: AbortSignal; timeout?: number } = {};
+    if (effectiveSignal !== undefined) {
+      callOptions.signal = effectiveSignal;
+    }
+    if (validTimeout !== undefined) {
+      callOptions.timeout = validTimeout;
+    }
     const invoke = () =>
-      client.callTool({ name: remoteName, arguments: args }, undefined, {
-        ...(effectiveSignal !== undefined ? { signal: effectiveSignal } : {}),
-        ...(validTimeout !== undefined ? { timeout: validTimeout } : {})
-      });
+      client.callTool(
+        { name: remoteName, arguments: args },
+        undefined,
+        callOptions
+      );
     try {
       const result = expectedConnection
         ? await expectedConnectionStorage.run(expectedConnection, invoke)

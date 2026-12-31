@@ -2049,18 +2049,26 @@ async function handleMcpOAuthCallback(
     // Atomically replace any prior sign-in for (user, provider) in a single
     // transaction so concurrent callbacks cannot create duplicates and a
     // failed exchange or write never removes the previous credential.
-    const oauthProviderName =
-      spec.id === "higgsfield"
-        ? "higgsfield"
-        : spec.id === "runway"
-          ? "runway"
-          : spec.id === "pika"
-            ? "pika"
-            : spec.id === "krea"
-              ? "krea"
-              : spec.id === "suno"
-                ? "suno"
-                : spec.id;
+    let oauthProviderName: "higgsfield" | "runway" | "pika" | "krea" | "suno";
+    switch (spec.id) {
+      case "higgsfield":
+        oauthProviderName = "higgsfield";
+        break;
+      case "runway":
+        oauthProviderName = "runway";
+        break;
+      case "pika":
+        oauthProviderName = "pika";
+        break;
+      case "krea":
+        oauthProviderName = "krea";
+        break;
+      case "suno":
+        oauthProviderName = "suno";
+        break;
+      default:
+        throw new Error(`Unsupported MCP OAuth provider: ${String(spec.id)}`);
+    }
     await OAuthCredential.replaceSingleForUserAndProvider({
       user_id: stateData.userId,
       provider: oauthProviderName,
@@ -2640,14 +2648,18 @@ async function finishExternalMcpOAuthExchange(args: {
   const registrationBlob: StoredMcpClientRegistration = {
     token_url: pending.tokenUrl,
     authorization_url: pending.authorizationUrl,
-    ...(pending.revocationUrl ? { revocation_url: pending.revocationUrl } : {}),
-    ...(pending.registrationUrl
-      ? { registration_url: pending.registrationUrl }
-      : {}),
-    ...(pending.clientSecret ? { client_secret: pending.clientSecret } : {}),
     send_resource: pending.sendResource,
     registration_mode: pending.registrationMode
   };
+  if (pending.revocationUrl) {
+    registrationBlob.revocation_url = pending.revocationUrl;
+  }
+  if (pending.registrationUrl) {
+    registrationBlob.registration_url = pending.registrationUrl;
+  }
+  if (pending.clientSecret) {
+    registrationBlob.client_secret = pending.clientSecret;
+  }
 
   const priorConn = await McpConnection.findByUserAndServer(
     pending.userId,
@@ -2909,7 +2921,7 @@ async function handleExternalMcpOAuthStart(
   const state = generateState();
   const sendResource = true;
 
-  await OauthPending.putClientState(`external_mcp:${state}`, userId, {
+  const pendingState: ExternalMcpPendingState = {
     kind: "external_mcp",
     userId,
     serverId,
@@ -2920,16 +2932,28 @@ async function handleExternalMcpOAuthStart(
     issParamSupported: meta.issParamSupported,
     authorizationUrl: meta.authorizationUrl,
     tokenUrl: meta.tokenUrl,
-    ...(meta.revocationUrl ? { revocationUrl: meta.revocationUrl } : {}),
-    ...(meta.registrationUrl ? { registrationUrl: meta.registrationUrl } : {}),
     clientId,
-    ...(clientSecret ? { clientSecret } : {}),
     registrationMode,
     redirectUri,
     codeVerifier,
     scopes,
     sendResource
-  });
+  };
+  if (meta.revocationUrl) {
+    pendingState.revocationUrl = meta.revocationUrl;
+  }
+  if (meta.registrationUrl) {
+    pendingState.registrationUrl = meta.registrationUrl;
+  }
+  if (clientSecret) {
+    pendingState.clientSecret = clientSecret;
+  }
+
+  await OauthPending.putClientState(
+    `external_mcp:${state}`,
+    userId,
+    pendingState
+  );
 
   if (useLoopbackListener) {
     await closeActiveExternalMcpCallbackServer();

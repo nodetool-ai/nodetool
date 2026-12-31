@@ -320,18 +320,21 @@ export function registerProvider(
       }
     }
   }
+  const resolvedMetadata: ProviderRegistrationMetadata = {
+    access: metadata.access ?? "remote_api",
+    displayName: metadata.displayName ?? providerId
+  };
+  if (metadata.credentialAlternatives) {
+    resolvedMetadata.credentialAlternatives = metadata.credentialAlternatives;
+  }
+  if (metadata.connection) {
+    resolvedMetadata.connection = metadata.connection;
+  }
   _PROVIDER_REGISTRY.set(providerId, {
     cls,
     kwargs,
     optionalKwargs,
-    metadata: {
-      access: metadata.access ?? "remote_api",
-      displayName: metadata.displayName ?? providerId,
-      ...(metadata.credentialAlternatives
-        ? { credentialAlternatives: metadata.credentialAlternatives }
-        : {}),
-      ...(metadata.connection ? { connection: metadata.connection } : {})
-    }
+    metadata: resolvedMetadata
   });
 }
 
@@ -359,18 +362,21 @@ export function registerLazyProvider(
       }
     }
   }
+  const resolvedMetadata: ProviderRegistrationMetadata = {
+    access: metadata.access ?? "remote_api",
+    displayName: metadata.displayName ?? providerId
+  };
+  if (metadata.credentialAlternatives) {
+    resolvedMetadata.credentialAlternatives = metadata.credentialAlternatives;
+  }
+  if (metadata.connection) {
+    resolvedMetadata.connection = metadata.connection;
+  }
   _PROVIDER_REGISTRY.set(providerId, {
     load,
     kwargs,
     optionalKwargs,
-    metadata: {
-      access: metadata.access ?? "remote_api",
-      displayName: metadata.displayName ?? providerId,
-      ...(metadata.credentialAlternatives
-        ? { credentialAlternatives: metadata.credentialAlternatives }
-        : {}),
-      ...(metadata.connection ? { connection: metadata.connection } : {})
-    }
+    metadata: resolvedMetadata
   });
 }
 

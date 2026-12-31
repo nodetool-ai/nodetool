@@ -176,17 +176,21 @@ function buildExpectedConnection(
   ) {
     return undefined;
   }
-  return {
-    ...(server.connectionId !== undefined
-      ? { connectionId: server.connectionId }
-      : {}),
-    ...(server.accountRef !== undefined
-      ? { accountRef: server.accountRef }
-      : {}),
-    ...(server.signInAt !== undefined
-      ? { signInAt: server.signInAt }
-      : {})
-  };
+  const expected: {
+    connectionId?: string;
+    accountRef?: string;
+    signInAt?: string;
+  } = {};
+  if (server.connectionId !== undefined) {
+    expected.connectionId = server.connectionId;
+  }
+  if (server.accountRef !== undefined) {
+    expected.accountRef = server.accountRef;
+  }
+  if (server.signInAt !== undefined) {
+    expected.signInAt = server.signInAt;
+  }
+  return expected;
 }
 
 function matchRefreshedOutput(
@@ -230,12 +234,22 @@ function markPreSubmissionTerminal(error: unknown): Error {
 function toAttachedOutputs(
   outputs: readonly McpResolvedOutput[]
 ): AttachedGenerationOutput[] {
-  return outputs.map((item) => ({
-    kind: item.output.kind,
-    bytes: item.bytes,
-    mimeType: item.mimeType,
-    ...(item.output.url ? { url: item.output.url } : {})
-  }));
+  return outputs.map((item) => {
+    const attached: {
+      kind: McpMediaKind;
+      bytes: Uint8Array;
+      mimeType: string;
+      url?: string;
+    } = {
+      kind: item.output.kind,
+      bytes: item.bytes,
+      mimeType: item.mimeType
+    };
+    if (item.output.url) {
+      attached.url = item.output.url;
+    }
+    return attached;
+  });
 }
 
 interface CatalogCacheEntry {
@@ -1124,16 +1138,19 @@ export class McpGenerationProvider<
       if (submission.kind === "complete") {
         const completeId =
           submission.remoteId ?? generateCompleteRequestId();
-        const statusLocator = encodeStatusLocator({
+        const locatorPayload: {
+          -readonly [K in keyof EncodedStatusLocator]: EncodedStatusLocator[K];
+        } = {
           outputKind: plan.outputKind,
           accountRef: server.accountRef ?? null,
           connectionId: server.connectionId ?? server.id,
-          ...(server.signInAt !== undefined
-            ? { signInAt: server.signInAt }
-            : {}),
           rawLocator: COMPLETE_STATUS_LOCATOR,
           completeOutputs: submission.outputs
-        });
+        };
+        if (server.signInAt !== undefined) {
+          locatorPayload.signInAt = server.signInAt;
+        }
+        const statusLocator = encodeStatusLocator(locatorPayload);
         // Bind `completeId` BEFORE recording provider result so an immediate
         // sibling never overwrites an earlier async job's result (F90).
         await recordGenerationReceiptAsync(
@@ -1162,17 +1179,20 @@ export class McpGenerationProvider<
         );
       }
 
-      const encodedLocator = encodeStatusLocator({
+      const pendingLocatorPayload: {
+        -readonly [K in keyof EncodedStatusLocator]: EncodedStatusLocator[K];
+      } = {
         outputKind: plan.outputKind,
         accountRef: server.accountRef ?? null,
-        connectionId: server.connectionId ?? server.id,
-        ...(server.signInAt !== undefined
-          ? { signInAt: server.signInAt }
-          : {}),
-        ...(submission.statusLocator
-          ? { rawLocator: submission.statusLocator }
-          : {})
-      });
+        connectionId: server.connectionId ?? server.id
+      };
+      if (server.signInAt !== undefined) {
+        pendingLocatorPayload.signInAt = server.signInAt;
+      }
+      if (submission.statusLocator) {
+        pendingLocatorPayload.rawLocator = submission.statusLocator;
+      }
+      const encodedLocator = encodeStatusLocator(pendingLocatorPayload);
       // Bind remote id + locator synchronously BEFORE the first poll (F62, F79).
       await recordGenerationReceiptAsync(
         { provider_request_id: submission.remoteId },
@@ -1290,41 +1310,47 @@ export class McpGenerationProvider<
               submission.remoteId ?? generateCompleteRequestId();
             this.completedQueueOutputs.set(id, submission.outputs);
             this.boundAccounts.set(id, server.accountRef ?? null);
+            const completeLocatorPayload: {
+              -readonly [K in keyof EncodedStatusLocator]: EncodedStatusLocator[K];
+            } = {
+              outputKind: plan.outputKind,
+              accountRef: server.accountRef ?? null,
+              connectionId: server.connectionId ?? server.id,
+              rawLocator: COMPLETE_STATUS_LOCATOR,
+              completeOutputs: submission.outputs
+            };
+            if (server.signInAt !== undefined) {
+              completeLocatorPayload.signInAt = server.signInAt;
+            }
             return {
               provider: this.profile.providerId,
               endpoint: plan.tool,
               providerRequestId: id,
-              statusLocator: encodeStatusLocator({
-                outputKind: plan.outputKind,
-                accountRef: server.accountRef ?? null,
-                connectionId: server.connectionId ?? server.id,
-                ...(server.signInAt !== undefined
-                  ? { signInAt: server.signInAt }
-                  : {}),
-                rawLocator: COMPLETE_STATUS_LOCATOR,
-                completeOutputs: submission.outputs
-              })
+              statusLocator: encodeStatusLocator(completeLocatorPayload)
             };
           }
           this.boundAccounts.set(
             submission.remoteId,
             server.accountRef ?? null
           );
+          const pendingLocatorPayload: {
+            -readonly [K in keyof EncodedStatusLocator]: EncodedStatusLocator[K];
+          } = {
+            outputKind: plan.outputKind,
+            accountRef: server.accountRef ?? null,
+            connectionId: server.connectionId ?? server.id
+          };
+          if (server.signInAt !== undefined) {
+            pendingLocatorPayload.signInAt = server.signInAt;
+          }
+          if (submission.statusLocator) {
+            pendingLocatorPayload.rawLocator = submission.statusLocator;
+          }
           return {
             provider: this.profile.providerId,
             endpoint: plan.tool,
             providerRequestId: submission.remoteId,
-            statusLocator: encodeStatusLocator({
-              outputKind: plan.outputKind,
-              accountRef: server.accountRef ?? null,
-              connectionId: server.connectionId ?? server.id,
-              ...(server.signInAt !== undefined
-                ? { signInAt: server.signInAt }
-                : {}),
-              ...(submission.statusLocator
-                ? { rawLocator: submission.statusLocator }
-                : {})
-            }),
+            statusLocator: encodeStatusLocator(pendingLocatorPayload),
             cancelLocator: submission.cancelLocator
           };
         } finally {

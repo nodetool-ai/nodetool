@@ -377,15 +377,27 @@ export function useExternalMcpConnections(options?: { enabled?: boolean }) {
       loginWindow.current = authWindow;
 
       try {
+        const startPayload: {
+          server_id: string;
+          mcp_url?: string;
+          name?: string;
+          scopes?: string[];
+        } = {
+          server_id: serverId
+        };
+        if (mcpUrl) {
+          startPayload.mcp_url = mcpUrl;
+        }
+        if (name) {
+          startPayload.name = name;
+        }
+        if (scopes && scopes.length > 0) {
+          startPayload.scopes = [...scopes];
+        }
         const response = await restFetch("/api/oauth/mcp/start", {
           method: "POST",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({
-            server_id: serverId,
-            ...(mcpUrl ? { mcp_url: mcpUrl } : {}),
-            ...(name ? { name } : {}),
-            ...(scopes && scopes.length > 0 ? { scopes: [...scopes] } : {})
-          })
+          body: JSON.stringify(startPayload)
         });
         const body = (await response
           .json()
@@ -552,15 +564,20 @@ export function useExternalMcpConnections(options?: { enabled?: boolean }) {
       if (!client?.updateConnectionConsent) {
         throw new Error("Connection consent update is unavailable.");
       }
-      return client.updateConnectionConsent.mutate({
-        server_id: input.serverId,
-        ...(input.generationEnabled !== undefined
-          ? { generation_enabled: input.generationEnabled }
-          : {}),
-        ...(input.backgroundEnabled !== undefined
-          ? { background_enabled: input.backgroundEnabled }
-          : {})
-      });
+      const consentPayload: {
+        server_id: string;
+        generation_enabled?: boolean;
+        background_enabled?: boolean;
+      } = {
+        server_id: input.serverId
+      };
+      if (input.generationEnabled !== undefined) {
+        consentPayload.generation_enabled = input.generationEnabled;
+      }
+      if (input.backgroundEnabled !== undefined) {
+        consentPayload.background_enabled = input.backgroundEnabled;
+      }
+      return client.updateConnectionConsent.mutate(consentPayload);
     },
     onSuccess: async (_res, vars) => {
       await invalidateAfterConnectionChange(vars.providerId);

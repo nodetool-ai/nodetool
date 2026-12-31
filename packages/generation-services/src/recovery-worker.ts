@@ -629,34 +629,41 @@ export class DurableGenerationRecoveryWorker {
             : "pending";
 
     if (siblings.hasPending) {
+      const update: Parameters<
+        GenerationStore["transitionGeneration"]
+      >[0]["set"] = {
+        status:
+          anyUnknown || anyUnresolved ? "needs_attention" : "recovering",
+        provider_status: "running",
+        output_status: anyAssets
+          ? "saving"
+          : current.hasUnavailable
+            ? "unavailable"
+            : current.hasRetrying
+              ? "retrying"
+              : "saving",
+        error:
+          anyUnknown || anyUnresolved || anyFailed || anyCancelled
+            ? diagnosticError
+            : null,
+        asset_ids: [...mergedAssetIds],
+        next_check_at: stagedNextCheckAt,
+        completed_at: null
+      };
+      if (anyUnknown) {
+        update.submission_status = "submission_unknown";
+      }
+      if (current.kind === "succeeded" && attempt.provider_request_id) {
+        update.provider_request_id = attempt.provider_request_id;
+      }
+      if (
+        attachments !== null ||
+        generationLease.attachment_status === "attached"
+      ) {
+        update.attachment_status = resolvedAttachmentStatus;
+      }
       return {
-        update: {
-          status:
-            anyUnknown || anyUnresolved ? "needs_attention" : "recovering",
-          ...(anyUnknown && { submission_status: "submission_unknown" }),
-          provider_status: "running",
-          ...(current.kind === "succeeded" && attempt.provider_request_id
-            ? { provider_request_id: attempt.provider_request_id }
-            : {}),
-          output_status: anyAssets
-            ? "saving"
-            : current.hasUnavailable
-              ? "unavailable"
-              : current.hasRetrying
-                ? "retrying"
-                : "saving",
-          ...(attachments !== null ||
-          generationLease.attachment_status === "attached"
-            ? { attachment_status: resolvedAttachmentStatus }
-            : {}),
-          error:
-            anyUnknown || anyUnresolved || anyFailed || anyCancelled
-              ? diagnosticError
-              : null,
-          asset_ids: [...mergedAssetIds],
-          next_check_at: stagedNextCheckAt,
-          completed_at: null
-        },
+        update,
         returnOutcome: "skipped"
       };
     }
@@ -669,34 +676,37 @@ export class DurableGenerationRecoveryWorker {
           : current.hasRetrying
             ? "retrying"
             : "unavailable";
+      const update: Parameters<
+        GenerationStore["transitionGeneration"]
+      >[0]["set"] = {
+        status: "needs_attention",
+        provider_status: anySucceeded
+          ? "succeeded"
+          : anyFailed
+            ? "failed"
+            : anyCancelled
+              ? "cancelled"
+              : "unresolved",
+        output_status: outputStatus,
+        attachment_status: resolvedAttachmentStatus,
+        error: diagnosticError,
+        asset_ids: [...mergedAssetIds],
+        next_check_at: nextCheckAt,
+        completed_at:
+          anyUnknown || anyUnresolved || !partialMixed
+            ? null
+            : completedAtIso
+      };
+      if (anyUnknown) {
+        update.submission_status = "submission_unknown";
+      } else if (current.kind === "succeeded") {
+        update.submission_status = "submitted";
+      }
+      if (current.kind === "succeeded" && attempt.provider_request_id) {
+        update.provider_request_id = attempt.provider_request_id;
+      }
       return {
-        update: {
-          status: "needs_attention",
-          ...(anyUnknown
-            ? { submission_status: "submission_unknown" as const }
-            : current.kind === "succeeded"
-              ? { submission_status: "submitted" as const }
-              : {}),
-          provider_status: anySucceeded
-            ? "succeeded"
-            : anyFailed
-              ? "failed"
-              : anyCancelled
-                ? "cancelled"
-                : "unresolved",
-          ...(current.kind === "succeeded" && attempt.provider_request_id
-            ? { provider_request_id: attempt.provider_request_id }
-            : {}),
-          output_status: outputStatus,
-          attachment_status: resolvedAttachmentStatus,
-          error: diagnosticError,
-          asset_ids: [...mergedAssetIds],
-          next_check_at: nextCheckAt,
-          completed_at:
-            anyUnknown || anyUnresolved || !partialMixed
-              ? null
-              : completedAtIso
-        },
+        update,
         returnOutcome:
           current.kind === "failed" && !anySucceeded ? "failed" : "skipped"
       };
@@ -721,27 +731,30 @@ export class DurableGenerationRecoveryWorker {
     }
 
     const generationComplete = current.allReady;
+    const update: Parameters<
+      GenerationStore["transitionGeneration"]
+    >[0]["set"] = {
+      status: generationComplete ? "completed" : "recovering",
+      submission_status: "submitted",
+      provider_status: "succeeded",
+      output_status: generationComplete
+        ? "ready"
+        : current.hasUnavailable
+          ? "unavailable"
+          : current.hasRetrying
+            ? "retrying"
+            : "saving",
+      attachment_status: resolvedAttachmentStatus,
+      error: null,
+      asset_ids: [...mergedAssetIds],
+      next_check_at: nextCheckAt,
+      completed_at: generationComplete ? completedAtIso : null
+    };
+    if (attempt.provider_request_id) {
+      update.provider_request_id = attempt.provider_request_id;
+    }
     return {
-      update: {
-        status: generationComplete ? "completed" : "recovering",
-        submission_status: "submitted",
-        provider_status: "succeeded",
-        ...(attempt.provider_request_id
-          ? { provider_request_id: attempt.provider_request_id }
-          : {}),
-        output_status: generationComplete
-          ? "ready"
-          : current.hasUnavailable
-            ? "unavailable"
-            : current.hasRetrying
-              ? "retrying"
-              : "saving",
-        attachment_status: resolvedAttachmentStatus,
-        error: null,
-        asset_ids: [...mergedAssetIds],
-        next_check_at: nextCheckAt,
-        completed_at: generationComplete ? completedAtIso : null
-      },
+      update,
       returnOutcome: generationComplete
         ? "completed"
         : current.hasUnavailable && !current.hasRetrying
