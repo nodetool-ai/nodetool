@@ -7,7 +7,7 @@
 - Contexts wrap Zustand stores to provide them to the React component tree.
 - Use the provided custom hooks (`useNodes`, `useWorkflowManager`) for type-safe access — don't access the context directly.
 - Use equality functions (shallow/deep) in custom hooks to optimize re-renders.
-- Keep context providers in the correct hierarchy — `WorkflowManagerProvider` wraps `NodeProvider`.
+- Keep context providers in the correct hierarchy. `WorkflowManagerProvider` wraps the app, and each editor surface supplies its workflow's node store through `NodeContext.Provider`.
 
 ## Patterns
 

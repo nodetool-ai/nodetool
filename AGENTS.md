@@ -570,8 +570,9 @@ screenshots. From `web/`, use `npm run test:e2e-runner` or
 `npm run test:debug-harness`. See [runner guide](web/src/e2e_runner/README.md).
 
 For web E2E, build backend packages, then run `npx playwright install chromium`
-and `npm run test:e2e` from `web/`. Playwright starts the servers. See
-[Testing](web/TESTING.md). Electron main-process tests use Jest in
+and `npm run test:smoke` or `npm run test:journeys` from `web/`. Playwright
+starts the servers. `npm run test:e2e` runs the documentation screenshot suite.
+See [Testing](web/TESTING.md). Electron main-process tests use Jest in
 `electron/src/__tests__/` (`npm test` from `electron/`), with no Playwright suite.
 
 ## Observing Agent Execution

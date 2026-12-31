@@ -69,5 +69,5 @@ npm test -- --testPathPattern=serverState  # ServerState tests only
 ```
 
 - Wrap hooks in `QueryClientProvider` with `retry: false` for tests.
-- Mock `ApiClient` methods (`GET`, `POST`, `PATCH`, `DELETE`).
+- Mock the tRPC client (`trpc/client`) or `restFetch` (`lib/rest-fetch`).
 - Use `waitFor` for async assertions.

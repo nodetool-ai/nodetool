@@ -19,7 +19,7 @@ npm run lint:fix         # Auto-fix lint issues
 npm test                 # Run all tests
 npm run test:watch       # Watch mode
 npm run test:coverage    # Coverage report
-npm run test:e2e         # E2E tests (requires backend on port 7777)
+npm run test:e2e         # Documentation screenshot suite (starts the backend and Vite)
 npm run test:e2e-runner  # In-browser workflow harness (boots backend + Vite, runs the suite)
 npm run test:debug-harness  # Browser surface of `nodetool debug` (Chromium canvas; env: NODETOOL_DEBUG_GRAPH/_OUT/_PARAMS)
 ```
@@ -66,13 +66,13 @@ web/src/
 | Library | Version | Purpose |
 |---------|---------|---------|
 | React | 19.2 | UI framework |
-| TypeScript | 5.9 | Type safety |
+| TypeScript | 7.0 (`tsc`), 6.0 (compiler API) | Type safety |
 | Vite | 8.0 | Build tool and dev server |
 | MUI | v7.3 | Component library (with Emotion for CSS-in-JS) |
 | Zustand | 5.0 | State management |
 | ReactFlow | 12.11 | Node graph editor |
 | TanStack Query | v5.101 | Server state management |
-| React Router | v7.16 | Client-side routing |
+| React Router | v7.18 | Client-side routing |
 | Jest | 29.7 | Unit testing |
 | React Testing Library | 16.3 | Component testing |
 | Playwright | — | E2E testing |
@@ -84,7 +84,7 @@ Zustand stores (web/src/stores/)        — UI state, user preferences, editor s
     ↓ wrapped by
 React Contexts (web/src/contexts/)      — provide stores to component tree
     ↓ consumed via
-Custom hooks (useNodes, useWorkflow)    — type-safe selectors with equality checks
+Custom hooks (useNodes, useWorkflowManager) — type-safe selectors with equality checks
 
 TanStack Query (web/src/serverState/)   — server data (workflows, assets, jobs)
 ```
@@ -129,7 +129,7 @@ When writing or editing any style, check these rules. Violations in the file you
 - Frontend tools (in `lib/`) must be prefixed with `ui_` (e.g., `ui_add_node`).
 - Use `GlobalWebSocketManager` singleton — never create WebSocket instances directly. See [§13](../../docs/DEVELOPMENT_STANDARDS.md#13-websocket-protocol).
 - **TanStack Query**: hierarchical keys via a per-resource factory, explicit `staleTime`, optimistic updates for list mutations. See [§6](../../docs/DEVELOPMENT_STANDARDS.md#6-tanstack-query-v5).
-- **Accessibility**: WCAG 2.2 AA target. `eslint-plugin-jsx-a11y` rules must pass. Every interactive element has a keyboard path and a visible focus ring. See [§14](../../docs/DEVELOPMENT_STANDARDS.md#14-accessibility-a11y).
+- **Accessibility**: WCAG 2.2 AA target. No lint checks JSX accessibility (`eslint-plugin-jsx-a11y` is not installed), so review does. Every interactive element has a keyboard path and a visible focus ring. See [§14](../../docs/DEVELOPMENT_STANDARDS.md#14-accessibility-a11y).
 - **Performance budgets**: initial JS ≤ 250KB gzipped on the editor route; LCP ≤ 2.5s on Fast 3G. Lazy-load routes; code-split heavy deps. See [§15](../../docs/DEVELOPMENT_STANDARDS.md#15-performance).
 - **Error boundaries** wrap every route and every async data section. Suspense boundaries wrap every `lazy()` and every `useSuspenseQuery`.
 - **No `dangerouslySetInnerHTML`** without `DOMPurify.sanitize()`. See [§16](../../docs/DEVELOPMENT_STANDARDS.md#16-security).

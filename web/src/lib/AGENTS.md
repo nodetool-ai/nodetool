@@ -31,12 +31,11 @@ This directory contains integrations with external libraries (WebSocket, Supabas
 - Always subscribe to updates and return the unsubscribe function.
 - Clean up subscriptions in `useEffect` cleanup.
 - Validate all incoming messages before processing.
-- **Every run-submission path must set `concurrent: true` on the `run_job`
-  payload.** Without it the backend serializes the run behind any in-flight
-  same-workflow run. When you add a new way to launch a run (e.g.
-  `runInlineGraphJob` for Run-from-here / node context-menu), match the flag the
-  other paths use — an unset flag silently queues the run instead of running it
-  alongside the others.
+- **Canvas run actions set `concurrent: true` on the `run_job` payload** (Run,
+  run node, run selected, Run-from-here). Without it the backend queues the run
+  behind any in-flight run of the same workflow. When you add a new way to
+  launch a run, decide which of the two you want. A mini app operation sets the
+  flag only when its policy is `parallel`.
 
 ### Supabase
 
