@@ -35,9 +35,20 @@ export type AcpSpawner = (options: {
   signal?: AbortSignal;
 }) => Promise<AcpProcess>;
 
-/** What a tool call returned: text for the model and whether it failed. */
+/** A content block carried in an ACP `session/prompt` request. */
+export type AcpPromptBlock =
+  | { type: "text"; text: string }
+  | { type: "image"; mimeType: string; data: string };
+
+/** A content block returned to the CLI by an MCP tool call. */
+export type AcpToolContentBlock =
+  | { type: "text"; text: string }
+  | { type: "image"; mimeType: string; data: string };
+
+/** What a tool call returned: text (and optional rich MCP content) and error flag. */
 export interface AcpToolOutcome {
   text: string;
+  content?: readonly AcpToolContentBlock[];
   isError: boolean;
 }
 
@@ -55,7 +66,7 @@ export interface AcpTurnOptions {
   spawn: AcpSpawner;
   cwd: string | null;
   model: string;
-  prompt: string;
+  prompt: string | readonly AcpPromptBlock[];
   tools: readonly ProviderTool[];
   /**
    * How the CLI reaches the tools. `http` suits a CLI that accepts HTTP MCP
@@ -286,8 +297,12 @@ async function startBridge(
                 name,
                 given && typeof given === "object" ? (given as Record<string, unknown>) : {}
               );
+              const content =
+                outcome.content && outcome.content.length > 0
+                  ? outcome.content
+                  : [{ type: "text", text: outcome.text }];
               answer({
-                result: { isError: outcome.isError, content: [{ type: "text", text: outcome.text }] }
+                result: { isError: outcome.isError, content }
               });
             } else {
               answer({ error: { code: -32601, message: "Method not found" } });
@@ -314,9 +329,13 @@ async function startBridge(
               ? (body.arguments as Record<string, unknown>)
               : {};
           const outcome = await call(body.name, args);
+          const content =
+            outcome.content && outcome.content.length > 0
+              ? outcome.content
+              : [{ type: "text", text: outcome.text }];
           reply(200, {
             isError: outcome.isError,
-            content: [{ type: "text", text: outcome.text }]
+            content
           });
         } catch (err) {
           reply(500, err instanceof Error ? err.message : String(err));
@@ -596,9 +615,12 @@ export async function* runAcpTurn(options: AcpTurnOptions): AsyncGenerator<AcpEv
       if (options.model) {
         await acp.request("session/set_model", { sessionId, modelId: options.model });
       }
+      const promptBlocks: readonly AcpPromptBlock[] = isString(options.prompt)
+        ? [{ type: "text", text: options.prompt }]
+        : options.prompt;
       const result = await acp.request("session/prompt", {
         sessionId,
-        prompt: [{ type: "text", text: options.prompt }]
+        prompt: promptBlocks
       });
       const usage = record(result["usage"]);
       events.push({

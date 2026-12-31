@@ -37,6 +37,7 @@ import {
   assertTextOnly,
   buildFreshPrompt,
   extractSystemPrompt,
+  hasImageContent,
   scratchWorkspace,
   textOf
 } from "./acp-cli-provider.js";
@@ -255,6 +256,7 @@ export class AntigravityProvider extends AcpCliProvider {
   protected readonly cliLabel = "agy";
   protected readonly acpArgs = ACP_TOOL_TURN_ARGS;
   protected override readonly hostToolsOnlyPrompt = true;
+  protected override readonly acpSupportsImages = true;
   /** Spawns plain `agy acp`, which keeps the `image-generator` subagent. */
   private readonly spawnImageAcp: AcpSpawner;
   protected readonly scratchName = "nodetool-antigravity";
@@ -379,6 +381,12 @@ export class AntigravityProvider extends AcpCliProvider {
       args.tools?.length === 1 && args.toolChoice === args.tools[0].name
         ? args.tools[0]
         : undefined;
+    // `stream-json` accepts text prompts only; route image-bearing turns
+    // through `agy acp`, which advertises native `promptCapabilities.image`.
+    if (!resultTool && hasImageContent(args.messages)) {
+      yield* this.generateAcpLoop({ ...args, tools: [] });
+      return;
+    }
     const systemPrompt = extractSystemPrompt(args.messages);
     const systemHash = hashSystemPrompt(systemPrompt);
     const threadId = args.threadId ?? null;

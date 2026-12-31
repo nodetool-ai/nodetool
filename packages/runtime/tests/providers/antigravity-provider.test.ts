@@ -323,7 +323,73 @@ describe("AntigravityProvider", () => {
     ).rejects.toThrow(/Antigravity sign-in required.*Run `agy` once/);
   });
 
-  it("refuses image input instead of dropping it", async () => {
+  it("routes attached images to agy acp as image content blocks", async () => {
+    const { runCli, calls } = fakeRunner(() => ({ stdout: [] }));
+    const receivedPrompts: unknown[] = [];
+    const spawnAcp = async () => {
+      const out: string[] = [];
+      let wake: (() => void) | null = null;
+      let done = false;
+      const push = (obj: unknown) => {
+        out.push(JSON.stringify(obj));
+        wake?.();
+        wake = null;
+      };
+      return {
+        lines: (async function* () {
+          for (;;) {
+            const next = out.shift();
+            if (next !== undefined) yield next;
+            else if (done) return;
+            else await new Promise<void>((r) => (wake = r));
+          }
+        })(),
+        exit: new Promise<{ code: number | null; stderr: string }>(() => undefined),
+        kill: () => {
+          done = true;
+          wake?.();
+        },
+        write: (line: string) => {
+          const m = JSON.parse(line);
+          if (m.method === "initialize") push({ id: m.id, result: { protocolVersion: 1 } });
+          else if (m.method === "session/new") push({ id: m.id, result: { sessionId: "s-img" } });
+          else if (m.method === "session/set_model") push({ id: m.id, result: {} });
+          else if (m.method === "session/prompt") {
+            receivedPrompts.push(m.params?.prompt);
+            push({
+              method: "session/update",
+              params: { update: { sessionUpdate: "agent_message_chunk", content: { type: "text", text: "Red" } } }
+            });
+            push({ id: m.id, result: { stopReason: "end_turn" } });
+          }
+        }
+      };
+    };
+    const provider = new AntigravityProvider({}, { runCli, spawnAcp });
+
+    const reply = await provider.generateMessage({
+      messages: [
+        {
+          role: "user",
+          content: [
+            { type: "text", text: "What is this?" },
+            { type: "image_url", image: { uri: "data:image/png;base64,AA==" } }
+          ]
+        }
+      ],
+      model: "m-1"
+    });
+    expect(reply.content).toBe("Red");
+    expect(calls).toHaveLength(0);
+    expect(receivedPrompts).toEqual([
+      [
+        { type: "text", text: expect.stringContaining("What is this?") },
+        { type: "image", mimeType: "image/png", data: "AA==" }
+      ]
+    ]);
+  });
+
+  it("still refuses unsupported non-image media (audio)", async () => {
     const { runCli, calls } = fakeRunner(() => ({ stdout: [] }));
     const provider = new AntigravityProvider({}, { runCli });
 
@@ -333,8 +399,8 @@ describe("AntigravityProvider", () => {
           {
             role: "user",
             content: [
-              { type: "text", text: "What is this?" },
-              { type: "image_url", image: { uri: "data:image/png;base64,AA==" } }
+              { type: "text", text: "Transcribe this" },
+              { type: "audio", audio: { uri: "data:audio/wav;base64,AA==" } }
             ]
           }
         ],
