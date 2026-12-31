@@ -72,9 +72,12 @@ const audio = wav(source, rate);
 let activeAudio = audio;
 const mediaPath = path.join(work, 'source.wav');
 fs.writeFileSync(mediaPath, audio);
-globalThis.fetch = async url => {
-  if (url !== 'p1:source') { throw Error(`Unexpected fetch ${url}`); }
-  return new Response(activeAudio);
+const media = {
+  async readBytes(source) {
+    const url = typeof source === 'string' ? source : source.uri;
+    if (url !== 'p1:source') { throw Error(`Unexpected audio read ${url}`); }
+    return activeAudio.buffer.slice(activeAudio.byteOffset, activeAudio.byteOffset + activeAudio.byteLength);
+  }
 };
 const effect = (type, params) => ({ id: type, type, enabled: true, ...params });
 const defaults = {
@@ -154,7 +157,7 @@ for (const test of cases.filter(test => !process.env.P1_CASE || test.name.includ
   if (test.location === 'master') { doc.master.effects = test.effects; }
   test.configure?.(doc);
   if (test.clipDurationMs) { doc.clips[0].durationMs = test.clipDurationMs; }
-  const ref = await renderTimelineAudio({ ...doc, sampleRate: rate, resolveUrl: async () => 'p1:source' });
+  const ref = await renderTimelineAudio({ ...doc, sampleRate: rate, resolveUrl: async () => 'p1:source', media });
   if (test.name === 'video-own-audio') {
     if (ref !== null) { throw Error('Expected picture track to produce no web audio'); }
     const fixture = path.join(work, `${test.name}.json`);

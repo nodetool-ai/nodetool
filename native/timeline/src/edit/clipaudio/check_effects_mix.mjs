@@ -35,14 +35,19 @@ try {
   const { renderTimelineAudio } = await import(pathToFileURL(entry));
   const document = JSON.parse(fs.readFileSync(fixture, 'utf8'));
   const sources = new Map(document.clips.map(clip => [clip.id, clip.audioPath || clip.mediaPath]));
-  globalThis.fetch = async url => {
-    assert.ok(sources.has(url), `Unexpected audio fetch: ${url}`);
-    return new Response(fs.readFileSync(sources.get(url)));
+  const media = {
+    async readBytes(source) {
+      const url = typeof source === 'string' ? source : source.uri;
+      assert.ok(sources.has(url), `Unexpected audio read: ${url}`);
+      const bytes = fs.readFileSync(sources.get(url));
+      return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+    }
   };
   const reference = await renderTimelineAudio({
     ...document, sampleRate: 48000,
     clips: document.clips.map(clip => ({ ...clip, currentAssetId: clip.id })),
-    resolveUrl: async id => id
+    resolveUrl: async id => id,
+    media
   });
   assert.ok(reference, 'web must render audio');
   const output = path.join(work, 'native.f32');
