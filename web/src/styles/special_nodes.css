@@ -51,8 +51,8 @@
 /* Light scheme: a white note with a hairline edge reads cleaner on the
    pale canvas than a filled grey block. */
 .light .react-flow__node-nodetool\.workflows\.base_node\.Comment {
-  background-color: var(--palette-background-paper);
-  box-shadow: 0 0 0 1px var(--palette-divider), var(--shadow-sm);
+  background-color: var(--nt-color-surface);
+  box-shadow: 0 0 0 1px var(--nt-color-divider), var(--shadow-sm);
 }
 
 .react-flow__node-nodetool\.workflows\.base_node\.Comment.selected {
@@ -316,7 +316,7 @@
   max-height: none !important;
   object-fit: contain !important;
   border-radius: 0 !important;
-  background: var(--palette-c_scrim_strong);
+  background: var(--nt-color-scrim-strong);
 }
 
 /* Hide filename caption to maximize video area */

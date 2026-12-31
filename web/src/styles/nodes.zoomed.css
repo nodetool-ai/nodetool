@@ -37,7 +37,7 @@
   outline-color: color-mix(
     in srgb,
     var(--c_node_header_bg) 82%,
-    var(--palette-primary-main) 18%
+    var(--nt-color-primary) 18%
   ) !important;
 }
 
@@ -47,7 +47,7 @@
   outline-color: color-mix(
     in srgb,
     var(--c_node_header_bg_group) 82%,
-    var(--palette-primary-main) 18%
+    var(--nt-color-primary) 18%
   ) !important;
 }
 
@@ -139,7 +139,7 @@
 
 /* Selected node shadow */
 .react-flow.zoomed-out .react-flow__node.selected {
-  box-shadow: 0 0 0 4px var(--node-primary-color, var(--palette-text-primary)),
+  box-shadow: 0 0 0 4px var(--node-primary-color, var(--nt-color-text)),
     0 2px 8px rgba(0, 0, 0, 0.4) !important;
 }
 }

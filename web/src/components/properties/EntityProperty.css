@@ -5,11 +5,6 @@
     border-color: var(--nt-color-divider);
   }
 
-  .nt-entity-property-chip .MuiChip-icon {
-    margin-left: var(--nt-space-sm);
-    margin-right: calc(-1 * var(--nt-space-micro));
-  }
-
   .nt-entity-property-dot {
     width: var(--nt-space-sm);
     height: var(--nt-space-sm);

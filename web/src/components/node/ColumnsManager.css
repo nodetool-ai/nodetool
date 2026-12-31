@@ -70,11 +70,6 @@
     height: 1.75em;
   }
 
-  .nt-columns-manager .textfield .MuiInputBase-root {
-    border-radius: var(--nt-radius-sm);
-    height: 1.75em;
-  }
-
   .nt-columns-manager .textfield input {
     margin: var(--nt-space-none);
     padding: var(--nt-space-xs) var(--nt-space-md);
@@ -89,20 +84,8 @@
     border-radius: var(--nt-radius-sm);
   }
 
-  .nt-columns-manager .select .MuiSelect-select {
-    border-radius: var(--nt-radius-lg);
-    height: 1.75em;
-    margin: var(--nt-space-none);
-    padding: var(--nt-space-xs) var(--nt-space-md);
-    font-size: var(--nt-font-size-caption);
-  }
-
   .nt-columns-manager .select svg {
     right: 0;
-  }
-
-  .nt-columns-manager .select .MuiOutlinedInput-notchedOutline {
-    border: 0;
   }
 
   .nt-columns-manager .delete {

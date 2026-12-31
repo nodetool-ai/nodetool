@@ -333,12 +333,6 @@
     min-height: 80px;
   }
 
-  .asset-item .MuiButtonGroup-root {
-    position: absolute;
-    top: 0;
-    right: 0;
-  }
-
   .asset-item .asset-item-actions button {
     z-index: var(--nt-z-dropdown);
     border: 0;

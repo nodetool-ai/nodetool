@@ -37,7 +37,7 @@
 }
 
 .keyboard-view {
-  /* background-color: var(--palette-background-default); */
+  /* background-color: var(--nt-color-bg); */
   background-color: transparent;
   padding: .5em;
   border-radius: var(--rounded-lg);
@@ -77,7 +77,7 @@
 }
 
 .hg-theme-default .hg-button.has-shortcut {
-  background-color: var(--palette-primary-main);
+  background-color: var(--nt-color-primary);
   color: var(--palette-grey-900);
   pointer-events: all;
   opacity: 1;
@@ -88,9 +88,9 @@
 }
 .hg-theme-default .hg-button.hg-activeButton.has-shortcut {
   color: var(--palette-grey-1000);
-  background: var(--palette-primary-main);
-  /* color: var(--palette-text-primary); */
-  border: 2px solid var(--palette-primary-main);
+  background: var(--nt-color-primary);
+  /* color: var(--nt-color-text); */
+  border: 2px solid var(--nt-color-primary);
   box-shadow: 0 0 3px var(--palette-grey-900);
 }
 .hg-theme-default .hg-button.has-shortcut:hover {

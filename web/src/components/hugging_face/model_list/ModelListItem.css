@@ -246,11 +246,6 @@
     background: color-mix(in srgb, var(--nt-color-primary) 20%, transparent);
   }
 
-  .nt-model-list-item-works-with-chip .MuiChip-icon {
-    color: inherit;
-    margin-left: var(--nt-space-xs);
-  }
-
   @media (prefers-reduced-motion: reduce) {
     .nt-model-list-item.model-list-item,
     .nt-model-list-item .model-name-link,

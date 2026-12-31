@@ -190,19 +190,6 @@
     width: 100%;
   }
 
-  .levels-body .channel-toggle .MuiToggleButton-root,
-  .levels-body .hist-toggle .MuiToggleButton-root,
-  .mask-body .tab-toggle .MuiToggleButton-root,
-  .masks-extractor-body .tab-toggle .MuiToggleButton-root,
-  .simple-filter-body .tab-toggle .MuiToggleButton-root {
-    flex: 1 1 auto;
-    padding: var(--nt-space-micro);
-    font-size: var(--nt-font-size-caption);
-    font-family: var(--nt-font-mono);
-    text-transform: none;
-    min-width: 0;
-  }
-
   .levels-body .slider-row {
     padding-left: var(--nt-space-micro);
     padding-right: var(--nt-space-micro);
@@ -252,12 +239,6 @@
     letter-spacing: 0.08em;
     color: var(--nt-color-text-secondary);
     white-space: nowrap;
-  }
-
-  .offset-body .wrap-row .MuiToggleButton-root {
-    font-size: var(--nt-font-size-caption);
-    padding: var(--nt-space-micro) var(--nt-space-md);
-    text-transform: none;
   }
 
   /* SimpleFilterBody */

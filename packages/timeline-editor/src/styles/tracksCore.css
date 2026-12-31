@@ -671,12 +671,6 @@
     flex: 1 1 auto;
   }
 
-  .nt-timeline-track-preset-select .MuiInputBase-root,
-  .nt-timeline-track-instrument-select .MuiInputBase-root {
-    height: var(--nt-control-height-xs);
-    min-height: var(--nt-control-height-xs);
-  }
-
   /* TrackLane */
   .nt-timeline-track-lane {
     position: relative;

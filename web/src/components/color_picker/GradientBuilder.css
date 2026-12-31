@@ -19,12 +19,6 @@
     min-width: auto;
     padding-inline: var(--nt-space-xs);
   }
-
-  .nt-gradient-type-toggle .MuiToggleButton-root {
-    font-size: var(--nt-font-size-caption);
-    padding: var(--nt-space-xs) var(--nt-space-lg);
-    text-transform: none;
-  }
 }
 
 @layer nt.editors {

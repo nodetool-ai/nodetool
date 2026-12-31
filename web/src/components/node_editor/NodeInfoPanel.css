@@ -166,10 +166,6 @@
     margin-top: var(--nt-space-lg);
   }
 
-  .node-info-panel .action-button .MuiButton-startIcon {
-    margin-right: var(--nt-space-xs);
-  }
-
   @media (prefers-reduced-motion: reduce) {
     .node-info-panel {
       animation: none;

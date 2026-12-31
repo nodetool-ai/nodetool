@@ -142,14 +142,12 @@
     height: auto;
   }
 
-  .nt-panel-left-scope-toggle:not(.is-mobile) .MuiToggleButton-root,
   .nt-panel-left-scope-toggle:not(.is-mobile) button {
     padding-inline: var(--nt-space-xs);
     font-size: var(--nt-font-size-caption);
     white-space: nowrap;
   }
 
-  .nt-panel-left-scope-toggle .MuiToggleButton-root.Mui-selected,
   .nt-panel-left-scope-toggle button[aria-pressed="true"] {
     background-color: color-mix(in srgb, var(--nt-color-primary) 22%, transparent);
     color: var(--nt-color-text);

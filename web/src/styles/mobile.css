@@ -63,10 +63,8 @@
 
   /* Make property inputs full-width inside nodes on mobile */
   .mobile .node-property input[type="text"],
-  .mobile .node-property input[type="number"],
-  .mobile .node-property textarea,
-  .mobile .node-property .MuiInputBase-root,
-  .mobile .node-property .MuiSelect-select {
+.mobile .node-property input[type="number"],
+.mobile .node-property textarea {
     width: 100% !important;
     max-width: 100% !important;
     box-sizing: border-box !important;
@@ -116,44 +114,21 @@
   }
 
   /* Hide provider chip and file explorer button on mobile */
-  .mobile
-    .models-manager-dialog
-    .model-list-item
-    .model-details
-    .MuiChip-root:not(.pipeline-tag) {
-    display: none !important;
-  }
   .mobile .models-manager-dialog .model-list-item .show-in-explorer-button {
     display: none !important;
   }
   /* Settings Dialog Mobile - fullscreen, edge-to-edge, no sidebar */
-  .mobile .settings-dialog .MuiPaper-root {
-    margin: 0 !important;
-    width: 100vw !important;
-    max-width: 100vw !important;
-    height: 100dvh !important;
-    max-height: 100dvh !important;
-    border-radius: 0 !important;
-  }
 
   .mobile .settings-dialog .top {
     padding: 0.6em 0.75em !important;
     position: sticky !important;
     top: 0 !important;
     z-index: 10 !important;
-    background-color: var(--palette-background-paper) !important;
+    background-color: var(--nt-color-surface) !important;
   }
 
   .mobile .settings-dialog .settings-tabs {
     margin-bottom: 0.5em !important;
-  }
-
-  .mobile .settings-dialog .settings-tabs .MuiTab-root {
-    min-width: auto !important;
-    min-height: 44px !important;
-    padding: var(--spacing-sm) var(--spacing-lg) !important;
-    font-size: var(--fontSizeNormal) !important;
-    flex: 1 !important;
   }
 
   .mobile .settings-dialog .sticky-header {
@@ -170,14 +145,6 @@
   }
 
   /* Stack settings item label and control instead of side-by-side */
-  .mobile .settings-dialog .settings-item .MuiInputBase-root {
-    max-width: 100% !important;
-    width: 100% !important;
-  }
-
-  .mobile .settings-dialog .settings-item .MuiFormControl-root .MuiInputBase-root {
-    max-width: 100% !important;
-  }
 
   /* The model menu handles its own narrow-screen layout in
      ModelMenuDialogBase (full-screen paper, horizontal provider strip), so it
@@ -330,8 +297,7 @@
   }
 
   /* Bottom trace panel is desktop-only; would overlap mobile bottom sheets. */
-  .mobile .panel-bottom-drawer,
-  .mobile .panel-bottom-drawer .MuiDrawer-paper {
+  .mobile .panel-bottom-drawer {
     display: none !important;
   }
 
@@ -379,11 +345,6 @@
   }
 
   .mobile .floating-node-menu .search-toolbar .search-input {
-    width: 100% !important;
-    max-width: none !important;
-  }
-
-  .mobile .floating-node-menu .search-toolbar .MuiTextField-root {
     width: 100% !important;
     max-width: none !important;
   }
@@ -532,9 +493,7 @@
   }
 
   /* Ensure mobile-optimized touch targets */
-  .mobile button,
-  .mobile .MuiIconButton-root,
-  .mobile .MuiButton-root {
+  .mobile button {
     min-height: 44px !important;
     min-width: 44px !important;
   }
@@ -546,10 +505,6 @@
      document bar keeps its 32px group (below). */
   .mobile .toggle-group-segmented {
     height: 44px !important;
-  }
-
-  .mobile .toggle-group-segmented .MuiToggleButtonGroup-grouped {
-    min-height: 0 !important;
   }
 
   /* Clip fade handles draw a small dot and extend their touch area separately.
@@ -572,19 +527,9 @@
      of their box and grew the buttons past the row until they overlapped.
      32px keeps every control tappable (above the 24x24 minimum) and lets the
      bar wrap onto a second row instead of overlapping. */
-  .mobile .document-bar button,
-  .mobile .document-bar .MuiIconButton-root,
-  .mobile .document-bar .MuiButton-root {
+  .mobile .document-bar button {
     min-height: 32px !important;
     min-width: 32px !important;
-  }
-
-  .mobile .document-bar .MuiToggleButtonGroup-root {
-    height: 32px !important;
-  }
-
-  .mobile .document-bar .MuiToggleButtonGroup-grouped {
-    min-height: 0 !important;
   }
 
   /* Output/preview action buttons (download, add to assets, copy) overlay the
@@ -592,9 +537,7 @@
      44px rule above turned them into full-width icons. Give them a tappable
      32px box with a fixed icon instead. */
   .mobile .actions .action-button,
-  .mobile .actions .copy-button,
-  .mobile .video-preview-actions .MuiIconButton-root,
-  .mobile .dataframe-action-buttons .MuiIconButton-root {
+.mobile .actions .copy-button {
     width: 32px !important;
     height: 32px !important;
     min-width: 32px !important;
@@ -603,9 +546,7 @@
   }
 
   .mobile .actions .action-button svg,
-  .mobile .actions .copy-button svg,
-  .mobile .video-preview-actions .MuiIconButton-root svg,
-  .mobile .dataframe-action-buttons .MuiIconButton-root svg {
+.mobile .actions .copy-button svg {
     width: 18px !important;
     height: 18px !important;
     font-size: 18px !important;
@@ -732,7 +673,6 @@
 
 /* Honour iOS safe-area bottom (home indicator) on bottom-anchored elements. */
 @media (max-width: 599.95px) {
-  .mobile .panel-bottom-drawer .MuiDrawer-paper,
   .mobile .panel-bottom {
     padding-bottom: env(safe-area-inset-bottom, 0px) !important;
   }
@@ -764,10 +704,6 @@
   .mobile .tabs-container,
   .mobile [data-mobile-scroll-x] {
     -webkit-overflow-scrolling: touch !important;
-  }
-
-  .mobile .MuiDialog-root .MuiDialogActions-root {
-    padding-bottom: calc(var(--spacing-md) + env(safe-area-inset-bottom, 0px)) !important;
   }
 }
 }

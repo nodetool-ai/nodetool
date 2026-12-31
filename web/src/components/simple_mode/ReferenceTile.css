@@ -23,10 +23,6 @@
     padding-inline: var(--nt-space-xs);
   }
 
-  .nt-web-reference-tile-actions .MuiIconButton-root {
-    color: var(--nt-color-text);
-  }
-
   @media (hover: none) {
     .nt-web-reference-tile-1e662f-sx-1 .media-thumbnail-actions {
       opacity: 1;
@@ -39,13 +35,6 @@
     .nt-web-reference-tile-actions {
       background-color: transparent;
       padding-inline: 0;
-    }
-
-    .nt-web-reference-tile-actions .MuiIconButton-root {
-      padding: var(--nt-space-sm);
-      background-clip: content-box;
-      background-color: color-mix(in srgb, var(--nt-color-bg) 80%, transparent);
-      border-radius: var(--nt-radius-circle);
     }
   }
 

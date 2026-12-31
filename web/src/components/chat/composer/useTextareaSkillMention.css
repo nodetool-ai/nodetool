@@ -38,14 +38,12 @@
     }
   }
 
-  .skill-mention-option:hover,
-  .skill-mention-option.Mui-focusVisible {
+  .skill-mention-option:hover {
     background-color: var(--nt-color-action-hover);
   }
 
   .skill-mention-option.Mui-selected,
-  .skill-mention-option.Mui-selected:hover,
-  .skill-mention-option.Mui-selected.Mui-focusVisible {
+.skill-mention-option.Mui-selected:hover {
     background-color: var(--nt-color-action-selected);
   }
 

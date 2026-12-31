@@ -100,10 +100,6 @@
     min-width: calc(2 * var(--nt-space-xxxl) + var(--nt-space-md));
   }
 
-  .nt-timeline-grid-select .MuiInputBase-root {
-    height: var(--nt-control-height-sm);
-  }
-
   .nt-timeline-tooltip-desc {
     font-family: var(--nt-font-sans);
     font-size: var(--nt-font-size-caption);

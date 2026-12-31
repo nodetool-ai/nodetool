@@ -74,20 +74,6 @@
     max-width: 100%;
   }
 
-  .chat-welcome .suggestions .MuiChip-root {
-    height: auto;
-    min-height: var(--nt-space-xxxl);
-    max-width: 100%;
-  }
-
-  .chat-welcome .suggestions .MuiChip-label {
-    white-space: normal;
-    overflow: visible;
-    text-overflow: clip;
-    padding-top: var(--nt-space-xs);
-    padding-bottom: var(--nt-space-xs);
-  }
-
   .nt-web-welcome-placeholder-c806a8-sx-1 {
     text-align: center;
   }

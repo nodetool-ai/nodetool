@@ -41,7 +41,6 @@
   }
 
   @media (pointer: coarse) {
-    .nt-web-asset-actions-menu-11899c-sx-5 .MuiChip-root,
     .nt-web-asset-actions-menu-11899c-sx-5 .nt-chip {
       height: var(--nt-control-height-md);
     }

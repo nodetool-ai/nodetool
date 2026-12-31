@@ -38,14 +38,6 @@
     align-self: center;
   }
 
-  .synth-module-body .mode-toggle .MuiToggleButton-root {
-    padding: var(--nt-space-micro) var(--nt-space-sm);
-    font-size: var(--nt-font-size-caption);
-    font-family: var(--nt-font-mono);
-    line-height: 1.4;
-    min-width: 0;
-  }
-
   .synth-module-body .knob-grid {
     flex: 1 1 auto;
     display: flex;

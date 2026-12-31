@@ -43,11 +43,6 @@
     z-index: 10003;
   }
 
-  .asset-viewer-dialog .MuiModal-root {
-    z-index: 10003;
-  }
-
-  .asset-viewer-dialog .MuiPaper-root,
   .asset-viewer-dialog .nt-dialog__popup {
     overflow: hidden;
     /* dvh: a phone browser's 100vh reaches under its toolbar, which hid
@@ -66,9 +61,8 @@
      default padding would push the viewer down (gap on top) and inset the
      overlay controls. Make it a bare full-bleed, positioned container so the
      media fills the screen and the toolbar/close button anchor to the edges. */
-  .asset-viewer-dialog .MuiDialogContent-root,
   .asset-viewer-dialog .dialog-content,
-  .asset-viewer-dialog .nt-dialog__content {
+.asset-viewer-dialog .nt-dialog__content {
     padding: 0;
     margin: 0;
     width: 100%;
@@ -137,7 +131,6 @@
     color: var(--nt-color-primary);
   }
 
-  .asset-viewer-dialog .prev-next-button.Mui-disabled,
   .asset-viewer-dialog .prev-next-button:disabled {
     color: var(--nt-color-action-disabled);
     background-color: var(--nt-color-action-disabled-bg);

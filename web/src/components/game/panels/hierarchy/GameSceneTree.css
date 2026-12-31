@@ -69,7 +69,7 @@
     flex-shrink: 0;
   }
 
-  .nt-game-scene-tree-search .MuiInputBase-input {
+  .nt-game-scene-tree-search input {
     font-family: var(--nt-font-sans);
     font-size: var(--nt-font-size-label);
     font-weight: var(--nt-font-weight-normal);

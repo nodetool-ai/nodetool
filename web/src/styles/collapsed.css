@@ -235,11 +235,9 @@
   font-size: var(--fontSizeSmall);
 }
 
-.node-body.collapsed .MuiInput-root,
 .node-body.collapsed .node-property textarea,
 .node-body.collapsed .node-property code,
 .node-body.collapsed .edge-property .value,
-.node-body.collapsed .MuiSwitch-switchBase,
 .node-body.collapsed .mui-select,
 .node-body.collapsed .audio-controls,
 .node-body.collapsed .video-controls,
@@ -250,19 +248,13 @@
 .node-body.collapsed .audio-controls-container,
 .node-body.collapsed .node-property select,
 .node-body.collapsed .string-property input,
-.node-body.collapsed .string-property .expand-button,
-.node-body.collapsed .MuiSwitch-root {
+.node-body.collapsed .string-property .expand-button {
   visibility: hidden;
   display: none;
 }
 
 .node-body.collapsed .edit-value {
   top: -1px;
-}
-
-.node-body.collapsed .edit-value .MuiInput-root {
-  visibility: visible;
-  display: block;
 }
 
 /*

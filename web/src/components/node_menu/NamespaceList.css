@@ -216,13 +216,6 @@
     background-color: transparent;
   }
 
-  .nt-namespace-list-root .node .node-button .MuiTypography-root {
-    font-size: var(--nt-font-size-body);
-    font-weight: 500;
-    line-height: 1.2;
-    color: var(--nt-color-text);
-  }
-
   .nt-namespace-list-root .node .icon-bg {
     background-color: transparent;
   }
@@ -292,19 +285,6 @@
     border-left: 1px solid var(--nt-color-divider);
     padding-left: var(--nt-space-md);
     overflow: hidden;
-  }
-
-  .nt-namespace-list-root .node-packs-info .MuiButton-root {
-    text-transform: none;
-    border-radius: var(--nt-radius-lg);
-    padding: var(--nt-space-sm) var(--nt-space-lg);
-    border-color: var(--nt-color-divider);
-    color: var(--nt-color-text-secondary);
-  }
-
-  .nt-namespace-list-root .node-packs-info .MuiButton-root:hover {
-    background-color: var(--nt-color-action-hover);
-    border-color: var(--nt-color-text-secondary);
   }
 
   .nt-namespace-list-root .quick-action-tiles-container {

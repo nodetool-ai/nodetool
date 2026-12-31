@@ -74,7 +74,6 @@
     color: var(--nt-color-primary-contrast);
   }
 
-  .text-list-property .remove-button .MuiSvgIcon-root,
   .text-list-property .remove-button .nt-icon {
     --nt-icon-size: var(--nt-icon-size-sm);
   }

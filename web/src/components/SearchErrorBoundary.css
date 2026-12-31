@@ -27,7 +27,7 @@
   }
 
   .search-error-boundary .retry-button {
-    background-color: var(--palette-c_hl1, var(--nt-color-primary));
+    background-color: var(--nt-color-primary, var(--nt-color-primary));
     color: var(--palette-grey-1000, var(--nt-color-primary-contrast));
     text-transform: none;
     font-size: var(--nt-font-size-caption);

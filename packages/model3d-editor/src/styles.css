@@ -458,9 +458,5 @@
       clip: rect(0 0 0 0);
       white-space: nowrap;
     }
-
-    .nt-model3d-editor .viewport-hud .MuiButton-root:has(.viewport-hud-label) .MuiButton-startIcon {
-      margin: 0;
-    }
   }
 }

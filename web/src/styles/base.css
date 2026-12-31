@@ -22,13 +22,6 @@
   }
 }
 
-@layer nt.overrides {
-  #root .MuiGrid2-root.MuiGrid2-container {
-    width: 100%;
-    margin: 0;
-  }
-}
-
 @layer app {
 /* Main container */
 #root {
@@ -148,10 +141,10 @@ span.tooltip-small {
 /* Status message animations */
 @keyframes status-color-cycle {
   0% {
-    color: var(--palette-error-main);
+    color: var(--nt-color-error);
   }
   20% {
-    color: var(--palette-warning-main);
+    color: var(--nt-color-warning);
   }
   40% {
     color: var(--palette-success-light);
@@ -163,7 +156,7 @@ span.tooltip-small {
     color: var(--palette-primary-light);
   }
   100% {
-    color: var(--palette-secondary-main);
+    color: var(--nt-color-secondary);
   }
 }
 

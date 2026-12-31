@@ -16,13 +16,6 @@
     flex: 1;
     min-width: 0;
   }
-
-  .nt-web-game-hierarchy3-d-3a94cb-sx-4 .MuiInputBase-input {
-    font-family: var(--nt-font-sans);
-    font-size: var(--nt-font-size-label);
-    font-weight: var(--nt-font-weight-normal);
-    line-height: 1.4;
-  }
   .nt-web-game-hierarchy3-d-3a94cb-sx-4 .search-icon, .nt-web-game-hierarchy3-d-3a94cb-sx-4 .clear-button svg {
     --nt-icon-size: var(--nt-font-size-body);
   }

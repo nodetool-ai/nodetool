@@ -15,10 +15,6 @@
     background-color: var(--nt-color-action-hover);
   }
 
-  .nt-web-review-step-192ef5-sx-1:hover .MuiOutlinedInput-notchedOutline {
-    border-color: var(--nt-color-divider);
-  }
-
   .nt-web-review-step-192ef5-sx-1 .review-line-actions {
     opacity: 0;
     transition: opacity var(--nt-motion-medium) ease;
@@ -46,46 +42,6 @@
       grid-column: 2 / 3;
       grid-row: 1;
     }
-  }
-
-  .nt-script-review-quiet .MuiOutlinedInput-root.MuiInputBase-root {
-    background-color: transparent;
-  }
-
-  .nt-script-review-quiet
-    .MuiOutlinedInput-root.MuiInputBase-root
-    .MuiOutlinedInput-notchedOutline {
-    border-color: transparent;
-    transition: border-color var(--nt-motion-fast) ease;
-  }
-
-  .nt-script-review-quiet
-    .MuiOutlinedInput-root.MuiInputBase-root:hover
-    .MuiOutlinedInput-notchedOutline {
-    border-color: var(--nt-color-divider);
-  }
-
-  .nt-script-review-quiet
-    .MuiOutlinedInput-root.MuiInputBase-root.Mui-focused
-    .MuiOutlinedInput-notchedOutline {
-    border-color: var(--nt-color-primary);
-  }
-
-  .nt-script-review-direction .MuiOutlinedInput-input {
-    font-size: var(--nt-font-size-label);
-    font-weight: var(--nt-font-weight-medium);
-    font-family: var(--nt-font-sans);
-    line-height: 1.35;
-    font-style: italic;
-    color: var(--nt-color-text-secondary);
-  }
-
-  .nt-script-review-line .MuiOutlinedInput-input {
-    font-size: var(--nt-font-size-body);
-    font-weight: var(--nt-font-weight-normal);
-    font-family: var(--nt-font-sans);
-    line-height: 1.45;
-    color: var(--nt-color-text);
   }
 
   .nt-web-review-step-192ef5-sx-2 {
@@ -131,10 +87,7 @@
 
   @media (prefers-reduced-motion: reduce) {
     .nt-web-review-step-192ef5-sx-1,
-    .nt-web-review-step-192ef5-sx-1 .review-line-actions,
-    .nt-script-review-quiet
-      .MuiOutlinedInput-root.MuiInputBase-root
-      .MuiOutlinedInput-notchedOutline {
+.nt-web-review-step-192ef5-sx-1 .review-line-actions {
       transition: none;
     }
   }

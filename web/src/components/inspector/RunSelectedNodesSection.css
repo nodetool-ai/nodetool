@@ -29,13 +29,11 @@
     background-color: var(--nt-color-overlay-subtle);
   }
 
-  .run-selected-section .stepper-control button,
-  .run-selected-section .stepper-control .MuiButtonBase-root {
+  .run-selected-section .stepper-control button {
     border-radius: var(--nt-radius-sm);
   }
 
-  .run-selected-section .stepper-control button:hover,
-  .run-selected-section .stepper-control .MuiButtonBase-root:hover {
+  .run-selected-section .stepper-control button:hover {
     background-color: var(--nt-color-overlay);
   }
 
@@ -67,8 +65,7 @@
     background-color: color-mix(in srgb, var(--nt-color-primary) 85%, var(--nt-color-bg));
   }
 
-  .run-selected-section .run-button:disabled,
-  .run-selected-section .run-button.Mui-disabled {
+  .run-selected-section .run-button:disabled {
     background-color: var(--nt-color-action-disabled-bg);
     color: var(--nt-color-action-disabled);
   }

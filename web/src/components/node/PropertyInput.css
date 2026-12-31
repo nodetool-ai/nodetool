@@ -139,8 +139,7 @@
     color: var(--nt-color-text-disabled);
   }
 
-  .inspector-reset-button:disabled,
-  .inspector-reset-button.Mui-disabled {
+  .inspector-reset-button:disabled {
     opacity: 0.5;
     color: var(--nt-color-text-disabled);
   }

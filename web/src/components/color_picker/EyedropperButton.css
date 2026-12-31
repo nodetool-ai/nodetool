@@ -10,7 +10,6 @@
     border-color: var(--nt-color-primary);
   }
 
-  .nt-eyedropper-button.Mui-disabled,
   .nt-eyedropper-button:disabled {
     opacity: 0.5;
   }

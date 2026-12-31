@@ -80,7 +80,6 @@
     color: var(--nt-color-primary-contrast);
   }
 
-  .audio-list-property .remove-button .MuiSvgIcon-root,
   .audio-list-property .remove-button .nt-icon {
     --nt-icon-size: var(--nt-icon-size-sm);
   }

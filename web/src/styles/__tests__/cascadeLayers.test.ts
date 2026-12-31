@@ -136,7 +136,12 @@ describe("Wave 0.5B CSS cascade layer wiring and token sync (B3 / OPUS-2 / OPUS-
     const baseCss = readFileSync(join(stylesDir, "base.css"), "utf8");
     expect(baseCss).toContain("@layer reset {");
     expect(baseCss).toContain("@layer app {");
-    expect(baseCss).toContain("@layer nt.overrides {");
+
+    const puckThemeCss = readFileSync(
+      join(stylesDir, "../components/appbuilder/puck/puckTheme.css"),
+      "utf8",
+    );
+    expect(puckThemeCss).toContain("@layer nt.overrides {");
 
     const nodesBaseCss = readFileSync(join(stylesDir, "nodes.base.css"), "utf8");
     expect(nodesBaseCss).toMatch(/^@layer app \{/);

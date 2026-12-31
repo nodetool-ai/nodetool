@@ -7,15 +7,12 @@
     transform: translate(0, 0);
   }
 
-  .nt-folder-property-dialog .nt-dialog__popup,
-  .nt-folder-property-dialog .MuiPaper-root {
+  .nt-folder-property-dialog .nt-dialog__popup {
     min-width: min(320px, calc(100vw - var(--nt-space-xxxl)));
   }
 
   .nt-folder-property-dialog .nt-dialog__popup:focus,
-  .nt-folder-property-dialog .nt-dialog__popup:focus-visible,
-  .nt-folder-property-dialog .MuiPaper-root:focus,
-  .nt-folder-property-dialog .MuiPaper-root:focus-visible {
+.nt-folder-property-dialog .nt-dialog__popup:focus-visible {
     outline: none;
   }
 
@@ -62,15 +59,8 @@
     transition: border-color var(--nt-motion-normal) ease;
   }
 
-  .nt-folder-property-dialog .input-field:hover fieldset,
-  .nt-folder-property-dialog .input-field .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline {
+  .nt-folder-property-dialog .input-field:hover fieldset {
     border-color: var(--nt-color-text-secondary);
-  }
-
-  .nt-folder-property-dialog .input-field .Mui-focused fieldset,
-  .nt-folder-property-dialog .input-field .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline {
-    border-color: var(--nt-color-primary);
-    border-width: 2px;
   }
 
   @media (prefers-reduced-motion: reduce) {

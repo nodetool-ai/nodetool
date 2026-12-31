@@ -1,26 +1,26 @@
 .fs-editor {
-  --fs-accent: var(--palette-info-main);
-  --fs-secondary: var(--palette-warning-main);
-  color: var(--palette-text-primary);
+  --fs-accent: var(--nt-color-info);
+  --fs-secondary: var(--nt-color-warning);
+  color: var(--nt-color-text);
   font-family: var(--fontFamily1);
   font-size: var(--fontSizeSmaller);
   container-type: inline-size;
   min-width: 0;
 }
 .fs-bass {
-  --fs-accent: var(--palette-success-main);
+  --fs-accent: var(--nt-color-success);
 }
 .fs-drum {
-  --fs-accent: var(--palette-warning-main);
+  --fs-accent: var(--nt-color-warning);
 }
 .fs-editor [data-accent="b"] {
   --fs-accent: var(--fs-secondary);
 }
 .fs-editor [data-accent="f"] {
-  --fs-accent: var(--palette-secondary-main);
+  --fs-accent: var(--nt-color-secondary);
 }
 .fs-editor [data-accent="n"] {
-  --fs-accent: var(--palette-text-primary);
+  --fs-accent: var(--nt-color-text);
 }
 .fs-editor * {
   box-sizing: border-box;
@@ -68,13 +68,13 @@
   font-weight: 400;
 }
 .fs-st-label {
-  color: var(--palette-text-secondary);
+  color: var(--nt-color-text-secondary);
 }
 .fs-st-value {
   min-width: 44px;
   text-align: center;
   font-family: var(--fontFamily2);
-  color: var(--palette-text-primary);
+  color: var(--nt-color-text);
 }
 .fs-stepper button {
   width: 24px;
@@ -83,17 +83,17 @@
   border: 1px solid transparent;
   border-radius: var(--rounded-sm);
   background: transparent;
-  color: var(--palette-text-primary);
+  color: var(--nt-color-text);
   cursor: pointer;
 }
 .fs-power {
   width: 24px;
   height: 24px;
   padding: var(--spacing-xs);
-  border: 1px solid var(--palette-text-secondary);
+  border: 1px solid var(--nt-color-text-secondary);
   border-radius: var(--rounded-circle);
-  background: var(--palette-background-default);
-  color: var(--palette-text-secondary);
+  background: var(--nt-color-bg);
+  color: var(--nt-color-text-secondary);
   cursor: pointer;
 }
 .fs-power::after {
@@ -117,7 +117,7 @@
   gap: var(--spacing-micro);
   width: 48px;
   flex: 0 0 48px;
-  color: var(--palette-text-primary);
+  color: var(--nt-color-text);
   user-select: none;
 }
 .fs-knob-face {
@@ -142,8 +142,8 @@
   touch-action: none;
 }
 .fs-k-body {
-  fill: var(--palette-background-default);
-  stroke: var(--palette-text-secondary);
+  fill: var(--nt-color-bg);
+  stroke: var(--nt-color-text-secondary);
   stroke-width: 1;
 }
 .fs-k-track,
@@ -155,22 +155,22 @@
 /* Same rail and fill colours as ui_primitives Slider: action.selected rail,
    primary fill. A coloured accent (oscillator, filter) still tints the arc. */
 .fs-k-track {
-  stroke: var(--palette-action-selected);
+  stroke: var(--nt-color-action-selected);
 }
 .fs-k-arc {
   stroke: var(--fs-accent);
 }
 .fs-knob[data-accent="n"] .fs-k-arc {
-  stroke: var(--palette-primary-main);
+  stroke: var(--nt-color-primary);
 }
 .fs-k-ptr {
-  stroke: var(--palette-text-primary);
+  stroke: var(--nt-color-text);
   stroke-width: 3;
   stroke-linecap: round;
 }
 .fs-k-label {
   font-size: var(--fontSizeSmaller);
-  color: var(--palette-text-secondary);
+  color: var(--nt-color-text-secondary);
 }
 .fs-k-value {
   font-family: var(--fontFamily2);
@@ -179,16 +179,16 @@
   white-space: nowrap;
 }
 .fs-knob:hover .fs-k-body {
-  fill: var(--palette-action-hover);
+  fill: var(--nt-color-action-hover);
 }
 .fs-knob:has(input:focus-visible) .fs-knob-face,
 .fs-editor button:focus-visible {
-  outline: 2px solid var(--palette-primary-main);
+  outline: 2px solid var(--nt-color-primary);
   outline-offset: 2px;
   border-radius: var(--rounded-sm);
 }
 .fs-editor button:hover {
-  background-color: var(--palette-action-hover);
+  background-color: var(--nt-color-action-hover);
 }
 .fs-keys-panel {
   margin-top: var(--spacing-md);
@@ -207,7 +207,7 @@
   flex: 1;
   min-width: 0;
   padding: 0;
-  border: 1px solid var(--palette-text-secondary);
+  border: 1px solid var(--nt-color-text-secondary);
   border-radius: 0 0 var(--rounded-sm) var(--rounded-sm);
   background: var(--palette-common-white);
   color: var(--palette-common-black);
@@ -225,7 +225,7 @@
   height: 58%;
   padding: 0;
   transform: translateX(-50%);
-  border: 1px solid var(--palette-text-secondary);
+  border: 1px solid var(--nt-color-text-secondary);
   border-radius: 0 0 var(--rounded-sm) var(--rounded-sm);
   background: var(--palette-common-black);
   cursor: pointer;
@@ -255,15 +255,15 @@
   padding: var(--spacing-sm);
   border: 1px solid transparent;
   border-radius: var(--rounded-sm);
-  background: var(--palette-action-hover);
-  color: var(--palette-text-primary);
+  background: var(--nt-color-action-hover);
+  color: var(--nt-color-text);
   text-align: left;
   font: inherit;
   cursor: pointer;
 }
 .fs-pad-grid button.selected {
   border: 1px solid var(--fs-accent);
-  background: var(--palette-action-selected);
+  background: var(--nt-color-action-selected);
 }
 .fs-pad-grid b {
   display: block;
@@ -357,5 +357,5 @@
 }
 
 .fs-voice-grid > .fs-panel + .fs-panel {
-  border-top: 1px solid var(--palette-divider);
+  border-top: 1px solid var(--nt-color-divider);
 }

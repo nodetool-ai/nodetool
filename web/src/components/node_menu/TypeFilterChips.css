@@ -59,10 +59,6 @@
     transition: all var(--nt-motion-fast) ease;
   }
 
-  .type-filter-chips .provider-quick-chip .MuiChip-label {
-    padding-inline: var(--nt-space-md);
-  }
-
   .type-filter-chips .provider-quick-chip:hover {
     background-color: var(--nt-color-action-hover);
     color: var(--nt-color-text);
@@ -117,19 +113,6 @@
     transition: all var(--nt-motion-fast) ease;
   }
 
-  .type-filter-chips .type-chip .MuiChip-label {
-    padding-left: var(--nt-space-xs);
-    padding-right: var(--nt-space-sm);
-  }
-
-  .type-filter-chips .type-chip .MuiChip-icon {
-    margin-left: var(--nt-space-sm);
-    margin-right: 0;
-    color: inherit;
-    display: inline-flex;
-    align-items: center;
-  }
-
   .type-filter-chips .type-chip:hover {
     background-color: var(--nt-color-action-hover);
     color: var(--nt-color-text);
@@ -169,14 +152,6 @@
     border-color: var(--nt-color-divider);
   }
 
-  .type-filter-chips .more-filters-button .MuiButton-startIcon {
-    margin-right: var(--nt-space-xs);
-  }
-
-  .type-filter-chips .more-filters-button .MuiButton-startIcon svg {
-    --nt-icon-size: var(--nt-icon-size-sm);
-  }
-
   .type-filter-chips .more-filters-button:hover {
     background-color: var(--nt-color-action-hover);
     border-color: var(--nt-color-text-secondary);
@@ -212,22 +187,6 @@
   .filter-menu-content .filter-select {
     width: 100%;
     margin-bottom: var(--nt-space-lg);
-  }
-
-  .filter-menu-content .filter-select .MuiInputBase-root {
-    font-size: var(--nt-font-size-caption);
-    padding: var(--nt-space-md) var(--nt-space-lg);
-  }
-
-  .filter-menu-content .filter-select .MuiOutlinedInput-notchedOutline {
-    border-color: var(--nt-color-divider);
-  }
-
-  .filter-menu-content .filter-select .MuiAutocomplete-option {
-    min-height: 30px;
-    padding-top: var(--nt-space-micro);
-    padding-bottom: var(--nt-space-micro);
-    font-size: var(--nt-font-size-caption);
   }
 
   @media (prefers-reduced-motion: reduce) {

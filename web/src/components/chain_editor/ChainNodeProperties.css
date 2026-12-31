@@ -28,11 +28,6 @@
     font-size: var(--nt-font-size-body);
   }
 
-  .nt-chain-node-properties-list .MuiOutlinedInput-root {
-    font-size: var(--nt-font-size-body);
-    min-height: 44px;
-  }
-
   .nt-web-chain-node-properties-2caeb9-sx-1 {
     padding-block: var(--nt-space-sm);
     text-align: center;

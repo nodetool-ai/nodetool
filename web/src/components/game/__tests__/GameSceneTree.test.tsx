@@ -73,7 +73,7 @@ describe("GameSceneTree", () => {
     expect(treeCss).toMatch(/\.nt-game-scene-tree-icon\s*\{[^}]*--nt-icon-size:\s*var\(--nt-font-size-body\);/);
     const searchInput = screen.getByRole("textbox", { name: "Search entities" });
     expect(searchInput.closest(".nt-game-scene-tree-search")).toBeTruthy();
-    expect(treeCss).toMatch(/\.nt-game-scene-tree-search \.MuiInputBase-input\s*\{[^}]*font-size:\s*var\(--nt-font-size-label\);/);
+    expect(treeCss).toMatch(/\.nt-game-scene-tree-search input\s*\{[^}]*font-size:\s*var\(--nt-font-size-label\);/);
   });
 
   it("selects a scene without collapsing it and marks the active scene", async () => {

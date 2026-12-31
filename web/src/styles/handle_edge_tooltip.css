@@ -12,46 +12,9 @@
   z-index: var(--z-index-node-tooltip);
 }
 
-.MuiTooltip-popper .MuiTooltip-tooltip {
-  padding: var(--spacing-sm) var(--spacing-md);
-  background: var(--palette-grey-900);
-  color: var(--palette-grey-100);
-  font-size: var(--fontSizeSmall);
-  box-shadow: none !important;
-  max-width: var(--node-tooltip-max-width);
-}
-
 /* Lower opacity specifically for handle tooltips if they use MUI Tooltip API */
-.MuiTooltip-popper .MuiTooltip-tooltip.tooltip-handle,
 .MuiTooltip-popper .tooltip-handle {
   opacity: 0.85;
-}
-
-.MuiTooltip-tooltipPlacementLeft {
-  margin-right: var(--spacing-xxxl) !important; /* was 50px */
-  transform: translateX(var(--node-tooltip-horizontal-offset)) !important;
-}
-
-.MuiTooltip-tooltipPlacementRight {
-  margin-left: var(--spacing-xxxl) !important; /* was 40px */
-  transform: translateX(calc(var(--node-tooltip-horizontal-offset) * -1));
-}
-.MuiTooltip-tooltipPlacementTop {
-  margin-bottom: var(--spacing-sm) !important;
-  max-width: var(--node-tooltip-top-max-width) !important;
-  margin-left: calc(var(--spacing-micro) * -1) !important;
-  padding: var(--spacing-md) !important;
-  box-shadow: var(--shadow-sm) !important;
-}
-
-.MuiTooltip-tooltipPlacementLeft span {
-  border-radius: var(--rounded-sm) 0 0 var(--rounded-sm);
-  padding-right: var(--spacing-md);
-}
-
-.MuiTooltip-tooltipPlacementRight span {
-  border-radius: 0 var(--rounded-sm) var(--rounded-sm) 0;
-  padding-left: var(--spacing-md);
 }
 }
 
@@ -238,7 +201,7 @@
 
 /* CONTROL EDGE - dashed edge from Agent nodes to controlled nodes */
 .react-flow .react-flow__edge.control-edge .react-flow__edge-path {
-  stroke: var(--palette-warning-main);
+  stroke: var(--nt-color-warning);
   stroke-dasharray: 8 4;
   stroke-width: 2 !important;
   stroke-opacity: 0.7;
@@ -253,11 +216,11 @@
   .react-flow__edges
   .react-flow__edge.control-edge.selected
   .react-flow__edge-path {
-  stroke: var(--palette-warning-main) !important;
+  stroke: var(--nt-color-warning) !important;
   stroke-width: 3 !important;
   stroke-opacity: 1;
   filter: drop-shadow(
-    0 0 3px color-mix(in srgb, var(--palette-warning-main) 50%, transparent)
+    0 0 3px color-mix(in srgb, var(--nt-color-warning) 50%, transparent)
   );
 }
 
@@ -266,7 +229,7 @@
 .react-flow__node .react-flow__handle.control-handle {
   width: var(--handle_width);
   height: var(--handle_height);
-  background: var(--palette-warning-main);
+  background: var(--nt-color-warning);
   border: var(--node-handle-border-width) solid var(--c_node_bg);
   border-radius: var(--rounded-circle);
   z-index: var(--z-index-node-control-handle);
@@ -527,7 +490,7 @@ ul.multi-outputs li::marker {
   font-size: var(--fontSizeSmaller);
   font-weight: 600;
   border: 0;
-  text-shadow: 0 1px 1px var(--palette-background-paper);
+  text-shadow: 0 1px 1px var(--nt-color-surface);
   padding: var(--spacing-xs) var(--spacing-sm);
   line-height: 1.2;
 }
@@ -564,7 +527,7 @@ ul.multi-outputs li::marker {
   opacity: 0.9;
   margin-top: var(--spacing-xs);
   padding-top: var(--spacing-xs);
-  border-top: var(--node-tooltip-divider-width) solid var(--palette-c_overlay_strong);
+  border-top: var(--node-tooltip-divider-width) solid var(--nt-color-overlay-strong);
   max-width: var(--node-tooltip-doc-max-width);
   text-align: center;
   line-height: 1.3;

@@ -189,8 +189,7 @@
     background-color: var(--nt-color-scrim-strong);
   }
 
-  .compare-dialog .nt-dialog__popup,
-  .compare-dialog .MuiPaper-root {
+  .compare-dialog .nt-dialog__popup {
     max-width: 90vw;
     max-height: 90vh;
     width: 90vw;

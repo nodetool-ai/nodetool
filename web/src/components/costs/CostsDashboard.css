@@ -35,32 +35,6 @@
     gap: var(--nt-space-micro);
   }
 
-  .nt-costs-segmented .MuiToggleButton-root {
-    border: none;
-    border-radius: var(--nt-radius-md) !important;
-    color: var(--nt-color-text-secondary);
-    text-transform: none;
-    font-size: var(--nt-font-size-label);
-    font-weight: var(--nt-font-weight-medium);
-    line-height: 1;
-    padding: var(--nt-space-sm) var(--nt-space-lg);
-  }
-
-  .nt-costs-segmented .MuiToggleButton-root:hover {
-    background-color: var(--nt-color-action-selected);
-    color: var(--nt-color-text);
-  }
-
-  .nt-costs-segmented .MuiToggleButton-root.Mui-selected {
-    background-color: var(--nt-color-bg);
-    color: var(--nt-color-text);
-    box-shadow: var(--nt-shadow-sm);
-  }
-
-  .nt-costs-segmented .MuiToggleButton-root.Mui-selected:hover {
-    background-color: var(--nt-color-bg);
-  }
-
   .nt-web-costs-dashboard-af97b6-sx-5 {
     display: inline-flex;
     align-items: center;

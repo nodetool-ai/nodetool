@@ -23,8 +23,7 @@
     color: var(--nt-color-primary-contrast);
   }
 
-  .nt-web-node-tool-buttons-run:disabled,
-  .nt-web-node-tool-buttons-run.Mui-disabled {
+  .nt-web-node-tool-buttons-run:disabled {
     background-color: var(--nt-color-surface);
     color: var(--nt-color-text-disabled);
   }

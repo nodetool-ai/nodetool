@@ -6,10 +6,6 @@
     line-height: 1.5;
   }
 
-  .nt-trace-picker .MuiInputBase-root {
-    height: var(--nt-control-height-sm);
-  }
-
   .nt-trace-span-popper {
     min-width: calc(var(--nt-space-xxxl) * 14);
   }

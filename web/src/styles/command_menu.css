@@ -40,7 +40,7 @@
    tints the field, so the ring always means focus. */
 [cmdk-input]:focus-visible {
   background: var(--palette-grey-700);
-  outline: 2px solid var(--palette-primary-main);
+  outline: 2px solid var(--nt-color-primary);
   outline-offset: 2px;
 }
 
@@ -77,7 +77,7 @@
   left: 0;
   width: 3px;
   height: 20px;
-  background: var(--palette-primary-main);
+  background: var(--nt-color-primary);
   border-radius: 0 var(--rounded-sm) var(--rounded-sm) 0;
   transition: all var(--motion-fast) ease;
 }

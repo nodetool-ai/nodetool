@@ -40,14 +40,12 @@
     word-break: break-word;
   }
 
-  .nt-web-app-update-host-07acf9-sx-5 .nt-alert__message,
-  .nt-web-app-update-host-07acf9-sx-5 .MuiAlert-message {
+  .nt-web-app-update-host-07acf9-sx-5 .nt-alert__message {
     min-width: 0;
     flex: 1 1 100%;
   }
 
-  .nt-web-app-update-host-07acf9-sx-5 .nt-alert__action,
-  .nt-web-app-update-host-07acf9-sx-5 .MuiAlert-action {
+  .nt-web-app-update-host-07acf9-sx-5 .nt-alert__action {
     margin-left: var(--nt-space-none);
     padding-left: var(--nt-space-none);
     width: 100%;

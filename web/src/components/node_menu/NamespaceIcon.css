@@ -28,7 +28,6 @@
     object-fit: contain;
   }
 
-  .namespace-icon-glyph .MuiSvgIcon-root,
   .namespace-icon-glyph .nt-icon {
     --nt-icon-size: var(--nt-icon-size-sm);
   }

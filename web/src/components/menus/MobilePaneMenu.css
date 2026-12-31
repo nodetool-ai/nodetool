@@ -7,10 +7,6 @@
     margin: var(--nt-space-micro) 0;
   }
 
-  .nt-mobile-pane-menu .menu-item .MuiListItemIcon-root {
-    color: var(--nt-color-text-secondary);
-  }
-
   .nt-mobile-pane-menu .nt-menu-group-header {
     font-family: var(--nt-font-sans);
     font-size: var(--nt-font-size-caption);

@@ -1,6 +1,5 @@
 @layer nt.editors {
-  .command-menu-dialog .nt-dialog__popup,
-  .command-menu-dialog .MuiDialog-paper {
+  .command-menu-dialog .nt-dialog__popup {
     max-width: 800px;
     width: 40vw;
     min-width: min(560px, 92vw);

@@ -37,23 +37,6 @@
     overflow-y: auto;
   }
 
-  .nt-project-selector-menu-list .MuiDivider-root {
-    margin: var(--nt-space-xs) 0;
-    border-color: var(--nt-color-divider);
-  }
-
-  .nt-project-selector-menu-list .MuiListSubheader-root {
-    font-size: var(--nt-font-size-caption);
-    font-weight: var(--nt-font-weight-normal);
-    font-family: var(--nt-font-sans);
-    text-transform: uppercase;
-    letter-spacing: 0.06em;
-    color: var(--nt-color-text-secondary);
-    background-color: var(--nt-color-surface-overlay);
-    line-height: var(--nt-control-height-xs);
-    padding: 0 var(--nt-space-lg);
-  }
-
   .project-selector {
     -webkit-app-region: no-drag;
     flex-shrink: 0;

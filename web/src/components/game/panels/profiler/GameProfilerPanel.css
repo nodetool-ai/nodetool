@@ -67,9 +67,6 @@
     height: var(--nt-control-height-sm);
     padding-inline: var(--nt-space-sm);
   }
-  .nt-web-game-profiler-panel-761c4f-sx-9 .MuiButton-startIcon {
-    margin-right: var(--nt-space-xs);
-  }
 
   .nt-web-game-profiler-panel-761c4f-sx-10 {
     --nt-icon-size: var(--nt-font-size-body);

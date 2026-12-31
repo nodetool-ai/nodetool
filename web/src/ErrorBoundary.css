@@ -6,7 +6,7 @@
     justify-content: center;
     min-height: 100vh;
     padding: var(--nt-space-xxxl) var(--nt-space-xxl);
-    background: var(--palette-background-default, var(--nt-color-bg));
+    background: var(--nt-color-bg, var(--nt-color-bg));
     box-sizing: border-box;
   }
 

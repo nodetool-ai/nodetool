@@ -99,37 +99,6 @@
     flex-grow: 0;
   }
 
-  .floating-node-menu .MuiPaper-root.MuiAccordion-root {
-    background-color: transparent !important;
-    box-shadow: none !important;
-    --Paper-overlay: 0 !important;
-  }
-
-  .floating-node-menu .MuiPaper-root.MuiAccordion-root::before {
-    display: none;
-  }
-
-  .floating-node-menu .MuiPaper-root.MuiAccordion-root .MuiAccordionDetails-root {
-    background-color: transparent !important;
-    padding: 0 0 var(--nt-space-xl) 0;
-  }
-
-  .floating-node-menu .MuiPaper-root.MuiAccordion-root .MuiPaper-elevation,
-  .floating-node-menu .MuiPaper-root.MuiAccordion-root .MuiPaper-elevation1,
-  .floating-node-menu .MuiPaper-root.MuiAccordion-root .Mui-expanded,
-  .floating-node-menu .MuiPaper-root.MuiAccordion-root .MuiAccordion-rounded {
-    background-color: transparent !important;
-  }
-
-  .floating-node-menu .MuiAccordionSummary-root {
-    padding: 0;
-    min-height: unset;
-  }
-
-  .floating-node-menu .MuiAccordionSummary-root .MuiAccordionSummary-content {
-    margin: 0;
-  }
-
   @media (prefers-reduced-motion: reduce) {
     .floating-node-menu {
       transition: none;

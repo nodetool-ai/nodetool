@@ -5,26 +5,23 @@
       "raw-font-size": 2
     },
     "packages/timeline-editor/src/components/daw/fablesynth/bass/bass.css": {
-      "layer-membership": 97,
       "raw-border-radius": 13,
       "raw-color": 3,
       "raw-font-size": 11,
       "raw-spacing": 42,
       "selector-prefix": 105,
-      "token-reference": 37
+      "token-reference": 29
     },
     "packages/timeline-editor/src/components/daw/fablesynth/bass/bl1Base.css": {
-      "layer-membership": 242,
       "raw-border-radius": 27,
       "raw-color": 12,
       "raw-font-size": 34,
       "raw-spacing": 87,
       "reduced-motion": 10,
       "selector-prefix": 259,
-      "token-reference": 160
+      "token-reference": 130
     },
     "packages/timeline-editor/src/components/daw/fablesynth/components/controlMenu.css": {
-      "layer-membership": 8,
       "raw-border-radius": 2,
       "raw-color": 3,
       "raw-spacing": 5,
@@ -32,7 +29,6 @@
       "token-reference": 6
     },
     "packages/timeline-editor/src/components/daw/fablesynth/components/deviceTabs.css": {
-      "layer-membership": 11,
       "raw-border-radius": 1,
       "raw-font-size": 1,
       "raw-spacing": 4,
@@ -41,7 +37,6 @@
       "token-reference": 13
     },
     "packages/timeline-editor/src/components/daw/fablesynth/components/panels/chorus.css": {
-      "layer-membership": 14,
       "raw-border-radius": 1,
       "raw-color": 1,
       "raw-spacing": 6,
@@ -49,7 +44,6 @@
       "token-reference": 13
     },
     "packages/timeline-editor/src/components/daw/fablesynth/components/panels/drive.css": {
-      "layer-membership": 17,
       "raw-border-radius": 2,
       "raw-color": 1,
       "raw-spacing": 6,
@@ -57,40 +51,35 @@
       "token-reference": 18
     },
     "packages/timeline-editor/src/components/daw/fablesynth/components/panels/dynamics.css": {
-      "layer-membership": 45,
       "raw-border-radius": 5,
       "raw-color": 2,
       "raw-font-size": 1,
       "raw-spacing": 21,
       "selector-prefix": 48,
-      "token-reference": 52
+      "token-reference": 44
     },
     "packages/timeline-editor/src/components/daw/fablesynth/components/panels/eq.css": {
-      "layer-membership": 56,
       "raw-border-radius": 4,
       "raw-color": 5,
       "raw-font-size": 1,
       "raw-spacing": 15,
       "selector-prefix": 63,
-      "token-reference": 58
+      "token-reference": 51
     },
     "packages/timeline-editor/src/components/daw/fablesynth/components/panels/lab.css": {
-      "layer-membership": 13,
       "raw-border-radius": 2,
       "raw-color": 2,
       "raw-spacing": 9,
       "selector-prefix": 14,
-      "token-reference": 9
+      "token-reference": 8
     },
     "packages/timeline-editor/src/components/daw/fablesynth/components/panels/limiter.css": {
-      "layer-membership": 9,
       "raw-border-radius": 1,
       "raw-spacing": 6,
       "selector-prefix": 9,
-      "token-reference": 9
+      "token-reference": 8
     },
     "packages/timeline-editor/src/components/daw/fablesynth/components/panels/reverb.css": {
-      "layer-membership": 18,
       "raw-border-radius": 1,
       "raw-color": 1,
       "raw-font-size": 1,
@@ -99,75 +88,68 @@
       "token-reference": 14
     },
     "packages/timeline-editor/src/components/daw/fablesynth/components/panels/tapeEcho.css": {
-      "layer-membership": 20,
       "raw-border-radius": 2,
       "raw-font-size": 1,
       "raw-spacing": 9,
       "selector-prefix": 23,
-      "token-reference": 16
+      "token-reference": 13
     },
     "packages/timeline-editor/src/components/daw/fablesynth/components/presetBrowser/presetBrowser.css": {
-      "layer-membership": 59,
       "raw-border-radius": 6,
       "raw-color": 5,
       "raw-font-size": 15,
       "raw-spacing": 19,
       "selector-prefix": 61,
-      "token-reference": 58
+      "token-reference": 52
     },
     "packages/timeline-editor/src/components/daw/fablesynth/drum/dr1Base.css": {
-      "layer-membership": 195,
       "raw-border-radius": 21,
       "raw-color": 7,
       "raw-font-size": 25,
       "raw-spacing": 73,
       "reduced-motion": 9,
       "selector-prefix": 211,
-      "token-reference": 128
+      "token-reference": 103
     },
     "packages/timeline-editor/src/components/daw/fablesynth/drum/drum.css": {
-      "layer-membership": 345,
       "raw-border-radius": 40,
       "raw-color": 35,
       "raw-font-size": 60,
       "raw-spacing": 113,
       "reduced-motion": 8,
       "selector-prefix": 389,
-      "token-reference": 236
+      "token-reference": 203
     },
     "packages/timeline-editor/src/components/daw/fablesynth/index.css": {
-      "layer-membership": 458,
       "raw-border-radius": 72,
       "raw-color": 48,
       "raw-font-size": 79,
       "raw-spacing": 187,
       "reduced-motion": 17,
       "selector-prefix": 497,
-      "token-reference": 389
+      "token-reference": 309
     },
     "packages/timeline-editor/src/components/daw/fx/fxBase.css": {
-      "layer-membership": 37,
       "raw-border-radius": 4,
       "raw-color": 5,
       "raw-font-size": 7,
       "raw-spacing": 9,
       "reduced-motion": 3,
       "selector-prefix": 48,
-      "token-reference": 34
+      "token-reference": 25
     },
     "packages/timeline-editor/src/components/daw/harmony/harmony.css": {
-      "layer-membership": 209,
       "raw-border-radius": 28,
       "raw-color": 110,
       "raw-font-size": 45,
       "raw-spacing": 85,
       "selector-prefix": 222,
-      "token-reference": 139
+      "token-reference": 111
     },
     "packages/timeline-editor/src/fablesynth-editor.css": {
       "layer-membership": 70,
       "selector-prefix": 73,
-      "token-reference": 81
+      "token-reference": 52
     }
   }
 }

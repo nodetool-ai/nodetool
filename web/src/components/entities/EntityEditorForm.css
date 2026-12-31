@@ -125,7 +125,6 @@
     flex-shrink: 0;
   }
 
-  .nt-entity-editor-voice-autocomplete .MuiInputBase-input::placeholder,
   .nt-entity-editor-voice-autocomplete input::placeholder {
     color: var(--nt-color-text-secondary);
     opacity: 1;

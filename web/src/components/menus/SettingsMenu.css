@@ -93,16 +93,6 @@
     padding-top: 0;
   }
 
-  .nt-settings-menu-root .settings-item .MuiInputBase-root {
-    max-width: 34em;
-  }
-
-  .nt-settings-menu-root .settings-item .MuiTextField-root,
-  .nt-settings-menu-root .settings-item .MuiFormControl-root {
-    width: 100%;
-    max-width: 34em;
-  }
-
   .nt-settings-menu-root .settings-item .description {
     color: var(--nt-color-text-secondary);
     font-size: var(--nt-font-size-label);
@@ -204,14 +194,6 @@
 
   .nt-settings-menu-root .settings-mobile-nav .settings-mobile-nav__row > .docs-help-link {
     flex-shrink: 0;
-  }
-
-  .nt-settings-menu-root .settings-mobile-nav .MuiFormControl-root {
-    width: 100%;
-  }
-
-  .nt-settings-menu-root .settings-mobile-nav .MuiInputBase-root {
-    min-height: var(--nt-control-height-xl);
   }
 
   .nt-settings-menu-root .settings-menu {
@@ -489,12 +471,6 @@
     border-top: 1px solid var(--nt-color-divider);
   }
 
-  .nt-settings-menu-root .settings-advanced .MuiCollapse-wrapperInner > .settings-section:first-of-type > .settings-heading:first-child,
-  .nt-settings-menu-root .settings-advanced .MuiCollapse-wrapperInner > :first-child > .settings-heading:first-of-type {
-    border-top: none;
-    padding-top: var(--nt-space-lg);
-  }
-
   .nt-settings-menu-root .general-settings .settings-section:not(.settings-section--custom):not(:has(.settings-item)),
   .nt-settings-menu-root .about-settings > .settings-section:not(:has(.settings-item)) {
     display: none;
@@ -520,10 +496,6 @@
     display: flex;
     align-items: center;
     gap: var(--nt-space-md);
-  }
-
-  .nt-settings-menu-root .MuiSwitch-root {
-    margin: 0;
   }
 
   .nt-settings-menu-root .secrets {

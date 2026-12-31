@@ -24,21 +24,18 @@
     }
   }
 
-  .nt-dataframe-renderer .dataframe-action-buttons button,
-  .nt-dataframe-renderer .dataframe-action-buttons .MuiIconButton-root {
+  .nt-dataframe-renderer .dataframe-action-buttons button {
     padding: var(--nt-space-xs);
     color: var(--nt-color-primary);
     border-radius: var(--nt-radius-sm);
   }
 
-  .nt-dataframe-renderer .dataframe-action-buttons button:hover,
-  .nt-dataframe-renderer .dataframe-action-buttons .MuiIconButton-root:hover {
+  .nt-dataframe-renderer .dataframe-action-buttons button:hover {
     color: var(--nt-color-primary);
     background-color: color-mix(in srgb, var(--nt-color-primary) 10%, transparent);
   }
 
-  .nt-dataframe-renderer .dataframe-action-buttons button svg,
-  .nt-dataframe-renderer .dataframe-action-buttons .MuiIconButton-root svg {
+  .nt-dataframe-renderer .dataframe-action-buttons button svg {
     --nt-icon-size: var(--nt-icon-size-sm);
   }
 

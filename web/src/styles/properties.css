@@ -33,7 +33,7 @@
   right: 4px;
   font-size: var(--fontSizeSmaller);
   line-height: 1;
-  color: color-mix(in srgb, var(--palette-primary-main) 60%, transparent);
+  color: color-mix(in srgb, var(--nt-color-primary) 60%, transparent);
   opacity: 0.7;
   pointer-events: none;
   user-select: none;
@@ -62,7 +62,7 @@
   bottom: 4px;
   width: 2px;
   border-radius: var(--rounded-xs);
-  background-color: var(--palette-error-main, #f44336);
+  background-color: var(--nt-color-error, #f44336);
   box-shadow: 0 0 6px rgba(244, 67, 54, 0.55);
 }
 }
@@ -104,7 +104,7 @@
 }
 .node-property.has-validation-error .property-label::after {
   content: " ⚠";
-  color: var(--palette-error-main, #f44336);
+  color: var(--nt-color-error, #f44336);
   font-size: 0.85em;
   margin-left: var(--spacing-micro);
 }
@@ -116,18 +116,12 @@
     .nt-node-text-field,
     .nt-text-input-field,
     .nt-select-trigger,
-    .MuiInputBase-root,
-    .MuiOutlinedInput-root,
-    .MuiSelect-select,
     input,
     textarea,
     select
   ) {
-  border-color: var(--palette-error-main, #f44336) !important;
+  border-color: var(--nt-color-error, #f44336) !important;
   box-shadow: 0 0 0 1px rgba(244, 67, 54, 0.45) inset;
-}
-.node-property.has-validation-error .MuiOutlinedInput-notchedOutline {
-  border-color: var(--palette-error-main, #f44336) !important;
 }
 }
 

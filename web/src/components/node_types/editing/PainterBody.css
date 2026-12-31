@@ -139,14 +139,6 @@
     flex: 0 0 auto;
   }
 
-  .painter-body .tool-toggle .MuiToggleButton-root {
-    padding: var(--nt-space-micro) var(--nt-space-xs);
-  }
-
-  .painter-body .tool-toggle .MuiToggleButton-root svg {
-    --nt-icon-size: 22px;
-  }
-
   .painter-body .tools-row .toolbar-icon-button {
     background-color: transparent;
     border-radius: var(--nt-radius-sm);

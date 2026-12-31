@@ -27,11 +27,6 @@
     width: 80px;
   }
 
-  .audio-property .sample-rate-input .MuiInputBase-input {
-    font-size: var(--nt-font-size-caption);
-    padding: var(--nt-space-sm) var(--nt-space-md);
-  }
-
   .audio-property .realtime-visualizer {
     border-radius: var(--nt-radius-sm);
     overflow: hidden;

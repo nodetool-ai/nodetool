@@ -775,9 +775,6 @@
   }
 
   /* EffectDevicePopover */
-  .nt-timeline-effect-popover .MuiPopover-paper {
-    width: var(--nt-timeline-effect-width, max-content);
-  }
 
   .nt-timeline-effect-window-body {
     width: var(--nt-timeline-effect-width, max-content);

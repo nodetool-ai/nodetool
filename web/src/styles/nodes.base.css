@@ -91,7 +91,7 @@
 }
 
 .react-flow .has-result {
-  border-bottom: 3px solid var(--palette-primary-main);
+  border-bottom: 3px solid var(--nt-color-primary);
 }
 
 /* --------------------------------------------- */

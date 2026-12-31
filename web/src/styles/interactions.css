@@ -19,7 +19,7 @@
      (such as MUI TextInput inner <input> and Dialog paper) keep their own
      focus chrome without spurious inner/outer rings. */
   :where(a, button, summary, [role="button"]):focus-visible {
-    outline: 2px solid var(--palette-primary-main);
+    outline: 2px solid var(--nt-color-primary);
     outline-offset: 2px;
   }
 
@@ -36,7 +36,7 @@
 .react-flow .react-flow__nodesselection-rect,
 .react-flow__nodesselection-rect:focus-visible,
 .react-flow .react-flow__nodesselection-rect:focus {
-  background: var(--palette-c_selection_rect) !important;
+  background: var(--nt-color-selection-rect) !important;
   border: 0;
 }
 
@@ -45,14 +45,14 @@
   outline-offset: 0px;
   border-radius: var(--rounded-xs);
   outline-width: 15px !important;
-  outline-color: var(--palette-c_selection_rect) !important;
+  outline-color: var(--nt-color-selection-rect) !important;
 }
 
 /* Drag selection */
 .react-flow__selection {
   outline: none;
   border: 1px solid var(--palette-grey-100) !important;
-  background-color: var(--palette-c_selection_rect) !important;
+  background-color: var(--nt-color-selection-rect) !important;
   border-radius: var(--rounded-sm);
 }
 

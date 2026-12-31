@@ -122,7 +122,6 @@
     background-color: var(--nt-color-overlay);
   }
 
-  .workspace-tabbar .tab-close .MuiSvgIcon-root,
   .workspace-tabbar .tab-close .nt-icon {
     width: var(--nt-icon-size-xs);
     height: var(--nt-icon-size-xs);
@@ -235,8 +234,7 @@
   }
 
   .workspace-tabbar .right-actions svg,
-  .workspace-tabbar .right-actions .MuiSvgIcon-root,
-  .workspace-tabbar .right-actions .nt-icon {
+.workspace-tabbar .right-actions .nt-icon {
     width: var(--nt-icon-size-sm);
     height: var(--nt-icon-size-sm);
     --nt-icon-size: var(--nt-icon-size-sm);
@@ -325,8 +323,7 @@
   }
 
   .workspace-tabbar.is-mobile .mobile-new-tab-pill svg,
-  .workspace-tabbar.is-mobile .mobile-new-tab-pill .MuiSvgIcon-root,
-  .workspace-tabbar.is-mobile .mobile-new-tab-pill .nt-icon {
+.workspace-tabbar.is-mobile .mobile-new-tab-pill .nt-icon {
     width: var(--nt-icon-size-sm);
     height: var(--nt-icon-size-sm);
     --nt-icon-size: var(--nt-icon-size-sm);
@@ -346,8 +343,7 @@
   }
 
   .workspace-tabbar.is-mobile .right-actions svg,
-  .workspace-tabbar.is-mobile .right-actions .MuiSvgIcon-root,
-  .workspace-tabbar.is-mobile .right-actions .nt-icon {
+.workspace-tabbar.is-mobile .right-actions .nt-icon {
     width: var(--nt-icon-size-md);
     height: var(--nt-icon-size-md);
     --nt-icon-size: var(--nt-icon-size-md);

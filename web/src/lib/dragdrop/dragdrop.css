@@ -42,5 +42,5 @@
     var(--palette-primary-main-channel),
     0.15
   ) !important;
-  border: 2px solid var(--palette-primary-main) !important;
+  border: 2px solid var(--nt-color-primary) !important;
 }

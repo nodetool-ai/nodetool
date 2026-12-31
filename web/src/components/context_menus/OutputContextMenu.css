@@ -8,30 +8,6 @@
     padding-block: var(--nt-space-micro);
   }
 
-  .nt-web-output-context-menu-search .MuiOutlinedInput-root {
-    background-color: var(--nt-color-action-disabled-bg);
-    border-radius: var(--nt-radius-md);
-    font-size: var(--nt-font-size-label);
-    height: 30px;
-  }
-
-  .nt-web-output-context-menu-search .MuiOutlinedInput-root .MuiOutlinedInput-notchedOutline {
-    border-color: var(--nt-color-action-selected);
-  }
-
-  .nt-web-output-context-menu-search .MuiOutlinedInput-root:hover .MuiOutlinedInput-notchedOutline {
-    border-color: var(--nt-color-overlay-strong);
-  }
-
-  .nt-web-output-context-menu-search .MuiOutlinedInput-root.Mui-focused .MuiOutlinedInput-notchedOutline {
-    border-color: var(--nt-color-primary);
-  }
-
-  .nt-web-output-context-menu-search .MuiInputBase-input {
-    font-size: var(--nt-font-size-label);
-    padding-block: var(--nt-space-micro);
-  }
-
   .nt-web-output-context-menu-1966e7-sx-2 {
     color: var(--nt-color-action-disabled);
     --nt-icon-size: var(--nt-icon-size-sm);

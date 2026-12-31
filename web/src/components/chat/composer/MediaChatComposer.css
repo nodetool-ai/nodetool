@@ -285,11 +285,6 @@
     border-color: transparent !important;
   }
 
-  .media-chat-composer .media-chip-row .tools-button .MuiButton-startIcon {
-    margin: 0;
-    --nt-icon-size: var(--nt-icon-size-md);
-  }
-
   .media-chat-composer .media-chip-row .tools-button svg {
     color: currentColor !important;
   }
@@ -480,10 +475,6 @@
 
     .media-chat-composer .prompt-input-row.compact .prompt-kind-button {
       padding: 0 var(--nt-space-sm);
-    }
-
-    .media-chat-composer .prompt-input-row.compact .prompt-kind-button .MuiButton-startIcon {
-      margin: 0;
     }
 
     .media-chat-composer .prompt-input-row.compact .prompt-kind-button .prompt-kind-label {

@@ -27,9 +27,6 @@
   .nt-web-game-console-panel-072121-sx-3[data-active="true"]:hover {
     background-color: var(--nt-color-action-selected);
   }
-  .nt-web-game-console-panel-072121-sx-3 .MuiButton-startIcon {
-    margin: 0;
-  }
 
   .nt-web-game-console-panel-072121-sx-4 {
     height: var(--nt-control-height-sm);

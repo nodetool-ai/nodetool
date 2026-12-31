@@ -53,8 +53,7 @@
     padding-block: var(--nt-space-xs);
     font-size: var(--nt-font-size-label);
   }
-  .nt-widget-button[data-running="true"]:disabled,
-  .nt-widget-button[data-running="true"].Mui-disabled {
+  .nt-widget-button[data-running="true"]:disabled {
     opacity: 1;
   }
 

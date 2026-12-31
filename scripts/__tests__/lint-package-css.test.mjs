@@ -280,4 +280,13 @@ describe("lintPackageCss", () => {
     expect(bootstrapOverwrite.status).toBe(1);
     expect(bootstrapOverwrite.stderr).toContain("Refusing to overwrite existing CSS baseline");
   }, 15000);
+
+  it("flags legacy .Mui* class selectors in package CSS", () => {
+    const counts = lintCssContent(
+      "packages/timeline-editor/src/styles/sample.css",
+      "@layer nt.editors { .nt-timeline-row .MuiInputBase-root { color: var(--nt-color-text); } }",
+      { layer: "F3", packageDir: "packages/timeline-editor" }
+    );
+    expect(counts["legacy-mui-selector"]).toBe(1);
+  });
 });

@@ -13,8 +13,7 @@
     height: 32px;
   }
 
-  .nt-selection-toolbar-btn:disabled,
-  .nt-selection-toolbar-btn.Mui-disabled {
+  .nt-selection-toolbar-btn:disabled {
     opacity: 0.4;
   }
 
@@ -24,8 +23,7 @@
     padding-inline: var(--nt-space-xs);
   }
 
-  .nt-selection-toolbar-arrange-btn:disabled,
-  .nt-selection-toolbar-arrange-btn.Mui-disabled {
+  .nt-selection-toolbar-arrange-btn:disabled {
     opacity: 0.4;
   }
 

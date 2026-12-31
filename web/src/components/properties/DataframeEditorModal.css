@@ -187,12 +187,6 @@
     border-right: 1px solid var(--nt-color-overlay);
   }
 
-  .dataframe-editor-modal .columns-section .MuiGrid-root {
-    display: flex;
-    flex-direction: column;
-    gap: var(--nt-space-xs);
-  }
-
   .dataframe-editor-modal .columns-section .labels {
     display: flex;
     flex-direction: row;
@@ -245,13 +239,6 @@
 
   .dataframe-editor-modal .columns-section .item-datatype .select {
     min-width: 75px;
-  }
-
-  .dataframe-editor-modal .columns-section .item-datatype .select .MuiSelect-select {
-    font-size: var(--nt-font-size-body);
-    padding: var(--nt-space-sm) var(--nt-space-md);
-    height: auto;
-    min-height: 1.5em;
   }
 
   .dataframe-editor-modal .columns-section .delete-button {
@@ -308,25 +295,6 @@
     display: flex;
     align-items: center;
     margin-bottom: var(--nt-space-lg);
-  }
-
-  .dataframe-editor-modal .search-bar .MuiTextField-root {
-    max-width: 300px;
-  }
-
-  .dataframe-editor-modal .search-bar .MuiInputBase-root {
-    height: 2.25em;
-    font-size: var(--nt-font-size-body);
-    background-color: color-mix(in srgb, var(--nt-color-surface) 50%, transparent);
-    border-radius: var(--nt-radius-md);
-  }
-
-  .dataframe-editor-modal .search-bar .MuiInputBase-input {
-    padding: var(--nt-space-sm) var(--nt-space-md);
-  }
-
-  .dataframe-editor-modal .search-bar .MuiInputAdornment-root {
-    margin-right: var(--nt-space-xs);
   }
 
   .dataframe-editor-modal .search-bar svg {

@@ -60,17 +60,6 @@
     --nt-icon-size: var(--nt-icon-size-sm);
   }
 
-  .layer-row .blend-select .MuiSelect-select {
-    font-size: var(--nt-font-size-label);
-    padding: var(--nt-space-micro) var(--nt-space-xl) var(--nt-space-micro) var(--nt-space-micro);
-    min-height: unset;
-  }
-
-  .layer-row .blend-select .MuiInput-root {
-    margin-top: 0;
-  }
-
-  .layer-row .blend-select .MuiSvgIcon-root,
   .layer-row .blend-select .nt-icon {
     --nt-icon-size: var(--nt-icon-size-sm);
     right: 0;

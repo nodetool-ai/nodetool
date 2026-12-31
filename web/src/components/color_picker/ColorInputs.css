@@ -11,26 +11,6 @@
     align-items: center;
   }
 
-  .nt-color-inputs .color-input .MuiInputBase-root {
-    background-color: var(--nt-color-bg);
-    border-radius: var(--nt-radius-sm);
-    font-size: var(--nt-font-size-label);
-  }
-
-  .nt-color-inputs .color-input .MuiInputBase-input {
-    padding: var(--nt-space-md);
-    text-align: center;
-  }
-
-  .nt-color-inputs .color-input .MuiInputAdornment-root {
-    margin-right: 0;
-  }
-
-  .nt-color-inputs .color-input .MuiTypography-root {
-    font-size: var(--nt-font-size-caption);
-    color: var(--nt-color-text-secondary);
-  }
-
   .nt-color-inputs .hex-input {
     width: 100%;
   }

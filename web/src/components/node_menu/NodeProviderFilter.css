@@ -11,14 +11,6 @@
     white-space: nowrap;
   }
 
-  .nt-web-node-provider-filter-1f3654-sx-1 .MuiChip-label {
-    display: inline-flex;
-    align-items: center;
-    min-width: 0;
-    padding-right: 0;
-  }
-
-  .nt-web-node-provider-filter-1f3654-sx-1 .MuiSvgIcon-root,
   .nt-web-node-provider-filter-1f3654-sx-1 .nt-icon {
     --nt-icon-size: var(--nt-font-size-title);
   }

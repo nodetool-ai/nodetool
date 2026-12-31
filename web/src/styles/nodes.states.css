@@ -7,14 +7,14 @@
 .react-flow__node.selected {
   outline-color: var(
     --node-primary-color,
-    var(--palette-text-primary)
+    var(--nt-color-text)
   ) !important;
   box-shadow: none;
 }
 
 .react-flow__node:not(.selected) {
   box-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
-  outline: 1px solid var(--palette-divider);
+  outline: 1px solid var(--nt-color-divider);
   outline-offset: 0;
 }
 
@@ -33,7 +33,7 @@
   outline-color: color-mix(
     in srgb,
     var(--c_node_header_bg_group) 82%,
-    var(--palette-primary-main) 18%
+    var(--nt-color-primary) 18%
   ) !important;
 }
 
@@ -51,8 +51,8 @@
     45deg,
     transparent,
     transparent 5px,
-    var(--palette-action-hover) 5px,
-    var(--palette-action-hover) 10px
+    var(--nt-color-action-hover) 5px,
+    var(--nt-color-action-hover) 10px
   ) !important;
 }
 

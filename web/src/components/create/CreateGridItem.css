@@ -55,11 +55,6 @@
     padding-inline: var(--nt-space-xs);
   }
 
-  .nt-web-create-grid-item-overlay-pill .MuiIconButton-root,
-  .nt-web-create-grid-item-overlay-pill .MuiTypography-root {
-    color: var(--nt-color-text);
-  }
-
   .nt-web-create-grid-item-overlay-pill--label {
     display: inline-flex;
     max-width: 100%;

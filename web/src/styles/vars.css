@@ -35,7 +35,7 @@
     /* Highlights */
     --c_link: var(--palette-c_link);
     --c_link_visited: var(--palette-c_link_visited);
-    --c_selection: var(--palette-c_selection);
+    --c_selection: var(--nt-color-selection);
 
     /* Statuses */
     --c_attention: var(--palette-c_attention);
@@ -44,12 +44,12 @@
     --c_job: var(--palette-c_job);
     --c_node: var(--palette-c_node);
     --c_progress: var(--palette-c_progress);
-    --c_warn: var(--palette-c_warn);
+    --c_warn: var(--nt-color-warning);
 
     /* Scrollbar */
-    --c_scroll_bg: var(--palette-c_scroll_bg);
-    --c_scroll_hover: var(--palette-c_scroll_hover);
-    --c_scroll_thumb: var(--palette-c_scroll_thumb);
+    --c_scroll_bg: var(--nt-color-scroll-bg);
+    --c_scroll_hover: var(--nt-color-scroll-hover);
+    --c_scroll_thumb: var(--nt-color-scroll-thumb);
     --c_input: var(--palette-c_input);
     --c_output: var(--palette-c_output);
 
@@ -130,17 +130,17 @@
     --c_node_menu: var(--palette-c_node_menu);
     --c_link: var(--palette-c_link);
     --c_link_visited: var(--palette-c_link_visited);
-    --c_selection: var(--palette-c_selection);
+    --c_selection: var(--nt-color-selection);
     --c_attention: var(--palette-c_attention);
     --c_delete: var(--palette-c_delete);
     --c_debug: var(--palette-c_debug);
     --c_job: var(--palette-c_job);
     --c_node: var(--palette-c_node);
     --c_progress: var(--palette-c_progress);
-    --c_warn: var(--palette-c_warn);
-    --c_scroll_bg: var(--palette-c_scroll_bg);
-    --c_scroll_hover: var(--palette-c_scroll_hover);
-    --c_scroll_thumb: var(--palette-c_scroll_thumb);
+    --c_warn: var(--nt-color-warning);
+    --c_scroll_bg: var(--nt-color-scroll-bg);
+    --c_scroll_hover: var(--nt-color-scroll-hover);
+    --c_scroll_thumb: var(--nt-color-scroll-thumb);
     --c_input: var(--palette-c_input);
     --c_output: var(--palette-c_output);
     --c_node_bg: var(--palette-c_node_bg);

@@ -20,7 +20,8 @@ export const CSS_RULES = [
   "raw-border-radius",
   "token-reference",
   "reduced-motion",
-  "fs-selector-reservation"
+  "fs-selector-reservation",
+  "legacy-mui-selector"
 ];
 
 const CSS_RULE_SET = new Set(CSS_RULES);
@@ -632,6 +633,9 @@ export function lintCssContent(filePath, cssText, { layer = "F3", packageDir, co
           }
           if (!isFs && className.startsWith("nt-stage-")) {
             bump("fs-selector-reservation");
+          }
+          if (/^Mui[A-Za-z0-9]*-/.test(className)) {
+            bump("legacy-mui-selector");
           }
         }
         if (sawClass && !sawPrefixed && !(isTokenFile && /^\.(?:dark|light|soft)$/.test(selector))) {
