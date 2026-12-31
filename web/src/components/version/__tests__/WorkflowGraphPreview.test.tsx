@@ -65,7 +65,7 @@ describe("WorkflowGraphPreview", () => {
       "var(--palette-c_editor_grid_color, var(--nt-color-divider))"
     );
     expect(background?.style).toEqual({
-      backgroundColor: "var(--palette-c_editor_bg_color, var(--nt-color-bg))"
+      backgroundColor: "var(--nt-color-editor-bg)"
     });
   });
 });
