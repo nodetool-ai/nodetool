@@ -73,7 +73,7 @@ Yes. A mini app puts a form or interface in front of a workflow, with the workfl
 Yes. Node packs add nodes to the node menu, and you can write your own in TypeScript. See [Node Packs](node-packs.md) and the [Custom Nodes Guide](developer/custom-nodes-guide.md).
 
 ### What are the keyboard shortcuts?
-`Ctrl + /` or `⌘ + /` opens the sheet in the app. See [Keyboard Shortcuts](keyboard-shortcuts.md).
+`Ctrl + /` or `⌘ + /` opens the node editor's list in the app. See [Keyboard Shortcuts](keyboard-shortcuts.md).
 
 ## Licensing and updates
 
