@@ -243,9 +243,7 @@ export const CircularActionButton = memo(
         : "var(--nt-color-text-secondary)";
     const iconColor = color
       ? resolveTokenColor(color)
-      : backgroundColor === "primary"
-        ? "var(--palette-common-black, var(--nt-color-bg))"
-        : "var(--nt-color-primary-contrast)";
+      : "var(--nt-color-primary-contrast)";
 
     const inlineStyle: CssVarStyle = {
       width: `${size}px`,

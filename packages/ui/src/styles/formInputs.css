@@ -362,9 +362,11 @@
 
   .nt-template-textarea .nt-text-field-adornment--start {
     margin-right: 0;
+    padding: 0;
   }
 
-  .nt-template-textarea [data-nt-part="field"] {
+  .nt-text-input[data-nt-ui="base"].nt-template-textarea [data-nt-part="field"] {
+    align-items: flex-start;
     font-family: var(--nt-font-sans);
     font-size: var(--nt-font-size-body);
     font-weight: var(--nt-font-weight-normal);
@@ -372,13 +374,14 @@
     padding: var(--nt-space-md);
   }
 
-  .nt-template-textarea [data-nt-part="input"] {
+  .nt-text-input[data-nt-ui="base"].nt-template-textarea [data-nt-part="input"] {
     font-family: var(--nt-font-sans);
     font-size: var(--nt-font-size-body);
     font-weight: var(--nt-font-weight-normal);
     line-height: 1.45;
     position: relative;
     padding: 0;
+    border: 0;
     background-color: transparent;
     white-space: pre-wrap;
     overflow-wrap: break-word;
@@ -761,7 +764,8 @@
     margin: 0;
     border: none;
     border-radius: var(--nt-radius-pill);
-    background-color: var(--nt-color-overlay-strong);
+    background-color: color-mix(in srgb, var(--nt-color-text-secondary) 28%, transparent);
+    box-shadow: inset 0 0 0 1px var(--nt-color-divider);
     cursor: pointer;
     outline: 0;
     overflow: visible;
@@ -771,6 +775,7 @@
 
   .nt-node-switch[data-nt-ui="base"][data-checked] {
     background-color: var(--nt-color-primary);
+    box-shadow: none;
   }
 
   .nt-node-switch[data-nt-ui="base"]:focus-visible {

@@ -906,7 +906,7 @@
     border-radius: var(--nt-radius-buttonLarge);
     border: 1px solid color-mix(in srgb, var(--nt-color-primary) 50%, transparent);
     background-color: transparent;
-    color: var(--nt-color-primary);
+    color: var(--nt-color-primary-text, var(--nt-color-primary));
     font-family: var(--nt-font-sans);
     font-weight: var(--nt-font-weight-medium);
     letter-spacing: 0.005em;

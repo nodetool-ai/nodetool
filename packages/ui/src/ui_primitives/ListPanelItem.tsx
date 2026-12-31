@@ -93,7 +93,7 @@ export const ListPanelItem = memo(function ListPanelItem({
 
   if (editing) {
     return (
-      <div className={`list-panel-item ${active ? "active" : ""}`}>
+      <div className={`nt-list-panel-item list-panel-item ${active ? "active" : ""}`}>
         <FlexRow align="center" gap={1} fullWidth>
           <Icon className="list-panel-icon" />
           <FlexColumn gap={0.5} className="nt-list-panel-item__text">
@@ -116,7 +116,7 @@ export const ListPanelItem = memo(function ListPanelItem({
   return (
     <button
       type="button"
-      className={`list-panel-item ${active ? "active" : ""}`}
+      className={`nt-list-panel-item list-panel-item ${active ? "active" : ""}`}
       onClick={handleClick}
       onKeyDown={handleKeyDown}
       onContextMenu={onContextMenu ? handleContextMenu : undefined}

@@ -1097,6 +1097,10 @@
     color: var(--nt-editor-btn-contrast, var(--nt-color-primary-contrast));
   }
 
+  :is(.dark, [data-nt-scheme="dark"]) .nt-editor-button--contained.nt-editor-button--color-error {
+    background-color: color-mix(in srgb, var(--nt-color-error) 74%, var(--nt-color-bg));
+  }
+
   .nt-editor-button--contained.nt-editor-button--color-error:hover:not(:disabled) {
     background-color: color-mix(in srgb, var(--nt-color-error) 80%, var(--nt-color-bg));
   }
@@ -1256,7 +1260,7 @@
   }
 
   .nt-toolbar-icon-button--variant-primary {
-    color: var(--nt-color-primary);
+    color: var(--nt-color-primary-text, var(--nt-color-primary));
   }
 
   .nt-toolbar-icon-button--variant-primary:hover:not(:disabled) {
@@ -1276,7 +1280,7 @@
   .nt-toolbar-icon-button--active,
   .nt-toolbar-icon-button--active:hover:not(:disabled) {
     background-color: var(--nt-color-action-selected);
-    color: var(--nt-color-primary);
+    color: var(--nt-color-primary-text, var(--nt-color-primary));
   }
 
   .nt-toolbar-icon-button:focus-visible {

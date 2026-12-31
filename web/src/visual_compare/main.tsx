@@ -28,6 +28,7 @@ import { NodeTextField } from "../components/editor_ui/NodeTextField";
 import { EditorUiProvider } from "../components/editor_ui/EditorUiContext";
 import { trpc } from "../trpc/client";
 import { createTrpcLinks } from "../trpc/links";
+import { Showcase } from "./Showcase";
 
 const metadata: NodeMetadata = {
   title: "Text", description: "Pass text through a workflow.",
@@ -102,4 +103,5 @@ function Fixture() {
 }
 const root = document.getElementById("root");
 if (!root) { throw new Error("Missing fixture root"); }
-createRoot(root).render(<trpc.Provider client={trpcClient} queryClient={queryClient}><QueryClientProvider client={queryClient}><WorkflowManagerProvider queryClient={queryClient}><TranslationProvider><ThemeRoot><Fixture/></ThemeRoot></TranslationProvider></WorkflowManagerProvider></QueryClientProvider></trpc.Provider>);
+const isShowcase = new URLSearchParams(window.location.search).get("showcase") === "1";
+createRoot(root).render(<trpc.Provider client={trpcClient} queryClient={queryClient}><QueryClientProvider client={queryClient}><WorkflowManagerProvider queryClient={queryClient}><TranslationProvider><ThemeRoot>{isShowcase ? <Showcase /> : <Fixture />}</ThemeRoot></TranslationProvider></WorkflowManagerProvider></QueryClientProvider></trpc.Provider>);

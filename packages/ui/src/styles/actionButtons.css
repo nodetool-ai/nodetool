@@ -980,7 +980,7 @@
   }
 
   .nt-nav-btn--active {
-    color: var(--nt-color-primary);
+    color: var(--nt-color-primary-text, var(--nt-color-primary));
     background-color: var(--nt-color-action-selected);
   }
 
@@ -1318,6 +1318,10 @@
   .nt-dialog-action-btn--contained.nt-dialog-action-btn--color-error {
     background-color: var(--nt-color-error);
     color: var(--nt-color-primary-contrast);
+  }
+
+  :is(.dark, [data-nt-scheme="dark"]) .nt-dialog-action-btn--contained.nt-dialog-action-btn--color-error {
+    background-color: color-mix(in srgb, var(--nt-color-error) 74%, var(--nt-color-bg));
   }
 
   .nt-dialog-action-btn--contained.nt-dialog-action-btn--color-error:hover:not(:disabled) {

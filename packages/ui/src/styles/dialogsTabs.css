@@ -327,11 +327,11 @@
   }
 
   .nt-tab[data-active] {
-    color: var(--nt-tab-accent, var(--nt-color-primary));
+    color: var(--nt-tab-accent, var(--nt-color-primary-text, var(--nt-color-primary)));
   }
 
   .nt-tab[data-active] .tab-group-count {
-    color: var(--nt-tab-accent, var(--nt-color-primary));
+    color: var(--nt-tab-accent, var(--nt-color-primary-text, var(--nt-color-primary)));
   }
 
   .nt-tab[data-disabled] {

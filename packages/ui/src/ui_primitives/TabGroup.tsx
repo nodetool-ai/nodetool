@@ -77,7 +77,7 @@ export interface TabPanelProps extends BoxProps {
 }
 
 const TAB_ACCENT_VAR: CssVarStyle = {
-  "--nt-tab-accent": "var(--nt-color-primary)"
+  "--nt-tab-accent": "var(--nt-color-primary-text, var(--nt-color-primary))"
 };
 
 const HORIZONTAL_INDICATOR_STYLE: CSSProperties = {

@@ -497,10 +497,14 @@
     padding-right: var(--nt-space-micro);
   }
 
+  .nt-list-panel-item,
   .nt-document-list-panel .list-panel-item {
+    appearance: none;
+    display: block;
     width: 100%;
     border: 0;
     color: var(--nt-color-text);
+    font-family: var(--nt-font-sans);
     cursor: pointer;
     padding: var(--nt-space-xs);
     text-align: left;
@@ -509,20 +513,25 @@
     transition: background-color var(--nt-motion-medium) ease;
   }
 
+  .nt-list-panel-item:hover,
   .nt-document-list-panel .list-panel-item:hover {
     background-color: var(--nt-color-action-hover);
   }
 
+  .nt-list-panel-item:focus-visible,
   .nt-document-list-panel .list-panel-item:focus-visible {
     outline: var(--nt-focus-ring);
     outline-offset: -2px;
   }
 
+  .nt-list-panel-item.active,
+  .nt-list-panel-item.active:hover,
   .nt-document-list-panel .list-panel-item.active,
   .nt-document-list-panel .list-panel-item.active:hover {
     background-color: var(--nt-color-action-selected);
   }
 
+  .nt-list-panel-item .list-panel-icon,
   .nt-document-list-panel .list-panel-icon {
     flex-shrink: 0;
     color: var(--nt-color-text-secondary);
@@ -530,6 +539,7 @@
     --nt-icon-size: var(--nt-icon-size-lg);
   }
 
+  .nt-list-panel-item .rename-input,
   .nt-document-list-panel .rename-input {
     width: 100%;
     background: transparent;
@@ -575,6 +585,10 @@
     position: relative;
     border-radius: var(--nt-radius-md);
     transition: all var(--nt-motion-normal) ease;
+  }
+
+  .nt-drop-zone--overlay {
+    min-height: 72px;
   }
 
   .nt-drop-zone--idle:not(.nt-drop-zone--overlay) {
@@ -1701,6 +1715,10 @@
 
   .nt-preset-card__description {
     color: var(--nt-color-text-secondary);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
   }
 
   .nt-preset-card__title {
@@ -2085,6 +2103,7 @@
     .nt-curve-editor__handle,
     .nt-dock-drop-overlay,
     .nt-dock-tabstrip__tab,
+    .nt-list-panel-item,
     .nt-document-list-panel .list-panel-item,
     .nt-drop-zone,
     .nt-gradient-editor__handle,

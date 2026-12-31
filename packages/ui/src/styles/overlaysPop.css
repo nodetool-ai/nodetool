@@ -265,16 +265,21 @@
     color: var(--nt-color-error);
   }
 
+  :is(.light, [data-nt-scheme="light"]) .nt-menu-item--error,
+  :is(.light, [data-nt-scheme="light"]) .nt-menu-item--error .nt-menu-item-icon {
+    color: color-mix(in srgb, var(--nt-color-error) 86%, var(--nt-color-text));
+  }
+
   .nt-menu-item--error .nt-menu-item-icon {
     color: var(--nt-color-error);
   }
 
   .nt-menu-item--primary {
-    color: var(--nt-color-primary);
+    color: var(--nt-color-primary-text, var(--nt-color-primary));
   }
 
   .nt-menu-item--primary .nt-menu-item-icon {
-    color: var(--nt-color-primary);
+    color: var(--nt-color-primary-text, var(--nt-color-primary));
   }
 
   .nt-menu-item-icon {

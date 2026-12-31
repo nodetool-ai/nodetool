@@ -3,7 +3,8 @@ import { ExpandLessIcon } from "../icons.js";
 import { joinClassNames } from "./Box.js";
 import { Tooltip } from "./index.js";
 
-interface MediaControlChipProps {
+interface MediaControlChipProps
+  extends Omit<React.ButtonHTMLAttributes<HTMLButtonElement>, "title" | "onClick"> {
   /** Leading icon (e.g. clock, aspect, resolution). */
   icon?: React.ReactNode;
   /**
@@ -63,12 +64,14 @@ const MediaControlChip = memo(function MediaControlChip({
   truncate = false,
   grow = false,
   maxWidth = 200,
-  ref
+  ref,
+  ...rest
 }: MediaControlChipProps) {
   const hasLabel = label !== undefined && label !== null && label !== "";
   return (
     <Tooltip title={title} describeChild disabled={disabled}>
       <button
+        {...rest}
         ref={ref}
         type="button"
         aria-label={!hasLabel ? title : undefined}
