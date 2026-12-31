@@ -153,6 +153,12 @@
     padding: var(--nt-space-lg);
   }
 
+  .inspector .top-content .nt-scroll-area__viewport {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nt-space-lg);
+  }
+
   .inspector .top-content.tab-params .node-property {
     padding: 0;
     margin-bottom: 0;
@@ -182,16 +188,19 @@
     text-transform: none;
   }
 
-  .inspector .property-row .inspector-header-toolbar.inspector-toolbar-hoverable .MuiIconButton-root,
-  .inspector .property-row .inspector-header-toolbar.inspector-toolbar-hoverable .MuiButtonBase-root {
+  .inspector .property-row .inspector-header-toolbar.inspector-toolbar-hoverable .nt-toolbar-icon-button,
+  .inspector .property-row .inspector-header-toolbar.inspector-toolbar-hoverable .nt-icon-button,
+  .inspector .property-row .inspector-header-toolbar.inspector-toolbar-hoverable button {
     opacity: 0;
     transition: opacity var(--nt-motion-fast);
   }
 
-  .inspector .property-row:hover .inspector-header-toolbar.inspector-toolbar-hoverable .MuiIconButton-root,
-  .inspector .property-row:hover .inspector-header-toolbar.inspector-toolbar-hoverable .MuiButtonBase-root,
-  .inspector .property-row .inspector-header-toolbar.inspector-toolbar-hoverable:focus-within .MuiIconButton-root,
-  .inspector .property-row .inspector-header-toolbar.inspector-toolbar-hoverable:focus-within .MuiButtonBase-root {
+  .inspector .property-row:hover .inspector-header-toolbar.inspector-toolbar-hoverable .nt-toolbar-icon-button,
+  .inspector .property-row:hover .inspector-header-toolbar.inspector-toolbar-hoverable .nt-icon-button,
+  .inspector .property-row:hover .inspector-header-toolbar.inspector-toolbar-hoverable button,
+  .inspector .property-row .inspector-header-toolbar.inspector-toolbar-hoverable:focus-within .nt-toolbar-icon-button,
+  .inspector .property-row .inspector-header-toolbar.inspector-toolbar-hoverable:focus-within .nt-icon-button,
+  .inspector .property-row .inspector-header-toolbar.inspector-toolbar-hoverable:focus-within button {
     opacity: 1;
   }
 
@@ -397,8 +406,9 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
-    .inspector .property-row .inspector-header-toolbar.inspector-toolbar-hoverable .MuiIconButton-root,
-    .inspector .property-row .inspector-header-toolbar.inspector-toolbar-hoverable .MuiButtonBase-root {
+    .inspector .property-row .inspector-header-toolbar.inspector-toolbar-hoverable .nt-toolbar-icon-button,
+    .inspector .property-row .inspector-header-toolbar.inspector-toolbar-hoverable .nt-icon-button,
+    .inspector .property-row .inspector-header-toolbar.inspector-toolbar-hoverable button {
       transition: none;
     }
   }

@@ -174,20 +174,17 @@
     padding: var(--nt-space-xs);
   }
 
-  .nl-root .nl-rail .MuiTabs-scroller {
+  .nl-root .nl-rail .nt-tabs__list {
     scrollbar-width: thin;
     scrollbar-color: var(--nt-color-scroll-thumb) transparent;
-  }
-
-  .nl-root .nl-rail .MuiTabs-flexContainer {
     gap: var(--nt-space-micro);
   }
 
-  .nl-root .nl-rail .MuiTabs-indicator {
+  .nl-root .nl-rail .nt-tabs__indicator {
     display: none;
   }
 
-  .nl-root .nl-rail .MuiTab-root {
+  .nl-root .nl-rail .nt-tab {
     position: relative;
     justify-content: flex-start;
     gap: var(--nt-space-xs);
@@ -204,17 +201,17 @@
       color var(--nt-motion-fast);
   }
 
-  .nl-root .nl-rail .MuiTab-root .MuiTab-iconWrapper {
+  .nl-root .nl-rail .nt-tab .nt-tab__icon {
     display: inline-flex;
     flex-shrink: 0;
     margin: 0;
   }
 
-  .nl-root .nl-rail .MuiTab-root .MuiTab-iconWrapper svg {
+  .nl-root .nl-rail .nt-tab .nt-tab__icon svg {
     --nt-icon-size: var(--nt-font-size-title);
   }
 
-  .nl-root .nl-rail .MuiTab-root .tab-group-label {
+  .nl-root .nl-rail .nt-tab .tab-group-label {
     flex: 1;
     min-width: 0;
     white-space: nowrap;
@@ -222,31 +219,31 @@
     text-overflow: ellipsis;
   }
 
-  .nl-root .nl-rail .MuiTab-root .tab-group-count {
+  .nl-root .nl-rail .nt-tab .tab-group-count {
     margin-left: 0;
     color: inherit;
     opacity: 0.7;
   }
 
-  .nl-root .nl-rail .MuiTab-root:hover {
+  .nl-root .nl-rail .nt-tab:hover {
     background-color: var(--nt-color-action-hover);
     color: var(--nt-color-text);
   }
 
-  .nl-root .nl-rail .MuiTab-root.Mui-selected {
+  .nl-root .nl-rail .nt-tab[data-active] {
     background-color: var(--nt-color-action-selected);
     color: var(--nt-color-text);
   }
 
-  .nl-root .nl-rail .MuiTab-root.Mui-selected .tab-group-count {
+  .nl-root .nl-rail .nt-tab[data-active] .tab-group-count {
     color: inherit;
   }
 
-  .nl-root .nl-rail .MuiTab-root.Mui-selected .MuiTab-iconWrapper svg {
+  .nl-root .nl-rail .nt-tab[data-active] .nt-tab__icon svg {
     color: var(--nt-color-primary);
   }
 
-  .nl-root .nl-rail .MuiTab-root.Mui-selected::before {
+  .nl-root .nl-rail .nt-tab[data-active]::before {
     content: "";
     position: absolute;
     left: 0;
@@ -257,7 +254,7 @@
     background-color: var(--nt-color-primary);
   }
 
-  .nl-root .nl-rail .MuiTab-root.Mui-focusVisible {
+  .nl-root .nl-rail .nt-tab:focus-visible {
     outline: var(--nt-focus-ring);
     outline-offset: -2px;
   }
@@ -297,7 +294,7 @@
 
   @media (prefers-reduced-motion: reduce) {
     .nl-root .nl-search,
-    .nl-root .nl-rail .MuiTab-root {
+    .nl-root .nl-rail .nt-tab {
       transition: none;
     }
   }

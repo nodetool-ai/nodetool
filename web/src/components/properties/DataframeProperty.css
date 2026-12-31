@@ -24,18 +24,21 @@
     z-index: var(--nt-z-dropdown);
   }
 
-  .dataframe-editor .dataframe-action-buttons .MuiIconButton-root {
+  .dataframe-editor .dataframe-action-buttons .nt-toolbar-icon-button,
+  .dataframe-editor .dataframe-action-buttons .nt-icon-button {
     margin: 0 0 0 var(--nt-space-sm);
     padding: var(--nt-space-xs);
     color: var(--nt-color-primary);
   }
 
-  .dataframe-editor .dataframe-action-buttons .MuiIconButton-root:hover {
+  .dataframe-editor .dataframe-action-buttons .nt-toolbar-icon-button:hover,
+  .dataframe-editor .dataframe-action-buttons .nt-icon-button:hover {
     color: var(--nt-color-primary);
     background-color: color-mix(in srgb, var(--nt-color-primary) 10%, transparent);
   }
 
-  .dataframe-editor .dataframe-action-buttons .MuiIconButton-root svg {
+  .dataframe-editor .dataframe-action-buttons .nt-toolbar-icon-button svg,
+  .dataframe-editor .dataframe-action-buttons .nt-icon-button svg {
     --nt-icon-size: var(--nt-icon-size-sm);
   }
 

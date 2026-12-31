@@ -113,6 +113,9 @@
    Targets common MUI/native form controls so the affected widget — not the
    surrounding row — looks "selected" by validation. */
 .node-property.has-validation-error :is(
+    .nt-node-text-field,
+    .nt-text-input-field,
+    .nt-select-trigger,
     .MuiInputBase-root,
     .MuiOutlinedInput-root,
     .MuiSelect-select,

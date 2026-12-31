@@ -27,12 +27,14 @@
     opacity: 0.8;
   }
 
-  .string-property .string-action-buttons .MuiIconButton-root {
+  .string-property .string-action-buttons .nt-toolbar-icon-button,
+  .string-property .string-action-buttons .nt-icon-button {
     margin: 0 0 0 var(--nt-space-sm);
     padding: 0;
   }
 
-  .string-property .string-action-buttons .MuiIconButton-root svg {
+  .string-property .string-action-buttons .nt-toolbar-icon-button svg,
+  .string-property .string-action-buttons .nt-icon-button svg {
     --nt-icon-size: var(--nt-icon-size-xs);
   }
 

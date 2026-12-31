@@ -212,7 +212,8 @@
     padding-right: var(--nt-space-xs);
   }
 
-  .workspace-tabbar .right-actions .MuiIconButton-root {
+  .workspace-tabbar .right-actions .nt-toolbar-icon-button,
+  .workspace-tabbar .right-actions .nt-icon-button {
     min-width: var(--nt-control-height-sm);
     width: var(--nt-control-height-sm);
     height: var(--nt-control-height-sm);
@@ -221,12 +222,14 @@
     border-radius: var(--nt-radius-md);
   }
 
-  .workspace-tabbar .right-actions .MuiIconButton-root:hover {
+  .workspace-tabbar .right-actions .nt-toolbar-icon-button:hover,
+  .workspace-tabbar .right-actions .nt-icon-button:hover {
     color: var(--nt-color-text);
     background-color: var(--nt-color-action-hover);
   }
 
-  .workspace-tabbar .right-actions .MuiIconButton-root.Mui-focusVisible {
+  .workspace-tabbar .right-actions .nt-toolbar-icon-button:focus-visible,
+  .workspace-tabbar .right-actions .nt-icon-button:focus-visible {
     outline: var(--nt-focus-ring);
     outline-offset: calc(-1 * var(--nt-focus-ring-offset));
   }
@@ -334,7 +337,8 @@
     padding-right: 0;
   }
 
-  .workspace-tabbar.is-mobile .right-actions .MuiIconButton-root {
+  .workspace-tabbar.is-mobile .right-actions .nt-toolbar-icon-button,
+  .workspace-tabbar.is-mobile .right-actions .nt-icon-button {
     min-width: var(--nt-control-height-xl);
     width: var(--nt-control-height-xl);
     height: var(--nt-control-height-xl);

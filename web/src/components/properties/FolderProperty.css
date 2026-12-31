@@ -7,10 +7,13 @@
     transform: translate(0, 0);
   }
 
+  .nt-folder-property-dialog .nt-dialog__popup,
   .nt-folder-property-dialog .MuiPaper-root {
     min-width: min(320px, calc(100vw - var(--nt-space-xxxl)));
   }
 
+  .nt-folder-property-dialog .nt-dialog__popup:focus,
+  .nt-folder-property-dialog .nt-dialog__popup:focus-visible,
   .nt-folder-property-dialog .MuiPaper-root:focus,
   .nt-folder-property-dialog .MuiPaper-root:focus-visible {
     outline: none;

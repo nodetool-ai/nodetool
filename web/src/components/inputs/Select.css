@@ -115,7 +115,7 @@
 
   .nt-select-options-list .option.selected {
     background-color: var(--nt-color-action-selected);
-    color: var(--nt-color-primary);
+    color: var(--nt-color-primary-text, var(--nt-color-primary));
     font-weight: 500;
   }
 

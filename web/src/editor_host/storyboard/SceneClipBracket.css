@@ -146,6 +146,7 @@
   .nt-web-scene-clip-bracket-dc857f-sx-6 {
     --nt-bracket-color: var(--nt-color-text-secondary);
     padding-top: var(--nt-space-xs);
+    margin-top: auto;
     min-width: 0;
     height: 80px;
   }
@@ -241,6 +242,7 @@
 
   .nt-web-scene-clip-bracket-dc857f-sx-14 {
     align-items: flex-start;
+    margin-top: auto;
     height: 80px;
   }
 

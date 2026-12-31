@@ -14,12 +14,14 @@
     z-index: var(--nt-z-dropdown);
   }
 
-  .code-property .code-action-buttons .MuiIconButton-root {
+  .code-property .code-action-buttons .nt-toolbar-icon-button,
+  .code-property .code-action-buttons .nt-icon-button {
     margin: 0 0 0 var(--nt-space-sm);
     padding: 0;
   }
 
-  .code-property .code-action-buttons .MuiIconButton-root svg {
+  .code-property .code-action-buttons .nt-toolbar-icon-button svg,
+  .code-property .code-action-buttons .nt-icon-button svg {
     --nt-icon-size: var(--nt-icon-size-xs);
   }
 

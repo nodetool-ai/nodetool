@@ -106,11 +106,13 @@
     align-items: center;
   }
 
+  .pdf-viewer .vertical-slider .nt-slider,
   .pdf-viewer .vertical-slider .MuiSlider-root {
     height: 100%;
     width: 0.2em;
   }
 
+  .pdf-viewer .vertical-slider .nt-slider .nt-slider-thumb,
   .pdf-viewer .vertical-slider .MuiSlider-root .MuiSlider-thumb {
     width: var(--nt-space-xl);
     height: var(--nt-space-xl);

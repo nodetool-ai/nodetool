@@ -944,11 +944,11 @@
 
   /* Variant: text (default) */
   .nt-editor-button--text.nt-editor-button--color-primary {
-    color: var(--nt-color-primary);
+    color: var(--nt-color-primary-text, var(--nt-color-primary));
   }
 
   .nt-editor-button--text.nt-editor-button--color-primary:hover:not(:disabled) {
-    background-color: color-mix(in srgb, var(--nt-color-primary) 4%, transparent);
+    background-color: color-mix(in srgb, var(--nt-color-primary-text, var(--nt-color-primary)) 8%, transparent);
   }
 
   .nt-editor-button--text.nt-editor-button--color-secondary {
@@ -1001,17 +1001,17 @@
 
   /* Variant: outlined */
   .nt-editor-button--outlined {
-    border: 1px solid color-mix(in srgb, var(--nt-color-primary) 50%, transparent);
+    border: 1px solid color-mix(in srgb, var(--nt-color-primary-text, var(--nt-color-primary)) 50%, transparent);
   }
 
   .nt-editor-button--outlined.nt-editor-button--color-primary {
-    color: var(--nt-color-primary);
-    border-color: color-mix(in srgb, var(--nt-color-primary) 50%, transparent);
+    color: var(--nt-color-primary-text, var(--nt-color-primary));
+    border-color: color-mix(in srgb, var(--nt-color-primary-text, var(--nt-color-primary)) 50%, transparent);
   }
 
   .nt-editor-button--outlined.nt-editor-button--color-primary:hover:not(:disabled) {
-    border-color: var(--nt-color-primary);
-    background-color: color-mix(in srgb, var(--nt-color-primary) 4%, transparent);
+    border-color: var(--nt-color-primary-text, var(--nt-color-primary));
+    background-color: color-mix(in srgb, var(--nt-color-primary-text, var(--nt-color-primary)) 8%, transparent);
   }
 
   .nt-editor-button--outlined.nt-editor-button--color-secondary {

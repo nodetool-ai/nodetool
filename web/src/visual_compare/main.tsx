@@ -17,6 +17,7 @@ import "../styles/base.css";
 import "../styles/nodes.css";
 import "../styles/properties.css";
 import "../styles/special_nodes.css";
+import "../styles/handle_edge_tooltip.css";
 import type { ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { useEffect } from "react";

@@ -221,13 +221,27 @@ export function NodeTextField(allProps: NodeTextFieldProps) {
       typeof window !== "undefined" ? window.getComputedStyle(el) : null;
     const lineHeight = computed ? parseFloat(computed.lineHeight) : NaN;
     const effectiveLineHeight = Number.isFinite(lineHeight) ? lineHeight : 16;
+    const isBorderBox = computed?.boxSizing === "border-box";
+    const paddingY = isBorderBox
+      ? (parseFloat(computed.paddingTop) || 0) +
+        (parseFloat(computed.paddingBottom) || 0)
+      : 0;
+    const borderY = isBorderBox
+      ? (parseFloat(computed.borderTopWidth) || 0) +
+        (parseFloat(computed.borderBottomWidth) || 0)
+      : 0;
+    const verticalInset = paddingY + borderY;
     const minH =
-      minRows !== undefined
+      (minRows !== undefined
         ? Number(minRows) * effectiveLineHeight
-        : effectiveLineHeight;
+        : effectiveLineHeight) + verticalInset;
     const maxH =
-      maxRows !== undefined ? Number(maxRows) * effectiveLineHeight : 200;
-    const nextHeight = Math.min(Math.max(el.scrollHeight, minH), maxH);
+      maxRows !== undefined
+        ? Number(maxRows) * effectiveLineHeight + verticalInset
+        : 200;
+    const nextHeight = Math.ceil(
+      Math.min(Math.max(el.scrollHeight + borderY, minH), maxH)
+    );
     el.style.height = `${nextHeight}px`;
   }, [multiline, rows, minRows, maxRows]);
 

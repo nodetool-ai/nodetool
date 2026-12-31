@@ -12,7 +12,7 @@
     align-items: flex-end;
   }
 
-  .alert-list .MuiAlert-root {
+  .alert-list .nt-alert {
     min-height: unset;
     padding-top: var(--nt-space-sm);
     padding-bottom: var(--nt-space-sm);
@@ -21,27 +21,29 @@
     align-items: flex-start;
   }
 
-  .alert-list .MuiAlert-root .MuiAlert-icon {
+  .alert-list .nt-alert .nt-alert__icon {
     margin-right: var(--nt-space-md);
     padding-top: var(--nt-space-micro);
     opacity: 0.92;
   }
 
-  .alert-list .MuiAlert-root .MuiAlert-icon svg {
+  .alert-list .nt-alert .nt-alert__icon svg {
     --nt-icon-size: var(--nt-font-size-title);
   }
 
-  .alert-list .MuiAlert-root .MuiAlert-action {
+  .alert-list .nt-alert .nt-alert__action {
     padding-top: 0;
     margin-right: calc(-1 * var(--nt-space-xs));
     align-items: flex-start;
   }
 
-  .alert-list .MuiAlert-root .MuiAlert-action .MuiIconButton-root {
+  .alert-list .nt-alert .nt-alert__action .nt-toolbar-icon-button,
+  .alert-list .nt-alert .nt-alert__action .nt-icon-button,
+  .alert-list .nt-alert .nt-alert__action button {
     padding: var(--nt-space-xs);
   }
 
-  .alert-list .MuiAlert-message {
+  .alert-list .nt-alert__message {
     flex: 1;
     min-width: 0;
     padding: var(--nt-space-xs) 0 var(--nt-space-micro) 0;
@@ -55,7 +57,9 @@
     white-space: pre-wrap;
   }
 
-  .alert-list .MuiIconButton-root svg {
+  .alert-list .nt-toolbar-icon-button svg,
+  .alert-list .nt-icon-button svg,
+  .alert-list button svg {
     color: var(--nt-color-text);
   }
 

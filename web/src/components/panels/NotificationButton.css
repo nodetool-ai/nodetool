@@ -1,7 +1,7 @@
 @layer nt.editors {
   .nt-web-notification-button-cdf921-sx-1 {
     padding: var(--nt-space-lg);
-    width: 600px;
+    width: min(420px, calc(100vw - 24px));
     max-width: 100%;
     max-height: 600px;
     overflow: auto;
@@ -69,8 +69,7 @@
 
 @layer nt.editors {
   .nt-web-notification-button-cdf921-popover-styles {
-    padding-right: 4em;
-    margin-top: var(--nt-space-xxxl);
+    margin-top: var(--nt-space-sm);
   }
   .nt-web-notification-button-cdf921-popover-styles .copy-button {
     position: absolute;

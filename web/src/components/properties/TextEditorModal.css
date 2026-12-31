@@ -22,8 +22,8 @@
   .text-editor-modal .modal-overlay {
     position: fixed;
     top: 72px;
-    left: 51px;
-    width: calc(100vw - 51px);
+    left: var(--workspace-toolbar-width, 72px);
+    width: calc(100vw - var(--workspace-toolbar-width, 72px));
     height: fit-content;
     padding: var(--nt-space-md) var(--nt-space-md) 0 var(--nt-space-md);
     background-color: color-mix(in srgb, var(--nt-color-bg) 60%, transparent);
@@ -130,7 +130,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    color: var(--nt-color-primary);
+    color: var(--nt-color-primary-text, var(--nt-color-primary));
     background: color-mix(in srgb, var(--nt-color-primary) 12%, transparent);
     border: 1px solid color-mix(in srgb, var(--nt-color-primary) 25%, transparent);
   }
@@ -255,7 +255,7 @@
   }
 
   .text-editor-modal .tool-btn.active {
-    color: var(--nt-color-primary);
+    color: var(--nt-color-primary-text, var(--nt-color-primary));
     background: color-mix(in srgb, var(--nt-color-primary) 14%, transparent);
     border-color: color-mix(in srgb, var(--nt-color-primary) 35%, transparent);
   }
@@ -548,14 +548,14 @@
   }
 
   .text-editor-modal .button:hover {
-    color: var(--nt-color-primary);
+    color: var(--nt-color-primary-text, var(--nt-color-primary));
     background: color-mix(in srgb, var(--nt-color-primary) 12%, transparent);
     box-shadow: 0 0 12px color-mix(in srgb, var(--nt-color-primary) 15%, transparent);
     transform: scale(1.05);
   }
 
   .text-editor-modal .button.active {
-    color: var(--nt-color-primary);
+    color: var(--nt-color-primary-text, var(--nt-color-primary));
     background: color-mix(in srgb, var(--nt-color-primary) 16%, transparent);
   }
 
@@ -597,7 +597,7 @@
   }
 
   .text-editor-modal .button-ghost:hover {
-    color: var(--nt-color-primary);
+    color: var(--nt-color-primary-text, var(--nt-color-primary));
     background: color-mix(in srgb, var(--nt-color-primary) 10%, transparent);
   }
 

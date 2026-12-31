@@ -86,7 +86,7 @@
     display: grid;
     grid-template-columns: repeat(auto-fill, minmax(min(100%, 34ch), 1fr));
     gap: var(--nt-space-xl);
-    align-items: start;
+    align-items: stretch;
   }
 
   .nt-storyboard-scene-grid {
@@ -97,6 +97,8 @@
 
   .nt-storyboard-shot-slot {
     position: relative;
+    display: flex;
+    flex-direction: column;
   }
 
   .nt-storyboard-shot-slot:hover .shot-insert-point,
@@ -106,6 +108,7 @@
 
   .nt-storyboard-add-shot-card {
     width: 100%;
+    align-self: start;
     aspect-ratio: 16 / 9;
     min-height: 10rem;
     display: flex;

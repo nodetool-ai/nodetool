@@ -689,6 +689,14 @@
     font-size: var(--nt-font-size-label);
   }
 
+  .nt-node-text-field-root[data-nt-ui="base"] .nt-node-text-field.nt-editor-scope-inspector.nt-node-text-field--multiline {
+    padding-block: var(--nt-space-sm);
+  }
+
+  .nt-node-text-field-root[data-nt-ui="base"] .nt-node-text-field.nt-editor-scope-node.nt-node-text-field--multiline {
+    padding-block: var(--nt-space-xs);
+  }
+
   .nt-node-text-field--multiline .nt-node-text-field-input {
     display: block;
     box-sizing: border-box;
@@ -701,8 +709,12 @@
     resize: vertical;
   }
 
+  .nt-node-text-field.nt-editor-scope-inspector.nt-node-text-field--multiline .nt-node-text-field-input {
+    padding: 0 calc(var(--nt-space-md) + var(--nt-space-micro));
+  }
+
   .nt-node-text-field.nt-editor-scope-node.nt-node-text-field--multiline .nt-node-text-field-input {
-    padding: var(--nt-space-xs) var(--nt-space-md);
+    padding: 0 var(--nt-space-md);
   }
 
   /* --------------------------------------------------------------------------

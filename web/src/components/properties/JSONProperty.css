@@ -18,12 +18,14 @@
     z-index: var(--nt-z-dropdown);
   }
 
-  .json-property .json-action-buttons .MuiIconButton-root {
+  .json-property .json-action-buttons .nt-toolbar-icon-button,
+  .json-property .json-action-buttons .nt-icon-button {
     margin: 0 0 0 var(--nt-space-sm);
     padding: 0;
   }
 
-  .json-property .json-action-buttons .MuiIconButton-root svg {
+  .json-property .json-action-buttons .nt-toolbar-icon-button svg,
+  .json-property .json-action-buttons .nt-icon-button svg {
     --nt-icon-size: var(--nt-icon-size-xs);
   }
 
