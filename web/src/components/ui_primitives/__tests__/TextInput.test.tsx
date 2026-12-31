@@ -1,11 +1,13 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import {
+  ThemeRoot,
+  TextInput,
+  FieldDensityContext,
+  FormField
+} from "@nodetool-ai/ui";
 import React from "react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
-import { TextInput } from "../TextInput";
-import { FieldDensityContext } from "../fieldDensity";
-import { FormField } from "../FormField";
 import userEvent from "@testing-library/user-event";
 
 const formInputsCss = readFileSync(

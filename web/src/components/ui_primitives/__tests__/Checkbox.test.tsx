@@ -1,7 +1,6 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, Checkbox } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { Checkbox } from "../Checkbox";
 import userEvent from "@testing-library/user-event";
 
 describe("Checkbox", () => {

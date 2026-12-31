@@ -25,7 +25,7 @@
   background-color: transparent !important;
 }
 .tooltip-handle span {
-  padding: var(--spacing-micro) var(--spacing-sm);
+  padding: var(--nt-space-micro) var(--nt-space-sm);
   color: var(--palette-grey-1000);
 }
 
@@ -70,9 +70,9 @@
   stroke: var(--palette-grey-400);
   stroke-width: 1.5;
   transition:
-    stroke var(--motion-normal) ease-in-out,
-    stroke-opacity var(--motion-normal) ease-in-out,
-    stroke-width var(--motion-fast) ease-in-out;
+    stroke var(--nt-motion-normal) ease-in-out,
+    stroke-opacity var(--nt-motion-normal) ease-in-out,
+    stroke-width var(--nt-motion-fast) ease-in-out;
 }
 
 /* Dim static edges by default */
@@ -121,7 +121,7 @@
   stroke-linecap: round;
   /* create a repeating dash pattern to simulate flow */
   stroke-dasharray: 14 10;
-  animation: edgeFlow var(--motion-spin) linear infinite;
+  animation: edgeFlow var(--nt-motion-spin) linear infinite;
 }
 
 /* Streaming edges get bigger stroke when animated */
@@ -195,8 +195,8 @@
 .react-flow__edge .react-flow__edge-text {
   visibility: visible !important;
   fill: var(--palette-grey-1000);
-  font-size: var(--fontSizeSmaller);
-  transition: all var(--motion-fast);
+  font-size: var(--nt-font-size-caption);
+  transition: all var(--nt-motion-fast);
 }
 
 /* CONTROL EDGE - dashed edge from Agent nodes to controlled nodes */
@@ -231,7 +231,7 @@
   height: var(--handle_height);
   background: var(--nt-color-warning);
   border: var(--node-handle-border-width) solid var(--c_node_bg);
-  border-radius: var(--rounded-circle);
+  border-radius: var(--nt-radius-circle);
   z-index: var(--z-index-node-control-handle);
   left: 50%;
   transform: translateX(-50%);
@@ -261,18 +261,18 @@
 .react-flow__node .react-flow__handle {
   transform: translate(0, -50%) scale(1, 1);
   transform-origin: center;
-  transition: transform var(--motion-fast), width var(--motion-fast),
-    height var(--motion-fast), opacity var(--motion-fast),
-    background-color var(--motion-fast), box-shadow var(--motion-fast);
+  transition: transform var(--nt-motion-fast), width var(--nt-motion-fast),
+    height var(--nt-motion-fast), opacity var(--nt-motion-fast),
+    background-color var(--nt-motion-fast), box-shadow var(--nt-motion-fast);
   width: var(--handle_width);
   height: var(--handle_height);
   background-color: var(--palette-grey-700);
   /* A type-colored dot in a ring of the node's own background, centered on
      the node edge. */
   border: var(--node-handle-border-width) solid var(--c_node_bg);
-  border-radius: var(--rounded-circle);
+  border-radius: var(--nt-radius-circle);
   z-index: var(--z-index-node-handle);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--nt-shadow-sm);
   opacity: 1;
 }
 
@@ -304,7 +304,7 @@
   position: absolute;
   top: var(--node-handle-snap-offset-y);
   left: var(--node-handle-snap-offset-x);
-  width: var(--spacing-xxl); /* width of the invisible snap area of a handle */
+  width: var(--nt-space-xxl); /* width of the invisible snap area of a handle */
   height: 200%; /* height of the invisible snap area of a handle */
 }
 .react-flow__node .react-flow__handle-right::after {
@@ -377,25 +377,25 @@
 
 /* DYNAMIC OUTPUTS */
 .multi-outputs .react-flow__handle-right {
-  top: var(--spacing-sm);
+  top: var(--nt-space-sm);
 }
 
 ul.multi-outputs {
   position: relative;
   padding: 0;
-  margin: var(--spacing-sm) 0 0;
+  margin: var(--nt-space-sm) 0 0;
   width: 100%;
 }
 ul.multi-outputs li {
   position: relative;
-  padding: 0 var(--spacing-md) var(--spacing-xs) 0;
+  padding: 0 var(--nt-space-md) var(--nt-space-xs) 0;
   /* color: var(--palette-grey-200); */
   text-transform: capitalize;
   text-align: right;
 }
 
 ul.multi-outputs li p {
-  font-size: var(--fontSizeSmaller);
+  font-size: var(--nt-font-size-caption);
 }
 
 ul.multi-outputs li::marker {
@@ -419,12 +419,12 @@ ul.multi-outputs li::marker {
   left: 0;
   z-index: var(--z-index-node-handle);
   pointer-events: none;
-  margin-top: var(--spacing-micro);
+  margin-top: var(--nt-space-micro);
 }
 
 .property-handle-tooltip-type {
-  font-size: var(--fontSizeSmaller);
-  font-family: var(--fontFamily2, monospace);
+  font-size: var(--nt-font-size-caption);
+  font-family: var(--nt-font-mono, monospace);
   opacity: 0.9;
   line-height: 1;
   white-space: nowrap;
@@ -439,28 +439,28 @@ ul.multi-outputs li::marker {
   top: 50%;
   white-space: nowrap;
   width: max-content;
-  transform: translateY(calc(-50% + var(--spacing-micro))) scale(0.92);
+  transform: translateY(calc(-50% + var(--nt-space-micro))) scale(0.92);
   transform-origin: center right;
   transition:
-    opacity var(--motion-slow) ease-out,
-    transform var(--motion-slow) cubic-bezier(0.2, 0.7, 0.2, 1);
+    opacity var(--nt-motion-slow) ease-out,
+    transform var(--nt-motion-slow) cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 
 .handle-tooltip.handle-left {
   right: 100%;
-  margin-right: var(--spacing-xl);
+  margin-right: var(--nt-space-xl);
   transform-origin: center right;
 }
 
 .handle-tooltip.handle-right {
   left: 100%;
-  margin-left: var(--spacing-xl);
+  margin-left: var(--nt-space-xl);
   transform-origin: center left;
 }
 
 .handle-tooltip.show {
   opacity: 0.9;
-  transform: translateY(calc(-50% + var(--spacing-micro))) scale(1);
+  transform: translateY(calc(-50% + var(--nt-space-micro))) scale(1);
 }
 
 /* Connect-time label on compatible handles — surface immediately, no delay. */
@@ -487,11 +487,11 @@ ul.multi-outputs li::marker {
 
 .handle-tooltip-name {
   color: color-mix(in srgb, currentColor 68%, var(--palette-common-black));
-  font-size: var(--fontSizeSmaller);
+  font-size: var(--nt-font-size-caption);
   font-weight: 600;
   border: 0;
   text-shadow: 0 1px 1px var(--nt-color-surface);
-  padding: var(--spacing-xs) var(--spacing-sm);
+  padding: var(--nt-space-xs) var(--nt-space-sm);
   line-height: 1.2;
 }
 
@@ -512,21 +512,21 @@ ul.multi-outputs li::marker {
 }
 
 .handle-tooltip-type {
-  font-size: var(--fontSizeSmaller);
-  font-family: var(--fontFamily2, monospace);
+  font-size: var(--nt-font-size-caption);
+  font-family: var(--nt-font-mono, monospace);
   opacity: 0.8;
-  padding: 0 var(--spacing-xs);
+  padding: 0 var(--nt-space-xs);
   line-height: 1;
   text-shadow: 0 0 4px rgba(var(--palette-common-blackChannel) / 0.8);
   white-space: nowrap;
 }
 
 .handle-tooltip-streaming {
-  font-size: var(--fontSizeSmall);
+  font-size: var(--nt-font-size-label);
   font-style: italic;
   opacity: 0.9;
-  margin-top: var(--spacing-xs);
-  padding-top: var(--spacing-xs);
+  margin-top: var(--nt-space-xs);
+  padding-top: var(--nt-space-xs);
   border-top: var(--node-tooltip-divider-width) solid var(--nt-color-overlay-strong);
   max-width: var(--node-tooltip-doc-max-width);
   text-align: center;

@@ -1,7 +1,6 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, ToggleGroup, ToggleOption } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { ToggleGroup, ToggleOption } from "../ToggleGroup";
 import userEvent from "@testing-library/user-event";
 
 describe("ToggleGroup", () => {

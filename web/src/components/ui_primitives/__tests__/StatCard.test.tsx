@@ -1,8 +1,13 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import {
+  ThemeRoot,
+  StatCard,
+  Card,
+  CardActions,
+  CardBody,
+  CardHeader
+} from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { StatCard } from "../StatCard";
-import { Card, CardActions, CardBody, CardHeader } from "../Card";
 
 const wrap = (ui: React.ReactElement) =>
   render(<ThemeRoot>{ui}</ThemeRoot>);

@@ -1,6 +1,5 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, Chip } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { Chip } from "../Chip";
 
 const renderWithTheme = (ui: React.ReactElement) =>
   render(<ThemeRoot>{ui}</ThemeRoot>);

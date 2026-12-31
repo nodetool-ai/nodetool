@@ -1,9 +1,8 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, InspectorStaticValue } from "@nodetool-ai/ui";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
 
-import { InspectorStaticValue } from "../InspectorStaticValue";
 
 const formInputsCss = readFileSync(
   resolve(__dirname, "../../../../../packages/ui/src/styles/formInputs.css"),

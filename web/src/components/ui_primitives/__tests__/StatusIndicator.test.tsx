@@ -1,7 +1,6 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, StatusIndicator, StatusType } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { StatusIndicator, StatusType } from "../StatusIndicator";
 
 describe("StatusIndicator", () => {
   const renderWithTheme = (component: React.ReactElement) => {

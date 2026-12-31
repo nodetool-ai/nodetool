@@ -1,2 +1,0 @@
-export { TextLink } from "@nodetool-ai/ui";
-export type { TextLinkProps } from "@nodetool-ai/ui";

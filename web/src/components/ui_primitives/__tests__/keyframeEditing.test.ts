@@ -9,7 +9,7 @@ import {
   insertionTime,
   removeKey,
   updateKey
-} from "../keyframeEditing";
+} from "@nodetool-ai/ui";
 
 const keys = [{ t: 0, value: 1 }, { t: 0.5, value: 3 }, { t: 1, value: 0 }];
 

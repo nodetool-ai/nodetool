@@ -1,6 +1,5 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, StateIconButton } from "@nodetool-ai/ui";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { StateIconButton } from "../StateIconButton";
 
 // Mock icons
 const MockIcon = () => <span data-testid="mock-icon">Icon</span>;

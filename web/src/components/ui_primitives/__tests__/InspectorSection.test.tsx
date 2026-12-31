@@ -1,7 +1,6 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, InspectorSection } from "@nodetool-ai/ui";
 import { fireEvent, render, screen } from "@testing-library/react";
 
-import { InspectorSection } from "../InspectorSection";
 
 const renderSection = (props: Partial<Parameters<typeof InspectorSection>[0]> = {}) =>
   render(<ThemeRoot>

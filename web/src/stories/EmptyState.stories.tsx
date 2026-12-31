@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { EmptyState } from "../components/ui_primitives/EmptyState";
+import { EmptyState } from "@nodetool-ai/ui";
 
 const meta = {
   title: "Feedback/EmptyState",

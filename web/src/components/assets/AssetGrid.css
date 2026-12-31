@@ -138,7 +138,7 @@
     flex: 1;
   }
 
-  @media (max-width: 600px) {
+  @media (max-width: 599.95px) {
     .asset-grid-container {
       margin-top: 0;
     }

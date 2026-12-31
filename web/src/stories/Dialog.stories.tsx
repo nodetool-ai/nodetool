@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { Dialog } from "../components/ui_primitives/Dialog";
+import { Dialog } from "@nodetool-ai/ui";
 import { EditorButton } from "../components/ui_primitives";
 
 /**

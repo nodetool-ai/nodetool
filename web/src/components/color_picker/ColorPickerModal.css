@@ -3,13 +3,13 @@
     min-width: 80px;
   }
 
-  /* Falls between commandMenu (9999) and popover (10001). */
+  /* Sits above standard modals/command menu and below tooltips/portaled popovers. */
   .nt-color-picker-modal .modal-overlay {
     position: fixed;
     inset: 0;
     background-color: var(--nt-color-scrim);
     backdrop-filter: blur(4px);
-    z-index: 10000;
+    z-index: calc(var(--nt-z-modal) + 1);
   }
 
   .nt-color-picker-modal .modal-content {

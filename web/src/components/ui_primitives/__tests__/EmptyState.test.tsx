@@ -1,7 +1,6 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, EmptyState } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, act } from "@testing-library/react";
-import { EmptyState } from "../EmptyState";
 import userEvent from "@testing-library/user-event";
 
 describe("EmptyState", () => {

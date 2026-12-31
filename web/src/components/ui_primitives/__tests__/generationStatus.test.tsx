@@ -1,9 +1,11 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import {
+  ThemeRoot,
+  GENERATION_STATUS,
+  StatusIndicator,
+  statusPillColors
+} from "@nodetool-ai/ui";
 import { render } from "@testing-library/react";
 import mockTheme from "../../../__mocks__/themeMock";
-import { GENERATION_STATUS } from "../generationStatus";
-import { StatusIndicator } from "../StatusIndicator";
-import { statusPillColors } from "../StatusPill";
 
 describe("GENERATION_STATUS", () => {
   it("draws work in flight in the primary tone in all three primitives", () => {

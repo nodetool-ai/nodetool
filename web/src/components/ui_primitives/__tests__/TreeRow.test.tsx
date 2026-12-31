@@ -1,7 +1,6 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, TreeRow } from "@nodetool-ai/ui";
 import { createRef } from "react";
 import { render, screen } from "@testing-library/react";
-import { TreeRow } from "../TreeRow";
 
 describe("TreeRow", () => {
   it("renders children and forwards its ref", () => {

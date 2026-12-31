@@ -1,7 +1,6 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, Card } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { Card } from "../Card";
 import userEvent from "@testing-library/user-event";
 import { firstElement } from "../../../test-utils/doubles";
 

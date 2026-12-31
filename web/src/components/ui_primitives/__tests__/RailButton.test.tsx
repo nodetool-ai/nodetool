@@ -1,11 +1,10 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, RailButton } from "@nodetool-ai/ui";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { ForumOutlinedIcon } from "@nodetool-ai/ui/icons";
 
-import { RailButton } from "../RailButton";
 
 const actionButtonsCss = readFileSync(
   resolve(__dirname, "../../../../../packages/ui/src/styles/actionButtons.css"),

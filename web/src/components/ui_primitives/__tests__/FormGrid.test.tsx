@@ -1,9 +1,8 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, FormGrid } from "@nodetool-ai/ui";
 import React from "react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
-import { FormGrid } from "../FormGrid";
 import { firstElement } from "../../../test-utils/doubles";
 
 const compositeSurfacesCss = readFileSync(

@@ -49,7 +49,7 @@
   }
   ::-webkit-scrollbar-thumb {
     background: var(--c_scroll_thumb);
-    border-radius: var(--rounded-md);
+    border-radius: var(--nt-radius-md);
     border: 2px solid transparent;
     background-clip: padding-box;
   }
@@ -96,7 +96,7 @@
 /* Mobile viewport containment moved to mobile.css */
 
 .page-enter {
-  animation: page-enter var(--motion-slow) ease-out both;
+  animation: page-enter var(--nt-motion-slow) ease-out both;
 }
 
 .hidden {
@@ -119,7 +119,7 @@
 }
 
 .tiny {
-  font-size: var(--fontSizeSmaller);
+  font-size: var(--nt-font-size-caption);
 }
 
 .gsi-material-button {
@@ -132,25 +132,25 @@
   background-color: var(--palette-grey-0);
   background-image: none;
   border: 1px solid var(--palette-grey-0);
-  -webkit-border-radius: var(--rounded-sm);
-  border-radius: var(--rounded-sm);
+  -webkit-border-radius: var(--nt-radius-sm);
+  border-radius: var(--nt-radius-sm);
   -webkit-box-sizing: border-box;
   box-sizing: border-box;
   color: var(--palette-grey-1000);
   cursor: pointer;
-  font-family: var(--fontFamily1), "Roboto", arial, sans-serif;
-  font-size: var(--fontSizeNormal);
+  font-family: var(--nt-font-sans), "Roboto", arial, sans-serif;
+  font-size: var(--nt-font-size-body);
   height: 40px;
   /* letter-spacing: 0.25px; */
   outline: none;
   overflow: hidden;
-  padding: 0 var(--spacing-lg);
+  padding: 0 var(--nt-space-lg);
   position: relative;
   text-align: center;
-  -webkit-transition: background-color var(--motion-normal),
-    border-color var(--motion-normal), box-shadow var(--motion-normal);
-  transition: background-color var(--motion-normal),
-    border-color var(--motion-normal), box-shadow var(--motion-normal);
+  -webkit-transition: background-color var(--nt-motion-normal),
+    border-color var(--nt-motion-normal), box-shadow var(--nt-motion-normal);
+  transition: background-color var(--nt-motion-normal),
+    border-color var(--nt-motion-normal), box-shadow var(--nt-motion-normal);
   vertical-align: middle;
   white-space: nowrap;
   width: auto;
@@ -161,7 +161,7 @@
 
 .gsi-material-button .gsi-material-button-icon {
   height: 20px;
-  margin-right: var(--spacing-lg);
+  margin-right: var(--nt-space-lg);
   min-width: 20px;
   width: 20px;
 }
@@ -183,7 +183,7 @@
 .gsi-material-button .gsi-material-button-contents {
   -webkit-flex-grow: 1;
   flex-grow: 1;
-  font-family: var(--fontFamily1), "Roboto", arial, sans-serif;
+  font-family: var(--nt-font-sans), "Roboto", arial, sans-serif;
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -192,8 +192,8 @@
 }
 
 .gsi-material-button .gsi-material-button-state {
-  -webkit-transition: opacity var(--motion-normal);
-  transition: opacity var(--motion-normal);
+  -webkit-transition: opacity var(--nt-motion-normal);
+  transition: opacity var(--nt-motion-normal);
   bottom: 0;
   left: 0;
   opacity: 0;
@@ -277,7 +277,7 @@
 
 /* ERROR MESSAGE */
 .error-message {
-  font-size: var(--fontSizeNormal);
+  font-size: var(--nt-font-size-body);
   text-align: center;
   line-height: 1.2em;
   color: var(--palette-grey-50);

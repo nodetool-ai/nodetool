@@ -2,31 +2,34 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
 import { AddOutlinedIcon as AddIcon, AutoAwesomeOutlinedIcon, HistoryIcon, MovieOutlinedIcon, TuneIcon, ImageOutlinedIcon } from "@nodetool-ai/ui/icons";
-import { Box } from "../components/ui_primitives/Box";
+import {
+  Box,
+  Caption,
+  Chip,
+  CollapsibleSection,
+  Divider,
+  EmptyState,
+  FieldDensityContext,
+  FlexColumn,
+  FlexRow,
+  InspectorFieldRow,
+  InspectorSelect,
+  InspectorToggleRow,
+  InspectorValueInput,
+  LabeledSwitch,
+  ListGroup,
+  ListItemRow,
+  PanelHeader,
+  SectionHeader,
+  SelectField,
+  TabGroup,
+  Text,
+  TextInput,
+  ToolbarIconButton
+} from "@nodetool-ai/ui";
 import { BORDER_RADIUS } from "../components/ui_primitives/tokens";
 import { EditorButton } from "../components/ui_primitives";
-import { Caption } from "../components/ui_primitives/Caption";
-import { Chip } from "../components/ui_primitives/Chip";
-import { CollapsibleSection } from "../components/ui_primitives/CollapsibleSection";
-import { Divider } from "../components/ui_primitives/Divider";
-import { EmptyState } from "../components/ui_primitives/EmptyState";
-import { FieldDensityContext } from "../components/ui_primitives/fieldDensity";
-import { FlexColumn } from "../components/ui_primitives/FlexColumn";
-import { FlexRow } from "../components/ui_primitives/FlexRow";
-import { InspectorFieldRow } from "../components/ui_primitives/InspectorFieldRow";
-import { InspectorSelect } from "../components/ui_primitives/InspectorSelect";
-import { InspectorToggleRow } from "../components/ui_primitives/InspectorToggleRow";
-import { InspectorValueInput } from "../components/ui_primitives/InspectorValueInput";
-import { LabeledSwitch } from "../components/ui_primitives/LabeledSwitch";
-import { ListGroup, ListItemRow } from "../components/ui_primitives/ListGroup";
-import { PanelHeader } from "../components/ui_primitives/PanelHeader";
 import { SearchInput } from "../components/ui_primitives/SearchInput";
-import { SectionHeader } from "../components/ui_primitives/SectionHeader";
-import { SelectField } from "../components/ui_primitives/SelectField";
-import { TabGroup } from "../components/ui_primitives/TabGroup";
-import { Text } from "../components/ui_primitives/Text";
-import { TextInput } from "../components/ui_primitives/TextInput";
-import { ToolbarIconButton } from "../components/ui_primitives/ToolbarIconButton";
 
 /**
  * Typical panels composed from primitives only. Each story is a docked side

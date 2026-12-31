@@ -1,6 +1,5 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, Dialog } from "@nodetool-ai/ui";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { Dialog } from "../Dialog";
 
 describe("Dialog", () => {
   const mockOnClose = jest.fn();

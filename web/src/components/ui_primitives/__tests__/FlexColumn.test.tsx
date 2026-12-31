@@ -1,7 +1,6 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, FlexColumn } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { FlexColumn } from "../FlexColumn";
 import { firstElement } from "../../../test-utils/doubles";
 
 describe("FlexColumn", () => {

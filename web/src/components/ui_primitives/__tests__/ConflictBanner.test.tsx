@@ -1,8 +1,11 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import {
+  ThemeRoot,
+  ConflictBanner,
+  type ConflictBannerConflict
+} from "@nodetool-ai/ui";
 import { createRef } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { ConflictBanner, type ConflictBannerConflict } from "../ConflictBanner";
 
 const renderBanner = (props: {
   conflicts: ConflictBannerConflict[];

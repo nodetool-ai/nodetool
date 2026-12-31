@@ -1,7 +1,6 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, CloseButton } from "@nodetool-ai/ui";
 import { act, cleanup, render, screen, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { CloseButton } from "../CloseButton";
 import { TOOLTIP_ENTER_DELAY } from "../../../config/constants";
 
 describe("CloseButton", () => {

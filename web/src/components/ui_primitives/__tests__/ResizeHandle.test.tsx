@@ -1,14 +1,17 @@
 /**
  * @jest-environment jsdom
  */
-import { ThemeRoot } from "@nodetool-ai/ui";
+import {
+  ThemeRoot,
+  ResizeHandle,
+  type ResizeHandleProps
+} from "@nodetool-ai/ui";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { ResizeHandle, type ResizeHandleProps } from "../ResizeHandle";
 
 const specializedMediaCss = readFileSync(
   resolve(__dirname, "../../../../../packages/ui/src/styles/specializedMedia.css"),

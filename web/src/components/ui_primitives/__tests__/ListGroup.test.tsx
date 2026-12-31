@@ -1,7 +1,6 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, ListGroup, ListItemRow } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import { render, screen } from "@testing-library/react";
-import { ListGroup, ListItemRow } from "../ListGroup";
 
 const renderRow = (props: React.ComponentProps<typeof ListItemRow>) =>
   render(

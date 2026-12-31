@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { TruncatedText } from "../components/ui_primitives/TruncatedText";
+import { TruncatedText } from "@nodetool-ai/ui";
 
 const LONG =
   "This is a long piece of text that should be truncated with an ellipsis when it exceeds the available width of its container.";

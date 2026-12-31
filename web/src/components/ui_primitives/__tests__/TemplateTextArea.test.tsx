@@ -1,6 +1,5 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, TemplateTextArea } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { TemplateTextArea } from "../TemplateTextArea";
 
 it("highlights placeholders while preserving the original editable text", () => {
   const value = "Animate {{title}} in {{color}}.\nKeep {ordinary braces}.";

@@ -12,8 +12,8 @@
   width: auto;
   min-height: 18px;
   border: 0;
-  padding: 0 var(--spacing-md);
-  margin-bottom: var(--spacing-md);
+  padding: 0 var(--nt-space-md);
+  margin-bottom: var(--nt-space-md);
   line-height: 18px;
 }
 
@@ -22,7 +22,7 @@
 .react-flow__node .node-property:not(.handle-only) {
   padding-left: 0;
   padding-right: 0;
-  margin-bottom: var(--spacing-sm);
+  margin-bottom: var(--nt-space-sm);
 }
 
 /* Value differs from default — subtle star marker near the label, no layout shift. */
@@ -31,7 +31,7 @@
   position: absolute;
   top: 1px;
   right: 4px;
-  font-size: var(--fontSizeSmaller);
+  font-size: var(--nt-font-size-caption);
   line-height: 1;
   color: color-mix(in srgb, var(--nt-color-primary) 60%, transparent);
   opacity: 0.7;
@@ -45,14 +45,14 @@
    Hover the row to see the exact message via Tooltip. */
 .node-property.has-validation-error {
   position: relative;
-  border-radius: var(--rounded-sm);
+  border-radius: var(--nt-radius-sm);
   background:
     linear-gradient(
       to right,
       rgba(244, 67, 54, 0.06) 0%,
       rgba(244, 67, 54, 0) 60%
     );
-  transition: background-color var(--motion-normal) ease-out;
+  transition: background-color var(--nt-motion-normal) ease-out;
 }
 .node-property.has-validation-error::before {
   content: "";
@@ -61,7 +61,7 @@
   top: 4px;
   bottom: 4px;
   width: 2px;
-  border-radius: var(--rounded-xs);
+  border-radius: var(--nt-radius-xs);
   background-color: var(--nt-color-error, #f44336);
   box-shadow: 0 0 6px rgba(244, 67, 54, 0.55);
 }
@@ -106,7 +106,7 @@
   content: " ⚠";
   color: var(--nt-color-error, #f44336);
   font-size: 0.85em;
-  margin-left: var(--spacing-micro);
+  margin-left: var(--nt-space-micro);
 }
 
 /* Subtle ring on the actual input control inside the row.
@@ -147,7 +147,7 @@
 .node-property code {
   display: block;
   margin: 0.6em 0 0;
-  font-size: var(--fontSizeSmaller);
+  font-size: var(--nt-font-size-caption);
   background-color: var(--palette-grey-800);
   padding: 0.1em 0.2em;
   user-select: text;

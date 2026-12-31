@@ -1,10 +1,7 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, CountBadge, StatusDot, MediaLabel } from "@nodetool-ai/ui";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
-import { CountBadge } from "../CountBadge";
-import { StatusDot } from "../StatusDot";
-import { MediaLabel } from "../MediaLabel";
 
 const surfacesFeedbackCss = readFileSync(
   resolve(__dirname, "../../../../../packages/ui/src/styles/surfacesFeedback.css"),

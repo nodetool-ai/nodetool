@@ -2,10 +2,9 @@
  * Tests for HighlightText component
  */
 
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, HighlightText } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { HighlightText } from "../HighlightText";
 
 const renderWithTheme = (component: React.ReactElement) => {
   return render(

@@ -1,9 +1,8 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, ProgressBar } from "@nodetool-ai/ui";
 import React from "react";
 import { describe, expect, it } from "@jest/globals";
 import "@testing-library/jest-dom/jest-globals";
 import { render, screen } from "@testing-library/react";
-import { ProgressBar } from "../ProgressBar";
 
 const renderBar = (ui: React.ReactElement) =>
   render(<ThemeRoot>{ui}</ThemeRoot>);

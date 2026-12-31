@@ -1,9 +1,7 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, Dialog, Popover } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import type { ReactNode } from "react";
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { Dialog } from "../Dialog";
-import { Popover } from "../Popover";
 
 // Every overlay portals to `document.body`, so the roots are siblings there
 // rather than ancestors of the content they wrap.

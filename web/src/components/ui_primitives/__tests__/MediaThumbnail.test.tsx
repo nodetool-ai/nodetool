@@ -1,7 +1,6 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, HoverVideoPreview } from "@nodetool-ai/ui";
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { HoverVideoPreview } from "../HoverVideoPreview";
 import {
   MediaThumbnail,
   mediaKindFromContentType

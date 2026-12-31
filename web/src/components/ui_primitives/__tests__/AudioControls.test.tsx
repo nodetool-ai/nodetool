@@ -1,10 +1,13 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import {
+  ThemeRoot,
+  Fader,
+  Knob,
+  LevelMeter,
+  linearToDb
+} from "@nodetool-ai/ui";
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 
-import { Fader } from "../Fader";
-import { Knob } from "../Knob";
-import { LevelMeter, linearToDb } from "../LevelMeter";
 
 class FakePointerEvent extends MouseEvent {
   pointerId: number;

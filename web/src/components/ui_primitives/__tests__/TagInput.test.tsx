@@ -1,10 +1,9 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, TagInput } from "@nodetool-ai/ui";
 import React from "react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen, waitFor, within, fireEvent } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { TagInput } from "../TagInput";
 import { queryInput } from "../../../test-utils/doubles";
 
 const surfacesFeedbackCss = readFileSync(

@@ -1,6 +1,5 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, NavButton } from "@nodetool-ai/ui";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { NavButton } from "../NavButton";
 
 // Mock icon
 const MockIcon = () => <span data-testid="mock-icon" />;

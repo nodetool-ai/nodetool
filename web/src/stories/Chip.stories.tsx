@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { Chip } from "../components/ui_primitives/Chip";
+import { Chip } from "@nodetool-ai/ui";
 
 const meta = {
   title: "Feedback/Chip",

@@ -1,10 +1,9 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, Popover } from "@nodetool-ai/ui";
 import "@testing-library/jest-dom";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { act, cleanup, render } from "@testing-library/react";
 import mockTheme from "../../../__mocks__/themeMock";
-import { Popover } from "../Popover";
 import { BORDER_RADIUS } from "../tokens";
 
 const overlaysPopCss = readFileSync(

@@ -50,7 +50,7 @@
     padding: var(--nt-space-xl);
   }
 
-  @media (max-width: 600px) {
+  @media (max-width: 599.95px) {
     .nt-storyboard-content {
       padding: var(--nt-space-md);
       gap: var(--nt-space-md);

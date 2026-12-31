@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { Panel } from "../components/ui_primitives/Panel";
+import { Panel } from "@nodetool-ai/ui";
 
 const meta = {
   title: "Surfaces/Panel",

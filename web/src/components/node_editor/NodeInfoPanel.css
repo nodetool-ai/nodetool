@@ -22,7 +22,7 @@
   .node-info-panel {
     position: fixed;
     width: 320px;
-    z-index: 15000;
+    z-index: calc(var(--nt-z-modal) + 3);
     display: flex;
     flex-direction: column;
     background-color: var(--nt-color-surface);

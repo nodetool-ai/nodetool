@@ -1,6 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { FlexRow } from "../components/ui_primitives/FlexRow";
-import { FlexColumn } from "../components/ui_primitives/FlexColumn";
+import { FlexRow, FlexColumn } from "@nodetool-ai/ui";
 
 const Tile = ({ children }: { children: React.ReactNode }) => (
   <div

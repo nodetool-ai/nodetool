@@ -1,8 +1,6 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, PageHeader, PageLayout } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { PageHeader } from "../PageHeader";
-import { PageLayout } from "../PageLayout";
 
 const renderWithTheme = (ui: React.ReactElement) =>
   render(<ThemeRoot>{ui}</ThemeRoot>);

@@ -1,8 +1,6 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, ContextMenu, MENU_MIN_WIDTH } from "@nodetool-ai/ui";
 import React from "react";
 import { act, cleanup, render, screen } from "@testing-library/react";
-import { ContextMenu } from "../ContextMenu";
-import { MENU_MIN_WIDTH } from "../menuStyles";
 import { MenuItemPrimitive } from "../index";
 import { asElement } from "../../../test-utils/doubles";
 

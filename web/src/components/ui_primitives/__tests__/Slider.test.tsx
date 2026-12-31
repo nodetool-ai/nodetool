@@ -1,7 +1,5 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, Slider, NodeSlider } from "@nodetool-ai/ui";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { Slider } from "../Slider";
-import { NodeSlider } from "../NodeSlider";
 
 const wrap = (ui: React.ReactElement) =>
   render(<ThemeRoot>{ui}</ThemeRoot>);

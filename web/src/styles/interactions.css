@@ -43,7 +43,7 @@
 .react-flow .react-flow__nodesselection-rect {
   outline: 1px solid var(--palette-grey-100);
   outline-offset: 0px;
-  border-radius: var(--rounded-xs);
+  border-radius: var(--nt-radius-xs);
   outline-width: 15px;
   outline-color: var(--nt-color-selection-rect);
 }
@@ -53,7 +53,7 @@
   outline: none;
   border: 1px solid var(--palette-grey-100);
   background-color: var(--nt-color-selection-rect);
-  border-radius: var(--rounded-sm);
+  border-radius: var(--nt-radius-sm);
 }
 
 .react-flow .react-flow__pane.dragging {

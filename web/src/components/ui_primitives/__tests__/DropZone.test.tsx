@@ -1,6 +1,5 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, DropZone, DropZoneOverlay } from "@nodetool-ai/ui";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { DropZone, DropZoneOverlay } from "../DropZone";
 
 const wrap = (ui: React.ReactElement) =>
   render(<ThemeRoot>{ui}</ThemeRoot>);

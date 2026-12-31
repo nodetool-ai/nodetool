@@ -1,6 +1,5 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, LabeledToggle } from "@nodetool-ai/ui";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { LabeledToggle } from "../LabeledToggle";
 
 // Mock icons
 const MockIcon = () => <span data-testid="mock-icon">Icon</span>;

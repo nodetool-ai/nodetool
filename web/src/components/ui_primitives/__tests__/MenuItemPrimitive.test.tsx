@@ -1,7 +1,6 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, MenuItemPrimitive } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { MenuItemPrimitive } from "../MenuItemPrimitive";
 
 const renderRow = (ui: React.ReactElement) =>
   render(

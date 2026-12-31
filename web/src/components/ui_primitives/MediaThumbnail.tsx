@@ -13,7 +13,7 @@
 
 import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Box, type BoxProps } from "@nodetool-ai/ui";
+import { Box, type BoxProps, HoverVideoPreview } from "@nodetool-ai/ui";
 import { AudiotrackOutlinedIcon, ImageOutlinedIcon, InsertDriveFileOutlinedIcon, MovieOutlinedIcon, PauseIcon, PlayArrowIcon } from "@nodetool-ai/ui/icons";
 import { useResolvedMedia, type MediaLocator } from "../../hooks/useResolvedMediaUri";
 import { useImageThumbnail } from "../../hooks/useImageThumbnail";
@@ -25,7 +25,6 @@ import {
 import { isCoarsePointer } from "../../utils/isCoarsePointer";
 import { assetIdFromLocator } from "../../utils/mediaRef";
 import { asResolvedMediaUrl, type ResolvedMediaUrl } from "../../utils/resolveMediaUri";
-import { HoverVideoPreview } from "./HoverVideoPreview";
 import { ResponsiveImage } from "./ResponsiveImage";
 import { VideoPlayer } from "./VideoPlayer";
 import { BORDER_RADIUS } from "./tokens";

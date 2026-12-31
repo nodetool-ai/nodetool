@@ -1,6 +1,5 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, RefreshButton } from "@nodetool-ai/ui";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { RefreshButton } from "../RefreshButton";
 
 describe("RefreshButton", () => {
   const mockOnClick = jest.fn();

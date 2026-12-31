@@ -1,11 +1,13 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import {
+  ThemeRoot,
+  DocumentBar,
+  ModeSwitch,
+  SaveStatus
+} from "@nodetool-ai/ui";
 import React, { useState } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
-import { DocumentBar } from "../DocumentBar";
-import { ModeSwitch } from "../ModeSwitch";
-import { SaveStatus } from "../SaveStatus";
 
 const renderWithTheme = (ui: React.ReactElement) =>
   render(<ThemeRoot>{ui}</ThemeRoot>);

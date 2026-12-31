@@ -1701,7 +1701,7 @@
     position: absolute;
     top: -100px;
     left: 16px;
-    z-index: 25000;
+    z-index: calc(var(--nt-z-toast) + 1);
     padding: var(--nt-space-md) var(--nt-space-xl);
     background-color: var(--nt-color-primary);
     color: var(--nt-color-primary-contrast);

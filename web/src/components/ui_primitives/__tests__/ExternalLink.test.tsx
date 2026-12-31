@@ -5,12 +5,11 @@
  * Tests rendering, accessibility, icon variants, sizes, tooltips, and styling.
  */
 
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, ExternalLink } from "@nodetool-ai/ui";
 import React from "react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
-import { ExternalLink } from "../ExternalLink";
 import mockTheme from "../../../__mocks__/themeMock";
 
 const actionButtonsCss = readFileSync(

@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { Text } from "../components/ui_primitives/Text";
+import { Text } from "@nodetool-ai/ui";
 
 const meta = {
   title: "Primitives/Text",

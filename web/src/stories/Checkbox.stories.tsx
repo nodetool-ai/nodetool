@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { Checkbox } from "../components/ui_primitives/Checkbox";
+import { Checkbox } from "@nodetool-ai/ui";
 
 const meta = {
   title: "Primitives/Checkbox",

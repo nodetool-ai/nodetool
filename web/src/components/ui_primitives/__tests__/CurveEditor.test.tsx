@@ -1,11 +1,9 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, CurveEditor, type CurveKey } from "@nodetool-ai/ui";
 import React, { useState } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
 import { gameParticleCurve } from "@nodetool-ai/protocol";
 
 import { installGlobal } from "../../../test-utils/doubles";
-import { CurveEditor } from "../CurveEditor";
-import type { CurveKey } from "../keyframeEditing";
 
 // jsdom has no PointerEvent: fireEvent would drop pointerId and the coordinates.
 if (!window.PointerEvent) {

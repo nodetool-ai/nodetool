@@ -1,10 +1,12 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { FormSection } from "../components/ui_primitives/FormSection";
-import { FormGrid } from "../components/ui_primitives/FormGrid";
-import { Panel } from "../components/ui_primitives/Panel";
-import { TextInput } from "../components/ui_primitives/TextInput";
-import { SelectField } from "../components/ui_primitives/SelectField";
+import {
+  FormSection,
+  FormGrid,
+  Panel,
+  TextInput,
+  SelectField
+} from "@nodetool-ai/ui";
 
 const aspectOptions = [
   { value: "16:9", label: "16:9 Landscape" },

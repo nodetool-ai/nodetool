@@ -1,8 +1,7 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, ThinkingIndicator } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 
-import { ThinkingIndicator } from "../ThinkingIndicator";
 
 const renderIndicator = (props: Parameters<typeof ThinkingIndicator>[0] = {}) =>
   render(

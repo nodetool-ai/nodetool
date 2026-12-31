@@ -1,9 +1,8 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, InspectorValueInput } from "@nodetool-ai/ui";
 import { useState } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 
 import { installGlobal } from "../../../test-utils/doubles";
-import { InspectorValueInput } from "../InspectorValueInput";
 
 // jsdom has no PointerEvent: fireEvent would drop pointerId.
 if (!window.PointerEvent) {

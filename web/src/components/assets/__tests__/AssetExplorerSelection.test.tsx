@@ -146,11 +146,6 @@ jest.mock("../Dropzone", () => ({
   __esModule: true,
   default: ({ children }: { children: React.ReactNode }) => <>{children}</>
 }));
-jest.mock("../../ui_primitives/PageLayout", () => ({
-  PageLayout: ({ children }: { children: React.ReactNode }) => (
-    <div>{children}</div>
-  )
-}));
 jest.mock("../../../hooks/useMediaQuery", () => ({
   __esModule: true,
   default: () => false,

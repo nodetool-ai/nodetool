@@ -25,7 +25,7 @@
 .markdown-body pre>div code,
 .markdown-body pre>div span {
   /* Override react-syntax-highlighter inline font-family */
-  font-family: var(--fontFamily2) !important;
+  font-family: var(--nt-font-mono) !important;
 }
 
 .markdown-body .highlight pre,

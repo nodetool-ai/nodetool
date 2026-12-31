@@ -1,6 +1,5 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, DialogActionButtons } from "@nodetool-ai/ui";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { DialogActionButtons } from "../DialogActionButtons";
 
 describe("DialogActionButtons", () => {
   const mockOnConfirm = jest.fn();

@@ -3,8 +3,8 @@
 /* Drop zone visual feedback */
 [data-dropzone] {
   transition:
-    box-shadow var(--motion-normal) ease,
-    background-color var(--motion-normal) ease;
+    box-shadow var(--nt-motion-normal) ease,
+    background-color var(--nt-motion-normal) ease;
 }
 
 /* Global drag-over styling */
@@ -16,8 +16,8 @@
   pointer-events: none;
   background-color: rgba(var(--palette-primary-main-channel, 99 102 241), 0.05);
   border: 2px dashed rgba(var(--palette-primary-main-channel, 99 102 241), 0.3);
-  border-radius: var(--rounded-sm);
-  z-index: 1000;
+  border-radius: var(--nt-radius-sm);
+  z-index: var(--nt-z-overlay);
 }
 
 .canvas-drop-valid::after,

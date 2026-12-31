@@ -51,7 +51,7 @@
 
 .react-flow__node .bypass-badge {
   flex-shrink: 0;
-  margin-left: var(--spacing-sm);
+  margin-left: var(--nt-space-sm);
 }
 
 /* Edges from bypassed nodes */

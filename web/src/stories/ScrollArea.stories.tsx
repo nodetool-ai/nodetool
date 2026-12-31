@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { ScrollArea } from "../components/ui_primitives/ScrollArea";
+import { ScrollArea } from "@nodetool-ai/ui";
 
 const rows = Array.from({ length: 30 }, (_, i) => i + 1);
 

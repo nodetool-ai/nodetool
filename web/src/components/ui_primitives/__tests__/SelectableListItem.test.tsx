@@ -1,9 +1,8 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, SelectableListItem } from "@nodetool-ai/ui";
 import React from "react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { SelectableListItem } from "../SelectableListItem";
 import { firstElement } from "../../../test-utils/doubles";
 
 const compositeSurfacesCss = readFileSync(

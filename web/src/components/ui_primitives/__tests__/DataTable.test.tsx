@@ -1,7 +1,6 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, DataTable } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
-import { DataTable } from "../DataTable";
 import userEvent from "@testing-library/user-event";
 
 const columns = [

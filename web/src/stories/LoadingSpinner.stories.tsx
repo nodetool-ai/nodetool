@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { LoadingSpinner } from "../components/ui_primitives/LoadingSpinner";
+import { LoadingSpinner } from "@nodetool-ai/ui";
 
 const meta = {
   title: "Feedback/LoadingSpinner",

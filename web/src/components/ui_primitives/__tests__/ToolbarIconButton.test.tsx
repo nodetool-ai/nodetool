@@ -1,6 +1,5 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, ToolbarIconButton } from "@nodetool-ai/ui";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { ToolbarIconButton } from "../ToolbarIconButton";
 
 import { SaveIcon } from "@nodetool-ai/ui/icons";
 

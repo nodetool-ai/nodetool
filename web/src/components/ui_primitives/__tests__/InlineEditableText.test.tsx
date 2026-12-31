@@ -1,8 +1,7 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, InlineEditableText } from "@nodetool-ai/ui";
 import React, { useState } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { InlineEditableText } from "../InlineEditableText";
 
 const renderWithTheme = (component: React.ReactElement) =>
   render(<ThemeRoot>{component}</ThemeRoot>);

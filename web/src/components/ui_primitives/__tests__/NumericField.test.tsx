@@ -1,7 +1,6 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, NumericField } from "@nodetool-ai/ui";
 import { fireEvent, render, screen } from "@testing-library/react";
 
-import { NumericField } from "../NumericField";
 
 describe("NumericField", () => {
   it("commits typed values before applying limits on blur", () => {

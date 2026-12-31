@@ -1,10 +1,9 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, VirtualList, VirtualListHandle } from "@nodetool-ai/ui";
 import React, { useRef } from "react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { VirtualList, VirtualListHandle } from "../VirtualList";
 import { stubElementSize } from "../../../test-utils/elementSize";
 
 const compositeSurfacesCss = readFileSync(

@@ -1,6 +1,5 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, ActionButtonGroup } from "@nodetool-ai/ui";
 import { render, screen } from "@testing-library/react";
-import { ActionButtonGroup } from "../ActionButtonGroup";
 
 describe("ActionButtonGroup", () => {
   it("renders children", () => {

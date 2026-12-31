@@ -1,11 +1,9 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, GradientEditor, type GradientStop } from "@nodetool-ai/ui";
 import React, { useState } from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { gameParticleGradient } from "@nodetool-ai/protocol";
 
 import { installGlobal } from "../../../test-utils/doubles";
-import { GradientEditor } from "../GradientEditor";
-import type { GradientStop } from "../keyframeEditing";
 
 // jsdom has no PointerEvent: fireEvent would drop pointerId and the coordinates.
 if (!window.PointerEvent) {

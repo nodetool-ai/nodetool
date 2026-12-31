@@ -1,7 +1,6 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, Divider } from "@nodetool-ai/ui";
 import React from "react";
 import { render } from "@testing-library/react";
-import { Divider } from "../Divider";
 
 const renderWithTheme = (ui: React.ReactElement) =>
   render(<ThemeRoot>{ui}</ThemeRoot>);

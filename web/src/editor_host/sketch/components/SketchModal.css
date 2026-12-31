@@ -5,7 +5,7 @@
     left: 0;
     right: 0;
     bottom: 0;
-    z-index: 9999;
+    z-index: var(--nt-z-modal);
     display: flex;
     flex-direction: column;
     background-color: var(--nt-color-bg);
@@ -172,7 +172,7 @@
   .nt-web-sketch-modal-9cb297-sx-11 {
     position: absolute;
     inset: 0;
-    z-index: 10;
+    z-index: var(--nt-z-overlay);
     background-color: color-mix(in srgb, var(--nt-color-scrim-strong) 53%, transparent);
   }
 
@@ -186,7 +186,7 @@
     max-height: 80vh;
     border-radius: var(--nt-radius-xs);
     overflow: hidden;
-    z-index: 10001;
+    z-index: calc(var(--nt-z-modal) + 1);
     border: 1px solid var(--nt-color-divider);
     background-color: var(--nt-color-surface);
     box-shadow: var(--nt-shadow-lg);

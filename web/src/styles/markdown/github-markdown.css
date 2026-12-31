@@ -134,7 +134,7 @@
   font-family:
     -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica,
     Arial, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
-  font-size: var(--fontSizeNormal);
+  font-size: var(--nt-font-size-body);
   line-height: 1.5;
   word-wrap: break-word;
 }
@@ -487,7 +487,7 @@
     Liberation Mono,
     monospace
   );
-  font-size: var(--fontSizeSmall);
+  font-size: var(--nt-font-size-label);
 }
 
 .markdown-body pre {
@@ -503,7 +503,7 @@
     Liberation Mono,
     monospace
   );
-  font-size: var(--fontSizeSmall);
+  font-size: var(--nt-font-size-label);
   word-wrap: normal;
 }
 
@@ -917,7 +917,7 @@
 .markdown-body .csv-data th {
   padding: 4px;
   overflow: hidden;
-  font-size: var(--fontSizeSmall);
+  font-size: var(--nt-font-size-label);
   line-height: 1;
   text-align: left;
   white-space: nowrap;
@@ -949,7 +949,7 @@
 }
 
 .markdown-body .footnotes {
-  font-size: var(--fontSizeSmall);
+  font-size: var(--nt-font-size-label);
   color: var(--fgColor-muted);
   border-top: 1px solid var(--borderColor-default);
 }

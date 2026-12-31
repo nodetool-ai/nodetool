@@ -1,9 +1,8 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, Panel } from "@nodetool-ai/ui";
 import React from "react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
-import { Panel } from "../Panel";
 import userEvent from "@testing-library/user-event";
 import { firstElement } from "../../../test-utils/doubles";
 

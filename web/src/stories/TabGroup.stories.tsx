@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { TabGroup } from "../components/ui_primitives/TabGroup";
+import { TabGroup } from "@nodetool-ai/ui";
 
 const tabs = [
   { value: "overview", label: "Overview" },

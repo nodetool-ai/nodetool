@@ -1,10 +1,13 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import {
+  ThemeRoot,
+  DockTabStrip,
+  type DockTabStripProps
+} from "@nodetool-ai/ui";
 import React from "react";
 import "@testing-library/jest-dom/jest-globals";
 import { describe, expect, it, jest } from "@jest/globals";
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { DockTabStrip, type DockTabStripProps } from "../DockTabStrip";
 
 const TABS = [
   { id: "hierarchy", label: "Hierarchy" },

@@ -1,9 +1,8 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, AutoGrid } from "@nodetool-ai/ui";
 import React from "react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
-import { AutoGrid } from "../AutoGrid";
 import { SPACING } from "../spacing";
 import { firstElement } from "../../../test-utils/doubles";
 

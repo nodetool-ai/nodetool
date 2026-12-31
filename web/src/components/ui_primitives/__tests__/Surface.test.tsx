@@ -1,7 +1,6 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, Surface } from "@nodetool-ai/ui";
 import React, { createRef } from "react";
 import { render, screen } from "@testing-library/react";
-import { Surface } from "../Surface";
 import { firstElement } from "../../../test-utils/doubles";
 
 describe("Surface", () => {

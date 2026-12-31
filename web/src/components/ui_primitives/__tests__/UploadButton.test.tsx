@@ -1,6 +1,5 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, UploadButton } from "@nodetool-ai/ui";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { UploadButton } from "../UploadButton";
 import { queryInput } from "../../../test-utils/doubles";
 
 describe("UploadButton", () => {

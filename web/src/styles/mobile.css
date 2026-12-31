@@ -24,7 +24,7 @@
     right: 0;
     height: 96dvh !important;
     max-height: 96dvh !important;
-    border-radius: var(--rounded-xl) var(--rounded-xl) 0 0;
+    border-radius: var(--nt-radius-xl) var(--nt-radius-xl) 0 0;
   }
 
   /* Ensure the inner container scroll area fills available height */
@@ -103,11 +103,11 @@
   }
   .mobile .models-manager-dialog .model-list-item .model-download-button {
     padding: 0.25em 0.5em;
-    font-size: var(--fontSizeSmall);
+    font-size: var(--nt-font-size-label);
   }
   .mobile .models-manager-dialog .model-list-item .model-size {
     min-width: auto;
-    font-size: var(--fontSizeSmaller);
+    font-size: var(--nt-font-size-caption);
   }
   /* Hide external links in actions for tighter layout */
   .mobile .models-manager-dialog .model-list-item .model-link {
@@ -124,7 +124,7 @@
     padding: 0.6em 0.75em;
     position: sticky;
     top: 0;
-    z-index: 10;
+    z-index: var(--nt-z-sticky);
     background-color: var(--nt-color-surface);
   }
 
@@ -156,7 +156,7 @@
      embedded toolbar (model select + agent mode) renders in the footer
      below the textarea. */
   .mobile .compose-message {
-    gap: var(--spacing-xs);
+    gap: var(--nt-space-xs);
     contain: layout style;
   }
 
@@ -166,7 +166,7 @@
   }
 
   .mobile .scrollable-message-wrapper {
-    padding: var(--spacing-md);
+    padding: var(--nt-space-md);
     scrollbar-width: thin;
   }
 
@@ -178,14 +178,14 @@
   /* The chat view already keeps the phone gutter; a second inset here made
      the composer narrower than the thread. */
   .mobile .chat-input-section {
-    padding: var(--spacing-md) 0 0;
+    padding: var(--nt-space-md) 0 0;
   }
 
   /* Show chat composer action buttons on mobile (send/stop/new) */
   .mobile .chat-action-buttons {
     display: inline-flex;
     align-items: center;
-    gap: var(--spacing-sm);
+    gap: var(--nt-space-sm);
   }
 
   /* Hide only the New Chat button on mobile */
@@ -194,7 +194,7 @@
   }
 
   .mobile .chat-input-section .chat-composer-wrapper .chat-input {
-    padding: 0px var(--spacing-lg);
+    padding: 0px var(--nt-space-lg);
   }
 
   /* Global Chat Mobile Styles */
@@ -218,12 +218,12 @@
 
   /* Adjust logo spacing on mobile */
   .mobile .app-header .logo-container {
-    margin-right: var(--spacing-sm);
+    margin-right: var(--nt-space-sm);
   }
 
   /* Tighten toolbar padding on mobile */
   .mobile .app-header .toolbar {
-    padding: 0 var(--spacing-xs) 0 var(--spacing-sm);
+    padding: 0 var(--nt-space-xs) 0 var(--nt-space-sm);
   }
 
   /* Compact mode pills on mobile to free up space */
@@ -232,20 +232,20 @@
   }
 
   .mobile .app-header .mode-pill {
-    padding: var(--spacing-xs) var(--spacing-md);
-    font-size: var(--fontSizeSmaller);
+    padding: var(--nt-space-xs) var(--nt-space-md);
+    font-size: var(--nt-font-size-caption);
     letter-spacing: 0.01em;
   }
 
   /* Compact buttons-right gap and margins on mobile */
   .mobile .app-header .buttons-right {
-    gap: var(--spacing-micro);
-    margin-left: var(--spacing-xs);
+    gap: var(--nt-space-micro);
+    margin-left: var(--nt-space-xs);
   }
 
   /* Templates button: icon-only square on mobile */
   .mobile .app-header .templates-button {
-    padding: var(--spacing-xs) var(--spacing-sm);
+    padding: var(--nt-space-xs) var(--nt-space-sm);
     min-width: 32px;
   }
 
@@ -266,12 +266,12 @@
     padding-top: env(safe-area-inset-top, 0px);
     padding-left: env(safe-area-inset-left, 0px);
     padding-right: env(safe-area-inset-right, 0px);
-    z-index: 1400; /* Higher than panels */
+    z-index: calc(var(--nt-z-overlay) + 1); /* Higher than panels */
   }
 
   /* Panel Left Mobile Styles */
   .mobile .panel-container {
-    z-index: 1050;
+    z-index: var(--nt-z-overlay);
   }
 
   .mobile .panel-container .panel-left {
@@ -282,7 +282,7 @@
 
   /* Add padding to panel content to avoid header overlap */
   .mobile .panel-container .panel-left .vertical-toolbar {
-    padding-top: var(--spacing-xxxl); /* was 40px */
+    padding-top: var(--nt-space-xxxl); /* was 40px */
   }
 
   .mobile .panel-container .panel-button {
@@ -341,7 +341,7 @@
   /* Node menu search input full width on mobile */
   .mobile .floating-node-menu .search-toolbar {
     width: 100%;
-    padding: var(--spacing-md) var(--spacing-xl);
+    padding: var(--nt-space-md) var(--nt-space-xl);
     display: flex;
     flex-direction: column;
   }
@@ -400,7 +400,7 @@
   }
 
   .mobile .chat-messages-list .node-status {
-    font-size: var(--fontSizeSmall);
+    font-size: var(--nt-font-size-label);
   }
 
   .mobile .chat-messages-list .node-progress {
@@ -416,17 +416,17 @@
   }
 
   .mobile .chat-messages-list .tool-row-header {
-    padding: var(--spacing-micro) var(--spacing-sm);
-    gap: var(--spacing-xs);
+    padding: var(--nt-space-micro) var(--nt-space-sm);
+    gap: var(--nt-space-xs);
   }
 
   .mobile .chat-messages-list .media-prediction-label {
-    font-size: var(--fontSizeSmall);
+    font-size: var(--nt-font-size-label);
   }
 
   .mobile .chat-messages-list .pretty-json {
-    padding: var(--spacing-sm) var(--spacing-md);
-    font-size: var(--fontSizeSmall);
+    padding: var(--nt-space-sm) var(--nt-space-md);
+    font-size: var(--nt-font-size-label);
   }
 
   .mobile .chat-messages-list .execution-events-group {
@@ -441,48 +441,48 @@
 
   /* ChatView Mobile Styles */
   .mobile .chat-view .chat-thread-container {
-    padding-bottom: var(--spacing-md);
+    padding-bottom: var(--nt-space-md);
   }
 
   .mobile .chat-view .chat-controls {
-    padding: 0 var(--spacing-md) 0 0;
-    gap: var(--spacing-xs);
+    padding: 0 var(--nt-space-md) 0 0;
+    gap: var(--nt-space-xs);
   }
 
   /* Dashboard Mobile Styles */
   .mobile .dashboard {
-    padding-top: var(--spacing-xxxl); /* was 48px */
+    padding-top: var(--nt-space-xxxl); /* was 48px */
     padding-left: 0px;
   }
 
   /* Chat Composer Mobile Styles
      Allow vertical room for the embedded model + agent toolbar in the footer. */
   .mobile .chat-composer .compose-message {
-    padding: var(--spacing-sm) var(--spacing-md);
-    margin-top: var(--spacing-md);
-    border-radius: var(--rounded-dialog);
+    padding: var(--nt-space-sm) var(--nt-space-md);
+    margin-top: var(--nt-space-md);
+    border-radius: var(--nt-radius-dialog);
     min-height: 88px;
   }
 
   .mobile .chat-composer .compose-message textarea {
     font-size: 0.875em;
-    padding: var(--spacing-xs) var(--spacing-md) var(--spacing-xs) var(--spacing-xs);
-    margin: var(--spacing-xs) 0;
+    padding: var(--nt-space-xs) var(--nt-space-md) var(--nt-space-xs) var(--nt-space-xs);
+    margin: var(--nt-space-xs) 0;
   }
 
   .mobile .chat-composer .button-container {
-    gap: var(--spacing-xs);
-    padding: 0 var(--spacing-xs);
+    gap: var(--nt-space-xs);
+    padding: 0 var(--nt-space-xs);
   }
 
   .mobile .chat-composer .button-container button {
-    padding: var(--spacing-xs);
-    border-radius: var(--rounded-lg);
+    padding: var(--nt-space-xs);
+    border-radius: var(--nt-radius-lg);
   }
 
   .mobile .chat-composer .file-preview-container {
-    gap: var(--spacing-xs);
-    padding: var(--spacing-xs) var(--spacing-sm);
+    gap: var(--nt-space-xs);
+    padding: var(--nt-space-xs) var(--nt-space-sm);
   }
 
   /* General Mobile Layout */
@@ -629,7 +629,7 @@
 
   /* Chat View */
   .mobile .chat-view {
-    padding: 0 var(--spacing-md) var(--spacing-md);
+    padding: 0 var(--nt-space-md) var(--nt-space-md);
   }
   .mobile .chat-view .chat-thread-container {
     scrollbar-width: none;
@@ -668,7 +668,7 @@
     min-height: 88px;
   }
   .mobile .chat-composer .compose-message textarea {
-    padding: var(--spacing-md) var(--spacing-lg) var(--spacing-xs) var(--spacing-sm); /* was 10px */
+    padding: var(--nt-space-md) var(--nt-space-lg) var(--nt-space-xs) var(--nt-space-sm); /* was 10px */
     min-height: 36px;
   }
 }
@@ -681,7 +681,7 @@
 
   .mobile .chat-input-section,
   .mobile .global-chat-container .chat-input-section {
-    padding-bottom: calc(var(--spacing-md) + env(safe-area-inset-bottom, 0px));
+    padding-bottom: calc(var(--nt-space-md) + env(safe-area-inset-bottom, 0px));
   }
 
   .mobile .mobile-bottom-sheet,

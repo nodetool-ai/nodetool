@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
 import { describe, it, expect } from "@jest/globals";
-import { ShortcutHint } from "../ShortcutHint";
+import { ShortcutHint } from "@nodetool-ai/ui";
 
 const compositeSurfacesCss = readFileSync(
   resolve(__dirname, "../../../../../packages/ui/src/styles/compositeSurfaces.css"),

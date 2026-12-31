@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { Tooltip } from "../components/ui_primitives/Tooltip";
+import { Tooltip } from "@nodetool-ai/ui";
 import { EditorButton } from "../components/ui_primitives";
 
 const meta = {

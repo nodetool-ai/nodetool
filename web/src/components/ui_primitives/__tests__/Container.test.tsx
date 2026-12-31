@@ -1,8 +1,7 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, Container } from "@nodetool-ai/ui";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
-import { Container } from "../Container";
 import { firstElement } from "../../../test-utils/doubles";
 
 const compositeSurfacesCss = readFileSync(

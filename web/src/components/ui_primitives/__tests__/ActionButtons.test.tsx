@@ -1,10 +1,12 @@
 import React from "react";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { ThemeRoot } from "@nodetool-ai/ui";
+import {
+  ThemeRoot,
+  CloseButton,
+  DeleteButton,
+  EditButton
+} from "@nodetool-ai/ui";
 import { CopyButton } from "../CopyButton";
-import { CloseButton } from "../CloseButton";
-import { DeleteButton } from "../DeleteButton";
-import { EditButton } from "../EditButton";
 
 // Mock the clipboard hook
 jest.mock("../../../hooks/browser/useClipboard", () => ({

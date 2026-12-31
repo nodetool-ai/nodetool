@@ -1,5 +1,5 @@
 import type { Meta, StoryObj } from "@storybook/react-vite";
-import { Card } from "../components/ui_primitives/Card";
+import { Card } from "@nodetool-ai/ui";
 
 const Content = () => (
   <div style={{ maxWidth: 260 }}>

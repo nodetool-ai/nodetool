@@ -1,10 +1,13 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import {
+  ThemeRoot,
+  Code,
+  CodeBlock,
+  LogView,
+  logLevelColor
+} from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import mockTheme from "../../../__mocks__/themeMock";
-import { Code } from "../Code";
-import { CodeBlock } from "../CodeBlock";
-import { LogView, logLevelColor } from "../LogView";
 
 const renderWithTheme = (ui: React.ReactElement) =>
   render(<ThemeRoot>{ui}</ThemeRoot>);

@@ -1,8 +1,7 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, ScrollArea } from "@nodetool-ai/ui";
 import React from "react";
 import { act, render, screen } from "@testing-library/react";
 import { MobileBottomSheet } from "../MobileBottomSheet";
-import { ScrollArea } from "../ScrollArea";
 
 const makeScrollable = (element: HTMLElement) => {
   Object.defineProperty(element, "scrollHeight", { value: 1000 });

@@ -1,8 +1,7 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, DocsHelpLink } from "@nodetool-ai/ui";
 import React from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { DocsHelpLink } from "../DocsHelpLink";
 import { DOCS_BASE_URL, DOCS_PATHS } from "../../../config/docsLinks";
 
 const renderWithTheme = (component: React.ReactElement) =>

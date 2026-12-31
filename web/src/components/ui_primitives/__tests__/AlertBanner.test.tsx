@@ -1,7 +1,7 @@
 import { createRef } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { AlertBanner } from "../AlertBanner";
+import { AlertBanner } from "@nodetool-ai/ui";
 
 describe("AlertBanner", () => {
   describe("renders all severity types", () => {

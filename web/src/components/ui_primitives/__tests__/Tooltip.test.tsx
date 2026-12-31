@@ -1,8 +1,10 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import {
+  ThemeRoot,
+  Tooltip,
+  ToolbarIconButton,
+  resetTooltipPointerGate
+} from "@nodetool-ai/ui";
 import { render, screen, fireEvent, act, cleanup } from "@testing-library/react";
-import { Tooltip } from "../Tooltip";
-import { ToolbarIconButton } from "../ToolbarIconButton";
-import { resetTooltipPointerGate } from "../tooltipPointerGate";
 import { EditorButton } from "../../editor_ui/EditorButton";
 
 afterEach(async () => {

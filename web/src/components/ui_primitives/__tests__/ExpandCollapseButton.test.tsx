@@ -1,6 +1,5 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, ExpandCollapseButton } from "@nodetool-ai/ui";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { ExpandCollapseButton } from "../ExpandCollapseButton";
 
 describe("ExpandCollapseButton", () => {
   const mockOnClick = jest.fn();

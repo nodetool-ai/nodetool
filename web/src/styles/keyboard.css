@@ -7,8 +7,8 @@
  */
 .hg-theme-default {
   background: var(--palette-grey-900);
-  padding: var(--spacing-sm);
-  border-radius: var(--rounded-lg);
+  padding: var(--nt-space-sm);
+  border-radius: var(--nt-radius-lg);
   box-sizing: border-box;
   width: 100%;
   user-select: none;
@@ -19,11 +19,11 @@
 }
 
 .hg-theme-default .hg-row:not(:last-child) {
-  margin-bottom: var(--spacing-sm);
+  margin-bottom: var(--nt-space-sm);
 }
 
 .hg-theme-default .hg-row .hg-button:not(:last-child) {
-  margin-right: var(--spacing-sm);
+  margin-right: var(--nt-space-sm);
 }
 
 .hg-theme-default .hg-button {
@@ -32,7 +32,7 @@
   justify-content: center;
   flex-grow: 1;
   box-sizing: border-box;
-  border-radius: var(--rounded-sm);
+  border-radius: var(--nt-radius-sm);
   cursor: pointer;
 }
 
@@ -40,13 +40,13 @@
   /* background-color: var(--nt-color-bg); */
   background-color: transparent;
   padding: .5em;
-  border-radius: var(--rounded-lg);
+  border-radius: var(--nt-radius-lg);
   box-shadow: 0 0 10px 0 rgba(0, 0, 0, 0.1);
 }
 .keyboard-view .hg-button {
   min-width: 32px;
   height: 42px;
-  font-size: var(--fontSizeNormal);
+  font-size: var(--nt-font-size-body);
 }
 
 .keyboard-view .hg-row {
@@ -64,7 +64,7 @@
   border: 0;
 }
 .hg-theme-default .hg-button span {
-  font-size: var(--fontSizeBig);
+  font-size: var(--nt-font-size-title);
 }
 .hg-theme-default .has-shortcut.hg-pressed {
   color: var(--palette-grey-0);

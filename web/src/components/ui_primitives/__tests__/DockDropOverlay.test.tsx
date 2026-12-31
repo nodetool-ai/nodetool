@@ -1,9 +1,13 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import {
+  ThemeRoot,
+  DockDropOverlay,
+  dockZoneAt,
+  type DockZone
+} from "@nodetool-ai/ui";
 import React from "react";
 import "@testing-library/jest-dom/jest-globals";
 import { describe, expect, it } from "@jest/globals";
 import { render } from "@testing-library/react";
-import { DockDropOverlay, dockZoneAt, type DockZone } from "../DockDropOverlay";
 
 const RECT = { left: 100, top: 50, width: 200, height: 100 };
 const ALL: readonly DockZone[] = ["center", "top", "bottom", "left", "right"];

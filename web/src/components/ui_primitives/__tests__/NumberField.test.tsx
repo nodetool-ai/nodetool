@@ -1,7 +1,6 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, NumberField } from "@nodetool-ai/ui";
 import { fireEvent, render, screen } from "@testing-library/react";
 
-import { NumberField } from "../NumberField";
 
 const renderField = (ui: React.ReactElement) =>
   render(<ThemeRoot>{ui}</ThemeRoot>);

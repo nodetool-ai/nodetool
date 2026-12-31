@@ -33,6 +33,6 @@
   }
 
   .transform-dialog-above-floating {
-    z-index: 20000;
+    z-index: calc(var(--nt-z-modal) + 10);
   }
 }

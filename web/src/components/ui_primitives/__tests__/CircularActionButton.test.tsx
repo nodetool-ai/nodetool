@@ -1,8 +1,7 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, CircularActionButton } from "@nodetool-ai/ui";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
-import { CircularActionButton } from "../CircularActionButton";
 
 const actionButtonsCss = readFileSync(
   resolve(__dirname, "../../../../../packages/ui/src/styles/actionButtons.css"),

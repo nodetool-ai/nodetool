@@ -1,11 +1,13 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import {
+  ThemeRoot,
+  SectionHeader,
+  InspectorSectionTitle
+} from "@nodetool-ai/ui";
 import React from "react";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { render, screen } from "@testing-library/react";
 
-import { SectionHeader } from "../SectionHeader";
-import { InspectorSectionTitle } from "../InspectorSection";
 import { EYEBROW } from "../tokens";
 
 const compositeSurfacesCss = readFileSync(

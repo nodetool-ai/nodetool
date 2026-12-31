@@ -1,6 +1,5 @@
-import { ThemeRoot } from "@nodetool-ai/ui";
+import { ThemeRoot, ZoomControls } from "@nodetool-ai/ui";
 import { render, screen, fireEvent } from "@testing-library/react";
-import { ZoomControls } from "../ZoomControls";
 
 describe("ZoomControls", () => {
   const mockOnZoomChange = jest.fn();
