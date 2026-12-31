@@ -4,7 +4,7 @@ title: "Connect OpenAI, Anthropic, Gemini & Ollama to NodeTool"
 description: "Provider reference: what each provider offers, the secret it needs, local servers, and what happens on a missing key or rate limit."
 ---
 
-Open **Settings → Models & Providers**, find the provider, and paste its key. The provider's models then appear in every model dropdown. A **Test** button on each card checks that the key works. See [Getting keys in](#getting-keys-in) for the sign-in dialog and the command line.
+Open **Settings → Models & Providers**, find the provider, and paste its key. The provider's models then appear in every model dropdown. **Manage** on a connected card opens a dialog where **Test connection** checks that the key works. See [Getting keys in](#getting-keys-in) for the sign-in dialog and the command line.
 
 > **Runs:** cloud for API providers, local for Ollama, vLLM, LM Studio, llama.cpp, ACE-Step, Wan2GP, and Transformers.js. **Needs:** one secret per cloud provider (named in each section), none for local servers. **Billing:** the provider bills you directly with no NodeTool markup. Only the `nodetool` provider, which exists in NodeTool's hosted cloud, is the exception (see [NodeTool managed models](#nodetool-managed-models)).
 {: .callout-note}
@@ -86,6 +86,7 @@ Sign in with an account you already pay for instead of pasting an API key.
 | [Claude Agent SDK](#claude-agent-sdk) | ✅ | | | | | | |
 | [Antigravity](#antigravity) | ✅ | ✅ | | | | | |
 | [GitHub Copilot](#github-copilot) | ✅ | | | | | | |
+| [Dreamina](#dreamina) | | ✅ | ✅ | ✅ | | | |
 
 ### Media specialists
 
@@ -95,14 +96,14 @@ Image, video, audio, 3D, and embedding services, including the aggregators that 
 |---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|
 | [kie.ai](#kieai) | ✅² | ✅ | ✅ | ✅ | | | |
 | [FAL](#fal) | ✅ | ✅ | ✅ | ✅ | | | |
-| [Replicate](#replicate) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | |
+| [Replicate](#replicate) | ✅ | ✅ | ✅ | ✅ | | | |
 | [ElevenLabs](#elevenlabs) | | | | ✅ | ✅³ | | |
 | [Deepgram](#deepgram) | | | | ✅ | ✅ | | |
 | [AssemblyAI](#assemblyai) | | | | ✅ | ✅ | | |
 | [Topaz](#topaz) | | ✅⁴ | | | | | |
 | [Reve](#reve) | | ✅ | | | | | |
 | [ImagineArt](#imagineart) | | ✅ | ✅ | | | | |
-| [AtlasCloud](#atlascloud) | | ✅ | ✅ | ✅ | ✅ | | ✅ |
+| [AtlasCloud](#atlascloud) | ✅ | ✅ | ✅ | ✅ | ✅ | | ✅ |
 | [Higgsfield](#higgsfield) | | ✅ | ✅ | | | | |
 | [UseAPI](#useapi) | | ✅ | ✅ | | | | |
 | [vgenv](#vgenv) | | | ✅ | | | | |
@@ -114,7 +115,7 @@ Image, video, audio, 3D, and embedding services, including the aggregators that 
 | [Giky](#giky) | | | ✅ | | | | |
 | [loopling](#loopling) | | | ✅ | | | | |
 | [PixelDojo](#pixeldojo) | | ✅ | ✅ | | | | |
-| [Comfy Cloud](#comfy-cloud) | | ⁵ | ⁵ | | | | |
+| [Comfy Cloud](#comfy-cloud) | ✅ | ✅ | ✅ | ✅ | | | ✅ |
 | [Cohere](#cohere) | | | | | | ✅ | |
 | [Voyage AI](#voyage-ai) | | | | | | ✅ | |
 | [Jina AI](#jina-ai) | | | | | | ✅ | |
@@ -125,7 +126,6 @@ Image, video, audio, 3D, and embedding services, including the aggregators that 
 ² Chat only for a fixed list of GPT, Claude, Grok, Kimi, DeepSeek, and Gemini models. Most kie.ai models are image, video, or audio.
 ³ Through a dedicated Speech-to-Text node, not the generic speech recognition picker.
 ⁴ Upscale and enhancement, not text-to-image generation.
-⁵ No models appear in the generic pickers. What comes out is whatever the ComfyUI graph you submit produces, through the **Run ComfyUI Workflow (Comfy Cloud)** node.
 
 ### Local
 
@@ -140,7 +140,8 @@ These run on your computer. No key and no per-use cost. See [Local Models](model
 | [llama.cpp local](#llamacpp-local) | ✅ | | | | | ✅ | |
 | [stable-diffusion.cpp](#stable-diffusioncpp) | | ✅ | | | | | |
 | [Wan2GP](#wan2gp) | | ✅ | ✅ | ✅ | | | |
-| [Transformers.js](#transformersjs) | ✅ | | | ✅ | ✅ | ✅ | |
+| [Transformers.js](#transformersjs) | ✅ | ✅ | | ✅ | ✅ | ✅ | |
+| [whisper.cpp](#whispercpp) | | | | | ✅ | | |
 
 ---
 
@@ -320,13 +321,13 @@ HuggingFace sends chat, image, text-to-video, speech, transcription, and embeddi
 
 ### Codex (OpenAI OAuth)
 
-Codex reaches GPT chat models and GPT Image generation through your ChatGPT sign-in instead of an API key, and usage bills against that subscription. Sign in with the **Codex** card in **Settings → Models & Providers**. No `OPENAI_API_KEY` is needed. The `codex` nodes are Web Search and Create Image. Embeddings, moderation, speech, transcription, translation, and realtime nodes need an API key and stay in `openai`.
+Codex reaches GPT chat models and GPT Image generation through your ChatGPT sign-in instead of an API key, and usage bills against that subscription. Use **Sign in with ChatGPT** on the **OpenAI** card in **Settings → Models & Providers**. No `OPENAI_API_KEY` is needed. The `codex` nodes are Web Search and Create Image. Embeddings, moderation, speech, transcription, translation, and realtime nodes need an API key and stay in `openai`.
 
 The `nodetool` command line also uses the Codex CLI's login. Run `codex login` and choose ChatGPT, and `--provider codex` works without a NodeTool sign-in. NodeTool reads `$CODEX_HOME/auth.json` (`~/.codex/auth.json` by default) and writes refreshed tokens back to it, so both tools stay signed in. A NodeTool sign-in comes first, then `CODEX_ACCESS_TOKEN`, then the Codex CLI login. The server and desktop app read only the NodeTool sign-in. Without `--model`, a Codex run uses the first model your account's Codex catalog lists, because the models on offer differ by ChatGPT plan.
 
 ### Claude Agent SDK
 
-Claude Agent SDK reaches Claude through your local, signed-in Claude Code, and usage bills against your Claude subscription instead of per-token API spend. Install [Claude Code](https://claude.com/claude-code) first. NodeTool finds it automatically, or you can set **CLAUDE_CLI_PATH** in Settings → Integrations. There is no API key. Sign in with the **Claude Code** card in **Settings → Models & Providers**. It supports tool calls and inline PNG, JPEG, GIF, or WebP images. A remote image URL is rejected, so resolve media references first. It is not available in NodeTool's hosted cloud because it needs a program on your computer. See the [Anthropic provider guide](developer/providers/anthropic.md).
+Claude Agent SDK reaches Claude through your local, signed-in Claude Code, and usage bills against your Claude subscription instead of per-token API spend. Install [Claude Code](https://claude.com/claude-code) first. NodeTool finds it automatically, or you can set **CLAUDE_CLI_PATH** in **Settings → Models & Providers → Advanced**. There is no API key. Sign in with the **Claude Code** card in **Settings → Models & Providers**. It supports tool calls and inline PNG, JPEG, GIF, or WebP images. A remote image URL is rejected, so resolve media references first. It is not available in NodeTool's hosted cloud because it needs a program on your computer. See the [Anthropic provider guide](developer/providers/anthropic.md).
 
 ### Antigravity
 
@@ -356,7 +357,7 @@ FAL generates image, video, speech, and music with models whose nodes come strai
 
 ### Replicate
 
-Replicate runs chat, image, video, and music, plus curated speech, transcription, and embedding models. Chat accepts any Replicate model id you type, so it is not limited to a fixed list. Cloud only, keyed by `REPLICATE_API_TOKEN`. See the [Replicate provider guide](developer/providers/replicate.md).
+Replicate runs chat, image, video, speech, and music. Its transcription and embedding models run through the Replicate nodes, not the generic speech recognition and embedding nodes. Chat accepts any Replicate model id you type, so it is not limited to a fixed list. Cloud only, keyed by `REPLICATE_API_TOKEN`. See the [Replicate provider guide](developer/providers/replicate.md).
 
 ### ElevenLabs
 
@@ -414,7 +415,7 @@ The `kling` provider calls Kling AI (Kuaishou) directly. Video covers Kling 4.0,
 
 Use this connection to generate with an authorized Kling account from the image and video pickers. It uses the existing external MCP client. The separate `kling` provider continues to use `KLING_API_KEY`.
 
-1. Open **Settings > Integrations > MCP integration > External servers**. Add an enabled server with the exact ID `kling_ai`. Give it the display name **Kling AI**. Use the [official Kling setup guide](https://kling.ai/app/mcp/guide) for account authorization.
+1. Open **Settings → Agents & tools → MCP integration → External servers**. Add an enabled server with the exact ID `kling_ai`. Give it the display name **Kling AI**. Use the [official Kling setup guide](https://kling.ai/app/mcp/guide) for account authorization.
 2. For a local desktop installation using an OAuth-capable stdio bridge, set the command to `mcp-remote` and pass `https://kling.ai/mcp` as its first argument. Install the bridge separately and complete sign-in before testing. A host that disallows stdio needs an authorized transport it permits. This adapter does not add an OAuth client.
 3. Test the server. Check that `who_am_i` lists models for the intended task. If available, use `query_membership_and_credits` to check the account without starting a generation.
 4. Select **Kling AI MCP** (provider ID `kling_mcp`) and a model for the shot. In the reference video picker, Motion Control takes one subject image and one MP4 motion clip. Available choices depend on the connected account.
@@ -443,7 +444,7 @@ The `pixeldojo` provider calls the [PixelDojo API](https://pixeldojo.ai/api-plat
 
 ### Comfy Cloud
 
-Comfy Cloud runs a ComfyUI workflow on cloud.comfy.org, with no local ComfyUI install or GPU. It is reached through the **Run ComfyUI Workflow (Comfy Cloud)** node rather than a model dropdown, because the graph you paste in names its own models. Cloud only, keyed by `COMFY_API_KEY` from [platform.comfy.org](https://platform.comfy.org). The same key also authenticates partner API nodes inside the graph. See [ComfyUI](comfyui.md).
+Comfy Cloud runs on cloud.comfy.org, with no local ComfyUI install or GPU. Its models appear in the model pickers under **Comfy Cloud**: partner models from the Comfy Router (chat, image, video, speech) and ComfyUI templates (image, video, speech, music, audio, 3D). The **Run ComfyUI Workflow (Comfy Cloud)** node runs a graph you paste in. Cloud only, keyed by `COMFY_API_KEY` from [platform.comfy.org](https://platform.comfy.org). The same key also authenticates partner API nodes inside the graph. See [ComfyUI](comfyui.md).
 
 ### Cohere
 
@@ -473,7 +474,7 @@ Rodin generates 3D assets from text or a reference image, through the **Text To 
 
 ### Ollama
 
-Ollama runs chat and embedding models on your computer, with no API key and no per-token cost. It is a separate program: install it from [ollama.com](https://ollama.com) and keep it running, because NodeTool does not ship or start it. Pull a model with `ollama pull <model>` and it appears in NodeTool. The server address is `http://127.0.0.1:11434` unless you change `OLLAMA_API_URL` in **Settings → Integrations → Local Model Servers**. See the [Ollama provider guide](developer/providers/ollama.md).
+Ollama runs chat and embedding models on your computer, with no API key and no per-token cost. It is a separate program: install it from [ollama.com](https://ollama.com) and keep it running, because NodeTool does not ship or start it. Pull a model with `ollama pull <model>` and it appears in NodeTool. The server address is `http://127.0.0.1:11434` unless you change `OLLAMA_API_URL` under **On this computer** in **Settings → Models & Providers**. See the [Ollama provider guide](developer/providers/ollama.md).
 
 ### vLLM
 
@@ -499,7 +500,7 @@ stable-diffusion.cpp generates images locally: text-to-image and image-to-image.
 
 ### ACE-Step
 
-ACE-Step (provider id `acestep`) generates music for the timeline's music mode: text-to-music, repaint and lego (add an instrument to a mix). It starts the `ace-server` binary from the `acestep` runtime package on the first request, or uses the server `ACESTEP_SERVER_URL` names. Install it from **Tools → Package Manager → Engines & tools**, or run `nodetool runtime add acestep`. `ACESTEP_SERVER_PATH` selects another `ace-server`, and `ACESTEP_MODELS_DIR` another folder of ACE-Step GGUF files. The model files come from `Serveurperso/ACE-Step-1.5-GGUF`. The first-run set is the text encoder, the language model, the turbo DiT and the VAE. The base DiT downloads on the first Add instrument. The catalog is in `packages/config/src/acestep-models.ts`, and the provider routes turbo for text-to-music and repaint, base for lego. NodeTool builds `ace-server` for macOS on Apple silicon only. The native timeline runs the install and the model download through the `acestep_*` commands of the [WebSocket API](websocket-api.md#rpc-commands). No key. Local only.
+ACE-Step (provider id `acestep`) generates and edits music, including for the timeline's music mode: text-to-music, cover, repaint, lego (add an instrument to a mix) and extract. It starts the `ace-server` binary from the `acestep` runtime package on the first request, or uses the server `ACESTEP_SERVER_URL` names. Install it from **Tools → Package Manager → Engines & tools**, or run `nodetool runtime add acestep`. `ACESTEP_SERVER_PATH` selects another `ace-server`, and `ACESTEP_MODELS_DIR` another folder of ACE-Step GGUF files. The model files come from `Serveurperso/ACE-Step-1.5-GGUF`. The first-run set is the text encoder, the language model, the turbo DiT and the VAE. The base DiT downloads on the first Add instrument. The catalog is in `packages/config/src/acestep-models.ts`, and the provider routes turbo for text-to-music, cover and repaint, base for lego and extract. NodeTool builds `ace-server` for macOS on Apple silicon only. The native timeline runs the install and the model download through the `acestep_*` commands of the [WebSocket API](websocket-api.md#rpc-commands). No key. Local only.
 
 ### Wan2GP
 
@@ -507,7 +508,7 @@ Wan2GP generates video, images, speech, and music through [Wan2GP](wan2gp.md): t
 
 ### Transformers.js
 
-Transformers.js runs small models inside NodeTool for chat, text-to-speech, music (MusicGen, instrumental only), transcription, and embeddings. Models download from the Hugging Face Hub on first use. Tool calling is off. No key. Local only. The matching workflow nodes are in [HuggingFace Integration](huggingface.md#transformersjs-nodes-local-no-key).
+Transformers.js runs small models inside NodeTool for chat, images (generation, upscaling, background removal, depth, segmentation), text-to-speech, music (MusicGen, instrumental only), transcription, embeddings, and reranking. Models download from the Hugging Face Hub on first use. Chat models can call tools. No key. Local only. The matching workflow nodes are in [HuggingFace Integration](huggingface.md#transformersjs-nodes-local-no-key).
 
 ### whisper.cpp
 
@@ -538,7 +539,7 @@ Generic nodes take a `model` property and route to whichever provider owns that 
 | **Image To Image** | HuggingFace, local servers, cloud services |
 | **Text To Video** | Sora 2 Pro, Veo 3.1, Seedance 2.0, Runway, Grok Imagine, Wan 2.6, Hailuo 2.3, Kling 3.0, HuggingFace |
 | **Image To Video** | Sora 2 Pro, Veo 3.1, Seedance 2.0, Runway, Luma, Grok Imagine, Wan 2.6, Hailuo 2.3, Kling 3.0 |
-| **Text To 3D** and **Image To 3D** | Meshy AI, Rodin AI, AtlasCloud |
+| **Text To 3D** and **Image To 3D** | Meshy AI, Rodin AI, AtlasCloud, Comfy Cloud |
 | **Text To Speech** | OpenAI TTS, ElevenLabs, HuggingFace, local TTS |
 | **Automatic Speech Recognition** | OpenAI Whisper, HuggingFace, local ASR |
 
@@ -552,18 +553,18 @@ Beside text-to-music, providers can implement four operations on an existing son
 
 | Task | What it does | Providers and models |
 |---|---|---|
-| `music_cover` | Re-render a song in a new style, keeping its melody and structure | MiniMax `music-cover`, FAL ACE-Step Remix, kie.ai Suno Cover |
-| `music_extend` | Continue a song, add an intro, or branch off at a point | ElevenLabs `music_v2` and `music_v2_5`, FAL ACE-Step Extend, kie.ai Suno Extend |
-| `music_inpaint` | Regenerate a time window (`replace`), add a part (`layer`), or isolate a part (`extract`) | ElevenLabs v2 models and FAL ACE-Step and Stable Audio inpaint (`replace`), kie.ai Suno Add Vocals and Add Instrumental (`layer`) |
+| `music_cover` | Re-render a song in a new style, keeping its melody and structure | MiniMax `music-cover`, Gemini `lyria-4`, FAL ACE-Step Remix, kie.ai Suno Cover, local ACE-Step |
+| `music_extend` | Continue a song, add an intro, or branch off at a point | ElevenLabs `music_v2` and `music_v2_5`, Gemini `lyria-4`, FAL ACE-Step Extend, kie.ai Suno Extend |
+| `music_inpaint` | Regenerate a time window (`replace`), add a part (`layer`), or isolate a part (`extract`) | ElevenLabs v2 models and FAL ACE-Step and Stable Audio inpaint (`replace`), kie.ai Suno Add Vocals and Add Instrumental (`layer`), Gemini `lyria-4` and local ACE-Step (`replace`, `layer`, `extract`) |
 | `stem_separation` | Split a mix into stems | ElevenLabs `music_stem_separation` |
 
 ## Getting keys in
 
-When a missing provider blocks you (a model dropdown, a node warning, the getting-started checklist), NodeTool opens the **Connect an AI provider** dialog. It groups providers under **Sign in with your account** (Claude subscription, OpenAI, Hugging Face) and **Use an API key**. On desktop it also points at Ollama for running locally at no cost. A pasted key is checked against the provider before it is saved. If the provider rejects it, the dialog does not save it unless you choose to. If the provider cannot be reached, the key is saved and the dialog says it is unverified.
+When a missing provider blocks you (a model dropdown, a node warning, the getting-started checklist), NodeTool opens the **Connect an AI provider** dialog. It lists one row per provider. The OpenAI, Anthropic, and Hugging Face rows also offer sign-in with your ChatGPT, Claude, or Hugging Face account. On desktop it also points at Ollama for running locally at no cost. A pasted key is checked against the provider before it is saved. If the provider rejects it, the dialog does not save it unless you choose to. If the provider cannot be reached, the key is saved and the dialog says it is unverified.
 
 ![Connect an AI provider](assets/screenshots/provider-onboarding-dialog.png)
 
-**Settings → Models & Providers** is the full list, grouped as Popular, Language Models, Media Generation, Gateways & Hubs, Web Search, Compute & Local, and Services & Advanced. Each configured provider has a **Test** button that confirms the key still works, and a **Manage** button to replace it. Codex and Claude Code offer sign-in with your account instead of a key. The dialog's OpenAI sign-in enables the `codex` provider and leaves `openai` unconfigured until you paste an API key. Claude Code sign-in is hidden on hosted deployments because it finishes on the server's own machine.
+**Settings → Models & Providers** lists your connected providers first, then the rest grouped as Popular, Language models, Media generation, Gateways and hubs, and Services and advanced. Local model servers are under **On this computer**. A connected card with an API key has a **Manage** button. Its dialog tests the connection, replaces the key, or removes it. The **OpenAI** card also offers ChatGPT sign-in, and the **Claude Code** card uses sign-in only. The dialog's OpenAI sign-in enables the `codex` provider and leaves `openai` unconfigured until you paste an API key. Claude Code sign-in is hidden on hosted deployments because it finishes on the server's own machine.
 
 ![Models & Providers settings](assets/screenshots/settings-providers-test.png)
 
@@ -572,19 +573,21 @@ NodeTool stores every key encrypted in a local database, not in a plaintext conf
 From the command line:
 
 ```bash
-nodetool secrets store OPENAI_API_KEY   # prompts for the value, stores it encrypted
-nodetool secrets list                   # list stored keys (values are never shown)
-nodetool secrets get OPENAI_API_KEY     # print a stored value
+printf %s "$OPENAI_API_KEY" | nodetool secrets set OPENAI_API_KEY   # read from stdin, stored encrypted
+nodetool secrets list                                              # list stored keys (values are never shown)
+nodetool secrets get OPENAI_API_KEY                                # print a stored value, needs the cli-workflow feature
 ```
+
+Without a server token, `secrets set` needs `SECRETS_MASTER_KEY`. See [`nodetool secrets`](cli.md#nodetool-secrets).
 
 You can also set the variable in `.env.development.local` or your shell. A secret stored in NodeTool wins over an environment variable of the same name, and the environment variable is the fallback when nothing is stored. `FAL_KEY` is accepted in place of `FAL_API_KEY`. See [Environment files](server-configuration.md#environment-files) for the full load order.
 
-Local providers (Ollama, vLLM, LM Studio, llama.cpp) take a server address instead of a key. Set it under **Settings → Integrations → Local Model Servers**. In NodeTool's hosted cloud these providers are not available. Self-hosting? See [Provider details for contributors](developer/providers/index.md#provider-details-for-contributors) for the environment variables.
+Local providers (Ollama, vLLM, LM Studio, llama.cpp) take a server address instead of a key. Set it under **On this computer** in **Settings → Models & Providers**. In NodeTool's hosted cloud these providers are not available. Self-hosting? See [Provider details for contributors](developer/providers/index.md#provider-details-for-contributors) for the environment variables.
 
 ## If it fails
 
 - **Missing key:** the node fails with a message naming the secret, such as `OPENAI_API_KEY is required` or `AZURE_OPENAI_ENDPOINT is required`. Add it in **Settings → Models & Providers**.
-- **Rejected key:** the provider answers 401 or 403, or Gemini says the key is not valid. Saving a key, or **Test** on the provider card, checks it and reports valid, invalid, or unverifiable. Unverifiable means the provider could not be reached or has no check.
+- **Rejected key:** the provider answers 401 or 403, or Gemini says the key is not valid. Saving a key, or **Test connection** in the card's **Manage** dialog, checks it and reports valid, invalid, or unverifiable. Unverifiable means the provider could not be reached or has no check.
 - **Key with no credit or quota:** a new account can accept a key but still have nothing to spend. For OpenAI, Anthropic, Gemini, DeepSeek and OpenRouter, the key check also looks at the account and saves the key with a warning such as no credit, no quota, or free tier only.
 - **Rate limit or quota:** the provider answers 429. Gemini's free tier reports a quota of zero. Replicate calls wait and retry. Other providers pass the provider's message through.
 - **Insufficient balance:** the provider answers 402, or says the credit balance is too low. Add credit with the provider.
@@ -603,9 +606,9 @@ The same records are readable from the terminal: `nodetool costs summary`, `cost
 
 ## Remaining credit
 
-The provider card in **Settings → Models & Providers** shows the credit left on the account, for providers whose API reports it to the key NodeTool already holds. Press **Test** on a card to read it again. Providers that report nothing show nothing, which means unknown, not unlimited.
+The provider card in **Settings → Models & Providers** shows the credit left on the account, for providers whose API reports it to the key NodeTool already holds. NodeTool keeps a balance read for 10 minutes. Providers that report nothing show nothing, which means unknown, not unlimited.
 
-These providers report credit: OpenRouter, DeepSeek, Moonshot (Kimi), kie.ai, FAL, ElevenLabs, Meshy AI, Topaz, AtlasCloud, Evolink, Comfy Cloud, Giky, and Studio Router. OpenRouter reports only the spending cap left on a key, and FAL reports a balance only for a key with the billing permission.
+These providers report credit: OpenRouter, DeepSeek, Moonshot (Kimi), kie.ai, FAL, ElevenLabs, Meshy AI, Topaz, AtlasCloud, Evolink, Comfy Cloud, Giky, Studio Router, and Black Forest Labs. OpenRouter reports only the spending cap left on a key, and FAL reports a balance only for a key with the billing permission.
 
 When a call fails because the account cannot pay, NodeTool marks that key out of credit for 15 minutes. A rate limit does not count. While a key is marked, the model finder skips the provider and says so. A balance read that shows credit again clears the mark.
 

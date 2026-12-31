@@ -7,7 +7,7 @@ All nodes reach the unified router at `https://router.huggingface.co` through
 the runtime Hugging Face provider (`context.callProviderEndpoint`), so each call
 writes a generation record. The provider holds the token. It needs a Hugging
 Face access token with the **Inference Providers** permission, stored as the
-`HF_TOKEN` secret (Settings → API Keys) or set as an environment variable.
+`HF_TOKEN` secret (Settings → Models & providers) or set as an environment variable.
 
 ## Tasks
 

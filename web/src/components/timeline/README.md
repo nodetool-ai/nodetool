@@ -11,7 +11,7 @@ and workspace panels. This directory keeps the earlier imports working.
 
 The tracks region follows the editing habits of Premiere and Final Cut, on
 a keyboard layout the user picks in the shortcut sheet (`?`):
-[`timelineKeymap.ts`](../../../../packages/timeline-editor/src/components/timelineKeymap.ts) holds the three layouts and the window handler in
+[`timelineKeymap.ts`](../../../../packages/timeline-editor/src/components/timelineKeymap.ts) holds the two layouts and the window handler in
 `TracksRegion` resolves every key through it.
 
 - **Ripple** (toolbar toggle): trims and Delete close the gap they would
@@ -21,10 +21,11 @@ a keyboard layout the user picks in the shortcut sheet (`?`):
 - **Drop modes** (toolbar): Overwrite, Insert or Overlap decide what a
   dropped clip does to the clips under it; Ctrl on release forces Insert.
 - **Edit points**: clicking a trim handle selects that edge. E extends it to
-  the playhead, Ctrl+Shift+arrows nudge it a frame.
+  the playhead, Ctrl+Alt+arrows nudge it a frame (Alt+, and Alt+. in the Final
+  Cut layout).
 - **Transitions on the cut**: drag the wedge's right edge for length,
-  Ctrl+T cross-fades into the selected clips (the predecessor is extended
-  under them), the clip menu adds or removes one.
+  Ctrl+D (Ctrl+T in the Final Cut layout) cross-fades into the selected clips
+  (the predecessor is extended under them), the clip menu adds or removes one.
 - **Audio fades**: a clip the mixer sounds (audio, video, midi) carries a grip
   at each top corner — drag it inward for a fade in or out, back to the corner
   to remove it. Right-clicking a grip picks the curve: Linear, S-curve, +3 dB
@@ -142,7 +143,7 @@ last chose and discards moves, resizes and hidden panels made since. The
 Panels section shows and hides each panel.
 
 The keys below are bound in the shared part of
-[`timelineKeymap.ts`](../../../../packages/timeline-editor/src/components/timelineKeymap.ts), so all three keyboard layouts use
+[`timelineKeymap.ts`](../../../../packages/timeline-editor/src/components/timelineKeymap.ts), so both keyboard layouts use
 them. Shift+Space on a tab comes from the shared dock.
 
 | Key | Action |

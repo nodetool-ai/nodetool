@@ -130,8 +130,8 @@ run's declared secret scope.
 
 ## Configuration
 
-Set the keys for the services you use in NodeTool's secret store (Settings → API
-Keys) or as environment variables:
+Set the keys for the services you use in NodeTool's secret store (Settings → Models &
+providers) or as environment variables:
 
 - Mail: `GOOGLE_MAIL_USER` and `GOOGLE_APP_PASSWORD`
 - KIE: `KIE_API_KEY`

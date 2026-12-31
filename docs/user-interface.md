@@ -172,6 +172,6 @@ The six worth memorizing:
 | `F` | Fit view |
 | `Esc` | Stop workflow |
 
-Press `Ctrl/⌘+/` for the full list inside the app. Every shortcut, by editor, is in [Keyboard Shortcuts](keyboard-shortcuts.md).
+Press `Ctrl/⌘+/` for the node editor's list inside the app. Every shortcut, by editor, is in [Keyboard Shortcuts](keyboard-shortcuts.md).
 
 Related: [Tips & Tricks](tips-and-tricks.md), [Cookbook](cookbook.md).

@@ -15,7 +15,7 @@ For headless browsing that needs no login, use the regular [Browser node](develo
 
 ## Installing
 
-On a local install, the first launch with no API key stored opens a two-step onboarding. It signs in to ChatGPT and Claude, then sets up the extension with a live connection status. The desktop app points Load unpacked at the extension folder it ships. **Settings → Integrations → Browser extension** has the same **Connect to Chrome** button. ChatGPT image generation and every Gemini request (chat, images, Veo video) run through the extension.
+On a local install, the first launch with no API key stored opens a two-step onboarding. It signs in to ChatGPT and Claude, then sets up the extension with a live connection status. The desktop app points Load unpacked at the extension folder it ships. **Settings → Connections & services → Browser extension** has the same **Connect to Chrome** button. ChatGPT image generation and every Gemini request (chat, images, Veo video) run through the extension.
 
 ```bash
 git clone https://github.com/nodetool-ai/nodetool.git
@@ -34,7 +34,7 @@ The extension icon appears in your toolbar. Click it to open the popup: a connec
 
 ### Pairing
 
-The extension connects to `ws://127.0.0.1:<port>/ws/extension` on your local server and authenticates with a pairing token the server keeps in `~/.nodetool/extension-bridge-token`. Click **Connect extension** (or **Connect to Chrome**) in **Settings → Integrations → Browser extension** to pair in one step. To pair by hand, paste the WebSocket URL and token into **Connection settings** in the popup and click **Connect**. The extension accepts only `ws://localhost` and `ws://127.0.0.1` URLs, and stops reconnecting when the server rejects its token until you pair again.
+The extension connects to `ws://127.0.0.1:<port>/ws/extension` on your local server and authenticates with a pairing token the server keeps in `~/.nodetool/extension-bridge-token`. Click **Connect extension** (or **Connect to Chrome**) in **Settings → Connections & services → Browser extension** to pair in one step. To pair by hand, paste the WebSocket URL and token into **Connection settings** in the popup and click **Connect**. The extension accepts only `ws://localhost` and `ws://127.0.0.1` URLs, and stops reconnecting when the server rejects its token until you pair again.
 
 > **Standalone package**: `chrome-extension/` is intentionally outside the root npm workspace, Turbo pipeline, and CI — it has its own `package.json` and is built on demand. `npm run build:packages` at the repo root does **not** build it.
 
@@ -69,7 +69,7 @@ Sites such as Midjourney, Sora, Runway, and ElevenLabs often block headless Chro
 
 1. **Install** the extension ([Installing](#installing)) and pin it to your toolbar.
 2. **Sign in** to the target site (e.g. Midjourney) in a normal Chrome tab.
-3. **Pair once** with a running local server: click **Connect to Chrome** in the app (onboarding or **Settings → Integrations → Browser extension**), then reload the extension in `chrome://extensions` if the popup asks for it. The popup shows *Connected to NodeTool* when it works.
+3. **Pair once** with a running local server: click **Connect to Chrome** in the app (onboarding or **Settings → Connections & services → Browser extension**), then reload the extension in `chrome://extensions` if the popup asks for it. The popup shows *Connected to NodeTool* when it works.
 4. **Open the extension popup** on the signed-in tab and click **Attach current tab**. Chrome shows its standard "Nodetool is debugging this browser" banner while attached.
 5. **Ask the agent**, run a workflow, or call an extension-backed provider such as `nodetool generate google_flow …`. The `browser_*` tools drive the attached tab — `browser_status` first to confirm the extension is connected, then `browser_restart` with `transport: "extension"` if the process is still on its headless Chrome (or set `NODETOOL_BROWSER_TRANSPORT=extension` before starting it — see [Transport selection](#transport-selection)).
 6. **Run it**. The action loop drives your attached tab: it types the prompt, submits the form, waits for the result, and captures a screenshot or the generated asset into your library.
@@ -187,7 +187,7 @@ Permission-wise: reading the page (`browser_status`, `browser_view`, `browser_co
 
 ### Popup shows "Waiting for NodeTool" or "Not paired"
 
-- *Not paired* means no token is stored. Pair from **Settings → Integrations → Browser extension**, or paste the URL and token into **Connection settings**.
+- *Not paired* means no token is stored. Pair from **Settings → Connections & services → Browser extension**, or paste the URL and token into **Connection settings**.
 - *Waiting for NodeTool* means the extension is paired but cannot reach the server. Start the local server and check that the URL in **Connection settings** matches its port.
 - *Token rejected* means the server refused the token. Pair again.
 

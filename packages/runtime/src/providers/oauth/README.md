@@ -252,7 +252,7 @@ finishes the login one of two ways:
   exchanges the code server-side. Both paths persist tokens through the
   encrypted `OAuthCredential` model. The published client id is overridable via
   `CODEX_OAUTH_CLIENT_ID`.
-- Frontend: the provider cards in **Settings → API Keys** and the onboarding
+- Frontend: the provider cards in **Settings → Models & providers** and the onboarding
   dialog call `useOAuthConnection("openai")`, which opens the auth URL and polls
   `/api/oauth/openai/tokens`. When `start` answers `manual: true` the card also
   raises `OAuthManualCompletionDialog` to take the pasted address.

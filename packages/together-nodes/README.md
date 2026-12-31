@@ -25,7 +25,7 @@ npm install @nodetool-ai/together-nodes
 
 ## Configuration
 
-Set `TOGETHER_API_KEY` in NodeTool's secret store (Settings → API Keys) or as an
+Set `TOGETHER_API_KEY` in NodeTool's secret store (Settings → Models & providers) or as an
 environment variable. Node code never reads the key.
 
 ## Architecture

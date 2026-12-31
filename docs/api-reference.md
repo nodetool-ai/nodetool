@@ -17,7 +17,7 @@ NodeTool runs a single Fastify HTTP + WebSocket server (`@nodetool-ai/websocket`
 - Health and liveness probes.
 - The built web app, when the server finds one, for every `GET` outside `/api`, `/ws`, `/v1`, `/trpc`, and `/mcp`.
 
-Start it with `nodetool server serve` after `nodetool packs add cli-server --yes` (default `127.0.0.1:7777`). It accepts only `--host` and `--port`. The lean `nodetool serve` starts a smaller execution server without these routes. See [API Server Overview](api-server.md).
+Start it with `nodetool server serve` after `nodetool packs add cli-server --yes` (default `127.0.0.1:7777`). It accepts only `--host` and `--port`. The lean `nodetool serve` starts a smaller execution server without these routes. See [API Server Overview](api-server.md), and [Lean Execution Server](#lean-execution-server-nodetool-serve) for the routes it does have.
 
 ## Endpoint Matrix
 
@@ -119,6 +119,8 @@ For detailed schemas, see [Chat API](chat-api.md) and [Workflow API](workflow-ap
 | OAuth     | `/api/oauth/{provider}/*`         | see [Provider Sign-in](#provider-sign-in) | Session auth, except the two callbacks | no               | Hugging Face, GitHub, OpenAI, Claude, and Google credential flows |
 | Collections | `/api/collections/{name}/index` | `POST`            | Session auth                                   | no                          | Multipart upload of one text file into a vector collection. Other collection operations are tRPC |
 | Documents | `/api/documents/extract-text`     | `POST`            | Session auth                                   | no                          | Extract text from an uploaded PDF or DOCX (25 MB cap). Stores nothing |
+| Documents | `/api/documents/live/{kind}/{id}/snapshot` and `.../deltas` | `GET` | Session auth                  | no                          | Read a document at its current revision, or the changes since an earlier one. See [Live Document Editing](#live-document-editing) |
+| Documents | `/api/documents/live/{kind}/{id}/{action}` | `POST`   | Session auth                                   | no                          | Edit a document. `{action}` is `op`, `batch`, `patch`, `undo`, `redo`, `checkpoint`, or `ui-hint` |
 | Apps      | `/api/apps/{token}`               | `GET`             | none (the token is the credential)             | no                          | A deployed mini app's released document. Production only |
 | Apps      | `/api/apps/{token}/session`       | `POST`            | none (the token is the credential)             | no                          | Mint the short-lived `nda_` session a deployed app's visitor runs on. Production only |
 | Workflows | `/api/shared-workflows/{token}`   | `GET`             | none (the token is the credential)             | no                          | A workflow's name, description, tags, and graph behind a public share link |
@@ -214,7 +216,7 @@ Procedures by router. Nested routers appear as a dotted path.
 | `costs` | `dashboard` | — |
 | `credits` | `status` | `setPlan`, `topup` |
 | `customProviders` | `list` | `save`, `delete`, `test` |
-| `documents` | `index` | — |
+| `documents` | `index`, `live.getSnapshot`, `live.getDeltasSince` | `live.applyOp`, `live.applyBatch`, `live.commitPatch`, `live.undo`, `live.redo`, `live.checkpoint`, `live.uiHint` |
 | `extension` | `status` | `installHost` |
 | `externalMcp` | `list` | `save`, `delete`, `probe` |
 | `files` | `list` | `createFolder` |
@@ -496,7 +498,7 @@ the code over tRPC (`integrations.describeLinkCode`, then
 linked is the one they are signed in as — never one the code named.
 
 **Web-initiated.** The mirror image, and the one `/link/complete` exists for.
-Settings → Integrations mints a code bound to the signed-in user
+Settings → Connections & services → Connected accounts mints a code bound to the signed-in user
 (`integrations.createLinkCode`) and renders it as `t.me/<bot>?start=<code>`.
 Pressing **Start** delivers `/start <code>` to the bot, which redeems it with the
 external id it can see:
@@ -3002,6 +3004,120 @@ content type, or from the file extension when the content type is
 `application/octet-stream`. Another type is a `415`. A file that cannot be parsed,
 or a PDF or DOCX with no text, is a `422`. Script and screenplay imports use it.
 
+### Live Document Editing
+
+`/api/documents/live/{kind}/{id}/{action}` edits a stored document one operation
+at a time. Editors that have it open receive each change. Use it from a client
+that shares a document with the app, such as a script or a native editor. The
+`documents.live.*` tRPC procedures take the same fields, and
+[Document synchronization](document-sync.md#live-operation-sessions) describes
+how the web editors use them.
+
+`{kind}` is `workflow`, `timeline`, `script`, `storyboard`, `image_document`
+(or its alias `sketch`), `application`, `jsscript`, `game`, `model3d`, or
+`text-document`. For `model3d` and `text-document`, `{id}` is the asset id.
+
+| Route | Query or JSON body | What it does |
+|-------|--------------------|--------------|
+| `GET .../snapshot` | optional `scope` | Returns `document`, `revision`, `updatedAt`, `projectId`, `schemaVersion`, and `history` (undo and redo state) |
+| `GET .../deltas` | `fromRevision`, optional `scope` | Returns the changes after `fromRevision` as `deltas`. When `fullReloadRequired` is `true`, read a new snapshot |
+| `POST .../op` | `op`, `expectedRevision`, `mutationId`, optional `idSeed`, `label`, `groupId`, `allowIndependent`, `requiresMutationId`, `nodeTypeContracts` | Applies one operation |
+| `POST .../batch` | `ops` (1 to 64), `expectedRevision`, `mutationId`, optional `idSeed`, `label`, `groupId`, `nodeTypeContracts` | Applies all operations as one revision. If one fails, none is saved and `failedIndex` names it |
+| `POST .../patch` | `expectedRevision`, `mutationId`, `payloadFormat`, `forwardPayload`, `inversePayload`, optional `nextDocumentJson`, `fileBytesBase64`, `delta`, `label`, `groupId` | Commits a diff the client computed |
+| `POST .../undo`, `.../redo` | `expectedRevision`, `mutationId`, optional `targetSeq`, `targetMutationId`, `allowCrossUserUndo` | Undoes or redoes the top history entry |
+| `POST .../checkpoint` | optional `name`, `saveType` (`autosave`, `manual`, `checkpoint`), `expectedRevision`, `materializedFileBytesBase64`, `materializedFileHash` | Saves the current revision without changing it |
+| `POST .../ui-hint` | `hintType` (`focus_nodes`, `timeline_seek`, `switch_tab`), `payload` | Asks open editors to move their view. Writes nothing and returns `{"ok": true}` |
+
+Every `POST` body also takes an optional `scope`, and all but `checkpoint` take
+`editingInstance`, a string that names the writer. `scope` is
+`{"projects": ["<project_id>"]}` or `{"projects": "*"}`, and a document outside
+it is a `403`. On a `GET`, pass it as URL-encoded JSON.
+
+Rename a workflow node, then undo the rename. `expectedRevision` is the
+`revision` of the snapshot, and each `mutationId` is 32 lowercase hex characters
+that you generate once per edit:
+
+```bash
+DOC="http://localhost:7777/api/documents/live/workflow/<workflow_id>"
+
+curl "$DOC/snapshot" \
+  -H "Authorization: Bearer YOUR_TOKEN"
+
+curl -X POST "$DOC/op" \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{
+    "op": {"op": "renameNode", "id": "<node_id>", "title": "Greeting"},
+    "expectedRevision": 0,
+    "mutationId": "0f8b2c4d6e8a4b1c9d3e5f7a9b1c3d5e"
+  }'
+
+curl -X POST "$DOC/undo" \
+  -H "Authorization: Bearer YOUR_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"expectedRevision": 1, "mutationId": "3f8b2c4d6e8a4b1c9d3e5f7a9b1c3d5e"}'
+```
+
+`op`, `batch`, `patch`, `undo`, and `redo` answer with the new revision:
+
+```json
+{
+  "kind": "workflow",
+  "id": "22559c9734f24110982f11a32cf6506c",
+  "baseRevision": 0,
+  "revision": 1,
+  "updatedAt": "2026-12-30T13:16:19.712Z",
+  "delta": { "kind": "workflow", "nodes": { "…": "…" } },
+  "history": { "canUndo": true, "canRedo": false, "undoDepth": 1, "…": "…" },
+  "replayed": false
+}
+```
+
+A delta over 256 KiB is left out and `deltaOmitted` is `true`. `checkpoint`
+answers with `kind`, `id`, `revision`, `updatedAt`, and `fileHash`, plus
+`versionId` for the kinds that keep draft versions: `workflow`, `timeline`,
+`image_document`, `jsscript`, and `text-document`.
+
+A stale `expectedRevision` on a new edit is a `409`. The exception is
+`allowIndependent: true` on a `timeline` `op`: it applies over a stale revision
+when the edits made since do not touch the same part of the sequence, and the
+response carries `rebasedFrom`.
+
+To retry a request whose reply was lost, send it again unchanged, with the same
+`mutationId`. An edit that was already committed is not applied twice, and the
+stored result comes back with `replayed: true`. Edits that share a `groupId` and
+arrive within 500 ms of each other can merge into one undo step.
+
+**Operations.** `op` is an object whose `op` field names the operation. Each
+kind has its own names and fields, defined in
+`packages/protocol/src/document-ops/` (`workflow.ts`, `timeline.ts`,
+`script.ts`, `storyboard.ts`, and `extras.ts` for the other six kinds).
+`idSeed`, 32 lowercase hex characters, seeds the ids an operation creates and
+defaults to `mutationId`. A workflow operation that needs a node type's
+definition, such as `addNode`, also needs `nodeTypeContracts`: an object keyed
+by node type, holding that type's `properties` and `outputs`. Without it the
+request is a `400` with `conflictCode: "missing_node_type_contract"`.
+
+**Patches.** `forwardPayload` and `inversePayload` are strings. With
+`payloadFormat: "patch"` they are RFC 6902 JSON Patch arrays for
+`image_document`, `application`, `jsscript`, `game`, and `model3d`, and unified
+diffs for `text-document`. `snapshot_ref` (`image_document`, `game`, `model3d`)
+names stored content by SHA-256 instead of carrying a diff. `workflow`,
+`timeline`, `script`, and `storyboard` do not take patches.
+
+**Errors** carry `code` and `detail`:
+
+| Status | When |
+|--------|------|
+| `400` | A field fails validation, the kind is unknown, an operation cannot apply, or there is nothing to undo or redo |
+| `403` | The document is outside `scope` |
+| `404` | The document does not exist or is not yours, or `{action}` is unknown |
+| `405` | Wrong method for the action |
+| `409` | `conflictCode` says why: `revision_conflict` (stale `expectedRevision`, with `currentRevision`), `mutation_id_reused` (same id, different request), `undo_target_changed` (the top history entry is not `targetSeq` or `targetMutationId`), `dependency_failed` (`requiresMutationId` is not committed), or `cross_user_undo_confirmation_required` (another user made the edit to undo, so resend with `allowCrossUserUndo`) |
+| `413` | The request is too large |
+| `501` | The kind does not support the action, such as `patch` on a workflow |
+| `503` | The document backend is unavailable. Retry with the same `mutationId` |
+
 ### Timeline Operations
 
 Four routes run timeline edits that need the server. The first three read the
@@ -3276,6 +3392,177 @@ route family:
 | 500 | Internal Error | Server-side error |
 | 501 | Not Implemented | Stub routes such as bulk asset download |
 | 503 | Service Unavailable | A feature flag is off or the server is draining |
+
+---
+
+## Lean Execution Server (`nodetool serve`)
+
+`nodetool serve` stores workflows, jobs, assets and secrets, and runs saved
+workflows. It shares some paths with the classic server above, but its request
+bodies, responses and errors are its own.
+
+```bash
+export SECRETS_MASTER_KEY="$(openssl rand -base64 32)"
+export NODETOOL_API_TOKEN="$(openssl rand -hex 32)"
+nodetool serve --host 127.0.0.1 --port 7777
+```
+
+In a second terminal with the same `NODETOOL_API_TOKEN`, save a workflow, run
+it and read the result:
+
+```bash
+API=http://127.0.0.1:7777
+AUTH="Authorization: Bearer $NODETOOL_API_TOKEN"
+
+curl -X POST "$API/api/workflows" -H "$AUTH" -H "Content-Type: application/json" -d '{
+  "name": "Greeting",
+  "graph": {
+    "nodes": [
+      {"id": "who", "type": "nodetool.input.StringInput", "properties": {"name": "who", "value": "world"}},
+      {"id": "text", "type": "nodetool.text.Template", "properties": {"string": "Hello {{ who }}"}},
+      {"id": "out", "type": "nodetool.output.Output", "properties": {"name": "greeting"}}
+    ],
+    "edges": [
+      {"source": "who", "sourceHandle": "output", "target": "text", "targetHandle": "who"},
+      {"source": "text", "sourceHandle": "output", "target": "out", "targetHandle": "value"}
+    ]
+  }
+}'
+# {"id":"<workflow_id>","name":"Greeting",...}
+
+curl -X POST "$API/api/workflows/<workflow_id>/run" -H "$AUTH" \
+  -H "Content-Type: application/json" -d '{"params":{"who":"rivers"}}'
+# 202 {"job_id":"<job_id>"}
+
+curl "$API/api/jobs/<job_id>" -H "$AUTH"
+# {"id":"<job_id>","status":"completed",
+#  "metadata_json":{"result":{"greeting":["Hello rivers"]},
+#                   "usage":{"input_tokens":0,"output_tokens":0}},...}
+```
+
+The routes come from
+[`server-core`](https://github.com/nodetool-ai/nodetool/blob/main/packages/server-core/src/index.ts).
+The [`nodetool-server-minimal`](https://github.com/nodetool-ai/nodetool/blob/main/packages/server-minimal/README.md)
+executable serves the same ones.
+
+### Authentication
+
+Every route except `GET /health` needs `Authorization: Bearer <token>`,
+including requests from loopback. `/ws` also accepts an `api_key` query
+parameter. Each token maps to one user ID, and a request sees only that user's
+records.
+
+| Variable | Read by | Value |
+|---|---|---|
+| `NODETOOL_API_TOKEN` | `nodetool serve` | One token of at least 32 characters, for `NODETOOL_USER_ID` (default `1`) |
+| `NODETOOL_TOKENS` | both | JSON object of token to user ID, such as `{"<token>":"1"}`. It takes precedence over `NODETOOL_API_TOKEN` |
+
+A missing token answers `401 {"error":"Authentication required"}` and an
+unknown one `401 {"error":"Authentication failed"}`.
+
+### Routes
+
+| Method and path | Input | Response |
+|---|---|---|
+| `GET /health` | | `{"status":"ok"}` |
+| `GET /api/capabilities` | | `{"capabilities":["workflows","assets","secrets","execution","remote-text"]}`, plus those of loaded features |
+| `GET /api/workflows` | Query: `limit` (default 100, at most 500), `cursor`, `run_mode`, `project_id` | `{"workflows":[...],"next":"<id>"}`, most recently updated first. Pass `next` as `cursor`. It is `null` on the last page |
+| `POST /api/workflows` | Workflow object. `graph` defaults to empty, `run_mode` to `workflow` | The saved workflow |
+| `GET /api/workflows/{id}` | | The workflow |
+| `PUT /api/workflows/{id}` | The top-level fields to change | The saved workflow |
+| `DELETE /api/workflows/{id}` | | `204` |
+| `POST /api/workflows/{id}/run` | JSON object, `{}` at minimum: `params`, `job_id` (1 to 256 characters), `graph` to run in place of the saved one | `202 {"job_id":"..."}` |
+| `GET /api/jobs` | | Array of jobs, with no paging |
+| `GET /api/jobs/{id}` | | The job |
+| `POST /api/jobs/{id}/cancel` | | `{"job_id":"..."}`, also for a job that already finished |
+| `POST /api/assets` | Multipart `file` with an optional `json` field, or a raw `application/octet-stream` body | The asset record |
+| `GET /api/assets/{id}` | | The asset record |
+| `GET /api/storage/{id}` | | The asset's bytes, always as `application/octet-stream` |
+| `DELETE /api/assets/{id}` | | `204` |
+| `GET /api/secrets` | | Array of `{id, user_id, key, description, created_at, updated_at}`. Values are never returned |
+| `POST /api/secrets` | `key`, `value`, optional `description`. An existing `key` is replaced | The secret without its value |
+
+There is no route that lists assets or deletes a secret.
+
+`POST /api/workflows` with the `id` of one of your workflows writes over it,
+and a body without `graph` empties the graph. Use `PUT` to change a saved
+workflow. Without `run_mode`, the list leaves out rows whose `run_mode` is set
+to something other than `workflow`, `layer` or `clip`.
+
+A multipart upload takes its name and content type from the file part. The
+`json` field can override `name` and set `project_id`, `parent_id`, `metadata`,
+`duration`, `favorite`, `workflow_id`, `node_id`, `job_id`, `timeline_id` or
+`sketch_document_id`. A raw body is stored under the name `asset`.
+
+```bash
+curl -X POST "$API/api/assets" -H "$AUTH" \
+  -F "file=@notes.txt;type=text/plain" -F 'json={"name":"meeting.txt"}'
+# {"id":"<asset_id>","name":"meeting.txt","content_type":"text/plain",...}
+
+printf '%s' "$OPENAI_API_KEY" | jq -Rs '{key: "OPENAI_API_KEY", value: .}' |
+  curl -X POST "$API/api/secrets" -H "$AUTH" -H "Content-Type: application/json" -d @-
+```
+
+Text nodes that call a remote model read the `OPENAI_API_KEY` secret of the
+user who started the run.
+
+### Jobs over `/ws`
+
+Frames are MsgPack. A client sends `{command, data}`:
+
+| `command` | `data` | Effect |
+|---|---|---|
+| `run_job` | `workflow_id` of a saved workflow, optional `params`, `job_id`, `graph` | Starts a run and streams its events to this socket |
+| `reconnect_job` | `job_id`, optional `last_seq` | Sends `job_resumed`, then the buffered events after `last_seq` |
+| `cancel_job` | `job_id` | Aborts the run. There is no reply of its own. Sockets following the run get its `cancelled` update |
+
+To follow a run started over HTTP, send `reconnect_job` with its `job_id`.
+Events such as `job_update`, `node_update`, `edge_update` and `output_update`
+carry `job_id`, `workflow_id` and a `job_seq` that rises by one per event. A
+successful run sends two `completed` job updates, and the last one carries
+`result`.
+
+```json
+{"type": "job_update", "job_id": "<job_id>", "status": "completed",
+ "result": {"greeting": ["Hello rivers"]},
+ "workflow_id": "<workflow_id>", "job_seq": 14}
+```
+
+Closing the socket does not stop the run. The server buffers the last 128 events
+(at most 1 MB) of a run and keeps the buffers of 32 finished runs.
+`job_resumed` reports `status` (`running`, `finished` or `unknown`),
+`last_seq`, `replay_count`, and `replay_incomplete: true` when events after
+your `last_seq` were already dropped. For a finished run with no buffer, the
+server sends one `job_update` from the stored job. An unknown `job_id` gets a
+failed `job_update` with `Job not found`.
+
+### Errors and limits
+
+Errors are `{"error":"..."}`, some with a `code`.
+
+| Status | Cause |
+|---|---|
+| `400` | A body or graph that fails validation, or a run request with no JSON body |
+| `404` | The record does not exist or belongs to another user |
+| `409` | `job_id` is already used |
+| `413` | A request body or uploaded file over 16 MB |
+| `415` | An upload that is neither multipart nor `application/octet-stream` |
+| `422` | The graph cannot run. `validation_issues` names each node, and `code` is `WORKFLOW_VALIDATION_FAILED` or a `FEATURE_*` code |
+| `429` | More than 120 requests in a minute from one address, `/health` included. `retry-after` gives the wait in seconds |
+
+A node that fails during a run does not change the `202`. The job ends with
+`status: "failed"` and an `error_message` such as
+`Node "llm" failed: Configure OPENAI_API_KEY in the authenticated user's secrets`.
+
+On `/ws`, a run that cannot start sends a `job_update` with `status: "failed"`,
+and a frame the server cannot read gets
+`{"type":"error","message":"Invalid command"}`. The server closes a socket with
+code `1013` when the client falls more than 1 MB behind. Stopping the server
+cancels the runs in progress.
+
+The server runs core nodes only. A graph with another node type is refused with
+`422`. To load pack features, set
+[`NODETOOL_FEATURES`](environment-variables.md).
 
 ---
 

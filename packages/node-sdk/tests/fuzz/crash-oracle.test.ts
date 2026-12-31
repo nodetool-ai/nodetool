@@ -448,10 +448,7 @@ it(`${CODE} lists the same exported names for every module source`, async () => 
 it(`${GRAPH} reports the same property issues for every property case`, async () => {
   const lines = SEED_PROPERTY_CASES.map((seed) => {
     const issues = validateNodeProperties(
-      seed.declared.map(({ name, type, required }) => ({
-        name,
-        options: { type, required }
-      })) as never,
+      seed.declared.map(({ name, ...options }) => ({ name, options })) as never,
       seed.properties,
       {
         connectedHandles: seed.connected,
@@ -462,7 +459,9 @@ it(`${GRAPH} reports the same property issues for every property case`, async ()
     return `${seed.id} ${
       issues
         .map((issue) =>
-          issue.code === "property_type_mismatch"
+          issue.code === "property_type_mismatch" ||
+          issue.code === "model_kind_mismatch" ||
+          issue.code === "required"
             ? `${issue.code}:${issue.property}:${issue.message}`
             : `${issue.code}:${issue.property}`
         )
@@ -535,6 +534,35 @@ it(`${GRAPH} reports the same issues for every feature graph and registry`, asyn
     }
   }
   await expectPinned(lines.join("\n"), "feature-graph-issues.txt");
+});
+
+it(`${GRAPH} reports the same issues from a partial or echoing registry`, async () => {
+  const variants = {
+    echo: featureRegistry({ echo: true }),
+    noCatalogDetails: featureRegistry({ noCatalogDetails: true }),
+    noModelLists: featureRegistry({ noModelLists: true }),
+    oneProvider: featureRegistry({ providers: ["openai"] })
+  };
+  const ids = [
+    "model-selection",
+    "credentials",
+    "linked-scripts",
+    "empty-handles-and-slots"
+  ];
+  const lines: string[] = [];
+  for (const id of ids) {
+    const seed = FEATURE_GRAPHS.find((candidate) => candidate.id === id)!;
+    for (const [name, registry] of Object.entries(variants)) {
+      const report = validateGraph(seed.graph, registry, {
+        sandboxModuleCatalog: null
+      });
+      lines.push(`# ${id} ${name} ${validationHeadline(report)}`);
+      for (const issue of report.issues) {
+        lines.push(`${issue.code} ${issue.nodeId ?? "-"} ${issue.message}`);
+      }
+    }
+  }
+  await expectPinned(lines.join("\n"), "registry-variant-issues.txt");
 });
 
 it(`${GRAPH} lists the same model, provider, secret and script facts`, async () => {

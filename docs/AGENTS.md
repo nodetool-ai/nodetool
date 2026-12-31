@@ -700,7 +700,7 @@ the concrete model the CLI resolves an alias to.
 
 ### Finding the CLI
 
-The `CLAUDE_CLI_PATH` setting (Settings → Integrations, or the environment)
+The `CLAUDE_CLI_PATH` setting (Settings → Models & Providers → Advanced, or the environment)
 pins the executable. It must exist. When it is unset, the provider takes the
 binary of the Claude Code session that started the process
 (`CLAUDE_CODE_EXECPATH`, used only when the file is named `claude`), then the

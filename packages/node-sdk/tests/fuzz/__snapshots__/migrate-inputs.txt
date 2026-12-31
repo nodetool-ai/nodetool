@@ -290,4 +290,5 @@ surface-nodetool-call changed=true [a] "nodetool(inputs.a); tools(b); new nodeto
 surface-single-member changed=true [a] "nodetool.text.concat(inputs.a);"
 surface-export-specifier changed=false [] "const a = 1, b = 2, c = 3;\nexport { a as nodetool, b as tools, c as __toolNames };"
 surface-nodetool-assign changed=false [] "nodetool.x = 1; tools.y = 2; nodetool = 3;"
+surface-escaped-name changed=true [a] "\\u006eodetool.text.concat(inputs.a);"
 single-name changed=true [a] "return { n: inputs.a + text };"

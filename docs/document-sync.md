@@ -97,5 +97,6 @@ The memory host (`packages/editor-host-memory/src/index.ts`) stores
 revisions and history per host. The server host (`packages/editor-host-server/src/index.ts`)
 uses live tRPC procedures (`packages/websocket/src/trpc/routers/documents-live.ts`).
 The corresponding REST routes (`packages/websocket/src/routes/documents.ts`)
-use `/api/documents/live/:kind/:id/:action`. Explicit saves flush pending
-operations and call `checkpoint`.
+use `/api/documents/live/:kind/:id/:action`
+([request and response fields](api-reference.md#live-document-editing)).
+Explicit saves flush pending operations and call `checkpoint`.

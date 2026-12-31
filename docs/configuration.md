@@ -12,12 +12,13 @@ Open **Settings** from the gear in the top bar or with `Ctrl + ,` (`⌘ + ,` on 
 
 | Tab | What you set there |
 |---------|---------------|
-| **General** | Editor, Updates and Vaults (desktop app), Appearance, Execution, Canvas & navigation, Default models, and **Autosave & version history** |
-| **Models & providers** | API keys for cloud providers, local model servers, and custom providers. See [Models & Providers](models-and-providers.md) |
-| **Permissions** | Which assistant tools run without asking. A tool set to **Ask** shows a prompt in the chat before it runs |
-| **Integrations** | Server settings in groups such as Local model servers and Data & storage, Folders, and Connected accounts. A local install adds **MCP integration** and **Browser extension**. A remote server adds **Signed-in devices**, and **Nodetool API** when you are signed in |
+| **General** | Appearance, Notifications, **Autosave & version history**, Storage & history, and Window behavior (desktop app). **Advanced** holds Editor, Canvas & navigation, and Execution |
+| **Models & providers** | API keys for cloud providers, default models, local model servers, and custom providers. See [Models & Providers](models-and-providers.md) |
+| **Agents & tools** | Tool permissions: which assistant tools run without asking. A tool set to **Ask** shows a prompt in the chat before it runs. A local install adds **MCP integration**. A remote server adds **Nodetool API** when you are signed in |
+| **Connections & services** | Connected accounts, search provider, Folders, and other server settings such as Data & storage. A local install adds **Browser extension** |
+| **Account & access** | Cloud account, Vaults, and **Signed-in devices**, where your install has them |
 | **Privacy** | Product analytics, what is collected, diagnostics, and recent events |
-| **About** | Version, operating system, features, and links |
+| **About & updates** | Version, desktop app updates, system details, and links |
 
 ## API Keys and Secrets
 

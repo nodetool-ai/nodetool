@@ -32,7 +32,7 @@ Also covers image-to-3D, OCR, face-to-many, and audio generation.
 
 ## Configuration
 
-Set `REPLICATE_API_TOKEN` in NodeTool's secret store (Settings → API Keys) or as an environment variable.
+Set `REPLICATE_API_TOKEN` in NodeTool's secret store (Settings → Models & providers) or as an environment variable.
 
 ## Links
 

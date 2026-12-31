@@ -81,10 +81,8 @@ More in [Troubleshooting](troubleshooting.md).
 
 | Shortcut | Action |
 |----------|--------|
-| `1` / `2` | Toggle Workflows / Assets panel |
 | `i` | Toggle Inspector (right panel) |
 | `w` | Toggle Workflow Settings panel |
-| `o` | Toggle Operator panel |
 | `Ctrl/⌘ + F` | Search nodes on canvas by label |
 | `Arrow keys` | Nudge selected nodes |
 | `Ctrl/⌘ + Alt + N` / `P` | Move focus to next / previous node |
