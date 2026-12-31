@@ -31,14 +31,14 @@ export const API_URL = 'http://localhost:7777';
 
 ## Key Files
 
-- `constants.ts` — Application-wide constants (zoom levels, file limits, cache times)
+- `constants.ts` — Application-wide constants (zoom levels, notification timeouts, panel sizes, external links)
 - `shortcuts.ts` — Keyboard shortcut definitions
 - `data_types.ts` — Node data type definitions and colors
-- `optionalNodePacks.ts` — Node packs offered as optional installs
+- `optionalNodePacks.ts` — Namespaces the node menu hides until the user turns their group on
 - `quickActionNodeTypes.ts` / `quickAccessCategories.tsx` — Node menu quick-access entries
 
 ## Adding Configuration
 
 - **New shortcut**: Add a `Shortcut` to `shortcuts.ts`.
-- **New data type**: Add to `DATA_TYPES` in `data_types.ts`.
+- **New data type**: Add to `NODETOOL_DATA_TYPES` in `data_types.ts`.
 - **New constant**: Add to `constants.ts` with proper typing.

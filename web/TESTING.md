@@ -141,6 +141,8 @@ web/tests/
 ├── smoke/            # Page-load smoke suite
 ├── e2e-runner/       # In-browser workflow harness suite
 ├── debug-harness/    # Browser surface of `nodetool debug`
+├── public-app/       # Deployed mini app link, against a production server
+├── agentic-qa/       # Node test runner checks for the agentic QA tooling
 └── benchmarks/       # Screenshot and performance suites
 ```
 
@@ -151,13 +153,13 @@ claimed graph was present. The maintained browser-runner and editor journeys
 cover functional graph execution. `realtime-perf.spec.ts` and
 `chat-history-scroll.spec.ts` remain explicit, opt-in performance suites and
 are not part of the default functional command. The chat-history regression is
-deterministic and runs in its own CI workflow. The realtime metrics benchmark
+deterministic, and no CI workflow runs it. The realtime metrics benchmark
 remains manual because shared CI runners make its measurements noisy.
 
 ### Configuration
 
-Each suite has its own config; all of them run Chromium only and serve the app
-from Vite on port 3000 by default.
+Each suite has its own config. All of them run Chromium only and serve the app
+from Vite, on port 3000 by default except where noted.
 
 - `playwright.config.ts` — the documentation screenshot config. Test directory
   `./tests`, matching only the screenshot specs. Base URL
@@ -171,7 +173,13 @@ from Vite on port 3000 by default.
 - `playwright.e2e-runner.config.ts` — `./tests/e2e-runner`, retries 0.
 - `playwright.debug-harness.config.ts` — `./tests/debug-harness`, retries 0.
 - `playwright.benchmark.config.ts` — opt-in performance suites matching
-  `realtime-perf.spec.ts` and `chat-history-scroll.spec.ts`, retries 0.
+  `realtime-perf.spec.ts`, `chat-history-scroll.spec.ts`,
+  `timeline-preview-perf.spec.ts` and `timeline-large-perf.spec.ts`, retries 0.
+- `playwright.editor-benchmark.config.ts` — `workflow-editor-scale.spec.ts`,
+  retries 0.
+- `playwright.sketch-benchmark.config.ts` — `sketch-perf.spec.ts`, retries 0.
+- `playwright.public-app.config.ts` — `./tests/public-app`, retries 0, on port
+  3017.
 
 `npm run typecheck:playwright` type-checks every Playwright config, fixture,
 helper, and spec under `web/tests/`. CI runs this check alongside each browser
@@ -288,14 +296,13 @@ test('should interact with workflow', async ({ page }) => {
 
 ### GitHub Actions E2E Workflows
 
-Each Playwright suite has its own workflow:
+These workflows run Playwright suites:
 
-- `.github/workflows/user-journeys.yml` — `npm run test:journeys` and `npm run test:latency`
+- `.github/workflows/user-journeys.yml` — `npm run test:journeys`,
+  `npm run test:public-app` and `npm run test:latency`
 - `.github/workflows/page-load-smoke.yml` — the page-load smoke suite
 - `.github/workflows/e2e-runner.yml` — `npm run test:e2e-runner`
 - `.github/workflows/screenshots.yml` — `tests/benchmarks/screenshots.spec.ts`
-- `.github/workflows/chat-history-performance.yml` —
-  `npm run test:benchmark:chat-history`
 
 They all follow the same shape: check out, set up Node from `.nvmrc`, install
 dependencies, build the TypeScript backend packages (`npm run build:packages`),
@@ -309,9 +316,9 @@ If E2E tests fail in CI:
 
 1. **Check workflow logs**: View the GitHub Actions run logs
 2. **Download artifacts**: Test reports and screenshots are uploaded on failure
-3. **Reproduce locally**: 
+3. **Reproduce locally** with the suite that failed: 
    ```bash
-   CI=true npm run test:e2e
+   CI=true npm run test:journeys
    ```
 
 ## Writing Tests
@@ -526,13 +533,11 @@ mockWorkflowsGet.mockRejectedValueOnce(new Error('API Error'));
 
 ### Mocking Environment Variables
 
-Environment variables are mocked in `setupTests.ts`:
-
-```typescript
-// Already configured - available in all tests
-import.meta.env.MODE // 'test'
-import.meta.env.VITE_API_URL // 'http://localhost:7777'
-```
+Jest's CommonJS transform cannot parse `import.meta`, so a test that imports a
+module reading it directly fails to load. `jest.config.ts` maps some of those
+modules to mocks (`baseUrlMock.ts`, `supabaseBuildTimeEnv.ts`). A module that
+runs under Jest reads `VITE_*` values with `getBuildEnv` from `lib/buildEnv.ts`,
+which checks `process.env` first.
 
 ## Test Patterns
 

@@ -49,10 +49,10 @@ const sum = useMemo(() => a + b, [a, b]);
 
 ```typescript
 // ✅ Good — selective subscription
-const selectedNodes = useNodeStore(state => state.nodes.filter(n => n.selected));
+const selectedNodes = useNodes(state => state.nodes.filter(n => n.selected));
 
 // ❌ Bad — subscribes to entire store
-const store = useNodeStore();
+const store = useNodes(state => state);
 ```
 
 ## Run-driving hooks: concurrency
@@ -64,10 +64,10 @@ once**. Lessons from shipped fixes:
 
 - **Resolve a job's output/error from that job's own messages, not a shared
   store.** Capture each job's `output_update` value and node errors into per-job
-  maps keyed by `jobId` from the live stream; on completion read
-  `extractAssetId(jobOutputs.get(jobId))`. Resolving via
-  `resolveOutputAssetId(workflowId, nodeId)` against the shared `ResultsStore`
-  lets concurrent runs read each other's results.
+  maps keyed by `jobId` from the live stream; on completion pass that job's
+  captured output to `extractAssetId`. A lookup in the shared `ResultsStore`
+  must include the `jobId`, as
+  `resolveOutputAssetId(workflowId, jobId, selectedOutputNodeId)` does.
 - **Use `jobId` returned from `run()`** — don't read `runnerStore.job_id` after
   starting a run (it may point at a different, still-active job).
 - **Guard shared-slot resets on `store.job_id === jobId`** before clearing

@@ -15,24 +15,23 @@ Also see: **[Zustand Best Practices](./ZUSTAND_BEST_PRACTICES.md)**
 - Use the in-repo `temporal` middleware (`stores/temporal.ts`) for stores that need undo/redo.
   Native game drafts use labelled operation commands in [GameDraftStore](game/GameDraftStore.ts)
   so undo history remains separate from the submitted save queue.
-- Keep state updates immutable. Use Immer middleware for complex nested updates.
+- Keep state updates immutable.
 
 ## Patterns
 
 ```typescript
 // ✅ Good — selective subscription
-const nodes = useNodeStore(state => state.nodes);
-const addNode = useNodeStore(state => state.addNode);
+const nodes = useNodes(state => state.nodes);
+const addNode = useNodes(state => state.addNode);
 
 // ❌ Bad — subscribes to entire store, causes unnecessary re-renders
-const store = useNodeStore();
+const store = useNodes(state => state);
 ```
 
 ```typescript
 // ✅ Good — shallow equality for multi-value selection
 const { selectedAssets, searchTerm } = useAssetGridStore(
-  state => ({ selectedAssets: state.selectedAssets, searchTerm: state.searchTerm }),
-  shallow
+  useShallow(state => ({ selectedAssets: state.selectedAssets, searchTerm: state.searchTerm }))
 );
 ```
 
@@ -47,11 +46,10 @@ runs will clobber each other. These rules come straight from shipped bug fixes:
   (it may queue a fresh job while `runnerStore.job_id` still points at the
   active one). Callers must use the returned id; reading `runnerStore.job_id`
   right after `run()` subscribes to the wrong job.
-- **Capture a job's outputs/errors from the live message stream into a per-job
-  `Map` keyed by `jobId`** — don't resolve a finished run's result by reading a
-  workflow- or node-keyed shared store (`ResultsStore`/`ErrorStore`) at
-  completion time. A sibling run will have overwritten that slot. Clean the map
-  up on unsubscribe.
+- **Read a finished run's result by its `jobId`.** `ResultsStore` and
+  `ErrorStore` key entries by `workflowId:jobId:nodeId` (`nodeKey.ts`). The
+  generation hooks also capture each job's outputs from the live message stream
+  into a per-job `Map`. Clean it up on unsubscribe.
 - **Guard every shared-slot reset/clear on ownership.** Before resetting
   per-workflow run state from a terminal `job_update`, check the slot still
   belongs to this job (`store.job_id === jobId`). A terminal event from one job
@@ -98,12 +96,11 @@ registerTypeToFocus(inputRef, (key) => setSearch(key));
 
 `keyboard/no-window-key-listener` (`web/tools/oxlint/keyboard.ts`, wired through
 `web/.oxlintrc.json`) flags `window`/`document` `keydown`/`keyup`/`keypress`
-listeners. It ships as **warn**, not error, because nine files have not moved
-yet — the count is the backlog, the way the root `AGENTS.md` tracks anti-slop
-pairs. A listener bound to a specific DOM node (a canvas, a cell editor) is not
-in scope and is not flagged.
+listeners. It ships as **warn**, not error, because some source files have not
+moved yet. `npm --prefix web run lint` lists them. A listener bound to a specific
+DOM node (a canvas, a cell editor) is not in scope and is not flagged.
 
-| File | Why it has not moved |
+| File | What keeps its own listener |
 |---|---|
 | `components/timeline/Tracks/TracksRegion.tsx` | arrow-nudge batch closes on keyup |
 | `components/content/Help/KeyboardShortcutsView.tsx` | visualizes physical keys; needs every key in capture phase |
@@ -114,10 +111,17 @@ in scope and is not flagged.
 | `components/sketch/SketchCanvasContextMenu.tsx` | capture + `stopPropagation` must swallow Escape before the editor |
 | `components/sketch/TransformContextMenu.tsx` | same |
 | `components/timeline/preview/ClipTransformContextMenu.tsx` | same |
+| `components/audio_editor/AudioSampleEditor.tsx` | Space plays or pauses, with its own check to skip dialogs, menus and list boxes |
+| `components/chat/composer/voice/voiceShortcut.ts` | one Alt+Shift+M listener that picks among the registered composers |
+| `components/dock/DockCanvas.tsx` | capture-phase Escape cancels a panel drag, bound only while dragging |
+| `components/storyboard/useSceneClipBrackets.ts` | Escape cancels a bracket drag, bound only while dragging |
+| `components/storyboard/ShotEditPanel.tsx` | Cmd/Ctrl+S and Escape for an overlay that is not a MUI dialog |
+| `components/workspace/EntitySurface.tsx` | Cmd/Ctrl+S while the tab is active |
 
-The store dispatches combos on **keydown only**, which is what blocks six of
-those nine. Giving `registerComboCallback` a keyup edge is the change that would
-close most of this backlog.
+The store dispatches combos on **keydown only**. `TracksRegion`,
+`KeyboardShortcutsView`, `useEditorKeyboardShortcuts`, `springLoadedModifiers`,
+`useKeyboardModifiers` and `ShapeTool` need keyup, so they cannot move until
+`registerComboCallback` has a keyup edge.
 
 ## Testing
 
