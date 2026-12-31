@@ -74,6 +74,8 @@ const COPIED = new Set([
   "_variables",
   "environment",
   "_providers",
+  "_explicitProviders",
+  "_providerCredentialIds",
   "_hostExecAllowlist",
   "_messageListeners"
 ]);
@@ -163,11 +165,12 @@ describe("ProcessingContext.copy", () => {
       generationId: request.id,
       request
     });
+    expect(result.output).toEqual(new Uint8Array([1, 2, 3]));
     expect(onGenerationTerminal).toHaveBeenCalledExactlyOnceWith({
       generationId: request.id,
       request,
       status: "completed",
-      output: result.output,
+      output: { outputs: [{ kind: "image" }] },
       receipt: null,
       assetIds: []
     });

@@ -39,7 +39,7 @@ inline constexpr std::array<std::string_view, 2> kEnum75{"international", "china
 inline constexpr std::array<std::string_view, 2> kEnum76{"true", "false"};
 
 // Every entry, in the order of settingCatalog().
-inline constexpr std::array<Definition, 181> kCatalog{{
+inline constexpr std::array<Definition, 182> kCatalog{{
     {"nodetool", "FONT_PATH", "Folders", "Location of font folder used by image processing nodes like RenderText. If not specified, the system will use default fonts.", {}, false, false},
     {"nodetool", "BLENDER_PATH", "Folders", "Path to the Blender executable used by the nodetool.blender nodes. If not specified, the nodes look for blender on PATH and in the well-known install locations.", {}, false, false},
     {"nodetool", "MODEL_FOLDERS", "Folders", "Extra folders the llama.cpp local and stable-diffusion.cpp providers search for models, subfolders included, such as a ComfyUI models folder. Separate several folders with ; (semicolon). llama.cpp lists every GGUF language model. stable-diffusion.cpp lists single-file .safetensors checkpoints that include their VAE and text encoders, as in ComfyUI's checkpoints folder.", {}, false, false},
@@ -205,6 +205,7 @@ inline constexpr std::array<Definition, 181> kCatalog{{
     {"nodetool", "ATLASCLOUD_API_KEY", "AtlasCloud", "AtlasCloud.ai API key for chat models (DeepSeek, Qwen, GPT, Claude, Gemini) plus hosted image (GPT Image, Nano Banana, Seedream) and video (Seedance, Veo, Kling, Wan) generation. Get yours at https://www.atlascloud.ai/", {}, false, true},
     {"nodetool", "HIGGSFIELD_API_KEY_ID", "Higgsfield", "Higgsfield API key ID. Get credentials at https://platform.higgsfield.ai/", {}, false, true},
     {"nodetool", "HIGGSFIELD_API_KEY_SECRET", "Higgsfield", "Higgsfield API key secret. Get credentials at https://platform.higgsfield.ai/", {}, false, true},
+    {"nodetool", "KREA_API_KEY", "Krea", "Krea API key for image, video, 3D, and audio generation. Optional when signed in with Krea OAuth. Get yours at https://www.krea.ai/settings/api-tokens", {}, false, true},
     {"nodetool", "USEAPI_API_TOKEN", "useapi.net", "API token for Google Flow and Dreamina through useapi.net. Get yours at https://useapi.net/", {}, false, true},
     {"nodetool", "USEAPI_GOOGLE_FLOW_EMAIL", "useapi.net", "Google Flow account email for reference image uploads", {}, false, false},
     {"nodetool", "USEAPI_DREAMINA_ACCOUNT", "useapi.net", "Dreamina account ID (region:email) for reference image uploads", {}, false, false},

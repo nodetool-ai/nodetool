@@ -554,14 +554,69 @@ export function parseWwwAuthenticateChallenge(
   if (bearerIndex < 0) return {};
   const rest = header.slice(bearerIndex + "Bearer".length);
   const params = new Map<string, string>();
-  const paramPattern =
-    /([a-zA-Z0-9_-]+)=(?:"((?:[^"\\]|\\.)*)"|([^\s,]+))/g;
-  let match: RegExpExecArray | null;
-  while ((match = paramPattern.exec(rest)) !== null) {
-    const key = match[1].toLowerCase();
-    const rawValue = match[2] !== undefined
-      ? match[2].replace(/\\(.)/g, "$1")
-      : (match[3] ?? "");
+  const isParamKeyChar = (ch: string): boolean => {
+    const code = ch.charCodeAt(0);
+    return (
+      (code >= 97 && code <= 122) || // a-z
+      (code >= 65 && code <= 90) || // A-Z
+      (code >= 48 && code <= 57) || // 0-9
+      code === 95 || // _
+      code === 45 // -
+    );
+  };
+  const isSpaceOrComma = (ch: string): boolean =>
+    ch === " " || ch === "\t" || ch === "\r" || ch === "\n" || ch === ",";
+
+  let i = 0;
+  const len = rest.length;
+  while (i < len) {
+    while (i < len && !isParamKeyChar(rest[i])) {
+      i += 1;
+    }
+    const keyStart = i;
+    while (i < len && isParamKeyChar(rest[i])) {
+      i += 1;
+    }
+    if (i === keyStart || i >= len || rest[i] !== "=") {
+      continue;
+    }
+    const key = rest.slice(keyStart, i).toLowerCase();
+    i += 1; // consume '='
+    if (i >= len) break;
+
+    let rawValue = "";
+    if (rest[i] === '"') {
+      i += 1; // consume opening '"'
+      let closed = false;
+      while (i < len) {
+        const ch = rest[i];
+        if (ch === "\\" && i + 1 < len) {
+          rawValue += rest[i + 1];
+          i += 2;
+          continue;
+        }
+        if (ch === '"') {
+          i += 1;
+          closed = true;
+          break;
+        }
+        rawValue += ch;
+        i += 1;
+      }
+      if (!closed) {
+        // Unterminated quoted string: do not record a partial match.
+        break;
+      }
+    } else {
+      const valueStart = i;
+      while (i < len && !isSpaceOrComma(rest[i])) {
+        i += 1;
+      }
+      if (i === valueStart) {
+        continue;
+      }
+      rawValue = rest.slice(valueStart, i);
+    }
     params.set(key, rawValue);
   }
   return {

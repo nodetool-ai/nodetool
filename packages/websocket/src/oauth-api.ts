@@ -2049,9 +2049,19 @@ async function handleMcpOAuthCallback(
     // Atomically replace any prior sign-in for (user, provider) in a single
     // transaction so concurrent callbacks cannot create duplicates and a
     // failed exchange or write never removes the previous credential.
+    const oauthProviderName =
+      spec.id === "higgsfield"
+        ? "higgsfield"
+        : spec.id === "runway"
+          ? "runway"
+          : spec.id === "pika"
+            ? "pika"
+            : spec.id === "krea"
+              ? "krea"
+              : spec.id;
     await OAuthCredential.replaceSingleForUserAndProvider({
       user_id: stateData.userId,
-      provider: spec.credentialProvider,
+      provider: oauthProviderName,
       account_id: stateData.clientId,
       access_token: parsedToken.data.access_token,
       refresh_token: parsedToken.data.refresh_token ?? null,

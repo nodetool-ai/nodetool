@@ -44,6 +44,8 @@ export const MEDIA_ONLY_EXEMPTIONS: Record<string, string> = {
     "(like the contract model) rejects cleanly.",
   fal_ai: "Image/video generation provider; generateMessage(s) always throws.",
   elevenlabs: "Text-to-speech and music provider; generateMessage(s) always throws.",
+  elevenlabs_mcp:
+    "ElevenLabs MCP speech and audio provider scaffold; generateMessage(s) always throws.",
   deepgram: "Speech-to-text and text-to-speech provider; generateMessage(s) always throws.",
   assemblyai: "Speech-to-text and text-to-speech provider; generateMessage(s) always throws.",
   topaz: "Image upscaling provider; generateMessage(s) always throws.",
@@ -67,6 +69,8 @@ export const MEDIA_ONLY_EXEMPTIONS: Record<string, string> = {
     "Pika MCP image, video, audio, and 3D provider; generateMessage(s) always throws.",
   krea:
     "Krea MCP image, video, audio, and 3D provider; generateMessage(s) always throws.",
+  krea_account:
+    "Krea OAuth account MCP image, video, audio, and 3D provider; generateMessage(s) always throws.",
   useapi:
     "Google Flow and Dreamina image/video provider; generateMessage(s) always throws.",
   vgenv: "MiniMax H3 video provider; generateMessage(s) always throws.",

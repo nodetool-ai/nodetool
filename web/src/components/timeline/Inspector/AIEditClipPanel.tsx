@@ -298,6 +298,8 @@ const AIEditClipPanel: React.FC<AIEditClipPanelProps> = ({ clipId }) => {
     }
   }, [clip, newTakeEligibility.ok, newTakeInstruction, startNewTake, t]);
 
+  const accountSpendNotice = useAccountSpendNotice(selectedModel?.provider);
+
   if (!clip) return null;
 
   const active = pendingEdit !== undefined;
@@ -319,7 +321,6 @@ const AIEditClipPanel: React.FC<AIEditClipPanelProps> = ({ clipId }) => {
     seconds: Math.max(1, Math.round(clip.durationMs / 1000)),
     resolution: catalogModel?.resolutions?.[0] ?? clip.resolution
   });
-  const accountSpendNotice = useAccountSpendNotice(selectedModel?.provider);
   // VideoModel has no metadata declaring strength support for video edits.
   // Hide the control until providers expose that capability explicitly.
   const strengthSupported = false;

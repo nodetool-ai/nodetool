@@ -113,7 +113,11 @@ const SENSITIVE_FIELDS = new Set([
 ]);
 
 function trimTrailingSlashes(url: string): string {
-  return url.replace(/\/+$/u, "");
+  let end = url.length;
+  while (end > 0 && url.charCodeAt(end - 1) === 47) {
+    end -= 1;
+  }
+  return url.slice(0, end);
 }
 
 function resolveApiUrl(apiUrl?: string): string {

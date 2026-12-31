@@ -635,11 +635,18 @@ export async function runGenerationWith<T>(
     host.lifecycle?.onGenerationTerminal;
   let durableAccepted = false;
   let terminalAttempted = false;
-  const boundCredential = opts?.withoutProvider
-    ? null
-    : await resolveBoundGenerationCredential(host.context, req.provider);
-  return runWithBoundProviderCredential(req.provider, boundCredential, async () => {
+  const registeredInRegistry = !(host.registry.isRunning?.(id) ?? false);
+  if (registeredInRegistry) {
+    host.registry.register(id, {
+      userId: host.context.userId,
+      abort: () => controller.abort(new Error("Generation cancelled"))
+    });
+  }
   try {
+    const boundCredential = opts?.withoutProvider
+      ? null
+      : await resolveBoundGenerationCredential(host.context, req.provider);
+    return await runWithBoundProviderCredential(req.provider, boundCredential, async () => {
     const boundMcpServer = opts?.withoutProvider
       ? null
       : await resolveAndCheckMcpAccountSpendPolicy(host, req, origin, signal);
@@ -651,10 +658,6 @@ export async function runGenerationWith<T>(
       );
     }
     durableAccepted = accepted?.durable === true;
-    host.registry.register(id, {
-      userId: host.context.userId,
-      abort: () => controller.abort(new Error("Generation cancelled"))
-    });
     const provider = opts?.withoutProvider
       ? null
       : await host.context.getProvider(req.provider);
@@ -775,6 +778,7 @@ export async function runGenerationWith<T>(
       ...deliveryFields
     };
     });
+    });
   } catch (error) {
     const cause = error instanceof GenerationScopeError ? error.cause : error;
     const receipt =
@@ -806,6 +810,9 @@ export async function runGenerationWith<T>(
       signal.aborted
     );
     if (cause instanceof GenerationAlreadyAcceptedError) {
+      if (registeredInRegistry) {
+        host.registry.unregister?.(id);
+      }
       throw cause;
     }
     const authoritativeTerminal =
@@ -873,7 +880,6 @@ export async function runGenerationWith<T>(
     });
     throw cause;
   }
-  });
   });
 }
 
@@ -1292,12 +1298,19 @@ export async function runEncodedGeneration<T>(
   let durableAccepted = false;
   let terminalAttempted = false;
   let accepted: GenerationProviderRequestOptions | void;
-  const boundCredential = await resolveBoundGenerationCredential(
-    host.context,
-    req.provider
-  );
-  return runWithBoundProviderCredential(req.provider, boundCredential, async () => {
+  const registeredInRegistry = !(host.registry.isRunning?.(id) ?? false);
+  if (registeredInRegistry) {
+    host.registry.register(id, {
+      userId: host.context.userId,
+      abort: () => controller.abort(new Error("Generation cancelled"))
+    });
+  }
   try {
+    const boundCredential = await resolveBoundGenerationCredential(
+      host.context,
+      req.provider
+    );
+    return await runWithBoundProviderCredential(req.provider, boundCredential, async () => {
     const boundMcpServer = await resolveAndCheckMcpAccountSpendPolicy(
       host,
       req,
@@ -1312,10 +1325,6 @@ export async function runEncodedGeneration<T>(
       );
     }
     durableAccepted = accepted?.durable === true;
-    host.registry.register(id, {
-      userId: host.context.userId,
-      abort: () => controller.abort(new Error("Generation cancelled"))
-    });
     const provider = await host.context.getProvider(req.provider);
     emitPrediction(host.context, "running", req, id, null, undefined, startedAt, {
       origin
@@ -1382,6 +1391,7 @@ export async function runEncodedGeneration<T>(
     });
     return value;
     });
+    });
   } catch (error) {
     const cause = error instanceof GenerationScopeError ? error.cause : error;
     const receipt =
@@ -1413,6 +1423,9 @@ export async function runEncodedGeneration<T>(
       signal.aborted
     );
     if (cause instanceof GenerationAlreadyAcceptedError) {
+      if (registeredInRegistry) {
+        host.registry.unregister?.(id);
+      }
       throw cause;
     }
     const authoritativeTerminal =
@@ -1480,7 +1493,6 @@ export async function runEncodedGeneration<T>(
     });
     throw cause;
   }
-  });
 }
 
 /**
