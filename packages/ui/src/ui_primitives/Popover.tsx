@@ -401,6 +401,7 @@ const PopoverInternal: React.FC<PopoverProps> = ({
 }) => {
   const parentLayer = useOverlayLayer();
   const inlinePortalRef = useRef<HTMLSpanElement | null>(null);
+  const popupRef = useRef<HTMLDivElement | null>(null);
   const portalContainer = useResolvedOverlayPortalContainer(container);
   const overlay = useOverlayRegistration({
     open,
@@ -527,6 +528,19 @@ const PopoverInternal: React.FC<PopoverProps> = ({
     [onKeyDown, rootSlotObject, overlay]
   );
 
+  const handleInitialFocus = useCallback(
+    (interactionType: string): boolean | HTMLElement | null => {
+      const popupEl = popupRef.current;
+      const active =
+        typeof document !== "undefined" ? document.activeElement : null;
+      if (popupEl && active && popupEl.contains(active)) {
+        return false;
+      }
+      return interactionType === "touch" ? popupEl : true;
+    },
+    []
+  );
+
   const handleFinalFocus = useCallback((): HTMLElement | boolean => {
     if (disableRestoreFocus) {
       return false;
@@ -613,7 +627,8 @@ const PopoverInternal: React.FC<PopoverProps> = ({
       {...rootRest}
     >
       <BasePopover.Popup
-        initialFocus={disableAutoFocus ? false : undefined}
+        ref={popupRef}
+        initialFocus={disableAutoFocus ? false : handleInitialFocus}
         finalFocus={handleFinalFocus}
         onKeyDown={handleRootKeyDown}
         className={joinClassNames(

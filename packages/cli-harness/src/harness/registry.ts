@@ -3129,7 +3129,7 @@ export const SURFACES: SurfaceEntry[] = [
       "web/src/editor_host/", "web/editor-boundary-baseline.json",
       "scripts/check-editor-boundaries.mjs", "scripts/editor-packed-consumer.mjs",
       "scripts/lib/editor-packages.mjs", "scripts/fixtures/", "examples/jsscript-editor/",
-      "scripts/__tests__/editor-wasm-assets.test.mjs"
+      "scripts/__tests__/editor-wasm-assets.test.mjs", "eslint.design.editors.config.mjs"
     ]
   },
   {
