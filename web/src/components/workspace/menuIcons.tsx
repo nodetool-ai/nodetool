@@ -9,7 +9,7 @@
  * in the menu uses.
  *
  * Size is deliberately unset here: the menu's container pins every
- * `.MuiSvgIcon-root` to 16px, so these stay uniform with the catalog's icons
+ * `.nt-icon` to 16px, so these stay uniform with the catalog's icons
  * without restating the size per glyph.
  */
 

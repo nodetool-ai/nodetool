@@ -269,24 +269,24 @@
     min-width: 34px;
     padding: 0;
     border-radius: var(--nt-radius-pill);
-    color: var(--nt-color-text-secondary) !important;
-    border-color: transparent !important;
-    background-color: transparent !important;
+    color: var(--nt-color-text-secondary);
+    border-color: transparent;
+    background-color: transparent;
     box-shadow: none;
   }
 
   .media-chat-composer .media-chip-row .tools-button:hover {
-    background-color: var(--nt-color-overlay) !important;
-    color: var(--nt-color-text) !important;
+    background-color: var(--nt-color-overlay);
+    color: var(--nt-color-text);
   }
 
   .media-chat-composer .media-chip-row .tools-button.active {
-    color: var(--nt-color-text-secondary) !important;
-    border-color: transparent !important;
+    color: var(--nt-color-text-secondary);
+    border-color: transparent;
   }
 
   .media-chat-composer .media-chip-row .tools-button svg {
-    color: currentColor !important;
+    color: currentColor;
   }
 
   .media-chat-composer .media-primary-action {

@@ -36,27 +36,28 @@
 .react-flow .react-flow__nodesselection-rect,
 .react-flow__nodesselection-rect:focus-visible,
 .react-flow .react-flow__nodesselection-rect:focus {
-  background: var(--nt-color-selection-rect) !important;
+  background: var(--nt-color-selection-rect);
   border: 0;
 }
 
 .react-flow .react-flow__nodesselection-rect {
-  outline: 1px solid var(--palette-grey-100) !important;
+  outline: 1px solid var(--palette-grey-100);
   outline-offset: 0px;
   border-radius: var(--rounded-xs);
-  outline-width: 15px !important;
-  outline-color: var(--nt-color-selection-rect) !important;
+  outline-width: 15px;
+  outline-color: var(--nt-color-selection-rect);
 }
 
 /* Drag selection */
 .react-flow__selection {
   outline: none;
-  border: 1px solid var(--palette-grey-100) !important;
-  background-color: var(--nt-color-selection-rect) !important;
+  border: 1px solid var(--palette-grey-100);
+  background-color: var(--nt-color-selection-rect);
   border-radius: var(--rounded-sm);
 }
 
 .react-flow .react-flow__pane.dragging {
+  /* Override React Flow inline/draggable pane cursor while panning */
   cursor: grabbing !important;
 }
 }

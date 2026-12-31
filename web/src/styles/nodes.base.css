@@ -17,7 +17,7 @@
 .react-flow__node {
   font-size: var(--fontSizeSmall);
   width: auto;
-  cursor: default !important;
+  cursor: default;
   padding: 0;
   border-radius: var(--rounded-node);
   background-color: transparent;
@@ -60,7 +60,7 @@
 }
 
 .node-drag-handle {
-  cursor: grabbing !important;
+  cursor: grabbing;
 }
 
 .react-flow__node .node-body {

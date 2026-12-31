@@ -119,7 +119,7 @@
 }
 
 .tiny {
-  font-size: var(--fontSizeSmaller) !important;
+  font-size: var(--fontSizeSmaller);
 }
 
 .gsi-material-button {

@@ -36,8 +36,6 @@ describe("settingsStyles", () => {
         mockTheme.getColorSchemeSelector("dark")
       ].color
     ).toBe(mockTheme.vars.palette.primary.light);
-    expect(styles[".MuiButton-root"]).toBeUndefined();
-    expect(styles[".MuiMenuItem-root"]).toBeUndefined();
     expect(styles[".settings-sidebar-item"].fontSize).toBe(
       mockTheme.fontSizeSmall
     );

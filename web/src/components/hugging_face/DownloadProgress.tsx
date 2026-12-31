@@ -381,7 +381,7 @@ export const DownloadProgress: React.FC<{
               style={{
                 minHeight: "1.5em",
                 fontFamily: "var(--fontFamily2)",
-                color: isStalled ? "var(--palette-warning-main)" : undefined
+                color: isStalled ? "var(--nt-color-warning)" : undefined
               }}
             >
               {t("i18n-next7.downloadProgress.speed", { speed: displaySpeed })}
@@ -391,7 +391,7 @@ export const DownloadProgress: React.FC<{
               size="small"
               style={{
                 minHeight: "1.2em",
-                color: isStalled ? "var(--palette-warning-main)" : undefined
+                color: isStalled ? "var(--nt-color-warning)" : undefined
               }}
             >
               {t("i18n-next7.downloadProgress.eta", { eta: isStalled ? t("i18n-next7.downloadProgress.unknownStalled") : eta || "-" })}

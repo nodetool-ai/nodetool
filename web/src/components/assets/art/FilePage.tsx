@@ -5,8 +5,8 @@ import { FONT_WEIGHT } from "../../ui_primitives";
 import type { TextPreview, TokenKind } from "./textPreview";
 
 /** Paper is light in both themes, so its inks are fixed too. */
-const ink = (percent: number, color = "var(--palette-common-black)"): string =>
-  `color-mix(in srgb, ${color} ${percent}%, var(--palette-common-white))`;
+const ink = (percent: number, color = "var(--nt-color-black)"): string =>
+  `color-mix(in srgb, ${color} ${percent}%, var(--nt-color-white))`;
 const INK = ink(88);
 const SOFT_INK = ink(66);
 const PAPER = ink(7);
@@ -15,11 +15,11 @@ const SANS = "var(--fontFamily1)";
 const MONO = "var(--fontFamily2)";
 
 const TOKEN_COLOR: Record<TokenKind, string> = {
-  key: "color-mix(in srgb, var(--palette-info-main) 60%, var(--palette-common-black))",
+  key: "color-mix(in srgb, var(--nt-color-info) 60%, var(--nt-color-black))",
   string:
-    "color-mix(in srgb, var(--palette-success-main) 55%, var(--palette-common-black))",
+    "color-mix(in srgb, var(--nt-color-success) 55%, var(--nt-color-black))",
   number:
-    "color-mix(in srgb, var(--palette-warning-main) 60%, var(--palette-common-black))",
+    "color-mix(in srgb, var(--nt-color-warning) 60%, var(--nt-color-black))",
   comment: ink(45),
   plain: SOFT_INK
 };
@@ -174,7 +174,7 @@ const FilePage = ({ label, color }: { label: string; color: string }) => (
       textAnchor="middle"
       fontSize={label.length > 5 ? 7 : label.length > 4 ? 8 : 11}
       fontWeight={FONT_WEIGHT.semibold}
-      fill={`color-mix(in srgb, ${color} 65%, var(--palette-common-black))`}
+      fill={`color-mix(in srgb, ${color} 65%, var(--nt-color-black))`}
       style={{ fontFamily: SANS }}
     >
       {label.toUpperCase()}

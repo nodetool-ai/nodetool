@@ -138,7 +138,7 @@
     height: 100%;
     border: 1px solid var(--line);
     border-radius: 9px;
-    background: var(--palette-c_editor_bg_color);
+    background: var(--nt-color-editor-bg);
   }
   .fablesynth.fablesynth-bl1 .bl-pos-slider {
     grid-column: 2;
@@ -176,7 +176,7 @@
     transform: translate(-50%, 50%);
     border: 1px solid color-mix(in srgb, var(--ac-a) 55%, transparent);
     border-radius: 3px;
-    background: var(--palette-c_gray4);
+    background: var(--nt-color-gray-4);
     box-shadow: none;
   }
   .fablesynth.fablesynth-bl1 .bl-pos-label {
@@ -201,7 +201,7 @@
     padding: 10px 8px;
     border: 1px solid var(--line);
     border-radius: 9px;
-    background: var(--palette-c_editor_bg_color);
+    background: var(--nt-color-editor-bg);
   }
   .fablesynth.fablesynth-bl1 .bl-sub-steppers {
     display: flex;
@@ -283,7 +283,7 @@
     padding: 0;
     border: 1px solid var(--nt-color-divider);
     border-radius: 0 0 4px 4px;
-    background: var(--palette-grey-200);
+    background: var(--nt-color-gray-7);
     box-shadow: none;
     cursor: pointer;
   }
@@ -300,7 +300,7 @@
     padding: 0;
     border: 1px solid var(--nt-color-divider);
     border-radius: 0 0 3px 3px;
-    background: var(--palette-c_gray1);
+    background: var(--nt-color-gray-1);
     box-shadow: none;
     cursor: pointer;
   }

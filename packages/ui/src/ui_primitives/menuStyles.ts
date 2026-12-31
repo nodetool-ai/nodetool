@@ -33,7 +33,7 @@ export const menuPaperStyles = (theme?: ThemeVarsLike) => ({
   boxShadow: theme?.vars?.palette ? SHADOW(theme).lg : "var(--nt-shadow-lg)",
   // A right-click menu focuses its surface or list until a row is reached.
   // The focused row shows the keyboard position, so neither draws a ring.
-  "&:focus, &:focus-visible, & .MuiList-root:focus-visible": {
+  "&:focus, &:focus-visible, & .nt-menu-list:focus-visible": {
     outline: "none"
   }
 });
@@ -55,11 +55,11 @@ export const menuGroupHeaderStyles = (theme?: ThemeVarsLike) => ({
 /** The list inside the surface: 4px above and below the first and last row. */
 export const menuListStyles = (theme?: ThemeVarsLike) => ({
   padding: `${getSpacingPx(SPACING.xs)} 0`,
-  "& .MuiDivider-root": {
+  "& .nt-divider": {
     margin: `${getSpacingPx(SPACING.xs)} 0`,
     borderColor: theme?.vars?.palette?.divider ?? "var(--nt-color-divider)"
   },
-  "& .MuiListSubheader-root": menuGroupHeaderStyles(theme)
+  "& .nt-menu-group-header": menuGroupHeaderStyles(theme)
 });
 
 /**
@@ -82,31 +82,31 @@ export const menuItemStyles = (theme?: ThemeVarsLike) => ({
   borderRadius: BORDER_RADIUS.sm,
   transition: MOTION.background,
   ...reducedMotion({ transition: MOTION.none }),
-  "&:hover, &.Mui-focusVisible": {
+  "&:hover, &:focus-visible": {
     backgroundColor:
       theme?.vars?.palette?.action?.hover ?? "var(--nt-color-action-hover)"
   },
-  "&.Mui-selected, &.Mui-selected:hover, &.Mui-selected.Mui-focusVisible": {
+  "&.nt-menu-item--selected, &.nt-menu-item--selected:hover, &.nt-menu-item--selected:focus-visible": {
     backgroundColor:
       theme?.vars?.palette?.action?.selected ??
       "var(--nt-color-action-selected)"
   },
-  "& .MuiListItemIcon-root": {
+  "& .nt-menu-item-icon": {
     minWidth: 0,
     color:
       theme?.vars?.palette?.text?.secondary ?? "var(--nt-color-text-secondary)",
     "--nt-icon-size": `${MENU_ICON_SIZE}px`
   },
-  "& .MuiListItemIcon-root .MuiSvgIcon-root, & .MuiListItemIcon-root .nt-icon": {
+  "& .nt-menu-item-icon .nt-icon": {
     fontSize: MENU_ICON_SIZE
   },
-  "& .MuiListItemText-root": {
+  "& .nt-menu-item-text": {
     margin: 0
   },
-  "& .MuiListItemText-primary": {
+  "& .nt-menu-item-label": {
     ...TYPOGRAPHY.sans.label
   },
-  "& .MuiListItemText-secondary": {
+  "& .nt-menu-item-secondary": {
     ...TYPOGRAPHY.sans.caption,
     whiteSpace: "normal" as const,
     overflowWrap: "anywhere" as const,
@@ -121,7 +121,7 @@ export const menuItemDestructiveStyles = (theme?: ThemeVarsLike) => {
     theme?.vars?.palette?.error?.main ?? "var(--nt-color-error)";
   return {
     color: errorColor,
-    "& .MuiListItemIcon-root": {
+    "& .nt-menu-item-icon": {
       color: errorColor
     }
   };

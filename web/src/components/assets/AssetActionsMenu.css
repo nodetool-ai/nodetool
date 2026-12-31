@@ -36,7 +36,7 @@
   }
   @container (max-width: 520px) {
     .nt-web-asset-actions-menu-11899c-sx-8 .asset-search-input-container {
-      max-width: none !important;
+      max-width: none;
     }
   }
 

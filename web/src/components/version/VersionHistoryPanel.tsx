@@ -283,7 +283,7 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
     return (
       <div
         style={{
-          backgroundColor: "var(--palette-background-default)",
+          backgroundColor: "var(--nt-color-bg)",
           width: "100%",
           height: "100%",
           padding: getSpacingPx(SPACING.xxl)
@@ -395,7 +395,7 @@ export const VersionHistoryPanel: React.FC<VersionHistoryPanelProps> = ({
           style={{
             width: 360,
             flexShrink: 0,
-            borderRight: "1px solid var(--palette-divider)",
+            borderRight: "1px solid var(--nt-color-divider)",
             overflowY: "auto",
             overflowX: "hidden"
           }}

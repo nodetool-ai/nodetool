@@ -15,7 +15,7 @@ const Row = ({ name, style }: { name: string; style: CSSProperties }) => (
       alignItems: "baseline",
       gap: 8,
       paddingBlock: 4,
-      borderBottom: "1px solid var(--palette-divider)"
+      borderBottom: "1px solid var(--nt-color-divider)"
     }}
   >
     <Box

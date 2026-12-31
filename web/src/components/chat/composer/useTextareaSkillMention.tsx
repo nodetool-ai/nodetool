@@ -109,7 +109,7 @@ const SkillMentionMenu: React.FC<SkillMentionMenuProps> = ({
           role="option"
           className={
             index === selectedIndex
-              ? "skill-mention-option Mui-selected"
+              ? "skill-mention-option nt-selected"
               : "skill-mention-option"
           }
           aria-selected={index === selectedIndex}

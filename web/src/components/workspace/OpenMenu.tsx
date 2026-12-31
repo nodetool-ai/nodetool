@@ -196,7 +196,7 @@ const OpenMenu = ({ anchorEl, open, onClose }: OpenMenuProps) => {
   useEffect(() => {
     if (!open) return;
     const first = listRef.current?.querySelector<HTMLElement>(
-      '[role="menuitem"]:not(.Mui-disabled)'
+      '[role="menuitem"]:not([aria-disabled="true"]):not([data-disabled])'
     );
     first?.focus();
   }, [open, view]);

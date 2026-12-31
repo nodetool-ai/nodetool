@@ -1517,7 +1517,7 @@ const PromptBar: React.FC<PromptBarProps> = ({
       if (
         typeof document !== "undefined" &&
         document.querySelector(
-          ".MuiPopover-root, .MuiDialog-root, .asset-mention-menu"
+          ".nt-popover-popup, .nt-menu-popup, .nt-dialog, .asset-mention-menu"
         )
       ) {
         return;

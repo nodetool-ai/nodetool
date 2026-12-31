@@ -1,6 +1,6 @@
 /* TOOLTIP */
 @layer nt.overrides {
-.MuiTooltip-popper {
+.nt-tooltip-positioner {
   background: transparent;
   pointer-events: none !important;
   border-radius: 0;
@@ -8,12 +8,12 @@
 
 /* Scope legacy node-tooltip z-index strictly to handle tooltips so managed
    OverlayStack tooltips keep their coordinated z-index above dialogs (UI-OPUS-12). */
-.MuiTooltip-popper:has(.tooltip-handle) {
+.nt-tooltip-positioner:has(.tooltip-handle) {
   z-index: var(--z-index-node-tooltip);
 }
 
-/* Lower opacity specifically for handle tooltips if they use MUI Tooltip API */
-.MuiTooltip-popper .tooltip-handle {
+/* Lower opacity specifically for handle tooltips */
+.nt-tooltip-positioner .tooltip-handle {
   opacity: 0.85;
 }
 }

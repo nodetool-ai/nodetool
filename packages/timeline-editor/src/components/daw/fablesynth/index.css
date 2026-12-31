@@ -279,7 +279,7 @@
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: var(--palette-c_gray2);
+    background: var(--nt-color-gray-2);
     box-shadow: none;
   }
   .fablesynth .led.on { background: var(--ac-a); box-shadow: none; }
@@ -385,7 +385,7 @@
     height: 15px;
     border-radius: 50%;
     border: 1px solid var(--nt-color-divider);
-    background: var(--palette-c_gray3);
+    background: var(--nt-color-gray-3);
     cursor: pointer;
     padding: 0;
     flex: none;
@@ -502,7 +502,7 @@
     border: 1px solid var(--line);
     border-radius: 9px;
     background:
-      var(--palette-c_editor_bg_color);
+      var(--nt-color-editor-bg);
   }
   .fablesynth .pos-holder { grid-column: 2; grid-row: 1; }
   .fablesynth .osc-knobs {
@@ -559,7 +559,7 @@
     height: 9px;
     transform: translate(-50%, 50%);
     border-radius: 3px;
-    background: var(--palette-c_gray4);
+    background: var(--nt-color-gray-4);
     border: 1px solid color-mix(in srgb, var(--ac) 55%, transparent);
     box-shadow: none;
   }
@@ -636,7 +636,7 @@
     width: 5px;
     height: 5px;
     border-radius: 50%;
-    background: var(--palette-c_gray3);
+    background: var(--nt-color-gray-3);
   }
   .fablesynth .filter-tab-led.on { background: var(--ac-f); box-shadow: none; }
   .fablesynth .filter-active-power { display: inline-flex; }
@@ -993,7 +993,7 @@
   .fablesynth .kb-white {
     top: 0;
     height: 100%;
-    background: var(--palette-grey-200);
+    background: var(--nt-color-gray-7);
     border-left: 1px solid var(--nt-color-divider);
     border-radius: 0 0 4px 4px;
     box-shadow: none;
@@ -1006,7 +1006,7 @@
     top: 0;
     height: 60%;
     z-index: 2;
-    background: var(--palette-c_gray1);
+    background: var(--nt-color-gray-1);
     border: 1px solid var(--nt-color-divider);
     border-top: none;
     border-radius: 0 0 4px 4px;
@@ -1343,7 +1343,7 @@
     content: '';
   }
   .fablesynth .ns-note-handle:hover::after,
-  .fablesynth .ns-note-handle:focus-visible::after { background: var(--palette-c_gray6); }
+  .fablesynth .ns-note-handle:focus-visible::after { background: var(--nt-color-gray-6); }
   .fablesynth .ns-note-handle:focus-visible { outline: 1px solid var(--ac-a); outline-offset: 2px; }
   .fablesynth .ns-oct-btn {
     height: 20px;
@@ -1717,25 +1717,25 @@
   .fablesynth .web-agent-settings label { flex: 1; min-width: 0; display: grid; gap: 4px; color: var(--text-dim); font: 9px var(--font-mono); letter-spacing: .12em; }
   .fablesynth .web-agent-settings select,
   .fablesynth .web-agent-settings input,
-  .fablesynth .web-agent-composer { box-sizing: border-box; width: 100%; border: 1px solid var(--palette-c_gray3); border-radius: 6px; background: var(--nt-color-surface); color: var(--text); font: 12px var(--font-mono); }
+  .fablesynth .web-agent-composer { box-sizing: border-box; width: 100%; border: 1px solid var(--nt-color-gray-3); border-radius: 6px; background: var(--nt-color-surface); color: var(--text); font: 12px var(--font-mono); }
   .fablesynth .web-agent-settings select,
   .fablesynth .web-agent-settings input { height: 32px; padding: 0 9px; }
   .fablesynth .web-agent-note { margin: -3px 0 0; color: #e5b680; font: 10px var(--font-mono); }
   .fablesynth .web-agent-chat { min-height: 165px; max-height: 390px; overflow: auto; padding: 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--nt-color-surface); }
   .fablesynth .web-agent-turn { display: grid; gap: 8px; margin-bottom: 12px; }
   .fablesynth .web-agent-turn:last-child { margin-bottom: 0; }
-  .fablesynth .web-agent-bubble { max-width: 84%; padding: 10px 12px; border: 1px solid #4b6170; border-radius: 10px; background: var(--palette-c_gray2); font: 12px var(--font-mono); line-height: 1.35; }
+  .fablesynth .web-agent-bubble { max-width: 84%; padding: 10px 12px; border: 1px solid #4b6170; border-radius: 10px; background: var(--nt-color-gray-2); font: 12px var(--font-mono); line-height: 1.35; }
   .fablesynth .web-agent-bubble b,
   .fablesynth .web-agent-activity summary { display: block; margin-bottom: 7px; color: var(--text-hint); font: 600 9px var(--font-mono); letter-spacing: .12em; }
   .fablesynth .web-agent-bubble p { margin: 0; white-space: pre-wrap; }
   .fablesynth .web-agent-bubble.user { justify-self: end; border-color: color-mix(in srgb, var(--ac-a) 48%, #2c5968); background: #173e4c; }
   .fablesynth .web-agent-bubble.user b { color: var(--ac-a); }
-  .fablesynth .web-agent-bubble.error { border-color: #9a555d; background: var(--palette-c_gray2); }
+  .fablesynth .web-agent-bubble.error { border-color: #9a555d; background: var(--nt-color-gray-2); }
   .fablesynth .web-agent-bubble.error b { color: #ff9ca3; }
-  .fablesynth .web-agent-bubble.proposal { border-color: #78649e; background: var(--palette-c_gray2); }
+  .fablesynth .web-agent-bubble.proposal { border-color: #78649e; background: var(--nt-color-gray-2); }
   .fablesynth .web-agent-bubble.proposal b { color: #c1a4ff; }
   .fablesynth .web-agent-bubble ul { margin: 0; padding-left: 18px; }
-  .fablesynth .web-agent-activity { padding: 9px 11px; border: 1px solid var(--palette-c_gray3); border-radius: 8px; background: var(--palette-c_gray1); color: var(--text); }
+  .fablesynth .web-agent-activity { padding: 9px 11px; border: 1px solid var(--nt-color-gray-3); border-radius: 8px; background: var(--nt-color-gray-1); color: var(--text); }
   .fablesynth .web-agent-activity summary { margin: 0; cursor: pointer; color: var(--text-hint); }
   .fablesynth .web-agent-activity pre { max-height: 260px; overflow: auto; margin: 10px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text); font: 11px/1.35 var(--font-mono); }
   .fablesynth .web-agent-composer { min-height: 60px; resize: vertical; padding: 9px; }

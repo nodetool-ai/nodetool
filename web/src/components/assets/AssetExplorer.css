@@ -19,7 +19,7 @@
     overflow: hidden;
   }
   .nt-web-asset-explorer-e25a56-grid-fill-styles .dropzone {
-    max-height: none !important;
+    max-height: none;
     min-height: 0;
     overflow: hidden;
   }

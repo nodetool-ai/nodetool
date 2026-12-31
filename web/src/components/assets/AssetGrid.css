@@ -74,7 +74,7 @@
   .asset-grid-container .selected-asset-info {
     display: flex;
     align-items: center;
-    font-size: var(--nt-font-size-label) !important;
+    font-size: var(--nt-font-size-label);
     color: var(--nt-color-text-secondary);
     min-height: 25px;
     padding: 0;
@@ -155,7 +155,7 @@
 
   @container (max-width: 520px) {
     .asset-grid-container .header-info {
-      display: none !important;
+      display: none;
     }
   }
 }

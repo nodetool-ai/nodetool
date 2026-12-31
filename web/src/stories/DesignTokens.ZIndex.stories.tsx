@@ -14,8 +14,8 @@ const ZIndexScale = () => (
           paddingInline: 8,
           paddingBlock: 6,
           borderRadius: "var(--rounded-md)",
-          backgroundColor: "var(--palette-background-paper)",
-          border: "1px solid var(--palette-divider)"
+          backgroundColor: "var(--nt-color-surface)",
+          border: "1px solid var(--nt-color-divider)"
         }}
       >
         <Box style={{ fontFamily: "var(--fontFamily1)", fontSize: "var(--fontSizeSmall)" }}>

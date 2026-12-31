@@ -20,8 +20,8 @@ const ControlScale = () => (
               width: 120,
               height,
               borderRadius: CONTROL.radius,
-              backgroundColor: "var(--palette-Paper-overlay)",
-              border: "1px solid var(--palette-divider)",
+              backgroundColor: "var(--nt-color-surface-overlay)",
+              border: "1px solid var(--nt-color-divider)",
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
@@ -54,7 +54,7 @@ const ControlScale = () => (
             style={{
               height: CONTROL.height.lg,
               borderRadius: CONTROL.radius,
-              border: "1px solid var(--palette-divider)",
+              border: "1px solid var(--nt-color-divider)",
               display: "flex",
               alignItems: "center",
               paddingLeft: `${padding}px`,
@@ -63,7 +63,7 @@ const ControlScale = () => (
               fontSize: "var(--fontSizeSmall)"
             }}
           >
-            <Box style={{ backgroundColor: "var(--palette-primary-main)", opacity: 0.3 }}>
+            <Box style={{ backgroundColor: "var(--nt-color-primary)", opacity: 0.3 }}>
               paddingX {padding}px
             </Box>
           </Box>

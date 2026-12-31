@@ -24,7 +24,7 @@ type Story = StoryObj<typeof meta>;
 
 export const Vertical: Story = {
   render: (args) => (
-    <ScrollArea {...args} style={{ width: 240, border: "1px solid var(--palette-divider)" }}>
+    <ScrollArea {...args} style={{ width: 240, border: "1px solid var(--nt-color-divider)" }}>
       {rows.map((n) => (
         <div
           key={n}
@@ -32,7 +32,7 @@ export const Vertical: Story = {
             padding: "6px 4px",
             fontFamily: "var(--fontFamily1)",
             fontSize: "var(--fontSizeSmall)",
-            borderBottom: "1px solid var(--palette-divider)"
+            borderBottom: "1px solid var(--nt-color-divider)"
           }}
         >
           Row {n}

@@ -140,7 +140,7 @@ const GraphPreviewInner: React.FC<{
         size={3}
         color="var(--palette-c_editor_grid_color, var(--nt-color-divider))"
         lineWidth={1}
-        style={{ backgroundColor: "var(--palette-c_editor_bg_color, var(--nt-color-bg))" }}
+        style={{ backgroundColor: "var(--nt-color-editor-bg)" }}
         variant={BackgroundVariant.Cross}
       />
     </ReactFlow>

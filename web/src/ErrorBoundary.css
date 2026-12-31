@@ -134,7 +134,7 @@
 
   .nt-error-boundary .error-summary {
     width: 100%;
-    color: var(--palette-grey-200, var(--nt-color-text));
+    color: var(--nt-color-gray-7);
     font-family: var(--nt-font-mono);
     font-size: var(--nt-font-size-body);
     padding: var(--nt-space-lg) var(--nt-space-xl);

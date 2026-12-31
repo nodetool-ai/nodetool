@@ -19,7 +19,7 @@ let pressTarget: EventTarget | null = null;
 const closers = new Set<(target: EventTarget | null) => void>();
 
 const isInsideTooltip = (target: EventTarget | null): boolean =>
-  target instanceof Element && target.closest(".MuiTooltip-popper") !== null;
+  target instanceof Element && target.closest(".nt-tooltip-positioner") !== null;
 
 const isDisabledControl = (target: EventTarget | null): boolean =>
   target instanceof Element &&

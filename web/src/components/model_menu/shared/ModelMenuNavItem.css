@@ -31,8 +31,8 @@
     outline-offset: var(--nt-focus-ring-offset);
   }
 
-  .nt-model-menu-nav-item-row.Mui-selected,
-  .nt-model-menu-nav-item-row.Mui-selected:hover {
+  .nt-model-menu-nav-item-row.nt-selected,
+  .nt-model-menu-nav-item-row.nt-selected:hover {
     background-color: var(--nt-color-action-selected);
   }
 

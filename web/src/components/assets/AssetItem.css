@@ -307,7 +307,7 @@
   }
 
   .asset-item .filetype {
-    border-top: none !important;
+    border-top: none;
   }
 
   .asset-item .filesize {
@@ -320,8 +320,8 @@
   .asset-item img,
   .asset-item video:not(.hover-video-preview) {
     position: absolute;
-    top: 50% !important;
-    left: 50% !important;
+    top: 50%;
+    left: 50%;
     width: 100%;
     height: auto;
     max-height: unset;
@@ -342,7 +342,7 @@
     height: 2em;
     margin: var(--nt-space-micro);
     padding: 0 var(--nt-space-micro);
-    border-radius: 0 !important;
+    border-radius: 0;
     background-color: transparent;
   }
 

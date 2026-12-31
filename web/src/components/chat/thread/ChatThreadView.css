@@ -42,7 +42,7 @@
   }
 
   .scrollable-message-wrapper::-webkit-scrollbar {
-    width: 12px !important;
+    width: 12px;
   }
 
   .scrollable-message-wrapper::-webkit-scrollbar-track {

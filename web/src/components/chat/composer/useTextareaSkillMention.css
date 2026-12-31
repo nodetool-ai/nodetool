@@ -42,8 +42,8 @@
     background-color: var(--nt-color-action-hover);
   }
 
-  .skill-mention-option.Mui-selected,
-.skill-mention-option.Mui-selected:hover {
+  .skill-mention-option.nt-selected,
+  .skill-mention-option.nt-selected:hover {
     background-color: var(--nt-color-action-selected);
   }
 

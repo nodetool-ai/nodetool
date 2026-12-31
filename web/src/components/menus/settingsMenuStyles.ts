@@ -130,15 +130,8 @@ export const getSharedSettingsStyles = (theme: SettingsThemeLike): StyleObject =
     display: "flex",
     flexDirection: "column",
     gap: getSpacingPx(SPACING.lg),
-    // Cap every MUI input on form tabs to one readable measure without overflow.
-    ".MuiInputBase-root": {
-      maxWidth: FIELD_MAX_WIDTH
-    },
-    ".MuiTextField-root": {
-      width: "100%",
-      maxWidth: FIELD_MAX_WIDTH
-    },
-    ".MuiFormControl-root": {
+    // Cap form fields on form tabs to one readable measure without overflow.
+    ".nt-text-input, .nt-select-field": {
       width: "100%",
       maxWidth: FIELD_MAX_WIDTH
     },
@@ -254,10 +247,10 @@ export const settingsStyles = (theme: SettingsThemeLike): StyleObject => ({
         flexShrink: 0
       }
     },
-    ".MuiFormControl-root": {
+    ".nt-select-field": {
       width: "100%"
     },
-    ".MuiInputBase-root": {
+    ".nt-select-trigger": {
       minHeight: "44px"
     }
   },
@@ -505,7 +498,7 @@ export const settingsStyles = (theme: SettingsThemeLike): StyleObject => ({
     marginTop: SECTION_GAP_PX,
     paddingTop: getSpacingPx(SPACING.xl),
     borderTop: `1px solid ${theme.vars.palette.divider}`,
-    ".MuiCollapse-wrapperInner > .settings-section:first-of-type > .settings-heading:first-child, .MuiCollapse-wrapperInner > :first-child > .settings-heading:first-of-type": {
+    ".nt-collapse__content > .settings-section:first-of-type > .settings-heading:first-child, .nt-collapse__content > :first-child > .settings-heading:first-of-type": {
       borderTop: "none",
       paddingTop: HEADING_TO_CONTROLS_PX
     }
@@ -537,10 +530,6 @@ export const settingsStyles = (theme: SettingsThemeLike): StyleObject => ({
     display: "flex",
     alignItems: "center",
     gap: getSpacingPx(SPACING.md)
-  },
-
-  ".MuiSwitch-root": {
-    margin: 0
   },
 
   ".secrets": {

@@ -54,7 +54,7 @@
     height: 15px;
     border-radius: 50%;
     border: 1px solid var(--nt-color-divider);
-    background: var(--palette-c_gray3);
+    background: var(--nt-color-gray-3);
     cursor: pointer;
     padding: 0;
     flex: none;

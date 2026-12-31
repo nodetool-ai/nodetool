@@ -108,14 +108,14 @@
   }
 
   .nt-web-constant-string-node.collapsed {
-    height: var(--node-collapsed-height) !important;
+    height: var(--node-collapsed-height);
     min-height: var(--node-collapsed-min-height);
     max-height: var(--node-collapsed-max-height);
     overflow: var(--node-collapsed-overflow);
   }
 
   .nt-web-constant-string-node.collapsed > .constant-string-body {
-    display: none !important;
+    display: none;
   }
 
   @media (prefers-reduced-motion: reduce) {

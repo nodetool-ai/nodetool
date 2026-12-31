@@ -18,7 +18,7 @@ const meta = {
   },
   decorators: [
     (Story) => (
-      <div style={{ width: 240, border: "1px solid var(--palette-divider)", padding: 8 }}>
+      <div style={{ width: 240, border: "1px solid var(--nt-color-divider)", padding: 8 }}>
         <Story />
       </div>
     )

@@ -105,7 +105,7 @@
   }
 
   .nt-data-table .tabulator-row .tabulator-cell.tabulator-frozen {
-    padding-left: var(--nt-space-micro) !important;
+    padding-left: var(--nt-space-micro);
     border-right: 1px solid var(--nt-color-divider);
   }
 
@@ -202,10 +202,11 @@
   .nt-data-table .tabulator-row .tabulator-cell.row-select,
   .nt-data-table .tabulator .tabulator-header .tabulator-col.row-select .tabulator-col-content,
   .nt-data-table .tabulator-header .tabulator-col.row-select {
+    /* Override Tabulator inline column width */
     width: 25px !important;
     min-width: 25px !important;
     text-align: left;
-    padding: 0 !important;
+    padding: 0;
   }
 
   @media (prefers-reduced-motion: reduce) {

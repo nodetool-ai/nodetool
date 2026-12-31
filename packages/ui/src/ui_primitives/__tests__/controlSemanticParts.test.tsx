@@ -71,7 +71,7 @@ describe("Slider semantic props and data-nt-part hooks", () => {
     expect(root.getAttribute("data-nt-hide-fill")).toBe("true");
     expect(root.style.getPropertyValue("--nt-slider-track-bg")).toBe(gradient);
     expect(root.style.getPropertyValue("--nt-slider-thumb-color")).toBe(thumbCss);
-    expect(root.classList.contains("MuiSlider-trackFalse")).toBe(true);
+    expect(root.classList.contains("nt-slider--track-false")).toBe(true);
     expect(track).not.toBeNull();
   });
 

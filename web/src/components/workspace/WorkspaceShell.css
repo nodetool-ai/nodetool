@@ -9,10 +9,12 @@
   }
 
   .workspace-shell:has(.tab-layer:not([inert]) [data-setup-flow]) .workspace-content {
+    /* Override WorkspaceShell inline margin-left when setup flow is active */
     margin-left: var(--workspace-drawer-gutter) !important;
   }
 
   .workspace-shell:has(.tab-layer:not([inert]) [data-setup-flow]) .workspace-main {
+    /* Override WorkspaceShell inline --workspace-content-left when setup flow is active */
     --workspace-content-left: var(--workspace-drawer-gutter) !important;
   }
 

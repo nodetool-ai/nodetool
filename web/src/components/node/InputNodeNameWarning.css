@@ -7,7 +7,7 @@
     width: 100%;
     text-align: center;
     text-transform: uppercase;
-    padding: var(--nt-space-md) !important;
+    padding: var(--nt-space-md);
     margin-bottom: 0;
     color: var(--nt-color-warning);
     background-color: color-mix(in srgb, var(--nt-color-warning) 10%, transparent);

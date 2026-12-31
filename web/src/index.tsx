@@ -860,7 +860,7 @@ const AppWrapper = ({ configReady }: { configReady: Promise<unknown> }) => {
                       <LoadingSpinner size="large" />
                       <span
                         style={{
-                          color: "var(--palette-text-secondary)",
+                          color: "var(--nt-color-text-secondary)",
                           fontSize: "var(--fontSizeNormal)"
                         }}
                       >
@@ -882,7 +882,7 @@ const AppWrapper = ({ configReady }: { configReady: Promise<unknown> }) => {
                     >
                       <span
                         style={{
-                          color: "var(--palette-text-primary)",
+                          color: "var(--nt-color-text)",
                           fontSize: "var(--fontSizeNormal)"
                         }}
                       >
@@ -894,9 +894,9 @@ const AppWrapper = ({ configReady }: { configReady: Promise<unknown> }) => {
                         style={{
                           padding: `${getSpacingPx(SPACING.md)} ${getSpacingPx(SPACING.xl)}`,
                           borderRadius: BORDER_RADIUS.md,
-                          border: "1px solid var(--palette-divider)",
+                          border: "1px solid var(--nt-color-divider)",
                           backgroundColor: "transparent",
-                          color: "var(--palette-text-primary)",
+                          color: "var(--nt-color-text)",
                           cursor: "pointer",
                           fontSize: "var(--fontSizeNormal)"
                         }}
@@ -935,7 +935,7 @@ const AppWrapper = ({ configReady }: { configReady: Promise<unknown> }) => {
                             <LoadingSpinner size="large" />
                             <span
                               style={{
-                                color: "var(--palette-text-secondary)",
+                                color: "var(--nt-color-text-secondary)",
                                 fontSize: "var(--fontSizeNormal)"
                               }}
                             >

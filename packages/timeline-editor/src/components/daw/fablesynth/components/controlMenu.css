@@ -9,7 +9,7 @@
     box-sizing: border-box;
     background: var(--panel-low, var(--nt-color-surface));
     color: var(--text-ice, #dfe6f3);
-    border: 1px solid var(--palette-c_gray3);
+    border: 1px solid var(--nt-color-gray-3);
     border-radius: 4px;
     box-shadow: none;
   }
@@ -27,12 +27,12 @@
   }
   .fablesynth .control-menu button:hover:not(:disabled),
   .fablesynth .control-menu button:focus-visible {
-    background: var(--palette-c_gray2);
+    background: var(--nt-color-gray-2);
     outline: 1px solid #9fb4d8;
   }
   .fablesynth .control-menu button:disabled { opacity: .45; cursor: default; }
   .fablesynth .control-menu .control-menu-source { padding-left: 24px; }
-  .fablesynth .control-menu-sep { height: 1px; margin: 4px 2px; background: var(--palette-c_gray3); }
+  .fablesynth .control-menu-sep { height: 1px; margin: 4px 2px; background: var(--nt-color-gray-3); }
   .fablesynth .control-menu .control-menu-remove { display: flex; align-items: center; gap: 8px; }
   .fablesynth .control-menu .control-menu-remove::before {
     content: '';

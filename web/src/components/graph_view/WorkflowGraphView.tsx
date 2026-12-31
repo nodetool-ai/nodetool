@@ -223,7 +223,7 @@ function GraphInner() {
           alignItems: "center",
           justifyContent: "center",
           background: bgColor,
-          color: "var(--palette-error-main)",
+          color: "var(--nt-color-error)",
           fontFamily: "var(--fontFamily2)",
           fontSize: 18
         }}
@@ -263,7 +263,7 @@ function GraphInner() {
         <Background
           gap={100}
           size={8}
-          color="var(--palette-c_overlay)"
+          color="var(--nt-color-overlay)"
           lineWidth={1}
           variant={BackgroundVariant.Cross}
         />

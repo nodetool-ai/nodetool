@@ -2,10 +2,10 @@
   .nt-web-reroute-node {
     position: relative;
     display: flex;
-    width: 60px !important;
-    height: 20px !important;
-    min-width: 60px !important;
-    min-height: 20px !important;
+    width: 60px;
+    height: 20px;
+    min-width: 60px;
+    min-height: 20px;
     overflow: visible;
     border: 1px solid var(--palette-grey-400, var(--nt-color-divider));
     background-color: color-mix(in srgb, var(--nt-color-surface) 80%, transparent);

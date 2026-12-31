@@ -120,7 +120,7 @@
     textarea,
     select
   ) {
-  border-color: var(--nt-color-error, #f44336) !important;
+  border-color: var(--nt-color-error, #f44336);
   box-shadow: 0 0 0 1px rgba(244, 67, 54, 0.45) inset;
 }
 }

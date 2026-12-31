@@ -13,9 +13,9 @@
     background-color: var(--nt-color-bg);
   }
   .nt-web-workflow-graph-preview-02eba1-sx-2 .react-flow__node {
-    pointer-events: none !important;
+    pointer-events: none;
   }
   .nt-web-workflow-graph-preview-02eba1-sx-2 .react-flow__edge {
-    pointer-events: none !important;
+    pointer-events: none;
   }
 }

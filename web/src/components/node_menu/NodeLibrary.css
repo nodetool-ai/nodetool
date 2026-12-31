@@ -144,7 +144,7 @@
   }
 
   .nl-root .nl-info > div {
-    width: 100% !important;
+    width: 100%;
     height: 128px;
     max-height: 128px;
     flex: 1;

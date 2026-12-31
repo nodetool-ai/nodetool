@@ -29,7 +29,7 @@
   }
 
   .nt-login-page .subhead {
-    color: var(--palette-grey-200, var(--nt-color-text-secondary));
+    color: var(--nt-color-gray-7);
   }
 
   .nt-login-page .marketing-opt-in {

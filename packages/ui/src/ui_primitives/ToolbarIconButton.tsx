@@ -51,7 +51,7 @@ export const iconButtonBoxSx = (size: string | undefined = "small") => {
     padding: 0,
     borderRadius: CONTROL.radius,
     "--nt-icon-size": `${TOOLBAR_ICON_SIZE[key]}px`,
-    "& .MuiSvgIcon-root, & .nt-icon": { fontSize: TOOLBAR_ICON_SIZE[key] }
+    "& .nt-icon": { fontSize: TOOLBAR_ICON_SIZE[key] }
   };
 };
 

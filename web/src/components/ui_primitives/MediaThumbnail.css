@@ -90,7 +90,7 @@
     display: flex;
     align-items: center;
     justify-content: center;
-    background-color: var(--palette-common-black);
+    background-color: var(--nt-color-black);
   }
 
   .nt-media-thumbnail-waveform-svg {

@@ -489,12 +489,8 @@ const TooltipInternal: React.FC<TooltipProps> = ({
       align={align}
       sideOffset={arrow ? 8 : 6}
       collisionPadding={8}
-      // Keep `MuiTooltip-popper` alongside `.nt-tooltip-positioner` so
-      // `tooltipPointerGate.ts`'s `closest(".MuiTooltip-popper")` guard keeps
-      // clicks inside interactive tooltips from closing them.
       className={joinClassNames(
         "nt-tooltip-positioner",
-        "MuiTooltip-popper",
         callerPopperObject?.className
       )}
       style={positionerStyle}

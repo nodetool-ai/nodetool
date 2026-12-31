@@ -126,10 +126,10 @@ const FontArt = ({ asset, fallback }: ArtProps) => {
   return (
     <ArtSvg>
       <g textAnchor="middle" style={{ fontFamily: `"${family}"` }}>
-        <text x="50" y="42" fontSize="34" fill="var(--palette-text-primary)">
+        <text x="50" y="42" fontSize="34" fill="var(--nt-color-text)">
           Aa
         </text>
-        <text x="50" y="58" fontSize="9" fill="var(--palette-text-secondary)">
+        <text x="50" y="58" fontSize="9" fill="var(--nt-color-text-secondary)">
           Bb Cc Dd 123
         </text>
       </g>

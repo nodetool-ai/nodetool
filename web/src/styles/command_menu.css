@@ -89,7 +89,7 @@
 [cmdk-item] svg {
   width: 18px;
   height: 18px;
-  color: var(--palette-grey-200);
+  color: var(--nt-color-gray-7);
 }
 
 [cmdk-list] {

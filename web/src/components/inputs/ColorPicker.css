@@ -11,8 +11,8 @@
     background-color: transparent;
     border: 1px solid var(--nt-color-divider);
     padding: 0;
-    min-width: unset !important;
-    min-height: unset !important;
+    min-width: unset;
+    min-height: unset;
     box-shadow: 0 0 0 1px var(--nt-color-scrim-soft);
     transition: all var(--nt-motion-fast);
     color: var(--nt-color-primary-contrast);

@@ -16,7 +16,7 @@ const MotionTokens = () => (
           gridTemplateColumns: "120px 1fr",
           gap: 8,
           paddingBlock: 4,
-          borderBottom: "1px solid var(--palette-divider)"
+          borderBottom: "1px solid var(--nt-color-divider)"
         }}
       >
         <Box style={{ fontFamily: "var(--fontFamily2)", fontSize: "var(--fontSizeSmall)" }}>

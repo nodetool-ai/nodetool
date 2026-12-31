@@ -10,7 +10,7 @@
 
   .nt-web-tools-list-property-1c75b0-sx-3 {
     padding: var(--nt-space-micro);
-    margin-left: 0 !important;
+    margin-left: 0;
     transition: color var(--nt-motion-normal) ease;
     color: var(--nt-color-primary);
   }
@@ -23,7 +23,7 @@
 
   .nt-web-tools-list-property-1c75b0-sx-4 {
     padding: var(--nt-space-micro);
-    margin-left: 0 !important;
+    margin-left: 0;
     color: var(--nt-color-text-secondary);
   }
   .nt-web-tools-list-property-1c75b0-sx-4:hover {

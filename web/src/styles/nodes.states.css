@@ -8,7 +8,7 @@
   outline-color: var(
     --node-primary-color,
     var(--nt-color-text)
-  ) !important;
+  );
   box-shadow: none;
 }
 
@@ -29,12 +29,12 @@
 
 /* Grouped nodes: use group header color for outline */
 .react-flow__node:has(.node-header.has-parent):not(.selected) {
-  outline-color: var(--c_node_header_bg_group) !important;
+  outline-color: var(--c_node_header_bg_group);
   outline-color: color-mix(
     in srgb,
     var(--c_node_header_bg_group) 82%,
     var(--nt-color-primary) 18%
-  ) !important;
+  );
 }
 
 /* --------------------------------------------- */
@@ -43,17 +43,6 @@
 .react-flow__node.bypassed {
   opacity: 0.8;
   filter: saturate(0.2);
-}
-
-.react-flow__node.bypassed .base-node {
-  border-style: dashed !important;
-  background-image: repeating-linear-gradient(
-    45deg,
-    transparent,
-    transparent 5px,
-    var(--nt-color-action-hover) 5px,
-    var(--nt-color-action-hover) 10px
-  ) !important;
 }
 
 .react-flow__node.bypassed .node-header .node-title {
@@ -95,10 +84,25 @@
 /* --------------------------------------------- */
 @media (prefers-reduced-motion: reduce) {
   .react-flow__node {
+    /* Override higher-specificity state transition rules for reduced motion */
     transition: none !important;
   }
   .react-flow__node.selected {
     filter: none;
   }
+}
+}
+
+@layer nt.overrides {
+/* Bypassed node visual pattern beats BaseNode.css in @layer nt.editors */
+.react-flow__node.bypassed .base-node {
+  border-style: dashed;
+  background-image: repeating-linear-gradient(
+    45deg,
+    transparent,
+    transparent 5px,
+    var(--nt-color-action-hover) 5px,
+    var(--nt-color-action-hover) 10px
+  );
 }
 }

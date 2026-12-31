@@ -172,7 +172,7 @@
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: var(--palette-c_gray2);
+    background: var(--nt-color-gray-2);
     box-shadow: none;
   }
   .fablesynth .led.on { background: var(--ac-a); box-shadow: none; }
@@ -272,7 +272,7 @@
     height: 15px;
     border-radius: 50%;
     border: 1px solid var(--nt-color-divider);
-    background: var(--palette-c_gray3);
+    background: var(--nt-color-gray-3);
     cursor: pointer;
     padding: 0;
     flex: none;
@@ -385,7 +385,7 @@
     border: 1px solid var(--line);
     border-radius: 9px;
     background:
-      var(--palette-c_editor_bg_color);
+      var(--nt-color-editor-bg);
   }
   .fablesynth .pos-holder { grid-column: 2; grid-row: 1; }
   .fablesynth .osc-knobs {
@@ -441,7 +441,7 @@
     height: 9px;
     transform: translate(-50%, 50%);
     border-radius: 3px;
-    background: var(--palette-c_gray4);
+    background: var(--nt-color-gray-4);
     border: 1px solid color-mix(in srgb, var(--ac) 55%, transparent);
     box-shadow: none;
   }
@@ -516,7 +516,7 @@
     width: 5px;
     height: 5px;
     border-radius: 50%;
-    background: var(--palette-c_gray3);
+    background: var(--nt-color-gray-3);
   }
   .fablesynth .filter-tab-led.on { background: var(--ac-f); box-shadow: none; }
   .fablesynth .filter-active-power { display: inline-flex; }

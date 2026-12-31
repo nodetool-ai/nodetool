@@ -53,7 +53,7 @@
     word-spacing: -0.1em;
     background-color: var(--nt-color-surface-overlay);
     border: 0;
-    color: var(--nt-color-text) !important;
+    color: var(--nt-color-text);
     display: flex;
     align-items: center;
     margin: 0;
@@ -63,7 +63,7 @@
   }
 
   .dataframe-editor button.add-column:hover {
-    color: var(--nt-color-text) !important;
+    color: var(--nt-color-text);
   }
 
   .dataframe-editor button.add-column svg {

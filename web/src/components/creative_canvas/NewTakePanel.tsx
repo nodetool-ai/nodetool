@@ -55,7 +55,7 @@ const notePictures = async (
     return pictures;
   }
   const color = getComputedStyle(document.documentElement)
-    .getPropertyValue("--palette-warning-main")
+    .getPropertyValue("--nt-color-warning")
     .trim();
   for (const note of takeNotesOf(shot, takeAssetId)) {
     try {

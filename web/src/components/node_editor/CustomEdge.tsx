@@ -81,13 +81,13 @@ export function CustomEdge({
       transform: `translate(-50%, -50%) translate(${labelX}px,${labelY}px)`,
       pointerEvents: "all" as const,
       cursor: "default" as const,
-      background: "var(--palette-background-default)",
-      color: "var(--palette-text-primary)",
+      background: "var(--nt-color-bg)",
+      color: "var(--nt-color-text)",
       padding: `${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.md)}`,
       borderRadius: BORDER_RADIUS.pill,
       fontSize: "var(--fontSizeSmaller)",
       fontWeight: 600,
-      border: selected ? "1px solid var(--palette-background-paper)" : "none",
+      border: selected ? "1px solid var(--nt-color-surface)" : "none",
       zIndex: "var(--zIndex-floating)"
     }),
     [labelX, labelY, selected]

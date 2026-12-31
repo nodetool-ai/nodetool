@@ -257,7 +257,7 @@
     border: 1px solid var(--line);
     border-radius: 9px;
     background:
-      var(--palette-c_editor_bg_color);
+      var(--nt-color-editor-bg);
   }
   .fablesynth .dr-env-knobs,
   .fablesynth .dr-filter-knobs {
@@ -361,7 +361,7 @@
     border: 1px solid var(--line);
     border-radius: 9px;
     background:
-      var(--palette-c_editor_bg_color);
+      var(--nt-color-editor-bg);
   }
   .fablesynth .dr-wavetable-view { grid-column: 1; grid-row: 1; }
   .fablesynth .dr-osc-knobs {
@@ -414,7 +414,7 @@
     transform: translate(-50%, 50%);
     border: 1px solid color-mix(in srgb, var(--ac) 65%, transparent);
     border-radius: 3px;
-    background: var(--palette-c_gray4);
+    background: var(--nt-color-gray-4);
     box-shadow: none;
   }
   .fablesynth .dr-pos-label {
@@ -460,7 +460,7 @@
     aspect-ratio: 1 / 1;
     border: 1px solid var(--line);
     border-radius: 10px;
-    background: var(--palette-c_gray1);
+    background: var(--nt-color-gray-1);
     color: var(--text);
     cursor: pointer;
     transition: border-color 0.15s ease, box-shadow 0.15s ease, transform 0.15s ease;
@@ -478,7 +478,7 @@
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: var(--palette-c_gray2);
+    background: var(--nt-color-gray-2);
     box-shadow: none;
   }
   .fablesynth .pad-led.on,
@@ -569,7 +569,7 @@
     padding: 0;
     border: 1px solid var(--line);
     border-radius: 6px;
-    background: var(--palette-c_gray1);
+    background: var(--nt-color-gray-1);
     color: var(--text-dim);
     cursor: pointer;
     transition: border-color 0.15s, box-shadow 0.15s;
@@ -1113,7 +1113,7 @@
     width: 6px;
     height: 6px;
     border-radius: 50%;
-    background: var(--palette-c_gray2);
+    background: var(--nt-color-gray-2);
     transition: background 0.15s, box-shadow 0.15s;
   }
   .fablesynth .dr-poly-power[aria-pressed=true] { border-color: color-mix(in srgb, var(--poly) 45%, transparent); color: var(--poly); }
@@ -1133,8 +1133,8 @@
     background: var(--nt-color-bg);
     box-shadow: none;
   }
-  .fablesynth .dr-poly-led { height: 5px; border-radius: 2px; background: var(--palette-c_gray1); transition: background 0.06s, box-shadow 0.06s; }
-  .fablesynth .dr-poly-led.hit { background: color-mix(in srgb, var(--poly) 38%, var(--palette-c_gray1)); }
+  .fablesynth .dr-poly-led { height: 5px; border-radius: 2px; background: var(--nt-color-gray-1); transition: background 0.06s, box-shadow 0.06s; }
+  .fablesynth .dr-poly-led.hit { background: color-mix(in srgb, var(--poly) 38%, var(--nt-color-gray-1)); }
   .fablesynth .dr-poly-led.accent { height: 10px; }
   .fablesynth .dr-poly.on .dr-poly-led.now { background: var(--text); box-shadow: none; }
   .fablesynth .dr-poly.on .dr-poly-led.hit.now { background: var(--poly); box-shadow: none; }
@@ -1264,8 +1264,8 @@
   /* Timing and lane-loop inspectors share one compact row beneath the grid. */
   .fablesynth .dr-inspector-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; margin-top: 6px; align-items: stretch; }
   .fablesynth .dr-poly-slot { min-width: 0; }
-  .fablesynth .dr-stepseq .step.poly-outside { background: var(--palette-c_gray1); outline: 1px dashed #33404c; outline-offset: -1px; }
-  .fablesynth .dr-stepseq .step.poly-outside.poly-grid { outline: none; background: var(--palette-c_gray3); opacity: 0.7; }
+  .fablesynth .dr-stepseq .step.poly-outside { background: var(--nt-color-gray-1); outline: 1px dashed #33404c; outline-offset: -1px; }
+  .fablesynth .dr-stepseq .step.poly-outside.poly-grid { outline: none; background: var(--nt-color-gray-3); opacity: 0.7; }
   .fablesynth .dr-stepseq .step.poly-outside .step-fill,
   .fablesynth .dr-stepseq .step.poly-outside .step-accent { opacity: .15; }
   .fablesynth .dr-lanes .step.poly-outside:not(.poly-grid) .step-num { display: block; position: static; color: #8a9bad; font-size: 9px; }

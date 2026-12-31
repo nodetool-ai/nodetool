@@ -119,7 +119,7 @@
 
   .canvas-chat-window .chat-window-composer .media-chip-main > .media-control-chip-grow {
     flex-shrink: 1;
-    min-width: 112px !important;
+    min-width: 112px;
   }
 
   .canvas-chat-window .chat-window-btn {

@@ -18,7 +18,7 @@
     background: var(--nt-color-action-hover);
     padding: var(--nt-space-xs);
     overflow: auto;
-    cursor: text !important;
+    cursor: text;
     transition: background-color var(--nt-motion-medium) ease, border-color var(--nt-motion-normal) ease;
   }
   @media (prefers-reduced-motion: reduce) {
@@ -35,7 +35,7 @@
   }
   .nt-web-prompt-composer-body-88ce77-styles .composer-input {
     outline: none;
-    cursor: text !important;
+    cursor: text;
     min-height: 72px;
     width: 100%;
     white-space: pre-wrap;

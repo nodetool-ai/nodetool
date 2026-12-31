@@ -27,11 +27,11 @@
     max-height: var(--node-collapsed-max-height);
     overflow: var(--node-collapsed-overflow);
     --node-body-padding: 0px;
-    padding: 0 !important;
+    padding: 0;
   }
 
   .nt-web-output-node.output-node.collapsed .node-header ~ * {
-    display: none !important;
+    display: none;
   }
 
   .nt-web-output-node.output-node label {
@@ -64,7 +64,7 @@
   }
 
   .nt-web-output-node .output-node-content .content .output {
-    font-size: var(--nt-font-size-caption) !important;
+    font-size: var(--nt-font-size-caption);
   }
 
   .nt-web-output-node .output-node-content > .content.scrollable {
@@ -86,11 +86,12 @@
   }
 
   .nt-web-output-node .output-node-content .content .tabulator-cell {
-    font-size: var(--nt-font-size-caption) !important;
+    font-size: var(--nt-font-size-caption);
   }
 
   .nt-web-output-node .output-node-content .content .tabulator-col-resize-handle,
   .nt-web-output-node .output-node-content .content .tabulator-row {
+    /* Override Tabulator inline row/handle height */
     height: fit-content !important;
   }
 
@@ -148,7 +149,7 @@
   }
 
   .nt-web-output-node .output-node-content > .actions button {
-    color: var(--palette-grey-200, var(--nt-color-text));
+    color: var(--nt-color-gray-7);
     border-radius: var(--nt-radius-xs);
     background-color: var(--palette-grey-600, var(--nt-color-scroll-hover));
     width: 17px;

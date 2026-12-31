@@ -56,7 +56,7 @@
   }
 
   .layer-row .blend-select {
-    margin-bottom: 0 !important;
+    margin-bottom: 0;
     --nt-icon-size: var(--nt-icon-size-sm);
   }
 

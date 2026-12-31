@@ -1,7 +1,7 @@
 @layer nt.editors {
   .nt-web-workflow-node-85de66-sx-1 {
     min-height: 100px;
-    padding: 0 !important;
+    padding: 0;
     border: 1px solid color-mix(in srgb, var(--node-primary-color) 25%, transparent);
     border-radius: var(--nt-radius-node);
     background-color: var(--c_node_bg);

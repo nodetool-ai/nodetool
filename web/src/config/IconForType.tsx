@@ -199,7 +199,7 @@ export const IconForType = memo(function IconForType({
             style={{
               textAlign: "left",
               backgroundColor: "transparent",
-              color: "var(--palette-action-active)",
+              color: "var(--nt-color-action-active)",
               display: "block",
               fontSize: "var(--fontSizeNormal)",
               fontFamily: "var(--fontFamily1)"

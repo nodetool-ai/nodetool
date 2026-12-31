@@ -198,6 +198,9 @@ export const TOKEN_FOCUS_RING = {
 /** Concrete dark-scheme semantic color tokens (matches paletteDark). */
 export const TOKEN_COLORS_DARK = {
   "--nt-color-bg": "#08090A",
+  "--nt-color-editor-bg": "#08090A",
+  "--nt-color-black": "#000",
+  "--nt-color-white": "#fff",
   "--nt-color-surface": "#101113",
   "--nt-color-surface-elevated": "#101113",
   "--nt-color-surface-overlay": "#17181B",
@@ -213,6 +216,7 @@ export const TOKEN_COLORS_DARK = {
   "--nt-color-warning": "#FFB86C",
   "--nt-color-success": "#50FA7B",
   "--nt-color-info": "#22D3EE",
+  "--nt-color-action-active": "#fff",
   "--nt-color-action-hover": "rgba(255, 255, 255, 0.02)",
   "--nt-color-action-selected": "rgba(255, 255, 255, 0.05)",
   "--nt-color-action-disabled": "rgba(255, 255, 255, 0.3)",
@@ -227,12 +231,22 @@ export const TOKEN_COLORS_DARK = {
   "--nt-color-selection-rect": "#cdcdcd33",
   "--nt-color-scroll-bg": "transparent",
   "--nt-color-scroll-thumb": "#27292E",
-  "--nt-color-scroll-hover": "#3A3D44"
+  "--nt-color-scroll-hover": "#3A3D44",
+  "--nt-color-gray-1": "#1B1D21",
+  "--nt-color-gray-2": "#27292E",
+  "--nt-color-gray-3": "#3A3D44",
+  "--nt-color-gray-4": "#5C606A",
+  "--nt-color-gray-5": "#808590",
+  "--nt-color-gray-6": "#9CA0A8",
+  "--nt-color-gray-7": "#B4B7BD"
 } as const;
 
 /** Concrete light-scheme semantic color tokens (matches paletteLight). */
 export const TOKEN_COLORS_LIGHT = {
   "--nt-color-bg": "#F5F5F6",
+  "--nt-color-editor-bg": "#F6F6F8",
+  "--nt-color-black": "#000",
+  "--nt-color-white": "#fff",
   "--nt-color-surface": "#FFFFFF",
   "--nt-color-surface-elevated": "#FAFAFB",
   "--nt-color-surface-overlay": "#F2F2F4",
@@ -248,6 +262,7 @@ export const TOKEN_COLORS_LIGHT = {
   "--nt-color-warning": "#DC6803",
   "--nt-color-success": "#16A34A",
   "--nt-color-info": "#0E7490",
+  "--nt-color-action-active": "rgba(24, 24, 27, 0.7)",
   "--nt-color-action-hover": "rgba(24, 24, 27, 0.04)",
   "--nt-color-action-selected": "rgba(24, 24, 27, 0.07)",
   "--nt-color-action-disabled": "rgba(24, 24, 27, 0.3)",
@@ -262,13 +277,21 @@ export const TOKEN_COLORS_LIGHT = {
   "--nt-color-selection-rect": "rgba(47, 98, 196, 0.08)",
   "--nt-color-scroll-bg": "transparent",
   "--nt-color-scroll-thumb": "#D4D4D8",
-  "--nt-color-scroll-hover": "#A1A1AA"
+  "--nt-color-scroll-hover": "#A1A1AA",
+  "--nt-color-gray-1": "#F5F5F6",
+  "--nt-color-gray-2": "#E4E4E7",
+  "--nt-color-gray-3": "#CDCDD3",
+  "--nt-color-gray-4": "#A1A1AA",
+  "--nt-color-gray-5": "#71717A",
+  "--nt-color-gray-6": "#52525B",
+  "--nt-color-gray-7": "#3F3F46"
 } as const;
 
 /** Concrete dark soft-contrast overrides (matches paletteDarkSoft). */
 export const TOKEN_COLORS_DARK_SOFT = {
   ...TOKEN_COLORS_DARK,
   "--nt-color-bg": "#1C1E22",
+  "--nt-color-editor-bg": "#1C1E22",
   "--nt-color-surface": "#24272D",
   "--nt-color-surface-elevated": "#24272D",
   "--nt-color-surface-overlay": "#2C2F36",
@@ -276,19 +299,27 @@ export const TOKEN_COLORS_DARK_SOFT = {
   "--nt-color-text-secondary": "#A3A8B0",
   "--nt-color-text-disabled": "rgba(220, 223, 228, 0.4)",
   "--nt-color-divider": "rgba(255, 255, 255, 0.11)",
+  "--nt-color-action-active": "#DCDFE4",
   "--nt-color-action-hover": "rgba(255, 255, 255, 0.04)",
   "--nt-color-action-selected": "rgba(255, 255, 255, 0.07)",
   "--nt-color-overlay-subtle": "rgba(255, 255, 255, 0.04)",
   "--nt-color-overlay": "rgba(255, 255, 255, 0.07)",
   "--nt-color-overlay-strong": "rgba(255, 255, 255, 0.16)",
   "--nt-color-scroll-thumb": "#3A3D44",
-  "--nt-color-scroll-hover": "#4A4E57"
+  "--nt-color-scroll-hover": "#4A4E57",
+  "--nt-color-gray-1": "#24272D",
+  "--nt-color-gray-2": "#2E3138",
+  "--nt-color-gray-3": "#3E414A",
+  "--nt-color-gray-4": "#60646E",
+  "--nt-color-gray-5": "#868B96",
+  "--nt-color-gray-6": "#A3A8B0"
 } as const;
 
 /** Concrete light soft-contrast overrides (matches paletteLightSoft). */
 export const TOKEN_COLORS_LIGHT_SOFT = {
   ...TOKEN_COLORS_LIGHT,
   "--nt-color-bg": "#E9EAED",
+  "--nt-color-editor-bg": "#E4E5E9",
   "--nt-color-surface": "#F1F2F4",
   "--nt-color-surface-elevated": "#EDEEF1",
   "--nt-color-surface-overlay": "#E6E7EB",
@@ -296,7 +327,10 @@ export const TOKEN_COLORS_LIGHT_SOFT = {
   "--nt-color-text-secondary": "#55555F",
   "--nt-color-text-disabled": "#9C9CA6",
   "--nt-color-divider": "#D6D7DD",
-  "--nt-color-scroll-thumb": "#C9CAD0"
+  "--nt-color-scroll-thumb": "#C9CAD0",
+  "--nt-color-gray-1": "#E9EAED",
+  "--nt-color-gray-2": "#DCDDE1",
+  "--nt-color-gray-3": "#C6C7CE"
 } as const;
 
 export const CANVAS_THEME_BRIDGE = {

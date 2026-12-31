@@ -46,7 +46,7 @@ const SpacingScale = () => (
               height: 16,
               width: `${px}px`,
               minWidth: 2,
-              backgroundColor: "var(--palette-primary-main)",
+              backgroundColor: "var(--nt-color-primary)",
               borderRadius: "var(--rounded-xs)"
             }}
           />

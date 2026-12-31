@@ -14,8 +14,8 @@ const RadiusScale = () => (
             width: 88,
             height: 88,
             borderRadius: value,
-            backgroundColor: "var(--palette-primary-main)",
-            border: "1px solid var(--palette-divider)"
+            backgroundColor: "var(--nt-color-primary)",
+            border: "1px solid var(--nt-color-divider)"
           }}
         />
         <Box style={{ fontFamily: "var(--fontFamily2)", fontSize: "var(--fontSizeSmall)" }}>

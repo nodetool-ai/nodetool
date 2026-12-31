@@ -67,7 +67,7 @@
   font-size: var(--fontSizeBig);
 }
 .hg-theme-default .has-shortcut.hg-pressed {
-  color: var(--palette-grey-0) !important;
+  color: var(--palette-grey-0);
 }
 .hg-theme-default .hg-button.has-shortcut-inactive {
   background: var(--palette-grey-700);
@@ -105,7 +105,7 @@
   pointer-events: none;
 }
 .hg-theme-default .hg-button.never-shortcut.hg-pressed {
-  color: var(--palette-grey-900) !important;  
+  color: var(--palette-grey-900);
 }
 /* Modifier key widths */
 .keyboard-view .hg-button[data-skbtn="control"],

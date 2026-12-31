@@ -3,7 +3,7 @@
     width: 100%;
     text-align: center;
     text-transform: uppercase;
-    padding: var(--nt-space-md) !important;
+    padding: var(--nt-space-md);
     margin-bottom: 0;
   }
 

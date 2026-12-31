@@ -263,6 +263,7 @@
   }
 
   .dataframe-editor-modal .table-section .tabulator {
+    /* Override Tabulator inline height */
     height: 100% !important;
   }
 
@@ -314,7 +315,7 @@
     word-spacing: -0.1em;
     background-color: var(--nt-color-action-selected);
     border: 0;
-    color: var(--nt-color-text) !important;
+    color: var(--nt-color-text);
     display: flex;
     align-items: center;
     margin: 0;
@@ -326,7 +327,7 @@
 
   .dataframe-editor-modal .add-column-group button:hover {
     background-color: var(--nt-color-overlay-strong);
-    color: var(--nt-color-text) !important;
+    color: var(--nt-color-text);
   }
 
   .dataframe-editor-modal .add-column-group button svg {

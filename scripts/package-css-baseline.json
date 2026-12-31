@@ -10,7 +10,7 @@
       "raw-font-size": 11,
       "raw-spacing": 42,
       "selector-prefix": 105,
-      "token-reference": 29
+      "token-reference": 24
     },
     "packages/timeline-editor/src/components/daw/fablesynth/bass/bl1Base.css": {
       "raw-border-radius": 27,
@@ -19,14 +19,14 @@
       "raw-spacing": 87,
       "reduced-motion": 10,
       "selector-prefix": 259,
-      "token-reference": 130
+      "token-reference": 125
     },
     "packages/timeline-editor/src/components/daw/fablesynth/components/controlMenu.css": {
       "raw-border-radius": 2,
       "raw-color": 3,
       "raw-spacing": 5,
       "selector-prefix": 9,
-      "token-reference": 6
+      "token-reference": 3
     },
     "packages/timeline-editor/src/components/daw/fablesynth/components/deviceTabs.css": {
       "raw-border-radius": 1,
@@ -109,7 +109,7 @@
       "raw-spacing": 73,
       "reduced-motion": 9,
       "selector-prefix": 211,
-      "token-reference": 103
+      "token-reference": 98
     },
     "packages/timeline-editor/src/components/daw/fablesynth/drum/drum.css": {
       "raw-border-radius": 40,
@@ -118,7 +118,7 @@
       "raw-spacing": 113,
       "reduced-motion": 8,
       "selector-prefix": 389,
-      "token-reference": 203
+      "token-reference": 192
     },
     "packages/timeline-editor/src/components/daw/fablesynth/index.css": {
       "raw-border-radius": 72,
@@ -127,7 +127,7 @@
       "raw-spacing": 187,
       "reduced-motion": 17,
       "selector-prefix": 497,
-      "token-reference": 309
+      "token-reference": 295
     },
     "packages/timeline-editor/src/components/daw/fx/fxBase.css": {
       "raw-border-radius": 4,
@@ -136,7 +136,7 @@
       "raw-spacing": 9,
       "reduced-motion": 3,
       "selector-prefix": 48,
-      "token-reference": 25
+      "token-reference": 24
     },
     "packages/timeline-editor/src/components/daw/harmony/harmony.css": {
       "raw-border-radius": 28,
@@ -144,12 +144,11 @@
       "raw-font-size": 45,
       "raw-spacing": 85,
       "selector-prefix": 222,
-      "token-reference": 111
+      "token-reference": 84
     },
     "packages/timeline-editor/src/fablesynth-editor.css": {
-      "layer-membership": 70,
       "selector-prefix": 73,
-      "token-reference": 52
+      "token-reference": 49
     }
   }
 }

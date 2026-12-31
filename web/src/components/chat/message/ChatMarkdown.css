@@ -1,6 +1,6 @@
 @layer nt.editors {
   .nt-web-chat-markdown-d1349a-markdown-styles {
-    background-color: transparent !important;
+    background-color: transparent;
     width: 100%;
     min-width: 0;
     overflow: hidden;

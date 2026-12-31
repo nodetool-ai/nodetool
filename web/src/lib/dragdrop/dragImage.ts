@@ -62,8 +62,8 @@ export function createAssetDragImage(
       left: ${offset}px;
       width: 100%;
       height: 64px;
-      background: var(--palette-background-paper);
-      border: 1px solid var(--palette-divider);
+      background: var(--nt-color-surface);
+      border: 1px solid var(--nt-color-divider);
       border-radius: ${BORDER_RADIUS.lg};
       display: flex;
       align-items: center;
@@ -88,7 +88,7 @@ export function createAssetDragImage(
           border-radius: ${BORDER_RADIUS.sm};
           margin-right: ${getSpacingPx(SPACING.lg)};
           flex-shrink: 0;
-          background-color: var(--palette-background-default);
+          background-color: var(--nt-color-bg);
         `;
         item.appendChild(img);
       } else {
@@ -103,7 +103,7 @@ export function createAssetDragImage(
           display: flex;
           align-items: center;
           justify-content: center;
-          color: var(--palette-text-secondary);
+          color: var(--nt-color-text-secondary);
           font-weight: ${FONT_WEIGHT.semibold};
           font-size: var(--fontSizeSmaller);
           text-transform: uppercase;
@@ -125,7 +125,7 @@ export function createAssetDragImage(
       const name = document.createElement("div");
       name.textContent = asset.name;
       name.style.cssText = `
-        color: var(--palette-text-primary);
+        color: var(--nt-color-text);
         font-size: var(--fontSizeSmall);
         font-weight: ${FONT_WEIGHT.medium};
         white-space: nowrap;
@@ -138,7 +138,7 @@ export function createAssetDragImage(
       const details = document.createElement("div");
       details.textContent = asset.content_type || "Unknown type";
       details.style.cssText = `
-        color: var(--palette-text-secondary);
+        color: var(--nt-color-text-secondary);
         font-size: var(--fontSizeSmaller);
         white-space: nowrap;
         overflow: hidden;
@@ -148,7 +148,7 @@ export function createAssetDragImage(
 
       item.appendChild(infoDiv);
     } else {
-      item.style.background = "var(--palette-background-default)";
+      item.style.background = "var(--nt-color-bg)";
     }
 
     container.appendChild(item);
@@ -161,15 +161,15 @@ export function createAssetDragImage(
       position: absolute;
       top: -8px;
       right: -8px;
-      background-color: var(--palette-primary-main);
-      color: var(--palette-primary-contrastText);
+      background-color: var(--nt-color-primary);
+      color: var(--nt-color-primary-contrast);
       border-radius: ${BORDER_RADIUS.xl};
       padding: ${getSpacingPx(SPACING.micro)} ${getSpacingPx(SPACING.md)};
       min-width: 20px;
       text-align: center;
       font-size: var(--fontSizeSmall);
       font-weight: ${FONT_WEIGHT.semibold};
-      border: 2px solid var(--palette-background-paper);
+      border: 2px solid var(--nt-color-surface);
       z-index: ${Z_INDEX.overlay};
       box-shadow: var(--shadow-sm);
     `;

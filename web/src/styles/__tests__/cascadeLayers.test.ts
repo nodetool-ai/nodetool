@@ -261,14 +261,14 @@ describe("Wave 0.5B CSS cascade layer wiring and token sync (B3 / OPUS-2 / OPUS-
     expect(interactionsOverrides).not.toMatch(/:where\([^)]*\b(?:input|textarea|select|\[tabindex\])[^)]*\):focus-visible/);
   });
 
-  it("scopes legacy node-tooltip z-index to handle tooltips instead of global .MuiTooltip-popper (UI-OPUS-12)", () => {
+  it("scopes legacy node-tooltip z-index to handle tooltips instead of global .nt-tooltip-positioner (UI-OPUS-12)", () => {
     const tooltipCss = readFileSync(join(stylesDir, "handle_edge_tooltip.css"), "utf8");
-    const globalPopperMatch = tooltipCss.match(/\.MuiTooltip-popper\s*\{([^}]*)\}/);
+    const globalPopperMatch = tooltipCss.match(/\.nt-tooltip-positioner\s*\{([^}]*)\}/);
     expect(globalPopperMatch).not.toBeNull();
     expect(globalPopperMatch?.[1] ?? "").not.toMatch(/z-index/i);
 
     const handlePopperMatch = tooltipCss.match(
-      /\.MuiTooltip-popper:has\(\.tooltip-handle\)\s*\{([^}]*)\}/
+      /\.nt-tooltip-positioner:has\(\.tooltip-handle\)\s*\{([^}]*)\}/
     );
     expect(handlePopperMatch).not.toBeNull();
     expect(handlePopperMatch?.[1] ?? "").toContain("z-index: var(--z-index-node-tooltip);");

@@ -43,6 +43,7 @@
   }
 
   .model-3d-viewer .canvas-container > div {
+    /* Override Three.js / R3F inline canvas wrapper dimensions */
     width: 100% !important;
     height: 100% !important;
     min-height: 0;
@@ -51,6 +52,7 @@
 
   .model-3d-viewer .canvas-container canvas {
     display: block;
+    /* Override Three.js / R3F inline canvas dimensions */
     width: 100% !important;
     height: 100% !important;
     min-height: 0;

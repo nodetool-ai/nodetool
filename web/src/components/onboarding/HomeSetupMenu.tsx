@@ -84,7 +84,7 @@ const HomeSetupMenu: React.FC = () => {
       return;
     }
     const first = listRef.current?.querySelector<HTMLElement>(
-      '[role="menuitem"]:not(.Mui-disabled)'
+      '[role="menuitem"]:not([aria-disabled="true"]):not([data-disabled])'
     );
     first?.focus();
   }, [menuOpen]);

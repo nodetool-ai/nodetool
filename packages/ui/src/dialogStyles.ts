@@ -14,7 +14,6 @@ const dialogStyles = (theme?: ThemeVarsLike) => {
   const fontSizeSmall = theme?.fontSizeSmall ?? "var(--nt-font-size-label)";
   const textPrimary = palette?.text?.primary ?? "var(--nt-color-text)";
   const divider = palette?.divider ?? "var(--nt-color-divider)";
-  const primaryMain = palette?.primary?.main ?? "var(--nt-color-primary)";
   const errorMain = palette?.error?.main ?? "var(--nt-color-error)";
   const grey0 = palette?.grey?.[0] ?? "var(--nt-color-text)";
   const grey100 = palette?.grey?.[100] ?? "var(--nt-color-text-secondary)";
@@ -28,12 +27,6 @@ const dialogStyles = (theme?: ThemeVarsLike) => {
       width: "100%",
       height: "100%",
       transform: "translate(0, 0)"
-    },
-    "& .MuiPaper-root": {
-      minWidth: "min(320px, calc(100vw - 32px))",
-      "&:focus, &:focus-visible": {
-        outline: "none"
-      }
     },
     ".dialog-content": {
       ...TYPOGRAPHY.sans.body,
@@ -74,19 +67,6 @@ const dialogStyles = (theme?: ThemeVarsLike) => {
     },
     ".input-field:hover fieldset": {
       borderColor: grey100
-    },
-    ".input-field .Mui-focused fieldset": {
-      borderColor: primaryMain,
-      borderWidth: "2px"
-    },
-    ".input-field .MuiOutlinedInput-root": {
-      "&:hover .MuiOutlinedInput-notchedOutline": {
-        borderColor: grey100
-      },
-      "&.Mui-focused .MuiOutlinedInput-notchedOutline": {
-        borderColor: primaryMain,
-        borderWidth: "2px"
-      }
     },
     ".error-message": {
       color: grey1000,

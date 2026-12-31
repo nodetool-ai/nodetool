@@ -35,7 +35,7 @@ export const getEntityChipSx = (applied: boolean) =>
     backgroundColor: "transparent",
     color: applied ? "text.secondary" : "text.disabled",
     borderColor: applied ? "divider" : "transparent",
-    "& .MuiChip-icon": {
+    "& .nt-chip-icon": {
       marginLeft: SPACING.sm,
       marginRight: -SPACING.micro
     }

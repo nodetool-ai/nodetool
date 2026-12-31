@@ -83,7 +83,7 @@ const ModelMenuNavItem: React.FC<ModelMenuNavItemProps> = ({
       className={[
         "nt-model-menu-nav-item-row",
         className,
-        selected ? "Mui-selected" : ""
+        selected ? "nt-selected" : ""
       ]
         .filter(Boolean)
         .join(" ")}

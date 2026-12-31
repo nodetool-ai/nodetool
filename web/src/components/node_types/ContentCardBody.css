@@ -125,7 +125,7 @@
 
   .content-card-body .preview-area .text-preview .output,
   .content-card-body .preview-area .text-preview .markdown-body {
-    font-size: var(--nt-font-size-caption) !important;
+    font-size: var(--nt-font-size-caption);
   }
 
   .content-card-body .preview-area .text-preview > .output {

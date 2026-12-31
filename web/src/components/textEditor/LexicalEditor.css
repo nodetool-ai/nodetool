@@ -100,12 +100,12 @@
 
   .editor.word-wrap,
   .editor.word-wrap * {
-    white-space: pre-wrap !important;
+    white-space: pre-wrap;
   }
 
   .editor.no-wrap,
   .editor.no-wrap * {
-    white-space: pre !important;
+    white-space: pre;
   }
 
   .editor-input {

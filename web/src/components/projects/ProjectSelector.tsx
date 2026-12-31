@@ -279,7 +279,7 @@ const ProjectSelector = ({
     if (!open) return;
     const frame = requestAnimationFrame(() => {
       projectsListRef.current
-        ?.querySelector(".nt-menu-item--selected, [data-selected], .Mui-selected")
+        ?.querySelector(".nt-menu-item--selected, [data-selected], .nt-selected")
         ?.scrollIntoView({ block: "nearest" });
     });
     return () => cancelAnimationFrame(frame);

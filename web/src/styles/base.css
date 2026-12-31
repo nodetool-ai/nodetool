@@ -84,17 +84,19 @@ body.is-marquee-selecting .react-flow {
 }
 
 .react-flow .react-flow__pane {
+  /* Override React Flow inline/draggable pane cursor */
   cursor: default !important;
 }
 
 .react-flow .react-flow__pane.dragging {
+  /* Override React Flow inline/draggable pane cursor while panning */
   cursor: grabbing !important;
 }
 
 /* Tooltip */
 span.tooltip-small {
   font-size: var(--fontSizeSmall);
-  color: var(--palette-grey-0) !important;
+  color: var(--palette-grey-0);
 }
 
 /* tooltips */
@@ -109,7 +111,7 @@ span.tooltip-small {
 
 .tooltip-title {
   font-size: var(--fontSizeNormal);
-  font-weight: 400 !important;
+  font-weight: 400;
   text-transform: uppercase;
   color: var(--palette-grey-50);
   margin:0;

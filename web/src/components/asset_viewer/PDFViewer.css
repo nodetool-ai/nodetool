@@ -37,6 +37,7 @@
   .pdf-viewer .pdf-document .react-pdf__Page canvas {
     position: relative;
     z-index: var(--nt-z-raised);
+    /* Override react-pdf inline canvas dimensions */
     width: auto !important;
     height: auto !important;
   }
@@ -62,6 +63,7 @@
   }
 
   .pdf-viewer .pdf-document .react-pdf__Page__canvas {
+    /* Override react-pdf inline canvas dimensions */
     width: auto !important;
     height: auto !important;
     box-shadow: var(--nt-shadow-sm);
