@@ -17,6 +17,9 @@
     },
     {
       "path": "../protocol"
+    },
+    {
+      "path": "../editor-kit"
     }
   ]
 }

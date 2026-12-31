@@ -175,11 +175,34 @@ export function prepareBlockText(block: MarkdownBlockSource): string {
 
 const TABLE_DIVIDER_CELL = /^(:?)-+(:?)$/;
 
+const trimSpacesAndTabs = (value: string): string => {
+  let start = 0;
+  let end = value.length;
+  while (start < end && (value[start] === " " || value[start] === "\t")) {
+    start++;
+  }
+  while (end > start && (value[end - 1] === " " || value[end - 1] === "\t")) {
+    end--;
+  }
+  return value.slice(start, end);
+};
+
+const splitTableCells = (trimmed: string): string[] => {
+  const cells: string[] = [];
+  let start = 0;
+  for (let i = 0; i < trimmed.length; i++) {
+    if (trimmed[i] === "|" && (i === 0 || trimmed[i - 1] !== "\\")) {
+      cells.push(trimSpacesAndTabs(trimmed.slice(start, i)));
+      start = i + 1;
+    }
+  }
+  cells.push(trimSpacesAndTabs(trimmed.slice(start)));
+  return cells;
+};
+
 /** A table row without the spacing around its pipes or the length of its dashes. */
 const normalizeTableLine = (line: string): string =>
-  line
-    .trim()
-    .split(/[ \t]*(?<!\\)\|[ \t]*/)
+  splitTableCells(line.trim())
     .map((cell) => cell.replace(TABLE_DIVIDER_CELL, "$1---$2"))
     .join("|");
 

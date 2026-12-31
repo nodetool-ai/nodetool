@@ -2,9 +2,9 @@
 
 Status: canonical specification (revised after Opus `#88`, Astra `#101`, and
 Opus closure sign-off `#105` `B1`–`B4` / `N1`–`N3`). Builds on
-[editor packages design](../editor-packages-design.md),
+editor packages design (`docs/editor-packages-design.md`),
 [shared headless canvas stage design](shared-canvas-stage-design.md), and
-[Design System](../DESIGN.md).
+Design System (`docs/DESIGN.md`).
 
 ## Problem
 
@@ -22,7 +22,7 @@ portability, and framework independence:
    `F2` and `F3`, those nine packages still carry direct `@mui/*`,
    `@mui/icons-material/*`, and `@emotion/react` imports, Emotion
    `@jsxImportSource` pragmas, a package-wide `jsxImportSource: "@emotion/react"`
-   setting in [packages/timeline-editor/tsconfig.json](../../packages/timeline-editor/tsconfig.json),
+   setting in `packages/timeline-editor/tsconfig.json`,
    dynamic and static `sx` props, `.Mui*` DOM class selectors, MUI-shaped slot
    props (`slotProps.*.sx`, `anchorOrigin`, `inputProps`, `*Sx`), and 12 raw
    MUI passthroughs imported through `@nodetool-ai/ui`.
@@ -162,7 +162,7 @@ into one pure TypeScript module, `packages/ui/src/themes/tokenSource.ts`:
 
 - Owns dark, light, dark-soft, and light-soft palettes, `TEXT_SIZE_SCALES`
   (`small`, `default`, `large`, `larger` — matching
-  [packages/ui/src/themes/textSizes.ts](../../packages/ui/src/themes/textSizes.ts)),
+  `packages/ui/src/themes/textSizes.ts`),
   `SPACING`, `BORDER_RADIUS`, `CONTROL`, `SHADOW`, `MOTION`, `BREAKPOINTS`,
   `--nt-focus-ring`, and `Z_INDEX`.
 - Generates both `web/src/styles/vars.css` and
@@ -171,7 +171,7 @@ into one pure TypeScript module, `packages/ui/src/themes/tokenSource.ts`:
   (`injectGlobalBaseline={false}`) suppresses only bare element normalization
   and never drops `--rounded-*`, `--spacing-*`, `--shadow-*`, or `--nt-*`.
 - **Single scheme selector during coexistence.** Because
-  [ThemeRoot.tsx](../../packages/ui/src/ui_primitives/ThemeRoot.tsx) and
+  `packages/ui/src/ui_primitives/ThemeRoot.tsx` and
   `InitColorSchemeScript` write only `.dark` and `.light` classes on first
   paint, `@layer nt.tokens` keys scheme rules on `.dark` and `.light` during
   coexistence (never splitting state between `.dark` and `data-nt-scheme` on
@@ -340,7 +340,7 @@ Each consumer surface has a distinct build and CSS contract:
    on the shadow wrapper instead of `documentElement`, `PortalContainerProvider`
    targeting a shadow container, Emotion cache targeting the shadow root if
    needed pre-Wave-7, shadow-aware `activeElement` handling in
-   [StablePanelHost.tsx](../../packages/editor-kit/src/dock/StablePanelHost.tsx),
+   `packages/editor-kit/src/dock/StablePanelHost.tsx`,
    and zero raw `document.body` portals). When enabled, a browser test mounts
    two differently themed shadow widgets on one page and asserts host page
    computed styles stay unchanged.
@@ -377,7 +377,7 @@ Each consumer surface has a distinct build and CSS contract:
   - Side-effect CSS imports inside `F2`/`F3` are banned (with one tracked
     exemption for vendored FableSynth CSS until consolidated). Hosts import
     each editor's `./styles.css` explicitly.
-  - [web/jest.config.ts](../../web/jest.config.ts) maps every
+  - `web/jest.config.ts` maps every
     `^@nodetool-ai/<pkg>/styles\\.css$` to `styleMock.ts` **ahead** of any
     `^@nodetool-ai/<pkg>/(.*)$` subpath mapper.
 - **Zero workspace-only wildcard exports.** No `F3` package may declare
@@ -386,7 +386,7 @@ Each consumer surface has a distinct build and CSS contract:
   helpers, `web/src` tests/mocks, and `web/tests` benchmarks, plus removal of
   broad Timeline subpath mappers from `web/jest.config.ts`.
 - **Four-part peer and singleton policy** in
-  [scripts/lib/editor-packages.mjs](../../scripts/lib/editor-packages.mjs)
+  `scripts/lib/editor-packages.mjs`
   (replacing the single flat 11-entry `SHARED_PEERS` check):
   1. **Singleton runtimes:** `react`, `react-dom`, `zustand`, `i18next`,
      `react-i18next`, `three`, `meshoptimizer`, `monaco-editor`,
@@ -394,7 +394,7 @@ Each consumer surface has a distinct build and CSS contract:
      MUI/Emotion while present). Forbidden in `F3` `dependencies` and
      `optionalDependencies`, and verified against duplicates in installed
      `node_modules` and emitted Vite bundles by
-     [scripts/editor-packed-consumer.mjs](../../scripts/editor-packed-consumer.mjs).
+     `scripts/editor-packed-consumer.mjs`.
   2. **Mandatory peer obligations:** Derived from direct source imports PLUS
      consumed optional feature entry points' peer contracts (for example,
      `timeline-editor` dynamically importing `@nodetool-ai/model3d/render`
@@ -519,10 +519,10 @@ imports such as `import { useTheme, type Theme, type SxProps }` split cleanly:
   `render/perf/preview/dock/`, core `Inspector/`, and the reusable layout body
   of `web/src/editor_host/timeline/components/TimelineEditor.tsx` under a **new**
   module name (for example `TimelineWorkspaceLayout.tsx`) without touching the
-  existing [packages/timeline-editor/src/TimelineLayout.tsx](../../packages/timeline-editor/src/TimelineLayout.tsx)
+  existing `packages/timeline-editor/src/TimelineLayout.tsx`
   used by `TimelineViewer.tsx`. Keep the desktop Electron `window.api`
   implementation of `daw/devices/vstBridge.ts` in `F5` injected via
-  [TimelineServices.vst](../../packages/timeline-editor/src/services.ts). Keep
+  TimelineServices.vst (`packages/timeline-editor/src/services.ts`). Keep
   `render/headless/renderPage.ts` in `F5`. Before moving `transcript/`, remove
   MUI `styled` from `TranscriptEditor.tsx`/`SceneBreakNode.tsx`/`SlashCommandNode.tsx`,
   replace the web keyboard store with an `editor-kit` hook, and declare Lexical
@@ -796,7 +796,7 @@ node scripts/migrate-host-to-package.mjs \
 
 ### 4.1 Monotonic Ratchet and Hard Bans
 
-Wired into [scripts/check-editor-boundaries.mjs](../../scripts/check-editor-boundaries.mjs)
+Wired into `scripts/check-editor-boundaries.mjs`
 and root `npm run lint`:
 
 - **Ratcheted dimensions** (`scripts/editor-architecture-baseline.json`):
@@ -821,7 +821,7 @@ and root `npm run lint`:
 
 ### 4.2 ESLint and Package CSS Linting
 
-1. **[eslint.design.editors.config.mjs](../../eslint.design.editors.config.mjs):**
+1. **`eslint.design.editors.config.mjs`:**
    - Derive `editorSourceGlobs` dynamically from `workspaces()` where
      `layer === "F2" || layer === "F3"` so new editor packages never escape
      linting.
@@ -836,7 +836,7 @@ and root `npm run lint`:
      `*Sx`), `design-tokens/no-mui-class-selector` (`.Mui*`), and
      `design-tokens/no-static-inline-style` on every non-baselined `F2`/`F3`
      and `editor_host` file.
-2. **[web/editor-boundaries.eslint.mjs](../../web/editor-boundaries.eslint.mjs):**
+2. **`web/editor-boundaries.eslint.mjs`:**
    - Resolve target paths rather than matching raw strings so relative
      `../timeline/...` and lazy `import(...)` cross-host edges are caught.
    - Cover `web/src/editor_host/<editor>/**`, `web/src/components/creative_canvas/**`,
@@ -873,18 +873,18 @@ and root `npm run lint`:
     workflow path filters.
   - Run the Pi Roam browser and installed-plugin checks whenever `canvas-core`,
     `canvas-stage`, or `creative_canvas` change.
-  - Upgrade [scripts/editor-packed-consumer.mjs](../../scripts/editor-packed-consumer.mjs)
+  - Upgrade `scripts/editor-packed-consumer.mjs`
     to use strict offline cache installs (never `--prefer-offline` registry
     fallback), assert computed CSS styles in dev and packed Chromium runs,
     compile every public package entry in an external TypeScript consumer, and
     enforce zero `@mui/*` or `@emotion/*` packages in installed `node_modules`
     and emitted Vite bundles at Wave 7.
 - **Synchronized documentation updates:** In the same PR that activates each
-  enforcement rule, update [AGENTS.md](../../AGENTS.md),
-  [docs/DESIGN.md](../DESIGN.md),
-  [web/src/components/ui_primitives/STRATEGY.md](../../web/src/components/ui_primitives/STRATEGY.md),
-  [web/src/components/AGENTS.md](../../web/src/components/AGENTS.md), and
-  [docs/editor-packages-design.md](../editor-packages-design.md) so guidance
+  enforcement rule, update `AGENTS.md`,
+  `docs/DESIGN.md`,
+  `web/src/components/ui_primitives/STRATEGY.md`,
+  `web/src/components/AGENTS.md`, and
+  `docs/editor-packages-design.md` so guidance
   never contradicts active lint rules (for example replacing `sx={(theme) => selectableRowStyles(...)}`
   and `BoxProps` examples with the new styling hierarchy).
 

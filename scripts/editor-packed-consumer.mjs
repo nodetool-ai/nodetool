@@ -91,15 +91,15 @@ function checkExports(dir, manifest, layer) {
     }
     // Node export wildcards span nested directories. Verify the declaration
     // corresponding to each JS file, not just one match for each glob.
-    const matches = globSync(path.replace("*", "**/*"), { cwd: dir });
+    const matches = globSync(path.replaceAll("*", "**/*"), { cwd: dir });
     if (!matches.length) { throw new Error("Missing packed file " + manifest.name + "/" + path); }
     const [prefix, suffix] = path.replace(/^\.\//, "").split("*");
     for (const match of matches) {
       const capture = match.slice(prefix.length, match.length - suffix.length).replaceAll("\\", "/");
-      if (matchingExport(manifest.exports, key.replace("*", capture)) !== key) { continue; }
+      if (matchingExport(manifest.exports, key.replaceAll("*", () => capture)) !== key) { continue; }
       required.push(match);
       if (types) {
-        required.push(types.replace("*", capture));
+        required.push(types.replaceAll("*", () => capture));
       }
     }
   }

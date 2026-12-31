@@ -5,8 +5,8 @@ workspace and a standalone browser page. The workspace uses the server.
 The standalone test installs local tarballs and runs the WASM core in memory
 with the API offline. Both use the same editor root.
 
-The [design](../editor-packages-design.md) defines the [layers](../editor-packages-design.md#target-layers),
-[ports](../editor-packages-design.md#ports) and [decisions D1–D9](../editor-packages-design.md#decisions).
+The design (`docs/editor-packages-design.md`) defines the layers (`docs/editor-packages-design.md#target-layers`),
+ports (`docs/editor-packages-design.md#ports`) and decisions D1–D9 (`docs/editor-packages-design.md#decisions`).
 Keep the wire protocol, persisted formats and shared undo semantics intact.
 This plan covers the React editors. Application and Game keep their existing
 hosts while the shared session code moves.
@@ -58,20 +58,20 @@ together the session adapters, JS Script root and UI kit. A19 requires both
 the server integration and the standalone page to pass.
 
 The prerequisites before A23–A26 and A27 reflect the
-[rollout order](../editor-packages-design.md#migration).
+rollout order (`docs/editor-packages-design.md#migration`).
 They add no editor-to-editor package dependencies.
 
 ### Decisions before release
 
-The [standalone and release decisions](../editor-packages-design.md#standalone-and-release-decisions)
+The standalone and release decisions (`docs/editor-packages-design.md#standalone-and-release-decisions`)
 resolve Q1–Q3. Q4 distinguishes asset editing from live document editing.
 
 | Question | Decision | Effect on delivery |
 |---|---|---|
-| Q1 | Use the [local example](../../examples/jsscript-editor/README.md) for A18. Build [Creative Canvas](../../plugins/pi-roam-canvas/README.md) first for Pi Roam. | Reload resets the example. The native plugin persists boards in Pi and shares editing geometry through the dependency-free canvas core. |
+| Q1 | Use the local example (`examples/jsscript-editor/README.md`) for A18. Build Creative Canvas (`plugins/pi-roam-canvas/README.md`) first for Pi Roam. | Reload resets the example. The native plugin persists boards in Pi and shares editing geometry through the dependency-free canvas core. |
 | Q2 | Keep UI, editor and host workspaces private. | Pack them locally. Include `document-client` and `timeline-core` in the release closure of their public dependants. Before any public editor release, verify that its entire required workspace dependency tree ships together. |
 | Q3 | Keep Workflow in web after A29. | Share its session infrastructure in A11. Metadata, run state and node UI stay in web. |
-| Q4 | Treat Audio as an asset editor in A25. | [LiveDocumentKind](../../packages/protocol/src/document-ops/kinds.ts) has no audio kind. If shared live PCM editing is required, gate A25 on a separate protocol, core, history and storage design. |
+| Q4 | Treat Audio as an asset editor in A25. | LiveDocumentKind (`packages/protocol/src/document-ops/kinds.ts`) has no audio kind. If shared live PCM editing is required, gate A25 on a separate protocol, core, history and storage design. |
 
 ## Phase 0. Establish the baseline and client
 
@@ -93,19 +93,19 @@ embed build outputs for later comparison.
 
 ### A2. Split the client without importing database models
 
-Move the live methods of [DocumentBackend](../../packages/document-services/src/backend/types.ts),
+Move the live methods of DocumentBackend (`packages/document-services/src/backend/types.ts`),
 their protocol types, the plain `ProjectScope` shape, backend errors and
-[OptimisticDocumentSession](../../packages/document-client/src/session.ts)
+OptimisticDocumentSession (`packages/document-client/src/session.ts`)
 to `packages/document-client`. Keep scope validation, access checks, evaluators,
 reducers, persistence and backend selection in `document-services`.
 
 Resolve the legacy save signature before moving declarations.
-`saveLegacy` accepts [server hooks](../../packages/document-services/src/document-kinds.ts)
-and returns model rows through [SaveDocumentResult](../../packages/document-services/src/save.ts).
+`saveLegacy` accepts server hooks (`packages/document-services/src/document-kinds.ts`)
+and returns model rows through SaveDocumentResult (`packages/document-services/src/save.ts`).
 Give the client the live interface. Extend it in the server's existing
 `/backend` export with the unchanged generic `saveLegacy` method. Keep the
 old `/optimistic` and error exports pointing at the same implementations.
-The [Workflow adapter](../../web/src/stores/workflowLiveSession.ts) consumes
+The Workflow adapter (`web/src/stores/workflowLiveSession.ts`) consumes
 the live interface. Detached saves use A8.
 
 Run the optimistic session and backend tests through the old imports and the
@@ -116,15 +116,15 @@ declarations as well as JavaScript. Rebuild the lean server consumer.
 
 ### A3. Make the backend contract runnable in a browser
 
-Move the [shared cases](../../packages/document-client/src/testing.ts)
+Move the shared cases (`packages/document-client/src/testing.ts`)
 to a test-only `document-client/testing` export. Inject timing, assertions
 or the test runner, seeding and teardown. Remove the Node timer import and
 keep Vitest out of the production entry. Use the existing
 `saveWorkflowLegacy` fixture hook for the legacy revision step. Keep database
 inspection and collaborator-specific assertions on supporting fixtures.
 
-Update the [workspace](../../packages/websocket/tests/document-backend-conformance.test.ts)
-and [daemon](../../packages/websocket/tests/document-backend-loopback.test.ts)
+Update the workspace (`packages/websocket/tests/document-backend-conformance.test.ts`)
+and daemon (`packages/websocket/tests/document-backend-loopback.test.ts`)
 runners to import the export. Preserve native, WASM and database coverage.
 Require both browser hosts to exercise the common workflow cases, including
 node contracts, deterministic IDs, atomic rejection with `failedIndex`,
@@ -144,7 +144,7 @@ F1–F3 peers, and forbidden server dependencies through transitive imports.
 Reject undeclared dependencies and private subpaths.
 
 Check the browser entries of mixed packages explicitly. For example,
-[`timeline`](../../packages/timeline/package.json) has optional server peers and
+`timeline` (`packages/timeline/package.json`) has optional server peers and
 Node-specific exports. Keep those out of browser entry graphs and actual
 browser installs. Fail if a browser entry reaches one. Verify that WASM
 loading still works in Node and in a browser. Test both a permitted import
@@ -152,14 +152,14 @@ and a failing indirect import for each restriction.
 
 Wire `check:editor-boundaries` into root lint. Apply web
 `no-restricted-imports` through the ESLint config that
-[`lint:design`](../../web/package.json) actually runs. Generate restrictions for
+`lint:design` (`web/package.json`) actually runs. Generate restrictions for
 clean files from the same rules. Use the per-edge baseline for those still
 migrating. Run the report in CI and reject new violations in either group.
 
 ### A5. Resolve the SDK dependency before packaging the server host
 
-[`sdk/package.json`](../../packages/sdk/package.json) lists `websocket` and
-`runtime-core` as dependencies. [The client](../../packages/sdk/src/client.ts)
+`sdk/package.json` (`packages/sdk/package.json`) lists `websocket` and
+`runtime-core` as dependencies. The client (`packages/sdk/src/client.ts`)
 exposes the server's `AppRouter` in its types. A browser subpath alone would
 still install the server. First demonstrate this with an isolated install.
 
@@ -178,8 +178,8 @@ Repeat the install against the finished package in A17.
 
 ### A6. Define the host a mounted editor receives
 
-Define [`CoreHost`](../../packages/document-client/src/ports.ts) in F0.
-Expose [`EditorHostProvider`](../../packages/editor-kit/src/host.ts),
+Define `CoreHost` (`packages/document-client/src/ports.ts`) in F0.
+Expose `EditorHostProvider` (`packages/editor-kit/src/host.ts`),
 `useHost()` and `usePort(name)`. The root takes `host`, `documentId` and typed
 optional slots. Use protocol values and small capability interfaces. Add
 methods only as callers migrate. Run these contract cases against the web
@@ -204,10 +204,10 @@ scope for each host and project.
 Extract `createTrpcDocumentBackend` and `mapTrpcLiveError` from Workflow.
 Inject the live client. Preserve server-derived identity, project scope,
 conflict details and retryable errors. Compose this with asset, notification
-and navigation adapters in web. Supply it to [WorkspaceShell](../../web/src/components/workspace/WorkspaceShell.tsx)
+and navigation adapters in web. Supply it to WorkspaceShell (`web/src/components/workspace/WorkspaceShell.tsx`)
 and standalone routes. Inject the same host when creating non-React stores.
 
-Feed subscriptions from [resourceChangeHandler](../../web/src/stores/resourceChangeHandler.ts)
+Feed subscriptions from resourceChangeHandler (`web/src/stores/resourceChangeHandler.ts`)
 through the existing `GlobalWebSocketManager`. Normalize resource aliases,
 including `timelinesequence` and `imagedocument`. Route asset updates to the
 appropriate text or model subscriptions. Keep query invalidation in web.
@@ -220,7 +220,7 @@ revision and a reconnect. Assert one delivery per listener and no extra socket.
 
 ### A8. Separate detached drafts from app registries
 
-Keep [the sync controller](../../web/src/stores/documentSync.ts), merge,
+Keep the sync controller (`web/src/stores/documentSync.ts`), merge,
 history and temporal logic reusable. Leave socket startup, tab-close checks,
 cloud window drafts, agent flush lookup and notification presentation with
 the host. Inject per-instance load, create, compare-and-swap save and flush
@@ -233,7 +233,7 @@ path at a time. Drain pending saves before attaching a live session. Recover
 buffered local edits if initialization fails. A live conflict must never
 trigger a blind whole-file
 save. Test dirty close, save during typing, replay after a lost reply,
-concurrent writes and failed attachment. Update [the sync audit](../../scripts/check-document-sync-boundary.mjs)
+concurrent writes and failed attachment. Update the sync audit (`scripts/check-document-sync-boundary.mjs`)
 and its inventory as entry points move.
 
 ## Phase 2. Share the live session lifecycle
@@ -256,10 +256,10 @@ duplicate feed events, queue limits, undo with pending edits and remounts.
 ### A10. Migrate Extras through JS Script
 
 Separate the shared extras handle and document-specific transforms in
-[`extraDocumentLiveSession.ts`](../../web/src/stores/extraDocumentLiveSession.ts).
+`web/src/stores/extraDocumentLiveSession.ts`.
 Give JS Script its own adapter. Keep the reusable extras infrastructure
 available to the other kinds without importing the JS Script editor.
-Let [each instance](../../packages/jsscript-editor/src/sync.ts) own its session and flush callback. When the initial load returns `NOT_FOUND`, create
+Let each instance (`packages/jsscript-editor/src/sync.ts`) own its session and flush callback. When the initial load returns `NOT_FOUND`, create
 the script with its local content and project. Preserve one writer identity
 across save paths for the same editing session.
 
@@ -291,12 +291,12 @@ Create `createJsScriptInstance()` and a root using only the host, document ID
 and slots. Move the reusable code in `components/jsScript`, `stores/jsScript`
 and `hooks/jsScript` behind that root. Keep tab titles, cloud window support,
 list queries, command registration and the agent bridge in
-[`JsScriptSurface`](../../web/src/components/workspace/JsScriptSurface.tsx)
+`JsScriptSurface` (`web/src/components/workspace/JsScriptSurface.tsx`)
 or its host. Bind rename, demo replay and agent actions to the intended
 instance. Remove imperative access to the old singleton.
 
-The [run dialog](../../web/src/editor_host/jsScript/JsScriptRunDialog.tsx)
-uses workflow widgets and `NodeStore`. The [console](../../web/src/editor_host/jsScript/JsScriptRunConsole.tsx)
+The run dialog (`web/src/editor_host/jsScript/JsScriptRunDialog.tsx`)
+uses workflow widgets and `NodeStore`. The console (`web/src/editor_host/jsScript/JsScriptRunConsole.tsx`)
 imports `node-sdk/code-body`, whose package depends on the server runtime.
 Supply run inputs and execution through a typed host slot with access to
 the instance's flush operation. Keep REST execution, assistant chat and
@@ -310,16 +310,16 @@ Require an empty pilot baseline, including imports through local helpers.
 
 ## Phase 4. Extract shared packages
 
-Apply the [workspace rules](../../packages/AGENTS.md#adding-a-new-package)
+Apply the workspace rules (`packages/AGENTS.md#adding-a-new-package`)
 to each new package, starting with A2. Register it in the root workspaces
-and [build references](../../tsconfig.build.json), update dependent manifests
+and build references (`tsconfig.build.json`), update dependent manifests
 and the lockfile, and check placement with `npm explain` and
 `npm run fix:lockfile-libc`. Use the shared workspace version and build script.
 Expose `nodetool-dev` source and packed ESM and declarations. Include JSX
 configuration, CSS, fonts, locales and workers where needed. Check Vite,
 TypeScript and Jest resolution separately.
 
-Use the shared runtime ranges in [web's manifest](../../web/package.json)
+Use the shared runtime ranges in web's manifest (`web/package.json`)
 for the D6 `peerDependencies` of F1–F3. Keep React context providers,
 including react-i18next, on the host's runtime. Exercise development with
 no prebuilt editor output.
@@ -338,7 +338,7 @@ Define one `ResolvedMediaUrl` type. Give the F1 image, video and audio
 primitives resolved URLs. Put locator resolution in the host, with F2
 wrappers for editors and compatible web wrappers for current callers.
 Test stale async results, missing assets and object URL cleanup. Extend
-[the media audit](../../web/src/__tests__/mediaResolutionBoundary.test.ts),
+the media audit (`web/src/__tests__/mediaResolutionBoundary.test.ts`),
 design-token lint and primitive tests to the new paths. Prove an unresolved
 locator is rejected, and check keyboard behavior, light and dark themes.
 
@@ -346,7 +346,7 @@ locator is rejected, and check keyboard behavior, light and dark themes.
 
 Move `web/src/editor_kit`, the shared session base, A8's portable controller,
 `documentMerge`, `documentHistory`, `temporal` and
-[`createInstanceHook`](../../web/src/stores/instanceStoreHook.ts) into
+`createInstanceHook` (`web/src/stores/instanceStoreHook.ts`) into
 `packages/editor-kit`. Export port tests separately. Extract the reusable
 document bar, keyboard scope and per-instance dock state. Keep tab types,
 global commands and storage policy in web. Bind imperative callbacks to the
@@ -361,7 +361,7 @@ the sync audit to follow package exports. Move test ownership with the code.
 
 ### A15. Build a browser consumer outside the workspace
 
-Extend [the packed-consumer script](../../scripts/minimal-packed-consumer.mjs)
+Extend the packed-consumer script (`scripts/minimal-packed-consumer.mjs`)
 with a browser profile. Retain the lean CLI and server checks unchanged.
 First exercise UI alone. Pack the selected workspace dependencies locally,
 install into an empty temporary project with declared peers, typecheck,
@@ -380,7 +380,7 @@ affected editors, including changes to shared dependencies.
 
 Build `packages/editor-host-memory` around host-owned documents keyed by
 kind and full ID. Seed workflow and JS Script fixtures. Lazy-load the
-[workflow and extras cores](../../packages/document-cores-wasm/src/index.ts).
+workflow and extras cores (`packages/document-cores-wasm/src/index.ts`).
 Use separate authoritative and optimistic handles so a local edit cannot
 confirm itself twice. Serialize writes per document. Validate expected
 revisions, replay mutation IDs and publish changes only after atomic commit.
@@ -412,9 +412,9 @@ receive changes and flush before closing. Retire the old transport after A19.
 ### A18. Pack JS Script and run it standalone
 
 Move A12 into `packages/jsscript-editor`. Export the root and host and slot
-types. Use the [isolated locale provider](../../packages/editor-kit/src/locale.tsx)
+types. Use the isolated locale provider (`packages/editor-kit/src/locale.tsx`)
 with English available immediately and other languages loaded on demand. Switch the workspace and
-[`JsScriptEditorSurface`](../../web/src/demo/doc/JsScriptEditorSurface.tsx)
+`JsScriptEditorSurface` (`web/src/demo/doc/JsScriptEditorSurface.tsx`)
 to public imports. Use the same entry in the standalone page with A16,
 theme and i18n. Load Monaco, workers and `extras.wasm` from packaged assets.
 
@@ -428,7 +428,7 @@ a second locale, with no global translator or app providers.
 Run the same edit, remote change, conflict, undo and reopen journey through
 both hosts. Compare confirmed document content, revision transitions and
 history, allowing for generated IDs. Exercise the JS Script UI tools in web
-and the packaged page in CI. Update [the harness registry](../../packages/cli-harness/src/harness/registry.ts)
+and the packaged page in CI. Update the harness registry (`packages/cli-harness/src/harness/registry.ts`)
 and verify affected-test selection reaches both adapters after a contract
 change. Retain the build manifest, dependency tree and test results with
 the change. Start A20 only when both paths pass without editor exceptions.
@@ -477,9 +477,9 @@ after a tab switch, a remote take edit and agent save before assembly.
 
 ### A23. Extract `document-editor`
 
-Start at [TextSurface](../../web/src/components/workspace/TextSurface.tsx),
+Start at TextSurface (`web/src/components/workspace/TextSurface.tsx`),
 which mounts the formatted Markdown editor. Keep spreadsheet and PDF routing
-in web. Adapt [Markdown synchronization](../../packages/document-editor/src/useMarkdownDocumentSync.ts)
+in web. Adapt Markdown synchronization (`packages/document-editor/src/useMarkdownDocumentSync.ts`)
 to `text-document` through Extras. Preserve asset identity, block metadata,
 embeds, cursor and source/visual mode conversion. Avoid applying both
 Lexical and shared undo to one edit. Round-trip a document with embedded
@@ -487,7 +487,7 @@ media through a remote change, conflict recovery and reopen.
 
 ### A24. Extract `model3d-editor`
 
-Separate [Model3DSurface](../../web/src/components/workspace/Model3DSurface.tsx)
+Separate Model3DSurface (`web/src/components/workspace/Model3DSurface.tsx`)
 from `components/model_editor`. Attach `model3d` through Extras and verify
 conversion between the editable model envelope and GLB bytes. Keep viewing
 unsupported assets in the host. Load Three.js on demand and move agent,
@@ -500,15 +500,15 @@ disposal of GPU resources. Block the move if an edit loses binary data.
 Under Q4, keep sample history, effects, waveform and transport local to
 `AudioSampleEditor`. Add a typed media operation for replacing an asset's
 bytes. Supply agent and workflow actions from the host. The
-[workspace save](../../packages/audio-editor/src/save.ts) replaces
-the asset with WAV data. [Clip editing](../../web/src/editor_host/ClipAudioEditorDialog.tsx)
+workspace save (`packages/audio-editor/src/save.ts`) replaces
+the asset with WAV data. Clip editing (`web/src/editor_host/ClipAudioEditorDialog.tsx`)
 creates a new asset and repoints a single clip in one undo step. Compose
 that dialog in an F5 slot. Test both outcomes, failed-save retry, original audio preservation
 for other clips, and playback cleanup on unmount.
 
 ### A26. Extract `sketch-editor`
 
-Build on `SketchInstance` and [SketchSessionStore](../../web/src/editor_host/sketch/stores/SketchSessionStore.ts).
+Build on `SketchInstance` and SketchSessionStore (`web/src/editor_host/sketch/stores/SketchSessionStore.ts`).
 Attach canonical `image_document` through Extras. Keep the `sketch` alias
 at the adapter. Route layer blobs, generated bindings and thumbnail writes
 through host media. Keep local history for detached work. Verify raster and
@@ -519,7 +519,7 @@ with real layer data. Switch focus during an upload and check both canvases.
 
 ### A27. Extract `timeline-editor`
 
-Keep the stores in [TimelineInstance](../../packages/timeline-editor/src/stores/TimelineInstance.tsx)
+Keep the stores in TimelineInstance (`packages/timeline-editor/src/stores/TimelineInstance.tsx`)
 per root. Replace the active-instance fallback for asynchronous work and
 move generation jobs to the host. Use A11's session for saved sequences.
 Preserve detached temporal undo, autosave and external merge. Resolve
@@ -536,13 +536,13 @@ playheads, including a job finishing in a background tab.
 ### A28. Replace timeline embed pruning
 
 Mount the packaged editor with a read-only memory host in
-[timelineEmbedEntry](../../web/src/demo/timeline/embed/timelineEmbedEntry.tsx).
+timelineEmbedEntry (`web/src/demo/timeline/embed/timelineEmbedEntry.tsx`).
 Keep the film selector, simple controls and read-only notice. Prevent writes
 before they reach history. Remove the router, tRPC and app translation
 providers. Load English, fixture media and licensed fonts from the embed
 base path. Remove English filtering and chunk pruning from the
-[timeline config](../../web/vite.timeline-embed.config.ts) only. The
-[node editor embed](../../web/vite.node-editor-embed.config.ts) also uses them.
+timeline config (`web/vite.timeline-embed.config.ts`) only. The
+node editor embed (`web/vite.node-editor-embed.config.ts`) also uses them.
 
 Run `npm run build:timeline-embed --workspace=web`. Serve the output at
 `/embed/timeline/` with the API blocked. Load Kite, Serein, Cadence and an
@@ -555,9 +555,9 @@ unrelated app code. Smoke-test the marketing iframe and node editor embed.
 
 ### A29. Decide the scope of Workflow
 
-The [standalone graph test](../../packages/workflow-runner/tests/workflow-editor.test.ts)
+The standalone graph test (`packages/workflow-runner/tests/workflow-editor.test.ts`)
 loads metadata, validates ports, connects nodes, exercises history and observes
-a run without web stores. The [Workflow decision](../editor-packages-design.md#standalone-and-release-decisions)
+a run without web stores. The Workflow decision (`docs/editor-packages-design.md#standalone-and-release-decisions`)
 keeps the node UI in web. Reconsider the package when a second host can
 provide the catalogue, runtime, run controls, streaming and tool dispatch.
 
@@ -569,7 +569,7 @@ including mocks, dynamic imports, tests and stories. Check external consumers
 and build aliases before removing a forwarding module after one release.
 Drop obsolete baseline entries and fail on regressions.
 Retain the draft controller while any detached user remains. Update
-[document sync](../document-sync.md), the [UI strategy](../../web/src/components/ui_primitives/STRATEGY.md),
+[document sync](../document-sync.md), the UI strategy (`web/src/components/ui_primitives/STRATEGY.md`),
 workspace rules and package entry-point docs as their ownership changes.
 Verify a clean build, source-based development, web and Electron smoke
 tests and every packed editor. Publish only under the Q2 decision.
@@ -577,7 +577,7 @@ tests and every packed editor. Publish only under the Q2 decision.
 ## Pi Roam delivery
 
 This work can run in parallel with A20–A28. Its only shared implementation
-dependency is the [canvas core](../../packages/canvas-core/README.md).
+dependency is the canvas core (`packages/canvas-core/README.md`).
 
 | Action | Requires | Acceptance test |
 | --- | --- | --- |
@@ -587,20 +587,20 @@ dependency is the [canvas core](../../packages/canvas-core/README.md).
 | P4. Add agent tools and mentions. | P2 | Read bounded pages, preserve complete IDs and require current versions and grants on writes. |
 | P5. Stage a local plugin and verify installation. | P3, P4 | Run board tests with only the shared core installed. Extract the archive, validate the SDK facets, install into a fresh Pi and confirm the board and plugin survive restart. |
 
-When Canvas changes, the [editor workflow](../../.github/workflows/editor-packed.yml)
+When Canvas changes, the editor workflow (`.github/workflows/editor-packed.yml`)
 includes the verified archive in the `canvas` folder of the `editor-reports`
-artifact. Follow the [plugin guide](../../plugins/pi-roam-canvas/README.md#install-the-archive)
+artifact. Follow the plugin guide (`plugins/pi-roam-canvas/README.md#install-the-archive`)
 for installation, local staging and browser commands. Keep Pi-specific data and
 permission handling in the plugin. A future Timeline plugin can evaluate
 its own renderer and storage requirements separately.
 
 ## Verification and rollback
 
-For each implementation change run the [required checks](../../AGENTS.md#mandatory-post-change-verification)
+For each implementation change run the required checks (`AGENTS.md#mandatory-post-change-verification`)
 after building packages. Include the relevant contract, sync, browser and
 packed checks from the action. Record exit statuses. Confirm the affected
 plan selects the moved tests. Update the selection tests when changing
-[`buildPlan`](../../scripts/test-affected.mjs).
+`buildPlan` (`scripts/test-affected.mjs`).
 
 ```sh
 npm run build:packages

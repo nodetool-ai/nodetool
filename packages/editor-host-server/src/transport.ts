@@ -40,7 +40,11 @@ export function createTransport(
   options: ServerConnection,
   lifetime: AbortSignal
 ): Transport {
-  const baseUrl = options.baseUrl.replace(/\/+$/, "");
+  let end = options.baseUrl.length;
+  while (end > 0 && options.baseUrl[end - 1] === "/") {
+    end--;
+  }
+  const baseUrl = options.baseUrl.slice(0, end);
   const request = options.fetch ?? globalThis.fetch.bind(globalThis);
   const headers = async (): Promise<Record<string, string>> => {
     lifetime.throwIfAborted();

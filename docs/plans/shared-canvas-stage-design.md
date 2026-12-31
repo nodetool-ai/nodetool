@@ -1,17 +1,17 @@
 # Shared headless canvas stage design
 
-Status: architecture revised (D1–D11). Builds on [editor packages design](../editor-packages-design.md),
+Status: architecture revised (D1–D11). Builds on editor packages design (`docs/editor-packages-design.md`),
 [editor packages handover](editor-packages-handover.md), and
-[creative canvas vision](creative-canvas-vision.md).
+creative canvas vision (`docs/plans/creative-canvas-vision.md`).
 
 ## Problem
 
 NodeTool has two separate canvas UIs that share only low-level geometry:
 
-- **Web Creative Canvas** ([CreativeCanvas.tsx](../../web/src/components/creative_canvas/CreativeCanvas.tsx))
+- **Web Creative Canvas** (`web/src/components/creative_canvas/CreativeCanvas.tsx`)
   renders on `@xyflow/react` (React Flow) and MUI/Emotion, backed by `.canvas.json`
   project assets and NodeTool stores.
-- **Pi Roam Canvas** ([Board.tsx](../../plugins/pi-roam-canvas/view/Board.tsx))
+- **Pi Roam Canvas** (`plugins/pi-roam-canvas/view/Board.tsx`)
   renders on a custom CSS-transformed DOM viewport and Pi's Elanor UI kit, backed
   by Pi's versioned card store and board-local images.
 
@@ -30,9 +30,9 @@ reasons:
 2. **Graph library mismatch.** React Flow is built for node-and-port graphs.
    Web Creative Canvas already bypasses React Flow for frame-containment drags,
    mounts a separate pointer-capture overlay for pen and arrow strokes
-   ([CanvasInkLayer.tsx](../../web/src/components/creative_canvas/CanvasInkLayer.tsx)),
+   (`web/src/components/creative_canvas/CanvasInkLayer.tsx`),
    and adds hidden handles just to draw annotation arrows
-   ([CanvasNodes.tsx](../../web/src/components/creative_canvas/CanvasNodes.tsx)).
+   (`web/src/components/creative_canvas/CanvasNodes.tsx`).
 
 ## Goal and non-goals
 
@@ -43,8 +43,8 @@ UI chrome and storage).
 
 **Non-goals.**
 
-- Replacing React Flow in the workflow [NodeEditor](../../web/src/components/node_editor/NodeEditor.tsx).
-  That stays in `web/` under Q3 in [editor-packages-design.md](../editor-packages-design.md#standalone-and-release-decisions).
+- Replacing React Flow in the workflow NodeEditor (`web/src/components/node_editor/NodeEditor.tsx`).
+  That stays in `web/` under Q3 in `docs/editor-packages-design.md#standalone-and-release-decisions`.
 - Forcing one persistence schema or wire protocol onto both NodeTool and Pi.
   Each host keeps its own storage, permissions, and undo semantics.
 - Supporting item rotation. Neither `.canvas.json` nor Pi `Card` stores rotation.
@@ -71,15 +71,15 @@ flowchart TB
 
 | Package | Runtime deps | Owns | Does not own |
 | --- | --- | --- | --- |
-| [`@nodetool-ai/canvas-core`](../../packages/canvas-core/README.md) | None | Coordinate math, camera (`scenePoint`, `screenPoint`, `zoomAt`, `placeCamera`, `inViewport`), indexed `absoluteRects`, deterministic `sortPaintOrder`, bounds, culling, frame containment, drag/resize/stroke planning, coordinate clamping | React, DOM, storage, UI chrome |
+| `@nodetool-ai/canvas-core` (`packages/canvas-core/README.md`) | None | Coordinate math, camera (`scenePoint`, `screenPoint`, `zoomAt`, `placeCamera`, `inViewport`), indexed `absoluteRects`, deterministic `sortPaintOrder`, bounds, culling, frame containment, drag/resize/stroke planning, coordinate clamping | React, DOM, storage, UI chrome |
 | `@nodetool-ai/canvas-stage` (`FS`, new) | `canvas-core`, peer `react` | Infinite viewport container, CSS camera transform, item culling, pointer/touch/pinch handlers, opt-in keyboard hook, tool state machine, `ItemSpec` registry, preview layer, core item spec factory (`note`, `text`, `frame`, `image`, `ink`, `arrow`), plain prefixed CSS (`stage.css`) and `--nt-canvas-*` variable contract | MUI, Emotion, Elanor, React Flow, `@nodetool-ai/ui`, `@nodetool-ai/editor-kit`, `react-dom`, storage, undo history, toolbars, dialogs, agent tools, hardcoded UI strings |
 | `web/src/components/creative_canvas/` | `canvas-stage`, `@nodetool-ai/ui`, app stores | MUI toolbars, `SelectionBar`, `AnchoredComposer`, `.canvas.json` persistence, media resolution, NodeTool `ItemSpec`s (`svg`, `slot`, `linked`, `storyboard-strip`, `storyboard-shot`, `take`), raised `derived_from`/annotation edges, `CanvasTagLayer`, `AgentPresenceLayer`, global shortcut bindings | Low-level pan/zoom, culling, drag math, pointer/pinch state machine |
-| [`plugins/pi-roam-canvas/`](../../plugins/pi-roam-canvas/README.md) | `canvas-stage`, `canvas-core`, peer `@earendil-works/pi-roam` (`react` and `@earendil-works/elanor-react` provided by the Pi host) | Pi contract, `board/limits.ts`, permissions, server transactions, per-author undo, board-local images, worker tools, Elanor `Toolbar`, Pi `SheetFrame` editors (`CardEditor`, `CardReader`), plugin-owned `board.module.css` with `--semantic-*` to `--nt-canvas-*` mapping | Viewport/camera math, gesture state machine, culling, core card DOM/SVG rendering |
+| `plugins/pi-roam-canvas/` (`plugins/pi-roam-canvas/README.md`) | `canvas-stage`, `canvas-core`, peer `@earendil-works/pi-roam` (`react` and `@earendil-works/elanor-react` provided by the Pi host) | Pi contract, `board/limits.ts`, permissions, server transactions, per-author undo, board-local images, worker tools, Elanor `Toolbar`, Pi `SheetFrame` editors (`CardEditor`, `CardReader`), plugin-owned `board.module.css` with `--semantic-*` to `--nt-canvas-*` mapping | Viewport/camera math, gesture state machine, culling, core card DOM/SVG rendering |
 
 ### Layer `FS` and boundary enforcement
 
 Declaring `@nodetool-ai/canvas-stage` as layer `F2` fails for two reasons. First,
-`scanPackage` in [scripts/check-editor-boundaries.mjs](../../scripts/check-editor-boundaries.mjs)
+`scanPackage` in `scripts/check-editor-boundaries.mjs`
 requires every `F1`, `F2`, and `F3` package to declare every `SHARED_PEERS` entry
 present in `web/package.json` (including MUI, Emotion, `i18next`, `react-dom`, and
 `@mui/icons-material`). Second, `packageAllows` in the same script permits
@@ -88,11 +88,11 @@ present in `web/package.json` (including MUI, Emotion, `i18next`, `react-dom`, a
 To keep `@nodetool-ai/canvas-stage` strictly UI-framework-free and enforceable,
 introduce a dedicated headless React layer **`FS`** (`"nodetool": { "layer": "FS" }`):
 
-1. **[scripts/lib/editor-packages.mjs](../../scripts/lib/editor-packages.mjs):**
+1. **`scripts/lib/editor-packages.mjs`:**
    Add `FS: ["F0"]` to `BROWSER_LAYERS` and update `F3` to
    `["F0", "F1", "F2", "FS"]`. `F0` and `F4` cannot import `FS`, and `FS` can
    import only `F0` workspaces such as `@nodetool-ai/canvas-core`.
-2. **[scripts/check-editor-boundaries.mjs](../../scripts/check-editor-boundaries.mjs):**
+2. **`scripts/check-editor-boundaries.mjs`:**
    - `expectedLayer(dir)`: return `"FS"` for `"packages/canvas-stage"` so omitting
      `nodetool.layer` fails instead of silently skipping the audit.
    - `packageAllows(layer, target, packages)`: after checking internal
@@ -112,15 +112,15 @@ introduce a dedicated headless React layer **`FS`** (`"nodetool": { "layer": "FS
      `["FS", "F1", "F2", "F3"].includes(layer)` so `FS` cannot call `fetch` or
      `WebSocket`.
    - `webRule`: include `"FS"` alongside `["F0", "F1", "F2"]`.
-3. **[scripts/editor-packed-consumer.mjs](../../scripts/editor-packed-consumer.mjs):**
+3. **`scripts/editor-packed-consumer.mjs`:**
    Update `inspectEditorInstall` to include `"FS"` beside `["F1", "F2"]` so `F4`
    standalone hosts cannot pull in `FS`. Optionally add an `"FS"` profile with a
    `scripts/fixtures/canvas-stage.tsx` smoke fixture for packed Vite/Playwright
    verification. If that optional fixture is added, also add `canvas-stage` to
    the fixture regex in `PATH_CHECKS` in
-   [scripts/test-affected.mjs](../../scripts/test-affected.mjs) so editing the
+   `scripts/test-affected.mjs` so editing the
    fixture does not fall through as a global change triggering every test suite.
-4. **[scripts/__tests__/check-editor-boundaries.test.mjs](../../scripts/__tests__/check-editor-boundaries.test.mjs):**
+4. **`scripts/__tests__/check-editor-boundaries.test.mjs`:**
    Add negative fixtures for `packages/canvas-stage` (missing or wrong layer,
    `react` in `dependencies`, optional `react` peer, mismatched `react` range,
    extra peer, importing or depending on `@nodetool-ai/ui`,
@@ -129,17 +129,17 @@ introduce a dedicated headless React layer **`FS`** (`"nodetool": { "layer": "FS
    `fetch`, or `node:fs`, and `F4` importing `FS`) plus positive fixtures (`FS`
    importing `@nodetool-ai/canvas-core` and `react` only, and `F3` importing
    `FS`).
-5. **[scripts/test-affected.mjs](../../scripts/test-affected.mjs)** and
-   **[scripts/__tests__/test-affected.test.mjs](../../scripts/__tests__/test-affected.test.mjs):**
+5. **`scripts/test-affected.mjs`** and
+   **`scripts/__tests__/test-affected.test.mjs`:**
    Change `/^packages\/canvas-core\//` to `/^packages\/canvas-(?:core|stage)\//`
    so stage changes trigger `PI_CANVAS_CHECK`, and add unit tests covering both
    paths.
-6. **[.github/workflows/editor-packed.yml](../../.github/workflows/editor-packed.yml):**
+6. **`.github/workflows/editor-packed.yml`:**
    Add `packages/canvas-stage` to the `canvas-changes.txt` diff path list, and
    run `npm run build --workspace=packages/canvas-stage` and
    `npm run test --workspace=packages/canvas-stage` right after `canvas-core`
    before Pi staging.
-7. **[docs/editor-packages-design.md](../editor-packages-design.md):**
+7. **`docs/editor-packages-design.md`:**
    Add `FS` to the layer table when `packages/canvas-stage` lands in Phase 2.
    (`scripts/check-document-sync-boundary.mjs` continues checking only `F2`, `F3`,
    and `F4` because `FS` owns no document sync.)
@@ -153,8 +153,8 @@ from shipping `react` in `dependencies` or `optionalDependencies`. Because
 an offline `npm install` without `--legacy-peer-deps` fails with `ENOTCACHED` on
 an empty cache or pulls `react` into the staged archive from a warm cache.
 
-Update [scripts/setup-pi-roam-canvas.mjs](../../scripts/setup-pi-roam-canvas.mjs)
-and [plugins/pi-roam-canvas/test/stage.ts](../../plugins/pi-roam-canvas/test/stage.ts)
+Update `scripts/setup-pi-roam-canvas.mjs`
+and `plugins/pi-roam-canvas/test/stage.ts`
 in Phase 2 as follows:
 
 1. Replace single-package `core` handling with an ordered workspace list
@@ -174,10 +174,10 @@ in Phase 2 as follows:
    no top-level package outside `@nodetool-ai/` (ignoring `.package-lock.json`)
    was installed, and `target/node_modules/@nodetool-ai/canvas-stage/node_modules`
    does not exist.
-5. Update [plugins/pi-roam-canvas/test/stage.ts](../../plugins/pi-roam-canvas/test/stage.ts)
+5. Update `plugins/pi-roam-canvas/test/stage.ts`
    to copy both `canvas-core` and `canvas-stage` (or all `@nodetool-ai/*` deps
    declared in `package.json`) when staging the browser test fixture.
-6. Extend [scripts/__tests__/setup-pi-roam-canvas.test.mjs](../../scripts/__tests__/setup-pi-roam-canvas.test.mjs)
+6. Extend `scripts/__tests__/setup-pi-roam-canvas.test.mjs`
    with a synthetic `packages/canvas-stage` fixture (`dependencies` referencing
    `@nodetool-ai/canvas-core` and `peerDependencies` requiring `react`) and
    verify offline `--stage` succeeds with both an empty cache and a warm cache,
@@ -186,7 +186,7 @@ in Phase 2 as follows:
 ## Rendering model and CSS architecture
 
 Adopt the hybrid DOM model used by tldraw and validated in Pi's
-[CardLayer.tsx](../../plugins/pi-roam-canvas/view/CardLayer.tsx):
+`plugins/pi-roam-canvas/view/CardLayer.tsx`:
 
 1. **CSS-transformed HTML viewport.** A single stage layer applies
    `transform: translate(x, y) scale(zoom)` from camera state. Items render in a
@@ -208,7 +208,7 @@ Adopt the hybrid DOM model used by tldraw and validated in Pi's
    idle.
 4. **Ref-driven stroke preview.** Active pen and arrow previews update an SVG
    overlay through DOM refs during `pointermove`, preserving web's 120Hz zero
-   re-render drawing path from [CanvasInkLayer.tsx](../../web/src/components/creative_canvas/CanvasInkLayer.tsx).
+   re-render drawing path from `web/src/components/creative_canvas/CanvasInkLayer.tsx`.
    Hover and selection use CSS outlines. (No `<canvas>` `Path2D` indicator layer
    ships initially. Revisit only if a 1,000-item benchmark exceeds 16ms per
    frame under R4.)
@@ -225,21 +225,21 @@ Adopt the hybrid DOM model used by tldraw and validated in Pi's
    - `packages/canvas-stage/package.json` declares `"sideEffects": ["**/*.css"]`,
      exports `"."`, `"./items"`, and
      `"./styles.css": { "nodetool-dev": "./src/stage.css", "default": "./dist/stage.css" }`
-     (matching [packages/timeline-editor/package.json](../../packages/timeline-editor/package.json)),
+     (matching `packages/timeline-editor/package.json`),
      and includes `"dist/**/*.css"` in `"files"`.
-   - Because [scripts/build-typescript-workspace.mjs](../../scripts/build-typescript-workspace.mjs)
+   - Because `scripts/build-typescript-workspace.mjs`
      runs only `tsc --build`, `packages/canvas-stage/scripts/copy-assets.mjs`
-     (modeled on [packages/timeline-editor/scripts/copy-resources.mjs](../../packages/timeline-editor/scripts/copy-resources.mjs))
+     (modeled on `packages/timeline-editor/scripts/copy-resources.mjs`)
      copies `src/**/*.css` to `dist/` and prunes removed CSS files as part of
      `"build": "node ../../scripts/build-typescript-workspace.mjs && node scripts/copy-assets.mjs"`.
-   - [web/jest.config.ts](../../web/jest.config.ts) adds an explicit
+   - `web/jest.config.ts` adds an explicit
      `"^@nodetool-ai/canvas-stage/styles\\.css$": "<rootDir>/src/__mocks__/styleMock.ts"`
      entry **before** the `^@nodetool-ai/canvas-stage/(.*)$` subpath mapper
      (matching the `harmony.css` rule in `web/jest.config.ts`), so the subpath
      mapper does not shadow the generic CSS rule and point to a nonexistent
      `src/styles.css`.
    - Hosts map `--nt-canvas-*` on the stage wrapper and on any portaled dialog
-     root. Pi keeps its plugin-owned [board.module.css](../../plugins/pi-roam-canvas/view/board.module.css)
+     root. Pi keeps its plugin-owned `plugins/pi-roam-canvas/view/board.module.css`
      (`place === "own"`, scoped by Chord) to map `--semantic-*` tokens to
      `--nt-canvas-*`. Web maps `--nt-canvas-*` to `theme.vars.palette.*` and
      `@nodetool-ai/ui` tokens.
@@ -257,10 +257,10 @@ strictly bottom to top:
    `absoluteRect` in deterministic paint order.
 4. **`edges?: (ctx: StageSlotContext) => ReactNode`:** canvas-space **above
    items**, matching web's `Z_INDEX.dropdown` edge layer in
-   [CreativeCanvas.tsx](../../web/src/components/creative_canvas/CreativeCanvas.tsx)
-   and [CanvasEdges.tsx](../../web/src/components/creative_canvas/CanvasEdges.tsx)
+   `web/src/components/creative_canvas/CreativeCanvas.tsx`
+   and `web/src/components/creative_canvas/CanvasEdges.tsx`
    and `captureBoard` drawing arrows after items in
-   [canvasCapture.ts](../../web/src/components/creative_canvas/canvasCapture.ts).
+   `web/src/components/creative_canvas/canvasCapture.ts`.
    The wrapper uses `pointer-events: none`, SVG hit paths use `strokeWidth: 16`,
    `pointerEvents: "stroke"`, and `data-stage-interactive="drag select"`, and
    label chips use `pointerEvents: "auto"` with
@@ -274,9 +274,9 @@ strictly bottom to top:
    preview and marquee rectangle (`pointer-events: none`).
 6. **`overlay?: (ctx: StageSlotContext) => ReactNode`:** canvas-space above items
    and edges (`pointer-events: none` container). Web mounts
-   [CanvasTagLayer.tsx](../../web/src/components/creative_canvas/CanvasTagLayer.tsx)
+   `web/src/components/creative_canvas/CanvasTagLayer.tsx`
    and the canvas-space parts of
-   [AgentPresenceLayer.tsx](../../web/src/components/creative_canvas/AgentPresenceLayer.tsx)
+   `web/src/components/creative_canvas/AgentPresenceLayer.tsx`
    (pulse rings, generation ghosts, counter-scaled cursor), reading preview-resolved
    `ctx.items` and `ctx.absoluteRects` so tags and rings follow live drags.
 7. **`screenOverlay?: (ctx: StageSlotContext) => ReactNode`:** unscaled
@@ -284,7 +284,7 @@ strictly bottom to top:
    interactive children setting `pointer-events: auto` and
    `data-stage-interactive="drag select wheel keys"`). Web mounts `SelectionBar`
    (replacing `NodeToolbar` at fixed screen size), `AnchoredComposer` from
-   [CanvasSelectionUi.tsx](../../web/src/components/creative_canvas/CanvasSelectionUi.tsx),
+   `web/src/components/creative_canvas/CanvasSelectionUi.tsx`,
    and the off-screen `AgentPresenceLayer` edge chip here.
 8. **`emptyState?: ReactNode`:** centered overlay (`pointer-events: none`
    container, `pointer-events: auto` on interactive buttons).
@@ -308,7 +308,7 @@ strictly bottom to top:
   parent precedes its descendants, (2) ready items sort ascending by
   `item.z ?? 0`, and (3) equal `z` preserves input array order. Selection never
   alters paint order. Hit-testing fallback uses the exact reverse order, and
-  [canvasCapture.ts](../../web/src/components/creative_canvas/canvasCapture.ts)
+  `web/src/components/creative_canvas/canvasCapture.ts`
   uses the same `sortPaintOrder`. Pi projects frames with negative `z`
   (such as `-1_000_000 + card.z`) instead of CSS `z-index: -1`, and web projects
   `z: Z_ORDER[item.type]`.
@@ -320,7 +320,7 @@ strictly bottom to top:
 
 ### Stage types and host port
 
-Extends the host-port pattern in [ports.ts](../../plugins/pi-roam-canvas/board/ports.ts)
+Extends the host-port pattern in `plugins/pi-roam-canvas/board/ports.ts`
 with explicit base snapshots, live drag updates, measured heights, commit results,
 and camera/slot hooks:
 
@@ -755,8 +755,8 @@ export function useStageKeyboard(options: StageKeyboardOptions): {
 };
 ```
 
-- **Pi** enables all seven bindings, matching [useBoardKeyboard.ts](../../plugins/pi-roam-canvas/view/useBoardKeyboard.ts).
-- **Web** keeps `useGlobalCombo` in [CreativeCanvas.tsx](../../web/src/components/creative_canvas/CreativeCanvas.tsx)
+- **Pi** enables all seven bindings, matching `plugins/pi-roam-canvas/view/useBoardKeyboard.ts`.
+- **Web** keeps `useGlobalCombo` in `web/src/components/creative_canvas/CreativeCanvas.tsx`
   for undo/redo, select-all, Escape, tool shortcuts, decisions, grouping,
   `fitView`, and composers, and **adds** Delete and Backspace to
   `useGlobalCombo` (migrating React Flow's `deleteKeyCode` and `onDelete`
@@ -824,7 +824,7 @@ register additional host-only specs.
    `settlingToken === gestureToken`):
    - `"applied"` clears the preview (synchronous returns clear immediately, and
      async resolves clear after the host write has updated `port.items`, avoiding
-     snap-back flicker and matching [view.test.tsx](../../plugins/pi-roam-canvas/test/view.test.tsx)).
+     snap-back flicker and matching `plugins/pi-roam-canvas/test/view.test.tsx`).
    - `"rejected"` or `"consumed"` clears the preview immediately so items return
      to `port.items` (covering Pi CAS conflict rollback, web drag-to-shot
      consumption, and unchanged shot reorders).
@@ -833,7 +833,7 @@ register additional host-only specs.
    `port.onCommitError?.(err)` so the stage never stays stuck in preview mode.
 5. **Interrupted settling:** Starting a new gesture while settling invalidates
    `settlingToken` and clears the previous preview immediately (matching
-   [useGestures.ts](../../plugins/pi-roam-canvas/view/useGestures.ts)).
+   `plugins/pi-roam-canvas/view/useGestures.ts`).
 6. **Unmount:** Mounted-ref guards suppress state updates after unmount.
 
 ### Hit-testing and target picking
@@ -851,7 +851,7 @@ register additional host-only specs.
      matched and its spec defines `hitTest`, bypass that tile's own
      `spec.hitTest` and accept `tileEl` when `event.target` is a non-SVG HTML
      child inside `tileEl` (such as inline ink words inside an ink item in
-     [CanvasNodes.tsx](../../web/src/components/creative_canvas/CanvasNodes.tsx)).
+     `web/src/components/creative_canvas/CanvasNodes.tsx`).
      Otherwise run `spec.hitTest(item, canvasPoint, absRect, zoom)` and accept
      `tileEl` if it returns `true`. If `tileEl` matched and its spec defines no
      `hitTest`, accept `tileEl`. If `tileEl` matched and its own `spec.hitTest`
@@ -886,7 +886,7 @@ register additional host-only specs.
   - `drag`: opts out of stage pointerdown drag, pan, and marquee capture **while
     preserving click selection of the enclosing item**. This matches React
     Flow's `nodrag nopan` behavior around media and 3D views in
-    [LinkedNodeView.tsx](../../web/src/components/creative_canvas/LinkedNodeView.tsx).
+    `web/src/components/creative_canvas/LinkedNodeView.tsx`.
   - `select`: opts out of stage item selection and empty-canvas click intents on
     pointerdown (used on edge hit paths, label chips, action buttons, and
     `screenOverlay` controls). Native `button`, `input`, `textarea`, `select`,
@@ -894,16 +894,16 @@ register additional host-only specs.
     and `select` (and text inputs and `contenteditable` also opt out of `keys`).
   - `wheel`: skips stage `event.preventDefault()` on wheel events when
     `!ctrlKey && !metaKey`, so scrollable areas in
-    [CanvasNodes.tsx](../../web/src/components/creative_canvas/CanvasNodes.tsx),
-    [LinkedNodeView.tsx](../../web/src/components/creative_canvas/LinkedNodeView.tsx),
-    and [CanvasSelectionUi.tsx](../../web/src/components/creative_canvas/CanvasSelectionUi.tsx)
+    `web/src/components/creative_canvas/CanvasNodes.tsx`,
+    `web/src/components/creative_canvas/LinkedNodeView.tsx`,
+    and `web/src/components/creative_canvas/CanvasSelectionUi.tsx`
     scroll natively.
   - `keys`: skips stage keyboard handlers (`useStageKeyboard` and Space-pan).
 - **Portaled event guard:** Every viewport React handler checks
   `event.target instanceof Node && viewportEl.contains(event.target)` first,
   ignoring synthetic React events bubbling from portaled dialogs such as
   `SceneClipDialog` in
-  [StoryboardStripNode.tsx](../../web/src/components/creative_canvas/StoryboardStripNode.tsx),
+  `web/src/components/creative_canvas/StoryboardStripNode.tsx`,
   MUI `Menu`/`Dialog`, and Pi `SheetFrame`.
 - **Deferred pointer capture and lost pointer-up guard:** In `select` pointing
   state, the stage does not call `setPointerCapture` on `pointerdown`. Capture
@@ -918,7 +918,7 @@ register additional host-only specs.
   `arrow`, primary `pointerdown` anywhere inside the viewport starts drawing and
   captures immediately, ignoring item-level `drag` and `select` opt-outs so
   strokes can cross over videos, cards, and card buttons (matching
-  [CanvasInkLayer.tsx](../../web/src/components/creative_canvas/CanvasInkLayer.tsx)
+  `web/src/components/creative_canvas/CanvasInkLayer.tsx`
   and Pi's draw mode, where host toolbars sit outside `<CanvasStage>`). Only
   portaled dialogs outside the viewport and `screenOverlay` controls carrying
   `data-stage-interactive="select"` stay outside drawing capture.
@@ -978,9 +978,9 @@ Key behavioral rules shared across Pi and web:
 - **D1. Keep `@nodetool-ai/canvas-stage` free of UI frameworks.** Its only
   runtime dependency is `@nodetool-ai/canvas-core` and its only peer dependency
   is non-optional `react`. Layer `FS` checks in
-  [scripts/check-editor-boundaries.mjs](../../scripts/check-editor-boundaries.mjs)
+  `scripts/check-editor-boundaries.mjs`
   and post-install checks in
-  [scripts/setup-pi-roam-canvas.mjs](../../scripts/setup-pi-roam-canvas.mjs)
+  `scripts/setup-pi-roam-canvas.mjs`
   enforce this boundary for both web and Pi Roam.
 - **D2. Render with CSS-transformed HTML DOM and per-item inline SVG.** Do not
   use full SVG (poor scaling and broken HTML embeds) and do not standardize on
@@ -1006,14 +1006,14 @@ Key behavioral rules shared across Pi and web:
   covers Creative Canvas and Pi Roam Canvas only.
 - **D8. Declare `@nodetool-ai/canvas-stage` as headless React layer `FS`.** Add
   `FS: ["F0"]` and `F3: ["F0", "F1", "F2", "FS"]` to `BROWSER_LAYERS` in
-  [scripts/lib/editor-packages.mjs](../../scripts/lib/editor-packages.mjs),
+  `scripts/lib/editor-packages.mjs`,
   enforce a `react`-only external allowlist, `react`-only peer, and network guard
-  in [scripts/check-editor-boundaries.mjs](../../scripts/check-editor-boundaries.mjs),
+  in `scripts/check-editor-boundaries.mjs`,
   exclude `FS` from `F4` installs in
-  [scripts/editor-packed-consumer.mjs](../../scripts/editor-packed-consumer.mjs),
+  `scripts/editor-packed-consumer.mjs`,
   and wire `packages/canvas-stage` into
-  [scripts/test-affected.mjs](../../scripts/test-affected.mjs) and
-  [.github/workflows/editor-packed.yml](../../.github/workflows/editor-packed.yml).
+  `scripts/test-affected.mjs` and
+  `.github/workflows/editor-packed.yml`.
 - **D9. Limit scope to shared stage and interaction code now, and defer board
   interchange.** NodeTool's `.canvas.json` graph and Pi's flat versioned cards
   have different semantics. Keep the six core `ItemSpec`s (`note`, `text`,
@@ -1024,12 +1024,12 @@ Key behavioral rules shared across Pi and web:
   Phase 4 on an explicit item-model decision.** Handover F1 in
   [editor-packages-handover.md](editor-packages-handover.md) is already complete
   on the Pi branch, and Gates A/B in
-  [creative-canvas-vision.md](creative-canvas-vision.md#the-first-proof) test
+  `docs/plans/creative-canvas-vision.md#the-first-proof` test
   agent sight and lesson transfer rather than stage contracts. Mark
   `@nodetool-ai/canvas-stage` `@experimental` during Phase 2 until both the Pi
   suite and the 5-item web spike pass, then proceed into Phase 3. Phases 1–2
   and the 5-item web spike
-  ([canvasStageSpike.test.tsx](../../web/src/components/creative_canvas/__tests__/canvasStageSpike.test.tsx))
+  (`web/src/components/creative_canvas/__tests__/canvasStageSpike.test.tsx`)
   are complete. **Phase 4 item-model decision:** all 11 existing web item types
   (`image`, `text`, `note`, `frame`, `ink`, `svg`, `slot`, `linked`,
   `storyboard-strip`, `storyboard-shot`, `take`) plus bound `relationship`
@@ -1052,7 +1052,7 @@ Key behavioral rules shared across Pi and web:
   (`nodetool-dev: "./src/camera.ts"`, `types: "./dist/camera.d.ts"`,
   `import`/`default: "./dist/camera.js"`) and re-export from `src/index.ts`.
 - Move parameterized camera transforms from
-  [plugins/pi-roam-canvas/board/geometry.ts](../../plugins/pi-roam-canvas/board/geometry.ts)
+  `plugins/pi-roam-canvas/board/geometry.ts`
   into `@nodetool-ai/canvas-core/camera`:
   - Types `Camera`, `Size`, `ZoomLimits` (`{ minZoom, maxZoom, interactiveMinZoom? }`),
     and `FitCameraOptions` (`{ minZoom?, maxZoom?, marginPx?, paddingRatio? }`).
@@ -1065,18 +1065,18 @@ Key behavioral rules shared across Pi and web:
     `absoluteRects(items)` while Pi passes cards directly.
 - Add `CoordinateLimits`, `clampCoordinate`, `clampExtent`,
   `clampGroupDelta(origins, delta, limits)` (from
-  [changes.ts](../../plugins/pi-roam-canvas/board/changes.ts)), indexed
+  `plugins/pi-roam-canvas/board/changes.ts`), indexed
   O(n) `absoluteRects(items)`, and `sortPaintOrder(items)` to
   `@nodetool-ai/canvas-core/layout`. Update `beginCanvasDrag` and
   `hitTestCanvas` in `@nodetool-ai/canvas-core/gestures` to accept
   `{ carriesContained? }` and pre-computed `absoluteRects`.
-- Keep [plugins/pi-roam-canvas/board/limits.ts](../../plugins/pi-roam-canvas/board/limits.ts)
-  in Pi (because [contract.ts](../../plugins/pi-roam-canvas/contract.ts) cannot
+- Keep `plugins/pi-roam-canvas/board/limits.ts`
+  in Pi (because `plugins/pi-roam-canvas/contract.ts` cannot
   import `@nodetool-ai/canvas-core`) and pass its constants and Pi zoom limits
   (`minZoom: 0.00001`, `interactiveMinZoom: 0.1`, `maxZoom: 5`) as arguments.
 - Keep `/commands` and `/document` on separate subpaths so Pi never imports
   NodeTool-specific document reducers.
-- Update [scripts/__tests__/pi-roam-canvas.test.mjs](../../scripts/__tests__/pi-roam-canvas.test.mjs)
+- Update `scripts/__tests__/pi-roam-canvas.test.mjs`
   in Phase 1 to allow `canvas-core/camera` in `board/` and add `"camera"` to the
   checked `canvas-core` subpath list.
 - Preserve all completed handover F1 invariants (shared limits, group clamping,
@@ -1088,25 +1088,25 @@ Key behavioral rules shared across Pi and web:
 
 ### Phase 2. Extract `@nodetool-ai/canvas-stage` (`@experimental`) and run the web spike
 
-- Register `packages/canvas-stage` in root [package.json](../../package.json)
-  `workspaces`, [tsconfig.build.json](../../tsconfig.build.json), and
-  [web/package.json](../../web/package.json) (the boundary audit scans listed
+- Register `packages/canvas-stage` in root `package.json`
+  `workspaces`, `tsconfig.build.json`, and
+  `web/package.json` (the boundary audit scans listed
   workspaces only). Implement layer `FS` enforcement across
-  [scripts/lib/editor-packages.mjs](../../scripts/lib/editor-packages.mjs),
-  [scripts/check-editor-boundaries.mjs](../../scripts/check-editor-boundaries.mjs),
-  [scripts/editor-packed-consumer.mjs](../../scripts/editor-packed-consumer.mjs),
-  [scripts/__tests__/check-editor-boundaries.test.mjs](../../scripts/__tests__/check-editor-boundaries.test.mjs),
-  [scripts/test-affected.mjs](../../scripts/test-affected.mjs),
-  [scripts/__tests__/test-affected.test.mjs](../../scripts/__tests__/test-affected.test.mjs),
-  [.github/workflows/editor-packed.yml](../../.github/workflows/editor-packed.yml),
-  [web/jest.config.ts](../../web/jest.config.ts), and
-  [docs/editor-packages-design.md](../editor-packages-design.md).
+  `scripts/lib/editor-packages.mjs`,
+  `scripts/check-editor-boundaries.mjs`,
+  `scripts/editor-packed-consumer.mjs`,
+  `scripts/__tests__/check-editor-boundaries.test.mjs`,
+  `scripts/test-affected.mjs`,
+  `scripts/__tests__/test-affected.test.mjs`,
+  `.github/workflows/editor-packed.yml`,
+  `web/jest.config.ts`, and
+  `docs/editor-packages-design.md`.
 - Create `packages/canvas-stage` (marked `@experimental` until the web spike
   passes) from Pi's viewport, gesture, keyboard, and culling code
-  ([useViewport.ts](../../plugins/pi-roam-canvas/view/useViewport.ts),
-  [useGestures.ts](../../plugins/pi-roam-canvas/view/useGestures.ts),
-  [useBoardKeyboard.ts](../../plugins/pi-roam-canvas/view/useBoardKeyboard.ts),
-  [CardLayer.tsx](../../plugins/pi-roam-canvas/view/CardLayer.tsx)), shipping
+  (`plugins/pi-roam-canvas/view/useViewport.ts`,
+  `plugins/pi-roam-canvas/view/useGestures.ts`,
+  `plugins/pi-roam-canvas/view/useBoardKeyboard.ts`,
+  `plugins/pi-roam-canvas/view/CardLayer.tsx`), shipping
   the vertical slice needed by Pi and the 5-item web spike:
   - Plain prefixed `src/stage.css`, `scripts/copy-assets.mjs`,
     `"sideEffects": ["**/*.css"]`, and `"."`, `"./items"`, `"./styles.css"`
@@ -1121,13 +1121,13 @@ Key behavioral rules shared across Pi and web:
     single- and 8-handle resize, `edges` and `screenOverlay` slots, and
     `createCoreItemSpecs` (including segment-distance `hitTest` for `ink` and
     `arrow`).
-- Refactor [plugins/pi-roam-canvas/view/Board.tsx](../../plugins/pi-roam-canvas/view/Board.tsx)
+- Refactor `plugins/pi-roam-canvas/view/Board.tsx`
   to mount `<CanvasStage>` with Pi's Elanor `Toolbar`, `ZoomBar`, `CardEditor`,
-  `CardReader`, and plugin-owned [board.module.css](../../plugins/pi-roam-canvas/view/board.module.css).
-- Update [scripts/setup-pi-roam-canvas.mjs](../../scripts/setup-pi-roam-canvas.mjs),
-  [scripts/__tests__/setup-pi-roam-canvas.test.mjs](../../scripts/__tests__/setup-pi-roam-canvas.test.mjs),
-  [plugins/pi-roam-canvas/test/stage.ts](../../plugins/pi-roam-canvas/test/stage.ts),
-  and [scripts/__tests__/pi-roam-canvas.test.mjs](../../scripts/__tests__/pi-roam-canvas.test.mjs)
+  `CardReader`, and plugin-owned `plugins/pi-roam-canvas/view/board.module.css`.
+- Update `scripts/setup-pi-roam-canvas.mjs`,
+  `scripts/__tests__/setup-pi-roam-canvas.test.mjs`,
+  `plugins/pi-roam-canvas/test/stage.ts`,
+  and `scripts/__tests__/pi-roam-canvas.test.mjs`
   for offline two-tarball staging (`--legacy-peer-deps`, no `react` in staged
   `node_modules`, `view/` importing `canvas-stage` only).
 - **Web spike before freezing the API:** Mount `<CanvasStage>` in a lightweight
@@ -1150,7 +1150,7 @@ Key behavioral rules shared across Pi and web:
 - **Exit criteria:** `check-editor-boundaries` negative and positive `FS`
   fixtures pass. Stage unit tests verify an off-screen roving `tabStop` stays
   mounted and focusable. Pi unit tests, page tests, Chromium desktop + touch
-  tests (including [server.browser.test.ts](../../plugins/pi-roam-canvas/test/server.browser.test.ts)
+  tests (including `plugins/pi-roam-canvas/test/server.browser.test.ts`
   asserting computed styles from bundled `stage.css`), offline archive install
   into a disposable Pi profile with zero `react` in `node_modules`, and the
   5-item web spike all pass. Remove `@experimental` only after the spike passes.
@@ -1167,19 +1167,19 @@ Key behavioral rules shared across Pi and web:
 - Verify `StageHandle`, `useStageCamera()`, `StageSlotContext.absoluteRects`,
   and `useStageItems()` cover every current `@xyflow/react` hook and provider
   caller in web:
-  [CreativeCanvas.tsx](../../web/src/components/creative_canvas/CreativeCanvas.tsx),
-  [CreativeCanvasPage.tsx](../../web/src/components/creative_canvas/CreativeCanvasPage.tsx)
+  `web/src/components/creative_canvas/CreativeCanvas.tsx`,
+  `web/src/components/creative_canvas/CreativeCanvasPage.tsx`
   (`ReactFlowProvider`),
-  [CanvasEdges.tsx](../../web/src/components/creative_canvas/CanvasEdges.tsx)
+  `web/src/components/creative_canvas/CanvasEdges.tsx`
   (`useInternalNode`),
-  [AgentPresenceLayer.tsx](../../web/src/components/creative_canvas/AgentPresenceLayer.tsx),
-  [CanvasAgentOverlay.tsx](../../web/src/components/creative_canvas/CanvasAgentOverlay.tsx),
-  [CanvasInkLayer.tsx](../../web/src/components/creative_canvas/CanvasInkLayer.tsx),
-  [CanvasTagLayer.tsx](../../web/src/components/creative_canvas/CanvasTagLayer.tsx),
-  [CanvasSelectionUi.tsx](../../web/src/components/creative_canvas/CanvasSelectionUi.tsx),
-  [CanvasToolbar.tsx](../../web/src/components/creative_canvas/CanvasToolbar.tsx),
-  and [useShowTakes.ts](../../web/src/components/creative_canvas/useShowTakes.ts)
-  ([canvasCapture.ts](../../web/src/components/creative_canvas/canvasCapture.ts)
+  `web/src/components/creative_canvas/AgentPresenceLayer.tsx`,
+  `web/src/components/creative_canvas/CanvasAgentOverlay.tsx`,
+  `web/src/components/creative_canvas/CanvasInkLayer.tsx`,
+  `web/src/components/creative_canvas/CanvasTagLayer.tsx`,
+  `web/src/components/creative_canvas/CanvasSelectionUi.tsx`,
+  `web/src/components/creative_canvas/CanvasToolbar.tsx`,
+  and `web/src/components/creative_canvas/useShowTakes.ts`
+  (`web/src/components/creative_canvas/canvasCapture.ts`
   already reads store state directly without React Flow).
 - **Exit criteria:** Stage browser tests verify nested frames, parent-local
   coordinates, marquee selection, 120Hz stroke preview, multi-handle resize,
@@ -1200,9 +1200,9 @@ Key behavioral rules shared across Pi and web:
      `ItemSpec` map for full parity. Phases 1–2 and the 5-item web spike are
      complete.
   2. Move `StoryboardStripNode`'s `syncStoryboardShots` effect out of
-     [StoryboardStripNode.tsx](../../web/src/components/creative_canvas/StoryboardStripNode.tsx)
+     `web/src/components/creative_canvas/StoryboardStripNode.tsx`
      into `CanvasLinkedStoryboards` in
-     [CreativeCanvas.tsx](../../web/src/components/creative_canvas/CreativeCanvas.tsx)
+     `web/src/components/creative_canvas/CreativeCanvas.tsx`
      so strip sync stays mounted outside the item layer.
   3. Write a **Playwright browser parity suite** against the current React Flow
      canvas before changing the renderer, covering nine end-to-end flows:
@@ -1251,12 +1251,12 @@ Key behavioral rules shared across Pi and web:
     and removing selected edges), and map `--nt-canvas-*` tokens from the MUI
     theme.
   - Update `activeWidgetOwnsFocus` in
-    [KeyPressedStore.ts](../../web/src/stores/KeyPressedStore.ts) and
+    `web/src/stores/KeyPressedStore.ts` and
     `matchesInteractiveControl` in
-    [CreativeCanvas.tsx](../../web/src/components/creative_canvas/CreativeCanvas.tsx)
+    `web/src/components/creative_canvas/CreativeCanvas.tsx`
     to exempt `[data-stage-item-id]` elements (replacing the `react-flow__node`
     check once React Flow is removed), and update `handleOpenComposerShortcut`
-    in [CreativeCanvas.tsx](../../web/src/components/creative_canvas/CreativeCanvas.tsx)
+    in `web/src/components/creative_canvas/CreativeCanvas.tsx`
     to select the focused `[data-stage-item-id]` item before calling
     `openComposer()` (keeping `activate` disabled in `useStageKeyboard` so
     `Enter` has one owner).
@@ -1299,15 +1299,15 @@ Key behavioral rules shared across Pi and web:
   fail offline resolution, or drop stage styles if CSS Modules were used in a
   dependency. Mitigation: enforce layer `FS` (`react`-only peer and external
   allowlist), pass `--legacy-peer-deps` with both root tarballs in
-  [scripts/setup-pi-roam-canvas.mjs](../../scripts/setup-pi-roam-canvas.mjs),
+  `scripts/setup-pi-roam-canvas.mjs`,
   assert zero `react` and zero nested `node_modules` in
-  [scripts/__tests__/setup-pi-roam-canvas.test.mjs](../../scripts/__tests__/setup-pi-roam-canvas.test.mjs),
+  `scripts/__tests__/setup-pi-roam-canvas.test.mjs`,
   ship plain prefixed `stage.css` with `"sideEffects": ["**/*.css"]`, and assert
   computed stage styles in Chromium via
-  [server.browser.test.ts](../../plugins/pi-roam-canvas/test/server.browser.test.ts).
+  `plugins/pi-roam-canvas/test/server.browser.test.ts`.
 - **R3. Coordinate and layer drift between screen view and agent capture.**
-  [canvasCapture.ts](../../web/src/components/creative_canvas/canvasCapture.ts)
-  and [CanvasTagLayer.tsx](../../web/src/components/creative_canvas/CanvasTagLayer.tsx)
+  `web/src/components/creative_canvas/canvasCapture.ts`
+  and `web/src/components/creative_canvas/CanvasTagLayer.tsx`
   must match rendered pixel coordinates and edge layering exactly. Mitigation:
   share `canvas-core/camera`, indexed `absoluteRects`, and `sortPaintOrder`
   between `<CanvasStage>` and `canvasCapture.ts`, render arrows in the raised
@@ -1322,7 +1322,7 @@ Key behavioral rules shared across Pi and web:
   outside `.nt-stage-root` lose `--nt-canvas-*` tokens defined only on the stage
   wrapper. Mitigation: map `--nt-canvas-*` on both the stage wrapper and
   portaled dialog classes (such as Pi's `.composer` in
-  [board.module.css](../../plugins/pi-roam-canvas/view/board.module.css)) and
+  `plugins/pi-roam-canvas/view/board.module.css`) and
   keep Chromium assertions for portaled swatches and borders in both hosts.
 - **R6. Premature schema unification.** Merging `.canvas.json` and Pi's `Card`
   schema during stage extraction would block both apps. Mitigation: under D9,

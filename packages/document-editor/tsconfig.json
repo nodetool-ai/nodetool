@@ -32,6 +32,12 @@
     },
     {
       "path": "../document-client"
+    },
+    {
+      "path": "../document-cores-wasm"
+    },
+    {
+      "path": "../editor-host-memory"
     }
   ]
 }

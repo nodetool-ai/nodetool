@@ -16,7 +16,7 @@ this change. Review the file list before staging.
 
 The primary goal is independent editor components. The first Pi Roam integration
 is a native Canvas plugin. The earlier Timeline iframe experiment stays separate.
-Use the [design](../editor-packages-design.md) and
+Use the design (`docs/editor-packages-design.md`) and
 [implementation plan](editor-packages-implementation.md) for the dependency
 order, especially A27–A30 and P1–P5.
 
@@ -25,7 +25,7 @@ order, especially A27–A30 and P1–P5.
 | React components | JS Script, Script, Storyboard, Markdown, 3D Model, Audio, Sketch and Timeline live under `packages/{jsscript,script,storyboard,document,model3d,audio,sketch,timeline}-editor`. Each mounted from local tarballs in Chromium. No editor requires a sibling editor or the web app. The packages are private. Registry publication remains untested. |
 | Shared code | `document-client` owns browser contracts and synchronization. `ui` owns primitives. `editor-kit` owns shared React behavior. `editor-host-memory` and `editor-host-server` work without React. `timeline-core` lets Script and Storyboard use timeline data without loading the renderer. |
 | Web | `web/src/editor_host/` supplies navigation, generation, linked panels and other app services. Workflow UI remains in web. A30 keeps compatibility exports for one release. Timeline's full web layout still uses workspace-only imports, even though its standalone editor and viewer mount independently. |
-| Canvas | [Canvas core](../../packages/canvas-core/README.md) shares geometry and commands without runtime dependencies. The [Pi plugin](../../plugins/pi-roam-canvas/README.md) owns its SDK bindings, board model, permissions, storage, media, history and tools. Pi boards do not round-trip NodeTool Creative Canvas metadata. No changes were made to the sibling plugin repositories or the user's Pi installation. |
+| Canvas | Canvas core (`packages/canvas-core/README.md`) shares geometry and commands without runtime dependencies. The Pi plugin (`plugins/pi-roam-canvas/README.md`) owns its SDK bindings, board model, permissions, storage, media, history and tools. Pi boards do not round-trip NodeTool Creative Canvas metadata. No changes were made to the sibling plugin repositories or the user's Pi installation. |
 
 Local outputs are `dist/editor-dependencies.html` and
 `dist/nodetool-canvas-0.1.0.tar.gz`. The report's `#overview/paths` view lists
@@ -50,7 +50,7 @@ Audio has a separate consistency rule. Pass the original asset's
 `sourceUpdatedAt` with `sourceUri` or let the editor fetch the pair.
 `MediaPort.replace` requires `expectedUpdatedAt`. Advance the version only after
 a successful save. Preserve edits on a conflict. Document this in the
-[Audio guide](../../packages/audio-editor/README.md).
+Audio guide (`packages/audio-editor/README.md`).
 
 **D3. Keep app integration separate from the public editor API.**
 An empty legacy import baseline does not prove that web can use only published
@@ -75,7 +75,7 @@ No running Neon process was visible at handover. Do not infer approval from
 earlier reviews.
 
 **F1. Canvas has an unfinished test-first change.** The new checks in
-[scripts/__tests__/pi-roam-canvas.test.mjs](../../scripts/__tests__/pi-roam-canvas.test.mjs)
+`scripts/__tests__/pi-roam-canvas.test.mjs`
 expect `contract.ts` to import `board/limits.ts` and forbid imports from that
 limits file. The file and rule change are missing. Expect this test to fail.
 Share coordinate and extent limits with the schema. Clamp group movement
@@ -148,7 +148,7 @@ The temporary guest and command wrappers are gone. Use equivalent Linux CI
 when necessary. Keep the existing expectations and adapter coverage.
 
 **A3. Rebuild delivery artifacts.** Follow the
-[Canvas workflow](../../.github/workflows/editor-packed.yml) with the SDK's
+Canvas workflow (`.github/workflows/editor-packed.yml`) with the SDK's
 Node version and a disposable Pi profile. Earlier checks exercised offline
 installation, restart, touch and keyboard use. Repeat on the freshly extracted
 archive. Recheck the marketing Timeline embed and production Electron renderer

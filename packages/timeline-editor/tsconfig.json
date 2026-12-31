@@ -42,6 +42,9 @@
     },
     {
       "path": "../model3d"
+    },
+    {
+      "path": "../editor-host-memory"
     }
   ]
 }

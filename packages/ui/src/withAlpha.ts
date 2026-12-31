@@ -45,12 +45,101 @@ function parseHexChannels(trimmed: string): [number, number, number] | null {
   ];
 }
 
+const ALPHA_VALUE = /^(?:\d+(?:\.\d+)?|\.\d+)%?$/;
+const RGB_CHANNEL = /^\d+(?:\.\d+)?%?$/;
+const HSL_HUE = /^-?\d+(?:\.\d+)?(?:deg|rad|grad|turn)?$/i;
+const HSL_PCT = /^\d+(?:\.\d+)?%$/;
+
+function isAsciiWhitespace(ch: string): boolean {
+  return ch === " " || ch === "\t" || ch === "\n" || ch === "\r" || ch === "\f" || ch === "\v";
+}
+
+function parseFunctionalColorArgs(
+  trimmed: string,
+  fn: "rgb" | "hsl"
+): { channels: [string, string, string]; alpha?: string } | null {
+  if (!trimmed.endsWith(")")) {
+    return null;
+  }
+  const lower = trimmed.toLowerCase();
+  let start: number;
+  if (lower.startsWith(`${fn}(`)) {
+    start = fn.length + 1;
+  } else if (lower.startsWith(`${fn}a(`)) {
+    start = fn.length + 2;
+  } else {
+    return null;
+  }
+  const inner = trimmed.slice(start, -1).trim();
+  if (!inner) {
+    return null;
+  }
+  let pos = 0;
+  const skipWs = (): number => {
+    const from = pos;
+    while (pos < inner.length && isAsciiWhitespace(inner[pos])) {
+      pos++;
+    }
+    return pos - from;
+  };
+  const readToken = (): string => {
+    const from = pos;
+    while (pos < inner.length && !isAsciiWhitespace(inner[pos]) && inner[pos] !== "," && inner[pos] !== "/") {
+      pos++;
+    }
+    return inner.slice(from, pos);
+  };
+  const readChannelSep = (): boolean => {
+    const wsBefore = skipWs();
+    if (pos < inner.length && inner[pos] === ",") {
+      pos++;
+      skipWs();
+      return true;
+    }
+    return wsBefore > 0;
+  };
+
+  const c1 = readToken();
+  if (!c1 || !readChannelSep()) {
+    return null;
+  }
+  const c2 = readToken();
+  if (!c2 || !readChannelSep()) {
+    return null;
+  }
+  const c3 = readToken();
+  if (!c3) {
+    return null;
+  }
+  skipWs();
+  if (pos === inner.length) {
+    return { channels: [c1, c2, c3] };
+  }
+  if (inner[pos] !== "," && inner[pos] !== "/") {
+    return null;
+  }
+  pos++;
+  skipWs();
+  const alpha = readToken();
+  skipWs();
+  if (!alpha || pos !== inner.length) {
+    return null;
+  }
+  return { channels: [c1, c2, c3], alpha };
+}
+
 function parseRgbChannels(trimmed: string): [number, number, number] | null {
-  const match =
-    /^rgba?\(\s*([0-9]+(?:\.[0-9]+)?%?)\s*[\s,]\s*([0-9]+(?:\.[0-9]+)?%?)\s*[\s,]\s*([0-9]+(?:\.[0-9]+)?%?)(?:\s*[,/]\s*[0-9]*\.?[0-9]+%?)?\s*\)$/i.exec(
-      trimmed
-    );
-  if (!match) {
+  const parsed = parseFunctionalColorArgs(trimmed, "rgb");
+  if (!parsed) {
+    return null;
+  }
+  const [c1, c2, c3] = parsed.channels;
+  if (
+    !RGB_CHANNEL.test(c1) ||
+    !RGB_CHANNEL.test(c2) ||
+    !RGB_CHANNEL.test(c3) ||
+    (parsed.alpha !== undefined && !ALPHA_VALUE.test(parsed.alpha))
+  ) {
     return null;
   }
   const toByte = (raw: string): number => {
@@ -58,18 +147,24 @@ function parseRgbChannels(trimmed: string): [number, number, number] | null {
     const scaled = raw.endsWith("%") ? (n / 100) * 255 : n;
     return Math.round(Math.min(255, Math.max(0, scaled)));
   };
-  return [toByte(match[1]), toByte(match[2]), toByte(match[3])];
+  return [toByte(c1), toByte(c2), toByte(c3)];
 }
 
 function parseHslChannels(trimmed: string): [string, string, string] | null {
-  const match =
-    /^hsla?\(\s*(-?[0-9]+(?:\.[0-9]+)?(?:deg|rad|grad|turn)?)\s*[\s,]\s*([0-9]+(?:\.[0-9]+)?%)\s*[\s,]\s*([0-9]+(?:\.[0-9]+)?%)(?:\s*[,/]\s*[0-9]*\.?[0-9]+%?)?\s*\)$/i.exec(
-      trimmed
-    );
-  if (!match) {
+  const parsed = parseFunctionalColorArgs(trimmed, "hsl");
+  if (!parsed) {
     return null;
   }
-  return [match[1], match[2], match[3]];
+  const [c1, c2, c3] = parsed.channels;
+  if (
+    !HSL_HUE.test(c1) ||
+    !HSL_PCT.test(c2) ||
+    !HSL_PCT.test(c3) ||
+    (parsed.alpha !== undefined && !ALPHA_VALUE.test(parsed.alpha))
+  ) {
+    return null;
+  }
+  return [c1, c2, c3];
 }
 
 export function withAlpha(color: string, opacity: number): string {

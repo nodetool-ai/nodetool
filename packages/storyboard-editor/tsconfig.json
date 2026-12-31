@@ -43,6 +43,9 @@
     },
     {
       "path": "../timeline-core"
+    },
+    {
+      "path": "../editor-host-memory"
     }
   ]
 }

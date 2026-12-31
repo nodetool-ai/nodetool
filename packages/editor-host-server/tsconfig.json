@@ -14,6 +14,9 @@
     },
     {
       "path": "../document-client"
+    },
+    {
+      "path": "../editor-kit"
     }
   ]
 }

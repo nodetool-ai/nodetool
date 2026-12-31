@@ -144,18 +144,107 @@ function parseHex(color: string): RgbTuple | null {
   ];
 }
 
-function parseRgbFunction(color: string): RgbTuple | null {
-  const match =
-    /^rgba?\(\s*([0-9]+(?:\.[0-9]+)?%?)\s*[\s,]\s*([0-9]+(?:\.[0-9]+)?%?)\s*[\s,]\s*([0-9]+(?:\.[0-9]+)?%?)(?:\s*[,/]\s*([0-9]*\.?[0-9]+%?))?\s*\)$/i.exec(
-      color
-    );
-  if (!match) {
+const ALPHA_VALUE = /^(?:\d+(?:\.\d+)?|\.\d+)%?$/;
+const RGB_CHANNEL = /^\d+(?:\.\d+)?%?$/;
+const HSL_HUE = /^-?\d+(?:\.\d+)?(?:deg)?$/i;
+const HSL_PCT = /^\d+(?:\.\d+)?%$/;
+
+function isAsciiWhitespace(ch: string): boolean {
+  return ch === " " || ch === "\t" || ch === "\n" || ch === "\r" || ch === "\f" || ch === "\v";
+}
+
+function parseFunctionalColorArgs(
+  color: string,
+  fn: "rgb" | "hsl"
+): { channels: [string, string, string]; alpha?: string } | null {
+  if (!color.endsWith(")")) {
     return null;
   }
-  if (match[4] !== undefined) {
-    const rawAlpha = match[4].endsWith("%")
-      ? parseFloat(match[4]) / 100
-      : parseFloat(match[4]);
+  const lower = color.toLowerCase();
+  let start: number;
+  if (lower.startsWith(`${fn}(`)) {
+    start = fn.length + 1;
+  } else if (lower.startsWith(`${fn}a(`)) {
+    start = fn.length + 2;
+  } else {
+    return null;
+  }
+  const inner = color.slice(start, -1).trim();
+  if (!inner) {
+    return null;
+  }
+  let pos = 0;
+  const skipWs = (): number => {
+    const from = pos;
+    while (pos < inner.length && isAsciiWhitespace(inner[pos])) {
+      pos++;
+    }
+    return pos - from;
+  };
+  const readToken = (): string => {
+    const from = pos;
+    while (pos < inner.length && !isAsciiWhitespace(inner[pos]) && inner[pos] !== "," && inner[pos] !== "/") {
+      pos++;
+    }
+    return inner.slice(from, pos);
+  };
+  const readChannelSep = (): boolean => {
+    const wsBefore = skipWs();
+    if (pos < inner.length && inner[pos] === ",") {
+      pos++;
+      skipWs();
+      return true;
+    }
+    return wsBefore > 0;
+  };
+
+  const c1 = readToken();
+  if (!c1 || !readChannelSep()) {
+    return null;
+  }
+  const c2 = readToken();
+  if (!c2 || !readChannelSep()) {
+    return null;
+  }
+  const c3 = readToken();
+  if (!c3) {
+    return null;
+  }
+  skipWs();
+  if (pos === inner.length) {
+    return { channels: [c1, c2, c3] };
+  }
+  if (inner[pos] !== "," && inner[pos] !== "/") {
+    return null;
+  }
+  pos++;
+  skipWs();
+  const alpha = readToken();
+  skipWs();
+  if (!alpha || pos !== inner.length) {
+    return null;
+  }
+  return { channels: [c1, c2, c3], alpha };
+}
+
+function parseRgbFunction(color: string): RgbTuple | null {
+  const parsed = parseFunctionalColorArgs(color, "rgb");
+  if (!parsed) {
+    return null;
+  }
+  const [c1, c2, c3] = parsed.channels;
+  if (
+    !RGB_CHANNEL.test(c1) ||
+    !RGB_CHANNEL.test(c2) ||
+    !RGB_CHANNEL.test(c3) ||
+    (parsed.alpha !== undefined && !ALPHA_VALUE.test(parsed.alpha))
+  ) {
+    return null;
+  }
+  if (parsed.alpha !== undefined) {
+    const rawAlpha = parsed.alpha.endsWith("%")
+      ? parseFloat(parsed.alpha) / 100
+      : parseFloat(parsed.alpha);
     if (rawAlpha <= 0) {
       return null;
     }
@@ -164,7 +253,7 @@ function parseRgbFunction(color: string): RgbTuple | null {
     const n = parseFloat(raw);
     return raw.endsWith("%") ? Math.round((n / 100) * 255) : Math.round(n);
   };
-  return [parseChannel(match[1]), parseChannel(match[2]), parseChannel(match[3])];
+  return [parseChannel(c1), parseChannel(c2), parseChannel(c3)];
 }
 
 function hslToRgb(hDeg: number, satPct: number, lightPct: number): RgbTuple {
@@ -194,22 +283,28 @@ function hslToRgb(hDeg: number, satPct: number, lightPct: number): RgbTuple {
 }
 
 function parseHslFunction(color: string): RgbTuple | null {
-  const match =
-    /^hsla?\(\s*(-?[0-9]+(?:\.[0-9]+)?)(?:deg)?\s*[\s,]\s*([0-9]+(?:\.[0-9]+)?)%\s*[\s,]\s*([0-9]+(?:\.[0-9]+)?)%(?:\s*[,/]\s*([0-9]*\.?[0-9]+%?))?\s*\)$/i.exec(
-      color
-    );
-  if (!match) {
+  const parsed = parseFunctionalColorArgs(color, "hsl");
+  if (!parsed) {
     return null;
   }
-  if (match[4] !== undefined) {
-    const rawAlpha = match[4].endsWith("%")
-      ? parseFloat(match[4]) / 100
-      : parseFloat(match[4]);
+  const [c1, c2, c3] = parsed.channels;
+  if (
+    !HSL_HUE.test(c1) ||
+    !HSL_PCT.test(c2) ||
+    !HSL_PCT.test(c3) ||
+    (parsed.alpha !== undefined && !ALPHA_VALUE.test(parsed.alpha))
+  ) {
+    return null;
+  }
+  if (parsed.alpha !== undefined) {
+    const rawAlpha = parsed.alpha.endsWith("%")
+      ? parseFloat(parsed.alpha) / 100
+      : parseFloat(parsed.alpha);
     if (rawAlpha <= 0) {
       return null;
     }
   }
-  return hslToRgb(parseFloat(match[1]), parseFloat(match[2]), parseFloat(match[3]));
+  return hslToRgb(parseFloat(c1), parseFloat(c2), parseFloat(c3));
 }
 
 function parseViaBrowserCanvas(color: string): RgbTuple | null {

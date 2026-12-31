@@ -27,10 +27,16 @@ interface ExternalizationResult {
 }
 
 function sanitizeLayerFileName(name: string, index: number): string {
-  const base = name
-    .trim()
-    .replace(/[^a-z0-9-_]+/gi, "-")
-    .replace(/^-+|-+$/g, "");
+  const collapsed = name.trim().replace(/[^a-z0-9-_]+/gi, "-");
+  let start = 0;
+  let end = collapsed.length;
+  while (start < end && collapsed[start] === "-") {
+    start++;
+  }
+  while (end > start && collapsed[end - 1] === "-") {
+    end--;
+  }
+  const base = collapsed.slice(start, end);
   return `${base || "layer"}-${index + 1}.png`;
 }
 

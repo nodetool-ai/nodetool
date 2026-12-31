@@ -68,7 +68,9 @@ export function formatDb(db: number | undefined): string {
  * Null when the text is not a level. Clamped to the document's range.
  */
 export function parseDb(text: string): number | null {
-  const t = text.trim().toLowerCase().replace(/\s*db$/, "").replace("−", "-");
+  const lower = text.trim().toLowerCase();
+  const withoutUnit = lower.endsWith("db") ? lower.slice(0, -2).trimEnd() : lower;
+  const t = withoutUnit.replace("−", "-");
   if (t === "-inf" || t === "inf" || t === "-∞" || t === "∞") return FADER_MIN_DB;
   if (t === "") return null;
   const value = Number(t);

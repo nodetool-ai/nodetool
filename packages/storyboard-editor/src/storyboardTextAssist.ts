@@ -88,12 +88,33 @@ function between(raw: string, tag: string): string | undefined {
   return raw.slice(from, close < 0 ? undefined : close);
 }
 
+function stripThinkBlocks(raw: string): string {
+  const lower = raw.toLowerCase();
+  let result = "";
+  let cursor = 0;
+  while (cursor < raw.length) {
+    const open = lower.indexOf("<think>", cursor);
+    if (open < 0) {
+      result += raw.slice(cursor);
+      break;
+    }
+    const close = lower.indexOf("</think>", open + 7);
+    if (close < 0) {
+      result += raw.slice(cursor);
+      break;
+    }
+    result += raw.slice(cursor, open);
+    cursor = close + 8;
+  }
+  return result;
+}
+
 /**
  * Read a reply, also while it streams: a partial `<text>` is returned as far
  * as it got. A reply that ignored the format is shown as a note.
  */
 export function parseAssistReply(raw: string, selection: Pick<AssistSelection, "mode">): AssistReply {
-  const cleaned = raw.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+  const cleaned = stripThinkBlocks(raw).trim();
   const mode = /<mode>\s*(replace|note)/i.exec(cleaned)?.[1]?.toLowerCase();
   const text = between(cleaned, "text");
   const why = between(cleaned, "why");

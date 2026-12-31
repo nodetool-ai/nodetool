@@ -1115,7 +1115,7 @@ function webAliasSource(pkg, spec) {
   const subpath = "." + spec.slice(name.length);
   const key = matchingExport(exports ?? {}, subpath);
   const pattern = key && webAliasPattern(key, exports[key]);
-  return pattern && slash(join(pkg.dir, pattern.replace("*", () => subpath.slice(key.length - 1))));
+  return pattern && slash(join(pkg.dir, pattern.replaceAll("*", () => subpath.slice(key.length - 1))));
 }
 
 function expectedLayer(dir) {

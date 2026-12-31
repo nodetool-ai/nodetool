@@ -199,6 +199,39 @@
     },
     {
       "path": "../native-services"
+    },
+    {
+      "path": "../document-client"
+    },
+    {
+      "path": "../editor-host-server"
+    },
+    {
+      "path": "../editor-host-memory"
+    },
+    {
+      "path": "../jsscript-editor"
+    },
+    {
+      "path": "../script-editor"
+    },
+    {
+      "path": "../storyboard-editor"
+    },
+    {
+      "path": "../document-editor"
+    },
+    {
+      "path": "../timeline-editor"
+    },
+    {
+      "path": "../model3d-editor"
+    },
+    {
+      "path": "../audio-editor"
+    },
+    {
+      "path": "../sketch-editor"
     }
   ]
 }

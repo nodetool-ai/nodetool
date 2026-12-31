@@ -36,6 +36,9 @@
     },
     {
       "path": "../gpu"
+    },
+    {
+      "path": "../editor-host-memory"
     }
   ]
 }

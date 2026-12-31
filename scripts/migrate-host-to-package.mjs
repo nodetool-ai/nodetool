@@ -355,7 +355,7 @@ function resolveWildcardAliasTarget(root, pkg, specifier) {
   if (!pattern) { return undefined; }
   const [keyPrefix, keySuffix] = key.split("*");
   const starMatch = subpath.slice(keyPrefix.length, subpath.length - keySuffix.length);
-  const relFile = pattern.replace("*", starMatch);
+  const relFile = pattern.replaceAll("*", () => starMatch);
   const absFile = resolve(root, pkg.dir, relFile);
   if (existsSync(absFile)) { return absFile; }
   return undefined;
