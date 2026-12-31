@@ -137,8 +137,10 @@ export const helperB = () => valueA;
     );
     expect(report.webOnlyBlockers.some((b) => b.specifier.includes("trpc"))).toBe(true);
     expect(report.webOnlyBlockers.some((b) => b.specifier.includes("AuthContext"))).toBe(true);
-    expect(report.illegalLayerEdges).toHaveLength(1);
-    expect(report.illegalLayerEdges[0].toPackage).toBe("@nodetool-ai/sketch-editor");
+    expect(report.illegalLayerEdges).toHaveLength(2);
+    expect(report.illegalLayerEdges.map((e) => e.toPackage)).toEqual(
+      expect.arrayContaining(["@nodetool-ai/sketch-editor", "@mui/material"])
+    );
     expect(report.styleIssues).toHaveLength(1);
     expect(existsSync(join(root, "web/src/editor_host/timeline/components/pianoRoll/Colliding.ts"))).toBe(true);
   });

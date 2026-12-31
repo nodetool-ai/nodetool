@@ -38,7 +38,7 @@ const SUBSCRIBER_FILES = new Set([
 
 const SAVE_REGISTRY_FILES = new Set([
   "web/src/editor_host/script/useScriptServerSync.ts",
-  "web/src/editor_host/storyboard/storyboardSaveRegistry.ts"
+  "packages/storyboard-editor/src/storyboardSaveRegistry.ts"
 ]);
 
 const SOURCE_EXTENSIONS = new Set([".ts", ".tsx"]);

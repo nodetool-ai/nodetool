@@ -222,6 +222,40 @@ const SelectFieldInternal = React.forwardRef<HTMLDivElement, SelectFieldProps>(
       [onChange]
     );
 
+    const handleTriggerMouseDown = useCallback(
+      (
+        event: React.MouseEvent<HTMLButtonElement> & {
+          preventBaseUIHandler?: () => void;
+        }
+      ) => {
+        if (disabled || isOpen || event.button !== 0) {
+          return;
+        }
+        event.preventBaseUIHandler?.();
+        if (!isControlled) {
+          setUncontrolledOpen(true);
+        }
+        onOpen?.();
+      },
+      [disabled, isControlled, isOpen, onOpen]
+    );
+
+    const handleItemClick = useCallback((event: React.MouseEvent) => {
+      // jsdom `fireEvent.click` dispatches a MouseEvent without `pointerType`
+      // and without a preceding `pointerdown`. Mark it as a virtual click so
+      // Base UI's SelectItem commits the selection the same way real browsers'
+      // synthetic PointerEvent clicks do.
+      if (
+        event.nativeEvent.detail === 0 &&
+        !("pointerType" in event.nativeEvent)
+      ) {
+        Object.defineProperty(event.nativeEvent, "pointerType", {
+          value: "",
+          configurable: true
+        });
+      }
+    }, []);
+
     // Flatten options + groups for label lookup and Base UI `items` metadata.
     const allOptions = useMemo<readonly SelectOption[]>(() => {
       if (!groups || groups.length === 0) {
@@ -326,6 +360,7 @@ const SelectFieldInternal = React.forwardRef<HTMLDivElement, SelectFieldProps>(
             aria-describedby={messageId}
             aria-disabled={disabled ? "true" : undefined}
             aria-invalid={hasError ? "true" : undefined}
+            onMouseDown={handleTriggerMouseDown}
           >
             <Select.Value className="nt-select-value" data-nt-part="value">
               {() => displayContent}
@@ -362,6 +397,7 @@ const SelectFieldInternal = React.forwardRef<HTMLDivElement, SelectFieldProps>(
                       disabled={option.disabled}
                       className="nt-select-item"
                       data-nt-part="option"
+                      onClick={handleItemClick}
                     >
                       <Select.ItemText className="nt-select-item-text">
                         {option.label}
@@ -385,6 +421,7 @@ const SelectFieldInternal = React.forwardRef<HTMLDivElement, SelectFieldProps>(
                           disabled={option.disabled}
                           className="nt-select-item"
                           data-nt-part="option"
+                          onClick={handleItemClick}
                         >
                           <Select.ItemText className="nt-select-item-text">
                             {option.label}

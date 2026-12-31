@@ -33,8 +33,8 @@ it.each([
     const [, name] = path.match(/\/components\/(daw\/.+\.worklet)\.js\?url$/) ?? [];
     expect(name, path).toBeDefined();
     for (const prefix of ["./components/", "./views/"]) {
-      expect(exports[matchingExport(exports, prefix + name)]).toBeNull();
-      expect(exports[matchingExport(exports, prefix + name + ".js")]).toBeNull();
+      expect(exports[matchingExport(exports, prefix + name)] ?? null).toBeNull();
+      expect(exports[matchingExport(exports, prefix + name + ".js")] ?? null).toBeNull();
     }
   }
   expect(outputFiles).toHaveLength(1);

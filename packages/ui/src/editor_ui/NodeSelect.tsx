@@ -334,6 +334,27 @@ export function NodeSelect({
     [multiple, name, onChange]
   );
 
+  const handleTriggerMouseDown = useCallback(
+    (
+      event: React.MouseEvent<HTMLButtonElement> & {
+        preventBaseUIHandler?: () => void;
+      }
+    ) => {
+      (onMouseDown as React.MouseEventHandler<HTMLButtonElement> | undefined)?.(
+        event
+      );
+      if (event.defaultPrevented || disabled || isOpen || event.button !== 0) {
+        return;
+      }
+      event.preventBaseUIHandler?.();
+      if (!isControlled) {
+        setUncontrolledOpen(true);
+      }
+      onOpen?.(event);
+    },
+    [disabled, isControlled, isOpen, onMouseDown, onOpen]
+  );
+
   const resolveDisplayContent = useCallback(
     (currentValue: unknown): ReactNode => {
       if (renderValue) {
@@ -492,7 +513,7 @@ export function NodeSelect({
           onBlur={onBlur as React.FocusEventHandler<HTMLButtonElement> | undefined}
           onKeyDown={onKeyDown as React.KeyboardEventHandler<HTMLButtonElement> | undefined}
           onClick={onClick as React.MouseEventHandler<HTMLButtonElement> | undefined}
-          onMouseDown={onMouseDown as React.MouseEventHandler<HTMLButtonElement> | undefined}
+          onMouseDown={handleTriggerMouseDown}
           {...triggerExtraProps}
         >
           <Select.Value className="nt-select-value" data-nt-part="value">
@@ -585,6 +606,22 @@ function NodeMenuItemBase({
     }
   }
 
+  const handleItemClick = useCallback(
+    (event: React.MouseEvent<HTMLDivElement>) => {
+      if (
+        event.nativeEvent.detail === 0 &&
+        !("pointerType" in event.nativeEvent)
+      ) {
+        Object.defineProperty(event.nativeEvent, "pointerType", {
+          value: "",
+          configurable: true
+        });
+      }
+      (onClick as React.MouseEventHandler<HTMLDivElement> | undefined)?.(event);
+    },
+    [onClick]
+  );
+
   return (
     <Select.Item
       ref={ref}
@@ -594,7 +631,7 @@ function NodeMenuItemBase({
       className={itemClassName}
       style={style}
       data-nt-part="option"
-      onClick={onClick as React.MouseEventHandler<HTMLDivElement> | undefined}
+      onClick={handleItemClick}
       {...safeDomProps}
     >
       <Select.ItemText className="nt-select-item-text">

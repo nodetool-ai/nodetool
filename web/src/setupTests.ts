@@ -48,6 +48,46 @@ if (typeof (globalThis as { ResizeObserver?: unknown }).ResizeObserver === "unde
   installGlobal("ResizeObserver", StubResizeObserver);
 }
 
+// jsdom does not implement PointerEvent; Base UI primitives (useButton,
+// Select, Tooltip, etc.) construct `ownerWindow(el).PointerEvent` for
+// keyboard/synthetic activations. Polyfill it from MouseEvent.
+if (
+  typeof (globalThis as { PointerEvent?: unknown }).PointerEvent === "undefined" &&
+  typeof MouseEvent !== "undefined"
+) {
+  class PolyfillPointerEvent extends MouseEvent {
+    readonly pointerId: number;
+    readonly width: number;
+    readonly height: number;
+    readonly pressure: number;
+    readonly tangentialPressure: number;
+    readonly tiltX: number;
+    readonly tiltY: number;
+    readonly twist: number;
+    readonly pointerType: string;
+    readonly isPrimary: boolean;
+
+    constructor(type: string, params: PointerEventInit = {}) {
+      super(type, params);
+      this.pointerId = params.pointerId ?? 0;
+      this.width = params.width ?? 1;
+      this.height = params.height ?? 1;
+      this.pressure = params.pressure ?? 0;
+      this.tangentialPressure = params.tangentialPressure ?? 0;
+      this.tiltX = params.tiltX ?? 0;
+      this.tiltY = params.tiltY ?? 0;
+      this.twist = params.twist ?? 0;
+      this.pointerType = params.pointerType ?? "";
+      this.isPrimary = params.isPrimary ?? false;
+    }
+  }
+  installGlobal("PointerEvent", PolyfillPointerEvent);
+  if (typeof window !== "undefined" && typeof window.PointerEvent === "undefined") {
+    (window as unknown as { PointerEvent: typeof PolyfillPointerEvent }).PointerEvent =
+      PolyfillPointerEvent;
+  }
+}
+
 // jsdom does not implement pointer capture; stub it with per-element tracking so
 // components using setPointerCapture (e.g. <OnScreenKeyboard />) work in tests.
 if (

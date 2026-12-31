@@ -109,7 +109,7 @@ jobs:
           node --test "$board/test/"*.test.ts
       - name: Install Chromium for browser checks
         if: steps.profiles.outputs.selected == 'true' || steps.profiles.outputs.pi_node != ''
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install chromium
       - name: Build and mount isolated browser installs
         if: steps.profiles.outputs.selected == 'true'
         run: |

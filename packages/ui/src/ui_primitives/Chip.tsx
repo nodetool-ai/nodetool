@@ -182,6 +182,7 @@ export const Chip = forwardRef<HTMLDivElement, ChipProps>(
         deleteIcon = (
           <svg
             className="nt-chip-delete-icon"
+            data-testid="CancelIcon"
             viewBox="0 0 24 24"
             aria-hidden="true"
             focusable="false"

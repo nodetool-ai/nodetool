@@ -336,6 +336,7 @@ const WEB_PROJECT_FILES_SUITES =
   "stores/__tests__/AssetStore.projectFolders serverState/__tests__/useAssetUploadProject";
 const CANVAS_SUITES =
   "npm run test --workspace=packages/canvas-core && " +
+  "npm run test --workspace=packages/canvas-stage && " +
   "node scripts/run-vitest.mjs run --config vitest.config.ts scripts/__tests__/pi-roam-canvas.test.mjs " +
   "scripts/__tests__/setup-pi-roam-canvas.test.mjs && npm run test --workspace=web -- creative_canvas";
 const EDITOR_PACKAGE_SUITES =
@@ -744,6 +745,14 @@ export const HARNESSES: HarnessEntry[] = [
     capabilities: [],
     docs: "docs/harnesses.md § Web feature suites",
     selfcheck: { command: CANVAS_SUITES, cost: "cheap" }
+  },
+  {
+    id: "creative-canvas-browser",
+    title: "Creative Canvas browser parity journeys",
+    command: "npm run test:journeys --workspace=web -- creative-canvas-parity.spec.ts",
+    kind: "execution",
+    capabilities: ["browser"],
+    docs: "docs/harnesses.md § Web feature suites"
   },
   {
     id: "editor-packages",
@@ -2633,9 +2642,9 @@ export const SURFACES: SurfaceEntry[] = [
       "packages/timeline/src/model3d.ts",
       "packages/timeline/src/model3dCameraMoves.ts",
       "packages/timeline/src/model3dCameraKeys.ts",
-      "web/src/components/timeline/preview/Model3DLayerSource.ts",
-      "web/src/components/timeline/preview/bakeDecoding.ts",
-      "web/src/components/timeline/Tracks/model3dClipFrames.ts"
+      "packages/timeline-editor/src/components/preview/Model3DLayerSource.ts",
+      "packages/timeline-editor/src/components/preview/bakeDecoding.ts",
+      "packages/timeline-editor/src/components/Tracks/model3dClipFrames.ts"
     ]
   },
   {
@@ -2659,16 +2668,16 @@ export const SURFACES: SurfaceEntry[] = [
       "packages/protocol/src/api-schemas/timeline-tool-contracts.ts",
       "packages/protocol/src/api-schemas/timeline-tool-params.ts",
       "packages/agents/src/evals/surfaces/timeline.ts",
-      "web/src/components/timeline/timelineAgentBridge.ts",
-      "web/src/hooks/timeline/useTimelineAgentBridge.ts",
-      "web/src/hooks/timeline/useTimelineDirectGenJob.ts",
-      "web/src/hooks/timeline/directGenPending.ts",
-      "web/src/hooks/timeline/useTimelineExtension.ts",
+      "web/src/editor_host/timeline/timelineAgentBridge.ts",
+      "web/src/editor_host/timeline/useTimelineAgentBridge.ts",
+      "web/src/editor_host/timeline/useTimelineDirectGenJob.ts",
+      "web/src/editor_host/timeline/hooks/directGenPending.ts",
+      "web/src/editor_host/timeline/useTimelineExtension.ts",
       "web/src/lib/timelineExtension.ts",
-      "web/src/components/timeline/Inspector/ExtendClipPanel.tsx",
+      "web/src/editor_host/timeline/components/Inspector/ExtendClipPanel.tsx",
       "web/src/hooks/timeline/__tests__/nativeMediaEditingAcceptance.test.tsx",
-      "web/src/components/timeline/Inspector/TimelineInspector.tsx",
-      "web/src/components/timeline/preview/__tests__/nativeMediaEditingPreview.test.tsx",
+      "web/src/editor_host/timeline/components/Inspector/TimelineInspector.tsx",
+      "packages/timeline-editor/tests/preview/nativeMediaEditingPreview.test.tsx",
       "web/src/lib/tools/builtin/timeline.ts"
     ]
   },
@@ -2863,7 +2872,7 @@ export const SURFACES: SurfaceEntry[] = [
     paths: [
       "packages/protocol/src/api-schemas/asset-editor-tool-contracts.ts",
       "packages/agents/src/evals/surfaces/audio.ts",
-      "web/src/components/audio_editor/",
+      "packages/audio-editor/",
       "web/src/components/workspace/AudioSurface.tsx",
       "web/src/components/workspace/AssetAgentPanel.tsx",
       "web/src/lib/tools/builtin/audio.ts"
@@ -3099,9 +3108,10 @@ export const SURFACES: SurfaceEntry[] = [
   {
     id: "creative-canvas",
     title: "Creative Canvas and the native Pi Roam plugin",
-    harnesses: ["creative-canvas"],
+    harnesses: ["creative-canvas", "creative-canvas-browser"],
     paths: [
-      "packages/canvas-core/", "web/src/components/creative_canvas/", "plugins/pi-roam-canvas/",
+      "packages/canvas-core/", "packages/canvas-stage/", "web/src/components/creative_canvas/",
+      "web/tests/journeys/creative-canvas-parity.spec.ts", "plugins/pi-roam-canvas/",
       "scripts/setup-pi-roam-canvas.mjs", "scripts/__tests__/pi-roam-canvas.test.mjs",
       "scripts/__tests__/setup-pi-roam-canvas.test.mjs"
     ]
@@ -3147,10 +3157,10 @@ export const SURFACES: SurfaceEntry[] = [
       "web/src/hooks/useCloudWindowApplicationDrafts.ts",
       "web/src/hooks/useCloudWindowWorkflowDrafts.ts",
       "web/src/editor_host/jsScript/useCloudWindowJsScriptDrafts.ts",
-      "web/src/hooks/script/useCloudWindowScriptDrafts.ts",
+      "web/src/editor_host/script/useCloudWindowScriptDrafts.ts",
       "web/src/editor_host/sketch/hooks/useCloudWindowSketchDrafts.ts",
-      "web/src/hooks/storyboard/useCloudWindowStoryboardDrafts.ts",
-      "web/src/hooks/timeline/useCloudWindowTimelineDrafts.ts",
+      "web/src/editor_host/storyboard/useCloudWindowStoryboardDrafts.ts",
+      "web/src/editor_host/timeline/hooks/useCloudWindowTimelineDrafts.ts",
       "web/src/stores/CloudSyncStatusStore.ts",
       "electron/src/cloudWindow.ts"
     ]
@@ -3160,17 +3170,17 @@ export const SURFACES: SurfaceEntry[] = [
     title: "Timeline 3D blockout UI (inspector, free camera, reference renders)",
     harnesses: ["web-timeline-blockout-ui", "timeline-model3d"],
     paths: [
-      "web/src/components/timeline/Inspector/BlockoutReferenceSection.tsx",
-      "web/src/components/timeline/Inspector/Model3DCameraMoveMenu.tsx",
-      "web/src/components/timeline/Inspector/model3dFreeCamera.ts",
-      "web/src/components/timeline/model3dSet.ts",
-      "web/src/components/timeline/preview/model3dFreeCameraGesture.ts",
-      "web/src/components/timeline/render/renderBlockoutReference.ts",
-      "web/src/components/timeline/shot/ShotBlockoutSection.tsx",
-      "web/src/hooks/timeline/useBlockoutLink.ts",
-      "web/src/hooks/timeline/useBlockoutReference.ts",
-      "web/src/hooks/timeline/useShotBlockout.ts",
-      "web/src/stores/timeline/BlockoutReferenceStore.ts",
+      "web/src/editor_host/timeline/components/Inspector/BlockoutReferenceSection.tsx",
+      "packages/timeline-editor/src/components/Inspector/Model3DCameraMoveMenu.tsx",
+      "packages/timeline-editor/src/components/Inspector/model3dFreeCamera.ts",
+      "web/src/editor_host/timeline/components/model3dSet.ts",
+      "packages/timeline-editor/src/components/preview/model3dFreeCameraGesture.ts",
+      "packages/timeline-editor/src/components/render/renderBlockoutReference.ts",
+      "web/src/editor_host/timeline/components/shot/ShotBlockoutSection.tsx",
+      "web/src/editor_host/timeline/hooks/useBlockoutLink.ts",
+      "web/src/editor_host/timeline/hooks/useBlockoutReference.ts",
+      "web/src/editor_host/timeline/hooks/useShotBlockout.ts",
+      "web/src/editor_host/timeline/stores/BlockoutReferenceStore.ts",
       "web/src/lib/storyboard/blockoutRequest.ts"
     ]
   },
