@@ -115,12 +115,12 @@ describe("TabGroup", () => {
     const tabsRoot = selected.closest(".nt-tabs") as HTMLElement | null;
     expect(tabsRoot).not.toBeNull();
     expect(tabsRoot!.style.getPropertyValue("--nt-tab-accent")).toBe(
-      "var(--nt-color-primary)"
+      "var(--nt-color-primary-text, var(--nt-color-primary))"
     );
     expect(selected).toHaveClass("nt-tab");
     expect(selected).toHaveAttribute("data-active");
     expect(cssRuleBody(dialogsTabsCss, ".nt-tab[data-active]")).toContain(
-      "color: var(--nt-tab-accent, var(--nt-color-primary))"
+      "color: var(--nt-tab-accent, var(--nt-color-primary-text, var(--nt-color-primary)))"
     );
   });
 });
