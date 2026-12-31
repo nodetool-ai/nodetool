@@ -31,9 +31,21 @@ export {
   registerProvider,
   registerLazyProvider,
   getRegisteredProvider,
+  getBoundProviderCredential,
+  hasLiveBearerResolver,
+  runWithBoundProviderCredential,
+  currentBoundProviderCredential,
+  setCredentialSourceLookup,
+  setAtomicSecretWithSourceLookup,
+  resolveCredentialKeySource,
+  resolveActiveProviderCredentialAtomic,
   getProvider,
   loadProviderClass,
+  getProviderAuthMethods,
+  getProviderCredentialGroups,
   getProviderSecretKey,
+  isOAuthTokenKey,
+  resolveActiveProviderCredential,
   isProviderConfigured,
   listRegisteredProviderIds,
   readCredentialEnv,
@@ -41,8 +53,12 @@ export {
   unregisterProvider
 } from "./provider-registry.js";
 export type {
+  ActiveProviderCredential,
+  AtomicSecretWithSourceLookup,
+  CredentialSourceLookup,
   GetSecret,
   ProviderAccess,
+  ProviderAuthMethods,
   ProviderConstructor,
   ProviderLoader,
   ProviderRegistration,
@@ -132,7 +148,7 @@ registerBuiltinProvider(
 registerBuiltinProvider(
   PROVIDER_IDS.SUNO,
   () => import("./suno-provider.js").then((m) => m.SunoProvider),
-  {}
+  { SUNO_ACCESS_TOKEN: "" }
 );
 registerBuiltinProvider(
   PROVIDER_IDS.GEMINI,
@@ -261,6 +277,30 @@ registerBuiltinProvider(
   }
 );
 registerBuiltinProvider(
+  PROVIDER_IDS.RUNWAY,
+  () => import("./runway-provider.js").then((m) => m.RunwayProvider),
+  { RUNWAY_ACCESS_TOKEN: "" }
+);
+registerBuiltinProvider(
+  PROVIDER_IDS.PIKA,
+  () => import("./pika-provider.js").then((m) => m.PikaProvider),
+  { PIKA_ACCESS_TOKEN: "" }
+);
+registerBuiltinProvider(
+  PROVIDER_IDS.KREA,
+  () => import("./krea-provider.js").then((m) => m.KreaProvider),
+  { KREA_API_KEY: "", authMode: "api_key" },
+  {},
+  { displayName: "Krea (API key)" }
+);
+registerBuiltinProvider(
+  PROVIDER_IDS.KREA_ACCOUNT,
+  () => import("./krea-provider.js").then((m) => m.KreaAccountProvider),
+  { KREA_ACCESS_TOKEN: "" },
+  {},
+  { displayName: "Krea (your account)" }
+);
+registerBuiltinProvider(
   PROVIDER_IDS.USEAPI,
   () => import("./useapi-provider.js").then((m) => m.UseapiProvider),
   { USEAPI_API_TOKEN: "" },
@@ -285,11 +325,27 @@ registerBuiltinProvider(
   { STUDIOROUTER_API_KEY: "" }
 );
 registerBuiltinProvider(
-  "kling_mcp",
+  PROVIDER_IDS.KLING_MCP,
   () => import("./kling-mcp-provider.js").then((m) => m.KlingMcpProvider),
   {},
   {},
-  { displayName: "Kling AI MCP" }
+  {
+    displayName: "Kling AI (your account)",
+    connection: { kind: "mcp", service: "kling" }
+  }
+);
+registerBuiltinProvider(
+  PROVIDER_IDS.ELEVENLABS_MCP,
+  () =>
+    import("./mcp-profiles/elevenlabs-profile.js").then(
+      (m) => m.ElevenLabsMcpProvider
+    ),
+  {},
+  {},
+  {
+    displayName: "ElevenLabs (your account)",
+    connection: { kind: "mcp", service: "elevenlabs" }
+  }
 );
 registerBuiltinProvider(
   PROVIDER_IDS.KLING,

@@ -259,9 +259,13 @@ export const NON_CLOUD_PROVIDER_IDS: readonly string[] = [
   // A logged-in flow.google.com tab in the user's own Chrome, reached through
   // the NodeTool extension.
   "google_flow",
-  // A logged-in suno.com tab in the user's own Chrome, reached through the
-  // NodeTool extension.
+  // Suno's MCP server on the user's own Suno sign-in. Kept off the hosted
+  // cloud until that sign-in has been tried there.
   "suno",
+  // OAuth-only remote MCP providers kept off the hosted cloud until their
+  // sign-in flows have been verified there.
+  "runway",
+  "pika",
   // Test double, dev-gated at registration.
   "fake"
 ];

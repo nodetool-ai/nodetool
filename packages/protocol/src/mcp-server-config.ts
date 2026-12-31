@@ -28,12 +28,38 @@ export const McpStdioTransportSchema = z.object({
   cwd: z.string().optional()
 });
 
-export const McpHttpTransportSchema = z.object({
-  type: z.literal("http"),
-  url: z.string().url(),
-  /** Extra request headers. Values may carry `${SECRET_NAME}` references. */
-  headers: z.record(z.string(), z.string()).default({})
-});
+export const McpHttpAuthSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("headers") }),
+  z.object({
+    type: z.literal("oauth"),
+    scopes: z.array(z.string()).default([])
+  })
+]);
+
+export const McpHttpTransportSchema = z
+  .object({
+    type: z.literal("http"),
+    url: z.string().url(),
+    /** Extra request headers. Values may carry `${SECRET_NAME}` references. */
+    headers: z.record(z.string(), z.string()).default({}),
+    /** Authentication mode: static/secret headers (default) or OAuth 2.1. */
+    auth: McpHttpAuthSchema.default({ type: "headers" })
+  })
+  .superRefine((val, ctx) => {
+    if (val.auth.type === "oauth") {
+      const hasAuthorizationHeader = Object.keys(val.headers).some(
+        (header) => header.toLowerCase() === "authorization"
+      );
+      if (hasAuthorizationHeader) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["headers"],
+          message:
+            "OAuth MCP servers cannot also define a static Authorization header."
+        });
+      }
+    }
+  });
 
 export const McpServerTransportSchema = z.discriminatedUnion("type", [
   McpStdioTransportSchema,
@@ -51,10 +77,162 @@ export const McpServerConfigSchema = z.object({
 
 export const McpServerConfigListSchema = z.array(McpServerConfigSchema);
 
+export type McpHttpAuth = z.infer<typeof McpHttpAuthSchema>;
 export type McpStdioTransport = z.infer<typeof McpStdioTransportSchema>;
 export type McpHttpTransport = z.infer<typeof McpHttpTransportSchema>;
 export type McpServerTransport = z.infer<typeof McpServerTransportSchema>;
 export type McpServerConfig = z.infer<typeof McpServerConfigSchema>;
+
+/** Declarative OAuth preset for a known remote MCP server (data only). */
+export interface McpOAuthPreset {
+  /** Stable default external MCP server id (`mcp_<id>_<tool>`). */
+  readonly id: string;
+  /** Canonical service slug. */
+  readonly service:
+    | "kling"
+    | "elevenlabs"
+    | "higgsfield"
+    | "runway"
+    | "pika"
+    | "krea"
+    | "suno";
+  readonly displayName: string;
+  /** Exact Streamable HTTP MCP endpoint URL (RFC 8707 `resource`). */
+  readonly mcpUrl: string;
+  /** Minimum scopes requested during OAuth sign-in. */
+  readonly scopes: readonly string[];
+  /** Preferred client registration method when both or one is supported. */
+  readonly registrationPreference: "cimd" | "dcr";
+  /** Whether a reviewed generation provider profile targets this service. */
+  readonly supportsGenerationProfile: boolean;
+  /** Matching NodeTool provider id when used for generation. */
+  readonly providerId?: string;
+}
+
+export const MCP_OAUTH_PRESETS: readonly McpOAuthPreset[] = [
+  {
+    id: "kling_ai",
+    service: "kling",
+    displayName: "Kling AI",
+    mcpUrl: "https://kling.ai/mcp",
+    scopes: ["generation.create", "generation.read", "account.credit.read"],
+    registrationPreference: "dcr",
+    supportsGenerationProfile: true,
+    providerId: "kling_mcp"
+  },
+  {
+    id: "elevenlabs",
+    service: "elevenlabs",
+    displayName: "ElevenLabs",
+    mcpUrl: "https://api.elevenlabs.io/v1/mcp",
+    scopes: ["text_to_speech", "user_read"],
+    registrationPreference: "cimd",
+    supportsGenerationProfile: false,
+    providerId: "elevenlabs_mcp"
+  },
+  {
+    id: "higgsfield",
+    service: "higgsfield",
+    displayName: "Higgsfield",
+    mcpUrl: "https://mcp.higgsfield.ai/mcp",
+    scopes: ["openid", "email", "offline_access"],
+    registrationPreference: "dcr",
+    supportsGenerationProfile: false,
+    providerId: "higgsfield"
+  },
+  {
+    id: "runway",
+    service: "runway",
+    displayName: "Runway",
+    mcpUrl: "https://mcp.runwayml.com/mcp",
+    scopes: ["openid", "api:read_write"],
+    registrationPreference: "dcr",
+    supportsGenerationProfile: false,
+    providerId: "runway"
+  },
+  {
+    id: "pika",
+    service: "pika",
+    displayName: "Pika",
+    mcpUrl: "https://mcp.pika.art/mcp",
+    scopes: ["openid", "profile", "email", "offline_access"],
+    registrationPreference: "dcr",
+    supportsGenerationProfile: false,
+    providerId: "pika"
+  },
+  {
+    id: "krea",
+    service: "krea",
+    displayName: "Krea",
+    mcpUrl: "https://api.krea.ai/mcp",
+    scopes: ["profile", "email"],
+    registrationPreference: "dcr",
+    supportsGenerationProfile: false,
+    providerId: "krea_account"
+  },
+  {
+    id: "suno",
+    service: "suno",
+    displayName: "Suno",
+    mcpUrl: "https://api.suno.com/mcp",
+    scopes: [
+      "api:v0",
+      "credits:spend",
+      "download",
+      "library:read",
+      "library:search",
+      "library:write",
+      "offline_access",
+      "profile:read"
+    ],
+    registrationPreference: "dcr",
+    supportsGenerationProfile: false,
+    providerId: "suno"
+  }
+];
+
+function normalizePresetUrl(raw: string): string | null {
+  try {
+    const url = new URL(raw);
+    const pathname =
+      url.pathname === "/" ? "" : url.pathname.replace(/\/+$/, "");
+    return `${url.origin}${pathname}${url.search}`;
+  } catch {
+    return null;
+  }
+}
+
+export function getMcpOAuthPreset(idOrService: string): McpOAuthPreset | undefined {
+  return MCP_OAUTH_PRESETS.find(
+    (preset) => preset.id === idOrService || preset.service === idOrService
+  );
+}
+
+export function getMcpOAuthPresetByUrl(mcpUrl: string): McpOAuthPreset | undefined {
+  const normalized = normalizePresetUrl(mcpUrl);
+  if (!normalized) return undefined;
+  return MCP_OAUTH_PRESETS.find(
+    (preset) => normalizePresetUrl(preset.mcpUrl) === normalized
+  );
+}
+
+export const accountSpendNoticeSchema = z.object({
+  service: z.string().min(1),
+  accountLabel: z.string().nullable(),
+  requestCount: z.number().int().positive(),
+  estimate: z
+    .object({
+      amount: z.number().finite().nonnegative(),
+      unit: z.string().min(1)
+    })
+    .nullable(),
+  balance: z
+    .object({
+      amount: z.number().finite().nonnegative(),
+      unit: z.string().min(1)
+    })
+    .nullable()
+});
 
 /** Prefix every external MCP tool name carries, and the guest namespace it imports from. */
 export const MCP_TOOL_PREFIX = "mcp_";

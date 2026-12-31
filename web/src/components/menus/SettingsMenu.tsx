@@ -40,6 +40,11 @@ import AboutMenu from "./AboutMenu";
 import PrivacyMenu from "./PrivacyMenu";
 import MarketingEmailSettings from "../settings/MarketingEmailSettings";
 import { APIKeysTabContent, SecurityNotice } from "./APIKeysTab";
+import { CLOUD_EXCLUDED_OAUTH_META } from "./providerCatalog";
+import {
+  useOAuthConnection,
+  type OAuthProvider
+} from "../../hooks/useOAuthConnection";
 import { CustomProvidersSection } from "./CustomProvidersSection";
 import ServerNumberSetting from "./ServerNumberSetting";
 import { getAboutSidebarSections } from "./aboutSidebarUtils";
@@ -1429,13 +1434,40 @@ function SettingsPage() {
     [getDestinationLabel, visibleDestinations]
   );
 
+  const isCloud = isCloudProfile();
+  const cloudRunwayOAuth = useOAuthConnection(isCloud ? "runway" : null);
+  const cloudPikaOAuth = useOAuthConnection(isCloud ? "pika" : null);
+  const cloudSunoOAuth = useOAuthConnection(isCloud ? "suno" : null);
+  const connectedExcludedProviderKeys = useMemo(() => {
+    if (!isCloud) return [];
+    const presentByOAuth: Partial<Record<OAuthProvider, boolean>> = {
+      runway:
+        cloudRunwayOAuth.isConnected || Boolean(cloudRunwayOAuth.needsReauth),
+      pika: cloudPikaOAuth.isConnected || Boolean(cloudPikaOAuth.needsReauth),
+      suno: cloudSunoOAuth.isConnected || Boolean(cloudSunoOAuth.needsReauth)
+    };
+    return CLOUD_EXCLUDED_OAUTH_META.filter(
+      (meta) => presentByOAuth[meta.oauth] === true
+    ).map((meta) => meta.key);
+  }, [
+    isCloud,
+    cloudRunwayOAuth.isConnected,
+    cloudRunwayOAuth.needsReauth,
+    cloudPikaOAuth.isConnected,
+    cloudPikaOAuth.needsReauth,
+    cloudSunoOAuth.isConnected,
+    cloudSunoOAuth.needsReauth
+  ]);
+
   const settingsSearchOptions = useMemo(
     () => ({
       includeDesktopUpdateSettings: supportsDesktopUpdateSettings,
       includeDesktopUpdateCheck: desktopUpdates.supported,
-      visibleDestinations
+      visibleDestinations,
+      connectedExcludedProviderKeys
     }),
     [
+      connectedExcludedProviderKeys,
       desktopUpdates.supported,
       supportsDesktopUpdateSettings,
       visibleDestinations
@@ -1575,6 +1607,7 @@ function SettingsPage() {
                     searchTerm={searchTerm}
                     activeAnchor={requestedAnchor}
                     showCustomProviders={false}
+                    connectedExcludedProviderKeys={connectedExcludedProviderKeys}
                   />
                   <CollapsibleSection
                     className="settings-advanced"

@@ -26,6 +26,7 @@ import {
 } from "../../../hooks/useModelsByProvider";
 import { useTimelineDirectGenJob } from "../../../hooks/timeline/useTimelineDirectGenJob";
 import { useClipCostEstimate } from "../../../hooks/timeline/useClipCostEstimate";
+import { useAccountSpendNotice } from "../../../hooks/useAccountSpendNotice";
 import { useResolvedMediaUri } from "../../../hooks/useResolvedMediaUri";
 import { useImageNaturalSize } from "../../../hooks/useImageNaturalSize";
 import {
@@ -199,6 +200,7 @@ const ImageToVideoPanel: React.FC<ImageToVideoPanelProps> = ({ clipId }) => {
         }
       : null
   );
+  const accountSpendNotice = useAccountSpendNotice(selectedModel?.provider);
 
   const handleModelChange = useCallback((value: VideoModelValue) => {
     setSelectedModel(value);
@@ -379,6 +381,7 @@ const ImageToVideoPanel: React.FC<ImageToVideoPanelProps> = ({ clipId }) => {
             <FlexRow justify="flex-end" fullWidth>
               <CostEstimateLine
                 estimate={generationCostLine(costEstimate)}
+                accountSpendNotice={accountSpendNotice}
                 title={t("pass3_29.imageToVideo.estimatedCost")}
               />
             </FlexRow>

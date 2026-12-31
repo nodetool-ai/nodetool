@@ -98,8 +98,10 @@ export const oauthPendingEntries = sqliteTable(
   "oauth_pending_entries",
   {
     id: text("id").primaryKey(),
-    entry_type: text("entry_type", { enum: ["request", "code"] }).notNull(),
-    /** The approving user of a code row, null for a request row. */
+    entry_type: text("entry_type", {
+      enum: ["request", "code", "client_state"]
+    }).notNull(),
+    /** The approving user of a code or client_state row, null for a request row. */
     user_id: text("user_id"),
     payload: jsonText<Record<string, unknown>>()("payload").notNull(),
     created_at: text("created_at").notNull(),

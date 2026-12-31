@@ -70,6 +70,7 @@ export {
   workspaces,
   workflowVersions,
   oauthCredentials,
+  mcpConnections,
   predictions,
   generationAttempts,
   generationWebhookDeliveries,
@@ -311,6 +312,7 @@ export type {
 export { Secret } from "./secret.js";
 export {
   getSecret,
+  getSecretWithSource,
   getSecrets,
   getSecretRequired,
   hasSecret,
@@ -319,7 +321,10 @@ export {
   clearAllSecretCache,
   credentialSource
 } from "./secret-helper.js";
-export type { CredentialSource } from "./secret-helper.js";
+export type {
+  CredentialSource,
+  ResolvedSecretWithSource
+} from "./secret-helper.js";
 export {
   userSettingCatalog,
   refusedHostSettingKeys,
@@ -597,6 +602,10 @@ export type {
 export { OAuthCredential } from "./oauth-credential.js";
 export { resolveCodexAccessToken } from "./codex-token.js";
 export {
+  resolveMcpOAuthAccessToken,
+  resetMcpOAuthTokenState
+} from "./mcp-oauth-token.js";
+export {
   GOOGLE_ACCESS_TOKEN_KEY,
   GOOGLE_CREDENTIAL_PROVIDER,
   resolveGoogleAccessToken,
@@ -757,6 +766,13 @@ export {
   type OauthPendingCode,
   type OauthPendingPayload
 } from "./oauth-pending.js";
+export {
+  McpAccountUnverifiedError,
+  McpConnection,
+  type McpConnectionSafe,
+  type McpConnectionState,
+  type RefreshLeaseResult
+} from "./mcp-connection.js";
 
 // ── Seeds ────────────────────────────────────────────────────────────
 export { runSeeds, seedCostData, COST_SEED_USER_ID } from "./seeds/index.js";

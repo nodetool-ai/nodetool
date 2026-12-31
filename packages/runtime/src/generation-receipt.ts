@@ -20,12 +20,39 @@ import type { GenerationMediaSink } from "./streamed-media.js";
 
 const log = createLogger("nodetool.runtime.generation-receipt");
 
+/** One provider JSON result associated with the remote job that produced it. */
+export interface RecordedProviderResult {
+  readonly providerRequestId: string | null;
+  readonly result: unknown;
+}
+
+/** Envelope carrying per-attempt provider results for multi-job batches. */
+export interface AttemptProviderResultsEnvelope {
+  readonly __nodetool_attempt_results__: readonly RecordedProviderResult[];
+}
+
+/** Extract per-attempt provider results from an envelope, or `null` for plain results. */
+export function extractAttemptProviderResults(
+  value: unknown
+): readonly RecordedProviderResult[] | null {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return null;
+  const candidate = (value as Record<string, unknown>)
+    .__nodetool_attempt_results__;
+  if (!Array.isArray(candidate) || candidate.length === 0) return null;
+  return candidate as readonly RecordedProviderResult[];
+}
+
 interface ReceiptScope {
   receipt: GenerationReceipt | null;
   providerResult?: unknown;
+  readonly providerResults: RecordedProviderResult[];
   acceptanceHookFailed?: boolean;
   bindingHookFailed?: boolean;
+  readonly boundSignatures: Set<string>;
   readonly providerRequestOptions?: GenerationProviderRequestOptions;
+  readonly onSubmissionStarting?: (
+    generationId?: string
+  ) => void | Promise<void>;
   readonly onProviderRequestAccepted?: (
     submission: unknown
   ) => void | Promise<void>;
@@ -34,6 +61,67 @@ interface ReceiptScope {
     generationId?: string
   ) => void | Promise<void>;
   readonly mediaSink?: GenerationMediaSink;
+}
+
+/** One downloaded output (primary or variation) attached to a returned buffer. */
+export interface AttachedGenerationOutput {
+  readonly kind: "image" | "video" | "audio";
+  readonly bytes: Uint8Array;
+  readonly mimeType?: string;
+  readonly url?: string;
+}
+
+const ATTACHED_GENERATION_OUTPUTS = new WeakMap<
+  Uint8Array,
+  readonly AttachedGenerationOutput[]
+>();
+
+/**
+ * Attach all downloaded outputs (primary + variations) to the primary buffer
+ * returned by a single-output provider method so the generation seam persists
+ * every variation as a real media Asset without breaking the return type.
+ */
+export function attachGenerationOutputs<T extends Uint8Array>(
+  primary: T,
+  outputs: readonly AttachedGenerationOutput[]
+): T {
+  if (outputs.length > 0) {
+    ATTACHED_GENERATION_OUTPUTS.set(primary, outputs);
+  }
+  return primary;
+}
+
+/**
+ * Read attached multi-output media descriptors from a returned buffer or
+ * batch array of buffers (`Uint8Array | Uint8Array[]`), flattening attached
+ * variations across every element while preserving raw buffers for elements
+ * without attached descriptors.
+ */
+export function getAttachedGenerationOutputs(
+  value: unknown
+): readonly AttachedGenerationOutput[] | null {
+  if (value instanceof Uint8Array) {
+    return ATTACHED_GENERATION_OUTPUTS.get(value) ?? null;
+  }
+  if (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every((item) => item instanceof Uint8Array)
+  ) {
+    let hasAttached = false;
+    const flattened: AttachedGenerationOutput[] = [];
+    for (const item of value) {
+      const entries = ATTACHED_GENERATION_OUTPUTS.get(item);
+      if (entries && entries.length > 0) {
+        hasAttached = true;
+        flattened.push(...entries);
+      } else {
+        flattened.push({ kind: "image", bytes: item });
+      }
+    }
+    return hasAttached ? flattened : null;
+  }
+  return null;
 }
 
 /** Host-supplied callback data for the provider queue request. */
@@ -54,17 +142,34 @@ export interface GenerationProviderRequestOptions {
 export function isAuthoritativeProviderTerminalError(
   value: unknown
 ): value is { readonly authoritativeProviderTerminal: true } {
+  if (typeof value !== "object" || value === null) return false;
+  const candidate = value as Record<string, unknown>;
   return (
-    typeof value === "object" &&
-    value !== null &&
-    "authoritativeProviderTerminal" in value &&
-    (value as { authoritativeProviderTerminal?: unknown })
-      .authoritativeProviderTerminal === true
+    candidate.authoritativeProviderTerminal === true ||
+    candidate.authoritativeTerminal === true ||
+    candidate.serviceRejected === true ||
+    candidate.schemaDrift === true
+  );
+}
+
+/** True when the reply to a billable provider submission was lost. */
+export function isSubmissionUnknownError(
+  value: unknown
+): value is { readonly submissionUnknown: true } {
+  if (typeof value !== "object" || value === null) return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    candidate.submissionUnknown === true ||
+    candidate.code === "submission_unknown" ||
+    candidate.name === "McpSubmissionUnknownError"
   );
 }
 
 export interface GenerationReceiptScopeOptions {
   readonly providerRequestOptions?: GenerationProviderRequestOptions;
+  readonly onSubmissionStarting?: (
+    generationId?: string
+  ) => void | Promise<void>;
   readonly onProviderRequestAccepted?: (
     submission: unknown
   ) => void | Promise<void>;
@@ -110,10 +215,48 @@ export function recordGenerationReceipt(
   scope.receipt = merged;
 }
 
-/** Retain the provider's JSON result before a caller-specific decoder runs. */
-export function recordGenerationProviderResult(result: unknown): void {
+/**
+ * Retain a provider's JSON result before a caller-specific decoder runs.
+ * In multi-job batches, associates each result with the active remote job ID
+ * so every attempt records its own outputs independently (F89/F90).
+ */
+export function recordGenerationProviderResult(
+  result: unknown,
+  providerRequestId?: string | null
+): void {
   const scope = store.getStore();
-  if (scope) scope.providerResult = result;
+  if (!scope) return;
+  scope.providerResult = result;
+  const reqId =
+    providerRequestId !== undefined
+      ? providerRequestId
+      : (scope.receipt?.provider_request_id ?? null);
+  if (reqId !== null) {
+    const existingIdx = scope.providerResults.findIndex(
+      (entry) => entry.providerRequestId === reqId
+    );
+    if (existingIdx >= 0) {
+      scope.providerResults[existingIdx] = {
+        providerRequestId: reqId,
+        result
+      };
+      return;
+    }
+  }
+  scope.providerResults.push({ providerRequestId: reqId, result });
+}
+
+function aggregateScopeProviderResult(scope: ReceiptScope): unknown {
+  if (scope.providerResults.length > 1) {
+    const envelope: AttemptProviderResultsEnvelope = {
+      __nodetool_attempt_results__: [...scope.providerResults]
+    };
+    return envelope;
+  }
+  if (scope.providerResults.length === 1) {
+    return scope.providerResults[0]!.result;
+  }
+  return scope.providerResult;
 }
 
 /**
@@ -146,9 +289,53 @@ export function insideGenerationScope(): boolean {
   return store.getStore() !== undefined;
 }
 
+function extractBindingPayload(
+  receipt: Partial<GenerationReceipt>,
+  submission?: unknown
+): Record<string, unknown> | null {
+  const sub =
+    submission && typeof submission === "object" && !Array.isArray(submission)
+      ? (submission as Record<string, unknown>)
+      : null;
+  const providerRequestId =
+    (typeof sub?.providerRequestId === "string" && sub.providerRequestId) ||
+    (typeof sub?.requestId === "string" && sub.requestId) ||
+    (typeof receipt.provider_request_id === "string" &&
+      receipt.provider_request_id) ||
+    null;
+  if (!providerRequestId) return null;
+  return {
+    ...(sub ?? {}),
+    providerRequestId
+  };
+}
+
+function bindingSignature(binding: unknown): string {
+  if (!binding || typeof binding !== "object") return String(binding);
+  const record = binding as Record<string, unknown>;
+  return JSON.stringify([
+    record.providerRequestId ?? record.requestId ?? null,
+    record.statusLocator ?? record.operationLocator ?? null,
+    record.providerAccountRef ?? record.accountRef ?? null,
+    record.endpoint ?? null
+  ]);
+}
+
 /**
- * Record a provider id and await the host's durable acceptance hook. Providers
- * use this at the submit boundary; the hook is a no-op for ephemeral hosts.
+ * Notify the durable host right before sending a billable remote submission so
+ * a multi-variation batch pre-allocates and leases an independent attempt row
+ * before the RPC leaves the process (F89). No-op outside a durable scope.
+ */
+export async function prepareGenerationSubmissionAsync(): Promise<void> {
+  const scope = store.getStore();
+  if (!scope?.onSubmissionStarting) return;
+  await scope.onSubmissionStarting(scope.providerRequestOptions?.generationId);
+}
+
+/**
+ * Record a provider id and await the host's durable acceptance/binding hooks.
+ * Providers use this at the submit boundary BEFORE polling so remote job ids
+ * and locators are persisted immediately; no-op for ephemeral hosts.
  */
 export async function recordGenerationReceiptAsync(
   receipt: Partial<GenerationReceipt>,
@@ -156,12 +343,31 @@ export async function recordGenerationReceiptAsync(
 ): Promise<void> {
   recordGenerationReceipt(receipt);
   const scope = store.getStore();
-  if (!scope?.onProviderRequestAccepted) return;
-  try {
-    await scope.onProviderRequestAccepted(submission ?? receipt);
-  } catch (error) {
-    scope.acceptanceHookFailed = true;
-    throw error;
+  if (!scope) return;
+  if (scope.onProviderRequestAccepted) {
+    try {
+      await scope.onProviderRequestAccepted(submission ?? receipt);
+    } catch (error) {
+      scope.acceptanceHookFailed = true;
+      throw error;
+    }
+    return;
+  }
+  const bindingPayload = extractBindingPayload(receipt, submission);
+  if (bindingPayload && scope.onProviderRequestBound) {
+    const signature = bindingSignature(bindingPayload);
+    if (!scope.boundSignatures.has(signature)) {
+      try {
+        await scope.onProviderRequestBound(
+          bindingPayload,
+          scope.providerRequestOptions?.generationId
+        );
+        scope.boundSignatures.add(signature);
+      } catch (error) {
+        scope.bindingHookFailed = true;
+        throw error;
+      }
+    }
   }
 }
 
@@ -171,11 +377,14 @@ export async function recordGenerationBindingAsync(
 ): Promise<void> {
   const scope = store.getStore();
   if (!scope?.onProviderRequestBound) return;
+  const signature = bindingSignature(binding);
+  if (scope.boundSignatures.has(signature)) return;
   try {
     await scope.onProviderRequestBound(
       binding,
       scope.providerRequestOptions?.generationId
     );
+    scope.boundSignatures.add(signature);
   } catch (error) {
     scope.bindingHookFailed = true;
     throw error;
@@ -195,21 +404,29 @@ export async function runWithGenerationReceipt<T>(
   value: T;
   receipt: GenerationReceipt | null;
   providerResult: unknown;
+  providerResults: readonly RecordedProviderResult[];
 }> {
-  const scope: ReceiptScope = { receipt: null, ...options };
+  const scope: ReceiptScope = {
+    receipt: null,
+    providerResults: [],
+    boundSignatures: new Set(),
+    ...options
+  };
   try {
     const value = await store.run(scope, fn);
     return {
       value,
       receipt: scope.receipt,
-      providerResult: scope.providerResult
+      providerResult: aggregateScopeProviderResult(scope),
+      providerResults: [...scope.providerResults]
     };
   } catch (error) {
     throw new GenerationScopeError(
       error,
       scope.receipt,
-      scope.providerResult,
-      scope
+      aggregateScopeProviderResult(scope),
+      scope,
+      [...scope.providerResults]
     );
   }
 }
@@ -223,6 +440,7 @@ export class GenerationScopeError extends Error {
   readonly cause: unknown;
   readonly receipt: GenerationReceipt | null;
   readonly providerResult: unknown;
+  readonly providerResults: readonly RecordedProviderResult[];
   readonly acceptanceHookFailed: boolean;
   readonly bindingHookFailed: boolean;
 
@@ -230,13 +448,15 @@ export class GenerationScopeError extends Error {
     cause: unknown,
     receipt: GenerationReceipt | null,
     providerResult: unknown,
-    phase?: { acceptanceHookFailed?: boolean; bindingHookFailed?: boolean }
+    phase?: { acceptanceHookFailed?: boolean; bindingHookFailed?: boolean },
+    providerResults: readonly RecordedProviderResult[] = []
   ) {
     super(cause instanceof Error ? cause.message : String(cause));
     this.name = "GenerationScopeError";
     this.cause = cause;
     this.receipt = receipt;
     this.providerResult = providerResult;
+    this.providerResults = providerResults;
     this.acceptanceHookFailed = phase?.acceptanceHookFailed === true;
     this.bindingHookFailed = phase?.bindingHookFailed === true;
   }

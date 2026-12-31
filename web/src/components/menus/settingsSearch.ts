@@ -84,6 +84,12 @@ export interface SettingsSearchOptions {
   includeDesktopUpdates?: boolean;
   /** Destinations currently visible in the navigation rail. */
   visibleDestinations?: readonly SettingsDestination[];
+  /**
+   * Provider keys that are excluded from the active profile (e.g. cloud-excluded
+   * OAuth providers) but still visible in Settings so the user can disconnect a
+   * previously stored credential.
+   */
+  connectedExcludedProviderKeys?: readonly string[];
 }
 
 /** Finds developer/node-editor sections inside General > Advanced. */
@@ -218,7 +224,8 @@ export function tabHasMatches(
     return true;
   }
   switch (tab) {
-    case "providers":
+    case "providers": {
+      const connectedExcludedKeys = options?.connectedExcludedProviderKeys ?? [];
       return (
         matchesAnyKeywords(
           [DEFAULT_MODELS_KEYWORDS, LOCAL_MODELS_KEYWORDS, ...PROVIDER_EXTRA_KEYWORDS],
@@ -227,10 +234,12 @@ export function tabHasMatches(
         PROVIDER_META.some(
           (provider) =>
             provider.section !== "search" &&
-            isProviderAvailable(provider) &&
+            (isProviderAvailable(provider) ||
+              connectedExcludedKeys.includes(provider.key)) &&
             providerMatchesSearch(provider, query)
         )
       );
+    }
     case "general":
       return (
         GENERAL_KEYWORDS.some((keywords) => keywords.includes(query)) ||

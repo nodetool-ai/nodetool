@@ -36,7 +36,7 @@ export const MEDIA_ONLY_EXEMPTIONS: Record<string, string> = {
   google_flow:
     "Google Flow image/video generation provider driven through flow.google.com; generateMessage(s) always throws.",
   suno:
-    "Suno music, sound, speech, and visual generation provider driven through suno.com; generateMessage(s) always throws.",
+    "Suno MCP music, sound, speech, cover, extend, and stem separation provider; generateMessage(s) always throws.",
   nodetool:
     "Delegating provider (NodeTool's managed models): it makes no wire calls " +
     "of its own — chat routes to the delegate named in NODETOOL_MODELS, whose " +
@@ -44,6 +44,8 @@ export const MEDIA_ONLY_EXEMPTIONS: Record<string, string> = {
     "(like the contract model) rejects cleanly.",
   fal_ai: "Image/video generation provider; generateMessage(s) always throws.",
   elevenlabs: "Text-to-speech and music provider; generateMessage(s) always throws.",
+  elevenlabs_mcp:
+    "ElevenLabs MCP speech and audio provider scaffold; generateMessage(s) always throws.",
   deepgram: "Speech-to-text and text-to-speech provider; generateMessage(s) always throws.",
   assemblyai: "Speech-to-text and text-to-speech provider; generateMessage(s) always throws.",
   topaz: "Image upscaling provider; generateMessage(s) always throws.",
@@ -61,6 +63,14 @@ export const MEDIA_ONLY_EXEMPTIONS: Record<string, string> = {
     "Music mode generation through a spawned or remote ace-server; generateMessage(s) always throws.",
   higgsfield:
     "Image/video generation provider; generateMessage(s) always throws.",
+  runway:
+    "Runway MCP image, video, and speech provider; generateMessage(s) always throws.",
+  pika:
+    "Pika MCP image, video, audio, and 3D provider; generateMessage(s) always throws.",
+  krea:
+    "Krea MCP image, video, audio, and 3D provider; generateMessage(s) always throws.",
+  krea_account:
+    "Krea OAuth account MCP image, video, audio, and 3D provider; generateMessage(s) always throws.",
   useapi:
     "Google Flow and Dreamina image/video provider; generateMessage(s) always throws.",
   vgenv: "MiniMax H3 video provider; generateMessage(s) always throws.",

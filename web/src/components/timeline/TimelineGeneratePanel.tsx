@@ -32,6 +32,7 @@ import { useTimelinePlaybackStoreApi } from "../../stores/timeline/TimelineInsta
 import { useTimelineDirectGenJob } from "../../hooks/timeline/useTimelineDirectGenJob";
 import { useLastDirectGenModel } from "../../hooks/timeline/useLastDirectGenModel";
 import { useClipCostEstimate } from "../../hooks/timeline/useClipCostEstimate";
+import { useAccountSpendNotice } from "../../hooks/useAccountSpendNotice";
 import CostEstimateLine from "../costs/CostEstimateLine";
 import { generationCostLine } from "../costs/costLine";
 import {
@@ -379,10 +380,12 @@ export const TimelineGeneratePanel: React.FC<TimelineGeneratePanelProps> = memo(
     aspectRatio: aspect,
     durationMs: generationDuration * 1000
   });
+  const accountSpendNotice = useAccountSpendNotice(model?.provider);
 
   const costLine = (
     <CostEstimateLine
       estimate={generationCostLine(costEstimate)}
+      accountSpendNotice={accountSpendNotice}
       title={t("timeline.generate.estimatedCost")}
     />
   );

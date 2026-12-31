@@ -137,7 +137,8 @@ describe("initMigratedDb", () => {
       "20261211_000001",
       "20261212_000001",
       "20261213_000001",
-      "20261214_000001"
+      "20261214_000001",
+      "20261215_000001"
     ]);
 
     const check = new DatabaseSync(dbPath, { readOnly: true });

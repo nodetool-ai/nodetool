@@ -175,15 +175,27 @@ export async function quotaUsage(
  * Names the credential a provider's spend is paid with, for example
  * "OPENAI_API_KEY", or null for a provider that takes none. Registered by the
  * host that knows its provider registry; models has no provider list.
+ *
+ * Providers with credential alternatives (such as OAuth vs API key) may
+ * inspect `userId` asynchronously to return the credential key that actually
+ * wins for that user.
  */
-export type ProviderCredentialKey = (provider: string) => string | null;
+export type ProviderCredentialKey = (
+  provider: string,
+  userId?: string
+) => string | null | Promise<string | null>;
 
 let providerCredentialKey: ProviderCredentialKey | null = null;
+let boundProviderKeySource: ((provider: string) => CredentialSource | null) | null =
+  null;
 
 export function setProviderCredentialKeyResolver(
-  resolver: ProviderCredentialKey | null
+  resolver: ProviderCredentialKey | null,
+  boundSourceResolver?: ((provider: string) => CredentialSource | null) | null
 ): void {
   providerCredentialKey = resolver;
+  boundProviderKeySource =
+    resolver === null ? null : (boundSourceResolver ?? null);
 }
 
 export function getProviderCredentialKeyResolver(): ProviderCredentialKey | null {
@@ -200,7 +212,9 @@ export async function providerKeySource(
   provider: string
 ): Promise<CredentialSource | null> {
   if (!providerCredentialKey) return null;
-  const key = providerCredentialKey(provider);
+  const boundSource = boundProviderKeySource?.(provider);
+  if (boundSource) return boundSource;
+  const key = await providerCredentialKey(provider, userId);
   if (!key) return "server";
   return credentialSource(key, userId);
 }

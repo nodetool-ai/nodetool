@@ -12,7 +12,11 @@ import type {
   GenerationReceipt,
   ProcessingMessage
 } from "@nodetool-ai/protocol";
-import { buildAssetGenerationMetadata, isRecord } from "@nodetool-ai/protocol";
+import {
+  buildAssetGenerationMetadata,
+  getMcpOAuthPreset,
+  isRecord
+} from "@nodetool-ai/protocol";
 import type {
   GenerationOutputAsset,
   GenerationRequest,
@@ -25,7 +29,9 @@ import {
   GenerationScopeError,
   type GenerationProviderRequestOptions,
   currentGenerationProviderResult,
+  getAttachedGenerationOutputs,
   isAuthoritativeProviderTerminalError,
+  isSubmissionUnknownError,
   runWithGenerationReceipt
 } from "../generation-receipt.js";
 import type { GenerationDelivery } from "../generation-registry.js";
@@ -33,7 +39,35 @@ import {
   redactGenerationOutput,
   redactGenerationParams
 } from "../redact-params.js";
-import type { BaseProvider } from "../providers/base-provider.js";
+import {
+  ACCOUNT_SPEND_LOCAL_ABORT_NOTE,
+  AccountSpendDeniedError,
+  PERMISSION_GATE_CONTEXT_KEY,
+  enforceAccountSpendPolicy,
+  type AccountSpendNotice,
+  type AccountSpendSurface,
+  type PermissionGateOptions
+} from "../permission-gate.js";
+import {
+  externalMcpAccessFor,
+  runWithBoundMcpServer,
+  type ExternalMcpServerInfo
+} from "../external-mcp-access.js";
+import {
+  getProviderSecretKey,
+  getRegisteredProvider,
+  readCredentialEnv,
+  resolveActiveProviderCredential,
+  resolveActiveProviderCredentialAtomic,
+  resolveCredentialKeySource,
+  runWithBoundProviderCredential,
+  type ActiveProviderCredential
+} from "../providers/provider-registry.js";
+import { matchServerForProfile } from "../providers/mcp-service-profile.js";
+import {
+  isAccountSpendNoticeProvider,
+  type BaseProvider
+} from "../providers/base-provider.js";
 import {
   CONTENT_FILTER_MAX_RETRIES,
   contentFilterRetryDelayMs,
@@ -239,6 +273,346 @@ export async function runGeneration(
   });
 }
 
+const UNATTENDED_SURFACES = new Set([
+  "trigger",
+  "schedule",
+  "scheduled",
+  "background",
+  "cron",
+  "webhook",
+  "headless"
+]);
+
+const AGENT_SURFACES = new Set([
+  "chat",
+  "agent",
+  "subagent",
+  "code",
+  "codeact",
+  "mcp"
+]);
+
+function inferAccountSpendSurface(
+  originSurface: string | null | undefined,
+  gate: PermissionGateOptions | null,
+  interactiveUserAction?: boolean
+): AccountSpendSurface {
+  if (interactiveUserAction === true) return "interactive_ui";
+  const normalized = originSurface?.trim().toLowerCase() ?? "";
+  if (UNATTENDED_SURFACES.has(normalized)) return "unattended";
+  if (gate?.isHeadless === true) {
+    return gate.executionMode === "manual" ? "workflow_manual" : "unattended";
+  }
+  if (AGENT_SURFACES.has(normalized)) return "agent";
+  if (normalized === "workflow") return "workflow_manual";
+  if (gate !== null) return "agent";
+  return "interactive_ui";
+}
+
+interface GenerationContextExtras {
+  get?<T = unknown>(key: string, defaultValue?: T): T;
+  getSecret?(key: string): Promise<string | null | undefined>;
+}
+
+function readContextVar(context: GenerationContext, key: string): unknown {
+  const extras = context as GenerationContext & GenerationContextExtras;
+  return typeof extras.get === "function" ? extras.get<unknown>(key) : undefined;
+}
+
+async function resolveBoundGenerationCredential(
+  context: GenerationContext,
+  providerId: string
+): Promise<ActiveProviderCredential | null> {
+  if (getProviderSecretKey(providerId) === null) return null;
+  if (context.userId) {
+    const atomic = await resolveActiveProviderCredentialAtomic(
+      providerId,
+      context.userId
+    );
+    if (atomic !== undefined) return atomic;
+  }
+  const extras = context as GenerationContext & GenerationContextExtras;
+  if (typeof extras.getSecret !== "function") return null;
+  const getSecret = extras.getSecret.bind(extras);
+  const active = await resolveActiveProviderCredential(providerId, (key) =>
+    getSecret(key)
+  );
+  if (!active) return null;
+  const hostSource = await resolveCredentialKeySource(
+    active.key,
+    context.userId
+  );
+  const keySource: "user" | "server" =
+    hostSource ??
+    (readCredentialEnv(active.key) === active.value ? "server" : "user");
+  return { ...active, keySource };
+}
+
+function isPermissionGateLike(value: unknown): value is PermissionGateOptions {
+  if (!isRecord(value)) return false;
+  return (
+    typeof value.mode === "string" &&
+    value.sessionAllow instanceof Set &&
+    typeof value.requestApproval === "function"
+  );
+}
+
+function readRequestedCount(params: Record<string, unknown> | undefined): number {
+  for (const field of ["count", "num_images", "variations"] as const) {
+    const raw = params?.[field];
+    if (typeof raw === "number" && Number.isFinite(raw) && raw > 0) {
+      return Math.trunc(raw);
+    }
+  }
+  return 1;
+}
+
+/**
+ * Resolve the canonical MCP server for a profile-backed provider and enforce
+ * D7 account spend policy in the generation seam before dispatch.
+ *
+ * Fails CLOSED when server enumeration fails, no matching server exists, or
+ * an OAuth connection is disconnected / requires reconnection.
+ */
+async function resolveAndCheckMcpAccountSpendPolicy(
+  host: GenerationHost,
+  req: GenerationRequest,
+  origin: GenerationOrigin,
+  signal: AbortSignal
+): Promise<ExternalMcpServerInfo | null> {
+  const reg = getRegisteredProvider(req.provider);
+  const connection = reg?.metadata.connection;
+  if (!connection || connection.kind !== "mcp") return null;
+
+  const serviceName = reg.metadata.displayName;
+  const requestCount = readRequestedCount(req.params);
+  const fallbackNotice: AccountSpendNotice = {
+    service: serviceName,
+    accountLabel: null,
+    requestCount,
+    estimate: null,
+    balance: null
+  };
+
+  const access = externalMcpAccessFor({ userId: host.context.userId });
+  if (!access) {
+    throw new AccountSpendDeniedError(
+      "generation_disabled",
+      `Connect ${serviceName} in Settings before generating with ${req.provider}.`,
+      fallbackNotice
+    );
+  }
+
+  let servers: ExternalMcpServerInfo[];
+  try {
+    servers = await access.servers();
+  } catch (error) {
+    throw new AccountSpendDeniedError(
+      "generation_disabled",
+      `Could not verify ${serviceName} connection state: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+      fallbackNotice
+    );
+  }
+
+  const preset = getMcpOAuthPreset(connection.service);
+  const server = preset
+    ? matchServerForProfile(servers, {
+        resources: [preset.mcpUrl],
+        legacyStdioServerIds:
+          connection.service === "kling" ? ["kling_ai"] : []
+      })
+    : null;
+  if (!server) {
+    throw new AccountSpendDeniedError(
+      "generation_disabled",
+      `Connect ${serviceName} in Settings before generating with ${req.provider}.`,
+      fallbackNotice
+    );
+  }
+
+  if (server.authType === "oauth" && server.connected !== true) {
+    throw new AccountSpendDeniedError(
+      "generation_disabled",
+      `${serviceName} is disconnected. Sign in again in Settings to generate.`,
+      fallbackNotice
+    );
+  }
+  if (
+    server.authType === "oauth" &&
+    (typeof server.accountRef !== "string" ||
+      server.accountRef.trim().length === 0)
+  ) {
+    throw new AccountSpendDeniedError(
+      "generation_disabled",
+      `${serviceName} account identity is not verified. Test or reconnect ${serviceName} in Settings before generating.`,
+      fallbackNotice
+    );
+  }
+  if (server.reconnectRequired === true) {
+    throw new AccountSpendDeniedError(
+      "generation_disabled",
+      `${serviceName} requires reconnection. Reconnect in Settings before generating.`,
+      fallbackNotice
+    );
+  }
+
+  const rawGate = readContextVar(host.context, PERMISSION_GATE_CONTEXT_KEY);
+  const gate = isPermissionGateLike(rawGate) ? rawGate : null;
+  const generationEnabled = server.generationEnabled !== false;
+  const backgroundEnabled = server.backgroundEnabled === true;
+  const surface = inferAccountSpendSurface(
+    origin.surface,
+    gate,
+    req.interactiveUserAction
+  );
+
+  let notice: AccountSpendNotice = {
+    service: serviceName,
+    accountLabel:
+      typeof server.accountLabel === "string" &&
+      server.accountLabel.trim().length > 0
+        ? server.accountLabel.trim()
+        : null,
+    requestCount,
+    estimate: null,
+    balance: null
+  };
+
+  if (surface === "agent" && gate) {
+    try {
+      const provider = await runWithBoundMcpServer(server, () =>
+        host.context.getProvider(req.provider)
+      );
+      if (isAccountSpendNoticeProvider(provider)) {
+        const resolvedNotice = await runWithBoundMcpServer(server, () =>
+          provider.getAccountSpendNotice({
+            requestCount,
+            model: req.model,
+            userId: host.context.userId,
+            signal
+          })
+        );
+        if (resolvedNotice) {
+          notice = resolvedNotice;
+        }
+      }
+    } catch {
+      // Keep the baseline notice if live account metadata lookup fails.
+    }
+  }
+
+  await enforceAccountSpendPolicy({
+    serverId: server.id,
+    providerId: req.provider,
+    service: serviceName,
+    notice,
+    surface,
+    generationEnabled,
+    backgroundEnabled,
+    gate,
+    toolName: req.capability
+  });
+
+  return server;
+}
+
+function runWithOptionalBoundMcpServer<T>(
+  server: ExternalMcpServerInfo | null,
+  fn: () => Promise<T>
+): Promise<T> {
+  return server ? runWithBoundMcpServer(server, fn) : fn();
+}
+
+function durableOutputForTerminal(
+  capability: ProviderCapability,
+  providerResult: unknown,
+  output: unknown
+): unknown {
+  if (providerResult !== undefined) return providerResult;
+  const attached = getAttachedGenerationOutputs(output);
+  if (attached && attached.length > 0) {
+    return {
+      outputs: attached.map((item) => {
+        const entry: { kind: typeof item.kind; url?: string; mimeType?: string } =
+          {
+            kind: item.kind
+          };
+        if (item.url) {
+          entry.url = item.url;
+        }
+        if (item.mimeType) {
+          entry.mimeType = item.mimeType;
+        }
+        return entry;
+      })
+    };
+  }
+  if (output instanceof Uint8Array) {
+    const kind = VIDEO_CAPABILITIES.has(capability)
+      ? "video"
+      : AUDIO_CAPABILITIES.has(capability)
+        ? "audio"
+        : "image";
+    return { outputs: [{ kind }] };
+  }
+  return output;
+}
+
+function isAccountBilledProvider(providerId: string): boolean {
+  const reg = getRegisteredProvider(providerId);
+  return (
+    reg?.metadata.connection?.kind === "mcp" ||
+    providerId === "krea_account" ||
+    providerId === "pika" ||
+    providerId === "runway" ||
+    providerId === "suno"
+  );
+}
+
+function terminalQueueErrorInfo(
+  value: unknown
+): {
+  readonly state: "failed" | "cancelled";
+  readonly providerRequestId: string | null;
+} | null {
+  if (!value || typeof value !== "object") return null;
+  const candidate = value as {
+    name?: unknown;
+    state?: unknown;
+    providerRequestId?: unknown;
+    authoritativeProviderTerminal?: unknown;
+  };
+  if (
+    (candidate.name === "ProviderQueueTerminalError" ||
+      candidate.authoritativeProviderTerminal === true) &&
+    (candidate.state === "failed" || candidate.state === "cancelled")
+  ) {
+    return {
+      state: candidate.state,
+      providerRequestId:
+        typeof candidate.providerRequestId === "string" &&
+        candidate.providerRequestId.length > 0
+          ? candidate.providerRequestId
+          : null
+    };
+  }
+  return null;
+}
+
+function formatAbortErrorMessage(
+  providerId: string,
+  baseMessage: string,
+  aborted: boolean
+): string {
+  if (!aborted || !isAccountBilledProvider(providerId)) return baseMessage;
+  if (/remote job may still finish|confirmed cancellation/iu.test(baseMessage)) {
+    return baseMessage;
+  }
+  return `${baseMessage} (${ACCOUNT_SPEND_LOCAL_ABORT_NOTE})`;
+}
+
 /**
  * The generation envelope around an arbitrary provider call: the same
  * record, receipt scope, persistence and terminal messages as
@@ -270,7 +644,22 @@ export async function runGenerationWith<T>(
     host.lifecycle?.onGenerationTerminal;
   let durableAccepted = false;
   let terminalAttempted = false;
+  const registeredInRegistry = !(host.registry.isRunning?.(id) ?? false);
+  if (registeredInRegistry) {
+    host.registry.register(id, {
+      userId: host.context.userId,
+      abort: () => controller.abort(new Error("Generation cancelled"))
+    });
+  }
   try {
+    const boundCredential = opts?.withoutProvider
+      ? null
+      : await resolveBoundGenerationCredential(host.context, req.provider);
+    return await runWithBoundProviderCredential(req.provider, boundCredential, async () => {
+    const boundMcpServer = opts?.withoutProvider
+      ? null
+      : await resolveAndCheckMcpAccountSpendPolicy(host, req, origin, signal);
+    return await runWithOptionalBoundMcpServer(boundMcpServer, async () => {
     const accepted = await accept?.({ generationId: id, request: req });
     if (accepted?.skipProvider) {
       throw new GenerationAlreadyAcceptedError(
@@ -278,16 +667,12 @@ export async function runGenerationWith<T>(
       );
     }
     durableAccepted = accepted?.durable === true;
-    host.registry.register(id, {
-      userId: host.context.userId,
-      abort: () => controller.abort(new Error("Generation cancelled"))
-    });
-    emitPrediction(host.context, "running", req, id, null, undefined, startedAt, {
-      origin
-    });
     const provider = opts?.withoutProvider
       ? null
       : await host.context.getProvider(req.provider);
+    emitPrediction(host.context, "running", req, id, null, undefined, startedAt, {
+      origin
+    });
     const outputAssetOf = outputAssetResolver(
       opts?.generationOutputAsset ?? host.lifecycle?.generationOutputAsset,
       id,
@@ -300,6 +685,9 @@ export async function runGenerationWith<T>(
       providerResult
     } = await runWithGenerationReceipt(() => call(provider, signal), {
       providerRequestOptions: accepted ?? undefined,
+      onSubmissionStarting:
+        opts?.onSubmissionStarting ??
+        host.lifecycle?.onSubmissionStarting,
       onProviderRequestAccepted:
         opts?.onProviderRequestAccepted ??
         host.lifecycle?.onProviderRequestAccepted,
@@ -309,13 +697,22 @@ export async function runGenerationWith<T>(
       ...(mediaSink && { mediaSink })
     });
     const encoded = encodedAudioOf(output);
+    const attached = getAttachedGenerationOutputs(output);
     const persistedAssets = req.persist
-      ? await persistGenerationBytes(host.context, 
+      ? await persistGenerationBytes(
+          host.context,
           id,
           req,
-          encoded ? [encoded.data] : mediaBuffers(output),
+          encoded
+            ? [encoded.data]
+            : attached && attached.length > 0
+              ? attached.map((entry) => entry.bytes)
+              : mediaBuffers(output),
           encoded?.mimeType,
-          (mediaIndex) => outputAssetOf?.(providerResult, mediaIndex) ?? null
+          (mediaIndex) => outputAssetOf?.(providerResult, mediaIndex) ?? null,
+          attached && attached.length > 0
+            ? attached.map((entry) => entry.mimeType)
+            : undefined
         )
       : [];
     const assets = persistedAssets.filter(
@@ -351,7 +748,7 @@ export async function runGenerationWith<T>(
         generationId: id,
         request: req,
         status: "completed",
-        output: providerResult ?? output,
+        output: durableOutputForTerminal(req.capability, providerResult, output),
         receipt,
         assetIds: durableAssetIds,
         ...deliveryFields
@@ -389,36 +786,74 @@ export async function runGenerationWith<T>(
       duration_ms: Date.now() - startedAt,
       ...deliveryFields
     };
+    });
+    });
   } catch (error) {
     const cause = error instanceof GenerationScopeError ? error.cause : error;
     const receipt =
       error instanceof GenerationScopeError ? error.receipt : null;
+    const terminalQueueError = terminalQueueErrorInfo(cause);
+    const survivingResults =
+      error instanceof GenerationScopeError
+        ? terminalQueueError?.providerRequestId
+          ? error.providerResults.filter(
+              (entry) =>
+                entry.providerRequestId !== terminalQueueError.providerRequestId
+            )
+          : terminalQueueError
+            ? []
+            : error.providerResults
+        : [];
     const providerResult =
       error instanceof GenerationScopeError
-        ? error.providerResult
+        ? survivingResults.length > 0
+          ? { __nodetool_attempt_results__: survivingResults }
+          : terminalQueueError
+            ? undefined
+            : error.providerResult
         : undefined;
-    const message = cause instanceof Error ? cause.message : String(cause);
+    const rawMessage = cause instanceof Error ? cause.message : String(cause);
+    const message = formatAbortErrorMessage(
+      req.provider,
+      rawMessage,
+      signal.aborted
+    );
     if (cause instanceof GenerationAlreadyAcceptedError) {
+      if (registeredInRegistry) {
+        host.registry.unregister?.(id);
+      }
       throw cause;
     }
-    const status: PredictionStatus = signal.aborted
-      ? durableAccepted
-        ? "running"
-        : "cancelled"
-      : durableAccepted && !isAuthoritativeProviderTerminalError(cause)
-        ? "running"
-        : "failed";
+    const authoritativeTerminal =
+      terminalQueueError !== null || isAuthoritativeProviderTerminalError(cause);
+    const submissionUnknown = isSubmissionUnknownError(cause);
+    const status: PredictionStatus =
+      terminalQueueError?.state === "cancelled"
+        ? "cancelled"
+        : signal.aborted
+          ? durableAccepted
+            ? "running"
+            : "cancelled"
+          : durableAccepted && !authoritativeTerminal && !submissionUnknown
+            ? "running"
+            : "failed";
     if (durableAccepted && !terminalAttempted) {
       try {
         terminalAttempted = true;
         await terminal?.({
           generationId: id,
           request: req,
-          status: isAuthoritativeProviderTerminalError(cause)
-            ? "failed"
-            : "recovering",
+          status:
+            terminalQueueError?.state === "cancelled"
+              ? "cancelled"
+              : authoritativeTerminal || submissionUnknown
+                ? "failed"
+                : "recovering",
           output: providerResult,
-          error: message,
+          error:
+            submissionUnknown && !/submission_unknown|submission reply was lost/iu.test(message)
+              ? `submission_unknown: ${message}`
+              : message,
           receipt,
           assetIds: []
         });
@@ -684,7 +1119,8 @@ async function persistGenerationBytes(
   req: GenerationRequest,
   buffers: Uint8Array[],
   mimeOverride?: string,
-  outputAssetFor?: (mediaIndex: number) => GenerationOutputAsset | null
+  outputAssetFor?: (mediaIndex: number) => GenerationOutputAsset | null,
+  perBufferMimes?: readonly (string | undefined)[]
 ): Promise<Array<AssetRef | null>> {
   const canSave = context.hasModelInterface("createAsset");
   const createAssetFromStream = context.hasModelInterface(
@@ -703,6 +1139,7 @@ async function persistGenerationBytes(
     const path = numberedPath(req.persist?.path, index);
     const mime =
       req.persist?.mime ??
+      perBufferMimes?.[index] ??
       mimeOverride ??
       generationMime(req.capability, bytes);
     const ext = extForGenerationMime(mime);
@@ -870,7 +1307,26 @@ export async function runEncodedGeneration<T>(
   let durableAccepted = false;
   let terminalAttempted = false;
   let accepted: GenerationProviderRequestOptions | void;
+  const registeredInRegistry = !(host.registry.isRunning?.(id) ?? false);
+  if (registeredInRegistry) {
+    host.registry.register(id, {
+      userId: host.context.userId,
+      abort: () => controller.abort(new Error("Generation cancelled"))
+    });
+  }
   try {
+    const boundCredential = await resolveBoundGenerationCredential(
+      host.context,
+      req.provider
+    );
+    return await runWithBoundProviderCredential(req.provider, boundCredential, async () => {
+    const boundMcpServer = await resolveAndCheckMcpAccountSpendPolicy(
+      host,
+      req,
+      origin,
+      signal
+    );
+    return await runWithOptionalBoundMcpServer(boundMcpServer, async () => {
     accepted = await accept?.({ generationId: id, request: req });
     if (accepted?.skipProvider) {
       throw new GenerationAlreadyAcceptedError(
@@ -878,18 +1334,15 @@ export async function runEncodedGeneration<T>(
       );
     }
     durableAccepted = accepted?.durable === true;
-    host.registry.register(id, {
-      userId: host.context.userId,
-      abort: () => controller.abort(new Error("Generation cancelled"))
-    });
+    const provider = await host.context.getProvider(req.provider);
     emitPrediction(host.context, "running", req, id, null, undefined, startedAt, {
       origin
     });
-    const provider = await host.context.getProvider(req.provider);
     const { value, receipt, providerResult } = await runWithGenerationReceipt(
       () => call(provider, signal),
       {
         providerRequestOptions: accepted ?? undefined,
+        onSubmissionStarting: host.lifecycle?.onSubmissionStarting,
         onProviderRequestAccepted:
           host.lifecycle?.onProviderRequestAccepted,
         onProviderRequestBound:
@@ -927,7 +1380,7 @@ export async function runEncodedGeneration<T>(
         generationId: id,
         request: req,
         status: "completed",
-        output: providerResult ?? value,
+        output: durableOutputForTerminal(req.capability, providerResult, value),
         receipt,
         assetIds: durableAssetIds
       });
@@ -946,36 +1399,74 @@ export async function runEncodedGeneration<T>(
       receipt
     });
     return value;
+    });
+    });
   } catch (error) {
     const cause = error instanceof GenerationScopeError ? error.cause : error;
     const receipt =
       error instanceof GenerationScopeError ? error.receipt : null;
+    const terminalQueueError = terminalQueueErrorInfo(cause);
+    const survivingResults =
+      error instanceof GenerationScopeError
+        ? terminalQueueError?.providerRequestId
+          ? error.providerResults.filter(
+              (entry) =>
+                entry.providerRequestId !== terminalQueueError.providerRequestId
+            )
+          : terminalQueueError
+            ? []
+            : error.providerResults
+        : [];
     const providerResult =
       error instanceof GenerationScopeError
-        ? error.providerResult
+        ? survivingResults.length > 0
+          ? { __nodetool_attempt_results__: survivingResults }
+          : terminalQueueError
+            ? undefined
+            : error.providerResult
         : undefined;
-    const message = cause instanceof Error ? cause.message : String(cause);
+    const rawMessage = cause instanceof Error ? cause.message : String(cause);
+    const message = formatAbortErrorMessage(
+      req.provider,
+      rawMessage,
+      signal.aborted
+    );
     if (cause instanceof GenerationAlreadyAcceptedError) {
+      if (registeredInRegistry) {
+        host.registry.unregister?.(id);
+      }
       throw cause;
     }
-    const status: PredictionStatus = signal.aborted
-      ? durableAccepted
-        ? "running"
-        : "cancelled"
-      : durableAccepted && !isAuthoritativeProviderTerminalError(cause)
-        ? "running"
-        : "failed";
+    const authoritativeTerminal =
+      terminalQueueError !== null || isAuthoritativeProviderTerminalError(cause);
+    const submissionUnknown = isSubmissionUnknownError(cause);
+    const status: PredictionStatus =
+      terminalQueueError?.state === "cancelled"
+        ? "cancelled"
+        : signal.aborted
+          ? durableAccepted
+            ? "running"
+            : "cancelled"
+          : durableAccepted && !authoritativeTerminal && !submissionUnknown
+            ? "running"
+            : "failed";
     if (durableAccepted && !terminalAttempted) {
       try {
         terminalAttempted = true;
         await terminal?.({
           generationId: id,
           request: req,
-          status: isAuthoritativeProviderTerminalError(cause)
-            ? "failed"
-            : "recovering",
+          status:
+            terminalQueueError?.state === "cancelled"
+              ? "cancelled"
+              : authoritativeTerminal || submissionUnknown
+                ? "failed"
+                : "recovering",
           output: providerResult,
-          error: message,
+          error:
+            submissionUnknown && !/submission_unknown|submission reply was lost/iu.test(message)
+              ? `submission_unknown: ${message}`
+              : message,
           receipt,
           assetIds: []
         });
@@ -1081,7 +1572,7 @@ export async function* streamGeneration(
   emitPrediction(context, "running", req, id, null, undefined, startedAt, {
     origin
   });
-  let terminalStatusEmitted = false;
+  const streamState = { terminalStatusEmitted: false };
   try {
     const provider = await context.getProvider(req.provider);
     const params = req.params ?? {};
@@ -1126,7 +1617,7 @@ export async function* streamGeneration(
       origin,
       asset_ids: []
     });
-    terminalStatusEmitted = true;
+    streamState.terminalStatusEmitted = true;
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     const status: PredictionStatus =
@@ -1134,10 +1625,10 @@ export async function* streamGeneration(
     emitPrediction(context, status, req, id, null, message, startedAt, {
       origin
     });
-    terminalStatusEmitted = true;
+    streamState.terminalStatusEmitted = true;
     throw error;
   } finally {
-    if (!terminalStatusEmitted) {
+    if (!streamState.terminalStatusEmitted) {
       emitPrediction(context, "completed", req, id, null, undefined, startedAt, {
         origin,
         asset_ids: []

@@ -16,7 +16,11 @@
  */
 import { describe, expect, it, vi, beforeEach, afterEach } from "vitest";
 import { BaseNode, NodeRegistry, prop } from "@nodetool-ai/node-sdk";
-import { FakeProvider, ProcessingContext } from "@nodetool-ai/runtime";
+import {
+  FakeProvider,
+  ProcessingContext,
+  setExternalMcpResolver
+} from "@nodetool-ai/runtime";
 import {
   collectPreflightIssues,
   ExecutionSession,
@@ -446,5 +450,107 @@ describe("collectPreflightIssues with run params", () => {
     });
     expect(issues.map((issue) => issue.kind)).toEqual(["credential"]);
     expect(issues[0]?.message).toContain("ANTHROPIC_API_KEY");
+  });
+
+  it("tailors missing-credential preflight errors for OAuth-only Pika/Runway/Krea-account and API-key Krea (F40/F53)", async () => {
+    vi.stubEnv("PIKA_ACCESS_TOKEN", "");
+    vi.stubEnv("RUNWAY_ACCESS_TOKEN", "");
+    vi.stubEnv("KREA_ACCESS_TOKEN", "");
+    vi.stubEnv("KREA_API_KEY", "");
+    try {
+      const noSecrets = () => null;
+
+      for (const provider of ["pika", "runway", "krea_account"] as const) {
+        const issues = await collectPreflightIssues(
+          graphSelecting(provider, "demo-model"),
+          {
+            catalogs: {
+              listProviderIds: () => [provider],
+              listModelIds: () => undefined
+            },
+            resolveSecret: noSecrets
+          }
+        );
+        expect(issues.map((issue) => issue.kind)).toEqual(["credential"]);
+        expect(issues[0]?.message).toMatch(/signing in/i);
+        expect(issues[0]?.message).toContain("Settings → Models & Providers");
+        expect(issues[0]?.message).not.toContain("_ACCESS_TOKEN");
+        expect(issues[0]?.message).not.toMatch(/Store the secret/i);
+      }
+
+      const kreaIssues = await collectPreflightIssues(
+        graphSelecting("krea", "krea/krea-3"),
+        {
+          catalogs: {
+            listProviderIds: () => ["krea"],
+            listModelIds: () => undefined
+          },
+          resolveSecret: noSecrets
+        }
+      );
+      expect(kreaIssues.map((issue) => issue.kind)).toEqual(["credential"]);
+      expect(kreaIssues[0]?.message).toContain('"KREA_API_KEY"');
+      expect(kreaIssues[0]?.message).not.toContain("KREA_ACCESS_TOKEN");
+
+      // F53: When Krea account OAuth is expired/unrefreshable, preflight reports the expired sign-in.
+      const kreaExpiredIssues = await collectPreflightIssues(
+        graphSelecting("krea_account", "krea/krea-3"),
+        {
+          catalogs: {
+            listProviderIds: () => ["krea_account"],
+            listModelIds: () => undefined
+          },
+          resolveSecret: (key) => {
+            if (key === "KREA_ACCESS_TOKEN__REAUTH_REQUIRED") return "1";
+            return null;
+          }
+        }
+      );
+      expect(kreaExpiredIssues.map((issue) => issue.kind)).toEqual(["credential"]);
+      expect(kreaExpiredIssues[0]?.message).toMatch(/expired Krea/i);
+      expect(kreaExpiredIssues[0]?.message).toContain("Settings → Models & Providers");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("passes owner userId through preflight to isProviderConfigured for MCP account providers (F74)", async () => {
+    setExternalMcpResolver((userId) => ({
+      servers: async () =>
+        userId === "alice"
+          ? [
+              {
+                id: "kling_ai",
+                name: "Kling AI",
+                transport: "http",
+                url: "https://kling.ai/mcp",
+                authType: "oauth",
+                connected: true,
+                generationEnabled: true
+              }
+            ]
+          : [],
+      tools: async () => [],
+      call: async () => ({ text: "", isError: false, images: [], links: [] })
+    }));
+    try {
+      const catalogs: RunModelCatalogs = {
+        listProviderIds: () => ["kling_mcp"],
+        listModelIds: () => undefined
+      };
+      const aliceIssues = await collectPreflightIssues(
+        graphSelecting("kling_mcp", "kling-video-v4_0"),
+        { catalogs, resolveSecret: () => null, userId: "alice" }
+      );
+      expect(aliceIssues).toEqual([]);
+
+      const bobIssues = await collectPreflightIssues(
+        graphSelecting("kling_mcp", "kling-video-v4_0"),
+        { catalogs, resolveSecret: () => null, userId: "bob" }
+      );
+      expect(bobIssues.map((i) => i.kind)).toEqual(["credential"]);
+    } finally {
+      setExternalMcpResolver(null);
+    }
   });
 });

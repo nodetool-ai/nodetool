@@ -28,11 +28,15 @@ import {
   clearProviderCache,
   checkCredential,
   readCredentialEnv,
+  getProvider,
   getRegisteredProvider,
+  isAccountSpendNoticeProvider,
   listRegisteredProviderIds,
   isProviderConfigured,
+  getProviderCredentialGroups,
   getProviderSecretKey,
-  resolveCredentialValue,
+  isOAuthTokenKey,
+  resolveActiveProviderCredential,
   creditAccountFor,
   hasCreditEndpoint,
   readProviderCredit
@@ -389,16 +393,20 @@ export const settingsRouter = router({
         return !registration || isCustomProviderId(provider) || (cloud && !isCloudProvider(provider))
           ? [] : [{ provider, registration }];
       });
-      const requiredKeys = registrations.flatMap(({ registration }) =>
-        Object.entries(registration.kwargs)
-          .filter(([key, value]) => !key.startsWith("_") && (value === "" || value == null))
-          .map(([key]) => key));
+      const requiredKeys = registrations.flatMap(({ provider }) => {
+        const groupKeys = getProviderCredentialGroups(provider).flat();
+        const reauthKeys = groupKeys
+          .filter((key) => isOAuthTokenKey(key))
+          .map((key) => `${key}__REAUTH_REQUIRED`);
+        return [...groupKeys, ...reauthKeys];
+      });
       const credentials = await getSecrets(requiredKeys, ctx.userId);
       const providers = [];
       for (const { provider, registration } of registrations) {
         const keys = [...new Set([
           ...Object.keys(registration.kwargs),
-          ...Object.keys(registration.optionalKwargs)
+          ...Object.keys(registration.optionalKwargs),
+          ...(registration.metadata.credentialAlternatives?.flat() ?? [])
         ])].filter((key) => visibleKeys.has(key));
         providers.push({
           provider,
@@ -421,25 +429,37 @@ export const settingsRouter = router({
     .output(providerCreditsOutput)
     .query(async ({ ctx, input }) => {
       const cloud = isCloudProfile();
+      const mcpTargets: string[] = [];
       const targets = listRegisteredProviderIds().flatMap((provider) => {
         if (input?.provider && provider !== input.provider) return [];
         if (isCustomProviderId(provider) || (cloud && !isCloudProvider(provider))) return [];
-        const secretKey = getProviderSecretKey(provider);
         const registration = getRegisteredProvider(provider);
+        if (registration?.metadata.connection?.kind === "mcp") {
+          mcpTargets.push(provider);
+          return [];
+        }
+        const secretKey = getProviderSecretKey(provider);
+        const groupKeys = getProviderCredentialGroups(provider).flat();
+        const reauthKeys = groupKeys
+          .filter((key) => isOAuthTokenKey(key))
+          .map((key) => `${key}__REAUTH_REQUIRED`);
+        const credentialKeys = [...groupKeys, ...reauthKeys];
         const settingKeys = registration && hasCreditEndpoint(provider)
           ? Object.keys(registration.optionalKwargs)
           : [];
-        return secretKey ? [{ provider, secretKey, settingKeys }] : [];
+        return secretKey
+          ? [{ provider, credentialKeys: credentialKeys.length > 0 ? credentialKeys : [secretKey], settingKeys }]
+          : [];
       });
       const credentials = await getSecrets(
-        [...new Set(targets.map((t) => t.secretKey))],
+        [...new Set(targets.flatMap((t) => t.credentialKeys))],
         ctx.userId
       );
-      const rows = await Promise.all(
-        targets.map(async ({ provider, secretKey, settingKeys }) => {
-          const value = await resolveCredentialValue(secretKey, (key) =>
+      const keyRows = await Promise.all(
+        targets.map(async ({ provider, settingKeys }) => {
+          const active = await resolveActiveProviderCredential(provider, (key) =>
             credentials.get(key));
-          if (!value) return null;
+          if (!active) return null;
           // Region settings such as KIMI_REGION pick the balance host.
           const settings: Record<string, string> = {};
           for (const key of settingKeys) {
@@ -447,13 +467,57 @@ export const settingsRouter = router({
             if (setting) settings[key] = setting;
           }
           const credit = await readProviderCredit(
-            creditAccountFor(provider, value, { settings }),
+            creditAccountFor(provider, active.value, { settings }),
             { refresh: input?.refresh === true }
           );
           return { provider, supported: hasCreditEndpoint(provider), credit };
         })
       );
-      return rows.filter((row): row is ProviderCreditsOutput[number] => row !== null);
+      const mcpRows = await Promise.all(
+        mcpTargets.map(async (provider): Promise<ProviderCreditsOutput[number] | null> => {
+          const configured = await isProviderConfigured(
+            provider,
+            (key) => getSecret(key, ctx.userId),
+            ctx.userId
+          );
+          if (!configured) return null;
+          try {
+            const instance = await getProvider(
+              provider,
+              (key) => getSecret(key, ctx.userId),
+              ctx.userId
+            );
+            const notice = isAccountSpendNoticeProvider(instance)
+              ? await instance.getAccountSpendNotice({
+                  requestCount: 1,
+                  userId: ctx.userId
+                })
+              : null;
+            if (notice?.balance) {
+              const unit =
+                notice.balance.unit === "characters" ? "characters" : "credits";
+              return {
+                provider,
+                supported: true,
+                credit: {
+                  state: notice.balance.amount <= 0 ? "exhausted" : "available",
+                  remaining: notice.balance.amount,
+                  unit,
+                  source: "balance_endpoint",
+                  summary: `${notice.balance.amount} ${notice.balance.unit}`,
+                  checkedAt: Date.now()
+                }
+              };
+            }
+            return { provider, supported: false, credit: null };
+          } catch {
+            return { provider, supported: false, credit: null };
+          }
+        })
+      );
+      return [...keyRows, ...mcpRows].filter(
+        (row): row is ProviderCreditsOutput[number] => row !== null
+      );
     }),
 
   list: protectedProcedure

@@ -57,6 +57,7 @@ export {
 export { rasterizeSvgInput } from "./image-codec.js";
 export { loadMediaModule } from "./media-loader.js";
 export { expandEntitiesForGeneration } from "./prompt-asset-refs.js";
+export { getAttachedGenerationOutputs } from "./generation-receipt.js";
 export { ACESTEP_PROVIDER_ID } from "./providers/defaults.js";
 export { GenerationAlreadyAcceptedError } from "./context.js";
 export type { AppRunContext } from "./run-context.js";

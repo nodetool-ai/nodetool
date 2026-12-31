@@ -37,25 +37,12 @@ import { corsOriginDelegate } from "./cors.js";
 import { zipExtensionDist } from "./lib/extension-dist.js";
 import {
   isExtensionBridgeAvailable,
-  isExtensionBridgeRoute,
   registerExtensionBridgeRoutes,
   setExtensionBridgePort
 } from "./lib/extension-bridge.js";
-import {
-  isPublicAuthExemptRoute,
-  isStaticAppRequest,
-  routedPathname
-} from "./lib/public-routes.js";
-import {
-  matchesServerAuthToken,
-  resolveServerAuthToken
-} from "./lib/server-auth-token.js";
-import {
-  isWebSocketUpgrade,
-  denyUnauthorized,
-  denyWithStatus,
-  denyDraining
-} from "./lib/ws-upgrade.js";
+import { createServerAuthHook } from "./lib/server-auth-hook.js";
+import { resolveServerAuthToken } from "./lib/server-auth-token.js";
+import { isWebSocketUpgrade, denyDraining } from "./lib/ws-upgrade.js";
 import { enforceAccountStatus } from "./lib/user-directory.js";
 import { installQuotaLedger } from "./quota-gate.js";
 import { getInstanceId } from "./lib/instance-id.js";
@@ -87,15 +74,9 @@ import {
   isLoopbackAddress,
   parseTrustedProxies,
   parseTrustedLocalNetworks,
-  isTrustedLocalAddress,
-  parseAllowedHosts,
-  isLocalHostHeader
+  parseAllowedHosts
 } from "./lib/localhost-trust.js";
 import { registerHttpTracing } from "./lib/http-tracing.js";
-import {
-  LOCAL_CLIENT_TOKEN_HEADER,
-  isLocalClientRequest
-} from "./lib/local-client-origin.js";
 import {
   shutdownTelemetry,
   createPythonBridge,
@@ -133,7 +114,6 @@ import {
 import {
   getSecret,
   getRegisteredRunTrace,
-  AccessToken,
   closeDb,
   getRawDb,
   getWorkerProfile,
@@ -142,7 +122,6 @@ import {
   initPostgresDb,
   MigrationRunner,
   openResourceChangeChannelWithFallback,
-  isAccessToken,
   McpOauthClient,
   runSeeds,
   SQLiteMigrationAdapter,
@@ -203,7 +182,6 @@ import {
   MCP_ENABLE_FLAG
 } from "./lib/mcp-mount.js";
 import { mcpBearerChallenge } from "./oauth/gate.js";
-import { decideOauthBearer } from "./oauth/bearer.js";
 import { registerPythonProviders, relayWorkerDownload } from "./models-api.js";
 import { createProviderRegistrar } from "./python-bridge-gate.js";
 import { syncCustomProviderRegistry } from "./custom-providers.js";
@@ -247,13 +225,10 @@ import {
   SupabaseAuthProvider,
   LocalAuthProvider,
   DelegatedTokenProvider,
-  isDelegatedToken,
   AppSessionTokenProvider,
   GuestSessionTokenProvider,
-  isAppSessionToken,
   OidcSessionTokenProvider,
   OidcClient,
-  isOidcSessionToken,
   readOidcConfig,
   FileUserManager
 } from "@nodetool-ai/auth";
@@ -306,10 +281,6 @@ import receiveRoutes from "./routes/receive.js";
 import openaiRoutes from "./routes/openai.js";
 import oauthRoutes from "./routes/oauth.js";
 import { oauthAsRoutes } from "./routes/oauth-as.js";
-import {
-  isSdkV1AuthenticationRequired,
-  isSdkV1DiscoveryRequest
-} from "./sdk/sdk-route-policy.js";
 import { createNodeToolSdkV1CapabilitiesProvider } from "./sdk/sdk-runtime-capabilities-service.js";
 import { createSdkV1ModelDownloadService } from "./sdk/sdk-model-download-service.js";
 import {
@@ -341,9 +312,7 @@ import publicAppRoutes from "./routes/public-apps.js";
 import publicSharedWorkflowRoutes from "./routes/public-shared-workflows.js";
 import publicSharedStoryboardRoutes from "./routes/public-shared-storyboards.js";
 import guestAccessRoutes from "./routes/guest-access.js";
-import { decideGuestBearer, guestOfMediaRead } from "./lib/guest-access.js";
 import { guestSessionSigningKey } from "./lib/guest-links.js";
-import { appDeploymentsEnabled } from "./lib/app-deployment-service.js";
 import accountRoutes from "./routes/account.js";
 import jsScriptsRoutes from "./routes/js-scripts.js";
 import timelineAnimationRoutes from "./routes/timeline-animations.js";
@@ -2818,13 +2787,11 @@ const trustLocalNetworks = enforceAuth
 // Extra `Host` names (beyond loopback names and IP literals) under which the
 // trust bypasses above still apply, e.g. a LAN name for a compose install.
 const allowedHosts = parseAllowedHosts(process.env["NODETOOL_ALLOWED_HOSTS"]);
-let warnedForeignHost = false;
 // The secret the desktop app adds to its own windows' requests (see
 // lib/local-client-origin.ts). Unset outside Electron.
 const localClientToken = resolveServerAuthToken(
   process.env["NODETOOL_LOCAL_CLIENT_TOKEN"]
 );
-let warnedForeignOrigin = false;
 
 // The bearer token `nodetool deploy` starts a container with. Local mode only,
 // like the trusted networks above: Supabase and SSO modes need a real login.
@@ -2917,303 +2884,28 @@ app.decorateRequest("appSession", null);
 // security-extended, which our default-setup code scanning does not run, so it
 // never fires here. Nothing excludes it either: default setup reads no config
 // file, so suppressing an alert means dismissing it in the Security UI.
-app.addHook("onRequest", async (req, reply) => {
-  // Let CORS preflight through — the @fastify/cors plugin handles OPTIONS responses
-  if (req.method === "OPTIONS") return;
-
-  // Public routes — no auth required (still rate-limited globally above).
-  // Match the decoded path the router uses, or `/%61pi/...` skips auth.
-  const pathname = routedPathname(req.url);
-  if (
-    pathname !== null &&
-    (isPublicAuthExemptRoute(pathname, req.method) ||
-      (isExtensionBridgeAvailable() && isExtensionBridgeRoute(pathname, req.method)) ||
-      (isSdkV1DiscoveryRequest(pathname, req.method) &&
-        !isSdkV1AuthenticationRequired(process.env, enforceAuth)))
-  ) {
-    return;
-  }
-
-  // Static frontend assets don't require auth (served by fastifyStatic).
-  if (hasStaticApp && isStaticAppRequest(pathname, req.method)) {
-    return;
-  }
-
-  // A guest session (`ntg_`) is decided before the local bypass below. A guest
-  // who reaches a local server through a tunnel or a proxy arrives from
-  // loopback, and must not become the local owner. A bad one is refused as
-  // itself and never falls through, for the same reason.
-  const guest = await decideGuestBearer(req, pathname, guestSessionProvider);
-  if (guest.kind === "grant") {
-    req.userId = guest.userId;
-    req.authKind = "guest";
-    req.authToken = guest.token;
-    return;
-  }
-  if (guest.kind === "deny") {
-    if (guest.status === 403) {
-      denyWithStatus(req, reply, 403, { error: guest.error });
-    } else {
-      denyUnauthorized(req, reply, { error: guest.error });
-    }
-    return;
-  }
-
-  // req.ip reflects X-Forwarded-For only when the request arrived through a
-  // configured trusted proxy (see NODETOOL_TRUSTED_PROXIES); otherwise it is
-  // the unspoofable socket peer address.
-  const clientIp = req.ip;
-
-  // Loopback connections bypass auth as user "1" only when explicitly trusted.
-  // Behind a reverse proxy/container/SSH tunnel the proxy itself connects from
-  // loopback, so this is gated by NODETOOL_TRUST_LOCALHOST (off by default when
-  // auth is enforced). Docker's bridge NAT means the peer is the gateway rather
-  // than loopback, so NODETOOL_TRUST_LOCAL_NETWORKS additionally trusts that
-  // source range (Local mode only).
-  //
-  // The bypass also requires a `Host` that names this machine. Under DNS
-  // rebinding a website's own domain resolves to 127.0.0.1, so its requests
-  // arrive from loopback but carry its domain as `Host`. It also requires that
-  // a browser caller be the user's own client, judged by `Origin` or the
-  // desktop app's launch token, since any open page can reach loopback. Both
-  // failures fall through to token auth below.
-  if (
-    (trustLocalhost && isLoopbackAddress(clientIp)) ||
-    isTrustedLocalAddress(clientIp, trustLocalNetworks)
-  ) {
-    const presented = req.headers[LOCAL_CLIENT_TOKEN_HEADER];
-    const fetchSite = req.headers["sec-fetch-site"];
-    const fromLocalClient = isLocalClientRequest({
-      origin: req.headers.origin,
-      host: req.headers.host,
-      presentedToken: typeof presented === "string" ? presented : undefined,
-      expectedToken: localClientToken,
-      fetchSite: typeof fetchSite === "string" ? fetchSite : undefined
-    });
-    const localHost = isLocalHostHeader(req.headers.host, allowedHosts);
-    if (localHost && fromLocalClient) {
-      req.userId = "1";
-      req.authKind = "local";
-      return;
-    }
-    if (localHost && !warnedForeignOrigin) {
-      warnedForeignOrigin = true;
-      log.warn(
-        "Refused the local trust bypass for a browser page from another origin. " +
-          "Add the origin to NODETOOL_ALLOWED_ORIGINS if it is your own client.",
-        { origin: req.headers.origin?.slice(0, 255) }
-      );
-    }
-    if (!localHost && !warnedForeignHost) {
-      warnedForeignHost = true;
-      log.warn(
-        "Refused the local trust bypass for a Host that is not this machine. " +
-          "Add the name to NODETOOL_ALLOWED_HOSTS if you reach this server by it.",
-        { host: req.headers.host?.slice(0, 255) }
-      );
-    }
-  }
-
-  // Extract token from the appropriate source
-  const isWs = isWebSocketUpgrade(req);
-  const searchParams = new URLSearchParams(req.url.split("?")[1] ?? "");
-  const provider = supabaseProvider ?? oidcSessionProvider ?? localProvider!;
-  const token = isWs
-    ? provider.extractTokenFromWs(
-        req.headers as Record<string, string>,
-        searchParams
-      )
-    : provider.extractTokenFromHeaders(req.headers as Record<string, string>);
-
-  // A guest's `<img>` and `<video>` requests carry the media cookie only.
-  if (!token) {
-    const mediaGuest = await guestOfMediaRead(
-      req,
-      pathname,
-      guestSessionProvider
-    );
-    if (mediaGuest) {
-      req.userId = mediaGuest;
-      req.authKind = "guest";
-      return;
-    }
-  }
-
-  // Bearer credentials of this server's OAuth flow, decided by prefix
-  // (`oauth/bearer.ts`). MCP access tokens (`nta_`) authorize `/mcp` ONLY —
-  // the audience binding is structural, not claim-parsing
-  // (docs/mcp-oauth-design.md § "Token model and storage"). Native device
-  // session tokens (`ntd_`) authorize every route (including `/mcp`), and mark the
-  // request with `nativeSessionId` so procedures that create credentials can
-  // refuse it. Refresh tokens and revocation handles are never bearer
-  // credentials. A denied one is never passed to the checks below: that
-  // would let an audience-scoped credential be probed against the API.
-  if (token) {
-    // The method decides whether a native token may be answered from the
-    // cache: a write never is.
-    const decision = await decideOauthBearer(token, pathname ?? "/", req.method);
-    if (decision.kind === "grant") {
-      req.userId = decision.userId;
-      req.authKind = decision.nativeSessionId ? "native" : "mcp";
-      req.authToken = token;
-      req.nativeSessionId = decision.nativeSessionId;
-      req.nativeTokenExpiresAt = decision.nativeTokenExpiresAt;
-      return;
-    }
-    if (decision.kind === "deny") {
-      denyUnauthorized(
-        req,
-        reply,
-        { error: "invalid_token" },
-        decision.challenge
-      );
-      return;
-    }
-  }
-
-  // Access tokens (`ntk_`) are the credential a person mints in the app and
-  // pastes into an MCP client's config. They authenticate in every auth mode,
-  // including local: a self-hoster exposing /mcp beyond loopback should be
-  // able to hand out a revocable per-agent token rather than widen
-  // NODETOOL_TRUST_LOCAL_NETWORKS. A token that fails here falls through, so
-  // an expired or revoked one is refused by the mode's own rules.
-  if (token && isAccessToken(token)) {
-    const accessToken = await AccessToken.verify(token);
-    if (accessToken) {
-      req.userId = accessToken.user_id;
-      req.authKind = "access_token";
-      req.authToken = token;
-      void accessToken.touch().catch(() => {
-        // last_used_at is a convenience for the revoke UI; a failed write
-        // must not fail the request it was recording.
-      });
-      return;
-    }
-  }
-
-  // A deployed mini app's session token (`nda_`) authenticates a visitor who
-  // has the app's hidden URL. It carries the owner's user id *and* the one
-  // application it may act on, and its whole point is that it reaches nothing
-  // else — so the confinement is applied right here, at the door, rather than
-  // trusted to every handler downstream. `/ws` is the only path it opens: the
-  // run transport, and exactly that path — `/ws/download` is model downloads,
-  // which a visitor to somebody's app has no business opening. The public app routes
-  // need no token at all (they are auth-exempt above), and every other path —
-  // tRPC, the REST library, assets, settings — is refused, because the
-  // owner's account is not what the visitor was given a link to.
-  //
-  // A failed verification does *not* fall through to the providers below. An
-  // expired or tampered app session must be refused as itself; letting it
-  // reach the session check would turn a confined credential into a probe
-  // against the rest of the API.
-  if (token && isAppSessionToken(token)) {
-    const session = await appSessionProvider.verifyToken(token);
-    if (
-      session.ok &&
-      session.applicationId &&
-      session.userId &&
-      appDeploymentsEnabled() &&
-      pathname === "/ws"
-    ) {
-      req.userId = session.userId;
-      req.authKind = "app_session";
-      req.authToken = token;
-      req.appSession = {
-        applicationId: session.applicationId,
-        version: session.applicationVersion ?? 0
-      };
-      return;
-    }
-    denyUnauthorized(req, reply, { error: "Unauthorized" });
-    return;
-  }
-
-  // Delegated tokens (a messaging bridge acting as the linked user) are
-  // checked only when they announce themselves by prefix. Anything else —
-  // including a delegated token that is expired or tampered with — falls
-  // through to the configured provider, which rejects it.
-  if (delegatedProvider && token && isDelegatedToken(token)) {
-    const delegated = await delegatedProvider.verifyToken(token);
-    if (delegated.ok) {
-      req.userId = delegated.userId ?? null;
-      req.authKind = "delegated";
-      req.authToken = token;
-      return;
-    }
-  }
-
-  // /mcp gets a WWW-Authenticate challenge on every unauthenticated/invalid
-  // denial below it — but only when the OAuth flow can actually complete
-  // (see mcpBearerChallenge). Every other path is unaffected.
-  const challenge = pathname?.startsWith("/mcp")
-    ? mcpBearerChallenge()
-    : undefined;
-
-  if (supabaseMode) {
-    if (!token) {
-      denyUnauthorized(req, reply, { error: "Unauthorized" }, challenge);
-      return;
-    }
-    const result = await supabaseProvider!.verifyToken(token);
-    if (!result.ok) {
-      denyUnauthorized(
-        req,
-        reply,
-        { error: result.error ?? "Unauthorized" },
-        challenge
-      );
-      return;
-    }
-    req.userId = result.userId ?? null;
-    req.authKind = "session";
-    req.authToken = token;
-    return;
-  }
-
-  if (oidcMode) {
-    if (!token || !isOidcSessionToken(token)) {
-      denyUnauthorized(req, reply, { error: "Unauthorized" }, challenge);
-      return;
-    }
-    const result = await oidcSessionProvider!.verifyToken(token);
-    if (!result.ok) {
-      denyUnauthorized(
-        req,
-        reply,
-        { error: result.error ?? "Unauthorized" },
-        challenge
-      );
-      return;
-    }
-    req.userId = result.userId ?? null;
-    req.authKind = "session";
-    req.authToken = token;
-    return;
-  }
-
-  if (matchesServerAuthToken(token, serverAuthToken)) {
-    req.userId = "1";
-    req.authKind = "server_token";
-    req.authToken = token;
-    return;
-  }
-
-  const apiUser =
-    token && apiUsers ? await apiUsers.verifyToken(token) : null;
-  if (apiUser) {
-    req.userId = apiUser.id;
-    req.authKind = "api_user";
-    req.authToken = token;
-    return;
-  }
-
-  denyUnauthorized(
-    req,
-    reply,
-    { error: "Remote access requires authentication" },
-    challenge
-  );
-});
+app.addHook(
+  "onRequest",
+  createServerAuthHook({
+    enforceAuth,
+    hasStaticApp: () => hasStaticApp,
+    guestSessionProvider,
+    trustLocalhost,
+    trustLocalNetworks,
+    allowedHosts,
+    localClientToken,
+    supabaseMode,
+    supabaseProvider,
+    oidcMode,
+    oidcSessionProvider,
+    localProvider,
+    appSessionProvider,
+    delegatedProvider,
+    serverAuthToken,
+    apiUsers,
+    log
+  })
+);
 
 // Single-user daemon mode (R8, T12): every authenticated request must resolve
 // to local owner "1", regardless of credential source (FileUserManager, DB

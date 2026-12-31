@@ -166,6 +166,20 @@ export const PERSONAL_DATA_REGISTRY: readonly PersonalDataEntry[] = [
       "Access to the person's third-party accounts. Deleted outright. The export names the provider, account and scope so they can revoke on the other side, but never the tokens — decrypting them into a downloadable file would create a fresh copy of a live credential."
   },
   {
+    table: "nodetool_mcp_connections",
+    schemaExport: "mcpConnections",
+    disposition: "delete",
+    reach: { kind: "direct", column: "user_id" },
+    withheldColumns: [
+      "encrypted_access_token",
+      "encrypted_refresh_token",
+      "encrypted_client_registration"
+    ],
+    exported: true,
+    justification:
+      "Per-user OAuth 2.1 connections to external MCP servers (resource, issuer, account label, consent flags). Deleted outright with the account; exported with encrypted tokens and client registration withheld."
+  },
+  {
     table: "nodetool_secrets",
     schemaExport: "secrets",
     disposition: "delete",

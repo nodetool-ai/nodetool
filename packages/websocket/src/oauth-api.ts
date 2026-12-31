@@ -7,17 +7,43 @@
  */
 
 import { createHash, randomBytes } from "node:crypto";
+import { z } from "zod";
 import {
   createLogger,
   isAuthEnforced,
   isGoogleWorkspaceEnabled
 } from "@nodetool-ai/config";
 import {
+  getSecret,
+  McpConnection,
   OAuthCredential,
+  OauthPending,
+  resolveMcpOAuthAccessToken,
   storeGoogleCredential,
   deleteGoogleCredentials,
   GOOGLE_CREDENTIAL_PROVIDER
 } from "@nodetool-ai/models";
+import {
+  buildMcpClientMetadataDocument,
+  computeOAuthExpiresAt,
+  DEFAULT_DESKTOP_MCP_CLIENT_METADATA_URL,
+  discoverExternalMcpOAuthMetadata,
+  discoverMcpOAuthEndpoints,
+  EXTERNAL_MCP_LOOPBACK_PATH,
+  EXTERNAL_MCP_LOOPBACK_PORT,
+  EXTERNAL_MCP_LOOPBACK_REDIRECT_URI,
+  getMcpOAuthPreset,
+  getMcpOAuthProvider,
+  isCloudProvider,
+  MCP_SERVER_ID_PATTERN,
+  mcpOAuthClientRegistrationResponseSchema,
+  mcpOAuthReauthKey,
+  mcpOAuthTokenResponseSchema,
+  McpServerConfigSchema,
+  validateOAuthCallbackIss,
+  type McpOAuthProviderId,
+  type McpOAuthProviderSpec
+} from "@nodetool-ai/protocol";
 import {
   OAuthClient,
   LocalCallbackServer,
@@ -30,8 +56,27 @@ import {
   type OAuthTokens,
   type PendingClaudeCodeLogin
 } from "@nodetool-ai/runtime/oauth";
-import { clearProviderCache } from "@nodetool-ai/runtime";
+import {
+  clearMcpGenerationCatalogCache,
+  clearProviderCache,
+  McpAuthError,
+  StreamableHttpMcpClient
+} from "@nodetool-ai/runtime";
+import {
+  disconnectExternalMcpConnection,
+  externalMcpOAuthFetch,
+  extractAccountFromJwtToken,
+  invalidateExternalMcpPool,
+  isLocalMcpAllowedFor,
+  isLoopbackUrl,
+  loadExternalMcpServers,
+  probeExternalMcpServer,
+  resolveAndPersistProfileAccount,
+  saveExternalMcpServer,
+  type StoredMcpClientRegistration
+} from "./external-mcp.js";
 import { isAdmin } from "./lib/admin.js";
+import { isCloudProfile } from "./lib/cloud-profile.js";
 import {
   isFiniteNumber,
   isNonEmptyString,
@@ -1539,6 +1584,1632 @@ async function handleGoogleDisconnect(
   return jsonResponse({ success: true, removed });
 }
 
+// ── Remote MCP OAuth (RFC 9728 / RFC 8414 / RFC 7591 + PKCE S256) ────
+
+interface McpOAuthStateData extends OAuthStateData {
+  providerId: McpOAuthProviderId;
+  clientId: string;
+  tokenUrl: string;
+  issuer: string;
+  issParamSupported: boolean;
+}
+
+export const mcpOAuthStateStore = new Map<string, McpOAuthStateData>();
+
+const mcpProviderPendingStateSchema = z.object({
+  kind: z.literal("mcp_provider"),
+  providerId: z.string().min(1),
+  userId: z.string().min(1),
+  codeVerifier: z.string().min(1),
+  redirectUri: z.string().min(1),
+  clientId: z.string().min(1),
+  tokenUrl: z.string().min(1),
+  issuer: z.string().min(1),
+  issParamSupported: z.boolean()
+});
+
+const externalMcpPendingStateSchema = z.object({
+  kind: z.literal("external_mcp"),
+  userId: z.string().min(1),
+  serverId: z.string().min(1),
+  serverName: z.string().min(1),
+  mcpUrl: z.string().min(1),
+  resource: z.string().min(1),
+  issuer: z.string().min(1),
+  issParamSupported: z.boolean(),
+  authorizationUrl: z.string().min(1),
+  tokenUrl: z.string().min(1),
+  revocationUrl: z.string().optional(),
+  registrationUrl: z.string().optional(),
+  clientId: z.string().min(1),
+  clientSecret: z.string().optional(),
+  registrationMode: z.enum(["cimd", "dcr"]),
+  redirectUri: z.string().min(1),
+  codeVerifier: z.string().min(1),
+  scopes: z.array(z.string()),
+  sendResource: z.boolean()
+});
+
+type ExternalMcpPendingState = z.infer<typeof externalMcpPendingStateSchema>;
+
+interface ActiveExternalMcpLoopback {
+  server: LocalCallbackServer;
+  abort: AbortController;
+  state: string;
+}
+
+let activeExternalMcpLoopback: ActiveExternalMcpLoopback | null = null;
+
+/** Close any running external MCP loopback callback listener. */
+export async function closeActiveExternalMcpCallbackServer(): Promise<void> {
+  const active = activeExternalMcpLoopback;
+  activeExternalMcpLoopback = null;
+  if (!active) return;
+  active.abort.abort();
+  await active.server.close().catch(() => undefined);
+}
+
+function isLoopbackHostname(hostname: string): boolean {
+  const lower = hostname.toLowerCase();
+  return (
+    lower === "localhost" ||
+    lower === "[::1]" ||
+    lower === "::1" ||
+    /^127(?:\.\d{1,3}){3}$/.test(lower)
+  );
+}
+
+function parseValidatedAuthority(rawAuthority: string): URL {
+  const trimmed = rawAuthority.trim();
+  if (
+    !trimmed ||
+    /[\s/?#@]/.test(trimmed) ||
+    trimmed.includes("://")
+  ) {
+    throw new Error("Invalid OAuth request Host header.");
+  }
+  let parsed: URL;
+  try {
+    parsed = new URL(`http://${trimmed}`);
+  } catch {
+    throw new Error("Invalid OAuth request Host header.");
+  }
+  if (
+    !parsed.hostname ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    parsed.pathname !== "/" ||
+    parsed.search !== "" ||
+    parsed.hash !== ""
+  ) {
+    throw new Error("Invalid OAuth request Host header.");
+  }
+  return parsed;
+}
+
+/**
+ * Construct a canonical OAuth callback URI.
+ *
+ * 1. If `NODETOOL_PUBLIC_URL` is configured, validate and use that external
+ *    origin (preserving any base path).
+ * 2. Otherwise parse and validate the request authority via `URL`, handling
+ *    IPv4 and IPv6 loopback (`[::1]`) properly. Raw `x-forwarded-*` headers
+ *    are never trusted here: Fastify's `trustProxy` decision in `server.ts`
+ *    is carried through `bridge.ts` into `request.url` and `host` only when
+ *    the socket peer actually belongs to `NODETOOL_TRUSTED_PROXIES`.
+ */
+export function buildOAuthRedirectUri(
+  request: Request,
+  callbackPath: string,
+  env: NodeJS.ProcessEnv = process.env
+): string {
+  const configured = env["NODETOOL_PUBLIC_URL"]?.trim();
+  if (configured) {
+    let base: URL;
+    try {
+      base = new URL(configured);
+    } catch {
+      throw new Error("NODETOOL_PUBLIC_URL is not a valid URL.");
+    }
+    if (
+      base.username !== "" ||
+      base.password !== "" ||
+      base.search !== "" ||
+      base.hash !== ""
+    ) {
+      throw new Error(
+        "NODETOOL_PUBLIC_URL must not contain credentials, query parameters, or fragments."
+      );
+    }
+    const loopback = isLoopbackHostname(base.hostname);
+    if (base.protocol !== "https:" && !(base.protocol === "http:" && loopback)) {
+      throw new Error(
+        "NODETOOL_PUBLIC_URL must use https (or http for a loopback address)."
+      );
+    }
+    const basePath =
+      base.pathname === "/" ? "" : base.pathname.replace(/\/+$/, "");
+    return new URL(`${basePath}${callbackPath}`, base.origin).toString();
+  }
+
+  const headerHost = request.headers.get("host")?.trim();
+  let requestUrl: URL | null;
+  try {
+    requestUrl = new URL(request.url);
+  } catch {
+    requestUrl = null;
+  }
+
+  const rawAuthority = headerHost || requestUrl?.host || "localhost:7777";
+  const authority = parseValidatedAuthority(rawAuthority);
+  const loopback = isLoopbackHostname(authority.hostname);
+
+  const scheme: "http" | "https" = loopback
+    ? requestUrl?.protocol === "https:"
+      ? "https"
+      : "http"
+    : "https";
+
+  return new URL(callbackPath, `${scheme}://${authority.host}`).toString();
+}
+
+async function handleMcpOAuthStart(
+  spec: McpOAuthProviderSpec,
+  request: Request,
+  getUserId: () => string
+): Promise<Response> {
+  if (request.method !== "GET") return errorResponse(405, "Method not allowed");
+
+  if (isCloudProfile() && !isCloudProvider(spec.id)) {
+    return errorResponse(
+      403,
+      `${spec.displayName} OAuth sign-in is not available in the hosted cloud profile.`
+    );
+  }
+
+  const userId = getUserId();
+  let redirectUri: string;
+  try {
+    redirectUri = buildOAuthRedirectUri(
+      request,
+      `/api/oauth/${spec.id}/callback`
+    );
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return errorResponse(
+      message.includes("NODETOOL_PUBLIC_URL") ? 500 : 400,
+      message
+    );
+  }
+
+  const endpoints = await discoverMcpOAuthEndpoints(spec, (url, init) =>
+    fetch(url, init)
+  );
+
+  let clientId: string;
+  try {
+    const regRes = await fetch(endpoints.registrationUrl, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        accept: "application/json"
+      },
+      body: JSON.stringify({
+        client_name: "NodeTool",
+        redirect_uris: [redirectUri],
+        grant_types: ["authorization_code", "refresh_token"],
+        response_types: ["code"],
+        token_endpoint_auth_method: "none"
+      })
+    });
+    if (!regRes.ok) {
+      const text = await regRes.text();
+      return errorResponse(
+        502,
+        `${spec.displayName} client registration failed (HTTP ${regRes.status}): ${text.slice(0, 200)}`
+      );
+    }
+    const rawRegData: unknown = await regRes.json();
+    const parsedReg = mcpOAuthClientRegistrationResponseSchema.safeParse(rawRegData);
+    if (!parsedReg.success) {
+      return errorResponse(
+        502,
+        `${spec.displayName} returned an invalid OAuth registration payload.`
+      );
+    }
+    clientId = parsedReg.data.client_id;
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return errorResponse(
+      502,
+      `Could not register OAuth client with ${spec.displayName}: ${message}`
+    );
+  }
+
+  const { codeVerifier, codeChallenge } = generatePkcePair();
+  const state = generateState();
+
+  await OauthPending.putClientState(`mcp_provider:${spec.id}:${state}`, userId, {
+    kind: "mcp_provider",
+    providerId: spec.id,
+    userId,
+    codeVerifier,
+    redirectUri,
+    clientId,
+    tokenUrl: endpoints.tokenUrl,
+    issuer: spec.issuer,
+    issParamSupported: endpoints.issParamSupported === true
+  });
+
+  const authUrl = new URL(endpoints.authorizationUrl);
+  authUrl.searchParams.set("response_type", "code");
+  authUrl.searchParams.set("client_id", clientId);
+  authUrl.searchParams.set("redirect_uri", redirectUri);
+  authUrl.searchParams.set("code_challenge", codeChallenge);
+  authUrl.searchParams.set("code_challenge_method", "S256");
+  authUrl.searchParams.set("state", state);
+  if (spec.scopes.length > 0) {
+    authUrl.searchParams.set("scope", spec.scopes.join(" "));
+  }
+  if (spec.sendResource) {
+    authUrl.searchParams.set("resource", spec.mcpUrl);
+  }
+
+  return jsonResponse({ auth_url: authUrl.toString(), state });
+}
+
+async function handleMcpOAuthCallback(
+  spec: McpOAuthProviderSpec,
+  request: Request
+): Promise<Response> {
+  if (request.method !== "GET") return errorResponse(405, "Method not allowed");
+
+  if (isCloudProfile() && !isCloudProvider(spec.id)) {
+    return oauthHtmlResponse({
+      title: "OAuth Error",
+      success: false,
+      error: "provider_unavailable",
+      errorDescription: `${spec.displayName} OAuth sign-in is not available in the hosted cloud profile.`
+    });
+  }
+
+  const url = new URL(request.url);
+  const state = url.searchParams.get("state");
+  const iss = url.searchParams.get("iss");
+  const error = url.searchParams.get("error");
+  const errorDescription = url.searchParams.get("error_description");
+  const code = url.searchParams.get("code");
+
+  // Check order per RFC 9207 / MCP auth spec: state -> iss -> error -> code.
+  if (!state) {
+    if (error) {
+      return oauthHtmlResponse({
+        title: "OAuth Error",
+        success: false,
+        error,
+        errorDescription: errorDescription || "No description provided"
+      });
+    }
+    return oauthHtmlResponse({
+      title: "OAuth Error",
+      success: false,
+      error: "invalid_request",
+      errorDescription: "Missing required parameters (code or state)."
+    });
+  }
+
+  let stateData: {
+    userId: string;
+    codeVerifier: string;
+    redirectUri: string;
+    clientId: string;
+    tokenUrl: string;
+    issuer: string;
+    issParamSupported: boolean;
+  } | null = null;
+
+  const consumed = await OauthPending.consumeClientState(
+    `mcp_provider:${spec.id}:${state}`
+  );
+  if (consumed) {
+    const parsedState = mcpProviderPendingStateSchema.safeParse(consumed.payload);
+    if (parsedState.success && parsedState.data.providerId === spec.id) {
+      stateData = parsedState.data;
+    }
+  } else {
+    const memState = mcpOAuthStateStore.get(state);
+    if (
+      memState &&
+      memState.providerId === spec.id &&
+      Date.now() - memState.createdAt <= STATE_TTL_MS
+    ) {
+      mcpOAuthStateStore.delete(state);
+      stateData = memState;
+    } else if (memState && memState.providerId === spec.id) {
+      mcpOAuthStateStore.delete(state);
+    }
+  }
+
+  if (!stateData) {
+    return oauthHtmlResponse({
+      title: "OAuth Error",
+      success: false,
+      error: "invalid_state",
+      errorDescription:
+        "The sign-in request has expired or is invalid. Please try again."
+    });
+  }
+
+  const statusKey = `mcp_provider:${spec.id}:${state}`;
+
+  const issCheck = validateOAuthCallbackIss({
+    receivedIss: iss,
+    expectedIssuer: stateData.issuer,
+    issRequired: stateData.issParamSupported
+  });
+  if (!issCheck.ok) {
+    await OauthPending.recordClientStatus(statusKey, stateData.userId, {
+      status: "failed",
+      error: issCheck.reason
+    }).catch(() => undefined);
+    return oauthHtmlResponse({
+      title: "OAuth Error",
+      success: false,
+      error: "invalid_issuer",
+      errorDescription: issCheck.reason
+    });
+  }
+
+  if (error) {
+    const desc = errorDescription || "No description provided";
+    await OauthPending.recordClientStatus(statusKey, stateData.userId, {
+      status: "failed",
+      error: desc
+    }).catch(() => undefined);
+    return oauthHtmlResponse({
+      title: "OAuth Error",
+      success: false,
+      error,
+      errorDescription: desc
+    });
+  }
+
+  if (!code) {
+    const desc = "Missing required parameters (code or state).";
+    await OauthPending.recordClientStatus(statusKey, stateData.userId, {
+      status: "failed",
+      error: desc
+    }).catch(() => undefined);
+    return oauthHtmlResponse({
+      title: "OAuth Error",
+      success: false,
+      error: "invalid_request",
+      errorDescription: desc
+    });
+  }
+
+  try {
+    const tokenParams = new URLSearchParams({
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: stateData.redirectUri,
+      client_id: stateData.clientId,
+      code_verifier: stateData.codeVerifier
+    });
+    if (spec.sendResource) {
+      tokenParams.set("resource", spec.mcpUrl);
+    }
+
+    const tokenRes = await fetch(stateData.tokenUrl, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        accept: "application/json"
+      },
+      body: tokenParams
+    });
+    if (!tokenRes.ok) {
+      const text = await tokenRes.text();
+      const desc = `${spec.displayName} refused the sign-in code (HTTP ${tokenRes.status}): ${text.slice(0, 200)}`;
+      await OauthPending.recordClientStatus(statusKey, stateData.userId, {
+        status: "failed",
+        error: desc
+      }).catch(() => undefined);
+      return oauthHtmlResponse({
+        title: "OAuth Error",
+        success: false,
+        error: "token_exchange_failed",
+        errorDescription: desc
+      });
+    }
+    const rawTokenData: unknown = await tokenRes.json();
+    const parsedToken = mcpOAuthTokenResponseSchema.safeParse(rawTokenData);
+    if (!parsedToken.success) {
+      const desc = `${spec.displayName} returned an invalid token response.`;
+      await OauthPending.recordClientStatus(statusKey, stateData.userId, {
+        status: "failed",
+        error: desc
+      }).catch(() => undefined);
+      return oauthHtmlResponse({
+        title: "OAuth Error",
+        success: false,
+        error: "token_exchange_failed",
+        errorDescription: desc
+      });
+    }
+
+    const nowMs = Date.now();
+    const expiresAt = computeOAuthExpiresAt(parsedToken.data.expires_in, nowMs);
+    const scope =
+      typeof parsedToken.data.scope === "string" &&
+      parsedToken.data.scope.length > 0
+        ? parsedToken.data.scope
+        : null;
+
+    // Atomically replace any prior sign-in for (user, provider) in a single
+    // transaction so concurrent callbacks cannot create duplicates and a
+    // failed exchange or write never removes the previous credential.
+    let oauthProviderName: "higgsfield" | "runway" | "pika" | "krea" | "suno";
+    switch (spec.id) {
+      case "higgsfield":
+        oauthProviderName = "higgsfield";
+        break;
+      case "runway":
+        oauthProviderName = "runway";
+        break;
+      case "pika":
+        oauthProviderName = "pika";
+        break;
+      case "krea":
+        oauthProviderName = "krea";
+        break;
+      case "suno":
+        oauthProviderName = "suno";
+        break;
+      default:
+        throw new Error(`Unsupported MCP OAuth provider: ${String(spec.id)}`);
+    }
+    await OAuthCredential.replaceSingleForUserAndProvider({
+      user_id: stateData.userId,
+      provider: oauthProviderName,
+      account_id: stateData.clientId,
+      access_token: parsedToken.data.access_token,
+      refresh_token: parsedToken.data.refresh_token ?? null,
+      username: null,
+      token_type: parsedToken.data.token_type,
+      scope,
+      received_at: new Date(nowMs).toISOString(),
+      expires_at: expiresAt
+    });
+    clearProviderCache();
+    clearMcpGenerationCatalogCache();
+    await OauthPending.recordClientStatus(statusKey, stateData.userId, {
+      status: "completed"
+    }).catch(() => undefined);
+    return oauthHtmlResponse({
+      title: "OAuth Success",
+      success: true,
+      username: null,
+      autoClose: true
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    await OauthPending.recordClientStatus(statusKey, stateData.userId, {
+      status: "failed",
+      error: `An unexpected error occurred: ${message}`
+    }).catch(() => undefined);
+    return oauthHtmlResponse({
+      title: "OAuth Error",
+      success: false,
+      error: "internal_error",
+      errorDescription: `An unexpected error occurred: ${message}`
+    });
+  }
+}
+
+function isCredentialTimestampExpired(expiresAt: string | null): boolean {
+  if (!expiresAt) return false;
+  const expiryMs = Date.parse(expiresAt);
+  return !Number.isNaN(expiryMs) && Date.now() >= expiryMs;
+}
+
+async function isCredentialAccessTokenUndecryptable(
+  cred: OAuthCredential
+): Promise<boolean> {
+  try {
+    const token = await cred.getDecryptedAccessToken();
+    return !token;
+  } catch {
+    return true;
+  }
+}
+
+async function handleMcpOAuthTokens(
+  spec: McpOAuthProviderSpec,
+  request: Request,
+  getUserId: () => string
+): Promise<Response> {
+  if (request.method !== "GET") return errorResponse(405, "Method not allowed");
+  const userId = getUserId();
+  let credentials = await OAuthCredential.listForUserAndProvider(
+    userId,
+    spec.credentialProvider
+  );
+  let reauthRequired = false;
+  if (credentials.length > 0) {
+    if (
+      credentials.some((cred) => isCredentialTimestampExpired(cred.expires_at))
+    ) {
+      // Trigger at most one refresh attempt (respecting cooldown) before
+      // checking the read-only reauth marker.
+      await resolveMcpOAuthAccessToken(userId, spec.id);
+      credentials = await OAuthCredential.listForUserAndProvider(
+        userId,
+        spec.credentialProvider
+      );
+    }
+    // Always inspect the read-only reauth marker so unexpired rows that can no
+    // longer be decrypted (e.g. after a master key rotation) report needs_reauth.
+    reauthRequired =
+      (await getSecret(mcpOAuthReauthKey(spec.accessTokenKey), userId)) !== null;
+  }
+  const tokens = await Promise.all(
+    credentials.map(async (cred) => ({
+      ...toTokenMetadata(cred),
+      needs_reauth:
+        reauthRequired &&
+        (isCredentialTimestampExpired(cred.expires_at) ||
+          (await isCredentialAccessTokenUndecryptable(cred)))
+    }))
+  );
+  return jsonResponse({ tokens });
+}
+
+async function handleMcpOAuthStatus(
+  spec: McpOAuthProviderSpec,
+  request: Request,
+  getUserId: () => string
+): Promise<Response> {
+  if (request.method !== "GET") return errorResponse(405, "Method not allowed");
+  const url = new URL(request.url);
+  const state = url.searchParams.get("state")?.trim();
+  if (!state) return errorResponse(400, "state query parameter is required");
+  const status = await OauthPending.getClientStatus(
+    `mcp_provider:${spec.id}:${state}`,
+    getUserId()
+  );
+  return jsonResponse(status);
+}
+
+async function handleMcpOAuthDisconnect(
+  spec: McpOAuthProviderSpec,
+  request: Request,
+  getUserId: () => string
+): Promise<Response> {
+  if (request.method !== "POST")
+    return errorResponse(405, "Method not allowed");
+  const credentials = await OAuthCredential.listForUserAndProvider(
+    getUserId(),
+    spec.credentialProvider
+  );
+
+  // Delete each row conditionally BEFORE any remote I/O or decryption so:
+  // (1) a delayed revocation can never delete a newer replacement sign-in,
+  // (2) remote revocation sends the latest rotated token if a concurrent
+  //     refresh updated the row before deletion, and
+  // (3) local deletion and provider cache clearing always succeed even if a
+  //     deleted credential cannot be decrypted (e.g. rotated master key).
+  const deletedRows: OAuthCredential[] = [];
+  let removed = 0;
+
+  for (const credential of credentials) {
+    const deleted = await credential.deleteIfSameSignIn(credential.created_at);
+    if (deleted) {
+      removed += 1;
+      deletedRows.push(deleted);
+    }
+  }
+
+  clearProviderCache();
+  clearMcpGenerationCatalogCache();
+
+  if (deletedRows.length > 0) {
+    try {
+      const toRevoke: Array<{ token: string; clientId: string }> = [];
+      for (const deleted of deletedRows) {
+        let token: string | null = null;
+        try {
+          token = await deleted.getDecryptedRefreshToken();
+        } catch {
+          // Best-effort decryption; try access token below.
+        }
+        if (!token) {
+          try {
+            token = await deleted.getDecryptedAccessToken();
+          } catch {
+            // Best-effort decryption; local deletion already completed.
+          }
+        }
+        if (token) {
+          toRevoke.push({ token, clientId: deleted.account_id });
+        }
+      }
+
+      if (toRevoke.length > 0) {
+        const endpoints = await discoverMcpOAuthEndpoints(spec, (url, init) =>
+          fetch(url, init)
+        );
+        const revocationUrl = endpoints.revocationUrl ?? spec.revocationUrl;
+        if (revocationUrl) {
+          for (const item of toRevoke) {
+            try {
+              await fetch(revocationUrl, {
+                method: "POST",
+                headers: {
+                  "content-type": "application/x-www-form-urlencoded"
+                },
+                body: new URLSearchParams({
+                  token: item.token,
+                  client_id: item.clientId
+                })
+              });
+            } catch {
+              // Best-effort revocation; local deletion already completed.
+            }
+          }
+        }
+      }
+    } catch {
+      // Best-effort discovery/revocation; local deletion already completed.
+    }
+  }
+
+  return jsonResponse({ success: true, removed });
+}
+
+// ── Generic External MCP OAuth 2.1 (CIMD + DCR, RFC 9207, DB State) ──
+
+function configuredPublicHttpsBase(
+  env: NodeJS.ProcessEnv = process.env
+): string | null {
+  const configured = env["NODETOOL_PUBLIC_URL"]?.trim();
+  if (!configured) return null;
+  let parsed: URL;
+  try {
+    parsed = new URL(configured);
+  } catch {
+    return null;
+  }
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.username !== "" ||
+    parsed.password !== "" ||
+    parsed.search !== "" ||
+    parsed.hash !== ""
+  ) {
+    return null;
+  }
+  const basePath =
+    parsed.pathname === "/" ? "" : parsed.pathname.replace(/\/+$/, "");
+  return `${parsed.origin}${basePath}`;
+}
+
+function handleExternalMcpClientMetadata(request: Request): Response {
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return errorResponse(405, "Method not allowed");
+  }
+  const publicBase = configuredPublicHttpsBase();
+  if (!publicBase) {
+    return errorResponse(
+      404,
+      "Client ID Metadata Document is only served when NODETOOL_PUBLIC_URL is configured with HTTPS."
+    );
+  }
+  const clientId = `${publicBase}/api/oauth/mcp/client-metadata.json`;
+  const redirectUri = `${publicBase}/api/oauth/mcp/callback`;
+  const doc = buildMcpClientMetadataDocument({
+    clientId,
+    redirectUris: [redirectUri],
+    clientUri: publicBase,
+    applicationType: "web"
+  });
+  return new Response(request.method === "HEAD" ? null : JSON.stringify(doc), {
+    status: 200,
+    headers: {
+      "content-type": "application/json",
+      "cache-control": "public, max-age=300"
+    }
+  });
+}
+
+const externalMcpOAuthStartSchema = z.object({
+  server_id: z
+    .string()
+    .trim()
+    .regex(
+      MCP_SERVER_ID_PATTERN,
+      "server_id must be 1-32 lowercase letters, digits, or underscores starting with a letter or digit."
+    ),
+  mcp_url: z.string().trim().url().optional(),
+  name: z.string().trim().min(1).optional(),
+  scopes: z.array(z.string().trim().min(1)).optional(),
+  manual: z.boolean().optional()
+});
+
+const externalMcpOAuthCompleteSchema = z.object({
+  redirect_url: z.string().trim().optional(),
+  code: z.string().trim().optional(),
+  state: z.string().trim().optional(),
+  // F77: Do NOT trim `iss` — RFC 9207 requires exact string equality.
+  iss: z.string().optional()
+});
+
+const externalMcpOAuthDisconnectSchema = z.object({
+  server_id: z.string().trim().min(1)
+});
+
+function parseScopeList(raw: string | undefined | null): string[] {
+  if (!raw) return [];
+  return [...new Set(raw.split(/\s+/).map((s) => s.trim()).filter(Boolean))];
+}
+
+function parseExternalMcpCompleteParams(input: {
+  redirect_url?: string;
+  code?: string;
+  state?: string;
+  iss?: string;
+}): {
+  code: string | null;
+  state: string | null;
+  iss: string | null;
+  error: string | null;
+  errorDescription: string | null;
+} {
+  const candidateUrl =
+    input.redirect_url ||
+    (input.code && /^https?:\/\//i.test(input.code) ? input.code : undefined);
+  if (candidateUrl) {
+    let parsed: URL;
+    try {
+      parsed = new URL(candidateUrl);
+    } catch {
+      throw new Error("Invalid callback URL.");
+    }
+    return {
+      code: parsed.searchParams.get("code"),
+      state: parsed.searchParams.get("state"),
+      iss: parsed.searchParams.get("iss"),
+      error: parsed.searchParams.get("error"),
+      errorDescription: parsed.searchParams.get("error_description")
+    };
+  }
+  return {
+    code: input.code ?? null,
+    state: input.state ?? null,
+    iss: input.iss ?? null,
+    error: null,
+    errorDescription: null
+  };
+}
+
+async function finishExternalMcpOAuthExchange(args: {
+  state: string | null;
+  iss: string | null;
+  error: string | null;
+  errorDescription: string | null;
+  code: string | null;
+  expectedUserId?: string;
+}): Promise<
+  | {
+      ok: true;
+      connection: ReturnType<McpConnection["toSafeObject"]>;
+      tools: Array<{ name: string; description?: string }>;
+    }
+  | {
+      ok: false;
+      status: number;
+      error: string;
+      errorDescription: string;
+    }
+> {
+  // Check order per RFC 9207 / MCP auth spec: state -> iss -> error -> code.
+  if (!args.state) {
+    if (args.error) {
+      return {
+        ok: false,
+        status: 400,
+        error: args.error,
+        errorDescription: args.errorDescription || "Authorization failed."
+      };
+    }
+    return {
+      ok: false,
+      status: 400,
+      error: "invalid_request",
+      errorDescription: "Missing required state parameter."
+    };
+  }
+
+  const consumed = await OauthPending.consumeClientState(
+    `external_mcp:${args.state}`,
+    args.expectedUserId
+  );
+  if (!consumed) {
+    return {
+      ok: false,
+      status: 400,
+      error: "invalid_state",
+      errorDescription:
+        "The sign-in request expired, was already used, or belongs to another account."
+    };
+  }
+
+  const parsedPending = externalMcpPendingStateSchema.safeParse(consumed.payload);
+  if (!parsedPending.success) {
+    return {
+      ok: false,
+      status: 400,
+      error: "invalid_state",
+      errorDescription: "The sign-in state is invalid. Please start again."
+    };
+  }
+  const pending: ExternalMcpPendingState = parsedPending.data;
+  const statusKey = `external_mcp:${args.state}`;
+
+  const recordFailed = async (errorDescription: string) => {
+    await OauthPending.recordClientStatus(statusKey, pending.userId, {
+      status: "failed",
+      error: errorDescription,
+      server_id: pending.serverId
+    }).catch(() => undefined);
+  };
+
+  const local = await isLocalMcpAllowedFor(pending.userId);
+  const issCheck = validateOAuthCallbackIss({
+    receivedIss: args.iss,
+    expectedIssuer: pending.issuer,
+    issRequired: pending.issParamSupported,
+    allowLoopbackHttp: local && isLoopbackUrl(pending.mcpUrl)
+  });
+  if (!issCheck.ok) {
+    await recordFailed(issCheck.reason);
+    return {
+      ok: false,
+      status: 400,
+      error: "invalid_issuer",
+      errorDescription: issCheck.reason
+    };
+  }
+
+  if (args.error) {
+    const desc = args.errorDescription || "Authorization was denied.";
+    await recordFailed(desc);
+    return {
+      ok: false,
+      status: 400,
+      error: args.error,
+      errorDescription: desc
+    };
+  }
+
+  if (!args.code) {
+    const desc = "Missing authorization code.";
+    await recordFailed(desc);
+    return {
+      ok: false,
+      status: 400,
+      error: "invalid_request",
+      errorDescription: desc
+    };
+  }
+
+  const fetchImpl = externalMcpOAuthFetch(pending.mcpUrl, local);
+
+  const tokenParams = new URLSearchParams({
+    grant_type: "authorization_code",
+    code: args.code,
+    redirect_uri: pending.redirectUri,
+    client_id: pending.clientId,
+    code_verifier: pending.codeVerifier
+  });
+  if (pending.clientSecret) {
+    tokenParams.set("client_secret", pending.clientSecret);
+  }
+  if (pending.sendResource) {
+    tokenParams.set("resource", pending.resource);
+  }
+
+  let tokenRes: Response;
+  try {
+    tokenRes = await fetchImpl(pending.tokenUrl, {
+      method: "POST",
+      headers: {
+        "content-type": "application/x-www-form-urlencoded",
+        accept: "application/json"
+      },
+      body: tokenParams
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    const desc = `Could not reach the OAuth token endpoint: ${message}`;
+    await recordFailed(desc);
+    return {
+      ok: false,
+      status: 502,
+      error: "token_exchange_failed",
+      errorDescription: desc
+    };
+  }
+
+  if (!tokenRes.ok) {
+    const text = await tokenRes.text().catch(() => "");
+    const desc = `Token exchange failed (HTTP ${tokenRes.status}): ${text.slice(0, 200)}`;
+    await recordFailed(desc);
+    return {
+      ok: false,
+      status: 400,
+      error: "token_exchange_failed",
+      errorDescription: desc
+    };
+  }
+
+  let rawTokenData: unknown;
+  try {
+    rawTokenData = await tokenRes.json();
+  } catch {
+    const desc = "OAuth server returned a non-JSON token response.";
+    await recordFailed(desc);
+    return {
+      ok: false,
+      status: 502,
+      error: "token_exchange_failed",
+      errorDescription: desc
+    };
+  }
+
+  const parsedToken = mcpOAuthTokenResponseSchema.safeParse(rawTokenData);
+  if (!parsedToken.success) {
+    const desc = "OAuth server returned an invalid token payload.";
+    await recordFailed(desc);
+    return {
+      ok: false,
+      status: 502,
+      error: "token_exchange_failed",
+      errorDescription: desc
+    };
+  }
+
+  const nowMs = Date.now();
+  const expiresAt = computeOAuthExpiresAt(parsedToken.data.expires_in, nowMs);
+  const grantedScopes =
+    typeof parsedToken.data.scope === "string" &&
+    parsedToken.data.scope.trim().length > 0
+      ? parseScopeList(parsedToken.data.scope)
+      : [...pending.scopes];
+
+  // F83: Validate the external MCP server config BEFORE persisting any tokens.
+  const existingServers = await loadExternalMcpServers(pending.userId);
+  const existing = existingServers.find((s) => s.id === pending.serverId);
+  const existingHeaders: Record<string, string> = {};
+  if (existing?.transport.type === "http") {
+    for (const [k, v] of Object.entries(existing.transport.headers)) {
+      if (k.toLowerCase() !== "authorization") {
+        existingHeaders[k] = v;
+      }
+    }
+  }
+
+  const parsedServerConfig = McpServerConfigSchema.safeParse({
+    id: pending.serverId,
+    name: existing?.name ?? pending.serverName,
+    enabled: true,
+    transport: {
+      type: "http",
+      url: pending.mcpUrl,
+      headers: existingHeaders,
+      auth: {
+        type: "oauth",
+        scopes: grantedScopes
+      }
+    }
+  });
+  if (!parsedServerConfig.success) {
+    const desc =
+      parsedServerConfig.error.issues.map((i) => i.message).join("; ") ||
+      "Invalid MCP server configuration.";
+    await recordFailed(desc);
+    return {
+      ok: false,
+      status: 400,
+      error: "invalid_server_config",
+      errorDescription: desc
+    };
+  }
+  const serverConfig = parsedServerConfig.data;
+
+  // F66: Extract stable account identity from OIDC id_token or JWT access_token
+  // when available so account switches reset spend/background consent.
+  const rawIdToken =
+    rawTokenData &&
+    typeof rawTokenData === "object" &&
+    "id_token" in rawTokenData &&
+    typeof (rawTokenData as { id_token?: unknown }).id_token === "string"
+      ? (rawTokenData as { id_token: string }).id_token
+      : null;
+  const idTokenAccount = extractAccountFromJwtToken(rawIdToken);
+  const accessTokenAccount = extractAccountFromJwtToken(
+    parsedToken.data.access_token
+  );
+  const initialAccountRef =
+    idTokenAccount.accountRef ?? accessTokenAccount.accountRef;
+  const initialAccountLabel =
+    idTokenAccount.accountLabel ?? accessTokenAccount.accountLabel;
+
+  const registrationBlob: StoredMcpClientRegistration = {
+    token_url: pending.tokenUrl,
+    authorization_url: pending.authorizationUrl,
+    send_resource: pending.sendResource,
+    registration_mode: pending.registrationMode
+  };
+  if (pending.revocationUrl) {
+    registrationBlob.revocation_url = pending.revocationUrl;
+  }
+  if (pending.registrationUrl) {
+    registrationBlob.registration_url = pending.registrationUrl;
+  }
+  if (pending.clientSecret) {
+    registrationBlob.client_secret = pending.clientSecret;
+  }
+
+  const priorConn = await McpConnection.findByUserAndServer(
+    pending.userId,
+    pending.serverId
+  );
+
+  let savedConn = await McpConnection.upsertForUserAndServer({
+    user_id: pending.userId,
+    server_id: pending.serverId,
+    resource: pending.resource,
+    issuer: pending.issuer,
+    client_id: pending.clientId,
+    client_registration: registrationBlob as unknown as Record<string, unknown>,
+    granted_scopes: grantedScopes,
+    access_token: parsedToken.data.access_token,
+    refresh_token: parsedToken.data.refresh_token ?? null,
+    token_type: parsedToken.data.token_type,
+    expires_at: expiresAt,
+    account_ref: initialAccountRef,
+    account_label: initialAccountLabel,
+    state: "connected"
+  });
+
+  try {
+    await saveExternalMcpServer(pending.userId, serverConfig);
+  } catch (err) {
+    // F83: Roll back a newly created connection row if saving server config fails.
+    if (!priorConn) {
+      await McpConnection.deleteForUserAndServer(
+        pending.userId,
+        pending.serverId
+      ).catch(() => undefined);
+    }
+    const message = err instanceof Error ? err.message : String(err);
+    await recordFailed(message);
+    return {
+      ok: false,
+      status: 400,
+      error: "server_config_failed",
+      errorDescription: message
+    };
+  }
+
+  await invalidateExternalMcpPool(pending.userId);
+  clearProviderCache();
+  clearMcpGenerationCatalogCache();
+
+  // Best-effort tools/list probe and profile account lookup (F66).
+  let tools: Array<{ name: string; description?: string }> = [];
+  try {
+    const probe = await probeExternalMcpServer(pending.userId, serverConfig);
+    tools = probe.tools.map((t) =>
+      t.description !== undefined
+        ? { name: t.name, description: t.description }
+        : { name: t.name }
+    );
+    if (probe.ok) {
+      const updatedWithAccount = await resolveAndPersistProfileAccount(
+        pending.userId,
+        pending.serverId,
+        serverConfig,
+        savedConn,
+        probe.tools.map((t) => t.name)
+      );
+      if (updatedWithAccount) savedConn = updatedWithAccount;
+    }
+  } catch {
+    // Connection is already persisted; probe errors are non-fatal here.
+  }
+
+  const safeConn = savedConn.toSafeObject();
+  await OauthPending.recordClientStatus(statusKey, pending.userId, {
+    status: "completed",
+    server_id: pending.serverId,
+    account_label: safeConn.account_label
+  }).catch(() => undefined);
+
+  return {
+    ok: true,
+    connection: safeConn,
+    tools
+  };
+}
+
+async function handleExternalMcpOAuthStart(
+  request: Request,
+  getUserId: () => string
+): Promise<Response> {
+  if (request.method !== "POST") return errorResponse(405, "Method not allowed");
+
+  let rawBody: unknown;
+  try {
+    rawBody = await request.json();
+  } catch {
+    return errorResponse(400, "Invalid JSON body");
+  }
+  const parsedBody = externalMcpOAuthStartSchema.safeParse(rawBody);
+  if (!parsedBody.success) {
+    return errorResponse(
+      400,
+      parsedBody.error.issues.map((i) => i.message).join("; ") ||
+        "Invalid request body"
+    );
+  }
+
+  const userId = getUserId();
+  const { server_id: serverId } = parsedBody.data;
+  const preset = getMcpOAuthPreset(serverId);
+  const existingServers = await loadExternalMcpServers(userId);
+  const existing = existingServers.find((s) => s.id === serverId);
+
+  const mcpUrl =
+    parsedBody.data.mcp_url ??
+    preset?.mcpUrl ??
+    (existing?.transport.type === "http" ? existing.transport.url : undefined);
+  if (!mcpUrl) {
+    return errorResponse(
+      400,
+      "mcp_url is required when server_id does not match a built-in preset or saved HTTP server."
+    );
+  }
+
+  const serverName =
+    parsedBody.data.name ??
+    preset?.displayName ??
+    existing?.name ??
+    serverId;
+
+  const local = await isLocalMcpAllowedFor(userId);
+  const fetchImpl = externalMcpOAuthFetch(mcpUrl, local);
+
+  let meta: Awaited<ReturnType<typeof discoverExternalMcpOAuthMetadata>>;
+  try {
+    meta = await discoverExternalMcpOAuthMetadata(mcpUrl, fetchImpl, {
+      allowLoopbackHttp: local && isLoopbackUrl(mcpUrl)
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    return errorResponse(
+      502,
+      `Could not discover OAuth metadata for ${mcpUrl}: ${message}`
+    );
+  }
+
+  // Least-privilege scope resolution: never silently request all scopes_supported.
+  const presetMatchesUrl = preset !== undefined && preset.mcpUrl === mcpUrl;
+  const existingScopes =
+    existing?.transport.type === "http" &&
+    existing.transport.auth?.type === "oauth" &&
+    existing.transport.auth.scopes.length > 0
+      ? existing.transport.auth.scopes
+      : undefined;
+  const challengeScopes = parseScopeList(meta.challengeScope);
+
+  let scopes: string[];
+  if (parsedBody.data.scopes !== undefined) {
+    scopes = [...new Set(parsedBody.data.scopes)];
+  } else if (presetMatchesUrl && preset.scopes.length > 0) {
+    scopes = [...preset.scopes];
+  } else if (existingScopes) {
+    scopes = [...existingScopes];
+  } else if (challengeScopes.length > 0) {
+    scopes = challengeScopes;
+  } else if (meta.scopesSupported.length > 0) {
+    return jsonResponse({
+      status: "scope_selection_required",
+      server_id: serverId,
+      resource: meta.resource,
+      issuer: meta.issuer,
+      scopes_supported: meta.scopesSupported
+    });
+  } else {
+    scopes = [];
+  }
+
+  // Redirect & client identity selection (never derived from Host header).
+  const publicBase = configuredPublicHttpsBase();
+  const desktopCimdUrl =
+    process.env["NODETOOL_MCP_CLIENT_METADATA_URL"]?.trim() ||
+    DEFAULT_DESKTOP_MCP_CLIENT_METADATA_URL;
+
+  let redirectUri: string;
+  let cimdClientId: string;
+  let manual: boolean;
+  let useLoopbackListener = false;
+
+  if (publicBase && parsedBody.data.manual !== true) {
+    redirectUri = `${publicBase}/api/oauth/mcp/callback`;
+    cimdClientId = `${publicBase}/api/oauth/mcp/client-metadata.json`;
+    manual = false;
+  } else if (local && !isAuthEnforced() && parsedBody.data.manual !== true) {
+    redirectUri = EXTERNAL_MCP_LOOPBACK_REDIRECT_URI;
+    cimdClientId = desktopCimdUrl;
+    manual = false;
+    useLoopbackListener = true;
+  } else {
+    redirectUri = EXTERNAL_MCP_LOOPBACK_REDIRECT_URI;
+    cimdClientId = desktopCimdUrl;
+    manual = true;
+  }
+
+  // Client registration order: CIMD first when advertised, else DCR.
+  let clientId: string;
+  let clientSecret: string | undefined;
+  let registrationMode: "cimd" | "dcr";
+
+  if (meta.cimdSupported) {
+    clientId = cimdClientId;
+    registrationMode = "cimd";
+  } else if (meta.registrationUrl) {
+    try {
+      const regRes = await fetchImpl(meta.registrationUrl, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          accept: "application/json"
+        },
+        body: JSON.stringify({
+          client_name: "NodeTool",
+          redirect_uris: [redirectUri],
+          grant_types: ["authorization_code", "refresh_token"],
+          response_types: ["code"],
+          token_endpoint_auth_method: "none"
+        })
+      });
+      if (!regRes.ok) {
+        const text = await regRes.text().catch(() => "");
+        return errorResponse(
+          502,
+          `OAuth dynamic client registration failed (HTTP ${regRes.status}): ${text.slice(0, 200)}`
+        );
+      }
+      const rawReg: unknown = await regRes.json();
+      const parsedReg = mcpOAuthClientRegistrationResponseSchema.safeParse(rawReg);
+      if (!parsedReg.success) {
+        return errorResponse(
+          502,
+          "OAuth server returned an invalid client registration payload."
+        );
+      }
+      clientId = parsedReg.data.client_id;
+      clientSecret = parsedReg.data.client_secret;
+      registrationMode = "dcr";
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      return errorResponse(
+        502,
+        `Could not register OAuth client with ${serverName}: ${message}`
+      );
+    }
+  } else {
+    return errorResponse(
+      502,
+      `${serverName} does not support Client ID Metadata Documents or dynamic client registration.`
+    );
+  }
+
+  const { codeVerifier, codeChallenge } = generatePkcePair();
+  const state = generateState();
+  const sendResource = true;
+
+  const pendingState: ExternalMcpPendingState = {
+    kind: "external_mcp",
+    userId,
+    serverId,
+    serverName,
+    mcpUrl,
+    resource: meta.resource,
+    issuer: meta.issuer,
+    issParamSupported: meta.issParamSupported,
+    authorizationUrl: meta.authorizationUrl,
+    tokenUrl: meta.tokenUrl,
+    clientId,
+    registrationMode,
+    redirectUri,
+    codeVerifier,
+    scopes,
+    sendResource
+  };
+  if (meta.revocationUrl) {
+    pendingState.revocationUrl = meta.revocationUrl;
+  }
+  if (meta.registrationUrl) {
+    pendingState.registrationUrl = meta.registrationUrl;
+  }
+  if (clientSecret) {
+    pendingState.clientSecret = clientSecret;
+  }
+
+  await OauthPending.putClientState(
+    `external_mcp:${state}`,
+    userId,
+    pendingState
+  );
+
+  if (useLoopbackListener) {
+    await closeActiveExternalMcpCallbackServer();
+    const server = new LocalCallbackServer({
+      host: "127.0.0.1",
+      port: EXTERNAL_MCP_LOOPBACK_PORT,
+      path: EXTERNAL_MCP_LOOPBACK_PATH,
+      logger
+    });
+    try {
+      await server.listen();
+      const abort = new AbortController();
+      activeExternalMcpLoopback = { server, abort, state };
+      void (async () => {
+        let exchangeAttempted = false;
+        try {
+          await server.waitForCode({
+            expectedState: state,
+            expectedIssuer: meta.issuer,
+            issRequired: meta.issParamSupported,
+            timeoutMs: 10 * 60 * 1000,
+            signal: abort.signal,
+            // F76: Await token exchange + persistence BEFORE rendering the
+            // browser success page so failures show an error page instead.
+            onAuthorize: async (result) => {
+              exchangeAttempted = true;
+              const iss =
+                "iss" in result && typeof result.iss === "string"
+                  ? result.iss
+                  : null;
+              const outcome = await finishExternalMcpOAuthExchange({
+                state: result.state,
+                iss,
+                error: null,
+                errorDescription: null,
+                code: result.code,
+                expectedUserId: userId
+              });
+              return outcome.ok
+                ? { ok: true }
+                : { ok: false, error: outcome.errorDescription };
+            }
+          });
+        } catch (err) {
+          const message = err instanceof Error ? err.message : String(err);
+          logger.warn("External MCP loopback OAuth did not complete", {
+            serverId,
+            error: message
+          });
+          if (!exchangeAttempted && !abort.signal.aborted) {
+            await OauthPending.consumeClientState(
+              `external_mcp:${state}`,
+              userId
+            ).catch(() => undefined);
+            await OauthPending.recordClientStatus(
+              `external_mcp:${state}`,
+              userId,
+              {
+                status: "failed",
+                error: message,
+                server_id: serverId
+              }
+            ).catch(() => undefined);
+          }
+        } finally {
+          await server.close().catch(() => undefined);
+          if (activeExternalMcpLoopback?.server === server) {
+            activeExternalMcpLoopback = null;
+          }
+        }
+      })();
+    } catch {
+      // If port 1456 is unavailable, fall back to paste-the-address completion.
+      manual = true;
+    }
+  }
+
+  const authUrl = new URL(meta.authorizationUrl);
+  authUrl.searchParams.set("response_type", "code");
+  authUrl.searchParams.set("client_id", clientId);
+  authUrl.searchParams.set("redirect_uri", redirectUri);
+  authUrl.searchParams.set("code_challenge", codeChallenge);
+  authUrl.searchParams.set("code_challenge_method", "S256");
+  authUrl.searchParams.set("state", state);
+  if (scopes.length > 0) {
+    authUrl.searchParams.set("scope", scopes.join(" "));
+  }
+  if (sendResource) {
+    authUrl.searchParams.set("resource", meta.resource);
+  }
+
+  return jsonResponse({
+    auth_url: authUrl.toString(),
+    state,
+    redirect_uri: redirectUri,
+    manual,
+    server_id: serverId,
+    registration_mode: registrationMode,
+    scopes
+  });
+}
+
+async function handleExternalMcpOAuthCallback(
+  request: Request
+): Promise<Response> {
+  if (request.method !== "GET") return errorResponse(405, "Method not allowed");
+
+  const url = new URL(request.url);
+  const result = await finishExternalMcpOAuthExchange({
+    state: url.searchParams.get("state"),
+    iss: url.searchParams.get("iss"),
+    error: url.searchParams.get("error"),
+    errorDescription: url.searchParams.get("error_description"),
+    code: url.searchParams.get("code")
+  });
+
+  if (!result.ok) {
+    return oauthHtmlResponse({
+      title: "OAuth Error",
+      success: false,
+      error: result.error,
+      errorDescription: result.errorDescription
+    });
+  }
+
+  return oauthHtmlResponse({
+    title: "OAuth Success",
+    success: true,
+    username: result.connection.account_label,
+    autoClose: true
+  });
+}
+
+async function handleExternalMcpOAuthComplete(
+  request: Request,
+  getUserId: () => string
+): Promise<Response> {
+  if (request.method !== "POST") return errorResponse(405, "Method not allowed");
+
+  let rawBody: unknown;
+  try {
+    rawBody = await request.json();
+  } catch {
+    return errorResponse(400, "Invalid JSON body");
+  }
+  const parsedBody = externalMcpOAuthCompleteSchema.safeParse(rawBody);
+  if (!parsedBody.success) {
+    return errorResponse(400, "Invalid request body");
+  }
+
+  let params: ReturnType<typeof parseExternalMcpCompleteParams>;
+  try {
+    params = parseExternalMcpCompleteParams(parsedBody.data);
+  } catch (err) {
+    return errorResponse(
+      400,
+      err instanceof Error ? err.message : "Invalid callback parameters."
+    );
+  }
+
+  if (
+    params.state &&
+    activeExternalMcpLoopback?.state === params.state
+  ) {
+    await closeActiveExternalMcpCallbackServer();
+  }
+
+  const result = await finishExternalMcpOAuthExchange({
+    ...params,
+    expectedUserId: getUserId()
+  });
+
+  if (!result.ok) {
+    return errorResponse(result.status, result.errorDescription);
+  }
+
+  return jsonResponse({
+    success: true,
+    server_id: result.connection.server_id,
+    connection: result.connection,
+    tools: result.tools
+  });
+}
+
+async function handleExternalMcpOAuthStatus(
+  request: Request,
+  getUserId: () => string
+): Promise<Response> {
+  if (request.method !== "GET") return errorResponse(405, "Method not allowed");
+  const url = new URL(request.url);
+  const state = url.searchParams.get("state")?.trim();
+  if (!state) return errorResponse(400, "state query parameter is required");
+  const status = await OauthPending.getClientStatus(
+    `external_mcp:${state}`,
+    getUserId()
+  );
+  return jsonResponse(status);
+}
+
+async function handleExternalMcpOAuthDisconnect(
+  request: Request,
+  getUserId: () => string
+): Promise<Response> {
+  if (request.method !== "POST") return errorResponse(405, "Method not allowed");
+
+  let rawBody: unknown;
+  try {
+    rawBody = await request.json();
+  } catch {
+    return errorResponse(400, "Invalid JSON body");
+  }
+  const parsedBody = externalMcpOAuthDisconnectSchema.safeParse(rawBody);
+  if (!parsedBody.success) {
+    return errorResponse(400, "server_id is required");
+  }
+
+  const result = await disconnectExternalMcpConnection(
+    getUserId(),
+    parsedBody.data.server_id
+  );
+  return jsonResponse(result);
+}
+
+async function handleMcpOAuthTools(
+  spec: McpOAuthProviderSpec,
+  request: Request,
+  getUserId: () => string
+): Promise<Response> {
+  if (request.method !== "GET") return errorResponse(405, "Method not allowed");
+  const accessToken = await resolveMcpOAuthAccessToken(getUserId(), spec.id);
+  if (!accessToken) {
+    return errorResponse(401, `Not signed in to ${spec.displayName}.`);
+  }
+  try {
+    const client = new StreamableHttpMcpClient({
+      url: spec.mcpUrl,
+      accessToken
+    });
+    const tools = await client.listTools();
+    return jsonResponse({
+      provider: spec.id,
+      mcp_url: spec.mcpUrl,
+      tools
+    });
+  } catch (err) {
+    if (err instanceof McpAuthError) {
+      return errorResponse(401, err.message);
+    }
+    const message = err instanceof Error ? err.message : String(err);
+    return errorResponse(
+      502,
+      `Failed to list ${spec.displayName} MCP tools: ${message}`
+    );
+  }
+}
+
 // ── Simple hash helper (replicates Python's hash() for fallback) ─────
 
 function hashCode(str: string): number {
@@ -1629,7 +3300,43 @@ export async function handleOAuthRequest(
     case "/api/oauth/google/disconnect":
       return handleGoogleDisconnect(request, getUserId);
 
-    default:
-      return null;
+    // Generic External MCP OAuth 2.1 (CIMD + DCR)
+    case "/api/oauth/mcp/client-metadata.json":
+      return handleExternalMcpClientMetadata(request);
+    case "/api/oauth/mcp/start":
+      return handleExternalMcpOAuthStart(request, getUserId);
+    case "/api/oauth/mcp/callback":
+      return handleExternalMcpOAuthCallback(request);
+    case "/api/oauth/mcp/complete":
+      return handleExternalMcpOAuthComplete(request, getUserId);
+    case "/api/oauth/mcp/status":
+      return handleExternalMcpOAuthStatus(request, getUserId);
+    case "/api/oauth/mcp/disconnect":
+      return handleExternalMcpOAuthDisconnect(request, getUserId);
+
+    default: {
+      const match = /^\/api\/oauth\/([a-z0-9_-]+)\/(start|callback|status|tokens|disconnect|tools)$/.exec(
+        normalised
+      );
+      if (!match) return null;
+      const spec = getMcpOAuthProvider(match[1]);
+      if (!spec) return null;
+      switch (match[2]) {
+        case "start":
+          return handleMcpOAuthStart(spec, request, getUserId);
+        case "callback":
+          return handleMcpOAuthCallback(spec, request);
+        case "status":
+          return handleMcpOAuthStatus(spec, request, getUserId);
+        case "tokens":
+          return handleMcpOAuthTokens(spec, request, getUserId);
+        case "disconnect":
+          return handleMcpOAuthDisconnect(spec, request, getUserId);
+        case "tools":
+          return handleMcpOAuthTools(spec, request, getUserId);
+        default:
+          return null;
+      }
+    }
   }
 }

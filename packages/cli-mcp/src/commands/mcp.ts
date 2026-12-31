@@ -10,6 +10,7 @@ import type {
   McpLaunch
 } from "@nodetool-ai/websocket/mcp-client-config";
 import { printTable } from "@nodetool-ai/cli-common/commands/output";
+import { registerMcpConnectionCommands } from "./connections.js";
 
 const DEFAULT_HTTP_URL = "http://127.0.0.1:7777/mcp";
 
@@ -257,4 +258,6 @@ export function registerMcpClientCommands(mcp: Command): void {
     const { mcpServersSnippet } = await loadConfig();
     console.log(mcpServersSnippet(await resolveLaunch(opts)));
   });
+
+  registerMcpConnectionCommands(mcp);
 }

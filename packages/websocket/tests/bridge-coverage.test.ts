@@ -166,7 +166,7 @@ describe("bridge", () => {
     let values: string | null = null;
     await bridge(
       makeMockReq({
-        headers: { host: "localhost", "x-multi": ["one", "two"] as any }
+        headers: { host: "localhost", "x-multi": ["one", "two"] }
       }),
       reply,
       async (request) => {
@@ -177,14 +177,16 @@ describe("bridge", () => {
     expect(values).toBe("one, two");
   });
 
-  it("builds the request URL from x-forwarded-proto and host", async () => {
+  it("builds the request URL from Fastify's trustProxy-evaluated protocol and host and ignores raw forwarded headers", async () => {
     const { reply } = makeMockReply();
     let seenUrl = "";
     await bridge(
       makeMockReq({
         url: "/api/x?q=1",
-        headers: { host: "example.com", "x-forwarded-proto": "https" }
-      }),
+        protocol: "https",
+        host: "example.com",
+        headers: { host: "internal:7777", "x-forwarded-proto": "http" }
+      } as Partial<FastifyRequest>),
       reply,
       async (request) => {
         seenUrl = request.url;
@@ -192,6 +194,26 @@ describe("bridge", () => {
       }
     );
     expect(seenUrl).toBe("https://example.com/api/x?q=1");
+
+    let untrustedUrl = "";
+    await bridge(
+      makeMockReq({
+        url: "/api/x?q=1",
+        protocol: "http",
+        host: "internal:7777",
+        headers: {
+          host: "internal:7777",
+          "x-forwarded-host": "spoofed.example.com",
+          "x-forwarded-proto": "https"
+        }
+      } as Partial<FastifyRequest>),
+      reply,
+      async (request) => {
+        untrustedUrl = request.url;
+        return new Response("{}", { status: 200 });
+      }
+    );
+    expect(untrustedUrl).toBe("http://internal:7777/api/x?q=1");
   });
 
   it("forwards a zero-length buffer body as no body (undefined)", async () => {

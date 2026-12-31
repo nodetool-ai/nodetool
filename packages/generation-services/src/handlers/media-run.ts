@@ -33,7 +33,8 @@ import type {
 
 import { attachRunCostLedger, type RunCostLedgerOptions } from "../ledger.js";
 import {
-  createFalGenerationLifecycleHooks,
+  createDurableGenerationLifecycleHooks,
+  isDurableQueueProvider,
   type GenerationCallbackOptions
 } from "../lifecycle.js";
 import { generationStoreOf } from "../store.js";
@@ -103,6 +104,8 @@ export interface GenerationRunOptions {
   callbacks?: GenerationCallbackOptions;
   /** Optional destination attachment intent for durable recovery. */
   destination?: GenerationRequest["destination"];
+  /** True when initiated directly by a human clicking Generate/Render. */
+  interactiveUserAction?: boolean;
 }
 
 export interface GenerationRun {
@@ -205,7 +208,8 @@ export function createGenerationRun(
     onGenerationId,
     durable = true,
     callbacks,
-    destination
+    destination,
+    interactiveUserAction
   } = options;
 
   const ledgerStore = requireStoreMethods(store, LEDGER_METHODS, "record generations");
@@ -233,8 +237,8 @@ export function createGenerationRun(
   }
   const ledger = attachRunCostLedger(context, ledgerOptions);
   const lifecycleHooks =
-    durable && providerId === "fal_ai"
-      ? createFalGenerationLifecycleHooks({
+    durable && isDurableQueueProvider(providerId)
+      ? createDurableGenerationLifecycleHooks({
           store: generationStoreOf(store),
           userId,
           jobId,
@@ -279,6 +283,9 @@ export function createGenerationRun(
             params,
             origin,
             destination,
+            ...(interactiveUserAction !== undefined && {
+              interactiveUserAction
+            }),
             persist: persist
               ? {
                   ...persist,

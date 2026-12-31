@@ -254,11 +254,16 @@ export class ExecutionSession {
     // headless one here. A caller that already has a user to ask — a chat
     // turn's `run_node` — set its gate before handing the context in, and
     // keeps it.
+    const executionMode: "manual" | "unattended" =
+      options.executionMode ?? (options.triggerEvent ? "unattended" : "manual");
     if (
       options.installHeadlessPermissionGate !== false &&
       context.get(PERMISSION_GATE_CONTEXT_KEY) === undefined
     ) {
-      context.set(PERMISSION_GATE_CONTEXT_KEY, headlessGate(WORKFLOW_RUN_HOST));
+      context.set(
+        PERMISSION_GATE_CONTEXT_KEY,
+        headlessGate(WORKFLOW_RUN_HOST, { executionMode })
+      );
     }
 
     // Refuse a graph this runtime cannot honour before anything is paid for:
@@ -311,7 +316,8 @@ export class ExecutionSession {
           params: options.params,
           providerConfiguration,
           ...(registry && { registry }),
-          resolveSecret: (key) => context.getSecret(key)
+          resolveSecret: (key) => context.getSecret(key),
+          userId: context.userId
         });
       }
       assertNotAborted();

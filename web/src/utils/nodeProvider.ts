@@ -74,6 +74,12 @@ const secretKeyToDisplayName: Record<string, string> = {
   ATLASCLOUD_API_KEY: "AtlasCloud API Key",
   HIGGSFIELD_API_KEY_ID: "Higgsfield API Key ID",
   HIGGSFIELD_API_KEY_SECRET: "Higgsfield API Key Secret",
+  HIGGSFIELD_ACCESS_TOKEN: "Higgsfield Sign-in",
+  RUNWAY_ACCESS_TOKEN: "Runway Sign-in",
+  PIKA_ACCESS_TOKEN: "Pika Sign-in",
+  KREA_ACCESS_TOKEN: "Krea Sign-in",
+  SUNO_ACCESS_TOKEN: "Suno Sign-in",
+  KREA_API_KEY: "Krea API Key",
   XAI_API_KEY: "xAI API Key",
   TOGETHER_API_KEY: "Together API Key",
   MINIMAX_API_KEY: "MiniMax API Key"
@@ -87,7 +93,10 @@ const secretKeyToDisplayName: Record<string, string> = {
 const gateKeyToProviderId: Record<string, string> = {
   GOOGLE_CLOUD_PROJECT: "gemini_vertex",
   CODEX_ACCESS_TOKEN: "codex",
-  CLAUDE_SUBSCRIPTION: "claude_agent_sdk"
+  CLAUDE_SUBSCRIPTION: "claude_agent_sdk",
+  RUNWAY_ACCESS_TOKEN: "runway",
+  PIKA_ACCESS_TOKEN: "pika",
+  SUNO_ACCESS_TOKEN: "suno"
 };
 
 /** The registry provider whose availability satisfies a gate key, if any. */

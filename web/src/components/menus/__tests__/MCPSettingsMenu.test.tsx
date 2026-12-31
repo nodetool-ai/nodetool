@@ -30,6 +30,10 @@ jest.mock("../../../trpc/client", () => ({
     },
     externalMcp: {
       list: { query: (...args: unknown[]) => listExternalMcp(...args) },
+      listConnections: { query: jest.fn(async () => ({ connections: [] })) },
+      updateConnectionConsent: { mutate: jest.fn() },
+      testConnection: { mutate: jest.fn() },
+      disconnectConnection: { mutate: jest.fn() },
       upsert: { mutate: jest.fn() },
       remove: { mutate: jest.fn() },
       probe: { mutate: jest.fn() }

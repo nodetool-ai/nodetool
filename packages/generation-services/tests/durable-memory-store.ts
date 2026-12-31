@@ -9,6 +9,7 @@
  *   handle can be published again with `importStagedAsset`.
  */
 import { randomUUID } from "node:crypto";
+import { isDurableQueueProvider } from "../src/lifecycle.js";
 
 import type {
   AssetFromStreamParams,
@@ -325,8 +326,9 @@ export function createDurableMemoryStore(options: {
       const row = ownedGeneration(userId, id);
       if (!row) return null;
       if (includeParameters) return { ...row };
-      const { parameters: _parameters, ...rest } = row;
-      return rest;
+      const copy = { ...row };
+      delete copy.parameters;
+      return copy;
     },
     claimGenerationLease: async ({ userId, id, workerId, now, expiresAt }) => {
       const row = ownedGeneration(userId, id);
@@ -444,7 +446,7 @@ export function createDurableMemoryStore(options: {
           return (
             owner !== undefined &&
             (userId === null || owner === userId) &&
-            row.provider === "fal_ai" &&
+            isDurableQueueProvider(row.provider) &&
             DUE_SUBMISSIONS.has(row.submission_status) &&
             DUE_PROVIDER_STATUSES.has(row.provider_status) &&
             leaseFree(row, now) &&
@@ -541,6 +543,75 @@ export function createDurableMemoryStore(options: {
       };
       outputs.set(id, updated);
       return { ok: true, row: { ...updated } };
+    },
+    listGenerationAttempts: async ({
+      userId,
+      generationId
+    }: {
+      userId: string;
+      generationId: string;
+    }): Promise<GenerationAttemptRecord[]> => {
+      if (!ownedGeneration(userId, generationId)) return [];
+      return [...attempts.values()]
+        .filter((row) => row.generation_id === generationId)
+        .sort((a, b) => a.attempt_number - b.attempt_number)
+        .map((row) => ({ ...row }));
+    },
+    recordGenerationAttempt: async ({
+      userId,
+      generationId,
+      provider,
+      attemptNumber,
+      providerAccountRef,
+      endpoint,
+      submissionStatus,
+      providerStatus
+    }: {
+      userId: string;
+      generationId: string;
+      provider: string;
+      attemptNumber?: number;
+      providerAccountRef?: string | null;
+      endpoint?: string | null;
+      submissionStatus?: string;
+      providerStatus?: string;
+    }) => {
+      if (!ownedGeneration(userId, generationId)) {
+        throw new Error(`Generation not found: ${generationId}`);
+      }
+      const number = attemptNumber ?? 1;
+      const existing = [...attempts.values()].find(
+        (row) =>
+          row.generation_id === generationId && row.attempt_number === number
+      );
+      if (existing) return { ...existing };
+      const nowIso = new Date().toISOString();
+      const attempt: GenerationAttemptRecord = {
+        id: newId(),
+        generation_id: generationId,
+        attempt_number: number,
+        provider,
+        provider_account_ref: providerAccountRef ?? null,
+        provider_request_id: null,
+        provider_execution_id: null,
+        gateway_request_id: null,
+        endpoint: endpoint ?? null,
+        input_fingerprint: null,
+        submission_status: submissionStatus ?? "submitted",
+        provider_status: providerStatus ?? "succeeded",
+        raw_result_ref: null,
+        lease_owner: null,
+        lease_expires_at: null,
+        lease_version: 0,
+        next_check_at: null,
+        check_attempts: 0,
+        last_error: null,
+        cancel_requested_at: null,
+        created_at: nowIso,
+        updated_at: nowIso
+      };
+      attempts.set(attempt.id, attempt);
+      return { ...attempt };
     },
     trackGenerationAttachment: unused("trackGenerationAttachment"),
     transitionGenerationAttachment: unused("transitionGenerationAttachment"),

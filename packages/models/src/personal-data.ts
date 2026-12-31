@@ -87,6 +87,7 @@ import {
   mcpOauthTokens,
   oauthPendingEntries
 } from "./schema/mcp-oauth.js";
+import { mcpConnections } from "./schema/mcp-connections.js";
 import { cloudDrafts, cloudOpenState } from "./schema/cloud-local.js";
 import { deletedDocuments } from "./schema/deleted-documents.js";
 import { projectBlobs } from "./schema/project-blobs.js";
@@ -507,6 +508,11 @@ export const ERASURE_STEPS: readonly ErasureStep[] = [
     "nodetool_oauth_credentials",
     oauthCredentials,
     oauthCredentials.user_id
+  ),
+  directStep(
+    "nodetool_mcp_connections",
+    mcpConnections,
+    mcpConnections.user_id
   ),
   directStep("nodetool_secrets", secrets, secrets.user_id),
 
@@ -992,6 +998,10 @@ export const EXPORT_HANDLERS: Readonly<Record<string, ExportHandler>> = {
   nodetool_oauth_credentials: directExport(
     oauthCredentials,
     oauthCredentials.user_id
+  ),
+  nodetool_mcp_connections: directExport(
+    mcpConnections,
+    mcpConnections.user_id
   ),
   nodetool_predictions: directExport(predictions, predictions.user_id),
   nodetool_secrets: directExport(secrets, secrets.user_id),

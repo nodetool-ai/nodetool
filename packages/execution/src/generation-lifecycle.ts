@@ -8,6 +8,7 @@
 import {
   createFalGenerationLifecycleHooks as createStoreLifecycleHooks,
   withGenerationAdmission,
+  type DisposableGenerationLifecycleHooks,
   type FalGenerationLifecycleHooksOptions as StoreLifecycleHooksOptions,
   type GenerationAdmission,
   type GenerationLeaseWindow,
@@ -26,12 +27,15 @@ import {
   GenerationOutput,
   GenerationAttachment
 } from "@nodetool-ai/models";
-import type { GenerationLifecycleHooks } from "@nodetool-ai/runtime";
 import { modelsAppRunHooks } from "./app-run-generation.js";
 import { drizzleGenerationRecords } from "./generation-store.js";
 
 export { withGenerationAdmission };
-export type { GenerationAdmission, GenerationLeaseWindow };
+export type {
+  DisposableGenerationLifecycleHooks,
+  GenerationAdmission,
+  GenerationLeaseWindow
+};
 
 export interface DurableGenerationAcceptance extends DurableAcceptance {
   attempt: GenerationAttempt;
@@ -51,7 +55,7 @@ export type FalGenerationLifecycleHooksOptions = Omit<
  */
 export function createFalGenerationLifecycleHooks(
   options: FalGenerationLifecycleHooksOptions
-): GenerationLifecycleHooks {
+): DisposableGenerationLifecycleHooks {
   return createStoreLifecycleHooks({
     appRuns: modelsAppRunHooks,
     ...options,

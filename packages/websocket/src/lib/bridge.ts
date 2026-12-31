@@ -69,9 +69,16 @@ export async function bridge(
   handler: (request: Request) => Promise<Response>,
   authenticatedUserIdHeader = "x-user-id"
 ): Promise<void> {
+  // Use Fastify's `trustProxy`-evaluated protocol and host so untrusted peers
+  // cannot spoof `x-forwarded-proto` or `x-forwarded-host`.
   const proto =
-    (req.headers["x-forwarded-proto"] as string | undefined) ?? "http";
-  const host = req.headers.host ?? "localhost";
+    req.protocol === "https" || req.protocol === "http" ? req.protocol : "http";
+  const host =
+    (typeof req.host === "string" && req.host.length > 0
+      ? req.host
+      : undefined) ??
+    req.headers.host ??
+    "localhost";
   const url = new URL(req.url, `${proto}://${host}`);
 
   const headers = new Headers();
@@ -82,6 +89,10 @@ export async function bridge(
       headers.set(key, value);
     }
   }
+  // Align the forwarded `host` header with Fastify's trustProxy-resolved host
+  // so downstream handlers see the trusted authority without re-parsing raw
+  // `x-forwarded-*` headers.
+  headers.set("host", host);
   // Strip any client-supplied identity header, then forward only the
   // server-authenticated userId. x-user-id is meant to be server-set: without
   // this, a client could inject an identity on auth-exempt/public routes (where

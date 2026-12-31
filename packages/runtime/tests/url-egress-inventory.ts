@@ -618,12 +618,15 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "provider-response",
     "Task result URLs are screened; create and poll use the fixed API host picked by KLING_REGION."
   ),
-  guardedSafeFetch(
-    "packages/runtime/src/providers/kling-mcp-provider.ts",
-    "Kling AI MCP reference uploads and result downloads",
-    "provider-response",
-    "Upload ticket URLs (redirects disabled) and task result URLs from Kling MCP replies are screened."
-  ),
+  {
+    ...guardedSafeFetch(
+      "packages/runtime/src/providers/mcp-profiles/kling-profile.ts",
+      "Kling AI MCP reference uploads",
+      "provider-response",
+      "Upload ticket URLs from Kling MCP file_upload replies are screened through safeFetch with redirects disabled; task result downloads go through result-download.ts."
+    ),
+    redirects: "manual-none"
+  },
   guardedSafeFetch(
     "packages/runtime/src/providers/bfl-provider.ts",
     "Black Forest Labs FLUX image and video result downloads",
@@ -659,6 +662,37 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "BytePlus Seedance video result downloads",
     "provider-response",
     "content.video_url from a task body is screened; chat, image, create and poll use the configured Ark host."
+  ),
+  guardedSafeFetch(
+    "packages/runtime/src/providers/suno-provider.ts",
+    "Suno song, sound, speech and stem downloads",
+    "provider-response",
+    "The one-hour file URL that the audio-download tool of Suno's MCP server returns is screened; MCP calls go to the fixed api.suno.com/mcp."
+  ),
+  {
+    file: "packages/runtime/src/providers/mcp-http-client.ts",
+    owner: "Remote Streamable HTTP MCP client and media downloads",
+    inputSource: "operator",
+    schemes: ["https"],
+    authScope:
+      "Provider OAuth bearer token or API key on MCP JSON-RPC calls (stripped across origins by safeFetch); none on media downloads.",
+    redirects: "checked-per-hop",
+    dnsRebinding: "deployment-egress",
+    policy: "guarded",
+    guardedBy: ["safeFetch", "assertSafePublicHttpsUrl"],
+    note: "Constructor validates uninjected endpoints with assertSafePublicHttpsUrl; every uninjected MCP JSON-RPC POST and provider-returned media download routes through safeFetch with per-hop redirect checks."
+  },
+  guardedSafeFetch(
+    "packages/runtime/src/providers/pika-provider.ts",
+    "Pika MCP media uploads and result downloads",
+    "provider-response",
+    "Presigned upload PUT targets and output downloads are screened through safeFetch; MCP tool calls pin the constant mcp.pika.art/mcp endpoint."
+  ),
+  guardedSafeFetch(
+    "packages/runtime/src/providers/krea-provider.ts",
+    "Krea MCP presigned uploads and result downloads",
+    "provider-response",
+    "Presigned upload POST targets from get_upload_url and job output downloads are screened through safeFetch; MCP tool calls pin the constant api.krea.ai/mcp endpoint."
   ),
   guardedSafeFetch(
     "packages/runtime/src/providers/meshy-provider.ts",
@@ -1064,8 +1098,8 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     note: "Every gemini.google.com request runs in the user's Gemini tab, and the browser itself loads generated images (lh3.googleusercontent.com/gg-dl) and videos (contribution.usercontent.google.com) that the Gemini response named. A chat input image given as a URL is fetched server-side through fetchExternalMedia, which checks each redirect hop."
   },
   {
-    file: "packages/runtime/src/providers/suno-provider.ts",
-    owner: "Suno browser audio generation, uploads, and downloads",
+    file: "packages/runtime/src/providers/suno-upload.ts",
+    owner: "Suno browser audio uploads",
     inputSource: "provider-response",
     schemes: ["https"],
     authScope: "the browser tab's suno.com session and presigned S3 upload forms",
@@ -1073,19 +1107,7 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     dnsRebinding: "n/a",
     policy: "browser",
     guardedBy: [],
-    note: "Every suno.com API request, presigned audio upload, and audio download runs inside the user's logged-in Suno tab through ExtensionTab.evaluate and ExtensionTab.download. No server socket opens."
-  },
-  {
-    file: "packages/runtime/src/providers/suno-visuals.ts",
-    owner: "Suno browser visual generation, uploads, and downloads",
-    inputSource: "provider-response",
-    schemes: ["https"],
-    authScope: "the browser tab's suno.com session and presigned S3 upload forms",
-    redirects: "runtime-follows",
-    dnsRebinding: "n/a",
-    policy: "browser",
-    guardedBy: [],
-    note: "Every /a/api/visual/* request, presigned media upload, and generated image or video download runs inside the user's logged-in Suno tab through ExtensionTab.evaluate and ExtensionTab.download. No server socket opens."
+    note: "Every suno.com upload API request and the presigned S3 audio upload run inside the user's logged-in Suno tab through ExtensionTab.evaluate. No server socket opens."
   },
   {
     file: "packages/game-renderer/src/standalone-assets.ts",
@@ -1374,6 +1396,18 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
     "A constant token endpoint."
   ),
   fixedHost(
+    "packages/protocol/src/mcp-oauth-providers.ts",
+    "Remote MCP OAuth 2.1 metadata discovery (RFC 9728 / RFC 8414)",
+    "none",
+    "Attempts RFC 9728 protected-resource metadata at the pinned MCP_OAUTH_PROVIDERS resource origin first (validating resource including query and authorization_servers when returned, or proceeding directly to RFC 8414/OIDC auth-server metadata at the pinned issuer origin when unavailable); requires issuer, authorization_endpoint, and token_endpoint (same-origin HTTPS without credentials), treats registration_endpoint (falls back to static registrationUrl) and revocation_endpoint (falls back to static revocationUrl or omitted) as optional (same-origin HTTPS when present), checks S256 when code_challenge_methods_supported is advertised, and falls back to static spec constants on mismatch or failure."
+  ),
+  fixedHost(
+    "packages/models/src/mcp-oauth-token.ts",
+    "Remote MCP OAuth metadata discovery and token refresh",
+    "none on .well-known discovery; the user's refresh token and registered client_id on the selected token endpoint",
+    "Runs discoverMcpOAuthEndpoints against pinned MCP_OAUTH_PROVIDERS origins (RFC 9728 when present, continuing to RFC 8414/OIDC at the pinned issuer origin when absent; requiring matching issuer and same-origin HTTPS authorization/token endpoints, with optional registration/revocation endpoints falling back to static spec constants) and posts refresh requests with runtime-followed redirects."
+  ),
+  fixedHost(
     "packages/runtime/src/google/client.ts",
     "Google API client",
     "the user's Google OAuth token",
@@ -1423,9 +1457,9 @@ export const URL_EGRESS_INVENTORY: EgressEntry[] = [
   ),
   fixedHost(
     "packages/websocket/src/oauth-api.ts",
-    "OAuth routes",
-    "the OAuth code / token in flight",
-    "HuggingFace, GitHub and OpenAI endpoints, all constants."
+    "OAuth routes (standard and remote MCP OAuth 2.1)",
+    "the OAuth code, PKCE verifier, or refresh token in flight; none on .well-known discovery or dynamic registration",
+    "HuggingFace, GitHub, and OpenAI use constant endpoints; remote MCP OAuth providers (Higgsfield, Runway, Pika, Krea) run discoverMcpOAuthEndpoints (RFC 9728 when present, continuing to RFC 8414/OIDC at the pinned issuer origin when absent; requiring matching issuer and same-origin HTTPS authorization/token URLs, treating registration and revocation endpoints as optional with static spec fallback) and construct callback redirect URIs from NODETOOL_PUBLIC_URL or Fastify trustProxy-evaluated protocol/host."
   ),
   fixedHost(
     "packages/websocket/src/routes/fal-credits.ts",

@@ -1,13 +1,26 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  useQuery,
+  useQueryClient,
+  type QueryClient
+} from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
 import { PROVIDER_IDS } from "@nodetool-ai/protocol";
 
 import { restFetch } from "../lib/rest-fetch";
 import { isElectron } from "../lib/env";
+import { providerCreditsQueryKey } from "../serverState/useProviderCredits";
 import { useNotificationStore } from "../stores/NotificationStore";
 
-export type OAuthProvider = "openai" | "hf" | "claude";
+export type OAuthProvider =
+  | "openai"
+  | "hf"
+  | "claude"
+  | "higgsfield"
+  | "runway"
+  | "pika"
+  | "krea"
+  | "suno";
 
 interface OAuthProviderConfig {
   label: string;
@@ -26,6 +39,11 @@ interface OAuthProviderConfig {
   manualInput: OAuthManualInput;
   /** Model catalog provider ID whose cached models change on connect/disconnect. */
   modelProvider?: string;
+  /**
+   * Whether `/api/oauth/<provider>/status?state=<state>` tracks per-attempt
+   * completion and failure status directly.
+   */
+  hasStateStatusEndpoint?: boolean;
 }
 
 /** What a manual completion asks the user to paste. */
@@ -52,21 +70,126 @@ const PROVIDER_CONFIG = {
     canDisconnect: true,
     canCompleteManually: true,
     manualInput: "code"
+  },
+  higgsfield: {
+    label: "Higgsfield",
+    canDisconnect: true,
+    canCompleteManually: false,
+    manualInput: "address",
+    hasStateStatusEndpoint: true
+  },
+  runway: {
+    label: "Runway",
+    canDisconnect: true,
+    canCompleteManually: false,
+    manualInput: "address",
+    modelProvider: PROVIDER_IDS.RUNWAY,
+    hasStateStatusEndpoint: true
+  },
+  pika: {
+    label: "Pika",
+    canDisconnect: true,
+    canCompleteManually: false,
+    manualInput: "address",
+    modelProvider: PROVIDER_IDS.PIKA,
+    hasStateStatusEndpoint: true
+  },
+  krea: {
+    label: "Krea",
+    canDisconnect: true,
+    canCompleteManually: false,
+    manualInput: "address",
+    modelProvider: PROVIDER_IDS.KREA_ACCOUNT,
+    hasStateStatusEndpoint: true
+  },
+  suno: {
+    label: "Suno",
+    canDisconnect: true,
+    canCompleteManually: false,
+    manualInput: "address",
+    modelProvider: PROVIDER_IDS.SUNO,
+    hasStateStatusEndpoint: true
   }
 } satisfies Record<OAuthProvider, OAuthProviderConfig>;
+
+interface OAuthTokenEntry {
+  id?: unknown;
+  account_id?: unknown;
+  created_at?: unknown;
+  received_at?: unknown;
+  expires_at?: unknown;
+  updated_at?: unknown;
+  needs_reauth?: boolean;
+  [key: string]: unknown;
+}
 
 interface TokensResponse {
   tokens: unknown[];
 }
 
+const tokenNeedsReauth = (token: unknown): boolean =>
+  typeof token === "object" &&
+  token !== null &&
+  (token as OAuthTokenEntry).needs_reauth === true;
+
+/**
+ * Normalize a token entry to its immutable sign-in identity so routine token
+ * refreshes (which only update `received_at`, `expires_at`, or `updated_at`)
+ * do not look like a new sign-in. Legacy fixtures carrying only `{ id, received_at }`
+ * keep full comparison so sign-in over an expired Codex token remains detectable.
+ */
+const tokenSignInIdentity = (token: unknown): unknown => {
+  if (typeof token !== "object" || token === null) {
+    return token;
+  }
+  const entry = token as OAuthTokenEntry;
+  if (entry.created_at !== undefined) {
+    return {
+      id: entry.id ?? null,
+      account_id: entry.account_id ?? null,
+      created_at: entry.created_at,
+      needs_reauth: entry.needs_reauth === true
+    };
+  }
+  if (entry.account_id !== undefined) {
+    return {
+      id: entry.id ?? null,
+      account_id: entry.account_id,
+      needs_reauth: entry.needs_reauth === true
+    };
+  }
+  if (entry.updated_at !== undefined || entry.expires_at !== undefined) {
+    return {
+      id: entry.id ?? null,
+      needs_reauth: entry.needs_reauth === true
+    };
+  }
+  return entry;
+};
+
 interface StartResponse {
   auth_url?: string;
+  /** Attempt-specific OAuth state parameter for status polling. */
+  state?: string;
   /** The redirect can't reach this server — finish with a pasted address. */
   manual?: boolean;
   /** The address the provider redirects to, shown so the user recognizes it. */
   redirect_uri?: string;
   detail?: string;
 }
+
+interface LoginStatusResponse {
+  status: string;
+  error?: string;
+}
+
+const extractStateFromAuthUrl = (authUrl: string): string | null => {
+  try {
+    return new URL(authUrl).searchParams.get("state");
+  } catch {
+    return null;
+  }
+};
 
 /** A login waiting for the user to paste back where the browser was sent. */
 export interface OAuthManualPrompt {
@@ -108,8 +231,10 @@ const openPlaceholderWindow = (message: string): Window | null => {
 export interface OAuthConnection {
   /** The account the flow signs in to, for UI (e.g. "ChatGPT"). */
   label: string;
-  /** True once the backend reports at least one stored token. */
+  /** True once the backend reports at least one usable stored token. */
   isConnected: boolean;
+  /** True when a stored token has expired and requires signing in again. */
+  needsReauth?: boolean;
   /** True while an OAuth flow is in progress and we're polling for the token. */
   isConnecting: boolean;
   /** Whether disconnect is supported for this provider. */
@@ -140,9 +265,83 @@ interface OAuthConnectionOptions {
   onConnected?: () => void;
 }
 
-/** Serialized token metadata, so a sign-in over an expired token is visible. */
+/** Serialized sign-in identity metadata, so a replacement sign-in is visible while routine refreshes are ignored. */
 const tokensFingerprint = (data: TokensResponse | undefined): string | null =>
-  data?.tokens && data.tokens.length > 0 ? JSON.stringify(data.tokens) : null;
+  data?.tokens && data.tokens.length > 0
+    ? JSON.stringify(data.tokens.map(tokenSignInIdentity))
+    : null;
+
+const hasUsableToken = (data: TokensResponse | undefined): boolean =>
+  Boolean(
+    data?.tokens &&
+      data.tokens.length > 0 &&
+      data.tokens.some((token) => !tokenNeedsReauth(token))
+  );
+
+/**
+ * True when `data` contains at least one usable (non-`needs_reauth`) token
+ * that differs from the `baseline` captured when `connect` started. Used by
+ * both `refetchInterval` and the completion effect so polling never stalls on
+ * an expired `needs_reauth: true` response before a replacement token lands.
+ */
+const hasFreshConnectedToken = (
+  data: TokensResponse | undefined,
+  baseline: string | null
+): boolean => hasUsableToken(data) && tokensFingerprint(data) !== baseline;
+
+/**
+ * Per-provider model catalog query key prefixes used by `useModelsByProvider`,
+ * `useEmbeddingModels`, and `useRerankModels`. Each cache entry is keyed as
+ * `[prefix, provider]` or `[prefix, provider, taskKey]`.
+ */
+export const PROVIDER_MODEL_QUERY_PREFIXES = [
+  "language-models",
+  "image-models",
+  "video-models",
+  "tts-models",
+  "asr-models",
+  "music-models",
+  "audio-to-audio-models",
+  "embedding-models",
+  "rerank-models"
+] as const;
+
+const MEDIA_OPTION_TASKS = ["image", "video"] as const;
+
+/**
+ * Invalidate provider availability and every cached model catalog that can
+ * change when an OAuth credential is connected or disconnected.
+ */
+const invalidateProviderModelQueries = async (
+  queryClient: QueryClient,
+  modelProvider?: string
+): Promise<void> => {
+  const invalidations: Promise<void>[] = [
+    queryClient.invalidateQueries({ queryKey: ["providers"] }),
+    queryClient.invalidateQueries({ queryKey: providerCreditsQueryKey })
+  ];
+  if (modelProvider) {
+    for (const prefix of PROVIDER_MODEL_QUERY_PREFIXES) {
+      invalidations.push(
+        queryClient.invalidateQueries({ queryKey: [prefix, modelProvider] })
+      );
+    }
+    // Unscoped catalogs that aggregate all configured providers (3D models and
+    // the flat TTS voice list read by script setup).
+    invalidations.push(
+      queryClient.invalidateQueries({ queryKey: ["3d-models"] }),
+      queryClient.invalidateQueries({ queryKey: ["tts-models"], exact: true })
+    );
+    for (const task of MEDIA_OPTION_TASKS) {
+      invalidations.push(
+        queryClient.invalidateQueries({
+          queryKey: ["media-options", task, modelProvider]
+        })
+      );
+    }
+  }
+  await Promise.all(invalidations);
+};
 
 /**
  * OAuth connection state for a provider, extracted from the settings menus so
@@ -166,11 +365,13 @@ export const useOAuthConnection = (
   const loginAttempt = useRef(0);
   const pendingState = useRef<string | null>(null);
   const [loginState, setLoginState] = useState<string | null>(null);
+  const [awaitingStart, setAwaitingStart] = useState(false);
   const loginWindow = useRef<Window | null>(null);
-  // The stored tokens when `connect` began. An expired token still counts as
-  // connected, so a sign-in finishes when the tokens change, not when any
-  // token exists.
+  // The stored sign-in identity captured authoritatively BEFORE `/start` is
+  // called, so legacy providers without a state-correlated `/status` route
+  // never rely on client/server clock comparisons.
   const [baseline, setBaseline] = useState<string | null>(null);
+  const [baselineReady, setBaselineReady] = useState(false);
   const onConnected = options?.onConnected;
 
   const config: OAuthProviderConfig | null = provider
@@ -178,68 +379,89 @@ export const useOAuthConnection = (
     : null;
   const tokenQueryKey = useMemo(() => ["oauth-token", provider], [provider]);
 
+  const fetchTokens = useCallback(async (): Promise<TokensResponse> => {
+    const response = await restFetch(`/api/oauth/${provider}/tokens`);
+    if (!response.ok) {
+      throw new Error(`Failed to fetch ${config?.label} token`);
+    }
+    // SAFETY: the tokens route answers with this JSON shape.
+    return (await response.json()) as TokensResponse;
+  }, [provider, config?.label]);
+
+  const isStateCorrelated = Boolean(
+    config?.hasStateStatusEndpoint && isConnecting && !awaitingStart && loginState
+  );
+
   const { data, isError } = useQuery({
     queryKey: tokenQueryKey,
-    queryFn: async () => {
-      const response = await restFetch(`/api/oauth/${provider}/tokens`);
-      if (!response.ok) {
-        throw new Error(`Failed to fetch ${config?.label} token`);
-      }
-      // SAFETY: the tokens route answers with this JSON shape.
-      return (await response.json()) as TokensResponse;
-    },
+    queryFn: fetchTokens,
     enabled: provider !== null,
-    refetchInterval: (query) => {
-      const current = tokensFingerprint(query.state.data);
-      if (isConnecting && (current === null || current === baseline)) {
-        return 2000;
-      }
-      return false;
-    },
+    refetchInterval: (query) =>
+      isConnecting &&
+      !awaitingStart &&
+      baselineReady &&
+      !isStateCorrelated &&
+      !hasFreshConnectedToken(query.state.data, baseline)
+        ? 2000
+        : false,
     retry: true
   });
 
-  const isConnected = !!(data?.tokens && data.tokens.length > 0);
-  const hasFreshToken = isConnected && tokensFingerprint(data) !== baseline;
+  const hasStoredToken = !!(data?.tokens && data.tokens.length > 0);
+  const isConnected = hasUsableToken(data);
+  const needsReauth = hasStoredToken && !isConnected;
+  const hasFreshToken =
+    !awaitingStart &&
+    baselineReady &&
+    !isStateCorrelated &&
+    hasFreshConnectedToken(data, baseline);
 
-  // Resolve the connecting state once the token lands (or the poll errors).
+  const finishConnection = useCallback(() => {
+    if (!config) return;
+    pendingState.current = null;
+    loginWindow.current = null;
+    setLoginState(null);
+    setAwaitingStart(false);
+    setIsConnecting(false);
+    setBaselineReady(false);
+    setManualPrompt(null);
+    setError(null);
+    void queryClient.invalidateQueries({ queryKey: tokenQueryKey });
+    void invalidateProviderModelQueries(queryClient, config.modelProvider);
+    addNotification({
+      content: t("oauth.connected", { provider: config.label }),
+      type: "success",
+      alert: true
+    });
+    onConnected?.();
+  }, [config, queryClient, tokenQueryKey, addNotification, t, onConnected]);
+
+  // Resolve the connecting state once a fresh token lands (legacy flows
+  // without state-correlated completion status) or the poll errors.
   useEffect(() => {
-    if (!isConnecting || !config) {
+    if (!isConnecting || awaitingStart || isStateCorrelated || !config) {
       return;
     }
     if (hasFreshToken) {
-      setIsConnecting(false);
-      setManualPrompt(null);
-      setError(null);
-      void queryClient.invalidateQueries({ queryKey: ["providers"] });
-      if (config.modelProvider) {
-        void queryClient.invalidateQueries({
-          queryKey: ["language-models", config.modelProvider]
-        });
-        void queryClient.invalidateQueries({
-          queryKey: ["image-models", config.modelProvider]
-        });
-      }
-      addNotification({
-        content: t("oauth.connected", { provider: config.label }),
-        type: "success",
-        alert: true
-      });
-      onConnected?.();
+      finishConnection();
     } else if (isError) {
       const message = t("oauth.checkFailed", { provider: config.label });
+      pendingState.current = null;
+      setLoginState(null);
       setIsConnecting(false);
+      setBaselineReady(false);
       setError(message);
       addNotification({ content: message, type: "error", alert: true });
     }
   }, [
     isConnecting,
+    awaitingStart,
+    isStateCorrelated,
     hasFreshToken,
     isError,
+    finishConnection,
     addNotification,
     config,
-    queryClient,
-    onConnected,
     t
   ]);
 
@@ -266,13 +488,13 @@ export const useOAuthConnection = (
     if (!provider || !config) {
       return;
     }
-    setBaseline(
-      tokensFingerprint(queryClient.getQueryData<TokensResponse>(tokenQueryKey))
-    );
     setLoginState(null);
     pendingState.current = null;
     setCallbackUrl(null);
     setError(null);
+    setBaseline(null);
+    setBaselineReady(false);
+    setAwaitingStart(true);
     setIsConnecting(true);
     const attempt = ++loginAttempt.current;
 
@@ -287,6 +509,32 @@ export const useOAuthConnection = (
     loginWindow.current = authWindow;
 
     try {
+      // Establish an authoritative pre-connect baseline BEFORE `/start` runs
+      // so pre-existing credentials (even from the same second) can never be
+      // mistaken for a brand-new login, and newly issued tokens behind the
+      // client clock are never swallowed as a baseline.
+      let baselineData: TokensResponse | undefined;
+      const tokenQueryState =
+        queryClient.getQueryState<TokensResponse>(tokenQueryKey);
+      if (
+        tokenQueryState?.status === "success" &&
+        tokenQueryState.fetchStatus === "idle"
+      ) {
+        baselineData = tokenQueryState.data;
+      } else {
+        baselineData = await queryClient.fetchQuery<TokensResponse>({
+          queryKey: tokenQueryKey,
+          queryFn: fetchTokens,
+          staleTime: 0
+        });
+      }
+      if (attempt !== loginAttempt.current) {
+        authWindow?.close();
+        return;
+      }
+      setBaseline(tokensFingerprint(baselineData));
+      setBaselineReady(true);
+
       const response = await restFetch(`/api/oauth/${provider}/start`);
       // SAFETY: the start route answers with this JSON shape, or with a body
       // that is not JSON, which the catch turns into null.
@@ -301,7 +549,7 @@ export const useOAuthConnection = (
       }
 
       const authUrl = body.auth_url;
-      const state = new URL(authUrl).searchParams.get("state");
+      const state = body.state?.trim() || extractStateFromAuthUrl(authUrl);
       if (attempt !== loginAttempt.current) {
         if (provider === "openai" && state) {
           await cancelCodexState(state);
@@ -311,6 +559,7 @@ export const useOAuthConnection = (
       }
       pendingState.current = state;
       setLoginState(body.manual ? null : state);
+      setAwaitingStart(false);
       if (body.redirect_uri) {
         const callback = new URL(body.redirect_uri);
         callback.search = "";
@@ -345,12 +594,23 @@ export const useOAuthConnection = (
         caught instanceof Error
           ? caught.message
           : t("oauth.startFailed", { provider: config.label });
+      setAwaitingStart(false);
       setIsConnecting(false);
+      setBaselineReady(false);
       setManualPrompt(null);
       setError(message);
       addNotification({ content: message, type: "error", alert: true });
     }
-  }, [provider, config, addNotification, queryClient, tokenQueryKey, cancelCodexState, t]);
+  }, [
+    provider,
+    config,
+    addNotification,
+    queryClient,
+    tokenQueryKey,
+    fetchTokens,
+    cancelCodexState,
+    t
+  ]);
 
   const submitManualCode = useCallback(
     async (input: string) => {
@@ -400,7 +660,9 @@ export const useOAuthConnection = (
     const state = pendingState.current;
     pendingState.current = null;
     setLoginState(null);
+    setAwaitingStart(false);
     setManualPrompt(null);
+    setBaselineReady(false);
     setIsConnecting(false);
     if (provider === "openai" && state) {
       void cancelCodexState(state);
@@ -420,33 +682,64 @@ export const useOAuthConnection = (
     return () => window.clearTimeout(timeout);
   }, [isConnecting, manualPrompt, cancelManual, addNotification, t]);
 
-  const { data: loginStatus } = useQuery({
+  const statusPollingEnabled =
+    isConnecting &&
+    !awaitingStart &&
+    !!loginState &&
+    (provider === "openai" || Boolean(config?.hasStateStatusEndpoint));
+
+  const { data: loginStatus, isError: isLoginStatusError } = useQuery({
     queryKey: ["oauth-login-status", provider, loginState],
     queryFn: async () => {
-      const response = await restFetch("/api/oauth/openai/status", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ state: loginState })
-      });
+      if (provider === "openai") {
+        const response = await restFetch("/api/oauth/openai/status", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ state: loginState })
+        });
+        if (!response.ok) {
+          throw new Error("Could not check sign-in status");
+        }
+        // SAFETY: the status route answers with this JSON shape.
+        return (await response.json()) as LoginStatusResponse;
+      }
+      const response = await restFetch(
+        `/api/oauth/${provider}/status?state=${encodeURIComponent(loginState ?? "")}`
+      );
       if (!response.ok) {
         throw new Error("Could not check sign-in status");
       }
       // SAFETY: the status route answers with this JSON shape.
-      return (await response.json()) as { status: string };
+      return (await response.json()) as LoginStatusResponse;
     },
-    enabled: provider === "openai" && isConnecting && !!loginState,
+    enabled: statusPollingEnabled,
     refetchInterval: 2000,
     retry: false
   });
 
   useEffect(() => {
-    if (!isConnecting || !loginStatus) {
+    if (!isConnecting || !statusPollingEnabled) {
+      return;
+    }
+    if (isStateCorrelated && isLoginStatusError && config) {
+      const message = t("oauth.checkFailed", { provider: config.label });
+      cancelManual();
+      setError(message);
+      addNotification({ content: message, type: "error", alert: true });
+      return;
+    }
+    if (!loginStatus) {
+      return;
+    }
+    if (isStateCorrelated && loginStatus.status === "completed") {
+      finishConnection();
       return;
     }
     const messages: Record<string, string> = {
-      failed: t("oauth.failed"),
-      cancelled: t("oauth.cancelled"),
-      expired: t("oauth.expired")
+      failed: loginStatus.error || t("oauth.failed"),
+      cancelled: loginStatus.error || t("oauth.cancelled"),
+      expired: loginStatus.error || t("oauth.expired"),
+      unknown: loginStatus.error || t("oauth.expired")
     };
     const message = messages[loginStatus.status];
     if (message) {
@@ -454,7 +747,18 @@ export const useOAuthConnection = (
       setError(message);
       addNotification({ content: message, type: "error", alert: true });
     }
-  }, [loginStatus, isConnecting, cancelManual, addNotification, t]);
+  }, [
+    loginStatus,
+    isLoginStatusError,
+    isConnecting,
+    statusPollingEnabled,
+    isStateCorrelated,
+    config,
+    finishConnection,
+    cancelManual,
+    addNotification,
+    t
+  ]);
 
   const disconnect = useCallback(async () => {
     if (!provider || !config?.canDisconnect) {
@@ -468,15 +772,7 @@ export const useOAuthConnection = (
         throw new Error("Failed to disconnect");
       }
       await queryClient.invalidateQueries({ queryKey: tokenQueryKey });
-      await queryClient.invalidateQueries({ queryKey: ["providers"] });
-      if (config.modelProvider) {
-        await queryClient.invalidateQueries({
-          queryKey: ["language-models", config.modelProvider]
-        });
-        await queryClient.invalidateQueries({
-          queryKey: ["image-models", config.modelProvider]
-        });
-      }
+      await invalidateProviderModelQueries(queryClient, config.modelProvider);
       addNotification({
         content: t("oauth.disconnected", { provider: config.label }),
         type: "success",
@@ -494,6 +790,7 @@ export const useOAuthConnection = (
   return {
     label: config?.label ?? "",
     isConnected,
+    needsReauth,
     isConnecting,
     canDisconnect: config?.canDisconnect ?? false,
     connect,

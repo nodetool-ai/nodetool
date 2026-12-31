@@ -256,6 +256,7 @@ export {
 export {
   recordGenerationReceipt,
   recordGenerationProviderResult,
+  prepareGenerationSubmissionAsync,
   recordGenerationReceiptAsync,
   recordGenerationBindingAsync,
   runWithGenerationReceipt,
@@ -263,7 +264,14 @@ export {
   currentGenerationProviderRequestOptions,
   currentGenerationMediaSink,
   isAuthoritativeProviderTerminalError,
+  isSubmissionUnknownError,
+  attachGenerationOutputs,
+  getAttachedGenerationOutputs,
+  extractAttemptProviderResults,
   GenerationScopeError,
+  type AttachedGenerationOutput,
+  type AttemptProviderResultsEnvelope,
+  type RecordedProviderResult,
   type GenerationReceiptScopeOptions,
   type GenerationProviderRequestOptions
 } from "./generation-receipt.js";
@@ -536,7 +544,9 @@ export type {
 export * from "./google/index.js";
 export {
   EXTERNAL_MCP_CONTEXT_KEY,
+  currentBoundMcpServer,
   externalMcpAccessFor,
+  runWithBoundMcpServer,
   setExternalMcpResolver
 } from "./external-mcp-access.js";
 export type {
@@ -547,17 +557,27 @@ export type {
   ExternalMcpToolInfo
 } from "./external-mcp-access.js";
 export {
+  ACCOUNT_SPEND_LOCAL_ABORT_NOTE,
   APPROVAL_DECISIONS,
+  AccountSpendDeniedError,
+  MCP_GENERATION_RULE_PREFIX,
   PERMISSION_GATE_CONTEXT_KEY,
   decidePermission,
+  enforceAccountSpendPolicy,
+  formatAccountSpendNotice,
   grantsStandingApproval,
   recordStandingApproval,
   headlessDenialReason,
   headlessGate,
   isApprovingDecision,
-  isPreapproved
+  isPreapproved,
+  mcpGenerationRuleKey
 } from "./permission-gate.js";
 export type {
+  AccountSpendDenialCode,
+  AccountSpendNotice,
+  AccountSpendPolicyInput,
+  AccountSpendSurface,
   ApprovalDecision,
   ApprovalRequest,
   PermissionCategory,
@@ -582,4 +602,12 @@ export { stringifyTraceContent } from "./run-trace-serialization.js";
 
 export { getProviderStreamTrace } from "./providers/loop-tracing.js";
 
+export {
+  StreamableHttpMcpClient,
+  McpAuthError,
+  McpToolError,
+  type McpToolDefinition,
+  type McpToolResult,
+  type StreamableHttpMcpClientOptions
+} from "./providers/mcp-http-client.js";
 export { MINIMAX_H3_IMAGE_MODELS, minimaxImageData } from "./providers/minimax-image.js";

@@ -226,6 +226,7 @@ const providerIconMap: Record<string, string> = {
   tripo: tripoColorIcon,
   haiper: haiperIcon,
   kling: klingColorIcon,
+  kling_mcp: klingColorIcon,
   hunyuan: hunyuanColorIcon,
   pika: pikaIcon,
   runway: runwayIcon,
@@ -234,9 +235,11 @@ const providerIconMap: Record<string, string> = {
   hailuo: hailuoColorIcon,
   kolors: kolorsColorIcon,
   krea: kreaIcon,
+  krea_account: kreaIcon,
   
   // Audio
   elevenlabs: elevenlabsIcon,
+  elevenlabs_mcp: elevenlabsIcon,
   "eleven-labs": elevenlabsIcon,
   
   // Research labs
@@ -556,6 +559,8 @@ interface ProviderListProps {
   orientation?: "vertical" | "horizontal";
   /** Entries drawn after "All models": the Favorites and Recent views. */
   quickViews?: React.ReactNode;
+  /** Account-billed providers whose connection needs reconnection. */
+  attentionProviders?: ReadonlySet<string>;
 }
 
 // Memoized: the model menu re-renders on every keystroke in its search box and
@@ -569,7 +574,8 @@ const ProviderList: React.FC<ProviderListProps> = React.memo(({
   storeHook = useLanguageModelMenuStore,
   forceUnselect = false,
   orientation = "vertical",
-  quickViews
+  quickViews,
+  attentionProviders
 }) => {
   const { t } = useTranslation();
   const selected = storeHook((s) => s.selectedProvider);
@@ -672,6 +678,7 @@ const ProviderList: React.FC<ProviderListProps> = React.memo(({
     const enabled = isProviderEnabled(p);
     const env = requiredSecretForProvider(p);
     const hasKey = env ? isApiKeySet(env) : true;
+    const needsAttention = attentionProviders?.has(p) ?? false;
     return (
       <ModelMenuNavItem
         key={p}
@@ -687,16 +694,26 @@ const ProviderList: React.FC<ProviderListProps> = React.memo(({
         tooltip={
           !enabled
             ? t("screen_modelMenu.disabledRightClickToEnable")
-            : !hasKey
-              ? t("screen_modelMenu.addApiKeyRightClickForOptions")
-              : undefined
+            : needsAttention
+              ? t("screen_modelMenu.reconnectRequired", {
+                  defaultValue: "Reconnect required"
+                })
+              : !hasKey
+                ? t("screen_modelMenu.addApiKeyRightClickForOptions")
+                : undefined
         }
         count={modelCounts.get(p)}
         trailing={
-          enabled && !hasKey ? (
+          enabled && (needsAttention || !hasKey) ? (
             <WarningAmberIcon
               className="model-menu__provider-missing-key-icon"
-              aria-label={t("screen_modelMenu.apiKeyRequired")}
+              aria-label={
+                needsAttention
+                  ? t("screen_modelMenu.reconnectRequired", {
+                      defaultValue: "Reconnect required"
+                    })
+                  : t("screen_modelMenu.apiKeyRequired")
+              }
               sx={{ width: 14, height: 14, color: "warning.main", flexShrink: 0 }}
             />
           ) : undefined

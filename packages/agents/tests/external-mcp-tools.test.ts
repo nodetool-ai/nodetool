@@ -31,6 +31,7 @@ import type { ProcessingContext } from "@nodetool-ai/runtime";
 import {
   ExternalMcpTool,
   McpClientPool,
+  createOAuthFetch,
   getCachedExternalMcpTools,
   getExternalMcpTools,
   normalizeCallResult,
@@ -822,5 +823,135 @@ describe("inheritedChildEnv", () => {
       HOME: "/home/u",
       HTTPS_PROXY: "http://proxy:8080"
     });
+  });
+});
+
+describe("createOAuthFetch", () => {
+  it("injects bearer token only on the matching MCP resource origin and tracks secrets for redaction", async () => {
+    const seen: Array<{ url: string; auth: string | null }> = [];
+    const secrets = new Set<string>();
+    const oauthFetch = createOAuthFetch(
+      "kling_ai",
+      "https://kling.ai",
+      {
+        getAccessToken: async () => "tok-origin-secret-1234",
+        refreshToken: async () => null
+      },
+      secrets,
+      async (input, init) => {
+        const url = typeof input === "string" ? input : String(input);
+        seen.push({
+          url,
+          auth: new Headers(init?.headers).get("authorization")
+        });
+        return new Response("ok", { status: 200 });
+      }
+    );
+
+    await oauthFetch("https://kling.ai/mcp");
+    await oauthFetch("https://evil.example/steal");
+
+    expect(seen).toEqual([
+      { url: "https://kling.ai/mcp", auth: "Bearer tok-origin-secret-1234" },
+      { url: "https://evil.example/steal", auth: null }
+    ]);
+    expect(secrets.has("tok-origin-secret-1234")).toBe(true);
+    expect(secrets.has("Bearer tok-origin-secret-1234")).toBe(true);
+  });
+
+  it("refreshes and retries once on 401 and converts 403 insufficient_scope into a reconnect error", async () => {
+    let calls = 0;
+    let markedScope: string | undefined;
+    const secrets = new Set<string>();
+    const oauthFetch = createOAuthFetch(
+      "elevenlabs",
+      "https://api.elevenlabs.io",
+      {
+        getAccessToken: async () => "tok-initial-1111",
+        refreshToken: async () => "tok-refreshed-2222",
+        markInsufficientScope: async (_serverId, scope) => {
+          markedScope = scope;
+        }
+      },
+      secrets,
+      async (_input, init) => {
+        calls += 1;
+        const auth = new Headers(init?.headers).get("authorization");
+        if (calls === 1) {
+          expect(auth).toBe("Bearer tok-initial-1111");
+          return new Response("unauthorized", { status: 401 });
+        }
+        if (calls === 2) {
+          expect(auth).toBe("Bearer tok-refreshed-2222");
+          return new Response("ok", { status: 200 });
+        }
+        return new Response("forbidden", {
+          status: 403,
+          headers: {
+            "www-authenticate":
+              'Bearer error="insufficient_scope", scope="text_to_speech"'
+          }
+        });
+      }
+    );
+
+    const okRes = await oauthFetch("https://api.elevenlabs.io/v1/mcp");
+    expect(okRes.status).toBe(200);
+    expect(calls).toBe(2);
+    expect(secrets.has("tok-refreshed-2222")).toBe(true);
+
+    await expect(
+      oauthFetch("https://api.elevenlabs.io/v1/mcp")
+    ).rejects.toThrow(/Reconnect to grant access/);
+    expect(markedScope).toBe("text_to_speech");
+  });
+
+  it("D9: McpClientPool.call enforces optional timeoutMs without evicting healthy connections", async () => {
+    const server = new Server(
+      { name: "slow-tool", version: "0.0.1" },
+      { capabilities: { tools: {} } }
+    );
+    server.setRequestHandler(ListToolsRequestSchema, async () => ({
+      tools: [
+        { name: "hang", inputSchema: { type: "object", properties: {} } },
+        { name: "fast", inputSchema: { type: "object", properties: {} } }
+      ]
+    }));
+    server.setRequestHandler(CallToolRequestSchema, async (req) => {
+      if (req.params.name === "hang") {
+        await new Promise((resolve) => setTimeout(resolve, 1_000));
+      }
+      return { content: [{ type: "text", text: "fast-ok" }] };
+    });
+
+    const pool = new McpClientPool({
+      connect: async () => {
+        const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
+        const client = new Client({ name: "test", version: "0" });
+        await Promise.all([
+          client.connect(clientSide),
+          server.connect(serverSide)
+        ]);
+        return client;
+      }
+    });
+
+    const cfg: McpServerConfig = {
+      id: "timed",
+      name: "Timed",
+      enabled: true,
+      transport: { type: "stdio", command: "unused", args: [], env: {} }
+    };
+    await pool.sync([cfg]);
+
+    await expect(
+      pool.call("timed", "hang", {}, undefined, 50)
+    ).rejects.toThrow();
+    // Connection remains alive for subsequent calls after a per-call timeout.
+    expect(pool.serverIds()).toContain("timed");
+    const fastRes = await pool.call("timed", "fast", {}, undefined, 5_000);
+    expect(fastRes.text).toBe("fast-ok");
+    await pool.close();
+    await server.close();
   });
 });

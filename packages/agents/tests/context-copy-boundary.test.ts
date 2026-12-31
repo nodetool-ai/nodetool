@@ -65,7 +65,7 @@ describe("child context host dependencies", () => {
         generationId: request.id,
         request,
         status: "completed",
-        output,
+        output: { outputs: [{ kind: "image" }] },
         receipt: null,
         assetIds: []
       });
